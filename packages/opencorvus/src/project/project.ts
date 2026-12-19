@@ -1659,15 +1659,6 @@ export namespace Project {
     return result
   }
 
-  export async function removeExactSandboxes(
-    id: string,
-    directories: readonly string[],
-    expected: { sandboxes: readonly string[]; timeUpdated: number },
-  ) {
-    const result = Database.immediateTransaction((db) => removeExactSandboxRows(db, id, directories, expected))
-    return emitSandboxRelease(result)
-  }
-
   export function removeExactSandboxesWithAdmission(input: {
     id: string
     directories: readonly string[]

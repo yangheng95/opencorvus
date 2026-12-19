@@ -52,7 +52,7 @@ export namespace CompactionCoverage {
   export function snapshot(head: readonly Message.WithParts[]): Info | undefined {
     const covered = new Map<string, Entry>()
     for (const message of head) {
-      if (message.info.role !== "assistant" || !CompactionHandoff.isValidSummaryMessage(message.info)) continue
+      if (!CompactionHandoff.isCheckpoint(message)) continue
       for (const part of message.parts) {
         if (part.type !== "compaction") continue
         for (const entry of part.covered_parts ?? []) covered.set(entry.messageID, entry)
@@ -76,7 +76,7 @@ export namespace CompactionCoverage {
   export function coveredDiagnostics(messages: readonly Message.WithParts[]) {
     const bindings = new Map<string, string>()
     for (const message of messages) {
-      if (message.info.role !== "assistant" || !CompactionHandoff.isValidSummaryMessage(message.info)) continue
+      if (!CompactionHandoff.isCheckpoint(message)) continue
       for (const part of message.parts) {
         if (part.type !== "compaction") continue
         for (const entry of part.covered_parts ?? []) bindings.set(entry.messageID, entry.diagnostics_sha256)

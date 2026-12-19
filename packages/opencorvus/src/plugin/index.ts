@@ -1,3 +1,4 @@
+import { parse as parseJsonc, type ParseError } from "jsonc-parser"
 import type {
   Hooks,
   PluginInput,
@@ -649,7 +650,10 @@ export namespace Plugin {
         try {
           const manifestPath = pluginManifestPath(plugin)
           const raw = await readFile(manifestPath, "utf8")
-          const manifest = PluginManifest.parse(JSON.parse(raw))
+          const errors: ParseError[] = []
+          const parsed = plugin.endsWith(".jsonc") ? parseJsonc(raw, errors, { allowTrailingComma: true }) : JSON.parse(raw)
+          if (errors.length) throw new Error(`Invalid plugin manifest ${plugin} at offset ${errors[0]!.offset}`)
+          const manifest = PluginManifest.parse(parsed)
           const backend = manifestModuleSpecifier(manifest)
           const backendArtifact = await buildPluginModuleArtifact(backend)
           const resourceSnapshot = await createPluginResources(manifestPath, manifest.resources)

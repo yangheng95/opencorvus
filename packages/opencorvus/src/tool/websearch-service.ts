@@ -89,8 +89,8 @@ export const WebSearchService = {
     return {
       query: input.query,
       provider: "exa",
-      results: response ? parseExaWebSearchText(response.text).slice(0, input.numResults) : [],
-      mcpResult: response?.result,
+      results: parseExaWebSearchText(response.text).slice(0, input.numResults),
+      mcpResult: response.result,
     }
   },
 }

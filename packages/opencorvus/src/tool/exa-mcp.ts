@@ -45,7 +45,8 @@ export function decodeExaMcpResponse(
   contentType: string,
   toolName: string,
   label: string,
-): ExaMcpResult | null {
+  requestID: number | string,
+): ExaMcpResult {
   const messages: unknown[] = []
   const mediaType = contentType.split(";", 1)[0].trim().toLowerCase()
   const parseJsonPayload = (raw: string): unknown => {
@@ -91,6 +92,7 @@ export function decodeExaMcpResponse(
       )
     }
     const message = parsedMessage.data
+    if (!("id" in message) || message.id !== requestID) continue
     const failure = JSONRPCErrorResponseSchema.safeParse(message)
     if (failure.success)
       throw new ExaMcpFailure({
@@ -124,7 +126,9 @@ export function decodeExaMcpResponse(
       })
     return { result, text }
   }
-  return null
+  throw new ExaMcpFailure({
+    code: "invalid_response", toolName, message: `${label}: missing terminal JSON-RPC response for request ${requestID}`,
+  })
 }
 
 /**
@@ -137,7 +141,7 @@ export function decodeExaMcpResponse(
  * one implementation; callers differ only by method name, arguments, and
  * timeout. EXA_API_KEY (when set) is sent as `x-api-key`.
  *
- * @returns complete result plus joined text blocks, or `null` when the stream carried no result.
+ * @returns complete result plus joined text blocks for the matching request.
  * @throws ExaMcpFailure for protocol, tool, or explicit provider rate-limit responses.
  * @throws Error on non-2xx HTTP, or `"<label> request timed out"` on abort
  *   (internal deadline or caller signal).
@@ -153,7 +157,7 @@ export async function exaMcpCall(opts: {
   /** Human label for timeout / error messages, e.g. "Web search". */
   label: string
   executionAuthority: SessionExecutionAuthority
-}): Promise<ExaMcpResult | null> {
+}): Promise<ExaMcpResult> {
   if (opts.executionAuthority.kind === "task") {
     assertTaskNetworkCapability({ taskID: opts.executionAuthority.taskID, capability: opts.label })
   }
@@ -177,9 +181,10 @@ export async function exaMcpCall(opts: {
     }
     const exaKey = process.env.EXA_API_KEY
     if (exaKey) headers["x-api-key"] = exaKey
+    const requestID = crypto.randomUUID()
     const requestBody = JSON.stringify({
       jsonrpc: "2.0",
-      id: 1,
+      id: requestID,
       method: "tools/call",
       params: { name: opts.name, arguments: opts.arguments },
     })
@@ -225,7 +230,7 @@ export async function exaMcpCall(opts: {
           }),
       }),
     )
-    return decodeExaMcpResponse(responseText, response.headers.get("content-type") ?? "", opts.name, opts.label)
+    return decodeExaMcpResponse(responseText, response.headers.get("content-type") ?? "", opts.name, opts.label, requestID)
   } catch (error) {
     if (opts.signal?.aborted) {
       throw error

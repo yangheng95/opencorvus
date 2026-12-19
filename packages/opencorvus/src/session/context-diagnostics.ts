@@ -240,7 +240,6 @@ export type SubagentContextStatus = z.infer<typeof SubagentContextStatusSchema>
 export type SubagentContextBreakdown = z.infer<typeof SubagentContextBreakdownSchema>
 export type SessionContextComposition = z.infer<typeof SessionContextCompositionSchema>
 export type LatestStepThroughput = z.infer<typeof LatestStepThroughputSchema>
-export type SessionThroughput = z.infer<typeof SessionThroughputSchema>
 export type SessionContextDiagnosticsReport = z.infer<typeof SessionContextDiagnosticsReportSchema>
 
 export interface SubagentContextSeed {
@@ -852,7 +851,7 @@ function buildContextComposition(input: {
     }
 
     // Assistant message
-    const isSummary = msg.info.summary === true || CompactionHandoff.isValidSummaryMessage(msg.info)
+    const isSummary = CompactionHandoff.isCheckpoint(msg)
     if (!coveredDiagnostics.has(msg.info.id)) {
       const diagnostics = AssistantDiagnostics.project(msg.info)
       if (diagnostics) {
@@ -1400,7 +1399,7 @@ export function analyzeMessages(
     }
 
     assistantMessages += 1
-    if (msg.info.summary === true) compactionCount += 1
+    if (CompactionHandoff.isCheckpoint(msg)) compactionCount += 1
 
     const t = msg.info.tokens
     inputTokens += t.input
@@ -1556,6 +1555,8 @@ function batchSummarizeChildSessionUsage(
             return { summary, agent, providerID, modelID, completed, finish, tokens }
           }),
           errorType: sql<string | null>`json_type(${MessageTable.data}, '$.error')`,
+          marker: sql<number>`exists (select 1 from ${PartTable} where ${PartTable.message_id} = ${MessageTable.id}
+            and json_extract(${PartTable.data}, '$.type') = 'compaction')`,
           structuredType: sql<string | null>`json_type(${MessageTable.data}, '$.structured')`,
         })
         .from(MessageTable)
@@ -1617,7 +1618,7 @@ function batchSummarizeChildSessionUsage(
         if (isSummary) {
           // A completed checkpoint replaces the old window even if its provider omitted usage.
           // The checkpoint contract needs presence only, including an explicit JSON null.
-          if (CompactionHandoff.isValidSummaryMessage({
+          if (row.marker && data.completed !== null && CompactionHandoff.isValidSummaryMessage({
             role: "assistant", summary: isSummary, finish: data.finish,
             error: acc.hasAssistantError, structured: row.structuredType ?? undefined,
           })) {

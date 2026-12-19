@@ -16,11 +16,10 @@ export async function publishFileChanges(
   for (const { file, event } of changes) {
     const update: Update = { file, event }
     if (event !== "unlink") {
-      const edit = Bus.publish(File.Event.Edited, { file, processAuthority })
-      await edit
-      if (processAuthority.kind === "host") update.hostEditOccurrenceID = edit.occurrenceID
+      const occurrenceID = await Bus.publishAfterCommit(File.Event.Edited, { file, processAuthority })
+      if (processAuthority.kind === "host" && occurrenceID) update.hostEditOccurrenceID = occurrenceID
     }
     updates.push(update)
   }
-  for (const update of updates) await Bus.publish(FileWatcher.Event.Updated, update)
+  for (const update of updates) await Bus.publishAfterCommit(FileWatcher.Event.Updated, update)
 }

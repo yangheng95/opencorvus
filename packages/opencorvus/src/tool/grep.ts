@@ -271,7 +271,8 @@ export const SearchCodeTool = Tool.define("search_code", {
     }
 
     const paths = outputMode === "content" ? recordsByFile.keys() : countsByFile.keys()
-    const files = (await Ripgrep.filesByModificationTime([...paths], check)).filter(file => file.mtime !== undefined)
+    const files = await Ripgrep.filesByModificationTime([...paths], check)
+    const incomplete = files.filter(file => file.mtime === undefined).length
     if (!files.length) {
       if (hasErrors) {
         throw executionError(new Error(partialErrorDetail || "ripgrep search was incomplete and produced no matches"))
@@ -279,7 +280,8 @@ export const SearchCodeTool = Tool.define("search_code", {
       return noFiles(params.pattern)
     }
 
-    const skipped = hasErrors ? "\n\n(Some paths were inaccessible and skipped)" : ""
+    const skipped = (hasErrors ? "\n\n(Some paths were inaccessible and skipped)" : "") +
+      (incomplete ? `\n\n(Modification time unavailable for ${incomplete} matching files. Sorted with timestamp 0.)` : "")
     if (outputMode !== "content") {
       const totalMatches = files.reduce((sum, file) => sum + countsByFile.get(file.path)!, 0)
       const slicedFiles = files.slice(offset, offset + limit)

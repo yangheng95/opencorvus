@@ -1590,6 +1590,19 @@ export namespace Bus {
     }
   }
 
+  /** Observations of an already committed change must not trigger a second mutation. */
+  export async function publishAfterCommit<Definition extends BusEvent.Definition>(
+    def: Definition, properties: z.output<Definition["properties"]>,
+  ) {
+    try {
+      const publication = Bus.publish(def, properties)
+      await publication
+      return publication.occurrenceID
+    } catch (error) {
+      log.warn("post-commit notification failed", { type: def.type, error })
+    }
+  }
+
   /** Fire-and-forget publication with a durable in-process retry owner. */
   export function publishOwned<Definition extends BusEvent.Definition>(
     def: Definition,

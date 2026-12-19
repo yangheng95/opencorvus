@@ -99,6 +99,10 @@ test("answered questions preserve stable values, selection order and custom text
       })
       try {
         const request = await requested
+        await expect(Question.reply({ requestID: request.id, answers: [answers[0]!] }))
+          .rejects.toThrow("User question answers must cover all 3 questions")
+        await expect(Question.reply({ requestID: request.id, answers: [answers[0]!, ["one", "two"], [note]] }))
+          .rejects.toThrow("User answer 2 must select exactly one option")
         await Question.reply({ requestID: request.id, answers })
         expect(await result).toEqual({
           status: "answered",
@@ -114,3 +118,19 @@ test("answered questions preserve stable values, selection order and custom text
     },
   })
 }, 30_000)
+
+test("automatic answers use the same cardinality contract and resolve ordered selections", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Automatic selections" })
+    const options = ["A", "B"].map(value => ({ value, label: value, description: value }))
+    const questions = [
+      { question: "First", header: "One", options },
+      { question: "Second", header: "Many", options, multiple: true },
+    ]
+    const ask = (answers: string[][]) => Question.ask({ sessionID, questions, automatic: { answers, timeoutMs: 1000 } })
+    await expect(ask([["A"]])).rejects.toThrow("Automatic question answers must cover all 2 questions")
+    await expect(ask([["A", "B"], ["A"]])).rejects.toThrow("Automatic answer 1 must select exactly one option")
+    expect(await ask([["B"], ["B", "A"]])).toEqual([["B"], ["B", "A"]])
+  } })
+})

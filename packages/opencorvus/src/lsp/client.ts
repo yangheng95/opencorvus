@@ -16,10 +16,8 @@ export interface LspRange {
   end: LspPosition
 }
 
-export interface LspLocation {
-  uri: string
-  range: LspRange
-}
+type SyncedDocument = { uri: string; version: number }
+type DiagnosticStatus = "received" | "timeout" | "superseded" | "closed"
 
 export interface LspDiagnostic {
   range: LspRange
@@ -114,7 +112,7 @@ export class LspClient {
   private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
   private writeQueue: Promise<void> = Promise.resolve()
   private documentVersions = new Map<string, number>()
-  private diagnosticsByUri = new Map<string, LspDiagnostic[]>()
+  private diagnosticsByUri = new Map<string, { version: number; diagnostics: LspDiagnostic[] }>()
   private diagnosticWaiters = new Map<string, Set<() => void>>()
   private closed = false
   private exited = false
@@ -252,7 +250,7 @@ export class LspClient {
           definition: { linkSupport: true },
           references: {},
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
-          publishDiagnostics: {},
+          publishDiagnostics: { versionSupport: true },
         },
         workspace: {
           symbol: {},
@@ -402,8 +400,11 @@ export class LspClient {
         const params = message.params as { uri?: string; diagnostics?: LspDiagnostic[]; version?: number }
         if (typeof params.uri === "string" && Array.isArray(params.diagnostics)) {
           const uri = canonicalDocumentUri(params.uri)
-          if (typeof params.version === "number" && params.version < (this.documentVersions.get(uri) ?? 0)) return
-          this.diagnosticsByUri.set(uri, params.diagnostics)
+          // Unversioned diagnostics can only describe an unopened cross-file URI.
+          const version = params.version ?? 0
+          if (!Number.isSafeInteger(version) || version < (this.documentVersions.get(uri) ?? 0) ||
+            version < (this.diagnosticsByUri.get(uri)?.version ?? 0)) return
+          this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics })
           for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
         }
       }
@@ -424,26 +425,26 @@ export class LspClient {
     }
   }
 
-  async syncDocument(filePath: string, text: string, saved = true): Promise<string> {
+  async syncDocument(filePath: string, text: string, saved = true): Promise<SyncedDocument> {
     await this.ready()
     const uri = filePathToUri(filePath)
     const prev = this.documentVersions.get(uri)
-    if (!saved) this.diagnosticsByUri.delete(uri)
+    const version = (prev ?? 0) + 1
+    this.documentVersions.set(uri, version)
+    this.diagnosticsByUri.delete(uri)
+    for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
     if (prev === undefined) {
-      this.documentVersions.set(uri, 1)
       this.sendNotification("textDocument/didOpen", {
         textDocument: {
           uri,
           languageId: languageIdForPath(filePath),
-          version: 1,
+          version,
           text,
         },
       })
     } else {
-      const next = prev + 1
-      this.documentVersions.set(uri, next)
       this.sendNotification("textDocument/didChange", {
-        textDocument: { uri, version: next },
+        textDocument: { uri, version },
         contentChanges: [{ text }],
       })
     }
@@ -451,13 +452,17 @@ export class LspClient {
       textDocument: { uri },
       text,
     })
-    return uri
+    return { uri, version }
   }
 
-  async waitForDiagnostics(uri: string, timeoutMs = 400, signal?: AbortSignal): Promise<LspDiagnostic[]> {
+  async waitForDiagnostics({ uri, version }: SyncedDocument, timeoutMs = 400, signal?: AbortSignal) {
     signal?.throwIfAborted()
-    if (this.closed) return []
-    const receivedTarget = await new Promise<boolean>((resolve, reject) => {
+    const status = (): DiagnosticStatus | undefined => {
+      if (this.closed) return "closed"
+      if (this.documentVersions.get(uri) !== version) return "superseded"
+      if ((this.diagnosticsByUri.get(uri)?.version ?? -1) >= version) return "received"
+    }
+    const result = status() ?? await new Promise<DiagnosticStatus>((resolve, reject) => {
       const waiters = this.diagnosticWaiters.get(uri) ?? new Set<() => void>()
       this.diagnosticWaiters.set(uri, waiters)
       let settled = false
@@ -467,7 +472,7 @@ export class LspClient {
         if (waiters.size === 0) this.diagnosticWaiters.delete(uri)
         signal?.removeEventListener("abort", onAbort)
       }
-      const finish = (hit: boolean) => {
+      const finish = (hit: DiagnosticStatus) => {
         if (settled) return
         settled = true
         cleanup()
@@ -480,21 +485,27 @@ export class LspClient {
         cleanup()
         reject(abortErrorFromSignal(signal!))
       }
-      const onDiagnostic = () => finish(true)
-      const timer = setTimeout(() => finish(false), timeoutMs)
+      const onDiagnostic = () => {
+        const current = status()
+        if (current) finish(current)
+      }
+      const timer = setTimeout(() => finish("timeout"), timeoutMs)
       waiters.add(onDiagnostic)
       signal?.addEventListener("abort", onAbort, { once: true })
     })
     // Allow trailing cross-file publishDiagnostics frames in the next stdio turn to arrive.
-    if (receivedTarget && !this.closed && timeoutMs >= 40) {
+    if (result === "received" && !this.closed && timeoutMs >= 40) {
       signal?.throwIfAborted()
       await new Promise<void>((resolve) => setTimeout(resolve, 15))
     }
-    return this.diagnosticsByUri.get(uri) ?? []
+    signal?.throwIfAborted()
+    const finalStatus = result === "received" ? status() ?? "superseded" : result
+    const cached = finalStatus === "received" ? this.diagnosticsByUri.get(uri) : undefined
+    return { status: finalStatus, version: cached?.version ?? version, diagnostics: cached?.diagnostics ?? [] }
   }
 
   getCachedDiagnostics(filePath: string): LspDiagnostic[] {
-    return this.diagnosticsByUri.get(filePathToUri(filePath)) ?? []
+    return this.diagnosticsByUri.get(filePathToUri(filePath))?.diagnostics ?? []
   }
 
   getOtherFileErrorDiagnostics(
@@ -503,7 +514,7 @@ export class LspClient {
     maxPerFile = 3,
   ): Array<{ filePath: string; totalErrors: number; diagnostics: LspDiagnostic[] }> {
     const out: Array<{ filePath: string; totalErrors: number; diagnostics: LspDiagnostic[] }> = []
-    for (const [uri, diags] of this.diagnosticsByUri.entries()) {
+    for (const [uri, { diagnostics: diags }] of this.diagnosticsByUri.entries()) {
       if (uri === excludeUri) continue
       const errors = diags.filter((item) => item.severity === undefined || item.severity === 1)
       if (errors.length === 0) continue
@@ -519,7 +530,7 @@ export class LspClient {
 
   async definition(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
     signal?.throwIfAborted()
-    const uri = await this.syncDocument(filePath, text, saved)
+    const { uri } = await this.syncDocument(filePath, text, saved)
     return this.sendRequest("textDocument/definition", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
@@ -531,7 +542,7 @@ export class LspClient {
     signal?: AbortSignal,
   ): Promise<unknown> {
     signal?.throwIfAborted()
-    const uri = await this.syncDocument(filePath, text)
+    const { uri } = await this.syncDocument(filePath, text)
     return this.sendRequest(
       "textDocument/references",
       {
@@ -546,13 +557,13 @@ export class LspClient {
 
   async hover(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
     signal?.throwIfAborted()
-    const uri = await this.syncDocument(filePath, text, saved)
+    const { uri } = await this.syncDocument(filePath, text, saved)
     return this.sendRequest("textDocument/hover", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
   async documentSymbols(filePath: string, text: string, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted()
-    const uri = await this.syncDocument(filePath, text)
+    const { uri } = await this.syncDocument(filePath, text)
     return this.sendRequest("textDocument/documentSymbol", { textDocument: { uri } }, this.requestTimeoutMs, signal)
   }
 

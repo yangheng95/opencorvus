@@ -1,3 +1,4 @@
+import { Identifier } from "@/id/id"
 import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import type { TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { createHash } from "node:crypto"
@@ -13,6 +14,9 @@ import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { and, Database, eq, gt, sql } from "@/storage/db"
 import {
   discardEngineArtifactResources,
+  taskArtifactOwnership,
+  ownsTaskArtifactSnapshots,
+  withTaskArtifactPublication,
   verifyTaskArtifactRefsWithSnapshotCatalog,
 } from "@/task-artifact/store"
 import { Filesystem } from "@/util/filesystem"
@@ -75,24 +79,13 @@ export async function recoverTaskArtifactsDuringBootstrap(input: {
 }
 
 /**
- * Recover filesystem publications that could only have been created before a
- * target Task transaction committed. A committed Task always has a durable DB
- * row; a missing row therefore proves its TaskArtifact root is unreachable.
- * Only the TaskArtifact subtree is removed—other runtime ownership remains
- * outside this protocol.
+ * Discovery is only a candidate list. Recheck the owning database under
+ * the Task publication lease before reclaiming an unreachable subtree.
  */
 export async function removeUnreferencedTaskArtifactRoots(input: {
   projectID: string
   projectDirectory: string
 }): Promise<readonly string[]> {
-  const activeTasks = Database.use((db) =>
-    db
-      .select({ id: EngineTaskTable.id })
-      .from(EngineTaskTable)
-      .where(eq(EngineTaskTable.project_id, input.projectID))
-      .all(),
-  )
-  const activeTaskIDs = new Set(activeTasks.map((task) => task.id))
   const tasksRoot = ProjectRuntimePaths.taskCollectionRoot(input.projectDirectory)
   let taskEntries: import("node:fs").Dirent[]
   try {
@@ -104,142 +97,172 @@ export async function removeUnreferencedTaskArtifactRoots(input: {
       throw cause
     }
   }
+  const candidates = new Set(taskEntries.flatMap(entry =>
+    entry.isDirectory() && !entry.isSymbolicLink() && Identifier.schema("task").safeParse(entry.name).success
+      ? [entry.name] : [],
+  ))
+  // Missing directories still require integrity verification if a receipt names them.
+  Database.readSnapshot(db => {
+    for (const table of [EngineArtifactTable, EngineArtifactVersionTable]) {
+      const rows = db.selectDistinct({ id: table.task_id }).from(table)
+        .innerJoin(EngineTaskTable, eq(EngineTaskTable.id, table.task_id))
+        .where(and(eq(EngineTaskTable.project_id, input.projectID), gt(table.catalog_resource_count, 0))).all()
+      for (const row of rows) {
+        const directory = taskPrimaryProjectRoot(row.id, { activeProjectID: input.projectID })
+        if (Filesystem.normalizeForCompare(directory) === Filesystem.normalizeForCompare(input.projectDirectory)) {
+          candidates.add(row.id)
+        }
+      }
+    }
+  })
   const removed: string[] = []
-  for (const entry of taskEntries) {
-    if (!entry.isDirectory() || entry.isSymbolicLink() || activeTaskIDs.has(entry.name)) continue
-    const target = path.join(tasksRoot, entry.name, "artifacts")
-    let targetInfo
-    try {
-      targetInfo = await fs.lstat(target)
-    } catch (cause) {
-      if (missing(cause)) continue
-      throw cause
-    }
-    if (!targetInfo.isDirectory() || targetInfo.isSymbolicLink()) {
-      throw new Error(`Unreferenced TaskArtifact recovery target is not a real directory: ${target}`)
-    }
-    await fs.rm(target, { recursive: true, force: false })
-    removed.push(target)
-  }
+  for (const taskID of candidates) {
+    const target = ProjectRuntimePaths.taskArtifactRoot(input.projectDirectory, taskID)
+    await withTaskArtifactPublication([{ projectDirectory: input.projectDirectory, taskID }], async () => {
+      const parent = await fs.lstat(path.dirname(target)).catch(cause => {
+        if (missing(cause)) return undefined
+        throw cause
+      })
+      if (parent && (!parent.isDirectory() || parent.isSymbolicLink())) return
+      const info = await fs.lstat(target).catch(cause => {
+        if (missing(cause)) return undefined
+        throw cause
+      })
+      if (info && (!info.isDirectory() || info.isSymbolicLink())) {
+        throw new Error(`TaskArtifact recovery target is not a real directory: ${target}`)
+      }
+      const owner = info ? await taskArtifactOwnership(target) : "unmarked"
+      if (owner === "foreign") return
+      const row = Database.use(db => db.select({ project: EngineTaskTable.project_id }).from(EngineTaskTable)
+        .where(eq(EngineTaskTable.id, taskID)).get())
+      if (row === undefined && owner === "current" && await ownsTaskArtifactSnapshots(target)) {
+        if (await taskArtifactOwnership(target) !== "current") return
+        const stillUnreferenced = Database.readSnapshot(db =>
+          !db.select({ id: EngineTaskTable.id }).from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get() &&
+          [EngineArtifactTable, EngineArtifactVersionTable].every(table =>
+            !db.select({ id: table.task_id }).from(table).where(eq(table.task_id, taskID)).get(),
+          ),
+        )
+        if (!stillUnreferenced) return
+        await fs.rm(target, { recursive: true, force: false })
+        removed.push(target)
+        return
+      }
+      if (row?.project !== input.projectID) return
+      const projectDirectory = taskPrimaryProjectRoot(taskID, { activeProjectID: input.projectID })
+      if (Filesystem.normalizeForCompare(projectDirectory) !== Filesystem.normalizeForCompare(input.projectDirectory)) return
 
-  for (const task of activeTasks) {
-    const projectDirectory = taskPrimaryProjectRoot(task.id, { activeProjectID: input.projectID })
-    if (
-      Filesystem.normalizePath(path.resolve(projectDirectory)) !==
-      Filesystem.normalizePath(path.resolve(input.projectDirectory))
-    ) {
-      continue
-    }
-    const envelopeRows = Database.transaction((db) => [
-      ...db
-        .select({
-          id: EngineArtifactTable.id,
-          revision: EngineArtifactTable.catalog_revision,
-          rawPayload: sql<Uint8Array>`CAST(COALESCE(${EngineArtifactTable.payload}, 'null') AS BLOB)`,
-          payloadSHA256: EngineArtifactTable.payload_sha256,
-        })
-        .from(EngineArtifactTable)
-        .where(
-          and(
-            eq(EngineArtifactTable.task_id, task.id),
-            gt(EngineArtifactTable.catalog_resource_count, 0),
-          ),
-        )
-        .all(),
-      ...db
-        .select({
-          id: EngineArtifactVersionTable.artifact_id,
-          revision: EngineArtifactVersionTable.catalog_revision,
-          rawPayload: sql<Uint8Array>`CAST(COALESCE(${EngineArtifactVersionTable.payload}, 'null') AS BLOB)`,
-          payloadSHA256: EngineArtifactVersionTable.payload_sha256,
-        })
-        .from(EngineArtifactVersionTable)
-        .where(
-          and(
-            eq(EngineArtifactVersionTable.task_id, task.id),
-            gt(EngineArtifactVersionTable.catalog_resource_count, 0),
-          ),
-        )
-        .all(),
-    ])
-    const authority = {
-      projectID: input.projectID,
-      projectDirectory,
-      taskID: task.id,
-    }
-    const referencedSnapshots = new Map<string, string>()
-    const referencedResources = new Map<
-      string,
-      {
-        artifactID: string
-        resource: TaskArtifactRef
+      const envelopeRows = Database.readSnapshot((db) => [
+        ...db
+          .select({
+            id: EngineArtifactTable.id,
+            revision: EngineArtifactTable.catalog_revision,
+            rawPayload: sql<Uint8Array>`CAST(COALESCE(${EngineArtifactTable.payload}, 'null') AS BLOB)`,
+            payloadSHA256: EngineArtifactTable.payload_sha256,
+          })
+          .from(EngineArtifactTable)
+          .where(
+            and(
+              eq(EngineArtifactTable.task_id, taskID),
+              gt(EngineArtifactTable.catalog_resource_count, 0),
+            ),
+          )
+          .all(),
+        ...db
+          .select({
+            id: EngineArtifactVersionTable.artifact_id,
+            revision: EngineArtifactVersionTable.catalog_revision,
+            rawPayload: sql<Uint8Array>`CAST(COALESCE(${EngineArtifactVersionTable.payload}, 'null') AS BLOB)`,
+            payloadSHA256: EngineArtifactVersionTable.payload_sha256,
+          })
+          .from(EngineArtifactVersionTable)
+          .where(
+            and(
+              eq(EngineArtifactVersionTable.task_id, taskID),
+              gt(EngineArtifactVersionTable.catalog_resource_count, 0),
+            ),
+          )
+          .all(),
+      ])
+      const authority = {
+        projectID: input.projectID,
+        projectDirectory,
+        taskID,
       }
-    >()
-    for (const row of envelopeRows) {
-      if (createHash("sha256").update(row.rawPayload).digest("hex") !== row.payloadSHA256) {
-        throw new Error(
-          `TaskArtifact recovery found corrupt Engine Artifact payload identity: ${row.id}@${row.revision}`,
-        )
-      }
-      let decoded: unknown
-      try {
-        decoded = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(row.rawPayload))
-      } catch (cause) {
-        throw new Error(
-          `TaskArtifact recovery found invalid Engine Artifact envelope bytes: ${row.id}@${row.revision}`,
-          { cause },
-        )
-      }
-      const envelope = EngineArtifactEnvelopeSchema.parse(decoded)
-      for (const resource of envelope.resources) {
-        if (resource.snapshot.project_id !== input.projectID || resource.snapshot.task_id !== task.id) {
+      const referencedSnapshots = new Map<string, string>()
+      const referencedResources = new Map<
+        string,
+        {
+          artifactID: string
+          resource: TaskArtifactRef
+        }
+      >()
+      for (const row of envelopeRows) {
+        if (createHash("sha256").update(row.rawPayload).digest("hex") !== row.payloadSHA256) {
           throw new Error(
-            `TaskArtifact recovery found a non-target-owned resource in Engine Artifact ${row.id}@${row.revision}`,
+            `TaskArtifact recovery found corrupt Engine Artifact payload identity: ${row.id}@${row.revision}`,
           )
         }
-        const identity = JSON.stringify(resource.snapshot)
-        const previous = referencedSnapshots.get(resource.snapshot.snapshot_id)
-        if (previous && previous !== identity) {
+        let decoded: unknown
+        try {
+          decoded = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(row.rawPayload))
+        } catch (cause) {
           throw new Error(
-            `TaskArtifact recovery found conflicting identities for snapshot ${resource.snapshot.snapshot_id}`,
+            `TaskArtifact recovery found invalid Engine Artifact envelope bytes: ${row.id}@${row.revision}`,
+            { cause },
           )
         }
-        referencedSnapshots.set(resource.snapshot.snapshot_id, identity)
-        referencedResources.set(JSON.stringify(resource), {
-          artifactID: `${row.id}@${row.revision}`,
-          resource,
-        })
+        const envelope = EngineArtifactEnvelopeSchema.parse(decoded)
+        for (const resource of envelope.resources) {
+          if (resource.snapshot.project_id !== input.projectID || resource.snapshot.task_id !== taskID) {
+            throw new Error(
+              `TaskArtifact recovery found a non-target-owned resource in Engine Artifact ${row.id}@${row.revision}`,
+            )
+          }
+          const identity = JSON.stringify(resource.snapshot)
+          const previous = referencedSnapshots.get(resource.snapshot.snapshot_id)
+          if (previous && previous !== identity) {
+            throw new Error(
+              `TaskArtifact recovery found conflicting identities for snapshot ${resource.snapshot.snapshot_id}`,
+            )
+          }
+          referencedSnapshots.set(resource.snapshot.snapshot_id, identity)
+          referencedResources.set(JSON.stringify(resource), {
+            artifactID: `${row.id}@${row.revision}`,
+            resource,
+          })
+        }
       }
-    }
-    const { records, firstFailure } = await verifyTaskArtifactRefsWithSnapshotCatalog(
-      authority,
-      [...referencedResources.values()],
-      (entry) => entry.resource,
-    )
-    if (firstFailure) {
-      const { artifactID, resource } = firstFailure.item
-      throw new Error(
-        `TaskArtifact recovery found an invalid resource reference in Engine Artifact ${artifactID}: ${resource.tree}/${resource.path}`,
-        { cause: firstFailure.error },
+      const { records, firstFailure } = await verifyTaskArtifactRefsWithSnapshotCatalog(
+        authority,
+        [...referencedResources.values()],
+        (entry) => entry.resource,
       )
-    }
-    const committedSnapshotIDs = new Set(records.map((record) => record.identity.snapshot_id))
-    for (const [snapshotID] of referencedSnapshots) {
-      if (!committedSnapshotIDs.has(snapshotID)) {
-        throw new Error(`TaskArtifact recovery found a missing referenced snapshot: ${snapshotID}`)
-      }
-    }
-    for (const record of records) {
-      const referencedIdentity = referencedSnapshots.get(record.identity.snapshot_id)
-      if (referencedIdentity && referencedIdentity !== JSON.stringify(record.identity)) {
+      if (firstFailure) {
+        const { artifactID, resource } = firstFailure.item
         throw new Error(
-          `TaskArtifact recovery found a stale referenced snapshot identity: ${record.identity.snapshot_id}`,
+          `TaskArtifact recovery found an invalid resource reference in Engine Artifact ${artifactID}: ${resource.tree}/${resource.path}`,
+          { cause: firstFailure.error },
         )
       }
-      if (record.manifest.snapshot_kind !== "engine_resource" || referencedIdentity) continue
-      await discardEngineArtifactResources({ ...authority, snapshot: record.identity })
-      removed.push(ProjectRuntimePaths.taskArtifactSnapshotRoot(projectDirectory, task.id, record.identity.snapshot_id))
-    }
+      const committedSnapshotIDs = new Set(records.map((record) => record.identity.snapshot_id))
+      for (const [snapshotID] of referencedSnapshots) {
+        if (!committedSnapshotIDs.has(snapshotID)) {
+          throw new Error(`TaskArtifact recovery found a missing referenced snapshot: ${snapshotID}`)
+        }
+      }
+      for (const record of records) {
+        const referencedIdentity = referencedSnapshots.get(record.identity.snapshot_id)
+        if (referencedIdentity && referencedIdentity !== JSON.stringify(record.identity)) {
+          throw new Error(
+            `TaskArtifact recovery found a stale referenced snapshot identity: ${record.identity.snapshot_id}`,
+          )
+        }
+        if (record.manifest.snapshot_kind !== "engine_resource" || referencedIdentity) continue
+        if (!await discardEngineArtifactResources({ ...authority, snapshot: record.identity })) continue
+        removed.push(ProjectRuntimePaths.taskArtifactSnapshotRoot(projectDirectory, taskID, record.identity.snapshot_id))
+      }
+    })
   }
   return Object.freeze(removed.sort((left, right) => Buffer.from(left).compare(Buffer.from(right))))
 }

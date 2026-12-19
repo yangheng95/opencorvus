@@ -46,7 +46,7 @@ export namespace TodoStore {
       }
       return revision
     })
-    await Bus.publish(Todo.Event.Updated, { sessionID: input.sessionID, todos: sanitizedTodos, updatedAt })
+    await Bus.publishAfterCommit(Todo.Event.Updated, { sessionID: input.sessionID, todos: sanitizedTodos, updatedAt })
     return sanitizedTodos
   }
 
@@ -69,7 +69,7 @@ export namespace TodoStore {
     const sessionIDs = [...new Set(sessionIDsInput.map((sessionID) => sessionID.trim()).filter(Boolean))]
     const snapshots = new Map<string, Snapshot>(sessionIDs.map((sessionID) => [sessionID, { todos: [], updatedAt: 0 }]))
     if (sessionIDs.length === 0) return snapshots
-    const [rows, revisions] = Database.use((db) => {
+    const [rows, revisions] = Database.readSnapshot((db) => {
       const fetchedRows: (typeof TodoTable.$inferSelect)[] = []
       const fetchedRevisions: (typeof TodoSnapshotTable.$inferSelect)[] = []
       for (let index = 0; index < sessionIDs.length; index += TODO_QUERY_CHUNK_SIZE) {

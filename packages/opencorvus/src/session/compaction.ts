@@ -711,7 +711,7 @@ export namespace SessionCompaction {
         )
       }
       const parts =
-        info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(info)
+        CompactionHandoff.isCheckpoint(msg)
           ? Message.compactionContinuationTextParts(msg.parts)
           : msg.parts
       for (const { part, index } of indexedUserParts(parts)) {
@@ -1569,8 +1569,21 @@ export namespace SessionCompaction {
       },
     })) as Message.Assistant
 
+    const marker = {
+      messageID: msg.id,
+      sessionID: input.sessionID,
+      type: "compaction",
+      auto: input.auto,
+      overflow: input.overflow ?? compactionPart?.overflow,
+      focus: input.focus ?? compactionPart?.focus,
+      tail_start_id: selected.tail_start_id,
+      anchor_id: selected.anchor_id,
+      covered_parts: coveredParts,
+    } satisfies Omit<Message.CompactionPart, "id">
+
     const processor = SessionProcessor.create({
       assistantMessage: msg,
+      compactionCheckpoint: marker,
       sessionID: input.sessionID,
       model,
       abort,
@@ -1814,22 +1827,7 @@ export namespace SessionCompaction {
     if (processor.message.error) {
       return { status: "failed", error: processFailureError(processor.message.error) } satisfies ProcessFailure
     }
-    const marker = {
-      id: Identifier.ascending("part"),
-      messageID: processor.message.id,
-      sessionID: input.sessionID,
-      type: "compaction",
-      auto: input.auto,
-      overflow: input.overflow ?? compactionPart?.overflow,
-      focus: input.focus ?? compactionPart?.focus,
-      tail_start_id: selected.tail_start_id,
-      anchor_id: selected.anchor_id,
-      covered_parts: coveredParts,
-    } satisfies Message.CompactionPart
-
-    await Session.publishCompactionCheckpoint({ info: processor.message, part: marker })
-
-    await Bus.publish(Event.Compacted, { sessionID: input.sessionID })
+    await Bus.publishAfterCommit(Event.Compacted, { sessionID: input.sessionID })
 
     return {
       status: "completed",

@@ -321,10 +321,9 @@ async function documentDiagnostics(
     const client = await getOrStartClient({ ...input, resolvedSpec: spec })
     signal?.throwIfAborted()
     if (!client) return
-    const uri = await client.syncDocument(input.filePath, input.content)
+    const document = await client.syncDocument(input.filePath, input.content)
     const timeout = (input.config && input.config.diagnostics_timeout_ms) || (mode === "edit" ? DEFAULT_DIAGNOSTICS_TIMEOUT_MS : 800)
-    const diagnostics = await client.waitForDiagnostics(uri, timeout, signal)
-    return { client, uri, diagnostics }
+    return { client, uri: document.uri, ...await client.waitForDiagnostics(document, timeout, signal) }
   }
   const [local, server] = await Promise.all([
     javascriptBindingDiagnostics(path.extname(input.filePath).toLowerCase(), input.content).catch(() => undefined),
@@ -347,11 +346,13 @@ async function postEditDiagnostics(input: DiagnosticDocument): Promise<string> {
   if (input.config === false || input.config?.enabled === false) return ""
   const { diagnostics, server } = await documentDiagnostics(input, findServerForFile(input.filePath, input.config), "edit")
   const primary = formatDiagnosticsFeedback(input.filePath, diagnostics, input.workspaceRoot)
-  const crossFile = server && formatCrossFileDiagnosticsFeedback(
+  const crossFile = server?.status === "received" && formatCrossFileDiagnosticsFeedback(
     server.client.getOtherFileErrorDiagnostics(server.uri, 5, 3),
     input.workspaceRoot,
   )
-  return [primary, crossFile].filter(Boolean).join("\n")
+  const warning = server && server.status !== "received"
+    ? `Language server diagnostics for ${input.filePath} version ${server.version}: ${server.status}.` : ""
+  return [primary, crossFile, warning].filter(Boolean).join("\n")
 }
 
 function unavailableServer(filePath: string) {
@@ -373,18 +374,13 @@ async function queryCodeIntelligence(input: {
   input.signal?.throwIfAborted()
   if (input.action === "workspace_symbols") {
     const prefix = `${canonicalWorkspaceKey(input.workspaceRoot)}\0`
-    const existing = [...activeClients.entries()].find(
-      ([key, entry]) => key.startsWith(prefix) && !entry.client.isClosed,
-    )?.[1].client
-    const client =
-      existing ??
-      (input.filePath
-        ? await getOrStartClient({
-            workspaceRoot: input.workspaceRoot,
-            filePath: input.filePath,
-            config: input.config,
-          })
-        : undefined)
+    const client = input.filePath
+      ? await getOrStartClient({
+          workspaceRoot: input.workspaceRoot, filePath: input.filePath, config: input.config,
+        })
+      : [...activeClients.entries()].find(
+          ([key, entry]) => key.startsWith(prefix) && !entry.client.isClosed,
+        )?.[1].client
     input.signal?.throwIfAborted()
     if (!client) {
       throw new Error(
@@ -422,6 +418,7 @@ async function queryCodeIntelligence(input: {
       ...checks,
       result: {
         uri: server?.uri ?? filePathToUri(absPath),
+        ...(server ? { diagnosticStatus: server.status, version: server.version } : {}),
         file: absPath,
         ...checks,
         diagnostics,
@@ -520,15 +517,16 @@ async function inspectDocument(input: EditorDocument, file: string, resolved?: L
     file: input.path, server: "ts", diagnostics: scripts.diagnostics(input.workspaceRoot, file, input.content, service.idle),
   }
   const { client, text } = service
-  const uri = await client.syncDocument(file, text, false)
+  const document = await client.syncDocument(file, text, false)
   const timeout = (input.config && input.config.diagnostics_timeout_ms) || DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS
-  for (const item of (await client.waitForDiagnostics(uri, timeout, input.signal)).slice(0, scripts.maxDiagnostics)) {
+  const result = await client.waitForDiagnostics(document, timeout, input.signal)
+  for (const item of result.diagnostics.slice(0, scripts.maxDiagnostics)) {
     diagnostics.push({
       ...editorRange(item.range), message: item.message, source: item.source ?? client.id, code: item.code,
       severity: item.severity === 2 ? "warning" : item.severity === 3 ? "info" : item.severity === 4 ? "hint" : "error",
     })
   }
-  return { file: input.path, server: client.id, diagnostics }
+  return { file: input.path, server: client.id, diagnostics, diagnosticStatus: result.status, version: result.version }
 }
 
 async function diagnosticsForEditor(input: EditorDocument) {

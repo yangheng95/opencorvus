@@ -1,3 +1,4 @@
+import { fileMutations } from "./file-mutations"
 import z from "zod"
 import * as path from "path"
 import { formattingFeedback, toolTextChange } from "./text-change"
@@ -61,27 +62,27 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const taskFileHost = executionFiles(ctx)
     const scope = await writeScope(ctx)
     const seenSourcePaths = new Set<string>()
+    const physicalTargets = new Map<string, string>()
     const seenDestPaths = new Set<string>()
 
     // Phase 1: Complete pre-verification of all files, permissions, UTF-8 validity,
     // read-before-edit revision concurrency, and hunk replacements BEFORE any disk write.
     for (const hunk of hunks) {
       const filePath = resolvePatchTargetPath(hunk.path)
-      if (seenSourcePaths.has(filePath)) {
+      const key = FileTime.revisionKey(filePath)
+      if (seenSourcePaths.has(key) || seenDestPaths.has(key)) {
         throw new Error(
           `apply_patch verification failed: duplicate section for ${filePath}; combine all hunks for one file into a single section`,
         )
       }
-      seenSourcePaths.add(filePath)
+      seenSourcePaths.add(key)
+      physicalTargets.set(filePath, key)
       await assertExternalDirectory(ctx, filePath)
       await scope.checkWrite(filePath)
 
       switch (hunk.type) {
         case "add": {
-          if (seenDestPaths.has(filePath)) {
-            throw new Error(`apply_patch verification failed: duplicate target path ${filePath}`)
-          }
-          seenDestPaths.add(filePath)
+          seenDestPaths.add(key)
           await Patch.assertNewFileTargetDoesNotExist(filePath, "Add File", taskFileHost)
           const newContent =
             hunk.contents.length === 0 || hunk.contents.endsWith("\n") ? hunk.contents : `${hunk.contents}\n`
@@ -112,10 +113,12 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
 
           const movePath = hunk.move_path ? resolvePatchTargetPath(hunk.move_path) : undefined
           if (movePath) {
-            if (seenDestPaths.has(movePath)) {
+            const moveKey = FileTime.revisionKey(movePath)
+            if (seenDestPaths.has(moveKey) || seenSourcePaths.has(moveKey)) {
               throw new Error(`apply_patch verification failed: duplicate Move to target ${movePath}`)
             }
-            seenDestPaths.add(movePath)
+            seenDestPaths.add(moveKey)
+            physicalTargets.set(movePath, moveKey)
             await assertExternalDirectory(ctx, movePath)
             await scope.checkWrite(movePath)
             await Patch.assertNewFileTargetDoesNotExist(movePath, "Move to", taskFileHost)
@@ -166,13 +169,18 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const formatting: string[] = []
     const checkpointEntries: FileCheckpointChange[] = []
     const lspTargets: Array<{ filePath: string; content: string }> = []
-    const allLockPaths = [...new Set(fileChanges.flatMap((c) => (c.movePath ? [c.filePath, c.movePath] : [c.filePath])))]
+    const allLockPaths = [...physicalTargets.keys()]
 
     // Phase 2: Transactional commit under deterministic sorted multi-file locks.
     // If any file mutation or formatter fails mid-patch, roll back all prior
     // mutations in reverse order before rethrowing so the workspace never splits.
     const checkpointWarning = await FileTime.withLocks(allLockPaths, async () => {
-        for (const target of allLockPaths) await File.assertEditableTarget(target)
+        for (const [target, key] of physicalTargets) {
+          if (FileTime.revisionKey(target) !== key) {
+            throw new Error(`apply_patch verification failed: physical target changed for ${target}`)
+          }
+          await File.assertEditableTarget(target)
+        }
         for (const change of fileChanges) {
           if (change.oldBytes) {
             await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes, taskFileHost)
@@ -184,7 +192,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
         }
 
-        const rollbacks: Array<() => Promise<void>> = []
+        const mutations = fileMutations(taskFileHost, ctx)
         const updates: CommittedFileChange[] = []
         try {
           for (const change of fileChanges) {
@@ -196,23 +204,13 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               case "add":
                 await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
                 submittedBytes = Buffer.from(change.newContent, "utf8")
-                await taskFileHost.writeFile(change.filePath, submittedBytes, { flag: "wx" })
-                rollbacks.push(async () => {
-                  await taskFileHost.rm(change.filePath).catch(() => undefined)
-                })
+                await mutations.create(change.filePath, submittedBytes)
                 updates.push({ file: change.filePath, event: "add" })
                 break
 
               case "update":
                 submittedBytes = Buffer.from(change.newContent, "utf8")
-                await taskFileHost.writeFile(change.filePath, submittedBytes)
-                if (change.oldBytes) {
-                  const restoreBytes = change.oldBytes
-                  rollbacks.push(async () => {
-                    await taskFileHost.writeFile(change.filePath, restoreBytes)
-                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes, ctx.messageID)
-                  })
-                }
+                await mutations.update(change.filePath, change.oldBytes!, submittedBytes)
                 updates.push({ file: change.filePath, event: "change" })
                 break
 
@@ -221,40 +219,22 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                   const destPath = change.movePath
                   await taskFileHost.mkdir(path.dirname(destPath), { recursive: true })
                   submittedBytes = Buffer.from(change.newContent, "utf8")
-                  await taskFileHost.writeFile(destPath, submittedBytes, { flag: "wx" })
-                  rollbacks.push(async () => {
-                    await taskFileHost.rm(destPath).catch(() => undefined)
-                  })
-                  await taskFileHost.rm(change.filePath)
-                  if (change.oldBytes) {
-                    const restoreBytes = change.oldBytes
-                    rollbacks.push(async () => {
-                      await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
-                      await taskFileHost.writeFile(change.filePath, restoreBytes)
-                      FileTime.read(ctx.sessionID, change.filePath, restoreBytes, ctx.messageID)
-                    })
-                  }
+                  await mutations.create(destPath, submittedBytes)
+                  await mutations.remove(change.filePath, change.oldBytes!)
                   updates.push({ file: change.filePath, event: "unlink" })
                   updates.push({ file: destPath, event: "add" })
                 }
                 break
 
               case "delete":
-                await taskFileHost.rm(change.filePath)
-                if (change.oldBytes) {
-                  const restoreBytes = change.oldBytes
-                  rollbacks.push(async () => {
-                    await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
-                    await taskFileHost.writeFile(change.filePath, restoreBytes)
-                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes, ctx.messageID)
-                  })
-                }
+                await mutations.remove(change.filePath, change.oldBytes!)
                 updates.push({ file: change.filePath, event: "unlink" })
                 break
             }
 
             if (edited) {
               const formatted = await Format.file(edited, processAuthority, { trigger: "tool_write" })
+              if (typeof formatted === "object") formatting.push(formatted.warning)
               const afterBytes = formatted || !submittedBytes ? await taskFileHost.readFile(edited) : submittedBytes
               const committed = afterBytes.toString("utf-8")
               formatting.push(formattingFeedback(edited, change.newContent, committed))
@@ -291,26 +271,22 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             comparedFiles.push(comparison(change))
           }
         } catch (commitError) {
-          for (let index = rollbacks.length - 1; index >= 0; index -= 1) {
-            await rollbacks[index]!().catch(() => undefined)
-          }
-          comparedFiles.length = 0
-          checkpointEntries.length = 0
-          throw commitError
+          return mutations.rollback(commitError)
         }
 
         metadata = {
           files: comparedFiles,
           diff: comparedFiles.map((file) => file.diff + "\n").join(""),
         }
-        ctx.metadata({ metadata })
-        await publishFileChanges(processAuthority, updates)
-        return FileCheckpoints.recordCommitted({
+        const warning = await FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
           tool: "apply_patch",
           files: checkpointEntries,
         })
+        ctx.metadata({ metadata })
+        await publishFileChanges(processAuthority, updates)
+        return warning
       }, ctx.abort)
 
     const lspFeedback = (

@@ -1379,6 +1379,7 @@ export namespace ACP {
         }
         const response = await this.config.sdk.session.summarize({
           sessionID,
+          focus: cmd.args || undefined,
           directory,
           providerID: model.providerID,
           modelID: model.modelID,

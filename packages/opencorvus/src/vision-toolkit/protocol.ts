@@ -3,7 +3,6 @@ import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
 
 export const VISION_TOOLKIT_TOOL_IDS = ["vision_inspect"] as const
-export type VisionToolkitToolID = (typeof VISION_TOOLKIT_TOOL_IDS)[number]
 export const VISION_TOOLKIT_TOOL_ID_SET = new Set<string>(VISION_TOOLKIT_TOOL_IDS)
 
 export const MAX_VISION_IMAGE_DIMENSION = 16_384
@@ -37,7 +36,6 @@ export class VisionToolkitError extends NamedError.create(
 }
 
 export const VisionInspectActionSchema = z.enum(["inspect", "grid", "diff"])
-export type VisionInspectAction = z.infer<typeof VisionInspectActionSchema>
 
 export const VisionInspectParamsSchema = z
   .object({

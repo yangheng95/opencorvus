@@ -28,8 +28,6 @@ import { controlPromptProjection, controlToolContext } from "@/control/prompt"
 import { Instance } from "../project/instance"
 import { InstanceLifecycleContext } from "../project/instance-lifecycle-context"
 import { Bus } from "../bus"
-import { ProviderTransform } from "../provider/transform"
-import { ProviderSchema } from "../provider/schema"
 import { ConversationCapability } from "@/conversation/capability"
 import type { RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { SystemPrompt } from "./system"
@@ -381,13 +379,6 @@ export namespace SessionLoop {
     })
   }
 
-  export function normalizeToolSchemaForProvider<T>(
-    model: Provider.Model,
-    rawJsonSchema: T,
-  ): ReturnType<typeof ProviderTransform.schema> {
-    return ProviderSchema.normalize(model, rawJsonSchema as never)
-  }
-
   export type ProviderToolSource = SurfaceProviderToolSource
   export const ToolInputSchemaError = ToolInputSchemaErrorImpl
   export const providerBoundInputSchema = providerBoundInputSchemaImpl
@@ -509,8 +500,7 @@ export namespace SessionLoop {
     if (
       summary.info.role !== "assistant" ||
       summary.info.parentID !== input.sourceMessageID ||
-      !CompactionHandoff.isValidSummaryMessage(summary.info) ||
-      !summary.parts.some((part) => part.type === "compaction")
+      !CompactionHandoff.isCheckpoint(summary)
     ) {
       throw new Error(
         `Session ${input.sessionID} summary control ${input.controlID} result ${summaryMessageID} is not its valid summary`,

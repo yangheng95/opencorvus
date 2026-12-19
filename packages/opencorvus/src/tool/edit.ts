@@ -1,3 +1,4 @@
+import { fileMutations } from "./file-mutations"
 import z from "zod"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -107,6 +108,7 @@ export const EditTool = Tool.define("edit", {
     let status: "added" | "modified" = "modified"
     const checkpointWarning = await FileTime.withLock(filePath, async () => {
       await File.assertEditableTarget(filePath)
+      const mutations = fileMutations(files, ctx)
       if (hunks.length === 1 && hunks[0]!.oldString === "") {
         const creationContent = hunks[0]!.newString
         status = "added"
@@ -123,10 +125,11 @@ export const EditTool = Tool.define("edit", {
         await files.mkdir(path.dirname(filePath), { recursive: true })
         ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(creationContent, "utf8")
-        await files.writeFile(filePath, submittedBytes, { flag: "wx" })
+        await mutations.create(filePath, submittedBytes)
         let afterBytes: Uint8Array
         try {
           const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
+          if (typeof formatted === "object") formatting = formatted.warning
           if (formatted) {
             afterBytes = await files.readFile(filePath)
             contentNew = Buffer.from(afterBytes).toString("utf8")
@@ -135,18 +138,18 @@ export const EditTool = Tool.define("edit", {
             contentNew = submittedBytes.toString("utf8")
           }
         } catch (createError) {
-          await files.rm(filePath).catch(() => undefined)
-          throw createError
+          return mutations.rollback(createError)
         }
-        formatting = formattingFeedback(filePath, creationContent, contentNew)
-        await publishFileChanges(processAuthority, [{ file: filePath, event: "add" }])
+        formatting = [formatting, formattingFeedback(filePath, creationContent, contentNew)].filter(Boolean).join("\n")
         FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
-        return FileCheckpoints.recordCommitted({
+        const warning = await FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
           tool: "edit",
           files: [{ filePath, existedBefore: false, afterBytes }],
         })
+        await publishFileChanges(processAuthority, [{ file: filePath, event: "add" }])
+        return warning
       }
 
       const stats = await files.stat(filePath).catch(() => undefined)
@@ -176,10 +179,11 @@ export const EditTool = Tool.define("edit", {
 
       const submittedBytes = Buffer.from(submitted, "utf8")
       ctx.abort.throwIfAborted()
-      await files.writeFile(filePath, submittedBytes)
+      await mutations.update(filePath, beforeBytes, submittedBytes)
       let afterBytes: Uint8Array
       try {
         const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
+        if (typeof formatted === "object") formatting = formatted.warning
         if (formatted) {
           afterBytes = await files.readFile(filePath)
           contentNew = Buffer.from(afterBytes).toString("utf8")
@@ -188,19 +192,18 @@ export const EditTool = Tool.define("edit", {
           contentNew = submittedBytes.toString("utf8")
         }
       } catch (editError) {
-        await files.writeFile(filePath, beforeBytes).catch(() => undefined)
-        FileTime.read(ctx.sessionID, filePath, beforeBytes, ctx.messageID)
-        throw editError
+        return mutations.rollback(editError)
       }
-      formatting = formattingFeedback(filePath, submitted, contentNew)
-      await publishFileChanges(processAuthority, [{ file: filePath, event: "change" }])
+      formatting = [formatting, formattingFeedback(filePath, submitted, contentNew)].filter(Boolean).join("\n")
       FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
-      return FileCheckpoints.recordCommitted({
+      const warning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
         tool: "edit",
         files: [{ filePath, existedBefore: true, beforeBytes, afterBytes }],
       })
+      await publishFileChanges(processAuthority, [{ file: filePath, event: "change" }])
+      return warning
     }, ctx.abort)
 
     const lspDiagnostics = await LspManager.postEditDiagnostics({

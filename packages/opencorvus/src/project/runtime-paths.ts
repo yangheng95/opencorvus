@@ -309,10 +309,6 @@ export namespace ProjectRuntimePaths {
     return taskAbsolute(projectDir, taskID, "browser-preview", identitySegment(jobID))
   }
 
-  export function browserPreviewJobRelative(taskID: string, jobID: string, ...parts: string[]): string {
-    return taskRelative(taskID, "browser-preview", identitySegment(jobID), ...parts)
-  }
-
   export function tasklessAcceptancePaths(projectDir: string): {
     root: string
     checkWorkspaces: string
@@ -326,19 +322,6 @@ export namespace ProjectRuntimePaths {
 
   export function docsRoot(projectDir: string, taskID: string): string {
     return taskAbsolute(projectDir, taskID, "documents")
-  }
-
-  export function docsPaths(
-    projectDir: string,
-    taskID: string,
-  ): Record<"prds" | "plans" | "goals" | "evaluations", string> {
-    const root = docsRoot(projectDir, taskID)
-    return {
-      prds: path.join(root, "prds"),
-      plans: path.join(root, "plans"),
-      goals: path.join(root, "goals"),
-      evaluations: path.join(root, "evaluations"),
-    }
   }
 
   export function eventLogPath(projectDir: string, taskID: string): { ndjson: string; timeline: string } {
@@ -399,10 +382,6 @@ export namespace ProjectRuntimePaths {
     const taskID = typedIdentitySegment("task", input.taskID)
     const sessionID = typedIdentitySegment("session", input.sessionID)
     return `opencorvus/s/${scopedKey("task-session", taskSessionKey(taskID, sessionID))}`
-  }
-
-  export function ownershipRoot(projectDir: string): string {
-    return taskCollectionRoot(projectDir)
   }
 
   export function ownershipPaths(

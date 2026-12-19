@@ -1,3 +1,6 @@
+import { Bus } from "@/bus"
+import { analyzeMessages } from "@/session/context-diagnostics"
+import { latestActiveCompactionCheckpoint } from "@/runtime/turn-budget"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { isStepCount, tool } from "ai"
 import z from "zod"
@@ -702,6 +705,20 @@ describe("real local streaming compaction transport", () => {
               retained.push(await assistant(session.id, next.id, "Verified the requested source.", true))
             const original = expected === "not_smaller" ? await Message.filterCompacted(MessageStore.stream(session.id)) : []
             const control = await SessionCompaction.create({ sessionID: session.id, source: next, auto: true })
+            const publish = Session.publishCompactionCheckpoint
+            const drafts: unknown[] = []
+            using observed = spyOn(Session, "publishCompactionCheckpoint").mockImplementation(
+              Object.assign(async (input: Parameters<typeof publish>[0]) => {
+                const row = MessageStore.info({ sessionID: session.id, messageID: input.info.id })
+                if (row.role === "assistant") drafts.push({ summary: row.summary, time: row.time.completed ?? "open" })
+                return publish(input)
+              }, publish),
+            )
+            const notify = Bus.publish
+            using notifications = spyOn(Bus, "publish").mockImplementation((event, properties, options) => {
+              if (event.type === SessionCompaction.Event.Compacted.type) throw new Error("observer offline")
+              return notify(event, properties, options)
+            })
             let outcome: unknown
             try {
               outcome = await SessionLoop.TestHooks.executeCompactionControl({
@@ -771,7 +788,14 @@ describe("real local streaming compaction transport", () => {
               })
               const replies = [...transcript.matchAll(/<message id="([^"]+)"[^>]+ parent_id="([^"]+)"/g)]
               expect(replies.map(([, id, parent]) => [id, parent])).toContainEqual([retained[0]!.id, next.id])
-              expect(summary.info).toMatchObject({ finish: "stop", summary: true })
+              expect(drafts).toEqual([{ summary: false, time: "open" }])
+              expect(summary.info).toMatchObject({ finish: "stop", summary: true, time: { completed: expect.any(Number) } })
+              expect(latestActiveCompactionCheckpoint(history)?.info.id).toBe(summary.info.id)
+              const incomplete = history.map(row => row.info.id === summary.info.id
+                ? { ...row, parts: row.parts.filter(part => part.type !== "compaction") } : row)
+              expect(latestActiveCompactionCheckpoint(incomplete)?.info.id).toBe(stable.id)
+              expect(analyzeMessages(session.id, incomplete).compactionCount).toBe(1)
+              expect(analyzeMessages(session.id, history).compactionCount).toBe(2)
               expect(SessionControl.get(control.id)?.status).toBe("consumed")
               const checker = Bun.spawn(
                 [process.execPath, path.resolve(import.meta.dir, "../script/replay-compaction-errors-validator.ts")],

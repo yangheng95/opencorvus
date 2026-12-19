@@ -96,13 +96,6 @@ export namespace AgentTrace {
     return envBytes("OPENCORVUS_AGENT_TRACE_EVENT_MAX_BYTES", DEFAULT_EVENT_BYTES)
   }
 
-  /** Resolve the directory trace files live in. Exposed for callers that need
-   *  to read trace artifacts (overlay debug panel, server `/session/:id/trace`
-   *  route). Mirrors the write path: env override > Instance.directory default. */
-  export function getTraceDir(): string {
-    return traceDir()
-  }
-
   export function getTaskTraceDir(taskID: string): string {
     return taskTraceDir(taskID)
   }
@@ -330,26 +323,25 @@ export namespace AgentTrace {
         summary: summarizePayload(event.payload),
       }
     }
-    const current = taskBlobBytes(taskID)
-    if (current + bytes > taskLimit) {
-      return {
-        tracePayloadTruncated: true,
-        reason: "task_blob_limit",
-        bytes,
-        taskBytes: current,
-        maxTaskBytes: taskLimit,
-        summary: summarizePayload(event.payload),
-      }
-    }
     const sha256 = crypto.createHash("sha256").update(payloadJSON).digest("hex")
     const filename = `${sha256}.json`
     const absolute = path.join(blobDir(taskID), filename)
-    fs.mkdirSync(path.dirname(absolute), { recursive: true })
     if (!fs.existsSync(absolute)) {
+      const current = taskBlobBytes(taskID)
+      if (current + bytes > taskLimit) {
+        return {
+          tracePayloadTruncated: true,
+          reason: "task_blob_limit",
+          bytes,
+          taskBytes: current,
+          maxTaskBytes: taskLimit,
+          summary: summarizePayload(event.payload),
+        }
+      }
+      fs.mkdirSync(path.dirname(absolute), { recursive: true })
       fs.writeFileSync(absolute, payloadJSON, "utf8")
       metrics.blobBytesWritten += bytes
     }
-    metrics.blobRefs++
     return {
       tracePayloadRef: {
         sha256,
@@ -409,11 +401,6 @@ export namespace AgentTrace {
       })
       const bounded = boundedEvent(event)
       const line = safeStringify(bounded) + "\n"
-      metrics.eventsWritten++
-      metrics.bytesWritten += byteLength(line)
-      if (bounded.traceBounded === true) metrics.boundedEvents++
-      const payload = bounded.payload as Record<string, unknown> | undefined
-      if (payload?.tracePayloadTruncated === true) metrics.truncatedPayloads++
       if ("sessionID" in bucket) {
         writeSessionTraceIndex(bucket.sessionID, event.taskID)
       }
@@ -423,6 +410,12 @@ export namespace AgentTrace {
       const file = taskFile(event.taskID)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.appendFileSync(file, line, { encoding: "utf-8" })
+      metrics.eventsWritten++
+      metrics.bytesWritten += byteLength(line)
+      if (bounded.traceBounded === true) metrics.boundedEvents++
+      const payload = bounded.payload as Record<string, unknown> | undefined
+      if (payload?.tracePayloadTruncated === true) metrics.truncatedPayloads++
+      if (payload?.tracePayloadRef) metrics.blobRefs++
     } catch (err) {
       log.warn("trace append failed", {
         ...bucket,
@@ -608,12 +601,6 @@ export namespace AgentTrace {
     const all = readJsonlTail(file)
     all.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0))
     return all
-  }
-
-  /** Project one non-session domain from the bounded canonical task tail. */
-  export function readDomainEvents(domain: string, taskID?: string): TraceEvent[] {
-    if (!domain || !taskID) return []
-    return readTaskEvents(taskID).filter((event) => event.domain === domain && event.sessionID === undefined)
   }
 
   function readJsonlTail(file: string): TraceEvent[] {

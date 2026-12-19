@@ -206,18 +206,19 @@ export namespace Format {
 
   export type FormatTrigger = "explicit" | "tool_write"
 
-  /** Run matching formatters for `file`; returns `true` if at least one formatter executed. */
+  /** false skips rereading. A failed formatter may also have changed the file. */
   export async function file(
     file: string,
     authority: FormatterProcessAuthority,
     options?: { trigger?: FormatTrigger },
-  ): Promise<boolean> {
+  ): Promise<boolean | { warning: string }> {
     if (options?.trigger === "tool_write" && !(await currentState()).autoFormatOnToolWrite) {
       return false
     }
     const ext = path.extname(file)
     const formatters = await getFormatter(ext, authority)
     if (formatters.length === 0) return false
+    const warnings: string[] = []
     log.info("formatting", { file })
 
     for (const item of formatters) {
@@ -230,11 +231,12 @@ export namespace Format {
           timeoutMs: formatterTimeout(item.timeout),
         }
         const result = await runFormatterProcess(authority, options)
-        if (result.exitCode !== 0)
-          log.error("failed", {
-            command: item.command,
-          })
+        if (result.exitCode !== 0) {
+          warnings.push(`Formatter ${item.name} exited with code ${result.exitCode} for ${file}.`)
+          log.warn("formatter exited unsuccessfully", { file, name: item.name, code: result.exitCode })
+        }
       } catch (error) {
+        warnings.push(`Formatter ${item.name} failed for ${file}: ${error instanceof Error ? error.message : String(error)}`)
         log.error("failed to format file", {
           error,
           command: item.command,
@@ -242,6 +244,6 @@ export namespace Format {
         })
       }
     }
-    return true
+    return warnings.length ? { warning: warnings.join("\n") } : true
   }
 }

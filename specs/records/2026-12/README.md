@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 第三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 11–15）](2026-12-20-round3-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第二轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 6–10）](2026-12-20-round2-systemic-coherence-audit-and-consolidation.md)
 - [右侧停靠栏（Right Dock）设计语言统一整治与首页 Goal / Explorer 清理方案](2026-12-20-right-dock-design-language-and-home-cleanup.md)
 - [OpenCorvus 命令行界面（CLI）对标 SOTA 体验重构与 Astra 分里程碑实施验收方案](2026-12-20-sota-cli-experience-overhaul.md)

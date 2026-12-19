@@ -43,6 +43,7 @@ test("owned HTTP JSON and multiline SSE preserve complete current MCP results", 
           owner.response.headers.get("content-type")!,
           "web_search_exa",
           "Web search",
+          1,
         ),
       ).toEqual({ result, text: "actual first\n\nactual second" })
     }
@@ -69,6 +70,7 @@ test("explicit rate-limit and tool errors retain original protocol results", () 
         "application/json",
         "get_code_context_exa",
         "Code search",
+        1,
       )
     } catch (caught) {
       error = caught
@@ -86,6 +88,7 @@ test("JSON-RPC failures preserve their exact error contract", () => {
       "application/json",
       "web_search_exa",
       "Web search",
+      1,
     ),
   ).toThrow(
     new ExaMcpFailure({
@@ -100,7 +103,7 @@ test("JSON-RPC failures preserve their exact error contract", () => {
 test("blank SSE keepalive frames are skipped and malformed JSON/schema responses map to ExaMcpFailure invalid_response", () => {
   const payload = { jsonrpc: "2.0", id: 1, result }
   const sseWithKeepalive = `data:   \n\nevent: message\ndata: ${JSON.stringify(payload)}\n\n`
-  expect(decodeExaMcpResponse(sseWithKeepalive, "text/event-stream", "web_search_exa", "Web search")).toEqual({
+  expect(decodeExaMcpResponse(sseWithKeepalive, "text/event-stream", "web_search_exa", "Web search", 1)).toEqual({
     result,
     text: "actual first\n\nactual second",
   })
@@ -117,7 +120,7 @@ test("blank SSE keepalive frames are skipped and malformed JSON/schema responses
   ] as const) {
     let caught: unknown
     try {
-      decodeExaMcpResponse(body, contentType, "web_search_exa", "Web search")
+      decodeExaMcpResponse(body, contentType, "web_search_exa", "Web search", 1)
     } catch (error) {
       caught = error
     }
@@ -125,5 +128,19 @@ test("blank SSE keepalive frames are skipped and malformed JSON/schema responses
       name: "ExaMcpFailure",
       data: { code: "invalid_response", toolName: "web_search_exa", message: expectedMessage },
     })
+  }
+})
+
+test("Exa consumes only the matching terminal response and reports an unfinished stream", () => {
+  const frame = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`
+  const progress = frame({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })
+  const other = frame({ jsonrpc: "2.0", id: 7, error: { code: -32603, message: "other" } })
+  const result = { content: [{ type: "text", text: "current" }] }
+  const decode = (body: string) => decodeExaMcpResponse(body, "text/event-stream", "web_search_exa", "Web search", "7")
+  expect(decode(other + progress + frame({ jsonrpc: "2.0", id: "7", result }))).toEqual({ result, text: "current" })
+  for (const body of [": keepalive\n\n", progress, other]) {
+    expect(() => decode(body)).toThrow(new ExaMcpFailure({
+      code: "invalid_response", toolName: "web_search_exa", message: "Web search: missing terminal JSON-RPC response for request 7",
+    }))
   }
 })

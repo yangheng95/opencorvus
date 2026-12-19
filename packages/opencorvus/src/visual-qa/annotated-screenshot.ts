@@ -16,7 +16,7 @@ import { recordEngineArtifact } from "@/engine/artifact"
 import { requireTask } from "@/engine/store"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { requireRuntimePackage } from "@/runtime/package-require"
-import { discardEngineArtifactResources, publishEngineArtifactResources } from "@/task-artifact/store"
+import { discardEngineArtifactResources, publishEngineArtifactResources, withTaskArtifactPublication } from "@/task-artifact/store"
 import type { VisualReview } from "./schema"
 import { assertVisualQaEvidence, formatVisualQaArtifactLocator, visualQaArtifactLocatorKey } from "./evidence"
 
@@ -141,55 +141,57 @@ async function persistVisualQaDomAnnotation(input: {
     component_id: "visual-qa",
     operation_id: "annotate-dom-region",
   }
-  const publication = await publishEngineArtifactResources({
-    projectID: input.projectID,
-    projectDirectory: input.projectRoot,
-    taskID: input.taskID,
-    producer,
-    files: [
-      {
-        sourcePath: input.outputPath,
-        resourcePath: input.filename,
-        mediaType: "image/png",
-      },
-    ],
-  })
-  try {
-    const envelope = EngineArtifactEnvelopeSchema.parse({
-      artifact_type: "opencorvus/visual-qa-dom-annotation",
-      schema_version: 1,
-      producer,
-      payload: {
-        source_locator: input.sourceLocator,
-        problem_dom_region_id: input.region.id,
-        blocker_ids: input.region.blocker_ids,
-        locator: input.region.locator,
-        bbox: input.region.bbox,
-        resource_roles: { annotation: 0 },
-      },
-      resources: publication.artifacts,
-      observed_artifact_locators: [],
-      source_artifact_locators: [],
-    })
-    const artifactID = recordEngineArtifact({
-      taskID: input.taskID,
-      kind: "expert_output",
-      label: `Visual QA DOM annotation ${input.region.id}`,
-      payload: envelope,
-    })
-    return exactEngineArtifactLocator({
-      taskID: input.taskID,
-      artifactID,
-    })
-  } catch (cause) {
-    await discardEngineArtifactResources({
+  return withTaskArtifactPublication([{ projectDirectory: input.projectRoot, taskID: input.taskID }], async () => {
+    const publication = await publishEngineArtifactResources({
       projectID: input.projectID,
       projectDirectory: input.projectRoot,
       taskID: input.taskID,
-      snapshot: publication.snapshot,
+      producer,
+      files: [
+        {
+          sourcePath: input.outputPath,
+          resourcePath: input.filename,
+          mediaType: "image/png",
+        },
+      ],
     })
-    throw cause
-  }
+    try {
+      const envelope = EngineArtifactEnvelopeSchema.parse({
+        artifact_type: "opencorvus/visual-qa-dom-annotation",
+        schema_version: 1,
+        producer,
+        payload: {
+          source_locator: input.sourceLocator,
+          problem_dom_region_id: input.region.id,
+          blocker_ids: input.region.blocker_ids,
+          locator: input.region.locator,
+          bbox: input.region.bbox,
+          resource_roles: { annotation: 0 },
+        },
+        resources: publication.artifacts,
+        observed_artifact_locators: [],
+        source_artifact_locators: [],
+      })
+      const artifactID = recordEngineArtifact({
+        taskID: input.taskID,
+        kind: "expert_output",
+        label: `Visual QA DOM annotation ${input.region.id}`,
+        payload: envelope,
+      })
+      return exactEngineArtifactLocator({
+        taskID: input.taskID,
+        artifactID,
+      })
+    } catch (cause) {
+      await discardEngineArtifactResources({
+        projectID: input.projectID,
+        projectDirectory: input.projectRoot,
+        taskID: input.taskID,
+        snapshot: publication.snapshot,
+      })
+      throw cause
+    }
+  })
 }
 
 async function resolveImageEvidenceRef(input: {

@@ -47,6 +47,7 @@ async function run(
     env: input.env,
     stdin: "ignore",
     nothrow: true,
+    timeoutMs: input.timeoutMs,
     inactivityTimeoutMs: input.timeoutMs,
     inactivityTimeoutMessage: `Formatter command ${input.command.join(" ")} was inactive for ${input.timeoutMs}ms`,
   })

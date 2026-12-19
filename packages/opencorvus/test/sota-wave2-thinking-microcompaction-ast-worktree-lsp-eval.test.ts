@@ -741,7 +741,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
         "    } else if (payload.method === 'textDocument/didSave') {",
         "      const uri = payload.params.textDocument.uri;",
         `      send({ method: 'textDocument/publishDiagnostics', params: { uri: ${JSON.stringify(callerUri)}, diagnostics: [{ range: { start: { line: 1, character: 0 }, end: { line: 1, character: 7 } }, severity: 1, code: 'TS2554', source: 'ts', message: 'Expected 2 arguments, but got 1.' }] } });`,
-        "      send({ method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [] } });",
+        "      send({ method: 'textDocument/publishDiagnostics', params: { uri, version: 1, diagnostics: [] } });",
         "    }",
         "  }",
         "});",

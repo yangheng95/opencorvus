@@ -1,3 +1,4 @@
+import { Database } from "@/storage/db"
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -99,16 +100,33 @@ describe("per-Task runtime directory ownership", () => {
           Identifier.ascending("session"),
         )
         await fs.mkdir(orphanArtifacts, { recursive: true })
+        await fs.writeFile(path.join(orphanArtifacts, ".database-owner"), Database.Identity())
+        const preserved = await Promise.all([undefined, crypto.randomUUID()].map(async owner => {
+          const directory = ProjectRuntimePaths.taskArtifactRoot(project.path, Identifier.ascending("task"))
+          await fs.mkdir(directory, { recursive: true })
+          if (owner) await fs.writeFile(path.join(directory, ".database-owner"), owner)
+          const file = path.join(directory, "evidence")
+          await fs.writeFile(file, owner ?? "legacy")
+          return { file, expected: owner ?? "legacy" }
+        }))
         await fs.mkdir(orphanSessionState, { recursive: true })
         await fs.writeFile(path.join(orphanArtifacts, "publication.json"), "{}")
         await fs.writeFile(path.join(orphanSessionState, "trace.jsonl"), '{"kind":"session_open"}\n')
 
+        const mixed = ProjectRuntimePaths.taskArtifactRoot(project.path, Identifier.ascending("task"))
+        const copied = path.join(mixed, "snapshots", crypto.randomUUID())
+        const foreign = crypto.randomUUID()
+        await fs.mkdir(copied, { recursive: true })
+        await fs.writeFile(path.join(mixed, ".database-owner"), Database.Identity())
+        await fs.writeFile(path.join(copied, ".database-owner"), foreign)
         const removed = await removeUnreferencedTaskArtifactRoots({
           projectID: Instance.project.id,
           projectDirectory: project.path,
         })
 
         expect(removed).toEqual([orphanArtifacts])
+        expect(await fs.readFile(path.join(copied, ".database-owner"), "utf8")).toBe(foreign)
+        for (const { file, expected } of preserved) expect(await fs.readFile(file, "utf8")).toBe(expected)
         expect(await fs.readFile(path.join(orphanSessionState, "trace.jsonl"), "utf8")).toBe(
           '{"kind":"session_open"}\n',
         )

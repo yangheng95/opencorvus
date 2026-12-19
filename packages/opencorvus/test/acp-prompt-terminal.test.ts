@@ -1,3 +1,4 @@
+import { Command } from "@/command"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -621,7 +622,17 @@ test("ACP resolves a registered compact by name after the initial command announ
   await fs.writeFile(selected, "Summarize $1.")
   await fs.writeFile(path.join(root, "audit.md"), "Audit project notes.")
   using reads = spyOn(Filesystem, "readText")
+  const publish = Bus.publish
+  const attempts: string[] = []
+  using notifications = spyOn(Bus, "publish").mockImplementation((event, properties, options) => {
+    if (event.type === Command.Event.Executed.type) {
+      attempts.push(event.type)
+      throw new Error("observer offline")
+    }
+    return publish(event, properties, options)
+  })
   const reply = await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "/compact weekly changes" }] })
+  expect(attempts).toEqual([Command.Event.Executed.type])
   expect(reply.stopReason).toBe("end_turn")
   const [input, answer] = await env.messages(sessionId)
   expect(input.parts).toMatchObject([{ type: "text", text: "Summarize weekly changes." }])
@@ -1750,7 +1761,7 @@ test("ACP compaction reports the actual non-reducing summary failure", async () 
     prompt: [{ type: "text", text: "Retain this actual user input for compaction." }],
   })
   const result = await env.client
-    .prompt({ sessionId, prompt: [{ type: "text", text: "/compact" }] })
+    .prompt({ sessionId, prompt: [{ type: "text", text: "/compact preserve evidence" }] })
     .catch((error) => error)
   const controls = SessionControl.list(sessionId)
   expect(controls).toEqual([
@@ -1758,7 +1769,7 @@ test("ACP compaction reports the actual non-reducing summary failure", async () 
       sessionID: sessionId,
       kind: "manual_summarize",
       status: "failed",
-      payload: expect.objectContaining({ error: expect.stringContaining("CompactionSummaryInvalidError") }),
+      payload: expect.objectContaining({ focus: "preserve evidence", error: expect.stringContaining("CompactionSummaryInvalidError") }),
     }),
   ])
   console.log(JSON.stringify({ compactionResult: result, controls, messages: await env.messages(sessionId) }))

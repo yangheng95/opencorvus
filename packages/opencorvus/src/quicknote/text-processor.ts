@@ -1,3 +1,4 @@
+import { sliceUtf16 } from "@/util/utf8"
 /**
  * 文本处理工具模块
  * 提供标题提取和内容长度校验功能
@@ -22,7 +23,7 @@ export function extractTitle(content: string): string {
 
   // 去除首尾空白后截取前 15 个字符
   const trimmed = content.trim()
-  return trimmed.slice(0, TITLE_LENGTH)
+  return sliceUtf16(trimmed, 0, TITLE_LENGTH)
 }
 
 /**

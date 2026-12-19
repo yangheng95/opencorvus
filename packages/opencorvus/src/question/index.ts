@@ -369,22 +369,23 @@ export namespace Question {
     }
   }
 
-  function validateAutomaticAnswers(questions: Info[], answers: Answer[]) {
+  function validateAnswers(questions: Info[], answers: Answer[], automatic: boolean) {
+    const kind = automatic ? "Automatic" : "User"
     if (answers.length !== questions.length) {
-      throw new Error(`Automatic question answers must cover all ${questions.length} questions`)
+      throw new Error(`${kind} question answers must cover all ${questions.length} questions`)
     }
     questions.forEach((question, index) => {
       const selected = answers[index] ?? []
       if (selected.length === 0) {
-        throw new Error(`Automatic answer ${index + 1} must select an enabled option`)
+        throw new Error(`${kind} answer ${index + 1} must select an enabled option`)
       }
       if (question.multiple !== true && selected.length !== 1) {
-        throw new Error(`Automatic answer ${index + 1} must select exactly one option`)
+        throw new Error(`${kind} answer ${index + 1} must select exactly one option`)
       }
       for (const value of selected) {
         const option = question.options.find((candidate) => candidate.value === value)
-        if (!option || option.disabled === true) {
-          throw new Error(`Automatic answer ${index + 1} references unavailable option "${value}"`)
+        if (option?.disabled || (!option && (automatic || question.custom === false))) {
+          throw new Error(`${kind} answer ${index + 1} references unavailable option "${value}"`)
         }
       }
     })
@@ -513,7 +514,7 @@ export namespace Question {
     input.signal?.throwIfAborted()
     const id = input.requestID ? Identifier.ascending("question", input.requestID) : Identifier.ascending("question")
     const automaticTimeout = input.automatic ? Math.max(input.automatic.timeoutMs, QUESTION_MIN_TIMEOUT_MS) : undefined
-    if (input.automatic) validateAutomaticAnswers(input.questions, input.automatic.answers)
+    if (input.automatic) validateAnswers(input.questions, input.automatic.answers, true)
     if (input.automatic && input.expiry !== undefined) {
       throw new Error(`Question ${id} cannot combine automatic answers with unanswered-question expiry`)
     }
@@ -603,6 +604,7 @@ export namespace Question {
       log.warn("reply for unknown request", { requestID: input.requestID })
       throw new NotFoundError({ message: `Question request not found: ${input.requestID}` })
     }
+    validateAnswers(pending.info.questions, input.answers, false)
     log.info("replied", { requestID: input.requestID, answers: input.answers })
     const timeResolved = Date.now()
     let existing: PendingQuestion | undefined

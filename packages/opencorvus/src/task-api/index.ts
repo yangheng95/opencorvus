@@ -1,3 +1,4 @@
+import { withTaskArtifactPublication } from "@/task-artifact/store"
 import z from "zod"
 import { canonicalDigestSource, canonicalJSONValue } from "@/util/canonical-digest"
 import {
@@ -2018,49 +2019,54 @@ export namespace EngineService {
     })
     let initialIngressID: string | undefined
     try {
-      const preparedArtifactSources =
-        resolvedArtifactSources.authorities.length > 0
-          ? await prepareCrossTaskArtifactSourceImports({
-              resolved: resolvedArtifactSources,
-              projectID: Instance.project.id,
-              targetProjectDirectory: Instance.directory,
-              targetTaskID: taskID,
-              importer: creationContext.artifactImporter!,
-            })
-          : { imports: [], authorities: [] }
-      // Task row, target-owned imports, and initial Engine facts commit together
-      // only after every imported resource snapshot is durable.
-      await beforeTaskPersistForTest?.({ taskID, creator })
-      initialIngressID = persistTaskWithCreatorAuthority(creator, {
-        taskID,
-        rootSession: session,
-        now,
-        title,
-        request: input.request,
-        attachments: attachmentRefs.length ? attachmentRefs : undefined,
-        requestID,
-        source: input.source,
-        productPillar: input.productPillar,
-        priority: input.priority,
-        budget: input.budget,
-        metadata,
-        channelBinding: input.channelBinding,
-        projectID: Instance.project.id,
-        artifactImports: preparedArtifactSources.imports,
-        artifactImportAuthorities: preparedArtifactSources.authorities,
-        packageRevision,
-        creationExpectedPackageDigest: input.expectedPackageDigest,
-        executionCapsuleBinding,
-        creationContract,
-        acceptanceCommit: creationContext.acceptanceCommit
-          ? (db) =>
-              creationContext.acceptanceCommit!(db, {
-                taskID,
-                projectID: Instance.project.id,
-                acceptedAt: now,
-              })
-          : undefined,
-      })
+      initialIngressID = await withTaskArtifactPublication(
+        [{ projectDirectory: Instance.directory, taskID }],
+        async () => {
+          const preparedArtifactSources =
+            resolvedArtifactSources.authorities.length > 0
+              ? await prepareCrossTaskArtifactSourceImports({
+                  resolved: resolvedArtifactSources,
+                  projectID: Instance.project.id,
+                  targetProjectDirectory: Instance.directory,
+                  targetTaskID: taskID,
+                  importer: creationContext.artifactImporter!,
+                })
+              : { imports: [], authorities: [] }
+          // Task row, target-owned imports, and initial Engine facts commit together
+          // only after every imported resource snapshot is durable.
+          await beforeTaskPersistForTest?.({ taskID, creator })
+          return persistTaskWithCreatorAuthority(creator, {
+            taskID,
+            rootSession: session,
+            now,
+            title,
+            request: input.request,
+            attachments: attachmentRefs.length ? attachmentRefs : undefined,
+            requestID,
+            source: input.source,
+            productPillar: input.productPillar,
+            priority: input.priority,
+            budget: input.budget,
+            metadata,
+            channelBinding: input.channelBinding,
+            projectID: Instance.project.id,
+            artifactImports: preparedArtifactSources.imports,
+            artifactImportAuthorities: preparedArtifactSources.authorities,
+            packageRevision,
+            creationExpectedPackageDigest: input.expectedPackageDigest,
+            executionCapsuleBinding,
+            creationContract,
+            acceptanceCommit: creationContext.acceptanceCommit
+              ? (db) =>
+                  creationContext.acceptanceCommit!(db, {
+                    taskID,
+                    projectID: Instance.project.id,
+                    acceptedAt: now,
+                  })
+              : undefined,
+          })
+        },
+      )
     } catch (error) {
       if (isTaskCreationIdentityCollision(error)) {
         const winner = resolveTaskCreationClaims({ claims, fact: creationContract })
@@ -3974,13 +3980,6 @@ export namespace EngineService {
         sameCrossTaskArtifactImportSet([{ source_task_id, locator }], importsFromMappings([mapping])),
       ),
     )
-    const preparedImports = await prepareCrossTaskArtifactSourceImports({
-      resolved: { imports: missingImports, authorities: resolvedSources.authorities },
-      projectID: Instance.project.id,
-      targetProjectDirectory: taskRootDirectory(task),
-      targetTaskID: input.taskID,
-      importer: input.importer,
-    })
     const now = Date.now()
     const acceptanceLedgerArtifactID = Identifier.deterministic(
       "artifact",
@@ -4016,87 +4015,100 @@ export namespace EngineService {
       run: async () => {
         const committed = findReceipt()
         if (committed) return committed
-        Session.persistMessageWithCommitInTransaction(bundle, () => {
-          Database.use((db) => {
-            const participant = MessageStore.info({ sessionID: bundle.info.sessionID, messageID: bundle.info.id })
-            if (participant.role !== "user" || participant.author !== "mission") {
-              throw new Error(`Mission acceptance-resume message ${participant.id} has invalid persisted participant.`)
-            }
-            const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
-            if (!persisted || taskDeletedInTransaction(db, input.taskID)) {
-              throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
-            }
-            const current = projectTaskRowInTransaction(db, persisted)
-            const transactionObservation = currentTaskObservationAnchorInTransaction(db, input.taskID)
-            if (!transactionObservation.settled || !sameTaskObservationAnchor(reviewed, transactionObservation)) {
-              throw missionTaskResumeObservationConflict({ task: current, reviewed })
-            }
-            persistPreparedCrossTaskArtifactImports(db, {
+        return withTaskArtifactPublication(
+          missingImports.length ? [{ projectDirectory: taskRootDirectory(task), taskID: task.id }] : [],
+          async () => {
+            // Keep publication and its receipt under one lease.
+            const preparedImports = await prepareCrossTaskArtifactSourceImports({
+              resolved: { imports: missingImports, authorities: resolvedSources.authorities },
+              projectID: Instance.project.id,
+              targetProjectDirectory: taskRootDirectory(task),
               targetTaskID: input.taskID,
-              prepared: preparedImports.imports,
-              authorities: preparedImports.authorities,
-              timeCreated: now,
+              importer: input.importer,
             })
-            const artifactImports = listCrossTaskArtifactImportMappings(input.taskID).filter((mapping) =>
-              requestedImports.some((source) => sameCrossTaskArtifactImportSet([source], importsFromMappings([mapping]))),
-            )
-            if (!sameCrossTaskArtifactImportSet(importsFromMappings(artifactImports), requestedImports)) {
-              throw new Error(`Task ${input.taskID} resume did not persist its exact requested Artifact imports.`)
-            }
-            appendTaskRewindClearedInTransaction(input.taskID, now, "mission.acceptance_resume")
-            appendTaskAcceptanceLedgerRevisionInTransaction({
-              db,
-              taskID: input.taskID,
-              artifactID: acceptanceLedgerArtifactID,
-              expectedPreviousArtifactID: input.expectedAcceptanceLedgerArtifactID,
-              gap: acceptanceGap,
-              now,
+            Session.persistMessageWithCommitInTransaction(bundle, () => {
+              Database.use((db) => {
+                const participant = MessageStore.info({ sessionID: bundle.info.sessionID, messageID: bundle.info.id })
+                if (participant.role !== "user" || participant.author !== "mission") {
+                  throw new Error(`Mission acceptance-resume message ${participant.id} has invalid persisted participant.`)
+                }
+                const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
+                if (!persisted || taskDeletedInTransaction(db, input.taskID)) {
+                  throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
+                }
+                const current = projectTaskRowInTransaction(db, persisted)
+                const transactionObservation = currentTaskObservationAnchorInTransaction(db, input.taskID)
+                if (!transactionObservation.settled || !sameTaskObservationAnchor(reviewed, transactionObservation)) {
+                  throw missionTaskResumeObservationConflict({ task: current, reviewed })
+                }
+                persistPreparedCrossTaskArtifactImports(db, {
+                  targetTaskID: input.taskID,
+                  prepared: preparedImports.imports,
+                  authorities: preparedImports.authorities,
+                  timeCreated: now,
+                })
+                const artifactImports = listCrossTaskArtifactImportMappings(input.taskID).filter((mapping) =>
+                  requestedImports.some((source) => sameCrossTaskArtifactImportSet([source], importsFromMappings([mapping]))),
+                )
+                if (!sameCrossTaskArtifactImportSet(importsFromMappings(artifactImports), requestedImports)) {
+                  throw new Error(`Task ${input.taskID} resume did not persist its exact requested Artifact imports.`)
+                }
+                appendTaskRewindClearedInTransaction(input.taskID, now, "mission.acceptance_resume")
+                appendTaskAcceptanceLedgerRevisionInTransaction({
+                  db,
+                  taskID: input.taskID,
+                  artifactID: acceptanceLedgerArtifactID,
+                  expectedPreviousArtifactID: input.expectedAcceptanceLedgerArtifactID,
+                  gap: acceptanceGap,
+                  now,
+                })
+                const ingressArtifactID = persistMissionAcceptanceResumeIngressInTransaction(db, {
+                  task: current,
+                  event,
+                  now,
+                })
+                EngineProtocol.emitInTransaction(
+                  Event.TaskMessageRecorded,
+                  {
+                    taskID: input.taskID,
+                    source: "mission.acceptance_resume",
+                    summary: "Mission acceptance repair message recorded",
+                    messageID: bundle.info.id,
+                  },
+                  { sessionID: input.importer.sessionID, source: "mission.acceptance_resume" },
+                )
+                const receipt = MissionTaskResumeReceiptSchema.parse({
+                  protocol: "mission-acceptance-resume-receipt",
+                  task_id: input.taskID,
+                  mission_id: input.importer.missionID,
+                  mission_session_id: input.importer.sessionID,
+                  panel_message_id: input.importer.messageID,
+                  tool_call_id: input.importer.toolCallID,
+                  tool_part_id: input.toolPartID,
+                  message_id: bundle.info.id,
+                  wake_id: bundle.info.id,
+                  ingress_artifact_id: ingressArtifactID,
+                  acceptance_ledger_revision_artifact_id: acceptanceLedgerArtifactID,
+                  prior_task_observation: reviewed,
+                  acceptance_gap: acceptanceGap,
+                  artifact_sources: artifactSources,
+                  artifact_imports: artifactImports,
+                  time_accepted: now,
+                })
+                insertEngineArtifact(db, {
+                  taskID: input.taskID,
+                  kind: "mission_acceptance_resume_receipt",
+                  label: "accepted",
+                  payload: receipt,
+                  timeCreated: now,
+                })
+              })
             })
-            const ingressArtifactID = persistMissionAcceptanceResumeIngressInTransaction(db, {
-              task: current,
-              event,
-              now,
-            })
-            EngineProtocol.emitInTransaction(
-              Event.TaskMessageRecorded,
-              {
-                taskID: input.taskID,
-                source: "mission.acceptance_resume",
-                summary: "Mission acceptance repair message recorded",
-                messageID: bundle.info.id,
-              },
-              { sessionID: input.importer.sessionID, source: "mission.acceptance_resume" },
-            )
-            const receipt = MissionTaskResumeReceiptSchema.parse({
-              protocol: "mission-acceptance-resume-receipt",
-              task_id: input.taskID,
-              mission_id: input.importer.missionID,
-              mission_session_id: input.importer.sessionID,
-              panel_message_id: input.importer.messageID,
-              tool_call_id: input.importer.toolCallID,
-              tool_part_id: input.toolPartID,
-              message_id: bundle.info.id,
-              wake_id: bundle.info.id,
-              ingress_artifact_id: ingressArtifactID,
-              acceptance_ledger_revision_artifact_id: acceptanceLedgerArtifactID,
-              prior_task_observation: reviewed,
-              acceptance_gap: acceptanceGap,
-              artifact_sources: artifactSources,
-              artifact_imports: artifactImports,
-              time_accepted: now,
-            })
-            insertEngineArtifact(db, {
-              taskID: input.taskID,
-              kind: "mission_acceptance_resume_receipt",
-              label: "accepted",
-              payload: receipt,
-              timeCreated: now,
-            })
-          })
-        })
-        const recorded = findReceipt()
-        if (!recorded) throw new Error("Mission acceptance-resume transaction committed without a receipt.")
-        return recorded
+            const recorded = findReceipt()
+            if (!recorded) throw new Error("Mission acceptance-resume transaction committed without a receipt.")
+            return recorded
+          },
+        )
       },
     })
     assertMissionTaskResumeReceiptIdentity(durableReceipt, { ...input, acceptanceGap })

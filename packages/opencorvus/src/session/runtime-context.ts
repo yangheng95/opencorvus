@@ -400,6 +400,7 @@ export namespace SessionRuntimeContext {
         eq(MessageTable.session_id, sessionID),
         sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
         sql`json_extract(${MessageTable.data}, '$.summary') = 1`,
+        sql`json_extract(${MessageTable.data}, '$.time.completed') is not null`,
         eq(PartTable.message_id, MessageTable.id),
         sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
       ))
@@ -789,7 +790,7 @@ export namespace SessionRuntimeContext {
     for (const msg of input.messages) {
       // Forks copy the transcript, while handles belong to the session that opened them.
       if (msg.info.copySources !== undefined) continue
-      if (msg.info.role === "assistant" && msg.info.summary === true) {
+      if (CompactionHandoff.isCheckpoint(msg)) {
         hasCompactionSummary = true
       }
       if (msg.info.role === "user") {

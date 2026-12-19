@@ -1,3 +1,9 @@
+import { spyOn } from "bun:test"
+import { Config } from "@/config/config"
+import { Ripgrep } from "@/file/ripgrep"
+import { SearchCodeTool } from "@/tool/grep"
+import { fileMutations } from "@/tool/file-mutations"
+import { executionFiles } from "@/tool/execution-files"
 import { afterAll, expect, test } from "bun:test"
 import Ajv from "ajv"
 import fs from "node:fs/promises"
@@ -598,4 +604,165 @@ test("write and edit share the same actual file interval while parallel Tool cal
       expect(await fs.readFile(filePath, "utf8")).toBe(last.after)
     },
   })
+})
+
+test("editor queues on the tool's physical file and verifies the revision after release", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const file = path.join(project.path, "ordered.txt")
+    await fs.writeFile(file, "original")
+    const initial = await File.read("ordered.txt")
+    const { pending } = await FileTime.withLock(file, async () => {
+      const key = FileTime.revisionKey(file)
+      const holder = FileTime.state().locks.get(key)
+      const pending = File.writeText("ordered.txt", "editor", initial.revision!).catch(error => error)
+      const deadline = AbortSignal.timeout(5000)
+      while (holder === FileTime.state().locks.get(key)) {
+        deadline.throwIfAborted()
+        await Bun.sleep(5)
+      }
+      await fs.writeFile(file, "committed by tool")
+      return { pending }
+    })
+    expect(await pending).toMatchObject({ name: "FileWriteConflictError", data: { path: "ordered.txt" } })
+    expect(await fs.readFile(file, "utf8")).toBe("committed by tool")
+  } })
+})
+
+test.skipIf(process.platform !== "win32")("patch rejects source and move aliases before publication on Windows", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["apply_patch"], []) }
+    const patch = await ApplyPatchTool.init()
+    const file = path.join(project.path, "a.txt")
+    await fs.writeFile(file, "old\n")
+    for (const body of [
+      "*** Update File: a.txt\n@@\n-old\n+new\n*** Delete File: A.txt",
+      "*** Update File: a.txt\n*** Move to: b.txt\n*** Add File: B.txt\n+new",
+    ]) {
+      await expect(patch.execute({ patchText: `*** Begin Patch\n${body}\n*** End Patch` }, ctx))
+        .rejects.toThrow("duplicate section")
+      expect(await fs.readFile(file, "utf8")).toBe("old\n")
+    }
+  } })
+})
+
+test("all file tools register usable rewind evidence before failed notifications", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["write", "edit", "apply_patch"], []) }
+    const filePath = path.join(project.path, "observed.txt")
+    const checkpoints: Promise<unknown[]>[] = []
+    const original = Bus.publish
+    using publish = spyOn(Bus, "publish").mockImplementation((event, properties, options) => {
+      if (event.type === File.Event.Edited.type) {
+        checkpoints.push(FileCheckpoints.forMessages(ctx.sessionID, new Set([ctx.messageID])))
+        throw new Error("observer offline")
+      }
+      return original(event, properties, options)
+    })
+    await (await WriteTool.init()).execute({ filePath, content: "first\n" }, ctx)
+    ctx.messageID = Identifier.ascending("message")
+    await (await EditTool.init()).execute({ filePath, oldString: "first", newString: "second" }, ctx)
+    ctx.messageID = Identifier.ascending("message")
+    await (await ApplyPatchTool.init()).execute({
+      patchText: "*** Begin Patch\n*** Update File: observed.txt\n@@\n-second\n+third\n*** End Patch",
+    }, ctx)
+    expect((await Promise.all(checkpoints)).map(records => records.length)).toEqual([1, 1, 1])
+    expect(await fs.readFile(filePath, "utf8")).toBe("third\n")
+    const records = await FileCheckpoints.forMessages(ctx.sessionID, new Set([ctx.messageID]))
+    expect(await FileCheckpoints.revert(ctx.sessionID, records)).toMatchObject({ revertedFiles: [filePath] })
+    expect(await fs.readFile(filePath, "utf8")).toBe("second\n")
+  } })
+})
+
+test("atomic staging failure preserves original bytes and rollback identifies every outcome", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const files = executionFiles(ctx)
+    const a = path.join(project.path, "a.txt")
+    const b = path.join(project.path, "b.txt")
+    await fs.writeFile(a, "before")
+    const failing = fileMutations({ ...files, async writeFile(file, data, options) {
+      await files.writeFile(file, Buffer.from("partial"), options)
+      throw Object.assign(new Error("disk full"), { code: "ENOSPC" })
+    } }, ctx)
+    await expect(failing.update(a, Buffer.from("before"), Buffer.from("after"))).rejects.toThrow("disk full")
+    expect(await fs.readFile(a, "utf8")).toBe("before")
+    const mutations = fileMutations({ ...files, async rm(file, options) {
+      if (file === b) throw new Error("remove denied")
+      return files.rm(file, options)
+    } }, ctx)
+    await mutations.update(a, Buffer.from("before"), Buffer.from("after"))
+    await mutations.create(b, Buffer.from("new"))
+    const failure = await mutations.rollback(new Error("formatter crashed")).catch(error => error)
+    expect(failure).toBeInstanceOf(AggregateError)
+    expect(failure.errors.map((error: Error) => error.message)).toEqual(["formatter crashed", "remove denied"])
+    expect(failure.message).toContain(`restored [${a}], unrecovered [${b}]`)
+    expect(await fs.readFile(a, "utf8")).toBe("before")
+    expect(await fs.readFile(b, "utf8")).toBe("new")
+  } })
+})
+
+test("continuous formatter output still reaches its total deadline and the writer surfaces the warning", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    await Config.updateProjectPatch({ formatter: { noisy: {
+      extensions: [".noisy"], command: [process.execPath, "-e",
+        "setInterval(() => console.log('running'), 10);setTimeout(() => process.exit(0), 4500)"],
+      timeout: 1200,
+    } } })
+    const filePath = path.join(project.path, "content.noisy")
+    const result = await (await WriteTool.init()).execute({ filePath, content: "saved" }, await context())
+    expect(result.output).toMatch(/Formatter noisy .*timed out after 1200ms/)
+    expect(await fs.readFile(filePath, "utf8")).toBe("saved")
+  } })
+})
+
+test("grep retains counted matches when files disappear before metadata lookup", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["search_code"], []) }
+    const file = path.join(project.path, "match.txt")
+    await fs.writeFile(file, "found-this-match")
+    const sort = Ripgrep.filesByModificationTime
+    using metadata = spyOn(Ripgrep, "filesByModificationTime").mockImplementation(async (paths, check) => {
+      await fs.unlink(file)
+      return sort(paths, check)
+    })
+    const result = await (await SearchCodeTool.init()).execute({ pattern: "found-this-match", output_mode: "count" }, ctx)
+    expect(result.metadata).toMatchObject({ matches: 1, files: 1 })
+    expect(result.output).toContain("match.txt: 1")
+    expect(result.output).toContain("Modification time unavailable for 1")
+  } })
+})
+
+test("a second process contends for the same physical write lock before and after creation", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "shared.txt")
+  const other = process.platform === "win32" ? path.join(project.path, "SHARED.txt") : file
+  const probe = async () => {
+    const child = Bun.spawn([process.execPath, "-e", `
+      import { FileTime } from "./src/file/time"
+      const signal = AbortSignal.timeout(350)
+      const outcome = await FileTime.withLock(process.env.PROBE_FILE, async () => "acquired", signal)
+        .catch(error => error === signal.reason ? "contended" : String(error))
+      console.log(outcome)
+    `], {
+      cwd: path.resolve(import.meta.dir, "../.."), env: { ...process.env, PROBE_FILE: other },
+      stdout: "pipe", stderr: "pipe",
+    })
+    const [code, output, errors] = await Promise.all([
+      child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+    ])
+    if (code !== 0) throw new Error(errors)
+    return output.trim()
+  }
+  await FileTime.withLock(file, async () => {
+    expect(await probe()).toBe("contended")
+    await fs.writeFile(file, "first")
+    expect(await probe()).toBe("contended")
+  })
+  expect(await probe()).toBe("acquired")
 })

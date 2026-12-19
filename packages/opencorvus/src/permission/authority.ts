@@ -1519,12 +1519,8 @@ export namespace PermissionAuthority {
     return pendingRequests(projectID)
   }
 
-  export function pendingForTask(taskID: string): Request[] {
-    return pendingRequests(Instance.project.id, taskID)
-  }
-
-  function pendingRequests(projectID: string, taskID?: string): Request[] {
-    return requestedRows({ projectID, taskID }, "pending").flatMap(row => {
+  function pendingRequests(projectID: string): Request[] {
+    return requestedRows({ projectID }, "pending").flatMap(row => {
       const facts = requestFacts(row)
       return facts.authority ? [] : [facts.request]
     })

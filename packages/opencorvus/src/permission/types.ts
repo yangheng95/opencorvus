@@ -1,6 +1,7 @@
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { PermissionDecision } from "./decision"
+import { PermissionMode } from "./mode"
 
 export const PermissionProviderKind = z.enum([
   "builtin",
@@ -22,8 +23,7 @@ export const PermissionIdentity = z
   .regex(Identifier.canonicalPattern("permission"), { message: "Invalid canonical permission identifier" })
   .meta({ ref: "PermissionIdentity" })
 
-export const PermissionMode = z.enum(["full_access", "workspace_auto", "ask"]).meta({ ref: "PermissionMode" })
-export type PermissionMode = z.infer<typeof PermissionMode>
+export { PermissionMode }
 
 export const PermissionRequest = z
   .object({

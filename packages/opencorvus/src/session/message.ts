@@ -1869,7 +1869,7 @@ export namespace Message {
         }
         continue
       }
-      if (msg.info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(msg.info)) {
+      if (msg.info.role === "assistant" && CompactionHandoff.isCheckpoint(msg)) {
         const part = msg.parts.find((item): item is Message.CompactionPart => item.type === "compaction")
         if (part && !completed.has(msg.info.parentID)) {
           completed.set(msg.info.parentID, { part, summaryID: msg.info.id })

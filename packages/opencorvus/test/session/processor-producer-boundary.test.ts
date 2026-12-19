@@ -327,6 +327,9 @@ test.each(["preparation", "execution"])("an unmanaged SDK Tool reports the timeo
         }),
       })
       const finalMessage = await MessageStore.get({ sessionID: processor.message.sessionID, messageID: processor.message.id })
+      expect(finalMessage.parts.filter(part => part.type === "step-finish")).toMatchObject([
+        { reason: "tool-calls", tokens: { input: 1, output: 1 } },
+      ])
       const message = phase === "preparation"
         ? `stream idle > ${toolIdleMs}ms (session-tool)`
         : `stream paused > ${toolIdleMs}ms without resume (session-tool; owners: tool-call:unmanaged-call)`
@@ -1348,3 +1351,28 @@ test("Phase-1 ECONNRESET after handled local and speculative tool-call chunks re
     }
   })
 }, 30_000)
+
+test.each(["cancelled", "fatal"])("%s local batch persists the observed provider finish and usage exactly once", async exit => {
+  await processorFixture(async ({ process, processor, controller, sessionID }) => {
+    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["cancel"]))
+    await process({
+      cancel: tool({
+        inputSchema: z.object({}),
+        execute: async () => {
+          if (exit === "fatal") {
+            throw Object.assign(new Error("catalog changed"), { name: "McpCatalogBindingStaleError" })
+          }
+          controller.abort(new DOMException("Cancelled in local execution", "AbortError"))
+          throw controller.signal.reason
+        },
+      }),
+    })
+    const message = await MessageStore.get({ sessionID, messageID: processor.message.id })
+    const phases = message.parts.filter(part => part.type === "step-start" || part.type === "step-finish")
+    expect(phases.map(part => part.type)).toEqual(["step-start", "step-finish"])
+    expect(phases[1]).toMatchObject({ reason: "tool-calls", tokens: { input: 1, output: 1 } })
+    if (message.info.role !== "assistant") throw new Error("Expected assistant usage")
+    expect(phases[1]).toMatchObject({ cost: message.info.cost, tokens: message.info.tokens })
+    expect(message.info.time.completed).toEqual(expect.any(Number))
+  })
+})

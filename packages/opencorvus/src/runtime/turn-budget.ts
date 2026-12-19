@@ -363,7 +363,7 @@ export function latestActiveCompactionCheckpoint(
 ): Message.WithParts | undefined {
   let latest: Message.WithParts | undefined
   for (const msg of messages) {
-    if (msg.info.role !== "assistant" || !CompactionHandoff.isValidSummaryMessage(msg.info)) continue
+    if (!CompactionHandoff.isCheckpoint(msg)) continue
     if (!latest || compareMessageChronology(msg, latest) > 0) {
       latest = msg
     }
@@ -410,8 +410,7 @@ export function completedCompactionForSource(
     (msg) =>
       msg.info.role === "assistant" &&
       msg.info.parentID === sourceUserMessageID &&
-      CompactionHandoff.isValidSummaryMessage(msg.info) &&
-      msg.parts.some((part) => part.type === "compaction"),
+      CompactionHandoff.isCheckpoint(msg),
   )
 }
 

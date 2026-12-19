@@ -1,3 +1,5 @@
+import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
+import { disposeHttpResponseBody, fetchHttpResponseOwner, readHttpResponseBody } from "@/util/http-response-body"
 import { createHash } from "node:crypto"
 import { Config } from "@/config/config"
 import z from "zod"
@@ -41,7 +43,9 @@ export namespace PackageUpdateClient {
     kind: Kind
     identity: string
     fetcher?: typeof fetch
+    signal?: AbortSignal
   }): Promise<Archive> {
+    input.signal?.throwIfAborted()
     const identity = input.identity.trim()
     if (!identity) throw new Error("Package update identity is required")
     const config = await Config.get()
@@ -49,11 +53,27 @@ export namespace PackageUpdateClient {
     if (!serverURL) throw new Error("Package update server is not configured")
 
     const url = new URL(archivePath(input.kind, identity), serverURL.endsWith("/") ? serverURL : `${serverURL}/`)
-    const response = await (input.fetcher ?? fetch)(url, { signal: AbortSignal.timeout(10_000) })
+    const deadline = AbortSignal.timeout(10_000)
+    const signal = input.signal ? AbortSignal.any([deadline, input.signal]) : deadline
+    signal.throwIfAborted()
+    const owner = await fetchHttpResponseOwner(signal => (input.fetcher ?? fetch)(url, { signal }), signal)
+    const { response } = owner
     if (!response.ok) {
-      throw new Error(`Package update server request failed: ${response.status} ${response.statusText}`)
+      const error = new Error(`Package update server request failed: ${response.status} ${response.statusText}`)
+      await disposeHttpResponseBody(owner, error)
+      throw error
     }
-    const envelope = ArchiveEnvelope.parse(await response.json())
+    // The base64 body plus bounded identity, version and JSON framing.
+    const maxBytes = EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS.base64Characters + 64 * 1024
+    const oversized = () => new Error(`Package update response exceeds ${maxBytes} bytes`)
+    if (Number(response.headers.get("content-length")) > maxBytes) {
+      const error = oversized()
+      await disposeHttpResponseBody(owner, error)
+      throw error
+    }
+    const bytesJSON = await readHttpResponseBody(owner, { maxBytes, error: oversized })
+    signal.throwIfAborted()
+    const envelope = ArchiveEnvelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytesJSON)))
     if (envelope.kind !== input.kind) {
       throw new Error(`Package update kind mismatch: expected ${input.kind}, received ${envelope.kind}`)
     }

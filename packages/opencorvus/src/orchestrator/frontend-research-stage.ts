@@ -7,7 +7,9 @@ import type { TaskRow } from "@/engine/store"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { Log } from "@/util/log"
 import { persistCompleteResearchBrief, persistPartialResearchBrief } from "./research-persistence"
-import { discardEngineArtifactResources } from "@/task-artifact/store"
+import { publishFrontendResearchArtifactResources } from "@/research/frontend-research-resources"
+import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
+import { discardEngineArtifactResources, withTaskArtifactPublication } from "@/task-artifact/store"
 import { FrontendResearchAgent } from "@/frontend-research/agent"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 
@@ -96,42 +98,49 @@ export function createFrontendResearchStageDispatcher(dependencies: FrontendRese
         })
       }
       const provenance = artifactProvenanceForAgentTurn(result.sessionID, result.brief.metadata.created_for_message_id)
-      if (!result.artifactResources) {
-        throw new Error("Frontend Research completed without its required Engine Artifact resource publication")
+      const target = {
+        taskID: dependencies.taskID,
+        projectID: dispatch.task.project_id,
+        projectDirectory: taskPrimaryProjectRoot(dependencies.taskID, { activeProjectID: dispatch.task.project_id }),
       }
-      const artifactResources = result.artifactResources
-      let persisted = false
-      try {
-        const outcome = persistCompleteResearchBrief({
-          taskID: dependencies.taskID,
-          dispatchID,
-          component: "frontend-research",
-          sessionID: result.sessionID,
-          finalMessageID: result.brief.metadata.created_for_message_id,
-          persist: () =>
-            persistTaskFrontendResearchBrief({
-              taskID: dependencies.taskID,
-              goalID: undefined,
-              brief: result.brief,
-              observedArtifactLocators: provenance.observedArtifactLocators,
-              sourceArtifactLocators: provenance.sourceArtifactLocators,
-              artifactResources: {
-                resources: artifactResources.publication.artifacts,
-                resourceRoles: artifactResources.resourceRoles,
-                visualEvidence: artifactResources.visualEvidence,
-              },
-            }),
+      return await withTaskArtifactPublication([target], async () => {
+
+        const artifactResources = await publishFrontendResearchArtifactResources({
+          ...target, sessionID: result.sessionID, brief: result.brief,
         })
-        persisted = outcome.kind === "terminal_success"
-        return outcome
-      } finally {
-        if (!persisted) {
-          await discardEngineArtifactResources({
-            ...artifactResources.authority,
-            snapshot: artifactResources.publication.snapshot,
+        let persisted = false
+        try {
+          const outcome = persistCompleteResearchBrief({
+            taskID: dependencies.taskID,
+            dispatchID,
+            component: "frontend-research",
+            sessionID: result.sessionID,
+            finalMessageID: result.brief.metadata.created_for_message_id,
+            persist: () =>
+              persistTaskFrontendResearchBrief({
+                taskID: dependencies.taskID,
+                goalID: undefined,
+                brief: result.brief,
+                observedArtifactLocators: provenance.observedArtifactLocators,
+                sourceArtifactLocators: provenance.sourceArtifactLocators,
+                artifactResources: {
+                  resources: artifactResources.publication.artifacts,
+                  resourceRoles: artifactResources.resourceRoles,
+                  visualEvidence: artifactResources.visualEvidence,
+                },
+              }),
           })
+          persisted = outcome.kind === "terminal_success"
+          return outcome
+        } finally {
+          if (!persisted) {
+            await discardEngineArtifactResources({
+              ...artifactResources.authority,
+              snapshot: artifactResources.publication.snapshot,
+            })
+          }
         }
-      }
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.error("frontend_research tool failed", { taskID: dependencies.taskID, error: message })

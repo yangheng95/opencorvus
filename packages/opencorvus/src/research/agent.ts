@@ -8,7 +8,6 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Instance } from "@/project/instance"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
-import { requireTask } from "@/engine/store"
 import { Log } from "@/util/log"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { renderUserRequestSection } from "@/intent/request-prompt"
@@ -27,11 +26,6 @@ import {
   type ResearchBundle,
 } from "./schema"
 import { researchRequestHashInput } from "./staleness"
-import {
-  publishFrontendResearchArtifactResources,
-  type FrontendResearchArtifactResourcePublication,
-} from "./frontend-research-resources"
-
 const log = Log.create({ service: "deep-research-agent" })
 export type ResearchLikeAgentKind = "deep-research" | "frontend-research"
 
@@ -73,7 +67,6 @@ export namespace DeepResearchAgent {
     bundle: ResearchBundle
     factCheckItems: FactCheckItem[]
     sessionID: string
-    artifactResources?: FrontendResearchArtifactResourcePublication
   }
 
   export interface IncompleteRunResult {
@@ -191,17 +184,6 @@ export async function runResearchSession(
     bundlePaths,
   })
   const factCheckItems: FactCheckItem[] = []
-  const artifactResources =
-    config.kind === "frontend-research"
-      ? await publishFrontendResearchArtifactResources({
-          projectID: requireTask(input.taskID).project_id,
-          projectDirectory: researchTaskProjectRoot(input.taskID),
-          taskID: input.taskID,
-          sessionID: out.session.id,
-          brief,
-        })
-      : undefined
-
   log.info(`${config.kind} finished`, {
     sessionID: out.session.id,
     sources: brief.evidence_index.length,
@@ -215,7 +197,6 @@ export async function runResearchSession(
     bundle,
     factCheckItems,
     sessionID: out.session.id,
-    ...(artifactResources ? { artifactResources } : {}),
   }
 }
 

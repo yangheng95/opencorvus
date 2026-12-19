@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { recordEngineArtifact } from "@/engine/artifact"
+import { recordEngineArtifact, updateEngineArtifact } from "@/engine/artifact"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { Identifier } from "@/id/id"
@@ -12,6 +12,7 @@ import { Database, eq } from "@/storage/db"
 import { recoverTaskArtifactsDuringBootstrap } from "@/task-artifact/recovery"
 import {
   listTaskArtifactSnapshots,
+  withTaskArtifactPublication,
   publishEngineArtifactResources,
   verifyTaskArtifactRef,
   verifyTaskArtifactRefs,
@@ -33,13 +34,12 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function createEstablishedTask(projectPath: string): Promise<string> {
+async function createEstablishedTask(projectPath: string, taskID = Identifier.ascending("task")): Promise<string> {
   const rootSession = Session.prepareRootNext({
     kind: "root",
     directory: Instance.directory,
     title: "TaskArtifact bootstrap recovery contract",
   })
-  const taskID = Identifier.ascending("task")
   const now = Date.now()
   persistEstablishedTask({
     taskID,
@@ -276,4 +276,96 @@ describe("TaskArtifact bootstrap batch digest verification and recovery", () => 
       },
     })
   }, 60_000)
+})
+
+test("bootstrap waits for Task creation and the Engine receipt, then rechecks the committed resources", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const scope = { taskID: Identifier.ascending("task"), projectDirectory: project.path, projectID: Instance.project.id }
+    const ready = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const root = ProjectRuntimePaths.taskArtifactRoot(project.path, scope.taskID)
+    const publisher = withTaskArtifactPublication([scope], async () => {
+      await fs.mkdir(root, { recursive: true })
+      await fs.writeFile(path.join(root, ".database-owner"), Database.Identity())
+      ready.resolve()
+      await release.promise
+      await createEstablishedTask(project.path, scope.taskID)
+    })
+    await Promise.race([ready.promise, publisher])
+    const duringCreation = recoverTaskArtifactsDuringBootstrap(scope)
+    await Bun.sleep(80)
+    release.resolve()
+    await publisher
+    expect(await duringCreation).toEqual({ status: "completed", removed: [] })
+    expect(await fs.readFile(path.join(root, ".database-owner"), "utf8")).toBe(Database.Identity())
+
+    const sourcePath = path.join(ProjectRuntimePaths.taskRoot(project.path, scope.taskID), "evidence.txt")
+    await fs.writeFile(sourcePath, "actual evidence")
+    const producer = { owner_kind: "core" as const, component_id: "test", operation_id: "publish" }
+    const publish = () => publishEngineArtifactResources({
+      ...scope, producer, files: [{ sourcePath, resourcePath: "file.txt", mediaType: "text/plain" }],
+    })
+    const prepared = Promise.withResolvers<void>()
+    const commit = Promise.withResolvers<void>()
+    const receipt = withTaskArtifactPublication([scope], async () => {
+      const publication = await publish()
+      prepared.resolve()
+      await commit.promise
+      const id = recordEngineArtifact({
+        taskID: scope.taskID, kind: "expert_output", label: "Committed",
+        payload: {
+          artifact_type: "contract/batch-evidence", schema_version: 1, producer, payload: {},
+          resources: publication.artifacts, observed_artifact_locators: [], source_artifact_locators: [],
+        }, timeCreated: Date.now(),
+      })
+      updateEngineArtifact({ id, payload: {
+        artifact_type: "contract/batch-evidence", schema_version: 1, producer, payload: { revision: 2 },
+        resources: [], observed_artifact_locators: [], source_artifact_locators: [],
+      } })
+      return publication.snapshot
+    })
+    await Promise.race([prepared.promise, receipt])
+    const recovery = recoverTaskArtifactsDuringBootstrap(scope)
+    await Bun.sleep(80)
+    commit.resolve()
+    const original = await receipt
+    expect(await recovery).toEqual({ status: "completed", removed: [] })
+    const foreign = await publish()
+    const foreignRoot = ProjectRuntimePaths.taskArtifactSnapshotRoot(project.path, scope.taskID, foreign.snapshot.snapshot_id)
+    await fs.writeFile(path.join(foreignRoot, ".database-owner"), crypto.randomUUID())
+    const legacy = await publish()
+    await fs.unlink(path.join(ProjectRuntimePaths.taskArtifactSnapshotRoot(project.path, scope.taskID, legacy.snapshot.snapshot_id), ".database-owner"))
+    expect(await recoverTaskArtifactsDuringBootstrap(scope)).toEqual({ status: "completed", removed: [] })
+    expect((await listTaskArtifactSnapshots(scope)).map(row => row.identity.snapshot_id).sort()).toEqual(
+      [original.snapshot_id, foreign.snapshot.snapshot_id, legacy.snapshot.snapshot_id].sort(),
+    )
+  } })
+})
+
+test("a new database at the same path preserves the other database's published Task tree", async () => {
+  await using project = await memoryProject()
+  const published = await Instance.provide({ directory: project.path, fn: async () => {
+    const taskID = await createEstablishedTask(project.path)
+    const sourcePath = path.join(ProjectRuntimePaths.taskRoot(project.path, taskID), "input")
+    await fs.mkdir(path.dirname(sourcePath), { recursive: true })
+    await fs.writeFile(sourcePath, "foreign evidence")
+    const { snapshot, artifacts } = await publishEngineArtifactResources({
+      projectDirectory: project.path, projectID: Instance.project.id, taskID,
+      producer: { owner_kind: "core", component_id: "contract", operation_id: "publish" },
+      files: [{ sourcePath, resourcePath: "input.txt", mediaType: "text/plain" }],
+    })
+    const root = ProjectRuntimePaths.taskArtifactSnapshotRoot(project.path, taskID, snapshot.snapshot_id)
+    return { path: Database.Path(), identity: Database.Identity(), root,
+      file: path.join(root, artifacts[0]!.tree, artifacts[0]!.path) }
+  } })
+  await resetMemoryDatabase()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    expect(Database.Path()).toBe(published.path)
+    expect(new Set([Database.Identity(), published.identity]).size).toBe(2)
+    expect(await recoverTaskArtifactsDuringBootstrap({ projectID: Instance.project.id, projectDirectory: project.path }))
+      .toEqual({ status: "completed", removed: [] })
+    expect(await fs.readFile(path.join(published.root, ".database-owner"), "utf8")).toBe(published.identity)
+    expect(await fs.readFile(published.file, "utf8")).toBe("foreign evidence")
+  } })
 })

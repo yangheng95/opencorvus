@@ -63,11 +63,11 @@ export const ExternalCodeSearchTool = Tool.define("external_code_search", {
       label: "Code search",
     })
 
-    const output = result?.text ?? EMPTY_CODE_SEARCH_RESULT
+    const output = result.text || EMPTY_CODE_SEARCH_RESULT
     return {
       output,
       title: `External code search: ${params.query}`,
-      metadata: { provider: "exa", mcpResult: result?.result },
+      metadata: { provider: "exa", mcpResult: result.result },
       sources: parseExaCodeSearchSources(output),
     }
   },

@@ -1,3 +1,4 @@
+import { PermissionMode } from "@/permission/mode"
 import { Log } from "../util/log"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { PackageInstallReceipt } from "@/bun/install-receipt"
@@ -209,7 +210,6 @@ export namespace Config {
   const managedDir = managedConfigDir()
 
   const SecurityPresetSchema = z.enum(["read-only", "auto", "full-access"])
-  const PermissionMode = z.enum(["full_access", "workspace_auto", "ask"])
   const SandboxMode = z.enum(["read-only", "workspace-write", "full-access"])
   export type SecurityPreset = z.infer<typeof SecurityPresetSchema>
   // Preserve declared administrative limits alongside each cached project snapshot.
@@ -217,7 +217,7 @@ export namespace Config {
   const managedSecurity = new WeakMap<Info, Pick<Source, "security_preset" | "permission_mode" | "sandbox">>()
 
   export function resolveSecurityPreset(preset: SecurityPreset): Readonly<{
-    permission_mode: "full_access" | "workspace_auto" | "ask"
+    permission_mode: PermissionMode
     sandbox: Readonly<{
       mode: "read-only" | "workspace-write" | "full-access"
       allow_network: boolean
@@ -884,7 +884,7 @@ export namespace Config {
   async function loadPlugin(dir: string) {
     const plugins: string[] = []
 
-    for (const item of await Glob.scan("{plugin,plugins}/**/*.{ts,js,json}", {
+    for (const item of await Glob.scan("{plugin,plugins}/**/*.{ts,js,json,jsonc}", {
       cwd: dir,
       absolute: true,
       dot: true,

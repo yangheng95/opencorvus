@@ -1,3 +1,4 @@
-Fetch read-only text from an HTTP/HTTPS URL (`markdown` default, `text`, or `html`).
-- Pure-text retrieval only (docs/READMEs/JSON/XML); does not render DOM, styles, or screenshots.
-- Large responses may be clipped; text reads include a short excerpt.
+Fetch an HTTP or HTTPS URL read-only. The response body is limited to 5 MiB and the timeout to 120 seconds.
+- For text, choose `markdown` (default), `text` or `html`. HTML conversion does not run scripts or render a screenshot. Text output is clipped to fit 50 KiB including the clipping notice. The source excerpt is at most 4 KiB.
+- Direct image responses return the original bytes as a file attachment, except SVG and image/vnd.fastbidsheet, which follow the text path.
+- Embedded base64 data URLs in the formatted text or excerpt become deduplicated attachments referenced as `attachment:webfetch-embedded-N`.

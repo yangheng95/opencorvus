@@ -8,7 +8,6 @@ export const COMPUTER_USE_TOOL_IDS = [
   "computer_act",
 ] as const
 
-export type ComputerUseToolID = (typeof COMPUTER_USE_TOOL_IDS)[number]
 
 export const COMPUTER_USE_TOOL_ID_SET = new Set<string>(COMPUTER_USE_TOOL_IDS)
 

@@ -94,7 +94,7 @@ export namespace SessionSummary {
         files: new Set(diff.map(row => row.file)).size,
       },
     }).catch(error => log.warn("Session comparison saved but summary update failed", { sessionID, error }))
-    await Bus.publish(Session.Event.Diff, { sessionID, diff })
+    await Bus.publishAfterCommit(Session.Event.Diff, { sessionID, diff })
     return { stored: true }
   }
 

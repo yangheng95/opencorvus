@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto"
+import os from "node:os"
+import path from "node:path"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "../util/process-lock"
 import { createInstanceState } from "../project/instance-state"
 import { Log } from "../util/log"
 import { LruCache } from "../util/lru-cache"
@@ -18,14 +22,15 @@ export namespace FileTime {
     // Anchor future files at the same physical directory as existing ones.
     return Filesystem.normalizeForCompare(resolveCanonicalPathSync(file))
   }
-  // Per-session observed byte revisions plus per-file write locks.
+  // A physical file can belong to several active project instances.
+  const locks = new Map<string, Promise<void>>()
+  // Per-session observed byte revisions.
   // All tools that overwrite existing files should run their
   // read/assert/write/update sequence inside withLock(filepath, ...)
   // so concurrent writes to the same file are serialized.
   export const state = createInstanceState(
     () => {
       const read = new LruCache<string, LruCache<string, Observation>>(MAX_FILE_TIME_SESSIONS)
-      const locks = new Map<string, Promise<void>>()
       return {
         read,
         locks,
@@ -33,7 +38,6 @@ export namespace FileTime {
     },
     async (current) => {
       current.read.clear()
-      current.locks.clear()
     },
     "file-time",
   )
@@ -97,7 +101,6 @@ export namespace FileTime {
   }
 
   async function withKey<T>(key: string, fn: (queued: boolean) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const { locks } = state()
     const predecessor = locks.get(key)
     const previous = predecessor ?? Promise.resolve()
     const release = Promise.withResolvers<void>()
@@ -106,7 +109,11 @@ export namespace FileTime {
     try {
       await awaitWithAbort(previous, signal)
       signal?.throwIfAborted()
-      return await fn(predecessor !== undefined)
+      // The parent of a new file may not exist yet. Keep the lock outside the
+      // workspace so taking it neither creates directories nor triggers watchers.
+      const target = path.join(os.tmpdir(), "opencorvus-write-" + createHash("sha256").update(key).digest("hex"))
+      return await withProcessLock(target, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY, signal },
+        () => fn(predecessor !== undefined))
     } finally {
       release.resolve()
       // Cancellation can settle a waiter before its predecessor. Successors

@@ -382,7 +382,6 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
     runtimeIdentityKind: contract?.identity.identityKind,
   })
   const harnessGrants = input.harnessGrants ?? contract?.harnessGrants
-  const executableGrantRefs = harnessGrants ? harnessGrantedRefs(harnessGrants, "execute") : []
   const discoverableGrantRefs = harnessGrants ? harnessGrantedRefs(harnessGrants, "discover") : []
   const publications = new Map<string, PublicationDraft>()
   const mcpToolParentBindings: McpToolParentBindingV2[] = []

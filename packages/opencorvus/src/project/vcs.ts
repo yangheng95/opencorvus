@@ -867,17 +867,6 @@ export namespace Vcs {
     return state()
   }
 
-  /**
-   * Discard the cached VCS state for the current instance directory.
-   * The next call to `init()` or `branch()` will re-initialize from scratch,
-   * re-probing `.git` on disk and re-attaching the `.git/HEAD` file watcher.
-   * Call this after `git init` completes while active sessions prevent a full
-   * `Instance.dispose()`.
-   */
-  export async function resetState() {
-    await state.reset()
-  }
-
   export async function branch() {
     return await state().then((s) => s.branch())
   }

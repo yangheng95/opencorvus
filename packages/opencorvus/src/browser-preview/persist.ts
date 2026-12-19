@@ -18,6 +18,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Database } from "@/storage/db"
 import {
   discardEngineArtifactResources,
+  withTaskArtifactPublication,
   publishEngineArtifactResources,
   readTaskArtifactRef,
 } from "@/task-artifact/store"
@@ -823,6 +824,13 @@ export async function persistBrowserPreviewEvidence(input: PersistBrowserPreview
 export async function persistBrowserPreviewEvidenceBatch(
   entries: readonly { id: string; input: PersistBrowserPreviewEvidenceInput }[],
 ): Promise<void> {
+  return withTaskArtifactPublication(
+    entries.map(({ input }) => ({ projectDirectory: input.projectRoot, taskID: input.taskID })),
+    () => commitBrowserPreviewEvidence(entries),
+  )
+}
+
+async function commitBrowserPreviewEvidence(entries: readonly { id: string; input: PersistBrowserPreviewEvidenceInput }[]) {
   const prepared: PreparedBrowserPreviewEvidence[] = []
   try {
     for (const entry of entries) prepared.push(await prepareBrowserPreviewEvidence(entry.id, entry.input))

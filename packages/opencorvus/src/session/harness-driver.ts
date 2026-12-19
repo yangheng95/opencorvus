@@ -302,7 +302,7 @@ export namespace SessionHarnessDriver {
               })
               settledMessageID = settled.info.id
               validSummary =
-                settled.info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(settled.info)
+                CompactionHandoff.isCheckpoint(settled)
             }
             return {
               submissionID,

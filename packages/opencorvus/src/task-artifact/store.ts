@@ -1,3 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks"
+import { Database, eq, and, sql } from "@/storage/db"
+import { EngineArtifactTable, EngineArtifactVersionTable, EngineTaskTable } from "@/engine/engine.sql"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import {
   TaskArtifactPublicationInventorySchema,
   TaskArtifactRefSchema,
@@ -433,6 +437,102 @@ function taskArtifactResourceSetRefs(
 }
 
 const stageRecords = new WeakMap<TaskArtifactStage, StageRecord>()
+
+type PublicationTarget = Pick<TaskArtifactReadAuthority, "projectDirectory" | "taskID">
+const publicationContext = new AsyncLocalStorage<ReadonlyMap<string, { held: boolean }>>()
+
+// The outer publisher retains ownership through the synchronous Engine receipt.
+// Nested store calls share that lease, but detached work cannot reuse a released lease.
+export async function withTaskArtifactPublication<T>(
+  targets: readonly PublicationTarget[], run: () => Promise<T>,
+): Promise<T> {
+  const keys = new Set<string>()
+  for (const target of targets) {
+    const root = ProjectRuntimePaths.taskRoot(target.projectDirectory, target.taskID)
+    const collection = path.dirname(root)
+    await assertManagedDirectoryPath({
+      projectDirectory: target.projectDirectory, target: collection, create: true, context: "TaskArtifact publication",
+    })
+    keys.add(Filesystem.normalizeForCompare(path.join(await fs.realpath(collection), path.basename(root))))
+  }
+  const sorted = [...keys].sort()
+  async function acquire(index: number): Promise<T> {
+    const key = sorted[index]
+    if (key === undefined) return run()
+    const owners = publicationContext.getStore()
+    if (owners?.get(key)?.held) return acquire(index + 1)
+    return withProcessLock(key + ".artifact-publication", {
+      realpath: false, retries: CROSS_PROCESS_LOCK_RETRY,
+    }, async () => {
+      const lease = { held: true }
+      try {
+        return await publicationContext.run(new Map(owners).set(key, lease), () => acquire(index + 1))
+      } finally {
+        lease.held = false
+      }
+    })
+  }
+  return acquire(0)
+}
+
+const ownerFile = ".database-owner"
+
+async function writeOwner(directory: string) {
+  await writeSyncedExclusiveFile(path.join(directory, ownerFile), Buffer.from(Database.Identity()), "TaskArtifact owner")
+  await syncDirectoryMetadata(directory, "TaskArtifact owner")
+}
+
+async function readOwner(directory: string) {
+  try {
+    const file = path.join(directory, ownerFile)
+    const info = await fs.lstat(file)
+    if (!info.isFile() || info.isSymbolicLink()) return ""
+    return await fs.readFile(file, "utf8")
+  } catch (cause) {
+    if (!missing(cause)) throw cause
+  }
+}
+
+async function ensureArtifactRoot(target: PublicationTarget) {
+  const root = ProjectRuntimePaths.taskArtifactRoot(target.projectDirectory, target.taskID)
+  await assertManagedDirectoryPath({
+    projectDirectory: target.projectDirectory, target: path.dirname(root), create: true, context: "TaskArtifact owner",
+  })
+  try {
+    await fs.mkdir(root)
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause
+    await assertManagedDirectoryPath({ projectDirectory: target.projectDirectory, target: root, create: false, context: "TaskArtifact owner" })
+    if (await taskArtifactOwnership(root) === "foreign") throw new Error("TaskArtifact root belongs to another database")
+    // A pre-existing unmarked root must never become eligible for recursive reclamation.
+    return
+  }
+  await writeOwner(root)
+}
+
+export async function taskArtifactOwnership(root: string) {
+  const owner = await readOwner(root)
+  return owner === undefined ? "unmarked" : owner === Database.Identity() ? "current" : "foreign"
+}
+
+// A recursive reclamation must not sweep up snapshots copied from another
+// database or published before ownership was recorded.
+export async function ownsTaskArtifactSnapshots(root: string) {
+  const directory = path.join(root, "snapshots")
+  const info = await fs.lstat(directory).catch(cause => {
+    if (missing(cause)) return undefined
+    throw cause
+  })
+  if (!info) return true
+  if (info.isSymbolicLink() || !info.isDirectory()) return false
+  const owner = Database.Identity()
+  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || await readOwner(path.join(directory, entry.name)) !== owner) {
+      return false
+    }
+  }
+  return true
+}
 
 function catalogLockKey(scope: TaskArtifactReadAuthority): string {
   return `task-artifact-catalog:${scope.projectID}:${scope.taskID}`
@@ -926,7 +1026,8 @@ async function assertSnapshotRootEntries(root: string, trees: readonly string[])
   }
   exactStrings(
     entries.map((entry) => entry.name).sort(compareTaskArtifactPathsByUTF8),
-    ["manifest.json", ...trees].sort(compareTaskArtifactPathsByUTF8),
+    ["manifest.json", ...trees, ...(entries.some(e => e.name === ownerFile && e.isFile()) ? [ownerFile] : [])]
+      .sort(compareTaskArtifactPathsByUTF8),
     "TaskArtifactStore snapshot root entries",
   )
   for (const tree of trees) {
@@ -1067,6 +1168,7 @@ async function commitSnapshotFiles(input: {
   // committed snapshot, even if another publisher chose the same identity.
   await fs.mkdir(input.finalRoot)
   try {
+    await writeOwner(input.finalRoot)
     const directories = new Set<string>([input.finalRoot])
     for (const [tree, inventory] of Object.entries(staged.manifest.trees)) {
       for (const file of inventory.files) {
@@ -1549,109 +1651,112 @@ async function publishEngineResourceSnapshot(input: {
     projectDirectory: input.targetProjectDirectory,
     taskID: input.targetTaskID,
   }
-  const publicationLock = await Lock.write(catalogLockKey(targetScope))
-  const snapshotID = randomUUID()
-  const stageRoot = ProjectRuntimePaths.taskArtifactStageRoot(
-    input.targetProjectDirectory,
-    input.targetTaskID,
-    snapshotID,
-  )
-  const finalRoot = ProjectRuntimePaths.taskArtifactSnapshotRoot(
-    input.targetProjectDirectory,
-    input.targetTaskID,
-    snapshotID,
-  )
-  const tree = "resources"
-  let published = false
-  try {
-    await assertManagedDirectoryPath({
-      projectDirectory: input.targetProjectDirectory,
-      target: path.dirname(stageRoot),
-      create: true,
-      context: `${input.context} stage`,
-    })
-    await fs.mkdir(stageRoot)
-    await fs.mkdir(path.join(stageRoot, tree))
-    const files = input.files.map((source) => {
-      const resourcePath = TaskArtifactRelativePathSchema.parse(source.path)
-      return {
-        path: resourcePath,
-        media_type: source.mediaType,
-        bytes: source.bytes.byteLength,
-        sha256: sha256(source.bytes),
-        source,
+  return withTaskArtifactPublication([targetScope], async () => {
+    await ensureArtifactRoot(targetScope)
+    const publicationLock = await Lock.write(catalogLockKey(targetScope))
+    const snapshotID = randomUUID()
+    const stageRoot = ProjectRuntimePaths.taskArtifactStageRoot(
+      input.targetProjectDirectory,
+      input.targetTaskID,
+      snapshotID,
+    )
+    const finalRoot = ProjectRuntimePaths.taskArtifactSnapshotRoot(
+      input.targetProjectDirectory,
+      input.targetTaskID,
+      snapshotID,
+    )
+    const tree = "resources"
+    let published = false
+    try {
+      await assertManagedDirectoryPath({
+        projectDirectory: input.targetProjectDirectory,
+        target: path.dirname(stageRoot),
+        create: true,
+        context: `${input.context} stage`,
+      })
+      await fs.mkdir(stageRoot)
+      await fs.mkdir(path.join(stageRoot, tree))
+      const files = input.files.map((source) => {
+        const resourcePath = TaskArtifactRelativePathSchema.parse(source.path)
+        return {
+          path: resourcePath,
+          media_type: source.mediaType,
+          bytes: source.bytes.byteLength,
+          sha256: sha256(source.bytes),
+          source,
+        }
+      })
+      files.sort((left, right) => compareTaskArtifactPathsByUTF8(left.path, right.path))
+      for (const [index, file] of files.entries()) {
+        if (index > 0 && file.path === files[index - 1]!.path) {
+          throw new Error(`${input.context} resource path is duplicated: ${file.path}`)
+        }
+        const target = path.join(stageRoot, tree, ...file.path.split("/"))
+        await fs.mkdir(path.dirname(target), { recursive: true })
+        await writeSyncedExclusiveFile(target, file.source.bytes, `${input.context} ${tree}/${file.path}`)
       }
-    })
-    files.sort((left, right) => compareTaskArtifactPathsByUTF8(left.path, right.path))
-    for (const [index, file] of files.entries()) {
-      if (index > 0 && file.path === files[index - 1]!.path) {
-        throw new Error(`${input.context} resource path is duplicated: ${file.path}`)
-      }
-      const target = path.join(stageRoot, tree, ...file.path.split("/"))
-      await fs.mkdir(path.dirname(target), { recursive: true })
-      await writeSyncedExclusiveFile(target, file.source.bytes, `${input.context} ${tree}/${file.path}`)
-    }
-    const manifestFiles = files.map(({ source: _source, ...file }) => file)
-    const manifest = TaskArtifactSnapshotManifestSchema.parse({
-      schema_version: 2,
-      snapshot_kind: "engine_resource",
-      project_id: input.targetProjectID,
-      task_id: input.targetTaskID,
-      snapshot_id: snapshotID,
-      publication_sequence: await reservePublicationSequence(
-        targetScope,
-        input.allowUncommittedTarget ? () => undefined : () => assertTaskArtifactReadAuthority(targetScope),
-      ),
-      created_at_ms: Date.now(),
-      producer: input.producer,
-      trees: { [tree]: { files: manifestFiles } },
-    })
-    const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
-    await writeSyncedExclusiveFile(path.join(stageRoot, "manifest.json"), manifestBytes, `${input.context} manifest`)
-    await syncDirectoryMetadata(path.join(stageRoot, tree), `${input.context} resource tree`)
-    await syncDirectoryMetadata(stageRoot, `${input.context} staged snapshot`)
-    const identity = deepFreeze(
-      TaskArtifactSnapshotIdentitySchema.parse({
+      const manifestFiles = files.map(({ source: _source, ...file }) => file)
+      const manifest = TaskArtifactSnapshotManifestSchema.parse({
         schema_version: 2,
+        snapshot_kind: "engine_resource",
         project_id: input.targetProjectID,
         task_id: input.targetTaskID,
         snapshot_id: snapshotID,
-        manifest_sha256: sha256(manifestBytes),
-      }),
-    ) as TaskArtifactSnapshotIdentity
-    await commitSnapshotFiles({
-      scope: targetScope,
-      identity,
-      stageRoot,
-      finalRoot,
-      validateScope: input.allowUncommittedTarget
-        ? () => undefined
-        : () => assertTaskArtifactReadAuthority(targetScope),
-    })
-    published = true
-    await syncDirectoryMetadata(path.dirname(finalRoot), `${input.context} snapshot catalog`)
-    const artifacts = Object.freeze(
-      manifestFiles.map(
-        (file) =>
-          deepFreeze({
-            snapshot: identity,
-            tree,
-            ...file,
-          }) as TaskArtifactRef,
-      ),
-    )
-    return Object.freeze({ snapshot: identity, manifest, artifacts })
-  } catch (cause) {
-    const residue = published ? finalRoot : stageRoot
-    try {
-      await removeExact(residue, input.context)
-    } catch (cleanupCause) {
-      throw new AggregateError([cause, cleanupCause], `${input.context} failed and left residue ${residue}`)
+        publication_sequence: await reservePublicationSequence(
+          targetScope,
+          input.allowUncommittedTarget ? () => undefined : () => assertTaskArtifactReadAuthority(targetScope),
+        ),
+        created_at_ms: Date.now(),
+        producer: input.producer,
+        trees: { [tree]: { files: manifestFiles } },
+      })
+      const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
+      await writeSyncedExclusiveFile(path.join(stageRoot, "manifest.json"), manifestBytes, `${input.context} manifest`)
+      await syncDirectoryMetadata(path.join(stageRoot, tree), `${input.context} resource tree`)
+      await syncDirectoryMetadata(stageRoot, `${input.context} staged snapshot`)
+      const identity = deepFreeze(
+        TaskArtifactSnapshotIdentitySchema.parse({
+          schema_version: 2,
+          project_id: input.targetProjectID,
+          task_id: input.targetTaskID,
+          snapshot_id: snapshotID,
+          manifest_sha256: sha256(manifestBytes),
+        }),
+      ) as TaskArtifactSnapshotIdentity
+      await commitSnapshotFiles({
+        scope: targetScope,
+        identity,
+        stageRoot,
+        finalRoot,
+        validateScope: input.allowUncommittedTarget
+          ? () => undefined
+          : () => assertTaskArtifactReadAuthority(targetScope),
+      })
+      published = true
+      await syncDirectoryMetadata(path.dirname(finalRoot), `${input.context} snapshot catalog`)
+      const artifacts = Object.freeze(
+        manifestFiles.map(
+          (file) =>
+            deepFreeze({
+              snapshot: identity,
+              tree,
+              ...file,
+            }) as TaskArtifactRef,
+        ),
+      )
+      return Object.freeze({ snapshot: identity, manifest, artifacts })
+    } catch (cause) {
+      const residue = published ? finalRoot : stageRoot
+      try {
+        await removeExact(residue, input.context)
+      } catch (cleanupCause) {
+        throw new AggregateError([cause, cleanupCause], `${input.context} failed and left residue ${residue}`)
+      }
+      throw cause
+    } finally {
+      publicationLock[Symbol.dispose]()
     }
-    throw cause
-  } finally {
-    publicationLock[Symbol.dispose]()
-  }
+  })
 }
 
 /**
@@ -1709,7 +1814,11 @@ export async function discardEngineArtifactResources(
   input: TaskArtifactReadAuthority & {
     snapshot: TaskArtifactSnapshotIdentity
   },
-): Promise<void> {
+): Promise<boolean> {
+  return withTaskArtifactPublication([input], () => discardUnreferencedSnapshot(input))
+}
+
+async function discardUnreferencedSnapshot(input: TaskArtifactReadAuthority & { snapshot: TaskArtifactSnapshotIdentity }) {
   assertTaskArtifactReadAuthority(input)
   if (input.snapshot.project_id !== input.projectID || input.snapshot.task_id !== input.taskID) {
     throw new Error("Engine Artifact resource cleanup snapshot is outside Task authority")
@@ -1734,16 +1843,26 @@ export async function discardEngineArtifactResources(
     if (record.manifest.snapshot_kind !== "engine_resource") {
       throw new Error("Engine Artifact resource cleanup refuses a catalog snapshot")
     }
-    await removeExact(
-      ProjectRuntimePaths.taskArtifactSnapshotRoot(input.projectDirectory, input.taskID, input.snapshot.snapshot_id),
-      "Engine Artifact resource cleanup",
-    )
-    await syncDirectoryMetadata(
-      path.dirname(
-        ProjectRuntimePaths.taskArtifactSnapshotRoot(input.projectDirectory, input.taskID, input.snapshot.snapshot_id),
-      ),
-      "Engine Artifact resource cleanup catalog",
-    )
+    const root = ProjectRuntimePaths.taskArtifactSnapshotRoot(input.projectDirectory, input.taskID, input.snapshot.snapshot_id)
+    const taskRoot = ProjectRuntimePaths.taskArtifactRoot(input.projectDirectory, input.taskID)
+    if (await taskArtifactOwnership(taskRoot) === "foreign" || await taskArtifactOwnership(root) !== "current") return false
+    const referenced = Database.readSnapshot(db => {
+      const task = db.select({ project: EngineTaskTable.project_id }).from(EngineTaskTable)
+        .where(eq(EngineTaskTable.id, input.taskID)).get()
+      if (task?.project !== input.projectID) return true
+      for (const table of [EngineArtifactTable, EngineArtifactVersionTable]) {
+        if (db.select({ task: table.task_id }).from(table).where(and(
+          eq(table.task_id, input.taskID),
+          sql`exists (select 1 from json_each(${table.payload}, '$.resources')
+            where json_extract(value, '$.snapshot.snapshot_id') = ${input.snapshot.snapshot_id})`,
+        )).get()) return true
+      }
+      return false
+    })
+    if (referenced) return false
+    await removeExact(root, "Engine Artifact resource cleanup")
+    await syncDirectoryMetadata(path.dirname(root), "Engine Artifact resource cleanup catalog")
+    return true
   } finally {
     lock[Symbol.dispose]()
   }
@@ -1831,7 +1950,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
 
   const execution = {
     stage(input: { trees: readonly string[] }): Promise<TaskArtifactStage> {
-      return track(async () => {
+      return track(() => withTaskArtifactPublication([scope], async () => {
         const trees = input.trees.map((tree) => TaskArtifactTreeNameSchema.parse(tree))
         if (trees.length === 0) throw new Error("TaskArtifactStore: stage requires at least one tree")
         const sorted = [...trees].sort(compareTaskArtifactPathsByUTF8)
@@ -1841,6 +1960,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
         }
         const snapshotID = randomUUID()
         const root = ProjectRuntimePaths.taskArtifactStageRoot(scope.projectDirectory, scope.taskID, snapshotID)
+        await ensureArtifactRoot(scope)
         let rootCreated = false
         try {
           await assertManagedDirectoryPath({
@@ -1872,7 +1992,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
           }
           throw cause
         }
-      })
+      }))
     },
 
     publish(
@@ -1885,7 +2005,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
         idempotent?: true
       },
     ): Promise<TaskArtifactPublication> {
-      return track(async () => {
+      return track(() => withTaskArtifactPublication([scope], async () => {
         const publicationLock = await Lock.write(catalogLockKey(scope))
         try {
           const record = stageRecords.get(handle)
@@ -2077,7 +2197,7 @@ export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope):
         } finally {
           publicationLock[Symbol.dispose]()
         }
-      })
+      }))
     },
 
     resources(input: TaskArtifactResourceSetLocator): Promise<readonly TaskArtifactRef[]> {

@@ -28,7 +28,7 @@ import { Readable } from "node:stream"
 import { randomUUID } from "node:crypto"
 import { isUtf8 } from "node:buffer"
 import { withKeyedLock } from "../util/lock"
-import { CROSS_PROCESS_LOCK_RETRY, SHARED_JSON_FACT_QUEUE_TIMEOUT_MS, withProcessLock } from "../util/process-lock"
+import { FileTime } from "./time"
 import { hostGit } from "../util/git"
 import { Vcs } from "../project/vcs"
 import { AttachmentStore } from "../storage/attachment-store"
@@ -39,7 +39,6 @@ import { contentResourceID, contentRevision, FileWriteConflictError } from "./co
 export namespace File {
   const log = Log.create({ service: "file" })
   const uploadLocks = new Map<string, Promise<unknown>>()
-  const writeLocks = new Map<string, Promise<unknown>>()
   /** Upper bound for inline JSON/base64 payloads returned by `File.read` / `File.readSource`; larger files stay binary metadata and stream via `/file/download`. */
   export const MAX_INLINE_READ_BYTES = 16 * 1024 * 1024
   const FILE_INDEX_CACHE_TTL_MS = 5_000
@@ -1093,7 +1092,6 @@ export namespace File {
     const physical = await realpathIfExists(full)
     if (!physical) throw fileNotFound({ path: file })
     await assertAllowedFilePath({ file, fullPath: physical })
-    // The verified attachment reader owns this same physical-path lock.
     await assertEditableTarget(file, physical)
     const identity = normalizeCanonicalPath(physical)
     const conflict = () =>
@@ -1101,51 +1099,45 @@ export namespace File {
         path: file,
         message: `File changed since it was loaded: ${file}. Reload the current file before saving.`,
       })
-    return withKeyedLock(
-      writeLocks,
-      identity,
-      () =>
-        withProcessLock(identity, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, async () => {
-          await assertAllowedFilePath({ file, fullPath: full })
-          const currentPhysical = await realpathIfExists(full)
-          if (!currentPhysical) throw fileNotFound({ path: file })
-          await assertAllowedFilePath({ file, fullPath: currentPhysical })
-          if (normalizeCanonicalPath(currentPhysical) !== identity) throw conflict()
-          const existing = await statReadableFile(file, currentPhysical)
-          const current = await readResolvedContent(file, currentPhysical, identity)
-          if (current.type !== "text" || current.encoding) {
-            throw fileInvalidPath({ path: file, message: `Cannot edit binary file: ${file}` })
-          }
-          if (current.revision === undefined) throw readOnlyFile(file)
-          if (current.revision !== expectedRevision) throw conflict()
-          const bytes = Buffer.from(content, "utf8")
-          if (!isUtf8Text(bytes) || bytes.toString("utf8") !== content) {
-            throw fileInvalidPath({
-              path: file,
-              message: `Cannot save content as lossless UTF-8 text without null bytes: ${file}`,
-            })
-          }
-          await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
-          await Format.file(currentPhysical, { kind: "host", cwd: Instance.directory })
-          const committed = await readResolvedContent(file, currentPhysical, identity)
-          if (committed.revision && committed.revision !== expectedRevision) {
-            // Observation follows the irreversible editor save. Telemetry failures must not trigger a second write.
-            try {
-              const { FrictionCollector } = await import("@/rsi/friction-collector")
-              await FrictionCollector.editorCommit({
-                projectID: Instance.project.id, file: currentPhysical,
-                previous: current.content, revision: committed.revision,
-              })
-            } catch (error) {
-              log.warn("editor observation failed", { reason: error instanceof Error ? error.name : "UnknownError" })
-            }
-          }
-          await notifyEdited([{ file, resourceID: committed.resourceID }])
-          // Describe this commit even when an external writer changes the file during notification.
-          return committed
-        }),
-      SHARED_JSON_FACT_QUEUE_TIMEOUT_MS,
-    )
+    return FileTime.withLock(physical, async () => {
+      await assertAllowedFilePath({ file, fullPath: full })
+      const currentPhysical = await realpathIfExists(full)
+      if (!currentPhysical) throw fileNotFound({ path: file })
+      await assertAllowedFilePath({ file, fullPath: currentPhysical })
+      if (normalizeCanonicalPath(currentPhysical) !== identity) throw conflict()
+      const existing = await statReadableFile(file, currentPhysical)
+      const current = await readResolvedContent(file, currentPhysical, identity)
+      if (current.type !== "text" || current.encoding) {
+        throw fileInvalidPath({ path: file, message: `Cannot edit binary file: ${file}` })
+      }
+      if (current.revision === undefined) throw readOnlyFile(file)
+      if (current.revision !== expectedRevision) throw conflict()
+      const bytes = Buffer.from(content, "utf8")
+      if (!isUtf8Text(bytes) || bytes.toString("utf8") !== content) {
+        throw fileInvalidPath({
+          path: file,
+          message: `Cannot save content as lossless UTF-8 text without null bytes: ${file}`,
+        })
+      }
+      await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
+      await Format.file(currentPhysical, { kind: "host", cwd: Instance.directory })
+      const committed = await readResolvedContent(file, currentPhysical, identity)
+      if (committed.revision && committed.revision !== expectedRevision) {
+        // Observation follows the irreversible editor save. Telemetry failures must not trigger a second write.
+        try {
+          const { FrictionCollector } = await import("@/rsi/friction-collector")
+          await FrictionCollector.editorCommit({
+            projectID: Instance.project.id, file: currentPhysical,
+            previous: current.content, revision: committed.revision,
+          })
+        } catch (error) {
+          log.warn("editor observation failed", { reason: error instanceof Error ? error.name : "UnknownError" })
+        }
+      }
+      await notifyEdited([{ file, resourceID: committed.resourceID }])
+      // Describe this commit even when an external writer changes the file during notification.
+      return committed
+    })
   }
 
   function relativePathFor(fullPath: string): string {

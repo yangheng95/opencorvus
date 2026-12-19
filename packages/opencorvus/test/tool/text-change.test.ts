@@ -102,3 +102,27 @@ test("empty full versions carry explicit text evidence", () => {
   const { comparison } = toolTextChange("new.txt", "", "")
   expect(toolTextEvidence({ ...comparison, status: "modified" })).toEqual({ kind: "text", before: "", after: "" })
 })
+
+test("strict patch errors identify the original file and line including heredoc wrappers", () => {
+  for (const [section, line] of [
+    ["*** Update File: a.txt\nbad", 5], ["*** Update File: a.txt\n@@\n!bad", 6],
+    ["*** Update File: a.txt", 4], ["*** Add File: a.txt\ninvalid", 5],
+    ["*** Delete File: a.txt\n*** Unknown: b.txt", 5],
+  ] as const) {
+    expect(() => Patch.parsePatch(`\n<<'PATCH'\n*** Begin Patch\n${section}\n*** End Patch\nPATCH`))
+      .toThrow(`line ${line} (a.txt)`)
+  }
+})
+
+test("anchored insertions preserve mixed terminators, blank tail records and pure moves", () => {
+  const derive = (text: string, body: string) => {
+    const { hunks } = Patch.parsePatch(`*** Begin Patch\n*** Update File: a.txt\n${body}\n*** End Patch`)
+    if (hunks[0]?.type !== "update") throw new Error("Expected update")
+    return Patch.deriveNewContentsFromContent("a.txt", text, hunks[0].chunks)
+  }
+  expect(derive("start\r\nanchor\nend\n\n\n", "@@ anchor\n+new")).toBe("start\r\nanchor\nnew\nend\n\n\n")
+  expect(derive("a\r\nb\nc\r\n\n", "@@\n-b\n+x")).toBe("a\r\nx\nc\r\n\n")
+  expect(derive("a\nb\r\nc\nd\r\n", "@@\n+x\n a\n b\n-c\n+y\n d")).toBe("x\na\nb\r\ny\r\nd\r\n")
+  expect(derive("a\n\n", "@@\n+end")).toBe("a\n\nend\n")
+  expect(derive("first\r\nlast", "*** Move to: b.txt")).toBe("first\r\nlast")
+})

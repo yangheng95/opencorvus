@@ -2,7 +2,6 @@ import z from "zod"
 import type { ZodType } from "zod"
 
 export namespace BusEvent {
-  export type NotifyTier = 1 | 2 | 3
   export const NotifyDescriptorSchema = z.object({
     tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     badge: z.boolean().optional(),

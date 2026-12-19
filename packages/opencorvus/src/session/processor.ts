@@ -654,6 +654,8 @@ export namespace SessionProcessor {
     abort: AbortSignal
     /** Set when execution cancellation also includes a narrower lifetime than the prompt. */
     promptGenerationOwner?: AbortSignal
+    /** Success is published only with this checkpoint in the same transaction. */
+    compactionCheckpoint?: Omit<Message.CompactionPart, "id">
     /** Final host classification performed after all streamed Parts settle but
      * before the one immutable assistant completion write. */
     beforeAssistantCompletion?: (
@@ -2431,154 +2433,158 @@ export namespace SessionProcessor {
               activePhase1ToolAdmission = undefined
             }
 
-              // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
-              const batchCalls = requestDeferred ? [] : [...pendingBatchToolCalls.values()]
-              if (batchCalls.length === 0) {
-                await retireStagedPhase1Calls("Phase-1 stream deferred or produced zero local batch calls")
-                await abortSpeculativeExecutions(speculativeStepExecutions)
-              } else {
+            // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
+            const batchCalls = requestDeferred ? [] : [...pendingBatchToolCalls.values()]
+            if (batchCalls.length === 0) {
+              await retireStagedPhase1Calls("Phase-1 stream deferred or produced zero local batch calls")
+              await abortSpeculativeExecutions(speculativeStepExecutions)
+            } else {
+              try {
                 await commitStagedPhase1ToolParts(input.abort)
 
-              const batchMonitor = beginToolBatch(activity.session_tool_idle_ms)
-              const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
-              let visibleCalendar = options?.visibleCalendar
-              let checkCatalog = input.resolvePendingSkillCatalogUpdate
-              const contextCommit = new FifoPermitPool(1)
-              try {
-                const { fatalError } = await executeCollectedToolCalls({
-                  calls: batchCalls,
-                  tools: streamInput.tools,
-                  messages: stepMessages,
-                  monitor: batchMonitor,
-                  speculativeExecutions: speculativeStepExecutions,
-                  shouldPreemptRemainingWaves: () => SessionInbox.hasPendingNextStep(input.sessionID),
-                  beforeExecute: async (call, definition) => {
-                    const doomLoop = evaluateRepeatedToolCall(
-                      toolLoop,
-                      call.toolName,
-                      call.input,
-                      Date.now(),
-                      call.stepKey ?? lastStepKey,
-                      definition as object,
-                      streamInput.user?.id ?? input.assistantMessage.parentID,
-                    )
-                    guardDecisions.set(call, doomLoop)
-                    if (doomLoop.action === "soft_warn") {
-                      log.warn("repeated identical tool call soft warning", {
-                        sessionID: input.sessionID,
-                        tool: call.toolName,
-                        consecutiveCalls: doomLoop.count,
-                        cycleLength: doomLoop.cycleLength,
-                        sameStepCount: doomLoop.sameStepCount,
-                        liveProcessPoll: doomLoop.liveProcessPoll,
-                      })
-                      return { error: new RepeatedToolCallSoftWarningError(doomLoop.message!), fatal: false }
-                    }
-                    if (doomLoop.action === "hard_break") {
-                      log.warn("repeated identical tool call hard circuit breaker", {
-                        sessionID: input.sessionID,
-                        tool: call.toolName,
-                        consecutiveCalls: doomLoop.count,
-                        cycleLength: doomLoop.cycleLength,
-                        sameStepCount: doomLoop.sameStepCount,
-                        liveProcessPoll: doomLoop.liveProcessPoll,
-                      })
-                      return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
-                    }
-                    await observeWorkspaceAccess(call.toolName, call.input)
-                  },
-                  onCompleted: async (call, rawOutput) => {
-                    const output = normalizeToolResult(rawOutput)
-                    // The unchanged-result reminder is part of the persisted Tool result,
-                    // so the UI, later steps and compaction all read the same text.
-                    const guardDecision = guardDecisions.get(call)
-                    const advisory = guardDecision?.recordCompletion?.(output)
-                    if (advisory) {
-                      log.warn("repeated identical tool call advisory", {
-                        sessionID: input.sessionID,
-                        tool: call.toolName,
-                        toolCallId: call.toolCallId,
-                      })
-                    }
-                    const toolDef = streamInput.tools[call.toolName] as object | undefined
-                    const selfCommitted =
-                      isSelfCommittedCompletionTool(toolDef) || isSelfCommittedToolMetadata(output.metadata)
-                    const notices: string[] = []
-                    let persistedMetadata = output.metadata
-                    if (!selfCommitted && advisory && guardDecision) {
-                      notices.push(withSystemReminder("", advisory))
-                      persistedMetadata = { ...persistedMetadata, ...repeatMetadata(guardDecision, "advisory") }
-                    }
-                    // A rejected ToolPart never delivered its notices. Keep them
-                    // available to the next completion until the write commits.
-                    const commit = async () => {
-                      const skill = !selfCommitted && await checkCatalog?.()
-                      const calendar = !selfCommitted && visibleCalendar !== undefined &&
-                        SessionRuntimeContext.calendarChange(visibleCalendar)
-                      for (const update of [calendar, skill]) {
-                        if (!update) continue
-                        notices.push(update.text)
-                        persistedMetadata = SessionRuntimeContext.attachToolMetadata(persistedMetadata, update.metadata)
-                      }
-                      if (notices.length) persistedMetadata = { ...persistedMetadata, [SESSION_TOOL_NOTICE]: notices.join("\n\n") }
-                      const control = await completeToolPart(
-                        {
-                          toolCallId: call.toolCallId,
-                          input: call.input,
-                          output: { ...output, metadata: persistedMetadata },
-                        },
-                        (partID) => trackCreatedPart(lastAttemptNumber, partID),
-                        toolDef,
+                const batchMonitor = beginToolBatch(activity.session_tool_idle_ms)
+                const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
+                let visibleCalendar = options?.visibleCalendar
+                let checkCatalog = input.resolvePendingSkillCatalogUpdate
+                const contextCommit = new FifoPermitPool(1)
+                try {
+                  const { fatalError } = await executeCollectedToolCalls({
+                    calls: batchCalls,
+                    tools: streamInput.tools,
+                    messages: stepMessages,
+                    monitor: batchMonitor,
+                    speculativeExecutions: speculativeStepExecutions,
+                    shouldPreemptRemainingWaves: () => SessionInbox.hasPendingNextStep(input.sessionID),
+                    beforeExecute: async (call, definition) => {
+                      const doomLoop = evaluateRepeatedToolCall(
+                        toolLoop,
+                        call.toolName,
+                        call.input,
+                        Date.now(),
+                        call.stepKey ?? lastStepKey,
+                        definition as object,
+                        streamInput.user?.id ?? input.assistantMessage.parentID,
                       )
-                      if (calendar) visibleCalendar = undefined
-                      if (skill) checkCatalog = undefined
-                      return control
-                    }
-                    const control = selfCommitted ? await commit() : await contextCommit.run(commit)
-                    applyToolResultControl(control)
-                  },
-                  onError: async (call, error) => {
-                    await persistToolCallError({
-                      toolCallId: call.toolCallId,
-                      toolName: call.toolName,
-                      input: call.input,
-                      error,
-                      classification: "tool-execution",
-                      decision: guardDecisions.get(call),
-                    })
-                    if (error instanceof Error && error.name === "McpCatalogBindingStaleError") return { fatal: true }
-                  },
-                })
-                // Distinguish the monitor's own timeout from caller cancellation.
-                if (batchMonitor.monitor.timedOut() && fatalError === batchMonitor.signal.reason) {
-                  throw new ToolBatchTimeout({ message: batchMonitor.signal.reason.message }, { cause: fatalError })
+                      guardDecisions.set(call, doomLoop)
+                      if (doomLoop.action === "soft_warn") {
+                        log.warn("repeated identical tool call soft warning", {
+                          sessionID: input.sessionID,
+                          tool: call.toolName,
+                          consecutiveCalls: doomLoop.count,
+                          cycleLength: doomLoop.cycleLength,
+                          sameStepCount: doomLoop.sameStepCount,
+                          liveProcessPoll: doomLoop.liveProcessPoll,
+                        })
+                        return { error: new RepeatedToolCallSoftWarningError(doomLoop.message!), fatal: false }
+                      }
+                      if (doomLoop.action === "hard_break") {
+                        log.warn("repeated identical tool call hard circuit breaker", {
+                          sessionID: input.sessionID,
+                          tool: call.toolName,
+                          consecutiveCalls: doomLoop.count,
+                          cycleLength: doomLoop.cycleLength,
+                          sameStepCount: doomLoop.sameStepCount,
+                          liveProcessPoll: doomLoop.liveProcessPoll,
+                        })
+                        return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
+                      }
+                      await observeWorkspaceAccess(call.toolName, call.input)
+                    },
+                    onCompleted: async (call, rawOutput) => {
+                      const output = normalizeToolResult(rawOutput)
+                      // The unchanged-result reminder is part of the persisted Tool result,
+                      // so the UI, later steps and compaction all read the same text.
+                      const guardDecision = guardDecisions.get(call)
+                      const advisory = guardDecision?.recordCompletion?.(output)
+                      if (advisory) {
+                        log.warn("repeated identical tool call advisory", {
+                          sessionID: input.sessionID,
+                          tool: call.toolName,
+                          toolCallId: call.toolCallId,
+                        })
+                      }
+                      const toolDef = streamInput.tools[call.toolName] as object | undefined
+                      const selfCommitted =
+                        isSelfCommittedCompletionTool(toolDef) || isSelfCommittedToolMetadata(output.metadata)
+                      const notices: string[] = []
+                      let persistedMetadata = output.metadata
+                      if (!selfCommitted && advisory && guardDecision) {
+                        notices.push(withSystemReminder("", advisory))
+                        persistedMetadata = { ...persistedMetadata, ...repeatMetadata(guardDecision, "advisory") }
+                      }
+                      // A rejected ToolPart never delivered its notices. Keep them
+                      // available to the next completion until the write commits.
+                      const commit = async () => {
+                        const skill = !selfCommitted && await checkCatalog?.()
+                        const calendar = !selfCommitted && visibleCalendar !== undefined &&
+                          SessionRuntimeContext.calendarChange(visibleCalendar)
+                        for (const update of [calendar, skill]) {
+                          if (!update) continue
+                          notices.push(update.text)
+                          persistedMetadata = SessionRuntimeContext.attachToolMetadata(persistedMetadata, update.metadata)
+                        }
+                        if (notices.length) persistedMetadata = { ...persistedMetadata, [SESSION_TOOL_NOTICE]: notices.join("\n\n") }
+                        const control = await completeToolPart(
+                          {
+                            toolCallId: call.toolCallId,
+                            input: call.input,
+                            output: { ...output, metadata: persistedMetadata },
+                          },
+                          (partID) => trackCreatedPart(lastAttemptNumber, partID),
+                          toolDef,
+                        )
+                        if (calendar) visibleCalendar = undefined
+                        if (skill) checkCatalog = undefined
+                        return control
+                      }
+                      const control = selfCommitted ? await commit() : await contextCommit.run(commit)
+                      applyToolResultControl(control)
+                    },
+                    onError: async (call, error) => {
+                      await persistToolCallError({
+                        toolCallId: call.toolCallId,
+                        toolName: call.toolName,
+                        input: call.input,
+                        error,
+                        classification: "tool-execution",
+                        decision: guardDecisions.get(call),
+                      })
+                      if (error instanceof Error && error.name === "McpCatalogBindingStaleError") return { fatal: true }
+                    },
+                  })
+                  // Distinguish the monitor's own timeout from caller cancellation.
+                  if (batchMonitor.monitor.timedOut() && fatalError === batchMonitor.signal.reason) {
+                    throw new ToolBatchTimeout({ message: batchMonitor.signal.reason.message }, { cause: fatalError })
+                  }
+                  if (fatalError !== undefined) throw fatalError
+                } finally {
+                  endToolBatch(batchMonitor)
                 }
-                if (fatalError !== undefined) throw fatalError
               } finally {
-                endToolBatch(batchMonitor)
-              }
-
-              const finishSnapshot = await captureStepEnd()
-              if (deferredStepFinish) {
-                await Session.updatePart({
-                  id: Identifier.ascending("part"),
-                  reason: deferredStepFinish.reason,
-                  ...(finishSnapshot ? { snapshot: finishSnapshot } : {}),
-                  messageID: input.assistantMessage.id,
-                  sessionID: input.assistantMessage.sessionID,
-                  type: "step-finish",
-                  tokens: deferredStepFinish.tokens,
-                  cost: deferredStepFinish.cost,
-                  billing: deferredStepFinish.billing,
-                  ...(deferredStepFinish.timing ? { timing: deferredStepFinish.timing } : {}),
-                })
-                deferredStepFinish = undefined
+                // A provider finish is immutable usage evidence even if local execution
+                // fails or cancellation has fired. Never reuse the cancelled tool signal.
+                if (deferredStepFinish) {
+                  let snapshot: string | undefined
+                  try {
+                    snapshot = await captureStepEnd()
+                  } finally {
+                    await Session.updatePart({
+                      id: Identifier.ascending("part"),
+                      messageID: input.assistantMessage.id,
+                      sessionID: input.assistantMessage.sessionID,
+                      type: "step-finish",
+                      ...deferredStepFinish,
+                      ...(snapshot ? { snapshot } : {}),
+                    })
+                    deferredStepFinish = undefined
+                  }
+                }
               }
 
               if (await publishSnapshotPatch()) {
                 await SessionSummary.summarize({ sessionID: input.sessionID })
               }
-              }
+            }
           } catch (e: any) {
             await abortSpeculativeExecutions(speculativeStepExecutions)
             // A terminal preparation error still needs a real assistant and
@@ -2797,7 +2803,14 @@ export namespace SessionProcessor {
               toolLoop.continuation = undefined
               return "restart"
             }
-            await Session.updateMessage(input.assistantMessage)
+            if (input.assistantMessage.summary && input.compactionCheckpoint) {
+              await Session.publishCompactionCheckpoint({
+                info: input.assistantMessage,
+                part: { ...input.compactionCheckpoint, id: Identifier.ascending("part") },
+              })
+            } else {
+              await Session.updateMessage(input.assistantMessage)
+            }
           }
           const { failureOccurrence } = input.assistantMessage
           if (failureOccurrence && input.assistantMessage.error) {

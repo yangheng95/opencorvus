@@ -1,6 +1,6 @@
 import z from "zod"
 import { ATTACHMENT_WRITE_URL_PATTERN } from "@opencorvus-ai/transport-protocol"
-import { randomUUID } from "node:crypto"
+import { fileMutations } from "./file-mutations"
 import * as path from "path"
 import { Tool } from "./tool"
 import DESCRIPTION from "./write.txt"
@@ -28,32 +28,6 @@ const saveAttachment = z.strictObject({
   attachmentUrl: originalReference.describe("Upload read/write locator, history_context attachmentRefs locator or exact project attachment URL from source.url"),
   filePath: z.string().describe("New destination file path (FileConflictError if existing)"),
 })
-
-// The caller owns the destination's FileTime lock. Stage through the same
-// execution authority, then compare the actual destination just before publish.
-async function replaceAttachment(
-  files: ReturnType<typeof executionFiles>, filepath: string, mode: number,
-  before: Buffer, after: Buffer, signal: AbortSignal,
-) {
-  const staged = path.join(path.dirname(filepath), `.oc-write-${randomUUID()}.tmp`)
-  try {
-    await files.writeFile(staged, after, { flag: "wx", mode: mode & 0o777 })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") await files.rm(staged, { force: true }).catch(() => undefined)
-    throw error
-  }
-  try {
-    signal.throwIfAborted()
-    const current = await files.readFile(filepath)
-    if (!before.equals(current)) throw replacementConflict(filepath)
-    signal.throwIfAborted()
-    await files.rename(staged, filepath)
-  } catch (error) {
-    await files.rm(staged, { force: true }).catch(() => undefined)
-    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") throw replacementConflict(filepath)
-    throw error
-  }
-}
 
 async function verifiedOriginal(projectID: string, locator: string, signal: AbortSignal) {
   const { url, filename } = ConversationHistory.resolveAttachmentLocator(locator, projectID)
@@ -96,6 +70,7 @@ export const WriteTool = Tool.define("write", {
     const written = await FileTime.withLock(filepath, async () => {
       await File.assertEditableTarget(filepath)
       const files = executionFiles(ctx)
+      const mutations = fileMutations(files, ctx)
       const expected = "expectedAttachmentUrl" in params ? params.expectedAttachmentUrl : undefined
       const stat = await (expected ? files.lstat(filepath) : files.stat(filepath)).catch(error => {
         if (error?.code === "ENOENT") return undefined
@@ -120,14 +95,14 @@ export const WriteTool = Tool.define("write", {
           const original = await verifiedOriginal(projectID, expected, ctx.abort)
           ctx.abort.throwIfAborted()
           if (stat.size !== original.bytes.length) throw replacementConflict(filepath)
-          await replaceAttachment(files, filepath, stat.mode, original.bytes, snapshot.bytes, ctx.abort)
+          await mutations.update(filepath, original.bytes, snapshot.bytes)
           previousSource = original.reference
           priorBytesForCheckpoint = original.bytes
         } else {
           await files.mkdir(path.dirname(filepath), { recursive: true })
           ctx.abort.throwIfAborted()
           try {
-            await files.writeFile(filepath, snapshot.bytes, { flag: "wx" })
+            await mutations.create(filepath, snapshot.bytes)
           } catch (error) {
             if ((error as NodeJS.ErrnoException)?.code === "EEXIST") throw conflict()
             throw error
@@ -145,11 +120,13 @@ export const WriteTool = Tool.define("write", {
         await files.mkdir(path.dirname(filepath), { recursive: true })
         ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(params.content, "utf8")
-        await files.writeFile(filepath, submittedBytes)
+        if (exists) await mutations.update(filepath, beforeBytes, submittedBytes)
+        else await mutations.create(filepath, submittedBytes)
         let afterBytes: Uint8Array
         let contentNew: string
         try {
           const formatted = await Format.file(filepath, processAuthority, { trigger: "tool_write" })
+          if (typeof formatted === "object") formatting = formatted.warning
           if (formatted) {
             afterBytes = await files.readFile(filepath)
             contentNew = Buffer.from(afterBytes).toString("utf8")
@@ -158,17 +135,11 @@ export const WriteTool = Tool.define("write", {
             contentNew = submittedBytes.toString("utf8")
           }
         } catch (writeError) {
-          if (exists) {
-            await files.writeFile(filepath, beforeBytes).catch(() => undefined)
-            FileTime.read(ctx.sessionID, filepath, beforeBytes, ctx.messageID)
-          } else {
-            await files.rm(filepath).catch(() => undefined)
-          }
-          throw writeError
+          return mutations.rollback(writeError)
         }
         committedBytes = afterBytes
         finalContentForLsp = contentNew
-        formatting = formattingFeedback(filepath, params.content, contentNew)
+        formatting = [formatting, formattingFeedback(filepath, params.content, contentNew)].filter(Boolean).join("\n")
         textChange = toolFileDiff(filepath, contentOld, contentNew, exists ? "modified" : "added")
       }
       // The bytes have committed. Preserve their comparison even if a later
@@ -180,8 +151,6 @@ export const WriteTool = Tool.define("write", {
         ...(previousSource ? { previousSource } : {}),
         ...textChange,
       }
-      ctx.metadata({ metadata })
-      await publishFileChanges(processAuthority, [{ file: filepath, event: exists ? "change" : "add" }])
       FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
       const checkpointWarning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
@@ -196,6 +165,8 @@ export const WriteTool = Tool.define("write", {
           },
         ],
       })
+      ctx.metadata({ metadata })
+      await publishFileChanges(processAuthority, [{ file: filepath, event: exists ? "change" : "add" }])
       return { metadata, formatting, finalContentForLsp, checkpointWarning }
     }, ctx.abort)
 
