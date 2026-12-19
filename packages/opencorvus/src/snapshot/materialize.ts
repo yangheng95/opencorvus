@@ -6,6 +6,9 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { RsiDomainError } from "@/rsi/types"
 
+// Capture and replay compare physical bytes. Scope this rule to their private repositories.
+export const snapshotAttributes = "* -text -ident -working-tree-encoding\n"
+
 export interface FrozenWorkspace {
   projectID: string
   snapshotTreeOID: string
@@ -20,7 +23,7 @@ export interface ReplayWorkspace {
   runID: string
   snapshot: FrozenWorkspace
   finish(): Promise<{ finalWorkspaceTreeOID: string; diff: string }>
-  artifactDiff(finalTree:string): Promise<string>
+  artifactDiff(finalTree: string): Promise<string>
   dispose(): Promise<void>
 }
 export function runtimeProfileID() {
@@ -64,31 +67,48 @@ export async function materialize(
   )
     throw new RsiDomainError("workspace_unreproducible")
   const store = ProjectRuntimePaths.snapshotCacheRoot(project.worktree, project.id)
-  if ((await git(store, ["rev-parse", "--verify", "refs/rsi/snapshots/" + oid], signal)) !== oid)
+  const ref = "refs/rsi/snapshots/" + oid
+  if ((await git(store, ["rev-parse", "--verify", ref], signal)) !== oid)
     throw new RsiDomainError("workspace_unreproducible")
-  if(!/^[a-zA-Z0-9_-]+$/.test(runID)) throw new RsiDomainError("invalid_request")
-  const prefix="oc-replay-"+runID+"-"
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(),prefix))
+  if (!/^[a-zA-Z0-9_-]+$/.test(runID)) throw new RsiDomainError("invalid_request")
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "oc-replay-" + runID + "-"))
   const root = path.join(temp, "workspace")
   const dispose = () => fs.rm(temp, { recursive: true, force: true, maxRetries: 3 })
   try {
     await fs.mkdir(root)
-    // A private index is essential. The snapshot store's live index belongs to production.
+    // The result collector owns its index, separate from the checkout and the live snapshot store.
     const env = { GIT_INDEX_FILE: path.join(temp, "index"), GIT_DIR: store, GIT_WORK_TREE: root }
     const run = (args: string[]) => git(root, args, signal, env)
     if (/^(120000|160000) /m.test(await run(["ls-tree", "-r", oid])))
       throw new RsiDomainError("workspace_unreproducible")
-    await run(["read-tree", oid])
-    await run(["checkout-index", "--all"])
-    await git(root, ["init", "-q"], signal)
+    // Import only the frozen tree. A clone or an alternate object directory would expose other snapshots.
+    await git(root, ["init", "-q", "--template="], signal)
+    const info = path.join(root, ".git", "info")
+    await fs.mkdir(info, { recursive: true })
+    await fs.writeFile(path.join(info, "attributes"), snapshotAttributes)
+    await git(root, ["fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", store, ref], signal, {
+      GIT_ALLOW_PROTOCOL: "file",
+    })
+    const captured = new Date(snapshot.capturedAt).toISOString()
+    const baseline = await git(root, ["commit-tree", oid, "-m", "Frozen replay workspace"], signal, {
+      GIT_AUTHOR_NAME: "OpenCorvus Replay",
+      GIT_AUTHOR_EMAIL: "replay@opencorvus.local",
+      GIT_AUTHOR_DATE: captured,
+      GIT_COMMITTER_NAME: "OpenCorvus Replay",
+      GIT_COMMITTER_EMAIL: "replay@opencorvus.local",
+      GIT_COMMITTER_DATE: captured,
+    })
+    await git(root, ["update-ref", "HEAD", baseline], signal)
+    await git(root, ["read-tree", "-m", "-u", "HEAD"], signal)
     for (const lock of snapshot.dependencyLockRefs) await fs.access(path.join(root, lock))
     return {
       root,
       runID,
       snapshot,
       dispose,
-      artifactDiff: (tree) => run(["diff","--no-ext-diff","--no-textconv","--patch",oid,tree]),
+      artifactDiff: (tree) => run(["diff", "--no-ext-diff", "--no-textconv", "--patch", oid, tree]),
       async finish() {
+        await run(["read-tree", oid])
         await run(["add", "-A", "--", "."])
         const finalWorkspaceTreeOID = await run(["write-tree"])
         await run(["update-ref", "refs/rsi/results/" + finalWorkspaceTreeOID, finalWorkspaceTreeOID])

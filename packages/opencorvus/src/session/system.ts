@@ -312,7 +312,7 @@ export namespace SystemPrompt {
       `  Working directory: ${Instance.directory}`,
       `  Workspace root folder: ${Instance.worktree}`,
       ...(replay ? [
-        "  Isolated workspace: edits are collected directly from the working tree. Git metadata is read-only. Network access and host escalation are unavailable, including for retries.",
+        "  Isolated workspace: HEAD is the frozen input snapshot, with no source history. Edits are collected directly from the working tree. Git metadata is read-only. Network access and host escalation are unavailable, including for retries.",
       ] : []),
       ...(budget ? [
         `  Model call budget at session initialization: ${budget.used} of ${budget.limit} calls used. The root session, its delegated workers, retries and subsequent wakes share this limit. Multiple tool calls in one response count as one model call.`,

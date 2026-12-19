@@ -1,4 +1,4 @@
-import {freezeTree,materialize as materializeFrozen} from "./materialize"
+import { freezeTree, materialize as materializeFrozen, snapshotAttributes } from "./materialize"
 import { randomUUID } from "node:crypto"
 import path from "path"
 import fs from "fs/promises"
@@ -636,9 +636,7 @@ export namespace Snapshot {
   }
 
   function syncAttributes(git: string) {
-    // The rewind guard compares physical bytes. Keep this rule private to the
-    // snapshot repository, preserving project diff drivers and explicit filters.
-    return syncInfo(git, "attributes", "* -text -ident -working-tree-encoding\n")
+    return syncInfo(git, "attributes", snapshotAttributes)
   }
 
   async function syncExclude(git: string) {

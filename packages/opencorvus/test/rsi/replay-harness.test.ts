@@ -8,6 +8,7 @@ import { Session } from "../../src/session"
 import { Snapshot } from "../../src/snapshot"
 import { ReplayHarness } from "../../src/rsi/replay-harness"
 import { verifyWorkspace } from "../../src/rsi/verifiers/workspace"
+import { runFixtureGit } from "../fixture/fixture"
 import { rsiProject } from "./project"
 
 test("isolated replay settles host escalation as a durable denial and keeps workspace execution available", async () => {
@@ -55,13 +56,25 @@ test("two isolated indexes materialize one durable tree and check the edited art
     fn: async () => {
       const content = path.join(project.path, "result.json")
       await fs.writeFile(content, "{}")
+      const mixed = "one\r\n$Id: frozen $\ntwo\r\n"
+      await fs.appendFile(path.join(project.path, ".gitattributes"), "\n*.txt text ident eol=lf\n")
+      await fs.writeFile(path.join(project.path, "mixed.txt"), mixed)
       const frozen = await Snapshot.captureRequired("source")
+      await fs.writeFile(content, '{"value":"later"}')
+      await Snapshot.captureRequired("later")
       const signal = new AbortController().signal
       const runs: Awaited<ReturnType<typeof Snapshot.materialize>>[] = []
       try {
         for (const id of ["base", "candidate"]) runs.push(await Snapshot.materialize(frozen, id, signal))
         const [a, b] = runs
+        for (const { root } of runs) {
+          expect(await fs.readFile(path.join(root, "mixed.txt"), "utf8")).toBe(mixed)
+          expect(await runFixtureGit(root, ["show", "HEAD:result.json"])).toBe("{}")
+          expect(await runFixtureGit(root, ["ls-files", "--", "result.json"])).toBe("result.json")
+          expect(await runFixtureGit(root, ["log", "--all", "--format=%T"])).toBe(frozen.snapshotTreeOID)
+        }
         await fs.writeFile(path.join(b!.root, "result.json"), '{"value":42}')
+        expect(await runFixtureGit(b!.root, ["diff", "--name-status", "HEAD"])).toBe("M\tresult.json")
         const receipt = await verifyWorkspace(b!.root, {
           kind: "workspace",
           checkerID: "artifact-content",
@@ -71,9 +84,10 @@ test("two isolated indexes materialize one durable tree and check the edited art
           expectedArtifactRefs: [JSON.stringify({ path: "result.json", format: "json", content: { value: 42 } })],
         })
         expect(receipt.checks).toEqual([{ path: "result.json", pass: true }])
-        expect((await b!.finish()).diff).toContain("result.json")
+        const result = await b!.finish()
+        expect(result.diff).toBe("M\tresult.json")
         expect((await a!.finish()).finalWorkspaceTreeOID).toBe(frozen.snapshotTreeOID)
-        expect(await fs.readFile(content, "utf8")).toBe("{}")
+        expect(await fs.readFile(content, "utf8")).toBe('{"value":"later"}')
       } finally {
         for (const run of runs) await run.dispose()
       }
