@@ -436,6 +436,7 @@ export namespace RsiPublicationAuthority {
         db.update(Ops).set({ phase: "curating", updated_ms: Date.now() }).where(eq(Ops.id, operationID)).run()
       })
       const outcome = await RsiRuntimeCurator.curate({
+        now: op.created_ms,
         operationID,
         scope: scope.scope,
         projectID: scope.projectID,

@@ -9,7 +9,7 @@ import { EffectiveGenome } from "./effective-genome"
 import { lastSettledCurationWatermarkMs } from "./learning-queue"
 import type { evolutionPolicy } from "./operator-policy"
 import { SkillCrystallizer } from "./skill-crystallizer"
-import { developmentEvidence } from "./trace-projection"
+import { developmentEvidence, observationWindow } from "./trace-projection"
 import {
   RsiAssetKindSchema,
   RsiCurationBriefSchema,
@@ -90,7 +90,6 @@ export interface WindowClusterEntry {
   fingerprint: string
   kind: string
   severity: string
-  freshOccurrences: number
   totalOccurrences: number
   distinctSessions: number
   spanHours: number
@@ -150,10 +149,9 @@ export namespace RsiRuntimeCurator {
     const now = input.now ?? Date.now()
     const projectID = input.scope === "project" ? input.projectID : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
-    const isGlobal = scopeKey === "global"
-
-    const dbData = Database.use((db) => {
+    const dbData = Database.transaction((db) => {
       const sinceMs = input.sinceMs ?? lastSettledCurationWatermarkMs(db, scopeKey) ?? 0
+      const window = observationWindow(scopeKey, sinceMs, now)
       const agg = db.get<{
         totalOccurrences: number
         successfulOccurrences: number
@@ -161,41 +159,26 @@ export namespace RsiRuntimeCurator {
         firstAt: number | null
         activeDays: number
         freshSignalOccurrences: number
+        qualifiedEvidenceCount: number
+        clusterCount: number
       }>(sql`
-        WITH win AS (
-          SELECT o.idem occurrence, p.id project, o.created_ms at_ms,
-                 coalesce(json_extract(o.result, '$.terminal'), 'unknown') terminal
-          FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
-          WHERE o.kind = 'observe' AND o.state = 'done' AND p.replay_run_id IS NULL
-            AND ${isGlobal ? sql`1` : sql`o.scope_key = ${scopeKey}`}
-            AND o.created_ms > ${sinceMs}
-        )
+        WITH ${window}
         SELECT
           count(DISTINCT occurrence) AS totalOccurrences,
-          count(DISTINCT CASE WHEN terminal IN ('completed', 'resolved', 'accepted') THEN occurrence END) AS successfulOccurrences,
+          (SELECT count(DISTINCT occurrence) FROM successful) AS successfulOccurrences,
           count(DISTINCT CASE WHEN terminal IN ('failed', 'blocked') THEN occurrence END) AS failedOrBlockedOccurrences,
-          min(at_ms) AS firstAt,
-          count(DISTINCT date(at_ms / 1000, 'unixepoch')) AS activeDays,
-          (
-            SELECT count(DISTINCT w.occurrence)
-            FROM win w JOIN rsi_friction_event e
-              ON e.occurrence_id = w.occurrence AND e.project_id = w.project
-            WHERE w.terminal IN ('completed', 'resolved', 'accepted')
-          ) AS freshSignalOccurrences
-        FROM win
+          (SELECT min(at_ms) FROM successful) AS firstAt,
+          (SELECT count(DISTINCT date(at_ms / 1000, 'unixepoch')) FROM successful) AS activeDays,
+          (SELECT count(DISTINCT occurrence) FROM signals) AS freshSignalOccurrences,
+          (SELECT count(DISTINCT revision) FROM qualified_signals) AS qualifiedEvidenceCount,
+          (SELECT count(*) FROM (SELECT DISTINCT fingerprint, kind, severity FROM signals)) AS clusterCount
+        FROM observations
       `)!
 
       const byKind = db.all<{ kind: string; terminal: string; count: number }>(sql`
-        SELECT
-          coalesce(json_extract(o.request, '$.kind'), 'session') AS kind,
-          coalesce(json_extract(o.result, '$.terminal'), 'unknown') AS terminal,
-          count(*) AS count
-        FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
-        WHERE o.kind = 'observe' AND o.state = 'done' AND p.replay_run_id IS NULL
-          AND ${isGlobal ? sql`1` : sql`o.scope_key = ${scopeKey}`}
-          AND o.created_ms > ${sinceMs}
-        GROUP BY 1, 2
-        ORDER BY count DESC
+        WITH ${window}
+        SELECT kind, terminal, count(*) AS count
+        FROM observations GROUP BY kind, terminal ORDER BY count DESC, kind, terminal
       `)
 
       const recentOccurrences = db.all<{
@@ -206,18 +189,14 @@ export namespace RsiRuntimeCurator {
         skillsUsed: number
         atMs: number
       }>(sql`
+        WITH ${window}
         SELECT
-          o.idem AS occurrenceID,
-          coalesce(json_extract(o.request, '$.kind'), 'session') AS kind,
-          coalesce(json_extract(o.result, '$.terminal'), 'unknown') AS terminal,
-          coalesce(json_array_length(o.result, '$.verified'), 0) AS verifiedSteps,
-          coalesce(json_array_length(o.result, '$.links'), 0) AS skillsUsed,
-          o.created_ms AS atMs
-        FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
-        WHERE o.kind = 'observe' AND o.state = 'done' AND p.replay_run_id IS NULL
-          AND ${isGlobal ? sql`1` : sql`o.scope_key = ${scopeKey}`}
-          AND o.created_ms > ${sinceMs}
-        ORDER BY o.created_ms DESC
+          occurrence AS occurrenceID, kind, terminal,
+          coalesce(json_array_length(result, '$.verified'), 0) AS verifiedSteps,
+          coalesce(json_array_length(result, '$.links'), 0) AS skillsUsed,
+          at_ms AS atMs
+        FROM observations
+        ORDER BY at_ms DESC, occurrence
         LIMIT 25
       `)
 
@@ -226,34 +205,20 @@ export namespace RsiRuntimeCurator {
           fingerprint: string
           kind: string
           severity: string
-          freshOccurrences: number
           totalOccurrences: number
           distinctSessions: number
           spanMs: number
           projectCount: number
         }>(sql`
-          SELECT
-            e.fingerprint AS fingerprint,
-            e.kind AS kind,
-            e.severity AS severity,
-            count(DISTINCT CASE WHEN o.created_ms > ${sinceMs} THEN o.idem END) AS freshOccurrences,
-            count(DISTINCT o.idem) AS totalOccurrences,
-            count(DISTINCT e.session_id) AS distinctSessions,
-            coalesce(max(o.created_ms) - min(o.created_ms), 0) AS spanMs,
-            count(DISTINCT e.project_id) AS projectCount
-          FROM rsi_friction_event e
-          JOIN project p ON p.id = e.project_id AND p.replay_run_id IS NULL
-          JOIN rsi_operation o
-            ON o.idem = e.occurrence_id
-           AND o.kind = 'observe'
-           AND o.state = 'done'
-           AND o.scope_key = 'project:' || p.id
-          WHERE e.occurrence_id IS NOT NULL
-            AND ${isGlobal ? sql`1` : sql`o.scope_key = ${scopeKey}`}
-            AND json_extract(o.result, '$.terminal') IN ('completed', 'resolved', 'accepted')
-          GROUP BY e.fingerprint, e.kind, e.severity
-          HAVING max(o.created_ms) > ${sinceMs}
-          ORDER BY freshOccurrences DESC, totalOccurrences DESC, projectCount DESC
+          WITH ${window}
+          SELECT fingerprint, kind, severity,
+            count(DISTINCT occurrence) AS totalOccurrences,
+            count(DISTINCT session_id) AS distinctSessions,
+            max(at_ms) - min(at_ms) AS spanMs,
+            count(DISTINCT project) AS projectCount
+          FROM signals
+          GROUP BY fingerprint, kind, severity
+          ORDER BY totalOccurrences DESC, projectCount DESC, fingerprint
           LIMIT 15
         `)
         .map(
@@ -261,7 +226,6 @@ export namespace RsiRuntimeCurator {
             fingerprint: row.fingerprint,
             kind: row.kind,
             severity: row.severity,
-            freshOccurrences: Number(row.freshOccurrences),
             totalOccurrences: Number(row.totalOccurrences),
             distinctSessions: Number(row.distinctSessions),
             spanHours: Math.max(0, Math.floor(Number(row.spanMs) / HOUR_MS)),
@@ -273,14 +237,16 @@ export namespace RsiRuntimeCurator {
         SELECT class AS classification, count(*) AS count
         FROM rsi_runtime_health_event
         WHERE scope_key = ${scopeKey} AND activation_id = ${input.activeActivationID}
+        AND time_ms > ${sinceMs} AND time_ms <= ${now}
         GROUP BY class
         ORDER BY count DESC
       `)
 
-      return { sinceMs, agg, byKind, recentOccurrences, clusters, healthCounts }
+      const evidence = developmentEvidence({ scope: input.scope, projectID, window: { sinceMs, throughMs: now } })
+      return { sinceMs, agg, byKind, recentOccurrences, clusters, healthCounts, evidence }
     })
 
-    const evidence = developmentEvidence({ scope: input.scope, projectID })
+    const { evidence } = dbData
     const allSkills = SkillCrystallizer.listSkills({ projectID }).filter((s) => s.scopeKey === scopeKey)
     const pruneCandidates = allSkills.filter((s) => s.lifecycle === "prune_candidate").map((s) => s.skillName)
     const assets = EffectiveGenome.listEffectiveAssetFiles({
@@ -302,8 +268,8 @@ export namespace RsiRuntimeCurator {
       successfulOccurrences: Number(dbData.agg.successfulOccurrences),
       failedOrBlockedOccurrences: Number(dbData.agg.failedOrBlockedOccurrences),
       freshSignalOccurrences: Number(dbData.agg.freshSignalOccurrences),
-      qualifiedEvidenceCount: evidence.length,
-      clusterCount: dbData.clusters.length,
+      qualifiedEvidenceCount: dbData.agg.qualifiedEvidenceCount,
+      clusterCount: dbData.agg.clusterCount,
       pruneCandidateSkills: pruneCandidates,
     }
 

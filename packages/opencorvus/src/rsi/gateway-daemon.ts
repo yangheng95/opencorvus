@@ -13,7 +13,7 @@ import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
 import { pointer } from "./operator-policy"
-import { assessAutoEvolutionTrigger, completedEvolutionCycle, scheduleGatewayCuration } from "./learning-queue"
+import { assessAutoEvolutionTrigger, scheduleGatewayCuration } from "./learning-queue"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
@@ -113,19 +113,11 @@ export namespace GatewayRsiDaemon {
     await Promise.allSettled([startup, tick])
   }
 
-  function hasDuePruneCandidate(scopeKey: string, projectID: string | null): boolean {
-    const scope: RsiScope = projectID ? "project" : "global"
-    const ptr = GenomeRepository.getPointerSync(scope, projectID)
-    if (!ptr || ptr.stagedOperationID) return false
-    const cycles = Database.use(
-      (db) =>
-        db.get<{ n: number }>(
-          querySQL`SELECT count(*) AS n FROM rsi_operation WHERE scope_key=${scopeKey} AND ${completedEvolutionCycle}`,
-        )?.n ?? 0,
-    )
+  function hasDuePruneCandidate(ptr: RsiPointerState | undefined): boolean {
+    if (!ptr || ptr.stagedOperationID || !ptr.autoEvolveEnabled || !ptr.cycleCounter) return false
+    const { projectID, scopeKey } = ptr
     const policy = EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true })
-    const period = Math.floor(cycles / policy.prune_every_n_cycles)
-    if (period < 1) return false
+    if (ptr.cycleCounter < policy.prune_every_n_cycles) return false
     return SkillCrystallizer.listSkills({ projectID }).some(
       (s) => s.scopeKey === scopeKey && s.lifecycle === "prune_candidate",
     )
@@ -149,7 +141,7 @@ export namespace GatewayRsiDaemon {
       const scheduled: Operation[] = []
       let lastReason: string | undefined
       for (const { projectID } of projectScopes) {
-        const pruneCandidate = hasDuePruneCandidate(`project:${projectID}`, projectID)
+        const pruneCandidate = hasDuePruneCandidate(GenomeRepository.getPointerSync("project", projectID))
         const outcome = Database.immediateTransaction((db) => {
           assertControlLeaseInTransaction(db, fence)
           return scheduleGatewayCuration(db, {
@@ -163,7 +155,7 @@ export namespace GatewayRsiDaemon {
       }
       const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
       if (!globalPtr.factoryMode && globalPtr.autoEvolveEnabled) {
-        const pruneCandidate = hasDuePruneCandidate("global", null)
+        const pruneCandidate = hasDuePruneCandidate(globalPtr)
         const outcome = Database.immediateTransaction((db) => {
           assertControlLeaseInTransaction(db, fence)
           return scheduleGatewayCuration(db, {
@@ -189,7 +181,7 @@ export namespace GatewayRsiDaemon {
   function summarizePointer(state: RsiPointerState): RsiPointerSummary {
     return Database.transaction((db) => ({
       ...state,
-      triggerReadiness: assessAutoEvolutionTrigger(db, state.scopeKey),
+      triggerReadiness: assessAutoEvolutionTrigger(db, state.scopeKey, { hasPruneCandidate: hasDuePruneCandidate(state) }),
     }))
   }
 
@@ -396,7 +388,10 @@ export namespace GatewayRsiDaemon {
             }
           : kind === "evolve" && request.automatic === true
             ? (db) => {
-                const readiness = assessAutoEvolutionTrigger(db, request.expected.scopeKey)
+                const state = GenomeRepository.getPointerSync(request.scope, request.projectID)
+                const readiness = assessAutoEvolutionTrigger(db, request.expected.scopeKey, {
+                  hasPruneCandidate: hasDuePruneCandidate(state),
+                })
                 if (!readiness.ready) {
                   throw new RsiDomainError(
                     readiness.reason === "auto_evolve_disabled"
