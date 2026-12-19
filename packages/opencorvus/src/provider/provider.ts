@@ -16,7 +16,7 @@ import { entries } from "@/util/object"
 import { ProviderInfoSchema, ProviderModelSchema, type ProviderInfo, type ProviderModel } from "./model-schema"
 
 import { ProviderTransform } from "./transform"
-import { CUSTOM_LOADERS, smallModelPriority, type CustomModelLoader } from "./vendor"
+import { CUSTOM_LOADERS, type CustomModelLoader } from "./vendor"
 import { installProvider, loadProviderModule } from "./install"
 import { InvalidModelReferenceError as ProviderInvalidModelReferenceError, parseModelReference } from "./model-ref"
 import { ProviderError } from "./error"
@@ -1296,51 +1296,6 @@ export namespace Provider {
           }
       }
     }
-  }
-
-  export async function getSmallModel(providerID: string, opts?: { config?: Config.Info }) {
-    const cfg = opts?.config ?? (await Config.get())
-
-    if (cfg.small_model) {
-      const parsed = parseModel(cfg.small_model)
-      return getModel(parsed.providerID, parsed.modelID, { config: cfg })
-    }
-
-    const provider = await stateFor(opts?.config).then((state) => runnableProvider(state, providerID))
-    if (provider) {
-      const priority = smallModelPriority(providerID)
-      for (const item of priority) {
-        if (providerID === "amazon-bedrock") {
-          const crossRegionPrefixes = ["global.", "us.", "eu."]
-          const candidates = Object.keys(provider.models).filter((m) => m.includes(item))
-
-          // Model selection priority:
-          // 1. global. prefix (works everywhere)
-          // 2. User's region prefix (us., eu.)
-          // 3. Unprefixed model
-          const globalMatch = candidates.find((m) => m.startsWith("global."))
-          if (globalMatch) return getModel(providerID, globalMatch, { config: cfg })
-
-          const region = provider.options?.region
-          if (region) {
-            const regionPrefix = region.split("-")[0]
-            if (regionPrefix === "us" || regionPrefix === "eu") {
-              const regionalMatch = candidates.find((m) => m.startsWith(`${regionPrefix}.`))
-              if (regionalMatch) return getModel(providerID, regionalMatch, { config: cfg })
-            }
-          }
-
-          const unprefixed = candidates.find((m) => !crossRegionPrefixes.some((p) => m.startsWith(p)))
-          if (unprefixed) return getModel(providerID, unprefixed, { config: cfg })
-        } else {
-          for (const model of Object.keys(provider.models)) {
-            if (model.includes(item)) return getModel(providerID, model, { config: cfg })
-          }
-        }
-      }
-    }
-
-    return undefined
   }
 
   const priority = ["gpt-5", "claude-sonnet-4", "gemini-3-pro"]

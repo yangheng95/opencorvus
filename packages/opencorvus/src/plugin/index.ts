@@ -837,19 +837,22 @@ export namespace Plugin {
             await dispatchRuntimeDeclarativeHook({ name, projectDir: directory, input, output })
           }
           for (const name of DeclarativeHooks.PLUGIN_EVENT_NAMES) ctx.registerHook(name, dispatch)
-          ctx.onDispose(registerExtensionHostHookDispatcher(directory, async ({ name, input, output }) => {
-            const deliver = () => host.triggerHook(name, input, output)
-            if (activeHookDirectory() === directory) await deliver()
-            else await reenterActiveInstance({ directory, fn: deliver })
-          }))
         },
       })
     }
+
+    const directory = Instance.directory
+    const unregisterLifecycle = registerExtensionHostHookDispatcher(directory, async ({ name, input, output }) => {
+      const deliver = () => host.triggerHook(name, input, output)
+      if (activeHookDirectory() === directory) await deliver()
+      else await reenterActiveInstance({ directory, fn: deliver })
+    })
 
     return {
       specifiers: selectedSpecifiers,
       hooks,
       host,
+      unregisterLifecycle,
       input: pluginInput(),
       services: undefined as Promise<Map<string, PluginServiceInfo>> | undefined,
     }
@@ -865,6 +868,7 @@ export namespace Plugin {
       return { ...loaded, directory }
     },
     async (loaded) => {
+      loaded.unregisterLifecycle()
       activeProfilesByDirectory.delete(loaded.directory)
       await loaded.host.dispose()
     },
@@ -1010,11 +1014,7 @@ export namespace Plugin {
     return current.host.resolveDynamicTools<ToolDef>()
   }
 
-  /**
-   * Dispatch a lifecycle hook through the active Instance's ExtensionHost bus
-   * (JS Plugins + DeclarativeHooks), falling back to standalone declarative
-   * dispatch when invoked outside a matching active Instance.
-   */
+  /** Preserve the caller-owned output mutated by the registered lifecycle handlers. */
   export async function dispatchLifecycleHook<
     Output extends Record<string, unknown> = Record<string, unknown>,
   >(input: {
@@ -1023,11 +1023,6 @@ export namespace Plugin {
     input: Record<string, unknown>
     output: Output
   }): Promise<Output> {
-    const activeDir = activeHookDirectory()
-    if (activeDir && (!input.projectDir || path.resolve(activeDir) === path.resolve(input.projectDir))) {
-      const current = await state()
-      return current.host.triggerHook(input.name, input.input, input.output)
-    }
     await dispatchRegisteredLifecycleHook(input)
     return input.output
   }

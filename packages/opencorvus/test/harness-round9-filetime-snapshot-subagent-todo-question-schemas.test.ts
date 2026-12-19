@@ -2,11 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { asSchema } from "ai"
-import { createAgentContextToolFactory, prefetchContext } from "@/agent/context-tools"
+import { ToolRegistry } from "@/tool/registry"
+import { MemoryTool } from "@/tool/memory"
 import { Config } from "@/config/config"
 import { FileTime } from "@/file/time"
 import { Identifier } from "@/id/id"
-import { Memory } from "@/memory"
 import { Instance } from "@/project/instance"
 import { Question } from "@/question"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -27,7 +27,7 @@ import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { hostGit } from "@/util/git"
 import { Process } from "@/util/process"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -300,23 +300,13 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
     })
   })
 
-  test("R9-4: context-tools memory schema coerces string numbers and prefetchContext filters stopwords", async () => {
-    await using project = await memoryProject("r9-context-tools")
+  test("R9-4: registry memory schema coerces numeric search settings", async () => {
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        Memory.writeFile({
-          projectId: Instance.project.id,
-          source: "agent",
-          kind: "note",
-          key: "quantum-cache-rule",
-          title: "Quantum Cache Invariant",
-          content: "Always invalidate quantum cache on checkpoint.",
-        })
-        const factory = createAgentContextToolFactory(project.path)
-        const memTool = factory.materializeExact("memory")
-        expect(memTool).toBeDefined()
-        const parsed = (memTool!.inputSchema as any).parse({
+        const memory = await ToolRegistry.initialize(MemoryTool, {})
+        const parsed = memory.parameters.parse({
           action: "search",
           query: "Quantum Cache",
           maxResults: "4",
@@ -328,8 +318,6 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
           maxResults: 4,
           minScore: 0.05,
         })
-        const prefetched = prefetchContext("the and of Quantum", "the Cache invariant")
-        expect(prefetched).toContain("Quantum Cache Invariant")
       },
     })
   })

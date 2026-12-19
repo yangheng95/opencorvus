@@ -4,7 +4,7 @@ import { Instance } from "../../src/project/instance"
 import type { Message } from "../../src/session/message"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { resolveBrowserInteractionScreenshot } from "../../src/tool/browser-preview-capture-interaction-state"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -13,7 +13,7 @@ afterEach(async () => {
 
 describe("MCP & native Browser result provenance", () => {
   test("preserves structured fields as ordinary MCP output", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -31,7 +31,7 @@ describe("MCP & native Browser result provenance", () => {
   })
 
   test("resolves native browser_observe and browser_act screenshots in the strict promotion resolver", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -66,6 +66,9 @@ describe("MCP & native Browser result provenance", () => {
                           attachmentUrl: stored.url,
                           sha: stored.sha,
                           mime: "image/png",
+                          bytes: pngBytes.length,
+                          fullPage: false,
+                          title: "App",
                           width: 1,
                           height: 1,
                           url,
@@ -89,7 +92,9 @@ describe("MCP & native Browser result provenance", () => {
             },
           ] as unknown as Message.WithParts[]
 
-          expect(resolveBrowserInteractionScreenshot({ sessionID, sourceToolPartID: partID, messages })).toEqual({
+          expect(await resolveBrowserInteractionScreenshot({
+            projectID: Instance.project.id, sessionID, sourceToolPartID: partID, messages,
+          })).toEqual({
             messageID,
             partID,
             callID: "call_browser_provenance",
@@ -97,7 +102,7 @@ describe("MCP & native Browser result provenance", () => {
             attachmentUrl: stored.url,
             attachmentSha: stored.sha,
             sourceUrl: url,
-            mime: "image/png",
+            screenshotBytes: pngBytes,
           })
         }
       },

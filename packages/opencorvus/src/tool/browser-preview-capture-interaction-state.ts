@@ -9,7 +9,7 @@ import { browserPreviewTaskEvidenceRoot } from "@/browser-preview/task-evidence-
 import { BROWSER_USE_SCREENSHOT_TOOL_IDS } from "@/browser-use/protocol"
 import { requireTask } from "@/engine/store"
 import type { Message } from "@/session/message"
-import { AttachmentStore } from "@/storage/attachment-store"
+import { BrowserScreenshotError, parseBrowserScreenshotMetadata, resolveBrowserScreenshotAttachment } from "@/browser-use/screenshot"
 import { BrowserPreviewCaptureInteractionStateToolID } from "./browser-preview-tool-ids"
 import { materializeBrowserPreviewCaptureResult } from "./browser-preview-capture"
 import { Tool } from "./tool"
@@ -17,20 +17,12 @@ import { taskExecutionID } from "./execution-files"
 
 const BrowserPreviewCaptureInteractionStateToolParameters = BrowserPreviewInteractionCaptureRequest
 
-export function resolveBrowserInteractionScreenshot(input: {
+export async function resolveBrowserInteractionScreenshot(input: {
+  projectID: string
   sessionID: string
   sourceToolPartID: string
   messages: Message.WithParts[]
-}): {
-  messageID: string
-  partID: string
-  callID: string
-  toolRef: string
-  attachmentUrl: string
-  attachmentSha: string
-  sourceUrl: string
-  mime: "image/png"
-} {
+}) {
   const part = input.messages
     .flatMap((message) => message.parts)
     .find((candidate) => candidate.id === input.sourceToolPartID)
@@ -49,32 +41,25 @@ export function resolveBrowserInteractionScreenshot(input: {
     throw new Error(`Tool part ${part.id} is not a canonical Browser Use screenshot producer.`)
   }
   const toolRef = `capability:tool:platform:tool-registry:${nativeTool}`
-  const browser = metadata.browser
-  const sourceUrl =
-    browser && typeof browser === "object" && "url" in browser && typeof browser.url === "string"
-      ? browser.url
-      : ""
-  const screenshot =
-    browser && typeof browser === "object" && "screenshot" in browser
-      ? (browser.screenshot as Record<string, unknown>)
-      : undefined
-  const attachmentUrl = typeof screenshot?.attachmentUrl === "string" ? screenshot.attachmentUrl : ""
-  const attachmentSha = typeof screenshot?.sha === "string" ? screenshot.sha : ""
-  const attachment = part.state.attachments?.find(
-    (candidate) => candidate.url === attachmentUrl && candidate.mime === "image/png",
-  )
-  if (!attachment || !/^[a-f0-9]{64}$/.test(attachmentSha) || !sourceUrl) {
-    throw new Error(`Browser Use tool part ${part.id} has no canonical PNG screenshot attachment.`)
+  const screenshot = parseBrowserScreenshotMetadata(metadata)
+  if (!screenshot || !part.state.attachments?.some(file =>
+    file.url === screenshot.attachmentUrl && file.mime === screenshot.mime
+  )) {
+    throw new BrowserScreenshotError({
+      code: "BROWSER_SCREENSHOT_ATTACHMENT_INVALID",
+      message: `Browser Use tool part ${part.id} has no matching PNG screenshot attachment.`,
+    })
   }
+  const { reference, bytes } = await resolveBrowserScreenshotAttachment(input.projectID, screenshot)
   return {
     messageID: part.messageID,
     partID: part.id,
     callID: part.callID,
     toolRef,
-    attachmentUrl,
-    attachmentSha,
-    sourceUrl,
-    mime: "image/png",
+    attachmentUrl: reference.url,
+    attachmentSha: reference.sha,
+    sourceUrl: screenshot.url,
+    screenshotBytes: bytes,
   }
 }
 
@@ -88,26 +73,19 @@ export const BrowserPreviewCaptureInteractionStateTool = Tool.define(
       const taskID = taskExecutionID(ctx, "browser_preview_capture_interaction_state")
       const target = findBrowserPreviewTargetByID({ taskID, targetID: params.targetID })
       if (!target) throw new Error(`Browser preview target not found: ${params.targetID}`)
-      const source = resolveBrowserInteractionScreenshot({
+      const source = await resolveBrowserInteractionScreenshot({
+        projectID: requireTask(taskID).project_id,
         sessionID: ctx.sessionID,
         sourceToolPartID: params.sourceToolPartID,
         messages: ctx.messages,
       })
-      const { reference, bytes: screenshotBytes } = await AttachmentStore.readVerifiedReference({
-        projectID: requireTask(taskID).project_id,
-        url: source.attachmentUrl,
-        mime: source.mime,
-      })
-      if (reference.sha !== source.attachmentSha) {
-        throw new Error("Browser Use screenshot attachment metadata and bytes do not match its recorded SHA-256.")
-      }
       const persisted = await persistBrowserPreviewInteractionCapture({
         taskID,
         targetID: params.targetID,
         viewportID: params.viewportID,
         stateID: params.stateID,
         summary: params.summary,
-        screenshotBytes,
+        screenshotBytes: source.screenshotBytes,
         source: {
           sessionID: ctx.sessionID,
           messageID: source.messageID,

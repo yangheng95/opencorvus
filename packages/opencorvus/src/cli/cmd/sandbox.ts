@@ -3,7 +3,7 @@ import { EOL } from "node:os"
 import path from "node:path"
 import { cmd } from "./cmd"
 import { Config } from "../../config/config"
-import { Sandbox, type SandboxMode } from "../../sandbox"
+import { Sandbox } from "../../sandbox"
 
 const SandboxCheckCommand = cmd({
   command: "check",
@@ -27,7 +27,6 @@ const SandboxCheckCommand = cmd({
       .option("network", {
         type: "boolean",
         describe: "allow outbound network access in the inspected policy",
-        default: false,
       })
       .option("json", {
         type: "boolean",
@@ -36,28 +35,20 @@ const SandboxCheckCommand = cmd({
       }),
   handler: async (args) => {
     const workspaceRoot = path.resolve(args.workspace ?? process.cwd())
-    const securityPreset = args.preset as "read-only" | "auto" | "full-access" | undefined
+    const config = await Config.snapshotForProject(workspaceRoot)
+    const securityPreset = args.preset ?? config.security_preset
     const resolvedPreset = securityPreset ? Config.resolveSecurityPreset(securityPreset) : undefined
-    const envPolicy = Sandbox.resolvePolicy(workspaceRoot, { securityPreset })
-    const mode: SandboxMode = (args.mode as SandboxMode | undefined) ?? envPolicy.mode
-    const modeSource = args.mode ? "explicit" : envPolicy.modeSource
-    const policy = Sandbox.SandboxPolicySchema.parse({
-      mode,
-      modeSource,
-      requireKernelIsolation: envPolicy.requireKernelIsolation,
-      workspaceRoot,
-      cwd: workspaceRoot,
-      allowNetwork: Boolean(args.network || envPolicy.allowNetwork),
-      allowedDomains: envPolicy.allowedDomains,
-      extraWritablePaths: envPolicy.extraWritablePaths,
-      ...(envPolicy.protectedWorkspaceSubpaths !== undefined
-        ? { protectedWorkspaceSubpaths: envPolicy.protectedWorkspaceSubpaths }
-        : {}),
-      ...(envPolicy.deniedSensitiveSubpaths !== undefined
-        ? { deniedSensitiveSubpaths: envPolicy.deniedSensitiveSubpaths }
-        : {}),
-    })
     const backend = Sandbox.detectBackend()
+    const policy = Sandbox.resolvePolicy(workspaceRoot, {
+      config: config.sandbox,
+      securityPreset,
+      backend,
+      env: {
+        ...process.env,
+        ...(args.mode !== undefined && { OPENCORVUS_SANDBOX_MODE: args.mode }),
+        ...(args.network !== undefined && { OPENCORVUS_SANDBOX_NETWORK: String(args.network) }),
+      },
+    })
     const enforcement = Sandbox.describeEnforcement(policy, backend)
     const report: Record<string, unknown> = {
       platform: backend.platform,

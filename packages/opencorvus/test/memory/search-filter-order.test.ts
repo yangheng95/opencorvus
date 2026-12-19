@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { prefetchContext } from "../../src/agent/context-tools"
 import { Memory } from "../../src/memory"
 import { MemoryChunkTable } from "../../src/memory/memory.sql"
 import { Instance } from "../../src/project/instance"
 import { Database, eq } from "../../src/storage/db"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -71,8 +70,8 @@ describe("Memory exact filter ordering", () => {
   })
 
   test("file results reserve candidate slots for distinct notes in the current project", async () => {
-    await using project = await memoryProject("memory-file-search")
-    await using other = await memoryProject("memory-file-search-other")
+    await using project = await memoryDirectory()
+    await using other = await memoryDirectory()
     const query = "receivingledger"
     const bestPassage = `## Intake summary\n${Array(10).fill(query).join(" ")}`
     await Instance.provide({
@@ -117,10 +116,6 @@ describe("Memory exact filter ordering", () => {
 
         const recalled = Memory.recall({ projectId, query, limit: 3 })
         expect(new Map(recalled.map(({ fileId, content }) => [fileId, content]))).toEqual(expected)
-        const context = prefetchContext(query, "")
-        expect(context).toContain(bestPassage.replace(/\s+/g, " "))
-        expect(context).toContain(westText)
-        expect(context).toContain(eastText)
         const event = Memory.writeFile({ projectId, source: "user", kind: "episode", title: "Unload", content: query })
         const withEvent = Memory.recall({ projectId, query, limit: 4 })
         expect(withEvent.map((item) => item.fileId)).toEqual([...recalled.map((item) => item.fileId), event.id])

@@ -1,4 +1,5 @@
 import { Instance } from "@/project/instance"
+import { Flag } from "@/flag/flag"
 import { Installation } from "@/installation"
 import { Log } from "@/util/log"
 import { requireServerUrl } from "@/server/runtime-url"
@@ -176,6 +177,8 @@ function desired(config?: Record<string, unknown>) {
   }
 
   env.OPENCORVUS_CHANNEL_SERVER_URL = requireServerUrl().toString().replace(/\/+$/, "")
+  if (Flag.OPENCORVUS_SERVER_USERNAME) env.OPENCORVUS_SERVER_USERNAME = Flag.OPENCORVUS_SERVER_USERNAME
+  if (Flag.OPENCORVUS_SERVER_PASSWORD) env.OPENCORVUS_SERVER_PASSWORD = Flag.OPENCORVUS_SERVER_PASSWORD
   env.OPENCORVUS_PROJECT_DIR = Instance.directory
   env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify(config ?? {})
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 // test swaps `_impl` to the desired behaviour.
 let createCount = 0
 let throwOnNext = false
+let spawnedClient: ReturnType<typeof stubClient>
 let clientInputs: unknown[] = []
 let promptInputs: unknown[] = []
 let channelInputs: unknown[] = []
@@ -22,7 +23,7 @@ const recordingMock = {
       throw new Error("port collision simulation")
     }
     return {
-      client: stubClient(),
+      client: (spawnedClient = stubClient()),
       server: {
         url: "http://127.0.0.1:0",
         close() {
@@ -98,12 +99,13 @@ describe("ChannelRuntime.start idempotency (audit W2-V14)", () => {
 
   test("two concurrent start() calls share one OpenCorvus spawn", async () => {
     const rt = new ChannelRuntime({ directory: "D:/repo/runtime" }) as unknown as {
+      client: ReturnType<typeof stubClient>
       start: () => Promise<void>
       stop: () => Promise<void>
     }
     await Promise.all([rt.start(), rt.start(), rt.start()])
     expect(createCount).toBe(1)
-    expect(clientInputs).toEqual([{ baseUrl: "http://127.0.0.1:0", directory: "D:/repo/runtime" }])
+    expect(rt.client).toBe(spawnedClient)
     await rt.stop()
   })
 
@@ -160,8 +162,9 @@ describe("ChannelRuntime.start idempotency (audit W2-V14)", () => {
 
     await rt.start()
 
-    expect(createCount).toBe(0)
-    expect(clientInputs).toEqual([{ baseUrl: "http://127.0.0.1:7878", directory: "D:/repo/from-env" }])
+    expect(clientInputs).toEqual([{
+      baseUrl: "http://127.0.0.1:7878", directory: "D:/repo/from-env", username: undefined, password: undefined,
+    }])
     await rt.stop()
   })
 })

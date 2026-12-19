@@ -61,6 +61,7 @@ import { Message } from "@/session/message"
 import { BuildFileObservation, type BuildFileObservation as BuildFileObservationData } from "@/snapshot/types"
 import { type BuildTarget } from "./types"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { parseBrowserScreenshotMetadata, resolveBrowserScreenshotAttachment, type BrowserScreenshotMaterialized } from "@/browser-use/screenshot"
 import { MessageStore } from "@/session/message-store"
 import { buildObservationRefName, deleteBuildObservationRefs } from "@/engine/build-observation-ref"
 import { Filesystem } from "@/util/filesystem"
@@ -104,7 +105,7 @@ const log = Log.create({ service: "build-agent" })
 
 type EvidenceFile = Pick<AttachmentStore.Reference, "url" | "mime" | "filename">
 
-type RetryEvidence = { file: EvidenceFile; paths: Set<string> }
+type RetryEvidence = { file: EvidenceFile; paths: Set<string>; screenshots: BrowserScreenshotMaterialized[] }
 
 function artifactPaths(state: Message.ToolStateCompleted) {
   const paths = collectRuntimePathRefs(state.metadata)
@@ -134,9 +135,10 @@ async function evidenceSource(raw: string, projectRoot: string, worktree: string
 /** Read persisted facts through the same projection as replay, including split tool outcomes. */
 async function retryEvidence(sessionID: string) {
   const files = new Map<string, RetryEvidence>()
-  function add(file: EvidenceFile, paths: string[] = []) {
+  function add(file: EvidenceFile, paths: string[] = [], screenshot?: BrowserScreenshotMaterialized) {
     if (!AttachmentStore.nameFromUrl(file.url)) return
-    const entry = files.get(file.url) ?? { file, paths: new Set<string>() }
+    const entry: RetryEvidence = files.get(file.url) ?? { file, paths: new Set(), screenshots: [] }
+    if (screenshot) entry.screenshots.push(screenshot)
     for (const candidate of paths) entry.paths.add(candidate)
     files.set(file.url, entry)
   }
@@ -144,12 +146,12 @@ async function retryEvidence(sessionID: string) {
     for (const part of message.parts) {
       if (part.type === "file") add(part)
       if (part.type !== "tool" || part.state.status !== "completed") continue
-      const screen = part.state.metadata.browser?.screenshot
+      const screen = parseBrowserScreenshotMetadata(part.state.metadata)
       if (!part.state.attachments?.length && !screen) continue
       const paths = artifactPaths(part.state)
       for (const file of part.state.attachments ?? []) add(file, paths)
-      if (typeof screen?.attachmentUrl === "string" && typeof screen.mime === "string") {
-        add({ url: screen.attachmentUrl, mime: screen.mime, filename: screen.filename }, paths)
+      if (screen) {
+        add({ url: screen.attachmentUrl, mime: screen.mime, filename: screen.filename }, paths, screen)
       }
     }
   }
@@ -211,10 +213,13 @@ export async function prepareBuildEvidence(input: {
     const previous = history?.get(url)
     const stage = requested.has(url)
     const consume = async () => {
+      for (const screenshot of previous?.screenshots ?? []) {
+        await resolveBrowserScreenshotAttachment(projectID, screenshot)
+      }
       if (stage) {
         const items = await AttachmentStore.stageToWorktree(projectID, [{ url }], worktreeDir)
         staged.push(...items)
-      } else {
+      } else if (!previous?.screenshots.length) {
         await AttachmentStore.requireReference({ projectID, url, mime: previous?.file.mime })
       }
     }
@@ -225,6 +230,7 @@ export async function prepareBuildEvidence(input: {
         repaired++
       })
     } catch (error) {
+      if (previous?.screenshots.length) throw error
       const label = stage ? "staging_error" : "retry_attachment_repair_error"
       observations.push(`- attachment_ref=${url}; ${label}=${error instanceof Error ? error.message : String(error)}`)
     }

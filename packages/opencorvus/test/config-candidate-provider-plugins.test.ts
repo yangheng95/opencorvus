@@ -399,6 +399,18 @@ test("catalog model resolution retains typed provider and model suggestions", as
   ])
 })
 
+test("saving an active model preserves a retired small_model reference", async () => {
+  await using project = await memoryDirectory()
+  await projectConfig(project.path, { ...configuration(), model: undefined, small_model: "retired/legacy" })
+  await Instance.provideProjectIdentity({
+    directory: project.path,
+    fn: async () => {
+      await Config.updateProjectPatch({ model: `${providerID}/base` })
+      expect(await Config.getProject()).toMatchObject({ model: `${providerID}/base`, small_model: "retired/legacy" })
+    },
+  })
+})
+
 test("one candidate can publish standard and plugin model references together", async () => {
   await using project = await memoryProject()
   await projectConfig(project.path, configuration())

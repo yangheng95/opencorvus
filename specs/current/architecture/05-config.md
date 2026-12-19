@@ -77,6 +77,8 @@ experimental: auto_question · disable_paste_summary
 ```
 
 > 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `autoupdate` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `preview` / `terminal` —— 全部以 `config.ts` 现状为准。
+
+历史配置中的 `small_model` 字段保留原值。模型选择和保存时的模型目录校验只使用活跃的模型引用。
 >
 > **Locale contract**：顶级 `locale: "en-US" | "zh-CN"` 是 operator-selected system language，用于 assistant replies 和 Prompt 语言策略。**这是行为类设置**（影响 LLM 回复语言 + SDK 透传），属 Layer 1，**不**属 Overlay UI 偏好的 `locale`（后者由当前 host 的 Overlay Settings 文档持久化，仅控制前端 UI 文案）。
 >
@@ -589,11 +591,13 @@ Capability（能力）、Permission（审批）与 Sandbox（沙箱）三轴严�
 - 原生主助手的 MCP 授权引用使用连接原名，设置接口和配置文件均拒绝首尾空白。迁移历史内置引用时，仍有同名外部连接的引用指向该连接。缺少外部连接的原内置 browser 和 computer 引用退出 MCP 列表，工具本身遵循原生配置和角色权限，旧显式禁用项转换为对应助手的原生工具拒绝规则，保留已声明的具体工具规则。Work 可通过 `agent.work.permission` 配置权限，提示词固定。
 - 仅对已经保存的源文件解释旧助手引用。项目补丁和助手能力设置中的 MCP 名称必须属于提交后的有效连接列表。删除连接时可在同一补丁清除关联引用。全局 MCP 修改若会使已注册项目的同名引用或禁用项在原生工具与外部服务间转移，候选校验报告具体项目和名称，项目文件与全局配置保留各自的原值。显式保存项目配置可将旧原生选择写成当前字段。关闭运行时项目配置时，管理读取仍能获取磁盘声明以供核对凭据归属。
 - `agent.*.permission` 的工具名、通配符和路径规则按次序匹配，以最后一项匹配为准。配置读取、变更识别和原生助手缓存均保留这一顺序。
-- **Permission 轴与统一安全预设（`security_preset`）**：顶层可选组合预设 `security_preset`（`"read-only" | "auto" | "full-access"`，参考 Codex CLI 语义）仅对齐 `permission_mode` 与 OS 沙箱默认策略，绝不干预能力授权：
+- **Permission 轴与统一安全预设（`security_preset`）**：顶层可选组合预设 `security_preset`（`"read-only" | "auto" | "full-access"`，参考 Codex CLI 语义）为 `permission_mode`、操作系统沙箱和原生浏览器私网访问提供默认值，能力授权保持独立：
   - `"read-only"`：`permission_mode: "ask"`、`sandbox.mode: "read-only"`（显式 fail-closed）、`sandbox.allow_network: false`；
   - `"auto"`：`permission_mode: "workspace_auto"`、`sandbox.mode: "workspace-write"`（`modeSource: "default"`，macOS/Linux 内核隔离，Windows 文件工具隔离 + 零出站代理 + 诚实降级披露并在 `workspace_auto` 下保留 Shell 写命令审批）、`sandbox.allow_network: false`；
   - `"full-access"`：`permission_mode: "full_access"`、`sandbox.mode: "full-access"`、`sandbox.allow_network: true`。
-- **Sandbox 轴（`sandbox.mode`、`sandbox.require_kernel_isolation` 与 `sandbox.allow_network`）**：同层或更高优先级配置层中显式声明的 `permission_mode`、`sandbox.mode`、`sandbox.require_kernel_isolation` 或 `sandbox.allow_network` 始终按字段覆盖 `security_preset`，磁盘配置文件保持稀疏不回写展开默认值。`Sandbox.resolvePolicy` 不读取 `permission_mode`：未设置 `security_preset` 且未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时默认启用 `workspace-write`（`modeSource: "default"`）；原生 Windows 下无论默认还是显式声明 `sandbox.mode: "workspace-write"` 均一致运行于受限令牌 + 文件/重定向写守卫 + 本地零出站代理（仅当显式开启 `sandbox.require_kernel_isolation: true` 或 `OPENCORVUS_SANDBOX_REQUIRE_KERNEL=true` 时才要求内核级工作区写隔离并 fail-closed 抛出 `SANDBOX_UNAVAILABLE`）；未显式设置 `OPENCORVUS_SANDBOX_NETWORK` 或 `sandbox.allow_network` 且未配置 `allowed_domains` 时，`allowNetwork` 仅按 `security_preset` 预设或 `sandbox.mode === "full-access"` 推导（默认 `workspace-write` 下恒定 `allowNetwork: false`）；一旦配置非空 `allowed_domains` 则强制 `allowNetwork: false` 以经由白名单代理出网。详见 [security-permission.md](security-permission.md)。
+- 原生浏览器各配置层只记录显式字段。合并后，`browser.allow_private_network` 显式值优先，未声明时仅 `full-access` 预设允许私网。单独设置浏览器模式、来源列表或其他字段保留该默认策略。
+- `opencorvus sandbox check --workspace <目录>` 读取目标工作区的有效配置。命令行模式与网络开关覆盖对应环境变量，`--preset` 选择用于推导缺省值的预设。诊断与执行都通过 `Sandbox.resolvePolicy` 计算策略和来源。
+- **Sandbox 轴（`sandbox.mode`、`sandbox.require_kernel_isolation` 与 `sandbox.allow_network`）**：同层或更高优先级配置层中显式声明的 `permission_mode`、`sandbox.mode`、`sandbox.require_kernel_isolation` 或 `sandbox.allow_network` 始终按字段覆盖 `security_preset`，磁盘配置文件保持稀疏不回写展开默认值。`Sandbox.resolvePolicy` 不读取 `permission_mode`：未设置 `security_preset` 且未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时，具备本地后端的主机默认启用 `workspace-write`。未检测到后端（例如 Linux 未安装 `bwrap`）时默认使用无隔离的 `full-access`，诊断明确告警。两种默认模式均标为 `modeSource: "default"`。显式要求 `workspace-write`、`read-only` 或使用 `auto`、`read-only` 预设时，缺少所需后端的命令以 `SANDBOX_UNAVAILABLE` 失败。原生 Windows 下无论默认还是显式声明 `sandbox.mode: "workspace-write"` 均一致运行于受限令牌 + 文件/重定向写守卫 + 本地零出站代理（仅当显式开启 `sandbox.require_kernel_isolation: true` 或 `OPENCORVUS_SANDBOX_REQUIRE_KERNEL=true` 时才要求内核级工作区写隔离并 fail-closed 抛出 `SANDBOX_UNAVAILABLE`）；未显式设置 `OPENCORVUS_SANDBOX_NETWORK` 或 `sandbox.allow_network` 且未配置 `allowed_domains` 时，`allowNetwork` 仅按 `security_preset` 预设或 `sandbox.mode === "full-access"` 推导（默认 `workspace-write` 下恒定 `allowNetwork: false`）；配置非空 `allowed_domains` 且未显式指定网络开关时取 `allowNetwork: false` 以经由白名单代理出网。详见 [security-permission.md](security-permission.md)。
 
 ## 相关文档
 

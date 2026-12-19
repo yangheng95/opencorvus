@@ -649,15 +649,3 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     }
   },
 }
-
-export function smallModelPriority(_providerID: string, _region?: string): string[] {
-  return [
-    "claude-haiku-4-5",
-    "claude-haiku-4.5",
-    "3-5-haiku",
-    "3.5-haiku",
-    "gemini-3-flash",
-    "gemini-2.5-flash",
-    "gpt-5-nano",
-  ]
-}

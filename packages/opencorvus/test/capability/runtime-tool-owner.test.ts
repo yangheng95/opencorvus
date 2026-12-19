@@ -1,11 +1,13 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
+import * as Runner from "@/agent/runner"
+import { VisualQaAgent } from "@/visual-qa/agent"
 import { tool, type Tool as AITool } from "ai"
 import { Identifier } from "@/id/id"
 import { requireTask } from "@/engine/store"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
-import { createEngineGitCheckpointTask } from "../fixture/engine-git"
+import { createEngineGitCheckpointTask, prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { createRequirementsOutputToolFactory } from "@/requirements/output-tools"
 import type { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import z from "zod"
@@ -29,9 +31,13 @@ import {
   createSingleSessionIntegrityToolKit,
   emptyConsensusCollector,
 } from "../../src/integrity/team-agent"
-import { createAgentContextToolFactory } from "../../src/agent/context-tools"
+import { ToolRegistry } from "@/tool/registry"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
+import { Config } from "@/config/config"
+import { createResearchOutputTools } from "@/research/output-tools"
 import { Instance } from "../../src/project/instance"
-import { memoryProject } from "../fixture/memory"
+import { memoryDirectory } from "../fixture/memory"
 import { PermissionAuthority } from "../../src/permission/authority"
 
 describe("exact Runtime Tool factory owner", () => {
@@ -116,17 +122,58 @@ describe("exact Runtime Tool factory owner", () => {
     expect(integrityMaterialized).toEqual(["register_integrity_check_item"])
   })
 
-  test("constructs only the requested shared context leaf", async () => {
-    await using project = await memoryProject()
+  test("visual review guidance follows the enabled tools of each dispatch", async () => {
+    const boundary = new Error("Captured worker prompt")
+    const prompts: string[] = []
+    using runner = spyOn(Runner, "runAgentSession").mockImplementation(async run => {
+      const stage = DispatchAdapterContractRegistry.privateStageToolIDs("visual_qa")
+      expect(run.toolKit.stageOwnedToolIDs).toEqual(stage)
+      const tools = new Set([...stage, "browser_preview", "browser_preview_capture"])
+      prompts.push(await run.buildUserPrompt(tools))
+      tools.add("browser_preview_layout_geometry")
+      prompts.push(await run.buildUserPrompt(tools))
+      throw boundary
+    })
+    await expect(VisualQaAgent.analyze({
+      taskID: "task_visual_prompt", agentID: "reviewer", workScope: { kind: "task" },
+      taskTitle: "Inspect navigation", taskRequest: "Check spacing", reason: "Review layout",
+      packageRevision: {
+        scope: "built_in", projectID: null, namespace: "builtin", id: "advanced",
+        version: "2026.12.19.1", packageDigest: "a".repeat(64),
+      },
+    })).rejects.toBe(boundary)
+    const [basic, measured] = prompts.map(prompt => prompt.split("\n\n"))
+    const task = basic!.findIndex(section => section === "# Task")
+    expect(basic![task - 1]).toStartWith("Tool result acceptance discipline")
+    expect(measured).toEqual([
+      ...basic!.slice(0, task),
+      expect.stringContaining("`browser_preview_layout_geometry`"),
+      ...basic!.slice(task),
+    ])
+  })
+
+  test("research adapters project the shared collector surface", () => {
+    const tools = createResearchOutputTools({})
+    for (const id of ["frontend_research", "deep_research"]) {
+      const names = DispatchAdapterContractRegistry.privateStageToolIDs(id)
+      expect(names).toContain("update_research_evidence")
+      expect(names).toContain("inspect_research_result_status")
+      for (const name of names) expect(tools.materializeExact(name)?.execute).toBeFunction()
+    }
+  })
+
+  test("the registry materializes the requested read leaf", async () => {
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const materialized: string[] = []
-        const context = createAgentContextToolFactory(project.path, (toolID) => {
-          materialized.push(toolID)
-        })
-        expect(context.materializeExact("read")?.description).toContain("Read the contents of a file")
-        expect(materialized).toEqual(["read"])
+        const config = await Config.get()
+        const runtime = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config }))
+        const leaves = await ToolRegistry.exactRuntimeTools(
+          { providerID: "test", modelID: "test" }, runtime, "coding", config, ["read"],
+        )
+        expect(leaves.map(leaf => leaf.id)).toEqual(["read"])
+        expect(leaves[0]!.parameters.parse({ filePath: "notes.txt" })).toMatchObject({ filePath: "notes.txt" })
       },
     })
   })
@@ -221,11 +268,11 @@ describe("exact Runtime Tool factory owner", () => {
   })
 
   test("reduces completed collector ToolParts once for concurrent recovery and isolates failed replay", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Recover requirements" })
+        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Recover requirements" }, prepareDirectoryTaskBinding)
         const child = await Session.create({ kind: "requirements", parentID: requireTask(taskID).session_id!, title: "Requirements" })
         const sessionID = child.id
         const agent = "requirements"

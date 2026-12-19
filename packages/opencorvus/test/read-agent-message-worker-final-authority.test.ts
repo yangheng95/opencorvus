@@ -431,7 +431,7 @@ for (const mode of ["coordinated", "completed", "corrected", "error", "aborted",
           const prompts: string[] = []
           const stop = new Error("Stop at the agent runner boundary")
           using runner = spyOn(AgentRunner, "runAgentSession").mockImplementation(async run => {
-            prompts.push(await run.buildUserPrompt())
+            prompts.push(await run.buildUserPrompt(new Set()))
             throw stop
           })
           for (const snapshot of [earlierTarget, target]) {

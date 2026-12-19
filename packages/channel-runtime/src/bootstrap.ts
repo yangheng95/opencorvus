@@ -54,10 +54,12 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
 
   const dashscope = await applyDashscopeRuntime()
   const serverUrl = env.OPENCORVUS_CHANNEL_SERVER_URL?.trim()
-  if (serverUrl) say(`Attach existing OpenCorvus server: ${serverUrl}`)
+  if (serverUrl) say("Attaching to existing OpenCorvus server")
 
   const runtime = new ChannelRuntime({
     baseUrl: serverUrl,
+    username: env.OPENCORVUS_SERVER_USERNAME,
+    password: env.OPENCORVUS_SERVER_PASSWORD,
     directory: env.OPENCORVUS_PROJECT_DIR?.trim(),
     channelProtocol: env.OPENCORVUS_CHANNEL_PROTOCOL === "1",
     sharedMode: env.OPENCORVUS_SHARED_SESSION_MODE === "1",

@@ -2,9 +2,6 @@ import { GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX } from "./qualification-ma
 
 type MatrixEntry = (typeof GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX)[number]
 export type WorkArtifactQualificationID = MatrixEntry["qualification"]
-export const WORK_ARTIFACT_QUALIFICATION_IDS = GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX.map(
-  (entry) => entry.qualification,
-)
 export type WorkArtifactQualification = Readonly<{
   id: WorkArtifactQualificationID
   profile: MatrixEntry["profile"]

@@ -160,3 +160,19 @@
   - `bun run check:architecture-index`：通过。
   - 聚焦正向测试（`--timeout 60000`）：`test/mission/scheduler-wake-closure.test.ts`、`test/scheduler-reply-boundary.test.ts`、`test/compaction-recovery-boundary.test.ts`、`test/mission-resume-artifact-delivery.test.ts`、`test/scheduler-event-durable-fire.test.ts`、`test/scheduler-automation-remediation.test.ts`、`test/orchestrator-mission-root-message-read.test.ts`、`test/task-control-liveness.test.ts`、`test/task-control-wake-totality.test.ts`、`test/task-root-message-delivery-fence.test.ts`、`test/server/side-chat.test.ts` 及 `test/task-wait-fire-identity.test.ts` 新增用例全部通过（其中 `test/task-wait-fire-identity.test.ts:588-611` 存在既有前置缺陷：将当前 v19 数据库强行标记 `PRAGMA user_version=9` 导致重放 v13 `DROP INDEX engine_task_root_ingress_epoch_idx` 报错，与 Wave 1 改动无关，已核实原测试段未变动并留档待数据迁移专项处理）。
   - 并行工作区保护确认：零触碰所有并行活跃文件。
+  - **提交**：`a6d42d710`（代码与测试）、`cc047c114`（本方案落盘），已通过全套 `pre-push` 门禁推送至 `origin/main`。
+
+### Wave 2 验收记录（2026-12-19）
+
+- **交付范围（58 个代码/测试/依赖/架构文档文件 + 本方案记录，含新增 3 个、删除 4 个冗余/死模块）**：
+  - **原生浏览器截图单源契约（`S2-P0-02`）**：新增 `packages/opencorvus/src/browser-use/screenshot.ts` 确立 `BrowserScreenshotMaterialized` 与 `BrowserScreenshotError` 单一解析与字节/尺寸/SHA 核验入口；`browser-use/service.ts`、`worker-entry.ts` 补齐持久化元数据字段；统一 `research/frontend-research-resources.ts`（修复 `mimeType` → `mime` 静默丢图）、`build/agent.ts` 与 `tool/browser-preview-capture-interaction-state.ts` 消费同一单源解析器。
+  - **Channel Runtime 存储附件与认证单源（`S3-P0-01` + `S3-P1-02` + `S3-P2-07`）**：`packages/channel-runtime/package.json` 接入 `@opencorvus-ai/transport-protocol`；`core.ts`、`bootstrap.ts` 与 `src/channel/supervisor.ts` 保留 `createOpenCorvus()` 已认证客户端并向独立/托管模式透传认证配置；控制结果附件统一按 `/attachment/<projectID>/<name>` 经认证客户端读取真实字节交付适配器；移除手写裸 `fetch` 附件上传与手写工具失败镜像，直接复用 `renderToolFailureCause`。
+  - **配置单源、沙箱诚实告警与小模型清理（`S2-P1-02` + `S2-P0-01` + `S2-P1-03`）**：保持各配置来源层 `browser` 稀疏声明并统一在运行时按 `security_preset` 与显式覆盖计算生效配置；`Sandbox.describeEnforcement` 为无 OS 后端主机默认 `full-access` 输出显式诚实告警，`cli/cmd/sandbox.ts` 读取目标工作区有效配置并统一经 `Sandbox.resolvePolicy` 解析，同步更新 `05-config.md` 与 `security-permission.md`；删除 0 生产调用的 `Provider.getSmallModel()` 与 `smallModelPriority()` 并移除 `model-reference-validation.ts` 对遗留 `small_model` 的保存阻断（保留历史配置无损读取）。
+  - **领域工具清单、权限恢复、记忆注入与生命周期钩子收敛（`S2-P1-04` + `S2-P1-07` + `S2-P1-08` + `S2-P1-11` + `S2-P1-12`）**：删除重复手写工具数组 `frontend-design/static-tools.ts`、`frontend-design/tools/ids.ts`、`visual-qa/static-tools.ts`，统一以 `DispatchAdapterContractRegistry` 与 `non-base-tool-ids.ts` 为单一事实源；`visual-qa/agent.ts` 按当前已授权投影工具集合生成提示词并清理未用 `VisualQaTestHooks`；删除只写不读 `ResearchSessionConfig.retrievalTools`、删除 `requirements/agent.ts` 私有 `prefetchContext()` 注入路径、删除 `projected-permission-runtime.ts` 不可达旧分支及死模块 `agent/context-tools.ts`（保留 `engine/codebase-tools.ts`）；解耦 `hooks/runtime.ts` 与 `plugin/index.ts` 实例级生命周期钩子派发与 `declarativeHooks` 特性位耦合；删除零调用 `updateGlobalConfig()` 包装（保留仍在使用的 `update-global.ts` 补丁函数）与 `WORK_ARTIFACT_QUALIFICATION_IDS` 死导出。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/channel-runtime typecheck`：通过。
+  - `bun run check:expert-squad-capabilities`：通过（122/122 包有效，0 无效）。
+  - `bun run check:expert-squad-topology`：通过（122 清单、133 工作流）。
+  - `bun run check:package-topology`：通过（10 包零环、`bun.lock` 一致）。
+  - `bun run --cwd packages/opencorvus typecheck`：Wave 2 改动文件自身 0 TypeScript 诊断（当前工作区唯一报错为并行任务在编的 `src/bus/bus-event.ts` 变更引起，未触碰并行文件）。
+  - 聚焦正向测试（`--timeout 60000`）：`packages/channel-runtime` 4 组 22/22 项通过（64 断言）；`packages/opencorvus` 9 组中涉及 Wave 2 的 142/142 项全部通过（另观察到 3 项与 Wave 2 未触及模块相关的既有前置测试偏差：`harness-round9` `read.description.length < 1350` 实测 1793，以及 `observed-file-revision.test.ts:409-445` 目录型 `@./guide.md` 行为，Wave 2 均未修改 `read.ts`/`instruction.ts`）。

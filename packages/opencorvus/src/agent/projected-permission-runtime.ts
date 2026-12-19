@@ -1,5 +1,4 @@
 import type { Tool as AITool } from "ai"
-import { createAgentContextToolFactory } from "@/agent/context-tools"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { createRecoveredDispatchStageToolFactory } from "@/agent/dispatch-stage-tool-factory"
 import { resolveAgentModel } from "@/agent/model"
@@ -138,7 +137,6 @@ async function reconstructWorkerRuntime(input: ProjectedPermissionRuntimeInput &
       "The projected worker system contract changed after restart",
     )
   }
-  const contextToolFactory = createAgentContextToolFactory(input.session.directory)
   const owner = MCP.createScopedConnectionOwner(`worker:${payload.lifecycle.taskID}:${input.session.id}`)
   try {
     const stageBindings = deriveDispatchStageOccurrenceBindingsFromPayload(payload)
@@ -183,9 +181,7 @@ async function reconstructWorkerRuntime(input: ProjectedPermissionRuntimeInput &
       const exact = await PromptProfileResolver.exactProjectedExtensionTool({
         capability,
         providerName: toolID,
-        runtimeTool: async (runtimeToolID) =>
-          contextToolFactory.materializeExact(runtimeToolID) ??
-          (await recoveredStageFactory.materializeProjectedRuntimeExact(runtimeToolID)),
+        runtimeTool: (runtimeToolID) => recoveredStageFactory.materializeProjectedRuntimeExact(runtimeToolID),
         taskID: payload.lifecycle.taskID,
         projectDirectory,
         toolDirectory: input.session.directory,

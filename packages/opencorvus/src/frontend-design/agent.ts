@@ -34,7 +34,7 @@ import {
 } from "./output-tools"
 import { createReadAttachmentTool } from "./read-attachment-tool"
 import { createVisualRegionBindingPackageToolFactory } from "./visual-region-binding-tool"
-import { FRONTEND_DESIGN_STAGE_OWNED_TOOL_IDS } from "./static-tools"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import {
   projectFrontendDesignInput,
   type FrontendDesignInputRefs,
@@ -155,7 +155,7 @@ export namespace FrontendDesignAgent {
         : undefined,
       onRuntimeReady: input.onRuntimeReady ? (session) => input.onRuntimeReady!(session.id) : undefined,
       toolKit: {
-        stageOwnedToolIDs: FRONTEND_DESIGN_STAGE_OWNED_TOOL_IDS,
+        stageOwnedToolIDs: DispatchAdapterContractRegistry.privateStageToolIDs("frontend_design"),
         stageMaterializers: {
           capture_frontend_visual_evidence: createStageToolMaterializerBinding({
             id: "frontend-design.capture-visual-evidence",

@@ -1331,7 +1331,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
     })
     expect(Config.Info.parse({ browser: { mode: "attached_chrome" }, computer: { agent_cursor: false } })).toMatchObject(
       {
-        browser: { mode: "attached_chrome", enabled: true },
+        browser: { mode: "attached_chrome" },
         computer: { agent_cursor: false, enabled: true },
       },
     )

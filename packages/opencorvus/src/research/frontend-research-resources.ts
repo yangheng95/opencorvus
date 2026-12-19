@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Session } from "@/session"
-import { AttachmentStore } from "@/storage/attachment-store"
+import { parseBrowserScreenshotMetadata, resolveBrowserScreenshotAttachment } from "@/browser-use/screenshot"
 import { FRONTEND_RESEARCH_BRIEF_PRODUCER } from "@/engine/artifact-catalog-constants"
 import { publishEngineArtifactResources, type TaskArtifactReadAuthority } from "@/task-artifact/store"
 import type { ResearchBrief } from "./schema"
@@ -27,10 +27,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }
 
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined
-}
-
 function optionalPositiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
 }
@@ -51,37 +47,20 @@ async function collectBrowserScreenshotObservations(input: {
     if (message.info.role !== "assistant") continue
     for (const part of message.parts) {
       if (part.type !== "tool" || part.state.status !== "completed") continue
-      const browser = record(part.state.metadata.browser)
-      const screenshot = record(browser?.screenshot)
-      const attachmentUrl = optionalString(screenshot?.attachmentUrl)
-      const mimeType = optionalString(screenshot?.mimeType)
-      if (!attachmentUrl || !mimeType?.startsWith("image/")) continue
+      const screenshot = parseBrowserScreenshotMetadata(part.state.metadata)
+      if (!screenshot) continue
+      const { reference, bytes, name } = await resolveBrowserScreenshotAttachment(input.projectID, screenshot)
+      const { attachmentUrl } = screenshot
       if (observations.has(attachmentUrl)) continue
+      const sourcePath = path.join(input.resourceDirectory, name)
+      await fs.writeFile(sourcePath, bytes)
 
-      const reference = await AttachmentStore.requireReference({
-        projectID: input.projectID,
-        url: attachmentUrl,
-        mime: mimeType,
-      })
-      const located = AttachmentStore.nameFromUrl(reference.url)
-      if (!located) {
-        throw new Error(`Frontend Research screenshot URL is not canonical: ${reference.url}`)
-      }
-      const sourceAttachmentPath = AttachmentStore.resolveAbsolute(located.projectID, located.name)
-      if (!sourceAttachmentPath) {
-        throw new Error(`Frontend Research screenshot is not resolvable: ${reference.url}`)
-      }
-      const sourcePath = path.join(input.resourceDirectory, located.name)
-      await fs.copyFile(sourceAttachmentPath, sourcePath)
-
+      const browser = record(part.state.metadata.browser)
       const viewport = record(browser?.viewport)
       const diagnostics = record(browser?.diagnostics)
-      const pageURL = optionalString(browser?.url)
-      const pageTitle = optionalString(browser?.title)
+      const { url: pageURL, title: pageTitle } = screenshot
       const viewportWidth = optionalPositiveInteger(viewport?.width)
       const viewportHeight = optionalPositiveInteger(viewport?.height)
-      const screenshotWidth = optionalPositiveInteger(screenshot?.width)
-      const screenshotHeight = optionalPositiveInteger(screenshot?.height)
       const consoleErrors = optionalNonnegativeInteger(diagnostics?.consoleErrors)
       const pageErrors = optionalNonnegativeInteger(diagnostics?.pageErrors)
       const failedRequests = optionalNonnegativeInteger(diagnostics?.failedRequests)
@@ -89,8 +68,8 @@ async function collectBrowserScreenshotObservations(input: {
       observations.set(attachmentUrl, {
         attachment_url: attachmentUrl,
         source_path: sourcePath,
-        resource_path: `screenshots/${located.name}`,
-        ...(pageURL ? { page_url: pageURL } : {}),
+        resource_path: `screenshots/${name}`,
+        page_url: pageURL,
         ...(pageTitle ? { page_title: pageTitle } : {}),
         ...(viewport
           ? {
@@ -102,8 +81,8 @@ async function collectBrowserScreenshotObservations(input: {
           : {}),
         screenshot: {
           mime_type: reference.mime,
-          ...(screenshotWidth !== undefined ? { width: screenshotWidth } : {}),
-          ...(screenshotHeight !== undefined ? { height: screenshotHeight } : {}),
+          width: screenshot.width,
+          height: screenshot.height,
           sha256: reference.sha,
         },
         ...(diagnostics
@@ -127,7 +106,7 @@ export async function publishFrontendResearchArtifactResources(input: {
   projectDirectory: string
   taskID: string
   sessionID: string
-  brief: ResearchBrief
+  brief: Pick<ResearchBrief, "bundle" | "evidence_index">
 }): Promise<FrontendResearchArtifactResourcePublication> {
   const bundleFiles = [
     {

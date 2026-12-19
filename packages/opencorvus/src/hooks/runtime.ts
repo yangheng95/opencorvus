@@ -79,22 +79,22 @@ export async function hasRuntimeDeclarativeHooksForEvent(input: {
   return loaded.entries.some(({ entry }) => DeclarativeHooks.matchesTool(entry.matcher, input.toolName))
 }
 
-/**
- * Unified lifecycle hook entry point. Routes through the active project's
- * ExtensionHost (invoking JS Plugins + DeclarativeHooks in one bus) when bound,
- * and falls back cleanly to standalone declarative dispatch outside an active
- * Instance (e.g., post-disposal `session.end` or cross-project worker stop).
- */
+/** Route every live instance through its host, including profiles with only JavaScript hooks. */
 export async function dispatchLifecycleHook(input: RuntimeDeclarativeHookInput): Promise<void> {
-  const targetDir = input.projectDir || activeHookDirectory()
-  if (targetDir) {
-    const dispatcher = extensionHostDispatchers.get(normalizeProjectKey(targetDir))
-    if (dispatcher) {
-      await dispatcher({ ...input, projectDir: targetDir })
-      return
+  const active = activeHookDirectory()
+  const projectDir = input.projectDir || active
+  if (projectDir) {
+    const key = normalizeProjectKey(projectDir)
+    // Session creation can be the first lifecycle event, before any plugin lookup.
+    if (!extensionHostDispatchers.has(key) && active && key === normalizeProjectKey(active)) {
+      const { Plugin } = await import("@/plugin")
+      await Plugin.extensionHost()
     }
+    const dispatch = extensionHostDispatchers.get(key)
+    if (dispatch) return dispatch({ ...input, projectDir })
   }
-  await dispatchRuntimeDeclarativeHook({ ...input, projectDir: targetDir })
+  // Detached cleanup (e.g. session.end) must not recreate a disposed project.
+  await dispatchRuntimeDeclarativeHook({ ...input, projectDir })
 }
 
 const log = Log.create({ service: "hooks.runtime" })

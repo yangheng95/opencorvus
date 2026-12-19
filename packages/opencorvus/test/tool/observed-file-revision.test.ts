@@ -17,13 +17,16 @@ import { Database } from "../../src/storage/db"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { prepareTaskProcessBinding, insertTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
 import { createCodebaseToolFactory } from "../../src/engine/codebase-tools"
-import { createAgentContextToolFactory } from "../../src/agent/context-tools"
+import { ToolRegistry } from "../../src/tool/registry"
+import { GlobTool } from "../../src/tool/glob"
+import { SearchCodeTool } from "../../src/tool/grep"
 import { createIntegrityAcceptanceToolFactory } from "../../src/integrity/acceptance-tools"
 import { Bus } from "../../src/bus"
 import { File } from "../../src/file"
 import { SEARCH_CODE_MAX_OUTPUT_BYTES } from "../../src/file/ripgrep"
 import { PhysicalOperationScope } from "../../src/util/physical-operation-scope"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterAll(resetMemoryDatabase)
@@ -66,15 +69,15 @@ async function context(directory: string): Promise<Tool.Context> {
     abort: new AbortController().signal,
     messages: [],
     metadata() {},
-    executionSurface: Tool.executionSurface(["read", "write", "edit"], []),
+    executionSurface: Tool.executionSurface(["read", "write", "edit", "glob", "search_code"], []),
     executionAuthority: { kind: "conversation", sessionID: session.id, projectID: Instance.project.id, directory },
   }
 }
 
-async function nativeTask(ctx: Tool.Context, directory: string) {
+async function nativeTask(ctx: Tool.Context, directory: string, prepareBinding = prepareTaskProcessBinding) {
   const taskID = Identifier.ascending("task"),
     now = Date.now()
-  const binding = await prepareTaskProcessBinding({
+  const binding = await prepareBinding({
     mode: "native",
     taskID,
     projectID: Instance.project.id,
@@ -102,8 +105,8 @@ async function nativeTask(ctx: Tool.Context, directory: string) {
   ctx.executionAuthority = { kind: "task", taskID, sessionID: ctx.sessionID, projectID: Instance.project.id, directory }
 }
 
-async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>) {
-  await using project = await memoryProject()
+async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>, fixture = memoryProject) {
+  await using project = await fixture()
   await fs.mkdir(path.join(project.path, ".opencorvus"), { recursive: true })
   await fs.writeFile(path.join(project.path, ".opencorvus/opencorvus.jsonc"), '{"formatter":false}')
   await Instance.provide({ directory: project.path, fn: async () => fn(project.path, await context(project.path)) })
@@ -111,8 +114,8 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
 
 test("Task discovery excludes dependency directories and reports a real extra result beyond eighty", async () => {
   await scope(async (directory, ctx) => {
-    await nativeTask(ctx, directory)
-    const context = createAgentContextToolFactory(directory).materializeExact("glob")!
+    await nativeTask(ctx, directory, prepareDirectoryTaskBinding)
+    const glob = await ToolRegistry.initialize(GlobTool, { agentID: ctx.agent })
     const review = createIntegrityAcceptanceToolFactory().materializeExact("glob")!
     const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
     const files = ["node_modules/imported.page", "src/node_modules/nested.page", "my_node_modules/local.page", "refs.git/own.page"]
@@ -120,18 +123,21 @@ test("Task discovery excludes dependency directories and reports a real extra re
       await fs.mkdir(path.dirname(path.join(directory, file)), { recursive: true })
       await fs.writeFile(path.join(directory, file), "entry")
     }
-    const listing = await context.execute!({ pattern: "*.page" }, { ...options, toolCallId: "context" })
+    const listing = (await glob.execute({ patterns: ["*.page", "!node_modules"] }, ctx)).output.split("\n")
+      .map(file => path.relative(directory, file).replaceAll("\\", "/")).sort()
+    expect(await review.execute!({ pattern: "*.page" }, { ...options, toolCallId: "review" }))
+      .toBe("my_node_modules/local.page\nrefs.git/own.page")
     const names = Array.from({ length: 80 }, (_, i) => `item-${String(i).padStart(2, "0")}.item`)
     await Promise.all(names.map(name => fs.writeFile(path.join(directory, name), "entry")))
     const exact = await review.execute!({ pattern: "*.item" }, { ...options, toolCallId: "exact" })
     await fs.writeFile(path.join(directory, "item-80.item"), "last")
     const extra = await review.execute!({ pattern: "*.item" }, { ...options, toolCallId: "extra" })
     expect({ listing, rows: String(exact).split("\n").length, last: String(extra).split("\n").at(-1) }).toEqual({
-      listing: "my_node_modules/local.page\nrefs.git/own.page", rows: 80, last: "(limited to 80 results)",
+      listing: ["my_node_modules/local.page", "refs.git/own.page"], rows: 80, last: "(limited to 80 results)",
     })
     expect(exact).toBe(names.join("\n"))
     expect(extra).toBe(names.join("\n") + "\n(limited to 80 results)")
-  })
+  }, memoryDirectory)
 }, 60_000)
 
 test("Task codebase glob respects a withdrawn invocation and a fresh call enumerates the project", async () => {
@@ -151,8 +157,8 @@ test("Task codebase glob respects a withdrawn invocation and a fresh call enumer
 
 test("Task code search reads a single global page across many matching files", async () => {
   await scope(async (directory, ctx) => {
-    await nativeTask(ctx, directory)
-    const search = createAgentContextToolFactory(directory).materializeExact("search_code")!
+    await nativeTask(ctx, directory, prepareDirectoryTaskBinding)
+    const search = createIntegrityAcceptanceToolFactory().materializeExact("search_code")!
     const folder = path.join(directory, "sources")
     await fs.mkdir(folder)
     const line = "page-entry " + "x".repeat(160) + "  "
@@ -169,7 +175,7 @@ test("Task code search reads a single global page across many matching files", a
     )
     const first = path.join(folder, "0000.txt")
     expect(page).toBe(Array.from({ length: limit }, (_, i) => `${first}:${i + 1}:${line}\n`).join("") + "(limited to 48 results)")
-  })
+  }, memoryDirectory)
 }, 60_000)
 
 test("Task code search retains the match in a long line, exact whitespace and the raw output ceiling", async () => {
@@ -193,10 +199,10 @@ test("Task code search retains the match in a long line, exact whitespace and th
 
 test("Task search and read agree on mixed line endings across files and enforce the prefix budget", async () => {
   await scope(async (directory, ctx) => {
-    await nativeTask(ctx, directory)
-    const tools = createAgentContextToolFactory(directory)
-    const search = tools.materializeExact("search_code")!
-    const reader = tools.materializeExact("read")!
+    await nativeTask(ctx, directory, prepareDirectoryTaskBinding)
+    const search = createIntegrityAcceptanceToolFactory().materializeExact("search_code")!
+    const reader = await ToolRegistry.initialize(ReadTool, { agentID: ctx.agent })
+    const registrySearch = await ToolRegistry.initialize(SearchCodeTool, { agentID: ctx.agent })
     const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
     const run = (toolCallId: string) => search.execute!(
       { pattern: "hit-", max_results: 3 }, { ...options, toolCallId },
@@ -208,13 +214,15 @@ test("Task search and read agree on mixed line endings across files and enforce 
     const result = await run("mixed")
     expect(result).toBe(`${first}:4:hit-A\n${first}:6:hit-B\n${second}:2:hit-C`)
     const offset = Number(String(result).split("\n")[0].slice(first.length + 1).split(":")[0])
-    const read = await reader.execute!({ filePath: "a.txt", offset, limit: 1 }, { ...options, toolCallId: "read" })
-    expect(String(read).split("\n")[0]).toBe("4: hit-A")
+    const matches = await registrySearch.execute({ pattern: "hit-A", path: first }, ctx)
+    expect(matches.output).toContain("Line 4: hit-A")
+    const read = await reader.execute({ filePath: first, offset, limit: 1 }, ctx)
+    expect(read.output).toContain("4: hit-A")
     await fs.writeFile(first, "x\r".repeat(250_000) + "tail\nhit-D\n")
     expect(await run("overflow")).toContain(`Process output exceeded ${SEARCH_CODE_MAX_OUTPUT_BYTES} bytes`)
     await fs.writeFile(first, "first\rhit-E\nhit-F\r\n")
     expect(await run("retry")).toBe(`${first}:2:hit-E\n${first}:3:hit-F\n${second}:2:hit-C`)
-  })
+  }, memoryDirectory)
 }, 60_000)
 
 test("Task code search reports real output to its enclosing operation and settles before retry", async () => {

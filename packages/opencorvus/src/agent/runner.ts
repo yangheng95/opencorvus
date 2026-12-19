@@ -261,7 +261,7 @@ export interface RunAgentSessionInput<C> {
   /** Stage-specific extra tool surface + collector. */
   toolKit: AgentToolKit<C>
   /** Stage-specific user-message text. */
-  buildUserPrompt: () => string | Promise<string>
+  buildUserPrompt: (enabledToolIDs: ReadonlySet<string>) => string | Promise<string>
   /** Optional ai-sdk Message.Part array assembled by the caller — used by
    *  agents that emit multimodal parts (image attachments etc.). When
    *  provided, the runner sends these instead of synthesising a single
@@ -1050,7 +1050,27 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
   if (!existingSessionID && dispatchTurn?.kind === "continuation") {
     throw new AgentRunError(kind, "a fresh Session cannot receive continuation dispatch authority")
   }
-  const userText = continuationText ?? (await input.buildUserPrompt())
+  const projectedToolIDs = workerCapability.defaultTools.map((entry) => entry.providerName)
+  const occurrenceHarnessGrants = PromptProfileResolver.workerHarnessGrants({
+    taskID: input.taskID,
+    capability: workerCapability,
+    projectedToolIDs,
+    stageToolIDs: input.toolKit.stageOwnedToolIDs,
+  })
+  const occurrenceToolIDs = harnessGrantedRefs(occurrenceHarnessGrants, "execute")
+    .filter((ref) => ref.kind === "tool" || ref.kind === "mcp_tool")
+    .map((ref) => ref.local_ref)
+  const enableMap = {
+    ...promptToolSwitchesForAgentRun({
+      extraToolNames: occurrenceToolIDs,
+      explicitProjectedToolNames: workerCapability.grants.explicitBuiltInToolIDs,
+      role,
+    }),
+    ...(input.toolSwitches ?? {}),
+  }
+  const userText = continuationText ?? (await input.buildUserPrompt(
+    new Set(occurrenceToolIDs.filter((toolID) => enableMap[toolID])),
+  ))
   let parts: SessionPromptInput["parts"]
   if (continuationText) {
     parts = [{ type: "text", text: continuationText }]
@@ -1245,7 +1265,6 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         )
       }
     }
-    const projectedToolIDs = workerCapability.defaultTools.map((entry) => entry.providerName)
     const materializeStageExact = async (toolID: string): Promise<AITool> => {
       const runtimeTool = await input.toolKit.materializeExact(toolID)
       if (!runtimeTool) {
@@ -1279,23 +1298,6 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         )
       }
       return runtimeTool
-    }
-    const occurrenceHarnessGrants = PromptProfileResolver.workerHarnessGrants({
-      taskID: input.taskID,
-      capability: workerCapability,
-      projectedToolIDs,
-      stageToolIDs: input.toolKit.stageOwnedToolIDs,
-    })
-    const occurrenceToolIDs = harnessGrantedRefs(occurrenceHarnessGrants, "execute")
-      .filter((ref) => ref.kind === "tool" || ref.kind === "mcp_tool")
-      .map((ref) => ref.local_ref)
-    const enableMap = {
-      ...promptToolSwitchesForAgentRun({
-        extraToolNames: occurrenceToolIDs,
-        explicitProjectedToolNames: workerCapability.grants.explicitBuiltInToolIDs,
-        role,
-      }),
-      ...(input.toolSwitches ?? {}),
     }
     let byteMaterializationProjectID = session.projectID
     if (input.byteMaterializationProjectID) {

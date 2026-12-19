@@ -13,12 +13,11 @@
  * Implementation: shell over `runAgentSession`. The runner owns model
  * resolution, child-session creation, system-prompt composition, abort /
  * stream-error handling. Agent-specific code is the user prompt builder
- * (with prefetched repo context + clarification transcript + design
+ * (with clarification transcript + design
  * frontend template + optional visual anchors + multimodal attachments) and the output
  * tool kit.
  */
 import { agentCoordinationHandoffResult, runAgentSession, type AgentCoordinationHandoffResult } from "@/agent/runner"
-import { prefetchContext } from "@/agent/context-tools"
 import { Log } from "@/util/log"
 import { clarificationTranscriptSection } from "@/engine"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -80,17 +79,11 @@ export namespace RequirementsAgent {
     | AgentCoordinationHandoffResult
   > {
     const projection = projectRequirementsInput(input)
-    // Rule 11 / rule 25: the working directory is a structural fact
-    // (`Instance.directory`), not something to keyword-regex out of the
-    // user's free-form request. `prefetchContext()` reads the active Instance
-    // projection; executable context leaves come from the occurrence Registry.
     const outputFactory = createRequirementsOutputToolFactory({
       taskID: input.taskID,
       decisionLog: createDecisionLog(input.taskID),
     })
     const stageOwnedToolIDs = DispatchAdapterContractRegistry.privateStageToolIDs("requirements")
-
-    const context = prefetchContext(projection.taskTitle, projection.taskRequest)
 
     const out = await runAgentSession({
       agentID: input.agentID,
@@ -125,7 +118,7 @@ export namespace RequirementsAgent {
         },
         getCollector: () => outputFactory.getCollector(),
       },
-      buildUserPrompt: () => buildUserPrompt(projection, input.agentID, context),
+      buildUserPrompt: () => buildUserPrompt(projection, input.agentID),
     })
 
     const coordinationHandoff = agentCoordinationHandoffResult(out)
@@ -176,7 +169,7 @@ function collectorToOutput(collector: RequirementsCollector): RequirementSet {
 // Prompt construction
 // ---------------------------------------------------------------------------
 
-function buildUserPrompt(input: RequirementsPromptProjection, agentID: string, prefetched: string): string {
+function buildUserPrompt(input: RequirementsPromptProjection, agentID: string): string {
   const sections: string[] = []
 
   sections.push(
@@ -208,10 +201,6 @@ function buildUserPrompt(input: RequirementsPromptProjection, agentID: string, p
     withAttachmentPromptSections(input.observationSections, input.attachments),
   )
   if (contextSection) sections.push(contextSection)
-
-  if (prefetched?.trim()) {
-    sections.push(prefetched)
-  }
 
   return sections.join("\n\n")
 }

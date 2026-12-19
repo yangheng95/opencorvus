@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
+import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
+import { BrowserSessionParamsSchema } from "@/browser-use/protocol"
+import { BrowserUseService } from "@/browser-use/service"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { CapabilityRules } from "@/capability/rules"
 import { Config } from "@/config/config"
@@ -306,6 +309,30 @@ describe.serial("declared configuration layers and effective defaults", () => {
     expect(await Config.snapshotForProject(project.path)).toMatchObject({
       browser: { enabled: true }, computer: { enabled: true },
     })
+  })
+
+  test("a sparse project browser declaration inherits full-access until explicitly restricted", async () => {
+    await fs.writeFile(globalFile, JSON.stringify({ ...baseline, security_preset: "full-access", browser: { headless: true } }))
+    Config.global.reset()
+    await using project = await memoryDirectory()
+    await source(project.path, { browser: { mode: "isolated" } })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const host = new class extends BrowserRuntimeHost {
+        override async request() {
+          return { session_id: "bs_project", tab_id: "tab_1", url: "http://127.0.0.1/" }
+        }
+      }()
+      const service = new BrowserUseService(host)
+      const open = () => service.session("owner", BrowserSessionParamsSchema.parse({ action: "open", url: "http://127.0.0.1/" }))
+      try {
+        expect((await Config.get()).browser).toEqual({ mode: "isolated", headless: true })
+        expect((await open()).metadata.browser).toMatchObject({ mode: "isolated", url: "http://127.0.0.1/" })
+        await Config.updateProjectPatch({ browser: { allow_private_network: false } })
+        await expect(open()).rejects.toMatchObject({ code: "BROWSER_SSRF_BLOCKED" })
+      } finally {
+        await host.dispose()
+      }
+    } })
   })
 
   test("clearing a migrated switch on the first edit restores the global value", async () => {

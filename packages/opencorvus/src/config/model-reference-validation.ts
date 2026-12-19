@@ -8,7 +8,6 @@ function collectModelReferences(input: Config.Info, root: string): Array<{ path:
     if (model?.trim()) refs.push({ path, model })
   }
   add(`${root}.model`, input.model)
-  add(`${root}.small_model`, input.small_model)
   for (const [agentID, agent] of Object.entries(input.agent ?? {})) {
     add(`${root}.agent.${agentID}.model`, "model" in agent ? agent.model : undefined)
   }

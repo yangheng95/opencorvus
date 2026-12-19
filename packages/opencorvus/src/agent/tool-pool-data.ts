@@ -1,4 +1,3 @@
-import { FRONTEND_DESIGN_STATIC_TOOL_IDS } from "@/frontend-design/static-tools"
 import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { INTEGRITY_DECLARED_TOOL_IDS } from "@/integrity/tool-ids"
 import {
@@ -21,7 +20,6 @@ import {
   TEAM_COLLAB_TOOL_ID,
   WORKER_COMMUNICATION_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
-import { VISUAL_QA_STATIC_TOOL_IDS } from "@/visual-qa/static-tools"
 import { WORK_ARTIFACT_TOOL_IDS } from "@/work/harness"
 import {
   EXPLORE_PANEL_LEAF_TOOL_IDS,
@@ -247,9 +245,10 @@ export const runtimeTemplateAssignments = Object.freeze({
     },
   }),
   "visual-qa": fromVisibleToolIDs([
-    ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
-    ...VISUAL_QA_STATIC_TOOL_IDS,
-    "publish_interactive_artifact",
+    ...STAGE_CONTEXT_GLOBAL_TOOL_IDS,
+    "browser_preview",
+    "browser_preview_capture",
+    "browser_preview_capture_interaction_state",
   ]),
   explore: createToolPool({
     global: [
@@ -271,9 +270,11 @@ export const runtimeTemplateAssignments = Object.freeze({
   requirements: createToolPool({ global: [...STAGE_CONTEXT_GLOBAL_TOOL_IDS, "websearch", "todo"] }),
   architect: createToolPool({ global: [...STAGE_CONTEXT_GLOBAL_TOOL_IDS, "websearch", "todo"] }),
   "frontend-design": fromVisibleToolIDs([
-    ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
-    ...FRONTEND_DESIGN_STATIC_TOOL_IDS,
-    "publish_interactive_artifact",
+    ...STAGE_CONTEXT_GLOBAL_TOOL_IDS,
+    "bash",
+    "edit",
+    "write",
+    "apply_patch",
   ]),
   "intent-analysis": createToolPool({ global: [...STAGE_CONTEXT_GLOBAL_TOOL_IDS, "todo"] }),
   integrity: fromVisibleToolIDs([

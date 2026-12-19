@@ -198,9 +198,9 @@ export class BrowserExtensionRelay {
     return { endpoint: `ws://127.0.0.1:${relay.port}${CDP_SOCKET}`, headers: { [header]: token }, revoke }
   }
 
-  status(policy: OriginPolicy = DEFAULT_BROWSER_USE_CONFIG) {
+  status(policy: Partial<OriginPolicy> = {}) {
     const info = this.peer?.info
-    const tabs = this.peer?.pool.available(policy) ?? []
+    const tabs = this.peer?.pool.available({ ...DEFAULT_BROWSER_USE_CONFIG, ...policy }) ?? []
     return {
       connected: !!info,
       paused: info?.paused ?? false,

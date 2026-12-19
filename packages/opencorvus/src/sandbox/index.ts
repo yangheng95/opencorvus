@@ -723,7 +723,9 @@ function describeEnforcement(
   }
 
   let warning: string | undefined
-  if (degradedShellOnHost && backend.backend === "windows-restricted-token") {
+  if (backend.backend === "none" && policy.modeSource === "default" && policy.mode === "full-access") {
+    warning = "No local OS sandbox backend detected. Running in full-access mode without operating system isolation."
+  } else if (degradedShellOnHost && backend.backend === "windows-restricted-token") {
     warning = policy.requireKernelIsolation
       ? `'${policy.mode}' with require_kernel_isolation=true requires kernel workspace-write filesystem isolation, which is unavailable on native Windows (${backend.backend}); shell invocations fail closed with SANDBOX_UNAVAILABLE.`
       : `Native Windows runs '${policy.mode}' with Restricted Token (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions and enforces '${policy.mode}' on file tools (edit/write/apply_patch) and static shell write redirections; bash shell filesystem writes are NOT kernel-isolated without WSL2 + bubblewrap.`

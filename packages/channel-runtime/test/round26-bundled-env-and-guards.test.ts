@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import lockfile from "proper-lockfile"
 import { applyBundledEnv } from "../src/bundled-env"
-import { formatResponse } from "../src/format"
 import { pickPermissionProfile } from "../src/permission-profile"
 import { resolveRuntimeConfig } from "../src/runtime-config"
 
@@ -83,67 +82,5 @@ describe("round 26 channel-runtime hardening", () => {
     expect((blank.config.permission as Record<string, string>).bash).toBe("deny")
 
     expect(() => resolveRuntimeConfig("{invalid", "standard")).toThrow("OPENCORVUS_CONFIG_CONTENT must be valid JSON")
-  })
-
-  test("formatResponse reads in-root screenshots and blocks symlink/junction escapes outside screenshots/", async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "opencorvus-round26-shots-"))
-    try {
-      const home = path.join(dir, "runtime-root")
-      const screenshotsDir = path.join(home, "data", "screenshots")
-      const outsideDir = path.join(dir, "outside")
-      await mkdir(screenshotsDir, { recursive: true })
-      await mkdir(outsideDir, { recursive: true })
-      await writeFile(path.join(screenshotsDir, "safe.png"), Buffer.from("safe-png-bytes"))
-      await writeFile(path.join(outsideDir, "secret.png"), Buffer.from("outside-secret"))
-      await symlink(outsideDir, path.join(screenshotsDir, "linked"), process.platform === "win32" ? "junction" : "dir")
-
-      delete process.env.OPENCORVUS_RUNTIME_ROOT
-      process.env.OPENCORVUS_HOME = home
-
-      const formatted = formatResponse([
-        {
-          id: "part-1",
-          sessionID: "ses-1",
-          messageID: "msg-1",
-          type: "tool",
-          callID: "call-1",
-          tool: "screen",
-          state: {
-            status: "completed",
-            input: {},
-            output: "",
-            title: "Screen capture",
-            metadata: {},
-            time: { start: 1, end: 2 },
-            attachments: [
-              {
-                id: "att-1",
-                sessionID: "ses-1",
-                messageID: "msg-1",
-                type: "file",
-                mime: "image/png",
-                filename: "safe.png",
-                url: "opencorvus://screenshot/safe.png",
-              },
-              {
-                id: "att-2",
-                sessionID: "ses-1",
-                messageID: "msg-1",
-                type: "file",
-                mime: "image/png",
-                filename: "secret.png",
-                url: "opencorvus://screenshot/linked/secret.png",
-              },
-            ],
-          },
-        },
-      ])
-
-      expect(formatted.images).toHaveLength(1)
-      expect(formatted.images[0]?.filename).toBe("safe.png")
-      expect(formatted.images[0]?.buffer.toString("utf8")).toBe("safe-png-bytes")
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
   })
 })

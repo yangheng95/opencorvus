@@ -48,6 +48,7 @@
       "dependencies": {
         "@opencorvus-ai/channel-config": "workspace:*",
         "@opencorvus-ai/sdk": "workspace:*",
+        "@opencorvus-ai/transport-protocol": "workspace:*",
         "@opencorvus-ai/util": "workspace:*",
         "@slack/bolt": "4.6.0",
         "discord.js": "14.23.2",

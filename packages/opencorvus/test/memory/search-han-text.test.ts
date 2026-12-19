@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/context-tools"
+import { ToolRegistry } from "../../src/tool/registry"
 import { Memory } from "../../src/memory"
 import { ProjectMemory } from "../../src/memory/project-memory"
 import { insertEntry } from "../../src/memory/project-memory-entry"
@@ -10,14 +10,14 @@ import { Database, sql } from "../../src/storage/db"
 import { Server } from "../../src/server/server"
 import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
 const original = "已通过正式Office交付北仓类型状态结算.xlsx；最终交付PDF。N07金额为空；N03、N08为数字零。"
 
 test("full memory reads retain the writer's section order across all readers", async () => {
-  await using project = await memoryProject("memory-order")
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -25,8 +25,7 @@ test("full memory reads retain the writer's section order across all readers", a
       const content = "## 原约定\n周一签收。\n\n## 第一次更正\n改周二。\n\n## 当前约定\n现改为周四。"
       const file = Memory.writeFile({ projectId, source: "user", title: "交接历史", content })
       const session = await Session.create({ kind: "assistant", title: "Read correction chronology" })
-      const memory = await MemoryTool.init()
-      const stage = createAgentContextToolFactory(project.path).materializeExact("memory")!
+      const memory = await ToolRegistry.initialize(MemoryTool, { agentID: "work" })
       const previous = Database.use((db) =>
         db.get<{ reverse_unordered_selects: number }>(sql`PRAGMA reverse_unordered_selects`),
       )
@@ -38,8 +37,6 @@ test("full memory reads retain the writer's section order across all readers", a
           messages: [], metadata() {}, executionSurface: Tool.executionSurface(["memory"], []),
         })
         expect(JSON.parse(response.output)).toMatchObject({ fileId: file.id, title: file.title, text: content })
-        const stageResult = await stage.execute!(args as never, { toolCallId: "history-review", messages: [] })
-        expect(stageResult).toContain(content)
         const panel = await Server.App().request(`/panel/knowledge/memory/${file.id}`, {
           headers: { "x-opencorvus-directory": project.path },
         })
@@ -53,8 +50,8 @@ test("full memory reads retain the writer's section order across all readers", a
   })
 })
 
-test("decomposed filename queries keep accented words intact in search and stage prefetch", async () => {
-  await using project = await memoryProject("accented-filename")
+test("decomposed filename queries keep accented words intact in search and recall", async () => {
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -66,7 +63,6 @@ test("decomposed filename queries keep accented words intact in search and stage
       for (const resultUnit of ["chunk", "file"] as const) {
         expect(Memory.search({ projectId, query, resultUnit })).toMatchObject([{ fileId: file.id, content }])
       }
-      expect(prefetchContext(query, "")).toContain(content)
       expect(Memory.recall({ projectId, query: query + " monthly report" })).toMatchObject([{ fileId: file.id, content }])
     },
   })
@@ -309,8 +305,8 @@ test("an open conversation reads the current Project handoff alongside the origi
   })
 })
 
-test("a late native match reaches the memory tool, stage reader and task prefetch", async () => {
-  await using project = await memoryProject()
+test("a late native match reaches registry memory search and full reads", async () => {
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -323,7 +319,7 @@ test("a late native match reaches the memory tool, stage reader and task prefetc
         sessionID: session.id, messageID: "", agent: "work", abort: new AbortController().signal,
         messages: [], metadata() {}, executionSurface: Tool.executionSurface(["memory"], []),
       }
-      const memory = await MemoryTool.init()
+      const memory = await ToolRegistry.initialize(MemoryTool, { agentID: "work" })
       const query = "𠮷野泊位"
       const response = await memory.execute({ action: "search", query }, context)
       const [hit] = JSON.parse(response.output).results
@@ -331,18 +327,9 @@ test("a late native match reaches the memory tool, stage reader and task prefetc
       expect(hit.textCoverage).toBe("excerpt")
       expect(hit.snippet).toContain(evidence)
       expect(hit.snippet.length).toBeLessThanOrEqual(700)
-      const stage = createAgentContextToolFactory(project.path).materializeExact("memory")!
-      const result = await stage.execute!(
-        { action: "search", query, maxResults: 3, minScore: 0.1 } as never,
-        { toolCallId: "berth-review", messages: [] },
-      )
-      expect(result).toContain(evidence)
-      expect(result).toContain("excerpt")
-      expect(prefetchContext(query, "")).toContain(evidence)
       const read = await memory.execute({ action: "get", fileId: hit.fileId }, context)
       expect(JSON.parse(read.output).text).toBe(content)
       const byTitle = await memory.execute({ action: "search", query: "航线分段验收" }, context)
-      expect(prefetchContext("航线分段验收", "")).toContain(`航线分段验收: ${content.slice(0, 219)}…`)
       expect(JSON.parse(byTitle.output).results[0]).toMatchObject({
         fileTitle: "航线分段验收", textCoverage: "excerpt", snippet: content.slice(0, 699) + "…",
       })
@@ -360,11 +347,6 @@ test("a late native match reaches the memory tool, stage reader and task prefetc
       expect(JSON.parse(shortHit.output).results).toMatchObject([
         { fileId: short.id, snippet: "点收完毕。", textCoverage: "full_file" },
       ])
-      const stageFull = await stage.execute!(
-        { action: "search", query: "黄桥库", maxResults: 1, minScore: 0.1 } as never,
-        { toolCallId: "title-review", messages: [] },
-      )
-      expect(stageFull).toContain("full_file")
     },
   })
 })

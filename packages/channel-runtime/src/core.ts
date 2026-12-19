@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto"
 import path from "node:path"
 import { ChannelId, type ChannelName } from "@opencorvus-ai/channel-config"
-import { createOpenCorvus, createOpenCorvusClient, type Event, type OpenCorvusClient } from "@opencorvus-ai/sdk"
+import { createOpenCorvus, createOpenCorvusClient, type ChannelMessageResponse, type Event, type OpenCorvusClient } from "@opencorvus-ai/sdk"
+import { renderToolFailureCause } from "@opencorvus-ai/transport-protocol"
+import { readStoredImage } from "./format"
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises"
 import lockfile from "proper-lockfile"
 import type { ChannelAdapter, IncomingMessage } from "./adapter"
@@ -23,8 +25,6 @@ interface SessionEntry {
   thread: string
 }
 
-type ScreenAttachment = { type?: string; mime?: string; url?: string; filename?: string }
-type SessionMessagePart = { id?: string; state?: { attachments?: ScreenAttachment[] } }
 type PermissionAsked = {
   id: string
   sessionID: string
@@ -33,19 +33,6 @@ type PermissionAsked = {
 }
 const controlPlatforms: readonly ChannelName[] = ChannelId.options
 type ControlPlatform = ChannelName
-type ChannelAttachment = {
-  mime: string
-  url: string
-  filename?: string
-}
-type ChannelResult = {
-  kind: "panel_response" | "created" | "message" | "interaction" | "progress" | "task_list" | "cancelled"
-  message?: string
-  message_id?: string
-  control_session_id?: string
-  task_id?: string
-  attachments?: ChannelAttachment[]
-}
 type EventPermissionAsked = Extract<Event, { type: "permission.asked" }>
 type EventMessageUpdated = Extract<Event, { type: "message.updated" }>
 type EventMessagePartUpdated = Extract<Event, { type: "message.part.updated" }>
@@ -64,6 +51,8 @@ type DirectPromptOperation = {
 
 export interface ChannelRuntimeOptions {
   port?: number
+  username?: string
+  password?: string
   baseUrl?: string
   directory?: string
   channelProtocol?: boolean
@@ -101,8 +90,6 @@ export class ChannelRuntime {
   private activeEventStream?: AsyncIterable<unknown>
   private stt?: STTPipeline
   private vision?: VisionPipeline
-  /** Base URL of the OpenCorvus server */
-  private serverUrl!: string
   private directory!: string
   private sharedSessionId?: string
   /** Prevent creating duplicate overlay mirror threads */
@@ -190,17 +177,19 @@ export class ChannelRuntime {
     }
 
     const baseUrl = this.options?.baseUrl?.trim()
-    if (baseUrl) {
-      this.client = createOpenCorvusClient({ baseUrl, directory: this.directory })
-      this.server = undefined
-      this.serverUrl = baseUrl
-    } else {
-      const opencorvus = await createOpenCorvus({ port: this.options?.port ?? 0 })
-      this.server = opencorvus.server
-      this.serverUrl = opencorvus.server.url
-      this.client = createOpenCorvusClient({ baseUrl: this.serverUrl, directory: this.directory })
+    const connection = {
+      directory: this.directory,
+      username: this.options?.username,
+      password: this.options?.password,
     }
-    console.log(`[ChannelRuntime] OpenCorvus server running at ${this.serverUrl}`)
+    if (baseUrl) {
+      this.client = createOpenCorvusClient({ baseUrl, ...connection })
+      this.server = undefined
+    } else {
+      const { server, client } = await createOpenCorvus({ port: this.options?.port ?? 0, ...connection })
+      this.server = server
+      this.client = client
+    }
 
     this.subscribeEvents()
 
@@ -567,7 +556,7 @@ export class ChannelRuntime {
       source: msg.platform,
       allow_create: true,
     })
-    if (result.error) {
+    if (result.error || !result.data) {
       const notice = "Failed to handle message."
       this.mirror("system", notice, {
         platform: msg.platform,
@@ -577,7 +566,7 @@ export class ChannelRuntime {
       await adapter.sendMessage(msg.channel, msg.thread, notice)
       throw new Error(`Channel message failed: ${JSON.stringify(result.error)}`)
     }
-    const data = result.data as ChannelResult
+    const data = result.data
     if (data.task_id) {
       this.bindTask(data.task_id, {
         sessionId: data.task_id,
@@ -641,63 +630,52 @@ export class ChannelRuntime {
     return sessions
   }
 
-  private async sendChannelResult(adapter: ChannelAdapter, channel: string, thread: string, result: ChannelResult) {
+  private async sendChannelResult(adapter: ChannelAdapter, channel: string, thread: string, result: ChannelMessageResponse) {
     const message = await this.channelResultText(result)
     if (message.trim()) {
       await adapter.sendMessage(channel, thread, message)
     }
+    if ("message" in result) return
     for (const item of result.attachments ?? []) {
-      const image = imageAttachment(item)
-      if (!image) continue
-      if (adapter.uploadImageUrl) {
-        const url = await this.publishChannelAttachment(item.mime, image.buffer, image.filename)
-        await adapter.uploadImageUrl(channel, thread, url, image.filename, message || image.filename)
-        continue
-      }
-      await adapter.uploadImage(channel, thread, image.buffer, image.filename, message || image.filename)
+      const image = await readStoredImage(this.client, item)
+      if (image) await this.deliverImage(adapter, channel, thread, image, message || image.filename)
     }
   }
 
-  private async channelResultText(result: ChannelResult): Promise<string> {
-    if (result.message !== undefined) return result.message
-    if (!result.control_session_id || !result.message_id) return ""
+  private async channelResultText(result: ChannelMessageResponse): Promise<string> {
+    if ("message" in result) return result.message
     const response = await this.client.session.message({
       sessionID: result.control_session_id,
       messageID: result.message_id,
     })
-    if (response.error) {
+    if (response.error || !response.data) {
       throw new Error(
         `Failed to read Control final message ${result.control_session_id}/${result.message_id}: ${JSON.stringify(response.error)}`,
       )
     }
-    const message = response.data as { parts?: Array<{ type?: string; text?: string }> }
-    return (message.parts ?? [])
-      .flatMap((part) => (part.type === "text" && typeof part.text === "string" ? [part.text] : []))
+    return response.data.parts
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join("\n")
       .trim()
   }
 
-  private async publishChannelAttachment(mime: string, buffer: Buffer, filename: string) {
-    const endpoint = new URL(`${this.serverUrl.replace(/\/+$/, "")}/channel/attachment`)
-    endpoint.searchParams.set("directory", this.directory)
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        mime,
-        filename,
-        data: buffer.toString("base64"),
-      }),
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (!res.ok) {
-      throw new Error(`channel attachment publish failed: ${res.status} ${await res.text()}`)
+  private async deliverImage(
+    adapter: ChannelAdapter,
+    channel: string,
+    thread: string,
+    image: { mime: string; buffer: Buffer; filename: string },
+    title: string,
+  ) {
+    const { mime, filename, buffer } = image
+    if (!adapter.uploadImageUrl) return adapter.uploadImage(channel, thread, buffer, filename, title)
+    const { data, error, response } = await this.client.channel.attachment.create(
+      { mime, filename, data: buffer.toString("base64") },
+      { signal: AbortSignal.timeout(30_000), redirect: "error" },
+    )
+    if (error || !data?.url) {
+      throw new Error(`Channel attachment publish failed (${response?.status ?? "transport error"})`)
     }
-    const data = (await res.json()) as { url?: string }
-    if (!data.url) throw new Error("channel attachment publish failed: missing url")
-    return data.url
+    await adapter.uploadImageUrl(channel, thread, data.url, filename, title)
   }
 
   private requireDirectory(): string {
@@ -989,36 +967,24 @@ export class ChannelRuntime {
    */
   private async processScreenshot(
     sessions: SessionEntry[],
-    sessionId: string,
-    messageId: string,
-    partId: string,
-    title: string,
-    diffPercent?: number,
-    initialAttachments?: ScreenAttachment[],
+    part: Extract<EventMessagePartUpdated["properties"]["part"], { type: "tool" }>,
   ): Promise<void> {
+    if (part.state.status !== "completed") return
+    const { title, metadata } = part.state
+    const diffPercent = typeof metadata?.diffPercent === "number" ? metadata.diffPercent : undefined
     try {
-      let attachments = (initialAttachments ?? []).filter(
-        (att) => att.type === "file" && att.mime?.startsWith("image/"),
-      )
-      if (attachments.length === 0) {
-        const msgResult = await this.client.session.message({
-          sessionID: sessionId,
-          messageID: messageId,
-        })
-        if (msgResult.error) return
-        const data = msgResult.data as { parts?: SessionMessagePart[] }
-        const part = (data.parts ?? []).find((p) => p.id === partId)
-        attachments = (part?.state?.attachments ?? []).filter(
-          (att) => att.type === "file" && att.mime?.startsWith("image/"),
-        )
+      let attachments = part.state.attachments
+      if (attachments === undefined) {
+        const result = await this.client.session.message({ sessionID: part.sessionID, messageID: part.messageID })
+        if (result.error || !result.data) throw new Error("Failed to read screenshot message")
+        const source = result.data.parts.find((candidate) => candidate.id === part.id)
+        if (source?.type !== "tool" || source.state.status !== "completed") return
+        attachments = source.state.attachments
       }
-      for (const att of attachments) {
-        const match = att.url?.match(/^data:[^;]+;base64,(.+)$/)
-        if (!match) continue
-
-        const base64Data = match[1]
-        const buffer = Buffer.from(base64Data, "base64")
-        const ext = att.mime === "image/png" ? "png" : "jpg"
+      for (const att of attachments ?? []) {
+        const image = await readStoredImage(this.client, att)
+        if (!image) continue
+        const { buffer } = image
 
         // Skip vision for oversized screenshots (would timeout or OOM the API)
         const tooLarge = buffer.length >= 7 * 1024 * 1024
@@ -1039,20 +1005,12 @@ export class ChannelRuntime {
 
         // Run upload and vision analysis in parallel
         const uploadPromise = Promise.all(
-          sessions.map((session) =>
-            session.adapter.uploadImage(
-              session.channel,
-              session.thread,
-              buffer,
-              att.filename ?? `screenshot.${ext}`,
-              title,
-            ),
-          ),
+          sessions.map(({ adapter, channel, thread }) => this.deliverImage(adapter, channel, thread, image, title)),
         )
 
         const shouldVision = this.vision && !tooLarge && !lowDiff
         const visionPromise = shouldVision
-          ? this.vision!.analyze(base64Data).catch((err) => {
+          ? this.vision!.analyze(buffer.toString("base64")).catch((err) => {
               console.warn("[ChannelRuntime] Vision analysis failed:", err)
               return null
             })
@@ -1234,25 +1192,9 @@ export class ChannelRuntime {
         const toolInput = part.state?.input
 
         if (part.state?.status === "completed") {
-          // Upload screenshot images from screen tool
-          if (toolName === "screen") {
-            const hasImage = (part.state.attachments ?? []).some(
-              (a: ScreenAttachment) => a.type === "file" && a.mime?.startsWith("image/"),
-            )
-            if (hasImage) {
-              const metadata = part.state.metadata ?? {}
-              const rawDiff = (metadata as Record<string, unknown>).diffPercent
-              const diffPercent = typeof rawDiff === "number" ? rawDiff : undefined
-              await this.processScreenshot(
-                sessions,
-                part.sessionID,
-                part.messageID,
-                part.id,
-                part.state.title,
-                diffPercent,
-                part.state.attachments ?? [],
-              )
-            }
+          const { metadata, attachments } = part.state
+          if (toolName === "screen" || ((metadata?.browser || metadata?.computer) && attachments?.length)) {
+            await this.processScreenshot(sessions, part)
           }
 
           // Post brief status for important tools (bash, edit, write, skill)
@@ -1267,15 +1209,7 @@ export class ChannelRuntime {
 
         if (part.state?.status === "error") {
           const statusMsg = this.formatToolStatus(toolName, toolInput) ?? `\`${toolName}\``
-          // Mirrors packages/opencorvus/src/session/tool-failure-cause.ts:renderToolFailureCause.
-          // channel-runtime only depends on @opencorvus-ai/sdk (generated types,
-          // no runtime exports), so we cannot import the renderer directly.
-          const failure = (
-            part.state as { failure?: { kind?: string; name?: string; originSite?: string; message?: string } }
-          ).failure
-          const err = failure?.message
-            ? `${failure.kind ?? ""}/${failure.name ?? ""} at ${failure.originSite ?? "unknown"}: ${failure.message}`
-            : "Unknown tool error"
+          const err = renderToolFailureCause(part.state.failure)
           this.mirrorSessions("system", `${statusMsg} failed: ${err}`, part.sessionID, sessions)
           for (const session of sessions) {
             await this.safeSend(session.adapter, session.channel, session.thread, `${statusMsg} failed: ${err}`)
@@ -1336,18 +1270,6 @@ export class ChannelRuntime {
       }
     }
     reconnect().catch((err) => console.error("[ChannelRuntime] fatal reconnect error:", err))
-  }
-}
-
-function imageAttachment(input: ChannelAttachment) {
-  if (!input.mime.startsWith("image/")) return
-  const match = input.url.match(/^data:[^;]+;base64,(.+)$/)
-  if (!match) return
-  const buffer = Buffer.from(match[1], "base64")
-  const defaultFilename = input.mime === "image/png" ? "opencorvus-gui.png" : "opencorvus-gui.jpg"
-  return {
-    buffer,
-    filename: input.filename ?? defaultFilename,
   }
 }
 

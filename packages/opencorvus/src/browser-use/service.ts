@@ -21,11 +21,10 @@ import {
   BrowserSessionParamsSchema,
   BrowserSnapshotObservationSchema,
   BrowserTextObservationSchema,
-  BrowserUseConfigSchema,
+  resolveBrowserUseSettings,
   BrowserUseError,
   browserCancellation,
   normalizeBrowserError,
-  DEFAULT_BROWSER_USE_CONFIG,
   type BrowserActParams,
   type BrowserEvalParams,
   type BrowserObserveParams,
@@ -37,16 +36,7 @@ import { BrowserExtensionRelay } from "./extension-relay"
 import { ExtensionBundle } from "./extension-bundle"
 import { assertBrowserUrlAllowed, isLoopbackHost, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
-
-export interface BrowserScreenshotMaterialized {
-  attachmentUrl: string
-  sha: string
-  mime: "image/png"
-  filename: string
-  width: number
-  height: number
-  url: string
-}
+import { BrowserScreenshotMaterialized } from "./screenshot"
 
 export interface BrowserToolExecutionResult {
   title: string
@@ -110,36 +100,33 @@ async function browserEnvironment(config: BrowserUseConfig) {
 }
 
 export async function resolveBrowserConfig(override?: Config.Info): Promise<BrowserUseConfig> {
-  const cfg = override ?? (await Config.get().catch(() => ({}) as Config.Info))
-  const raw = (cfg as { browser?: Record<string, unknown> }).browser
-  const fullAccessDefault = cfg.security_preset === "full-access"
-  if (!raw || typeof raw !== "object") {
-    return {
-      ...DEFAULT_BROWSER_USE_CONFIG,
-      ...(fullAccessDefault ? { allow_private_network: true } : {}),
-    }
-  }
-  return BrowserUseConfigSchema.parse({
-    ...(fullAccessDefault && raw.allow_private_network === undefined ? { allow_private_network: true } : {}),
-    ...raw,
-  })
+  const cfg = override ?? await Config.get()
+  return resolveBrowserUseSettings(cfg.browser, cfg.security_preset)
 }
 
-type BrowserScreenshot = { dataBase64: string; width: number; height: number; mimeType: "image/png"; url: string }
+const WorkerScreenshot = z.object({
+  dataBase64: z.string().min(1),
+  mimeType: z.literal("image/png"),
+  url: z.string().url(),
+})
 
-async function persistScreenshot(raw: BrowserScreenshot, signal: AbortSignal): Promise<BrowserScreenshotMaterialized> {
+async function persistScreenshot(input: unknown, signal: AbortSignal, title: unknown, fullPage = false) {
+  const raw = WorkerScreenshot.parse(input)
   const bytes = Buffer.from(raw.dataBase64, "base64")
   const dimensions = parsePngDimensions(bytes)
-  const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", { generatedStem: "browser" }, signal)
-  return {
+  if (!dimensions) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Invalid browser screenshot PNG.")
+  const ref = await AttachmentStore.write(Instance.project.id, bytes, raw.mimeType, { generatedStem: "browser" }, signal)
+  return BrowserScreenshotMaterialized.parse({
     attachmentUrl: ref.url,
     sha: ref.sha,
     mime: "image/png",
     filename: ref.filename,
-    width: dimensions?.width ?? raw.width,
-    height: dimensions?.height ?? raw.height,
+    ...dimensions,
+    bytes: ref.size,
+    fullPage,
+    title: typeof title === "string" ? title : "",
     url: raw.url,
-  }
+  })
 }
 
 function operatorOrigins(url?: string) {
@@ -154,9 +141,7 @@ const TabsReceipt = HistoryReceipt.extend({
   session_id: z.string(), active_tab_id: z.string(), mode: z.string(), viewport: ViewportReceipt,
   tabs: z.array(z.object({ tab_id: z.string(), active: z.boolean(), url: z.string(), title: z.string() })),
 })
-const ScreenshotReceipt = PageReceipt.extend({
-  ...ViewportReceipt.shape, dataBase64: z.string().min(1), mimeType: z.literal("image/png"),
-})
+const ScreenshotReceipt = PageReceipt.extend({ ...ViewportReceipt.shape, ...WorkerScreenshot.shape })
 
 function pageInfo(page: z.infer<typeof PageReceipt>) {
   return { sessionId: page.session_id, tabId: page.tab_id, url: page.url, title: page.title }
@@ -455,9 +440,10 @@ export class BrowserUseService {
     const { tabId, fullPage } = BrowserOperatorScreenshot.parse(input)
     const { raw, signal } = await this.operatorRequest(id, owner, "capture_screenshot", { tab_id: tabId, fullPage })
     const shot = ScreenshotReceipt.parse(raw)
-    const attachment = await persistScreenshot(shot, signal)
+    const { attachmentUrl, sha, mime, filename, width, height, url, title } =
+      await persistScreenshot(shot, signal, shot.title, fullPage)
     signal.throwIfAborted()
-    return { sessionId: id, tabId: shot.tab_id, ...attachment, title: shot.title, dataBase64: shot.dataBase64 }
+    return { sessionId: id, tabId: shot.tab_id, attachmentUrl, sha, mime, filename, width, height, url, title, dataBase64: shot.dataBase64 }
   }
 
   async observe(
@@ -505,7 +491,7 @@ export class BrowserUseService {
     }
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
     if (raw.screenshot && typeof raw.screenshot === "object") {
-      materializedScreenshot = await persistScreenshot(raw.screenshot as BrowserScreenshot, signal)
+      materializedScreenshot = await persistScreenshot(raw.screenshot, signal, raw.title)
     }
     signal.throwIfAborted()
     if (raw.active === true && this.host.getOwnership(params.session_id)?.freshObservationRequired) {
@@ -653,7 +639,7 @@ export class BrowserUseService {
     let readbackError = raw.readback_error
     if (!signal.aborted && raw.screenshot && typeof raw.screenshot === "object") {
       try {
-        materializedScreenshot = await persistScreenshot(raw.screenshot as BrowserScreenshot, signal)
+        materializedScreenshot = await persistScreenshot(raw.screenshot, signal, raw.title)
       } catch (error) {
         const { code, message } = normalizeBrowserError(error)
         readbackError = { code, message }

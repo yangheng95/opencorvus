@@ -40,7 +40,6 @@ export type ResearchLikeAgentKind = "deep-research" | "frontend-research"
 export interface ResearchSessionConfig {
   kind: ResearchLikeAgentKind
   bundlePathKind: "deep-research" | "frontend-research"
-  retrievalTools: "readonly" | "none"
   delegation: string
 }
 
@@ -94,7 +93,6 @@ export namespace DeepResearchAgent {
     return runResearchSession(input, {
       kind: "deep-research",
       bundlePathKind: "deep-research",
-      retrievalTools: "readonly",
       delegation:
         "Gather durable multi-source evidence and prepare PRD/SPEC/report input material. " +
         "Return source-backed evidence, problem statements, user needs, constraints, document outline, and open questions only. " +

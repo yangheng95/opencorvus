@@ -20,28 +20,40 @@ export const BROWSER_USE_SCREENSHOT_TOOL_IDS = ["browser_observe", "browser_act"
 export const BrowserModeSchema = z.enum(["isolated", "extension", "attached_chrome", "cdp_endpoint"])
 export type BrowserMode = z.infer<typeof BrowserModeSchema>
 
-export const BrowserUseConfigSchema = z
-  .object({
-    enabled: z.boolean().default(true),
-    mode: BrowserModeSchema.default("isolated"),
-    cdp_endpoint: z.string().url().nullable().optional(),
-    allowed_origins: z.array(z.string().min(1)).default([]),
-    blocked_origins: z.array(z.string().min(1)).default([]),
-    allow_private_network: z.boolean().default(false),
-    headless: z.boolean().optional(),
-  })
-  .strict()
-
-export type BrowserUseConfig = z.infer<typeof BrowserUseConfigSchema>
-
-export const DEFAULT_BROWSER_USE_CONFIG: Readonly<BrowserUseConfig> = Object.freeze({
+export const DEFAULT_BROWSER_USE_CONFIG = Object.freeze({
   enabled: true,
-  mode: "isolated",
+  mode: "isolated" as const,
   cdp_endpoint: null,
-  allowed_origins: [],
-  blocked_origins: [],
+  allowed_origins: [] as string[],
+  blocked_origins: [] as string[],
   allow_private_network: false,
 })
+
+// Describe defaults for the published schema without applying them while parsing a config layer.
+const resolvedBrowserConfig = z.strictObject({
+  enabled: z.boolean().meta({ default: DEFAULT_BROWSER_USE_CONFIG.enabled }),
+  mode: BrowserModeSchema.meta({ default: DEFAULT_BROWSER_USE_CONFIG.mode }),
+  cdp_endpoint: z.string().url().nullable().optional(),
+  allowed_origins: z.array(z.string().min(1)).meta({ default: DEFAULT_BROWSER_USE_CONFIG.allowed_origins }),
+  blocked_origins: z.array(z.string().min(1)).meta({ default: DEFAULT_BROWSER_USE_CONFIG.blocked_origins }),
+  allow_private_network: z.boolean().meta({ default: DEFAULT_BROWSER_USE_CONFIG.allow_private_network }),
+  headless: z.boolean().optional(),
+})
+
+export const BrowserUseConfigSchema = resolvedBrowserConfig.partial()
+export type BrowserUseConfig = z.infer<typeof resolvedBrowserConfig>
+
+export function resolveBrowserUseSettings(
+  browser: z.infer<typeof BrowserUseConfigSchema> = {},
+  preset?: "auto" | "read-only" | "full-access",
+): BrowserUseConfig {
+  return resolvedBrowserConfig.parse({
+    ...DEFAULT_BROWSER_USE_CONFIG,
+    ...browser,
+    allow_private_network: browser.allow_private_network ??
+      (preset === "full-access" || DEFAULT_BROWSER_USE_CONFIG.allow_private_network),
+  })
+}
 
 export const BrowserErrorCodeSchema = z.enum([
   "BROWSER_DISABLED",

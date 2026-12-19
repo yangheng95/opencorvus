@@ -1,19 +1,11 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import type { Event } from "@opencorvus-ai/sdk"
 import type { ChannelAdapter, IncomingMessage } from "../src/adapter"
-import { sdkMock } from "./sdk-mock"
-
-mock.module("@opencorvus-ai/sdk", () => sdkMock)
-mock.module("@opencorvus-ai/sdk", () => sdkMock)
-
-const { ChannelRuntime } = await import("../src/core")
-let oldFetch: typeof globalThis.fetch
-
-function installFetchMock(
-  handler: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>,
-) {
-  globalThis.fetch = Object.assign(handler, { preconnect: oldFetch.preconnect })
-}
+import { randomUUID } from "node:crypto"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { bootstrapChannelRuntime } from "../src/bootstrap"
+import { ChannelRuntime } from "../src/core"
 
 function adapter(
   platform: "slack" | "telegram" | "discord" | "feishu" | "googlechat",
@@ -53,105 +45,123 @@ function incoming(platform: "slack" | "telegram" | "discord" | "googlechat", tex
   }
 }
 
-beforeEach(() => {
-  oldFetch = globalThis.fetch
-})
-
-afterEach(() => {
-  globalThis.fetch = oldFetch
-})
-
 describe("channel runtime channel protocol", () => {
-  test("routes telegram messages through channel.message and uploads image attachments", async () => {
+  test("authenticated channel results deliver stored bytes and publish temporary URLs through the same client", async () => {
+    const directory = "D:/repo/runtime"
+    const username = "channel-test"
+    const password = randomUUID()
+    const authorization = "Basic " + Buffer.from(`${username}:${password}`).toString("base64")
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1cAAAAASUVORK5CYII=", "base64")
+    const item = { url: "/attachment/project_1/capture.png", mime: "image/png", filename: "overlay.png" }
+    const signed = "https://public.example/channel/attachment/att_test?e=1&s=1"
+    const operations: string[] = []
+    const publications: unknown[] = []
+    const messages: unknown[] = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(req) {
+        const url = new URL(req.url)
+        if (req.headers.get("authorization") !== authorization) return new Response("Unauthorized", { status: 401 })
+        if (url.pathname === "/global/event") {
+          return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } })
+        }
+        operations.push(req.method + " " + url.pathname)
+        if (url.pathname === item.url) return new Response(png, { headers: { "content-type": item.mime } })
+        if (url.searchParams.get("directory") !== directory) return new Response("Missing directory", { status: 400 })
+        if (url.pathname === "/channel/message") {
+          messages.push(await req.json())
+          return Response.json({
+            kind: "panel_response", message_id: "msg_control_final", control_session_id: "ses_control",
+            tool_result_refs: [], attachments: [item],
+          })
+        }
+        if (url.pathname === "/session/ses_control/message/msg_control_final") {
+          return Response.json({ parts: [{ type: "text", text: "Capture ready" }] })
+        }
+        if (url.pathname === "/channel/attachment") {
+          publications.push(await req.json())
+          return Response.json({ id: "att_test", url: signed, mime: item.mime, filename: item.filename, expires_at: 1 })
+        }
+        return new Response("Unexpected request", { status: 404 })
+      },
+    })
+    const previousRoot = process.env.OPENCORVUS_RUNTIME_ROOT
+    process.env.OPENCORVUS_RUNTIME_ROOT = path.join(tmpdir(), randomUUID())
+    let runtime: ChannelRuntime | undefined
+    try {
+      const bootstrap = await bootstrapChannelRuntime({ env: {
+        OPENCORVUS_CHANNEL_SERVER_URL: server.url.origin, OPENCORVUS_PROJECT_DIR: directory,
+        OPENCORVUS_CHANNEL_PROTOCOL: "1", OPENCORVUS_SERVER_USERNAME: username, OPENCORVUS_SERVER_PASSWORD: password,
+      } })
+      runtime = bootstrap.runtime
+      const sent: string[] = []
+      const uploaded: unknown[] = []
+      const urls: Parameters<typeof adapter>[3] = []
+      runtime.register({
+        ...adapter("telegram", sent, []),
+        async uploadImage(channel, thread, buffer, filename, title) {
+          uploaded.push({ channel, thread, buffer, filename, title })
+        },
+      })
+      runtime.register(adapter("googlechat", sent, [], urls))
+      runtime.register({ ...adapter("feishu", sent, []), async uploadImageUrl() { throw new Error("url upload failed") } })
+      await runtime.start()
+      await runtime.handleMessage(incoming("telegram", "send gui"))
+      await runtime.handleMessage(incoming("googlechat", "send gui"))
+      expect(messages[0]).toMatchObject({
+        platform: "telegram", channel: "chat-1", thread: "101", text: "send gui", user_id: "u-1",
+        request_id: "telegram-event-send gui", source: "telegram", allow_create: true,
+      })
+      expect(sent).toEqual(["chat-1:101:Capture ready", "spaces/AAA:spaces/AAA/threads/t-1:Capture ready"])
+      expect(uploaded).toEqual([{ channel: "chat-1", thread: "101", buffer: png, filename: item.filename, title: "Capture ready" }])
+      expect(urls).toEqual([{
+        channel: "spaces/AAA", thread: "spaces/AAA/threads/t-1", url: signed, filename: item.filename, title: "Capture ready",
+      }])
+      expect(publications).toEqual([{ mime: item.mime, filename: item.filename, data: png.toString("base64") }])
+      const reads = ["POST /channel/message", "GET /session/ses_control/message/msg_control_final", "GET " + item.url]
+      expect(operations).toEqual([...reads, ...reads, "POST /channel/attachment"])
+      await expect(runtime.handleMessage({ ...incoming("telegram", "send gui"), platform: "feishu" }))
+        .rejects.toThrow("url upload failed")
+    } finally {
+      if (previousRoot === undefined) delete process.env.OPENCORVUS_RUNTIME_ROOT
+      else process.env.OPENCORVUS_RUNTIME_ROOT = previousRoot
+      await runtime?.stop()
+      await server.stop(true)
+    }
+  })
+
+  test("tool events deliver stored screenshots and the full protocol failure cause to the session thread", async () => {
     const sent: string[] = []
-    const uploads: Array<{ channel: string; thread: string; filename: string; title?: string }> = []
-    const calls: Array<unknown> = []
-    const a = adapter("telegram", sent, uploads)
-    const core = new ChannelRuntime({ channelProtocol: true }) as unknown as {
-      adapters: ChannelAdapter[]
-      client: {
-        channel: {
-          message(input: unknown): Promise<{
-            error?: unknown
-            data: {
-              kind: "panel_response"
-              message_id: string
-              control_session_id: string
-              task_id: string
-              attachments: Array<{ mime: string; url: string; filename?: string }>
-            }
-          }>
-        }
-        session: {
-          message(input: unknown): Promise<{
-            error?: unknown
-            data: { parts: Array<{ type: "text"; text: string }> }
-          }>
-        }
-      }
-      handleMessage(msg: IncomingMessage): Promise<void>
+    const uploads: Parameters<typeof adapter>[2] = []
+    const channel = adapter("slack", sent, uploads)
+    const core = new ChannelRuntime() as unknown as {
+      session: { bind(key: string, entry: unknown): void }
+      client: unknown
+      handleEvent(event: unknown): Promise<void>
     }
-
-    core.adapters = [a]
-    core.client = {
-      channel: {
-        message: async (input) => {
-          calls.push(input)
-          return {
-            data: {
-              kind: "panel_response",
-              message_id: "msg_control_final",
-              control_session_id: "ses_control",
-              task_id: "task_1",
-              attachments: [
-                {
-                  mime: "image/png",
-                  filename: "opencorvus-gui.png",
-                  url: "data:image/png;base64,aGVsbG8=",
-                },
-              ],
-            },
-          }
-        },
-      },
-      session: {
-        message: async (input) => {
-          calls.push(input)
-          return {
-            data: {
-              parts: [{ type: "text", text: "Captured OpenCorvus GUI." }],
-            },
-          }
-        },
-      },
-    }
-
-    await core.handleMessage({ ...incoming("telegram", "send gui"), id: "telegram-event-101" })
-
-    expect(calls).toHaveLength(2)
-    expect(calls[0]).toEqual({
-      platform: "telegram",
-      channel: "chat-1",
-      thread: "101",
-      text: "send gui",
-      user_id: "u-1",
-      request_id: "telegram-event-101",
-      source: "telegram",
-      allow_create: true,
+    core.session.bind("slack:ch:thread", { sessionId: "ses_screen", adapter: channel, channel: "ch", thread: "thread" })
+    const bytes = new Uint8Array([1, 2, 3])
+    core.client = { attachment: { get: async () => ({ data: bytes.buffer }) } }
+    const event = (state: unknown, tool = "screen") => core.handleEvent({
+      type: "message.part.updated", properties: { part: {
+        type: "tool", sessionID: "ses_screen", messageID: "msg_screen", id: "part_screen", tool, state,
+      } },
     })
-    expect(calls[1]).toEqual({
-      sessionID: "ses_control",
-      messageID: "msg_control_final",
-    })
-    expect(sent).toEqual(["chat-1:101:Captured OpenCorvus GUI."])
+    await event({ status: "completed", title: "Screenshot", attachments: [
+      { type: "file", mime: "image/png", url: "/attachment/proj/screen.png" },
+    ] })
+    await event({ status: "completed", title: "Browser", metadata: { browser: { sessionId: "bs_1" } }, attachments: [
+      { type: "file", mime: "image/png", url: "/attachment/proj/catalog.png" },
+    ] }, "browser_observe")
     expect(uploads).toEqual([
-      {
-        channel: "chat-1",
-        thread: "101",
-        filename: "opencorvus-gui.png",
-        title: "Captured OpenCorvus GUI.",
-      },
+      { channel: "ch", thread: "thread", filename: "screen.png", title: "Screenshot" },
+      { channel: "ch", thread: "thread", filename: "catalog.png", title: "Browser" },
     ])
+    await event({ status: "error", failure: {
+      kind: "capture", name: "CaptureError", originSite: "screen", message: "Capture failed",
+      classification: "tool-execution", data: { display: 2 },
+    } })
+    expect(sent.at(-1)).toContain('failed: capture/CaptureError at screen: Capture failed; data={"display":2}')
   })
 
   test("surfaces channel ingress failure after sending a visible failure notice", async () => {
@@ -296,220 +306,5 @@ describe("channel runtime channel protocol", () => {
 
     expect(bindingCalls).toEqual([{ taskID: "task_3" }])
     expect(sent).toEqual(["ch-durable:root-durable:Task update: Accepted after restart"])
-  })
-
-  test("routes feishu messages through the shared channel protocol", async () => {
-    const sent: string[] = []
-    const uploads: Array<{ channel: string; thread: string; filename: string; title?: string }> = []
-    const calls: Array<unknown> = []
-    const a = adapter("feishu", sent, uploads)
-    const core = new ChannelRuntime({ channelProtocol: true }) as unknown as {
-      adapters: ChannelAdapter[]
-      client: {
-        channel: {
-          message(input: unknown): Promise<{
-            error?: unknown
-            data: {
-              kind: "panel_response"
-              message: string
-              attachments: Array<{ mime: string; url: string; filename?: string }>
-            }
-          }>
-        }
-      }
-      handleMessage(msg: IncomingMessage): Promise<void>
-    }
-
-    core.adapters = [a]
-    core.client = {
-      channel: {
-        message: async (input) => {
-          calls.push(input)
-          return {
-            data: {
-              kind: "panel_response",
-              message: "Captured OpenCorvus GUI.",
-              attachments: [
-                {
-                  mime: "image/png",
-                  filename: "overlay.png",
-                  url: "data:image/png;base64,aGVsbG8=",
-                },
-              ],
-            },
-          }
-        },
-      },
-    }
-
-    await core.handleMessage({
-      id: "feishu-event-om-1",
-      platform: "feishu",
-      channel: "oc_1",
-      thread: "om_1",
-      user: "ou_1",
-      text: "send gui",
-    })
-
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toEqual({
-      platform: "feishu",
-      channel: "oc_1",
-      thread: "om_1",
-      text: "send gui",
-      user_id: "ou_1",
-      request_id: "feishu-event-om-1",
-      source: "feishu",
-      allow_create: true,
-    })
-    expect(sent).toEqual(["oc_1:om_1:Captured OpenCorvus GUI."])
-    expect(uploads).toEqual([
-      {
-        channel: "oc_1",
-        thread: "om_1",
-        filename: "overlay.png",
-        title: "Captured OpenCorvus GUI.",
-      },
-    ])
-  })
-
-  test("publishes URL attachments for channels that require remote image URLs", async () => {
-    const sent: string[] = []
-    const uploads: Array<{ channel: string; thread: string; filename: string; title?: string }> = []
-    const urlUploads: Array<{ channel: string; thread: string; url: string; filename: string; title?: string }> = []
-    const calls: Array<unknown> = []
-    const a = adapter("googlechat", sent, uploads, urlUploads)
-    const core = new ChannelRuntime({ channelProtocol: true }) as unknown as {
-      adapters: ChannelAdapter[]
-      serverUrl: string
-      directory: string
-      client: {
-        channel: {
-          message(input: unknown): Promise<{
-            error?: unknown
-            data: {
-              kind: "panel_response"
-              message: string
-              attachments: Array<{ mime: string; url: string; filename?: string }>
-            }
-          }>
-        }
-      }
-      handleMessage(msg: IncomingMessage): Promise<void>
-    }
-
-    core.adapters = [a]
-    core.serverUrl = "http://127.0.0.1:7878"
-    core.directory = "D:/repo/runtime"
-    core.client = {
-      channel: {
-        message: async (input) => {
-          calls.push(input)
-          return {
-            data: {
-              kind: "panel_response",
-              message: "Captured OpenCorvus GUI.",
-              attachments: [
-                {
-                  mime: "image/png",
-                  filename: "overlay.png",
-                  url: "data:image/png;base64,aGVsbG8=",
-                },
-              ],
-            },
-          }
-        },
-      },
-    }
-    installFetchMock(async (input, init) => {
-      const url = new URL(String(input))
-      expect(url.origin).toBe("http://127.0.0.1:7878")
-      expect(url.pathname).toBe("/channel/attachment")
-      expect(url.searchParams.get("directory")).toBe("D:/repo/runtime")
-      expect(init?.method).toBe("POST")
-      return Response.json({
-        id: "att_test",
-        url: "https://public.opencorvus.dev/channel/attachment/att_test?e=1&s=1",
-        mime: "image/png",
-        filename: "overlay.png",
-        expires_at: 1,
-      })
-    })
-
-    await core.handleMessage(incoming("googlechat", "send gui"))
-
-    expect(calls).toHaveLength(1)
-    expect(sent).toEqual(["spaces/AAA:spaces/AAA/threads/t-1:Captured OpenCorvus GUI."])
-    expect(uploads).toHaveLength(0)
-    expect(urlUploads).toEqual([
-      {
-        channel: "spaces/AAA",
-        thread: "spaces/AAA/threads/t-1",
-        url: "https://public.opencorvus.dev/channel/attachment/att_test?e=1&s=1",
-        filename: "overlay.png",
-        title: "Captured OpenCorvus GUI.",
-      },
-    ])
-  })
-
-  test("surfaces URL attachment upload failures instead of uploading binary copy", async () => {
-    const sent: string[] = []
-    const uploads: Array<{ channel: string; thread: string; filename: string; title?: string }> = []
-    const a: ChannelAdapter = {
-      ...adapter("googlechat", sent, uploads),
-      uploadImageUrl: async () => {
-        throw new Error("url upload failed")
-      },
-    }
-    const core = new ChannelRuntime({ channelProtocol: true }) as unknown as {
-      adapters: ChannelAdapter[]
-      serverUrl: string
-      directory: string
-      client: {
-        channel: {
-          message(input: unknown): Promise<{
-            data: {
-              kind: "panel_response"
-              message: string
-              attachments: Array<{ mime: string; url: string; filename?: string }>
-            }
-          }>
-        }
-      }
-      handleMessage(msg: IncomingMessage): Promise<void>
-    }
-
-    core.adapters = [a]
-    core.serverUrl = "http://127.0.0.1:7878"
-    core.directory = "D:/repo/runtime"
-    core.client = {
-      channel: {
-        message: async () => ({
-          data: {
-            kind: "panel_response",
-            message: "Captured OpenCorvus GUI.",
-            attachments: [
-              {
-                mime: "image/png",
-                filename: "overlay.png",
-                url: "data:image/png;base64,aGVsbG8=",
-              },
-            ],
-          },
-        }),
-      },
-    }
-    installFetchMock(async () =>
-      Response.json({
-        id: "att_test",
-        url: "https://public.opencorvus.dev/channel/attachment/att_test?e=1&s=1",
-        mime: "image/png",
-        filename: "overlay.png",
-        expires_at: 1,
-      }),
-    )
-
-    await expect(core.handleMessage(incoming("googlechat", "send gui"))).rejects.toThrow("url upload failed")
-    expect(uploads).toHaveLength(0)
   })
 })

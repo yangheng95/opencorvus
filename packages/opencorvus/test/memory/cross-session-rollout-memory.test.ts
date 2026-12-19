@@ -1,9 +1,7 @@
-import type { Tool as AITool } from "ai"
 import { Database as BunSQLite } from "bun:sqlite"
-import z from "zod"
 import path from "node:path"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/context-tools"
+import { ToolRegistry } from "../../src/tool/registry"
 import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
 import { Identifier } from "../../src/id/id"
@@ -1070,7 +1068,7 @@ describe("Codex V2 progressive cross-session memory", () => {
   )
 
   test("consolidates session rollouts into Project MEMORY.MD, tracks usage_count, prunes stale rollouts, and executes surgical forgetting", async () => {
-    await using project = await memoryProject("rollout-phase2-consolidation")
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -1187,18 +1185,18 @@ describe("Codex V2 progressive cross-session memory", () => {
 
           // Active tool drill-down via MemoryTool(action="rollout_read") increments usage_count to 1.
           const consumerSession = await Session.create({ kind: "assistant", title: "Handoff consumer" })
-          const toolInstance = await MemoryTool.init()
+          const toolInstance = await ToolRegistry.initialize(MemoryTool, { agentID: "assistant" })
+          const context: Tool.Context = {
+            sessionID: consumerSession.id,
+            messageID: Identifier.ascending("message"),
+            agent: "assistant",
+            executionSurface: Tool.executionSurface(["memory"], []),
+            abort: new AbortController().signal,
+            messages: [],
+            metadata: () => undefined,
+          }
           const readOut = await toolInstance.execute(
-            { action: "rollout_read", sessionId: `rollout:${sessionB.id}`, limit: 200 },
-            {
-              sessionID: consumerSession.id,
-              messageID: Identifier.ascending("message"),
-              agent: "assistant",
-              executionSurface: Tool.executionSurface(["memory"], []),
-              abort: new AbortController().signal,
-              messages: [],
-              metadata: () => undefined,
-            },
+            { action: "rollout_read", sessionId: `rollout:${sessionB.id}`, limit: 200 }, context,
           )
           const parsedRead = JSON.parse(readOut.output)
           expect(parsedRead.rollout).toMatchObject({
@@ -1208,14 +1206,10 @@ describe("Codex V2 progressive cross-session memory", () => {
             pointers: ["src/storage/migrations/index.ts"],
           })
 
-          // Stage-agent context tools and prefetchContext expose rollout handoffs.
-          const stageMemory: AITool = createAgentContextToolFactory().materializeExact("memory")!
-          if (!(stageMemory.inputSchema instanceof z.ZodType)) throw new Error("Expected the memory input schema")
-          const query = stageMemory.inputSchema.parse({ action: "rollout_search", query: "OCV2" })
-          expect(query).toEqual({ action: "rollout_search", query: "OCV2", maxResults: 5 })
-          const stageSearch = await stageMemory.execute!(query, { toolCallId: "tc_1", messages: [], context: {} })
-          expect(String(stageSearch)).toContain(`rollout:${sessionB.id}`)
-          expect(prefetchContext("OCV2 schema", "Check memory_rollout_fts")).toContain("Auto-Recalled Session Handoffs")
+          const search = await toolInstance.execute({ action: "rollout_search", query: "OCV2" }, context)
+          expect(JSON.parse(search.output)).toMatchObject({
+            scope: "project", authority: "historical_evidence_only", results: [{ citation: parsedRead.rollout.citation }],
+          })
 
           // Passive citation observation from another session increments usage_count to 2.
           const cited = SessionRolloutMemory.recordPassiveCitations({
@@ -1239,12 +1233,10 @@ describe("Codex V2 progressive cross-session memory", () => {
           })).toEqual([sessionB.id])
 
           const page = async (offset: number) => {
-            if (!(stageMemory.inputSchema instanceof z.ZodType)) throw new Error("Missing stage memory schema")
-            const args = stageMemory.inputSchema.parse({
+            const result = await toolInstance.execute({
               action: "rollout_read", sessionId: parsedRead.rollout.citation, offset, limit: 200,
-            })
-            const output = await stageMemory.execute!(args, { toolCallId: `page_${offset}`, messages: [], context: {} })
-            return JSON.parse(String(output))
+            }, context)
+            return JSON.parse(result.output)
           }
           const first = await page(0)
           expect(first).toMatchObject({
@@ -1256,9 +1248,6 @@ describe("Codex V2 progressive cross-session memory", () => {
             offset: 199, content: tail, nextOffset: null, usageCount: 6, totalChars: prefix.length + tail.length,
           })
           expect(first.rollout.content + last.rollout.content).toBe(prefix + tail)
-          expect(JSON.parse(String(stageSearch))).toMatchObject({
-            scope: "project", authority: "historical_evidence_only", results: [{ citation: parsedRead.rollout.citation }],
-          })
 
           // Surgical forgetting: removing sessionA rollout produces REMOVED diff and updates MEMORY.MD.
           const removed = SessionRolloutMemory.remove(projectID, sessionA.id)

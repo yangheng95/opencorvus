@@ -9,7 +9,7 @@ import { BrowserPreviewLayoutGeometryTool } from "@/tool/browser-preview-layout-
 import { BrowserPreviewCaptureTool } from "@/tool/browser-preview-capture"
 import { BrowserPreviewCaptureInteractionStateTool } from "@/tool/browser-preview-capture-interaction-state"
 import { BrowserPreviewTool } from "@/tool/browser-preview"
-import { VISUAL_QA_OUTPUT_TOOL_IDS } from "./static-tools"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { createVisualQaOutputTools } from "./output-tools"
 import type { VisualReview } from "./schema"
 import { renderVisualQaProductDesignPrinciples } from "./product-design-principles"
@@ -97,7 +97,7 @@ export namespace VisualQaAgent {
         : undefined,
       onRuntimeReady: input.onRuntimeReady ? (session) => input.onRuntimeReady!(session.id) : undefined,
       toolKit: {
-        stageOwnedToolIDs: VISUAL_QA_OUTPUT_TOOL_IDS,
+        stageOwnedToolIDs: DispatchAdapterContractRegistry.privateStageToolIDs("visual_qa"),
         stageMaterializers: {
           register_visual_qa_problem_dom_region: createStageToolMaterializerBinding({
             id: "visual-qa.problem-dom-region",
@@ -109,7 +109,7 @@ export namespace VisualQaAgent {
         materializeExact,
         getCollector: () => outputToolKit.getCollector(),
       },
-      buildUserPrompt: () => buildVisualQaUserPrompt(input, dispatchContext),
+      buildUserPrompt: (enabledToolIDs) => buildVisualQaUserPrompt(input, enabledToolIDs, dispatchContext),
     })
 
     const coordinationHandoff = agentCoordinationHandoffResult(out)
@@ -137,6 +137,7 @@ export namespace VisualQaAgent {
 
 function buildVisualQaUserPrompt(
   input: VisualQaAgent.AnalyzeInput,
+  enabledToolIDs: ReadonlySet<string>,
   dispatchContext = input.dispatchContext ?? {},
 ): string {
   const sections = [
@@ -145,7 +146,9 @@ function buildVisualQaUserPrompt(
     "Browser Preview evidence discipline: first establish one ready persisted `browser_preview_target`. When a service command does not print a URL, pass its exact reachable HTTP(S) URL explicitly to `browser_preview`; do not guess or continue from a missing target. Call `browser_preview_capture` for every required persisted viewport. Use the granted native Browser Use tools to interact with the page. To register a named state, capture it directly with `browser_observe` or `browser_act` and pass `browser_screenshot_source.sourceToolPartID`, the persisted viewport and a state ID to `browser_preview_capture_interaction_state`. Its image attachments are the exact PNG bytes for direct inspection, while each returned `locator` is the durable identity that must be searched, completely read with its capture resource, selected, and registered against concrete checks. Browser screenshots that are not explicitly promoted through this strict state capture producer remain immediate observations only and never become acceptance evidence by themselves.",
     "Interaction observation discipline: open the required menu, dialog, or drawer and confirm that it is visible in the actual screenshot before operating its controls. A DOM entry can lie outside the viewport or inside a closed surface; use current visible geometry and inspect the resulting screenshot after each state change. A timeout or an out-of-viewport click is an unverified operation, not proof of an application defect. Resolve that observation gap before judging the control.",
     "Tool result acceptance discipline: `state.status=completed`, returned attachments, job IDs, or registered evidence rows are not acceptance proof. Discover the resulting Browser Preview Artifact in the current Task catalog and cite its exact `artifact_read` locator. Read that exact locator and its resource locators before registration; failed visual_diff results and diagnostic-only layout-geometry must become blockers or supporting diagnostics, not pass evidence. Never cite a job ID, display namespace, filename, AttachmentStore URL, or side-by-side path as evidence identity. `update_visual_qa_judgment` records the current facts; if its result reports completeness findings, continue acquiring or registering real evidence, or revise to an honest non-pass judgment instead of narrating acceptance.",
-    "Geometry alignment discipline: broad heading or section enumeration is only a discovery aid. The submitted `browser_preview_layout_geometry` request must use explicit task-scoped region ids, and shared-rail `alignmentGroups` must include every affected downstream section such as `News` when it belongs to the same content rail.",
+    ...(enabledToolIDs.has("browser_preview_layout_geometry") ? [
+      "Geometry alignment discipline: broad heading or section enumeration is only a discovery aid. The submitted `browser_preview_layout_geometry` request must use explicit task-scoped region ids, and shared-rail `alignmentGroups` must include every affected downstream section such as `News` when it belongs to the same content rail.",
+    ] : []),
     renderUserRequestSection({
       heading: "# Task",
       title: input.taskTitle,
@@ -207,8 +210,4 @@ async function createVisualQaTool(
     signal: input.signal,
     initCtx,
   })
-}
-
-export const VisualQaTestHooks = {
-  buildVisualQaUserPrompt,
 }

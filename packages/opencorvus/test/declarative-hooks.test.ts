@@ -14,6 +14,7 @@ import {
 import { PermissionAuthority } from "../src/permission/authority"
 import { validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { Plugin } from "../src/plugin"
+import { composeRuntimeProfile, registerRuntimeProfile, unregisterRuntimeProfile } from "../src/runtime/extension-host"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { operatorInputStop } from "../src/session/completed-reply"
@@ -516,6 +517,45 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       }
     } })
   }, 90_000)
+
+  test("custom profiles route local and detached lifecycle notifications through their host", async () => {
+    await using project = await memoryDirectory()
+    const previous = process.env.OPENCORVUS_RUNTIME_PROFILE
+    const profile = registerRuntimeProfile(composeRuntimeProfile({
+      id: "host-notifications",
+      features: { declarativeHooks: false },
+    }))
+    process.env.OPENCORVUS_RUNTIME_PROFILE = profile.id
+    const observed: unknown[] = []
+    const notify = (message: string) => ({
+      name: "notification", projectDir: project.path, input: { message }, output: {},
+    })
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const host = await Plugin.extensionHost()
+        expect(host.profile.id).toBe(profile.id)
+        await host.register({
+          id: "notification-observer",
+          kind: "js-plugin",
+          register(ctx) {
+            ctx.registerHook("notification", (_event, input, output) => {
+              observed.push([activeHookDirectory(), input])
+              Object.assign(output as object, { delivered: true })
+            })
+          },
+        })
+        expect(await Plugin.dispatchLifecycleHook(notify("local"))).toEqual({ delivered: true })
+      } })
+      await dispatchLifecycleHook(notify("detached"))
+      expect(observed).toEqual([
+        [project.path, { message: "local" }], [project.path, { message: "detached" }],
+      ])
+    } finally {
+      if (previous === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
+      else process.env.OPENCORVUS_RUNTIME_PROFILE = previous
+      unregisterRuntimeProfile(profile.id)
+    }
+  })
 
   test("registered lifecycle events follow the target host across projects and detached callers", async () => {
     await using owner = await memoryDirectory()

@@ -1572,13 +1572,16 @@ async function handleAct(
       if (params.return_snapshot === "none") {
         // The location and validity of the previous refs are independent of
         // whether the caller requested a new accessibility tree.
-        const screenshot = await captureViewportScreenshot(tab, tab.navigation, signal, params.return_screenshot)
+        const navigation = tab.navigation
+        const screenshot = await captureViewportScreenshot(tab, navigation, signal, params.return_screenshot)
+        const title = screenshot ? await tab.page.title() : undefined
+        assertCaptureStillCurrent(tab, navigation)
         const url = tab.page.url()
         return {
           url,
           origin: safeOrigin(url),
           has_snapshot: Boolean(tab.latestSnapshotId),
-          ...(screenshot ? { screenshot } : {}),
+          ...(screenshot ? { screenshot, title } : {}),
         }
       }
       const snap = await captureAriaSnapshot(tab, signal, {
