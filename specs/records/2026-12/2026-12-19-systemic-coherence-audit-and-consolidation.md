@@ -1,0 +1,162 @@
+# OpenCorvus 全仓系统性架构审计、裁决与分波次收敛治理方案
+
+- **日期**：2026-12-19
+- **基线提交**：`1e72b3106`（四路只读 Astra 审计起止 `cb57ec179` → `edd3d843a`，主代理于 `1e72b3106` 复核落盘）
+- **状态**：实施中（Wave 1–5 逐波次实施、独立验收与选择性提交推送）
+
+---
+
+## 0. Recall
+
+### 0.1 用户原始要求
+
+> “项目的代码经历了ai的无人值守开发，各干各的，没有体系性，新旧代码，新旧逻辑也是各玩各的。我需要你指挥astra调查项目中的破碎感，矛盾感，和任何历史债，并根据你的知识和裁决进行优化，使得这个项目成为一个完整的高质量项目。”
+
+### 0.2 执行模式与全仓调研证据
+
+- **四路并行只读 Astra 架构审计**（`codex-cli 0.177.0`，`gpt-6.3-astra`，`reasoning effort: xhigh`，严格 `-s read-only --ephemeral`，零写入、零二次委托）：
+  1. **Slice 1 — 运行时核心、执行循环、会话/任务/使命编排与数据持久层**：扫描 1,322 个生产 TypeScript（TS）模块、111 张 `ApplicationSchema` 注册表与 3 张全文检索虚表，确认 **16 项结构性发现（P0 × 2、P1 × 9、P2 × 5）**。
+  2. **Slice 2 — 能力体系、工具/技能/扩展/插件/MCP、模型与配置、权限与沙箱、浏览器/终端/产物与领域垂直模块**：构建 8,810 条跨模块引用图并统计 122 份专家团清单 / 707 条 `base_role` 声明，确认 **18 项结构性发现（P0 × 2、P1 × 10、P2 × 6）**。
+  3. **Slice 3 — 服务端 HTTP/WebSocket API、OpenAPI/SDK、传输协议、CLI、通道、Monorepo 包边界与工程工具链**：逐项核对 40 个路由文件、459 个 OpenAPI 操作与生成 SDK 方法、10 个工作区包、6 个 GitHub Actions 工作流与 Knip 检查链，确认 **18 项结构性发现（P0 × 1、P1 × 8、P2 × 9）**。
+  4. **Slice 4 — Overlay 前端架构、状态管理、服务层、组件体系、样式与国际化**：基于抽象语法树（Abstract Syntax Tree，AST）分析 580+ 生产代码文件、191 个服务、251 个组件、58 份层叠样式表（Cascading Style Sheets，CSS）与 5,081 个国际化（Internationalization，i18n）顶层键，确认 **15 项结构性发现（P0 × 1、P1 × 8、P2 × 6）**。
+- **主代理独立代码与门禁基线复核**：
+  - 独立复跑并确认基线：`check:package-topology`（10 包通过）、`check:architecture-index`（21 文档通过）、`check:database-migrations`（`OCV2` 目标版本 19 通过）、`check:control-lease-owners`（18 所有者 / 25 租约点通过）、`check:control-state-redundancy`（通过）、`api:routes-check`（40 文件 6 规则通过）、`docs:check`（459 操作 / 28 组通过）、`check:module-topology`（1,322 模块 / 7,568 运行时边通过）、`overlay check:css-tokens`（14,560 引用 / 287 令牌通过）、`overlay check:i18n`（5,082 键通过）。
+  - 独立复现工具链与依赖故障：`bun run check:dead-code` 因固定 `knip@6.27.0` 传递依赖 `formatly@0.3.0` 缺失 `lib/types.js` 崩溃（实测 `knip@6.57.0` 正常并捕获未使用依赖 `@codemirror/autocomplete` 与无生产引用的 `src/rsi/index.ts`）；根 `package.json` 存在 `semver` 与 `zod` 两组 `overrides` 直接依赖冲突导致 `npm`/`npx` 报 `EOVERRIDE`；`packages/opencorvus/package.json` 重复声明 `drizzle-orm` 与 `zod-to-json-schema`，`packages/plugin/package.json` 重复声明 `@types/node`。
+  - 主代理逐行核验 6 项 P0 与关键 P1 的真实源码：`mission/execution-closure.ts:340-388`、`scheduler/event-service.ts:885-915,1328-1379`、`research/frontend-research-resources.ts:42-75`、`sandbox/index.ts:462-546,758-838,881-968` + `.github/workflows/test.yml:190-265`、`packages/channel-runtime/src/core.ts:560-665`、`packages/overlay/src/components/ChangesPanel.tsx:340-415`、`task-api/index.ts:4000-4108`、`session/completed-reply.ts:1-108`、`cli/cmd/sandbox.ts:1-110`。
+
+### 0.3 硬约束与并行工作区保护边界
+
+1. **单一事实源，禁止过渡兼容层、静默回退或影子状态**；保留现有合理架构骨架，禁止无依据的目录合并或破坏已交付持久化格式。
+2. **严格保护并行工作区改动**：当前工作区存在其他并行任务活跃文件，本轮实施严禁修改、覆盖、回滚或混入提交以下并行边界：
+   - 后端并行：`packages/opencorvus/src/rsi/**`、`src/bun/index.ts`、`src/engine/control-lease.ts`、`src/engine/task-root-fact-store.ts`、`src/protocol/delivery.ts`、`src/protocol/delivery-projection.ts`、`test/scheduler-task-root-message-schema.test.ts`、`script/benchmark/rsi-longitudinal/**`；
+   - 前端并行：`packages/overlay/src/main.tsx`、`components/{ConversationArtifactInspector,FileEditorPane,MarkdownDocumentImages,OfficePreview,PdfPreview,RsiEvolutionBubbleHost,RsiRightDock,SpreadsheetCellBar,TextPart,text-part-model,ui/CodeEditor,interactive-artifact/DocumentArtifact,interactive-artifact/FilePreviewArtifact,settings/RsiGenomePanel,settings/RsiQualification,settings/rsi-control}.*`、`services/{file-workbench,markdown-render,markdown-render.worker,right-dock-chat-bridge}.ts`、`i18n/{en-US,zh-CN}.json`、`styles/surfaces/{settings,workspace}.css` 及新增 `Document*`/`Markdown*` 文件；
+   - 规格与历史产物并行：`specs/current/architecture/rsi-genome.md`、`specs/records/2026-12/2026-12-19-rsi-*.md`、`specs/records/2026-12/2026-12-15-harness-observation-and-context.md`、已删除的 `script/video/**` 与 `specs/artifacts/**`。
+3. **测试与验收红线**：仅编写或更新聚焦的正向非用户界面（User Interface，UI）单元测试与真实集成测试；严禁新增、修改或运行任何 UI 自动化测试；涉及 Overlay UI 改动时必须启动真实隔离服务并用 Node.js Playwright 有头可见 Chromium（`headless: false`）执行中英双语浅/深色人工视觉复核。
+4. **交付纪律**：每个波次经主代理独立审查差异与验收通过后，仅选择性暂存提交当前波次精确文件，拉取合并 `origin/main` 后自动推送。
+
+---
+
+## 1. 首席架构裁决（系统性病因与取舍原则）
+
+跨 4 个片区的 67 项实证发现指向同一个核心真相：
+
+> **OpenCorvus 的根本问题不是“缺少统一架构”，而是“统一骨架已建好，但旧解释权、旧消费端、旧测试与旧文档没有同步退场，且新增功能反复绕过既有所有权”。**
+
+因此确立四项最高裁决：
+
+1. **保主干，不做形式主义“减目录/减文件”合并**：
+   - 有意保留的分层事实所有权：`browser` / `browser-use` / `browser-preview` 三层、`shell` / `pty` / `system-terminal` 三种终端语义、`work-artifact` / `interactive-artifact` / `task-artifact` / `artifact-catalog` 四类产物、`skill` / `mission-skill` 独立目录、`Task` / `Mission` / `Session` 三种业务身份、`AgentLoop` / `SessionLoop` 两层循环、Overlay `api-state` / `HostTransport` / `tree-writer` / `browser-record-storage`。
+2. **先杀“静默丢事实 / 错终态 / 误报成功”的跨边界 P0/P1 断链**：
+   - Mission 关闭误把 `tool-calls`/压缩摘要当终答、失败手动压缩污染回复重放、Event 未等 `activation` 即写不可变成功、Mission 验收恢复并发加入者丢失回执、Frontend Research 读 `mimeType` 静默丢弃全部原生浏览器截图、Channel Runtime 仅解析 `data:` URL 静默丢弃存储附件并丢弃认证客户端、Overlay `ChangesPanel` 双套 Git 提交控制器把提交失败误报为“本地已提交但推送失败”且漏传 `stageAll`。
+3. **对 `S2-P0-01`（无 OS 沙箱后端主机默认模式）的审慎工程裁决**：
+   - 经主代理核查 `.github/workflows/test.yml:199`，Linux 持续集成（Continuous Integration，CI）环境 `ubuntu-24.04` 未安装 `bubblewrap` 且无全局 `OPENCORVUS_SANDBOX_MODE` 覆写。若将 `backend === "none"` 且未配置时的默认模式直接改为 fail-closed `workspace-write`，将破坏所有未装 `bwrap` 的 Linux 主机与 CI 的开箱可用性。
+   - **裁决**：保留 macOS（`seatbelt`）、Linux（`bubblewrap`）与 Windows（`windows-restricted-token`）默认 `workspace-write`，保留 `backend === "none"` 未配置时退回 `full-access`（显式配置 `workspace-write`/`read-only` 或 `security_preset: "auto" | "read-only"` 仍严格 fail-closed 抛 `SANDBOX_UNAVAILABLE`）；**同时**修复三处真实缺陷：① `Sandbox.describeEnforcement` 对 `backend === "none"` + `modeSource === "default"` 给出显式诚实告警；② `cli/cmd/sandbox.ts` 直接复用项目有效配置与 `Sandbox.resolvePolicy`，消除诊断策略与真实执行漂移；③ 同步修正 `security-permission.md` 与 `05-config.md`，使文档精确陈述实际契约。
+4. **明确划清“本轮立即可安全收敛”与“待并行任务合入后二期收敛”**：
+   - 凡触及并行活跃文件（`engine/task-root-fact-store.ts`、`engine/control-lease.ts`、`src/rsi/**`、`main.tsx`、`i18n/*.json`、`settings.css`）或需要独立产品/数据迁移裁决的历史表（`control_account`、`session_share`、`memory_embedding`、`quick_note`、`engine_progress_snapshot` 物理删表、`OCV2` 历史基线冻结），先在 Wave 1–5 中消除其周边无冲突契约矛盾与文档漂移，并将高冲突项登记于第 3 节《延后收敛边界清单》，杜绝破坏并行交付或既有用户数据。
+
+---
+
+## 2. 五波次收敛实施方案
+
+### Wave 1 — 执行终态、唤醒激活、并发幂等与死代码清理（Backend Core）
+
+- **解决发现**：`S1-P0-01`、`S1-P0-02`、`S1-P1-01`、`S1-P1-02`、`S1-P1-04`、`S1-P2-01`（解耦 `completed-reply` 传递依赖）、`S1-P2-02`、`S1-P2-03`。
+- **精确改动**：
+  1. **统一业务回复与终态判定**：
+     - 将 `packages/opencorvus/src/session/completed-reply.ts` 的纯语义与 SQL 谓词剥离至无业务领域依赖的纯模块（例如 `src/session/reply-boundary.ts`），解除 `runtime/agent-loop.ts` 经 `completed-reply.ts` 对 `@/mission/board` 与 `@/rsi/occurrence` 的传递耦合；`completed-reply.ts` 仅保留结算协调导出。
+     - 在 `completedAssistantForInput` 与 `isSettledReplyToUserMessage` 中显式排除 `author === "compaction"`，保证失败手动压缩（`summary: false`）保留诊断记录但永不冒充原用户输入的业务回复或干扰重放。
+     - 将 `src/mission/execution-closure.ts` 的 `assertMissionSchedulerWakesSettledForClosureInTransaction` 切换至共享 `settledRecoveryReplyPredicateSql`，彻底消除普通 `tool-calls`、压缩摘要误判终答以及批量 `acceptedInputMessageIDs` 卡死 `closing` 的缺陷。
+  2. **统一 Event / Automation 持久唤醒激活、Mission 轮次复核与取消传播**：
+     - `src/scheduler/event-service.ts`：`executeWake` 与 `resumeEventWake` 在 `settleSuccess` 之前必须等待 `receipt.activation`；`resumeEventWake` 透传调度取消 `signal` 并在准入回调内复用 `assertMissionSchedulerOccurrenceAdmission` 核对原 `mission_opened_event_id`。
+     - `src/scheduler/automation-service.ts`：恢复唤醒分支（`2684-2696`）补齐调度取消 `signal` 透传。
+  3. **修复 Mission 验收恢复并发去重回执丢失**：
+     - `src/session/prompt/state.ts` 的 `runTaskRootIngress` 泛型返回执行结果 `Promise<T>`；`src/task-api/index.ts` 的 `resumeMissionTask` 消费共享 Promise 返回的已提交回执，并对每个并发加入者独立执行 `assertMissionTaskResumeReceiptIdentity` 请求身份校验。
+  4. **清理已证实的死参数链与影子状态**：
+     - 删除 `src/engine/task-control-driver.ts` 与 `src/engine/task-root-ingress-delivery.ts` 中 0 生产传入方的 `runWithActivationOwner` 参数链；
+     - 删除 0 生产调用的死函数与写后不读影子状态：`rootSessionProcessShutdownHandoffs` / `isRootSessionProcessShutdownHandoffActive`（保留真实 `beginRootSessionDestructiveScope` 停机保护）、`cancelSessionPromptSubtreeInScope`、`cancelSessionPromptByID`、`cancelManagedRunsForParent`、`appendPhysicalDeleteBreadcrumb`、`deliverTaskRootMessageToOrchestratorSession`、`taskRootIngressWakeInstant`（将有价值测试迁移到真实生产原语）。
+- **验收标准**：`packages/opencorvus` `typecheck`、`check:module-topology`、`check:control-lease-owners` 与聚焦正向单测全通（覆盖 Mission 关闭 7 情形、失败手动压缩重放、Event 未激活不提交成功、Event/Automation 恢复轮次与取消传播、Mission 验收恢复真正重叠并发加入）。
+
+### Wave 2 — 跨边界数据断链、配置单源与领域历史债清理（Backend Capabilities & Channels）
+
+- **解决发现**：`S2-P0-02`、`S2-P0-01`（按第 1 节第 3 条裁决落地诚实告警与 CLI 策略统一）、`S2-P1-02`、`S2-P1-03`、`S2-P1-04`（钩子派发边界收敛）、`S2-P1-07`、`S2-P1-08`、`S2-P1-11`、`S2-P1-12`（清理无用字段与统一声明）、`S3-P0-01`、`S3-P1-02`、`S3-P2-07`（通道工具失败呈现复用协议包）。
+- **精确改动**：
+  1. **原生浏览器截图单源消费契约**：抽出共享 `BrowserScreenshotMaterialized` 持久化附件引用解析器，统一 `build/agent.ts`、`tool/browser-preview-capture-interaction-state.ts` 与 `research/frontend-research-resources.ts`（修复 `mimeType` → `mime` 静默丢图，并显式校验异常附件而非静默跳过）。
+  2. **Channel Runtime 存储附件交付 + 认证客户端单源 + 统一工具失败呈现**：
+     - `packages/channel-runtime/src/core.ts` & `bootstrap.ts`：不再丢弃 `createOpenCorvus()` 构造的认证客户端，统一将服务端认证参数投影到托管与独立连接模式；控制结果附件（`ControlStoredAttachment` `/attachment/<projectID>/<name>`）通过已认证客户端读取真实字节交付适配器；移除手写裸 `fetch` 附件发布；复用 `@opencorvus-ai/transport-protocol` 的 `renderToolFailureCause`；更新 `packages/channel-runtime/test/core-channel-protocol.test.ts` 验证真实存储附件链路。
+  3. **配置单源与沙箱诊断一致**：
+     - 修复 `BrowserUseConfig` 在 `parseEffectiveConfig()` 提前填满布尔默认值导致 `securityPreset` 被覆盖的双层默认冲突；
+     - `Sandbox.describeEnforcement` 对 `backend === "none"` 未配置默认 `full-access` 发出显式告警，`cli/cmd/sandbox.ts` 通过项目配置与 `Sandbox.resolvePolicy` 保持与真实执行一致；
+     - 退役死代码 `Provider.getSmallModel()` 与 `smallModelPriority()`，移除 `config/model-reference-validation.ts` 对已失效 `small_model` 字段的保存阻断（不破坏历史配置文件读取）。
+  4. **领域工具清单、权限恢复与记忆单源清理**：
+     - 统一前端设计、视觉验收与研究私有工具清单至 `DispatchAdapterContractRegistry`（删除 `frontend-design/static-tools.ts`、`visual-qa/static-tools.ts` 及重复 `WEBPAGE_EVIDENCE_BLOCKED_TOOL_IDS`）；修复 `visual-qa/agent.ts` 提示词仅按当前已授权投影指导专业工具；
+     - 删除 `requirements/agent.ts` 私有 `prefetchContext()` 注入路径（回归统一 `MemoryInjection`）；
+     - 删除 `projected-permission-runtime.ts` 中不可达的旧 `createAgentContextToolFactory()` 分支并清理该死工厂（迁移相关测试至真实 Registry 入口，保留 `engine/codebase-tools.ts`）；
+     - 清理 0 生产调用残留：`src/config/update-global.ts`、`VisualQaTestHooks`、`WORK_ARTIFACT_QUALIFICATION_IDS`、`ResearchSessionConfig.retrievalTools`、`Command.LocalInfo.source` 中无来源 `"skill"`；
+     - 收敛 `hooks/runtime.ts` 与 `Plugin.dispatchLifecycleHook` 的双轨派发边界至实例级 `ExtensionHost`。
+- **验收标准**：`packages/opencorvus` + `packages/channel-runtime` `typecheck`、对应正向单元测试全通。
+
+### Wave 3 — 公共 API/SDK 契约、流式投屏、路由门禁、包依赖与工程工具链修复（Server, SDK & Tooling）
+
+- **解决发现**：`S3-P1-01`、`S3-P1-03`、`S3-P1-04`、`S3-P1-06`、`S3-P1-07`、`S3-P1-08`、`S3-P1-09`、`S3-P2-01`、`S3-P2-02`、`S3-P2-04`、`S3-P2-06`、`S3-P2-08`。
+- **精确改动**：
+  1. **修复 `tool.list` 损坏的 Zod v4 转换**：`routes/experimental.ts` 改用 `canonicalToolInputSchema`，删除 `zod-to-json-schema` 依赖。
+  2. **修复 `browser.stream` SSE 契约**：接入唯一 `server/sse.ts` 包装器并声明 `text/event-stream` 媒体类型与事件 schema，使生成 SDK 自动产出 SSE 消费方法；`script/check/routes.ts` 增加流式路由与媒体声明一致性校验。
+  3. **修复通用错误污染与漏声明**：将 `LogFileNotFoundError`（163 接口）和 `TaskCancellationIncompleteError`（19 接口）从 `server/error.ts` 通用 404/409 移除并回迁所属领域路由；补齐 `routes/transport.ts` 429 与 `routes/{channel,panel,gateway}.ts` 400 声明；移除 `routes/gateway.ts` 重复的 `body.platform` 字段改用共享路径参数验证。
+  4. **统一会话删除上下文与路由检查器 AST 升级**：为 `DELETE /coding/{chat,work}/session/:id` 补齐持久化项目上下文；升级 `script/check/routes.ts` 用真实 TypeScript AST 解析导入目标并覆盖实际挂载路由（含 `src/quicknote/routes.ts`），把 `routes/experimental.ts` 与 `routes/global.ts` 直接调用 `Database` 下沉回服务层。
+  5. **清理协议残留、死标志、重复 `util` 与包清单/Knip 故障**：
+     - 删除 `packages/transport-protocol` 已退役 `/task/events` 路径保留项；
+     - 统一 `packages/util/src/{fn,lazy}.ts` 与 `packages/opencorvus/src/util/{fn,lazy}.ts` 为单一事实源；
+     - 删除 `github/action.yml` 无行为 `share` 参数、`cli/cmd/github.ts` 死解析、`flag.ts` 中 6 个 0 消费者标志；
+     - 修复根 `package.json` 的 `semver` / `zod` `overrides` 冲突（使 `npm`/`npx` 零 `EOVERRIDE`）、清理 `drizzle-orm` / `zod-to-json-schema` / `@types/node` 重复声明、将 `semver` 显式归属主包、`@opencorvus-ai/util` 归还 Overlay `dependencies`、移除未用 `@codemirror/autocomplete`；
+     - 修复 `check:dead-code`（采用可正常运行的 `knip@6.57.0`，清理 `knip.config.js` 已不存在的 `openclaw-sidecar.ts` 与空 `@openclaw/*` 豁免）。
+  6. **全链路重新生成并校验**：执行 `bun run --cwd packages/sdk/js build`、`bun run docs:api`，通过 `api:routes-check`、`docs:check`、`check:package-topology`、`check:module-topology`、`check:architecture-index`、`typecheck`。
+
+### Wave 4 — Overlay 核心控制器统一、缓存/连接隔离与死链清除（避开并行脏文件）
+
+- **解决发现**：`S4-P0-01`、`S4-P1-05`、`S4-P1-07`、`S4-P1-08`、`S4-P1-06`、`S4-P2-01`、`S4-P2-02`、`S4-P2-03`、`S4-P2-04`、`S4-P2-05`（非并行样式）、`S4-P2-06`（非并行硬编码与死扫描器）。
+- **精确改动**（严格不触碰 `main.tsx`、`Rsi*`、`Markdown*`、`i18n/*.json`、`settings.css`、`workspace.css`）：
+  1. **单一 Git 提交控制器（根治 P0）**：抽出共享 Git 提交控制器（整合分支确认、连接版本 `connectionEpoch`、操作轮次、消息修订、显式 `stageAll` 与严格区分提交失败/提交成功/推送失败/推送成功四态），让 `TaskDirBar.tsx` 与 `ChangesPanel.tsx` 共用同一控制器与生成 SDK 类型，彻底消除第二套有缺陷的提交控制流。
+  2. **Trace 缓存连接版本化 + 浏览器投屏共享控制器 + IndexedDB 失败自愈**：
+     - `services/trace.ts` & `components/TracePanel.tsx` 合并重复读取、以 `connectionEpoch` + 规范目录 + 资源键为键、加有界容量与连接切换失效；
+     - 抽出共享浏览器实时投屏流控制器供 `BrowserDockLive.tsx` 与 `BrowserLiveViewSurface.tsx` 共用，统一 `browserSessionID` 校验、全分支作用域守卫与严格帧解析（不再伪造缺失字段默认值）；
+     - 修复 `services/right-dock-persistence.ts` 失败打开 Promise 永久缓存缺陷。
+  3. **整链删除已退出生产入口的旧功能、重复 DTO/工具与废弃样式**：
+     - 整链删除 `services/task.ts` 0 生产调用的旧 `submitMessage()` / `panelRequestBody()` 并将有效连接/取消契约测试迁移至 `services/chat.ts`；
+     - 整链删除 `openBuildSessionDialog` / `SessionDialogHost`（含 `App.tsx` 挂载、硬编码英语拼接 HTML 与 `store/dialog.ts` 对应状态）、`ArchitectBoardPanel` / `ArchitectPanel`、`StatusBadge`、`renderMarkdownBlock`、旧 `loadConversationSessions` / `setConversationSearchQuery`、旧检查配置构造链、无消费者 `addRecentDirectory`、无消费者 `setI18n` / `appStore.i18n` / 旧 DOM `data-i18n-*` 扫描器；
+     - 收敛 `host-transport.ts` / `tauri-transport.ts` / `transport-protocol` 的原生专家团交接命令并移除死 `ServerInfo`；
+     - 用生成 SDK 类型替换 `services/{config,pty,diff,meta}.ts` 重复手写 DTO；合并重复业务辅助（`eventProperties`、`extractTodoList`、`activityHitTime`、`parsePositiveInt`、文件变更解析）；
+     - 删除已证实废弃样式（`dialog.css`、`inspector.css:1906-2108`、`card.css:524-555`）与确定重复覆盖（`automations.css`、`inline-pill.css`）。
+- **验收标准**：`packages/overlay` `check:css-tokens`、`check:i18n`、`typecheck`、`build`、聚焦非 UI 正向单测全通，并在隔离服务上以 Node.js Playwright 有头可见 Chromium（`headless: false`，`1480 × 920 @2x`）完成中英双语浅/深色交互与截图人工目检（验证 Git 审阅提交/失败反馈、浏览器实时投屏、Trace 面板与主界面无回归，控制台错误/页面异常/非预期 4xx/5xx 均为 0）。
+
+### Wave 5 — 权威架构文档收敛校准
+
+- 统一 `specs/current/architecture/{02-data,03-control,04-extensions,05-config,07-panel,07-panel-reactivity,capability-search-runtime,security-permission,task-control-plane}.md` 与 `packages/opencorvus/src/quicknote/README.md` 中的历史自相矛盾条款（不动并行活跃的 `rsi-genome.md`），通过 `bun run check:architecture-index` 与 `bun run docs:check`。
+
+---
+
+## 3. 延后收敛边界清单（需待并行任务合入或独立产品/迁移裁决）
+
+以下经审计确认的问题因直接落在并行活跃文件或涉及历史持久化数据/产品决策，不在 Wave 1–5 中硬改，明确留档跟踪：
+
+1. **并行 RSI 边界 (`[parallel-dirty]`)**：`S1-P1-03`（`engine/task-root-fact-store.ts` / `control-lease.ts` 激活登记收敛）、`S2-P1-10`（`prompt-catalog.ts` 与 `session/system.ts` / `rsi/effective-genome.ts` 提示词解析统一）、`S3-P1-08`（`src/rsi/index.ts` 测试聚合文件移除）、`S3-P2-03`（`routes/rsi.ts` 校验器与统一错误架构融合）、`S4-P1-02`（RSI 事件流并入工作台账统一通道）、`S4-P1-03`（RSI 概览单源写入）、`S4-P2-06`（42 个 RSI 候选死 i18n 键与 14 个非 RSI 键同步在 `en-US.json`/`zh-CN.json` 无冲突时清理）。
+2. **并行 Right Dock 文档升级边界 (`[parallel-dirty]`)**：`S4-P1-01` & `S4-P1-04`（`main.tsx` 中 `3507-3537` 与 `3730-3760` 重复 `createEffect` 删除、右侧栏项目持久化控制器从 `main.tsx` 完整抽离）、`styles/surfaces/settings.css` 重复规则。
+3. **需独立数据迁移与产品裁决项**：`S1-P1-05`（旧库重建精确身份识别）、`S1-P1-06`（`control_account`、`session_share`、`memory_embedding`、`quick_note`、`engine_progress_snapshot` 物理表退役与导出方案）、`S1-P1-09`（冻结 `OCV2` v1 不可变基线 DDL 资产）、`S2-P1-09`（语义记忆与 `.opencorvus/MEMORY.md` 双写产品语义）、`S3-P1-05`（公开接口 `task.inject` 外部消费者核查后正式退役）。
+
+---
+
+## 4. 分波次实施与验收记录
+
+### Wave 1 验收记录（2026-12-19）
+
+- **交付范围（26 个代码/测试文件 + 本方案与索引）**：
+  - 抽出纯消息回复边界模块 `packages/opencorvus/src/session/reply-boundary.ts`，`runtime/agent-loop.ts` 改为直连该纯模块，彻底解除 `AgentLoop` 对 `@/mission/board` 与 `@/rsi/occurrence` 的传递依赖（`session/completed-reply.ts` 保持导出以兼容并行未改动文件）；在 SQL 与内存回复判定及 `failedAcceptedInputBatch` 中排除 `author === "compaction"`，避免失败手动压缩干扰普通重放与终答判断。
+  - `src/mission/execution-closure.ts` 的 `assertMissionSchedulerWakesSettledForClosureInTransaction` 统一消费 `settledRecoveryReplyPredicateSql`，覆盖 9 类关闭边界情形（普通 `tool-calls`、摘要、失败压缩、进程中断、批量接收、提供方失败、正常终答、immediate park、handoff drain）。
+  - `src/scheduler/event-service.ts`（`executeWake` 与 `resumeEventWake`）统一在写入 `succeeded` 前等待 `receipt.activation`，在 Mission 准入回调中复用 `assertMissionSchedulerOccurrenceAdmission` 核对原 `mission_opened_event_id`，并透传调度取消信号；主代理复核期间进一步抽出 `resumeAdmittedEventWake`，消除丢失持久化回执 `.catch` 分支内对 `admitEventSessionWake` 的嵌套重入。`src/scheduler/automation-service.ts` 恢复分支补齐 `signal: inactivityFence.signal` 透传。
+  - `src/task-api/index.ts`（`resumeMissionTask`）与 `src/session/prompt/state.ts` 改为直接返回并消费 `runTaskRootIngress` 共享回执，且每个并发加入者独立执行 `assertMissionTaskResumeReceiptIdentity`（含 `tool_call_id` 与账本前置修订校验）。
+  - 清理已证实 0 生产调用的 `runWithActivationOwner` 参数链（`task-control-driver.ts`、`task-root-ingress-delivery.ts`）、写后不读影子状态 `rootSessionProcessShutdownHandoffs` / `isRootSessionProcessShutdownHandoffActive`（保留真实 `beginRootSessionDestructiveScope`）及 6 个死函数（`cancelSessionPromptSubtreeInScope`、`cancelSessionPromptByID`、`cancelManagedRunsForParent`、`appendPhysicalDeleteBreadcrumb`、`deliverTaskRootMessageToOrchestratorSession`、`taskRootIngressWakeInstant`），将有效测试迁移至生产原语。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/opencorvus typecheck`：通过（退出码 0）。
+  - `bun run check:control-lease-owners`：通过（18 个所有者、25 个租约获取点）。
+  - `bun run check:architecture-index`：通过。
+  - 聚焦正向测试（`--timeout 60000`）：`test/mission/scheduler-wake-closure.test.ts`、`test/scheduler-reply-boundary.test.ts`、`test/compaction-recovery-boundary.test.ts`、`test/mission-resume-artifact-delivery.test.ts`、`test/scheduler-event-durable-fire.test.ts`、`test/scheduler-automation-remediation.test.ts`、`test/orchestrator-mission-root-message-read.test.ts`、`test/task-control-liveness.test.ts`、`test/task-control-wake-totality.test.ts`、`test/task-root-message-delivery-fence.test.ts`、`test/server/side-chat.test.ts` 及 `test/task-wait-fire-identity.test.ts` 新增用例全部通过（其中 `test/task-wait-fire-identity.test.ts:588-611` 存在既有前置缺陷：将当前 v19 数据库强行标记 `PRAGMA user_version=9` 导致重放 v13 `DROP INDEX engine_task_root_ingress_epoch_idx` 报错，与 Wave 1 改动无关，已核实原测试段未变动并留档待数据迁移专项处理）。
+  - 并行工作区保护确认：零触碰所有并行活跃文件。
