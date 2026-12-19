@@ -29,6 +29,7 @@ const RESTORABLE_SINGLETON_PANELS = new Set<string>([
   "explorer",
   "search",
   "diff",
+  "problems",
   "deliveries",
   "screenshots",
   "requirements",

@@ -89,8 +89,9 @@ export function normalizeCommitMessage(value: string): string {
 
 export async function streamCommitMessage(input: CommitMessageInput): Promise<string> {
   input.signal?.throwIfAborted()
+  const options = { context: VCS_COMMIT_MESSAGE_CONFIG.diffContextLines }
   const [files, recentSubjects] = await Promise.all([
-    Vcs.diff("git", { context: VCS_COMMIT_MESSAGE_CONFIG.diffContextLines }),
+    Vcs.diff("staged", options).then((index) => index.length ? index : Vcs.diff("unstaged", options)),
     Vcs.recentSubjects(VCS_COMMIT_MESSAGE_CONFIG.recentSubjectCount),
   ])
   input.signal?.throwIfAborted()

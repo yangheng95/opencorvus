@@ -141,11 +141,30 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | PATCH | `/project/{projectID}` | Update project 请求体: `commands`, `icon`, `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | Get VCS info 错误: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
 | POST | `/vcs/branch` | Switch local VCS branch 请求体: `branch`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
+| POST | `/vcs/branch/create` | Create and switch to a Git branch 请求体: `name`, `startPoint`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.createBranch` |
 | GET | `/vcs/branches` | List local VCS branches 错误: `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.branches` |
-| POST | `/vcs/commit` | Commit current VCS changes 请求体: `expectedBranch`, `message`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
+| POST | `/vcs/commit` | Commit current VCS changes 请求体: `expectedBranch`, `message`, `stageAll`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
 | POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI 请求体: `sessionID`, `taskID`; 错误: `UnknownError`. | `vcs.commitMessage.stream` |
 | GET | `/vcs/diff` | Get VCS diff 错误: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.diff` |
+| POST | `/vcs/discard` | Discard selected working tree changes 请求体: `includeUntracked`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.discard` |
+| GET | `/vcs/log` | List recent Git commits 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
 | POST | `/vcs/push` | Push current VCS branch 请求体: `expectedBranch`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
+| POST | `/vcs/stage` | Stage literal files or one unified patch 请求体: `patch`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
+| GET | `/vcs/stash` | List Git stashes 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
+| POST | `/vcs/stash` | Stash working tree changes 请求体: `includeUntracked`, `message`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
+| POST | `/vcs/stash/apply` | Apply or pop a Git stash 请求体: `pop`, `ref`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashApply` |
+| POST | `/vcs/stash/drop` | Drop a Git stash 请求体: `ref`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashDrop` |
+| GET | `/vcs/status` | List working tree and index status 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.status` |
+| POST | `/vcs/unstage` | Unstage literal files or one unified patch 请求体: `patch`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.unstage` |
+
+### 语言服务
+
+| Method | 路径 | 说明 | operationId |
+|---|---|---|---|
+| POST | `/lsp/definition` | Find workspace definitions at a one-based position 请求体: `character`, `content`, `line`, `path`; 错误: `BadRequestError`, `UnknownError`. | `lsp.definition` |
+| POST | `/lsp/diagnostics` | Check a file or unsaved editor buffer 请求体: `content`, `path`; 错误: `BadRequestError`, `UnknownError`. | `lsp.diagnostics` |
+| POST | `/lsp/hover` | Read type information and documentation at a one-based position 请求体: `character`, `content`, `line`, `path`; 错误: `BadRequestError`, `UnknownError`. | `lsp.hover` |
+| POST | `/lsp/problems` | Inspect up to 200 workspace files for errors and warnings 请求体: `limit`, `paths`; 错误: `BadRequestError`, `UnknownError`. | `lsp.problems` |
 
 ### Task / Orchestrator
 

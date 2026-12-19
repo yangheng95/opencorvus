@@ -5,6 +5,7 @@
 // through the shared DiffView component.
 
 import { createTwoFilesPatch } from "diff"
+import type { GitReviewActions, GitScope } from "../services/diff"
 import { createResource, createMemo, createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { ChangeLineStats, DiffView, changeStatusLabel, type FileChange } from "./DiffView"
 import {
@@ -38,6 +39,8 @@ import { RecordedToolComparisons } from "./RecordedToolComparisons"
 import type { JSX } from "solid-js"
 
 export interface DiffPreviewPanelProps {
+  git?: GitReviewActions
+  gitScope?: GitScope
   /** Diff target to show — null/empty renders the empty state. */
   target: DiffTarget | null
   /** Exact task/source identity that owns the target. */
@@ -138,7 +141,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     if (!current || !hasDiffBody(current) || !isKnownTextDiff(current)) return
     const beforeName = current.previousPath || current.file
     const afterName = current.file
-    const patch = createTwoFilesPatch(
+    const patch = current.gitPatch ?? createTwoFilesPatch(
       `a/${beforeName}`,
       `b/${afterName}`,
       current.before ?? "",
@@ -354,6 +357,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 status: current.status,
                 additions: current.additions,
                 deletions: current.deletions,
+                patch: current.gitPatch,
                 before: current.before,
                 after: current.after,
               })
@@ -436,6 +440,8 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                     fallback={
                       <DiffView
                         item={current}
+                        git={props.git}
+                        gitScope={props.gitScope}
                         onOpenLine={
                           props.currentFilePath && props.directory.trim()
                             ? (line, opts) => void openCurrentFile(line, Boolean(opts?.split))

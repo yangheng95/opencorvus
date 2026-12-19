@@ -19,8 +19,9 @@ import { Flag } from "@/flag/flag"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ProjectGitLock } from "@/worktree/git-lock"
 import { VcsBranchRefreshOwner } from "./vcs-branch-refresh"
+import { ProjectRuntimePaths } from "./runtime-paths"
 
-const log = Log.create({ service: "vcs" })
+const logger = Log.create({ service: "vcs" })
 // Cap below INT_MAX/2 so git's xdiff (ctxlen * 2 on 32-bit LLP64 long) never
 // overflows signed int and fails to merge multi-hunk diffs into one full-file hunk.
 const PATCH_CONTEXT_LINES = 100_000_000
@@ -44,12 +45,16 @@ const VcsPrerequisiteError = NamedError.create(
       "branch_switch_failed",
       "branch_changed",
       "nothing_to_commit",
+      "invalid_path",
+      "invalid_branch",
+      "invalid_stash",
+      "git_operation_failed",
     ]),
     message: z.string(),
   }),
 )
 
-function withGitWrite<T>(action: "branches" | "commit" | "push", write: (directory: string) => Promise<T>): Promise<T> {
+function withGitWrite<T>(action: "branches" | "commit" | "push" | "stage" | "unstage" | "discard" | "stash", write: (directory: string) => Promise<T>): Promise<T> {
   const { directory, project } = currentProject()
   if (!Project.isGitRepo(directory)) {
     throw new VcsPrerequisiteError({ reason: "not_git", message: `vcs ${action} requires a git repository` })
@@ -289,26 +294,27 @@ async function emptyTree(cwd: string): Promise<string> {
   return tree
 }
 
-async function diffAgainstRef(cwd: string, ref: string, options?: DiffOptions): Promise<PhysicalFileDiff[]> {
+async function diffAgainstRef(cwd: string, ref: string, options?: DiffOptions, cached = false): Promise<PhysicalFileDiff[]> {
+  const base = cached ? ["--cached"] : ref === "index" ? [] : [ref]
   const [nameStatus, numstat, source] = await Promise.all([
     gitText(
-      gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", ref, "--", "."], {
+      gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", ...base, "--", "."], {
         cwd,
         timeoutProfile: "default",
       }),
       "vcs diff name-status",
     ),
     gitText(
-      gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", ref, "--", "."], {
+      gitSourceEntryGit(["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", ...base, "--", "."], {
         cwd,
         timeoutProfile: "default",
       }),
       "vcs diff numstat",
     ),
-    gitSourceSnapshot(cwd),
+    cached ? undefined : gitSourceSnapshot(cwd),
   ])
-  const links = await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, ref, options?.context, { source })
-  const untracked = source.untracked
+  const links = source ? await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, ref, options?.context, { source }) : new Map<string, GitSourceLinkDiff>()
+  const untracked = source?.untracked ?? []
 
   return diffFiles(
     cwd,
@@ -320,7 +326,7 @@ async function diffAgainstRef(cwd: string, ref: string, options?: DiffOptions): 
         .map(([file, link]) => ({ file, code: link.code, status: link.status })),
     ),
     parseNumstat(numstat),
-    ref,
+    base,
     options,
     links,
   )
@@ -334,7 +340,7 @@ async function diffFiles(
   cwd: string,
   items: DiffItem[],
   stats: Map<string, DiffStat>,
-  ref: string,
+  base: string[],
   options?: DiffOptions,
   links = new Map<string, GitSourceLinkDiff>(),
 ): Promise<PhysicalFileDiff[]> {
@@ -363,7 +369,7 @@ async function diffFiles(
                     "--no-ext-diff",
                     "--no-renames",
                     `--unified=${patchContext(options)}`,
-                    ref,
+                    ...base,
                     "--",
                     `:(literal)${item.file}`,
                   ],
@@ -433,8 +439,200 @@ export namespace Vcs {
     })
   export type Info = z.infer<typeof Info>
 
-  export const Mode = z.enum(["git", "branch"])
+  export const Mode = z.enum(["git", "branch", "staged", "unstaged"])
   export type Mode = z.infer<typeof Mode>
+
+  export const FileStatusEntry = z.strictObject({
+    path: z.string(), indexStatus: z.string(), worktreeStatus: z.string(),
+    staged: z.boolean(), unstaged: z.boolean(), untracked: z.boolean(), conflicted: z.boolean(),
+  }).meta({ ref: "VcsFileStatusEntry" })
+  export type FileStatusEntry = z.infer<typeof FileStatusEntry>
+  export const CommitLogEntry = z.strictObject({
+    hash: z.string(), shortHash: z.string(), subject: z.string(), author: z.string(),
+    email: z.string(), date: z.string(), refs: z.array(z.string()),
+  }).meta({ ref: "VcsCommitLogEntry" })
+  export type CommitLogEntry = z.infer<typeof CommitLogEntry>
+  export const StashEntry = z.strictObject({
+    ref: z.string(), index: z.number().int(), message: z.string(), date: z.string(),
+  }).meta({ ref: "VcsStashEntry" })
+  export type StashEntry = z.infer<typeof StashEntry>
+  export const StashRef = z.string().regex(/^stash@\{\d+\}$/)
+  export const Paths = z.array(z.string().min(1)).min(1)
+  export const IndexInput = z.union([
+    z.strictObject({ paths: Paths }),
+    z.strictObject({ patch: z.string().min(1).max(MAX_PATCH_BYTES) }),
+  ])
+
+  function gitDirectory() {
+    const { directory } = currentProject()
+    if (!Project.isGitRepo(directory)) throw new PrerequisiteError({ reason: "not_git", message: "Git repository required" })
+    return directory
+  }
+
+  function invalidPath(): never {
+    throw new PrerequisiteError({ reason: "invalid_path", message: "Expected a literal repository-relative file path" })
+  }
+
+  function literalPaths(paths: string[]) {
+    if (!paths.length) invalidPath()
+    return [...new Set(paths.map((file) => {
+      const canonical = process.platform === "win32" ? file.toLowerCase() : file
+      if (!file.trim() || !ProjectRuntimePaths.isSourceEnumerationAllowed(canonical) || /[\0\\]/.test(file) || path.win32.parse(file).root ||
+        file.split("/").some((part) => !part || part === "." || part === ".." || /^\.git[ .]*$/i.test(part) ||
+          (process.platform === "win32" && /:|[ .]$/.test(part)))) invalidPath()
+      return file
+    }))]
+  }
+
+  async function runWrite(cwd: string, args: string[], input?: string) {
+    async function* bytes() { yield Buffer.from(input!) }
+    const literal = ["add", "rm", "reset", "restore"].includes(args[0])
+    const result = await gitSourceEntryGit(literal ? ["--literal-pathspecs", ...args] : args, {
+      cwd, timeoutProfile: "default", input: input === undefined ? undefined : bytes(),
+    })
+    if (result.exitCode !== 0) throw new PrerequisiteError({
+      reason: "git_operation_failed", message: result.stderr.toString().trim() || "Git operation failed",
+    })
+    return result.text()
+  }
+
+  export async function status(): Promise<FileStatusEntry[]> {
+    const cwd = gitDirectory()
+    // Match the physical paths used by --no-renames diff and literal index operations.
+    const text = await gitText(gitSourceEntryGit([
+      "--no-optional-locks", "status", "--porcelain=v2", "-z", "--no-renames", "--untracked-files=all",
+    ], { cwd, timeoutProfile: "default" }), "vcs status")
+    const source = await gitSourceSnapshot(cwd)
+    const links = await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, "index", undefined, {
+      source, filterPaths: porcelainV2ChangedPaths(text),
+    })
+    const untracked = new Set(source.untracked)
+    return parsePorcelainV2(text, links).entries.filter(entry => !entry.untracked || untracked.has(entry.path))
+  }
+
+  type IndexChange = { paths?: string[]; patch?: string }
+  function changeIndex(action: "stage" | "unstage", input: IndexChange) {
+    return withGitWrite(action, async (directory) => {
+      const parsed = IndexInput.safeParse(input)
+      if (!parsed.success) invalidPath()
+      if ("patch" in parsed.data) {
+        const { patch } = parsed.data
+        if (!patch.trim() || !/^@@ -\d+/m.test(patch) || /^(?:rename|copy) (?:from|to) /m.test(patch)) invalidPath()
+        // Ask Git to decode quoted names and preserve the prefix until after validation.
+        const stats = parseNumstat(await runWrite(directory, ["apply", "--numstat", "-z", "-p0", "-"], patch))
+        literalPaths([...stats.keys()].map((file) => {
+          if (!/^[ab]\//.test(file)) invalidPath()
+          return file.slice(2)
+        }))
+        await runWrite(directory, ["apply", "--cached", ...(action === "unstage" ? ["--reverse"] : []), "--unidiff-zero", "-"], patch)
+      } else {
+        const paths = literalPaths(parsed.data.paths)
+        const files = new Set((await status()).filter(entry => action === "stage" ? entry.unstaged : entry.staged).map(entry => entry.path))
+        if (!paths.every(file => files.has(file))) invalidPath()
+        const command = action === "stage" ? ["add"] : await hasHead(directory)
+          ? ["reset", "-q", "HEAD"] : ["rm", "--cached", "-q"]
+        await runWrite(directory, [...command, "--pathspec-from-file=-", "--pathspec-file-nul"], paths.join("\0") + "\0")
+      }
+      return info()
+    })
+  }
+
+  export function stage(input: IndexChange) { return changeIndex("stage", input) }
+  export function unstage(input: IndexChange) { return changeIndex("unstage", input) }
+
+  export function discard(input: { paths: string[]; includeUntracked?: boolean }) {
+    return withGitWrite("discard", async (directory) => {
+      const paths = literalPaths(input.paths)
+      const entries = await status()
+      const root = await Filesystem.realpath(directory)
+      const tracked: string[] = []
+      const remove: string[] = []
+      for (const file of paths) {
+        const entry = entries.find((item) => item.path === file && item.unstaged)
+        if (!entry || entry.conflicted) invalidPath()
+        if (!entry.untracked) {
+          tracked.push(file)
+          continue
+        }
+        if (!input.includeUntracked) continue
+        const parent = await Filesystem.realpath(path.dirname(path.join(root, file)))
+        if (path.relative(path.dirname(path.join(root, file)), parent) || !Filesystem.contains(root, parent)) invalidPath()
+        const target = path.join(parent, path.basename(file))
+        if ((await fs.lstat(target)).isDirectory()) invalidPath()
+        remove.push(target)
+      }
+      if (tracked.length) await runWrite(directory, ["restore", "--worktree", "--", ...tracked])
+      for (const target of remove) await fs.rm(target, { recursive: false, force: true })
+      return info()
+    })
+  }
+
+  export function createBranch(input: { name: string; startPoint?: string }) {
+    return withGitWrite("branches", async (cwd) => {
+      const { name, startPoint } = input
+      const checked = name.trim() && !name.startsWith("-") && !name.includes("\0")
+        ? await git(["check-ref-format", "--branch", name], { cwd, timeoutProfile: "fast" }) : undefined
+      if (!checked || checked.exitCode !== 0 || checked.text().trimEnd() !== name ||
+        (startPoint !== undefined && (!startPoint.trim() || /^-|[\0\r\n]/.test(startPoint)))) {
+        throw new PrerequisiteError({ reason: "invalid_branch", message: "Invalid Git branch name or start point" })
+      }
+      const watcher = await state()
+      await runWrite(cwd, ["switch", "-c", name, ...(startPoint ? [startPoint] : [])])
+      await watcher.branchRefresh?.refresh()
+      return info()
+    })
+  }
+
+  async function records(args: string[], format: string) {
+    const cwd = gitDirectory()
+    const data = await gitText(git([...args, "-z", "--format=" + format], { cwd, timeoutProfile: "fast" }), "vcs history")
+    const fields = zeroSeparatedRecords(data, "vcs history")
+    const size = format.split("%x00").length
+    if (fields.length % size) throw new Error("Incomplete Git history record")
+    return Array.from({ length: fields.length / size }, (_, i) => fields.slice(i * size, (i + 1) * size))
+  }
+
+  export async function log(options?: { limit?: number }): Promise<CommitLogEntry[]> {
+    if (!(await hasHead(gitDirectory()))) return []
+    const limit = Math.min(100, Math.max(1, Math.trunc(options?.limit ?? 25)))
+    const rows = await records(["log", "-" + limit, "--decorate=short"], "%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%D")
+    return rows.map(([hash, shortHash, subject, author, email, date, refs]) => ({
+      hash, shortHash, subject, author, email, date, refs: refs.split(", ").filter(Boolean),
+    }))
+  }
+
+  export async function stashes(): Promise<StashEntry[]> {
+    const rows = await records(["stash", "list"], "%gd%x00%gs%x00%cI")
+    return rows.map(([ref, message, date], index) => ({ ref, message, date, index }))
+  }
+
+  function stashWrite(args: string[], ref?: string) {
+    return withGitWrite("stash", async (cwd) => {
+      if (args[0] !== "push" && !StashRef.safeParse(ref).success) {
+        throw new PrerequisiteError({ reason: "invalid_stash", message: "Invalid Git stash reference" })
+      }
+      if (args[0] === "push") {
+        // The active project lease is itself untracked. Stash only source files, even for -u.
+        const selected = (await status()).filter(entry => !entry.untracked || args[1] === "-u")
+        if (!selected.length) throw new PrerequisiteError({ reason: "nothing_to_commit", message: "No changes to stash" })
+        const paths = literalPaths(selected.map(entry => entry.path))
+        await runWrite(cwd, ["stash", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
+          paths.map(file => ":(literal)" + file + "\0").join(""))
+      } else await runWrite(cwd, ["stash", ...args, ref!])
+      return info()
+    })
+  }
+
+  export function stashPush(input?: { message?: string; includeUntracked?: boolean }) {
+    return stashWrite(["push", ...(input?.includeUntracked ? ["-u"] : []), ...(input?.message ? ["-m", input.message] : [])])
+  }
+  export function stashApply(input: { ref: string; pop?: boolean }) {
+    return stashWrite([input.pop ? "pop" : "apply"], input.ref)
+  }
+  export function stashDrop(input: { ref: string }) {
+    return stashWrite(["drop"], input.ref)
+  }
+
 
   export const Branch = z
     .object({
@@ -512,6 +710,7 @@ export namespace Vcs {
     branch?: string
     commit?: string
     hasUpstream: boolean
+    entries: FileStatusEntry[]
     ahead: number
     behind: number
     staged: number
@@ -528,6 +727,7 @@ export namespace Vcs {
     let modified = 0
     let untracked = 0
     let conflicts = 0
+    const entries: FileStatusEntry[] = []
 
     const records = zeroSeparatedRecords(text, "vcs status")
     for (let index = 0; index < records.length; index++) {
@@ -553,6 +753,10 @@ export namespace Vcs {
 
       const kind = line[0]
       if (kind === "?") {
+        entries.push({
+          path: normalizeGitPath(fieldAfterSpaces(line, 1, "vcs status")), indexStatus: "?", worktreeStatus: "?",
+          staged: false, unstaged: true, untracked: true, conflicted: false,
+        })
         untracked += 1
         continue
       }
@@ -579,6 +783,11 @@ export namespace Vcs {
         }
         if (x !== "." && x !== "?") staged += 1
         if (y !== "." && y !== "?") modified += 1
+        if (x !== "." || y !== ".") entries.push({
+          path: normalizeGitPath(pathname), indexStatus: x, worktreeStatus: y,
+          staged: kind !== "u" && x !== ".", unstaged: kind === "u" || y !== ".",
+          untracked: false, conflicted: kind === "u",
+        })
         continue
       }
 
@@ -587,6 +796,7 @@ export namespace Vcs {
 
     return {
       branch: commit ? rawBranch : undefined,
+      entries,
       commit,
       hasUpstream,
       ahead,
@@ -629,10 +839,10 @@ export namespace Vcs {
         return { branch: async () => undefined, unsubscribe: undefined }
       }
       const current = await currentBranch()
-      log.info("initialized", { branch: current })
+      logger.info("initialized", { branch: current })
 
       const branchRefresh = new VcsBranchRefreshOwner(current, currentBranch, async (next, previous) => {
-        log.info("branch changed", { from: previous, to: next })
+        logger.info("branch changed", { from: previous, to: next })
         await Bus.publish(Event.BranchUpdated, { branch: next })
       })
       const unsubscribe = Bus.subscribe(FileWatcher.Event.Updated, async (evt) => {
@@ -741,16 +951,16 @@ export namespace Vcs {
       .filter(Boolean)
   }
 
-  export async function commit(message: string, expectedBranch: string | null): Promise<CommitResult> {
+  export async function commit(message: string, expectedBranch: string | null, options?: { stageAll?: boolean }): Promise<CommitResult> {
     const requested = message.trim()
     if (!requested) throw new Error("vcs commit requires a non-empty message")
     return withGitWrite("commit", async (directory) => {
       const current = await info()
       requireConfirmedBranch(expectedBranch, current.branch)
-      if (!current.dirty) {
+      if (!current.dirty || (!current.staged && options?.stageAll === false)) {
         throw new PrerequisiteError({ reason: "nothing_to_commit", message: "vcs commit requires working-tree changes" })
       }
-      await stageGitSourceEntries({ cwd: directory, timeoutProfile: "default" })
+      if (options?.stageAll ?? !current.staged) await stageGitSourceEntries({ cwd: directory, timeoutProfile: "default" })
       await gitText(
         git(["commit", "-m", requested, "--"], { cwd: directory, timeoutProfile: "default" }),
         "vcs commit",
@@ -801,7 +1011,7 @@ export namespace Vcs {
         await init()
         await FileWatcher.init()
       } catch (error) {
-        log.warn("could not start worktree monitoring for Git status", {
+        logger.warn("could not start worktree monitoring for Git status", {
           directory,
           error: error instanceof Error ? error.message : String(error),
         })
@@ -854,6 +1064,9 @@ export namespace Vcs {
   export async function diff(mode: Mode, options?: DiffOptions): Promise<PhysicalFileDiff[]> {
     if (!Project.isGitRepo(currentProject().directory)) {
       throw new PrerequisiteError({ reason: "not_git", message: "vcs diff requires a git repository" })
+    }
+    if (mode === "staged" || mode === "unstaged") {
+      return diffAgainstRef(currentProject().directory, "index", { ...options, context: options?.context ?? 3 }, mode === "staged")
     }
     if (mode === "git") {
       if (!(await hasHead(currentProject().directory))) return diffWithoutHead(currentProject().directory, options)

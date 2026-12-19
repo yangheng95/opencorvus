@@ -28,6 +28,7 @@
     "config": { "title_en": "Configuration", "title_zh": "Configuration", "order": 20 },
     "project": { "title_en": "Project", "title_zh": "Project", "order": 25 },
     "vcs": { "title_en": "Project", "title_zh": "Project", "merge_into": "project" },
+    "lsp": { "title_en": "Language services", "title_zh": "语言服务", "order": 26 },
     "task": { "title_en": "Task / Orchestrator", "title_zh": "Task / Orchestrator", "order": 30 },
     "run": { "title_en": "Task / Orchestrator", "title_zh": "Task / Orchestrator", "merge_into": "task" },
     "goal": { "title_en": "Task / Orchestrator", "title_zh": "Task / Orchestrator", "merge_into": "task" },

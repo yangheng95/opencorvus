@@ -4,7 +4,9 @@ import { createInstanceState } from "@/project/instance-state"
 import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
 import { Log } from "@/util/log"
-import { LspClient, filePathToUri, uriToFilePath, type LspDiagnostic, type LspPosition } from "./client"
+import { LspClient, filePathToUri, uriToFilePath, type LspDiagnostic, type LspPosition, type LspRange } from "./client"
+import z from "zod"
+import * as scripts from "./typescript-service"
 import { javascriptBindingDiagnostics, MAX_BINDING_SOURCE_CHARS, supportsBindingDiagnostics } from "./javascript-bindings"
 
 const log = Log.create({ service: "lsp-manager" })
@@ -38,7 +40,7 @@ const BUILTIN_LSP_SERVERS: readonly LspServerSpec[] = [
   {
     id: "typescript",
     command: ["typescript-language-server", "--stdio"],
-    extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+    extensions: scripts.scriptExtensions,
   },
   {
     id: "pyright",
@@ -64,6 +66,8 @@ const BUILTIN_LSP_SERVERS: readonly LspServerSpec[] = [
 
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 400
+// A cold project load can take seconds before the first editor diagnostic is published.
+const DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS = 5_000
 
 const activeClients = new Map<string, { client: LspClient; idleTimeoutMs: number }>()
 const pendingStarts = new Map<string, Promise<LspClient | undefined>>()
@@ -450,7 +454,135 @@ async function queryCodeIntelligence(input: {
   }
 }
 
+export class EditorPathError extends Error {}
+
+type EditorWorkspace = {
+  workspaceRoot: string
+  config?: LspConfigInput | false
+  signal?: AbortSignal
+}
+type EditorDocument = EditorWorkspace & { path: string; content?: string }
+type EditorPosition = EditorDocument & { line: number; character: number }
+
+async function editorFile(root: string, file: string) {
+  if (!file.trim() || path.win32.parse(file).root || /[\\\0]/.test(file) ||
+    file.split("/").some(part => !part || part === "." || part === ".." || /^\.git$/i.test(part))) {
+    throw new EditorPathError("Expected a workspace-relative path")
+  }
+  const absolute = path.resolve(root, file)
+  if (!scripts.workspaceRelative(root, absolute) || !(await stat(absolute)).isFile()) {
+    throw new EditorPathError("Expected a file inside the workspace")
+  }
+  return absolute
+}
+
+const wirePosition = z.object({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() })
+const wireRange = z.object({ start: wirePosition, end: wirePosition })
+const wireContent = z.union([z.string(), z.object({ value: z.string() }).transform(item => item.value)])
+const wireHover = z.object({ contents: z.union([wireContent, wireContent.array()]), range: wireRange.optional() })
+const wireLocation = z.union([
+  z.object({ uri: z.string(), range: wireRange }),
+  z.object({ targetUri: z.string(), targetSelectionRange: wireRange }).transform(link => ({
+    uri: link.targetUri, range: link.targetSelectionRange,
+  })),
+])
+
+function editorRange({ start, end }: LspRange) {
+  return { line: start.line + 1, character: start.character + 1, endLine: end.line + 1, endCharacter: end.character + 1 }
+}
+
+function enabled(config: EditorWorkspace["config"]) {
+  return config !== false && config?.enabled !== false
+}
+
+async function editorService(input: EditorDocument, file: string, resolved?: LspServerSpec | null) {
+  input.signal?.throwIfAborted()
+  const { config, workspaceRoot } = input
+  if (!enabled(config)) return
+  const spec = resolved === undefined ? findServerForFile(file, config) : resolved
+  if (spec) {
+    const client = await getOrStartClient({ ...input, filePath: file, resolvedSpec: spec })
+    if (!client) throw unavailableServer(file)
+    const text = input.content ?? await readFile(file, { encoding: "utf8", signal: input.signal })
+    input.signal?.throwIfAborted()
+    return { kind: "external" as const, client, text }
+  }
+  if (!scripts.supportsScript(file) || (config && config.servers?.typescript?.disabled)) return
+  registerWorkspaceForInstanceCleanup(workspaceRoot)
+  return { kind: "typescript" as const, idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS }
+}
+
+async function inspectDocument(input: EditorDocument, file: string, resolved?: LspServerSpec | null) {
+  const service = await editorService(input, file, resolved)
+  const diagnostics: scripts.Diagnostic[] = []
+  if (!service) return { file: input.path, diagnostics }
+  if (service.kind === "typescript") return {
+    file: input.path, server: "ts", diagnostics: scripts.diagnostics(input.workspaceRoot, file, input.content, service.idle),
+  }
+  const { client, text } = service
+  const uri = await client.syncDocument(file, text, false)
+  const timeout = (input.config && input.config.diagnostics_timeout_ms) || DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS
+  for (const item of (await client.waitForDiagnostics(uri, timeout, input.signal)).slice(0, scripts.maxDiagnostics)) {
+    diagnostics.push({
+      ...editorRange(item.range), message: item.message, source: item.source ?? client.id, code: item.code,
+      severity: item.severity === 2 ? "warning" : item.severity === 3 ? "info" : item.severity === 4 ? "hint" : "error",
+    })
+  }
+  return { file: input.path, server: client.id, diagnostics }
+}
+
+async function diagnosticsForEditor(input: EditorDocument) {
+  return inspectDocument(input, await editorFile(input.workspaceRoot, input.path))
+}
+
+async function hoverForEditor(input: EditorPosition) {
+  const { workspaceRoot, line, character, content, signal } = input
+  const file = await editorFile(workspaceRoot, input.path)
+  const service = await editorService(input, file)
+  if (!service) return { found: false }
+  if (service.kind === "typescript") return scripts.hover(workspaceRoot, file, line, character, content, service.idle)
+  const raw = await service.client.hover(file, service.text, { line: line - 1, character: character - 1 }, signal, false)
+  const hover = wireHover.safeParse(raw)
+  if (!hover.success) return { found: false }
+  const { contents, range } = hover.data
+  return { found: true, contents: Array.isArray(contents) ? contents.join("\n\n") : contents, range: range && editorRange(range) }
+}
+
+async function definitionForEditor(input: EditorPosition) {
+  const { workspaceRoot, line, character, content, signal } = input
+  const file = await editorFile(workspaceRoot, input.path)
+  const service = await editorService(input, file)
+  if (!service) return { locations: [] }
+  if (service.kind === "typescript") return { locations: scripts.definition(workspaceRoot, file, line, character, content, service.idle) }
+  const raw = await service.client.definition(file, service.text, { line: line - 1, character: character - 1 }, signal, false)
+  const locations = (Array.isArray(raw) ? raw : [raw]).flatMap(value => {
+    const loc = wireLocation.safeParse(value)
+    if (!loc.success || !loc.data.uri.startsWith("file:")) return []
+    const relative = scripts.workspaceRelative(workspaceRoot, uriToFilePath(loc.data.uri))
+    return relative ? [{ path: relative, ...editorRange(loc.data.range) }] : []
+  })
+  return { locations }
+}
+
+async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; limit?: number }) {
+  const { workspaceRoot, config } = input
+  const paths = await Promise.all((input.paths ?? []).map(file => editorFile(workspaceRoot, file)))
+  if (!enabled(config)) return { files: [], totalErrors: 0, totalWarnings: 0 }
+  registerWorkspaceForInstanceCleanup(workspaceRoot)
+  const servers = new Map<string, LspServerSpec | null>()
+  return scripts.workspaceProblems(workspaceRoot, {
+    paths, limit: input.limit, signal: input.signal, idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,
+    async inspect(file) {
+      const ext = path.extname(file)
+      if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config) ?? null)
+      const result = await inspectDocument({ ...input, path: path.relative(workspaceRoot, file) }, file, servers.get(ext))
+      return result.diagnostics
+    },
+  })
+}
+
 async function disposeWorkspace(workspaceRoot: string): Promise<void> {
+  scripts.disposeWorkspace(workspaceRoot)
   const prefix = `${canonicalWorkspaceKey(workspaceRoot)}\0`
   const matching = [...activeClients.entries()].filter(([key]) => key.startsWith(prefix))
   for (const [key, entry] of matching) {
@@ -462,6 +594,7 @@ async function disposeWorkspace(workspaceRoot: string): Promise<void> {
 }
 
 async function disposeAll(): Promise<void> {
+  scripts.disposeAll()
   stopIdleSweep()
   const all = [...activeClients.values()]
   activeClients.clear()
@@ -470,6 +603,10 @@ async function disposeAll(): Promise<void> {
 }
 
 export const LspManager = {
+  diagnosticsForEditor,
+  hoverForEditor,
+  definitionForEditor,
+  workspaceProblems,
   BUILTIN_LSP_SERVERS,
   filePathToUri,
   uriToFilePath,

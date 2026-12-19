@@ -1,6 +1,8 @@
 // ── Meta Service ──
 // TypeScript port of metadata and diff-normalization functions.
 
+import type { VcsInfo, VcsFileStatusEntry, VcsCommitLogEntry, VcsStashEntry, VcsStageData,
+  VcsDiscardData, VcsCreateBranchData, VcsStashPushData, VcsStashApplyData, VcsStashDropData } from "@opencorvus-ai/sdk"
 import { boardStore, setBoardStore } from "../store/board"
 import { settingsStore } from "../store/settings"
 import { AppLog } from "../utils/log"
@@ -188,7 +190,7 @@ export async function refreshActiveProjectMetadata(changedDirectory?: string): P
 
 /** An accepted write remains accepted when only its current metadata refresh fails. */
 async function refreshMetaAfterAcceptedMutation(
-  action: "switch-branch" | "commit" | "push",
+  action: "switch-branch" | "commit" | "push" | "git",
   directory: string,
   authority: ApiAuthority,
   selectionEpoch: number,
@@ -216,6 +218,32 @@ async function refreshMetaAfterAcceptedMutation(
 // ── Diff helpers ──
 
 // VCS means Version Control System; these functions own its project-scoped branch request boundary.
+export const loadVcsStatus = (directory: string, signal?: AbortSignal) =>
+  apiJson<VcsFileStatusEntry[]>(projectScopedPath("vcs/status", directory), { signal })
+export const loadVcsLog = (directory: string, signal?: AbortSignal) =>
+  apiJson<VcsCommitLogEntry[]>(projectScopedPath("vcs/log", directory), { signal })
+export const loadVcsStashes = (directory: string, signal?: AbortSignal) =>
+  apiJson<VcsStashEntry[]>(projectScopedPath("vcs/stash", directory), { signal })
+
+async function gitWrite(directory: string, operation: string, input: object) {
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
+  const result = await apiJson<VcsInfo>(projectScopedPath("vcs/" + operation, directory), {
+    method: "POST", authority, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input), timeoutMilliseconds: null,
+  })
+  await refreshMetaAfterAcceptedMutation("git", directory, authority, epoch)
+  return result
+}
+
+export const stageVcs = (directory: string, input: VcsStageData["body"]) => gitWrite(directory, "stage", input)
+export const unstageVcs = (directory: string, input: VcsStageData["body"]) => gitWrite(directory, "unstage", input)
+export const discardVcs = (directory: string, input: VcsDiscardData["body"]) => gitWrite(directory, "discard", input)
+export const createVcsBranch = (directory: string, input: VcsCreateBranchData["body"]) => gitWrite(directory, "branch/create", input)
+export const pushVcsStash = (directory: string, input: VcsStashPushData["body"]) => gitWrite(directory, "stash", input)
+export const applyVcsStash = (directory: string, input: VcsStashApplyData["body"]) => gitWrite(directory, "stash/apply", input)
+export const dropVcsStash = (directory: string, input: VcsStashDropData["body"]) => gitWrite(directory, "stash/drop", input)
+
 export async function loadVcsBranches(
   directory = activeProjectDirectory(),
   authority = captureApiAuthority(),

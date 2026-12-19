@@ -62,6 +62,14 @@ export const RIGHT_DOCK_CATALOG: readonly RightDockPanelMeta[] = [
     multiInstance: true,
   },
   {
+    id: "problems",
+    icon: "error-reason",
+    labelKey: "problems.title",
+    tabLabelKey: "problems.title",
+    descriptionKey: "problems.description",
+    group: "inspect",
+  },
+  {
     id: "diff",
     icon: "files",
     labelKey: "right_dock.tool.review",

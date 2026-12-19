@@ -7,7 +7,7 @@ import {
   type CustomItemComponentProps,
   type VirtualizerHandle,
 } from "virtua/solid"
-import { changeGroupIdentity, summarizeChangeGroups, type ChangeGroup, type DiffTarget } from "../services/diff"
+import { changeGroupIdentity, summarizeChangeGroups, type GitReviewActions, type ChangeGroup, type DiffTarget } from "../services/diff"
 import { matchesSearchTerms } from "../services/text-search"
 import { localeTag, t, tc } from "../utils/i18n"
 import { changeGroupLabel } from "../utils/file-change-summary"
@@ -48,6 +48,7 @@ import {
 } from "../utils/review-viewed"
 
 export interface FileChangesViewProps {
+  git?: GitReviewActions
   groups: ChangeGroup[]
   directory: string
   emptyMessage: string
@@ -153,6 +154,7 @@ function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {
 }
 
 function ChangeRow(props: {
+  git?: GitReviewActions
   node: ChangeRowCollectionNode
   row: ChangeRowModel
   showScope: boolean
@@ -198,6 +200,27 @@ function ChangeRow(props: {
         <Icon name="check" size="compact" />
       </button>
       <ChangeRowContent row={props.row} showScope={props.showScope} />
+      <Show when={props.row.group.gitScope}>
+        {scope => (
+          <span class="git-row-actions" onPointerDown={event => event.stopPropagation()}
+            onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+            <Show when={scope() === "unstaged"}>
+              <button type="button" disabled={props.git?.busy} data-ui="git-discard-file"
+                aria-label={t("git_review.discard_file", { file: props.row.pathLabel })} title={t("git_review.discard")}
+                onClick={() => props.git?.discard(props.row.item.file)}>
+                <Icon name="rewind" size="compact" />
+              </button>
+            </Show>
+            <button type="button" disabled={props.git?.busy}
+              data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
+              title={t(scope() === "staged" ? "git_review.unstage" : "git_review.stage")}
+              aria-label={t(scope() === "staged" ? "git_review.unstage_file" : "git_review.stage_file", { file: props.row.pathLabel })}
+              onClick={() => props.git?.index(scope(), { paths: [props.row.item.file] })}>
+              <Icon name={scope() === "staged" ? "minimize" : "plus"} size="compact" />
+            </button>
+          </span>
+        )}
+      </Show>
     </ListboxItem>
   )
 }
@@ -260,6 +283,14 @@ export function FileChangesView(props: FileChangesViewProps) {
   const [hideReviewed, setHideReviewed] = createSignal(false)
   const [reviewedMap, setReviewedMap] = createSignal<Record<string, string>>(loadReviewedMap(props.scopeKey || ""))
   const [fileListVisible, setFileListVisible] = createSignal(true)
+  const [collapsed, setCollapsed] = createSignal(new Set<string>())
+  const showList = () => !!props.git || allRows().length > 1
+  const toggleScope = (key: string) => setCollapsed(current => {
+    const next = new Set(current)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
   const fileControlsID = createUniqueId()
   const fileListID = createUniqueId()
   const filterKeyboardHintID = createUniqueId()
@@ -293,12 +324,12 @@ export function FileChangesView(props: FileChangesViewProps) {
   )
 
   const groups = createMemo<ChangeGroup[]>(() =>
-    props.groups.filter((group) => group.changes.length > 0 || (group.unavailableReceipts?.length ?? 0) > 0),
+    props.groups.filter((group) => group.gitScope || group.changes.length > 0 || (group.unavailableReceipts?.length ?? 0) > 0),
   )
   const files = createMemo<FileChange[]>(() => groups().flatMap((group) => group.changes))
   const summary = createMemo(() => summarizeChangeGroups(groups()))
   const hasGroupLabels = createMemo(
-    () => groups().length > 1 || groups().some((group) => !!group.sessionID || !!group.agentID),
+    () => !!props.git || groups().length > 1 || groups().some((group) => !!group.sessionID || !!group.agentID),
   )
   const summaryCommitRef = createMemo(() => {
     const refs = [
@@ -431,10 +462,11 @@ export function FileChangesView(props: FileChangesViewProps) {
     return groups().flatMap((group) => {
       const key = scopedGroupKey(group)
       const rows = byGroup.get(key) ?? []
-      if (rows.length === 0) return []
+      if (rows.length === 0 && !group.gitScope) return []
       return [{ key, group, label: changeGroupLabel(group), title: groupTitle(group), rows }]
     })
   })
+  const filteredByKey = createMemo(() => new Map(filteredRows().map(row => [row.key, row])))
   const statusCounts = createMemo<Record<ChangeStatusFilter, number>>(() => {
     const counts: Record<ChangeStatusFilter, number> = {
       all: 0,
@@ -450,7 +482,7 @@ export function FileChangesView(props: FileChangesViewProps) {
     return counts
   })
   const shouldShowFilter = createMemo(() => allRows().length > 0)
-  const shouldVirtualizeRows = createMemo(() => filteredRows().length > VIRTUAL_CHANGE_ROW_THRESHOLD)
+  const shouldVirtualizeRows = createMemo(() => !props.git && filteredRows().length > VIRTUAL_CHANGE_ROW_THRESHOLD)
   const sharedVirtualGroup = createMemo(() => {
     if (!shouldVirtualizeRows() || !hasGroupLabels() || visibleGroups().length !== 1) return
     return visibleGroups()[0]
@@ -705,7 +737,7 @@ export function FileChangesView(props: FileChangesViewProps) {
         </div>
 
         <div class="changes-review-toolbar">
-          <Show when={allRows().length > 1}>
+          <Show when={showList()}>
             <Button
               type="button"
               variant="outline"
@@ -790,8 +822,8 @@ export function FileChangesView(props: FileChangesViewProps) {
             </Popover.Portal>
           </Popover.Root>
         </div>
-        <div class="changes-review-workspace" data-file-list-visible={allRows().length > 1 && fileListVisible()}>
-          <Show when={allRows().length > 1}>
+        <div class="changes-review-workspace" data-file-list-visible={showList() && fileListVisible()}>
+          <Show when={showList()}>
             <div id={fileControlsID} class="changes-file-controls" hidden={!fileListVisible()}>
               <Show when={shouldShowFilter()}>
                 <div class="changes-toolbar">
@@ -910,6 +942,8 @@ export function FileChangesView(props: FileChangesViewProps) {
                 }
               >
                 <DiffPreviewPanel
+                  git={props.git}
+                  gitScope={selectedRow()?.group.gitScope}
                   target={selectedDiffTarget()}
                   currentFilePath={selectedRow()?.item.openPath}
                   scopeKey={props.scopeKey || ""}
@@ -928,7 +962,7 @@ export function FileChangesView(props: FileChangesViewProps) {
               </Show>
             </section>
 
-            <Show when={allRows().length > 1}>
+            <Show when={showList()}>
               <aside id={fileListID} class="changes-file-pane" hidden={!fileListVisible()} aria-label={t("section.files")}>
                 <ListboxRoot<ChangeRowModel>
                   ref={listEl}
@@ -978,25 +1012,45 @@ export function FileChangesView(props: FileChangesViewProps) {
                                 <Show when={visibleGroups().find((entry) => entry.key === key)}>
                                   {(entry) => (
                                     <div class="changes-list-group" data-group-id={entry().group.id}>
-                                      <Show when={hasGroupLabels()}>
-                                        <div class="changes-group-header oc-section-heading" title={entry().title}>
-                                          <span class="changes-group-label">{entry().label}</span>
-                                          <span class="changes-group-meta">
-                                            <Show when={entry().group.commitRef}>
-                                              <span class="changes-group-commit">
-                                                {shortCommit(entry().group.commitRef)}
-                                              </span>
-                                            </Show>
-                                            <span>{entry().rows.length}</span>
-                                          </span>
-                                        </div>
+                                      <Show when={entry().group.gitScope} fallback={
+                                        <Show when={hasGroupLabels()}>
+                                          <div class="changes-group-header oc-section-heading" title={entry().title}>
+                                            <span class="changes-group-label">{entry().label}</span>
+                                            <span class="changes-group-meta">
+                                              <Show when={entry().group.commitRef}>
+                                                <span class="changes-group-commit">
+                                                  {shortCommit(entry().group.commitRef)}
+                                                </span>
+                                              </Show>
+                                              <span>{entry().rows.length}</span>
+                                            </span>
+                                          </div>
+                                        </Show>
+                                      }>
+                                        {scope => (
+                                          <div class="git-section-header">
+                                            <button type="button" aria-expanded={!collapsed().has(key)}
+                                              onClick={() => toggleScope(key)} onKeyDown={event => event.stopPropagation()}>
+                                              <Icon name={collapsed().has(key) ? "chevron" : "chevron-down"} size="compact" />
+                                              {t(scope() === "staged" ? "git_review.staged" : "git_review.changes",
+                                                { count: entry().group.changes.length.toLocaleString(localeTag()) })}
+                                            </button>
+                                            <button type="button" disabled={props.git?.busy || !entry().group.changes.length}
+                                              data-ui={scope() === "staged" ? "git-unstage-all" : "git-stage-all"}
+                                              onKeyDown={event => event.stopPropagation()}
+                                              onClick={() => props.git?.index(scope(), { paths: entry().group.changes.map(item => item.file) })}>
+                                              {t(scope() === "staged" ? "git_review.unstage_all" : "git_review.stage_all")}
+                                            </button>
+                                          </div>
+                                        )}
                                       </Show>
-                                      <div class="changes-list-chunk" data-group-id={entry().group.id} data-active="true">
-                                        <For each={entry().rows.map((row) => row.key)}>
+                                      <div class="changes-list-chunk" data-group-id={entry().group.id} data-active={String(!collapsed().has(key))}>
+                                        <For each={collapsed().has(key) ? [] : entry().rows.map((row) => row.key)}>
                                           {(rowKey) => (
-                                            <Show when={filteredRows().find((row) => row.key === rowKey)}>
+                                            <Show when={filteredByKey().get(rowKey)}>
                                               {(row) => (
                                                 <ChangeRow
+                                                  git={props.git}
                                                   node={nodeForRow(row())}
                                                   row={row()}
                                                   showScope={false}
@@ -1028,7 +1082,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                             onScrollEnd={settleVirtualRowFocus}
                           >
                             {(key) => (
-                              <Show when={filteredRows().find((row) => row.key === key)}>
+                              <Show when={filteredByKey().get(key)}>
                                 {(row) => (
                                   <ChangeRow
                                     node={nodeForRow(row())}

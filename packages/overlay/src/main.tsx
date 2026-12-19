@@ -60,6 +60,9 @@ import { FileExplorerPanel } from "./components/FileExplorerPanel"
 import { FileChangesPanel } from "./components/FileChangesPanel"
 import { TerminalPanel } from "./components/TerminalPanel"
 import { WorkspaceSearchPanel } from "./components/WorkspaceSearchPanel"
+import { ProblemsPanel } from "./components/ProblemsPanel"
+import { workspaceProblems, type EditorLocation } from "./services/lsp"
+import { problemCountLabel } from "./utils/problem-label"
 import { removePtySession, terminalTabState, terminalTabStates } from "./services/pty"
 import { requestWorkspaceSearch } from "./services/workspace-search"
 import { openQuickOpenDialog } from "./components/QuickOpenDialog"
@@ -2383,6 +2386,13 @@ function reopenLastClosedRightDockTab(): void {
   openRightDockPanel(payload.panel)
 }
 
+function openProblemLocation(location: EditorLocation) {
+  const directory = activeDirectory().trim()
+  if (directory) void openFileEditor(location.path, { directory }, {
+    startLine: location.line, endLine: location.line, startColumn: location.character,
+  })
+}
+
 function rightDockViewElement(tabID: string): HTMLElement | null {
   const fixed: Partial<Record<RightDockPanel, string>> = {
     requirements: "centerWorkbenchRequirements",
@@ -2391,6 +2401,7 @@ function rightDockViewElement(tabID: string): HTMLElement | null {
     explorer: "centerWorkbenchExplorer",
     search: "centerWorkbenchSearch",
     diff: "centerWorkbenchDiff",
+    problems: "centerWorkbenchProblems",
     browser: "centerWorkbenchBrowser",
     screenshots: "centerWorkbenchScreenshots",
     subagent: "centerWorkbenchSubagent",
@@ -4211,6 +4222,12 @@ function OverlayRoot() {
             return undefined
           }}
           badgeForTab={(tab): RightDockTabBadge | undefined => {
+            if (tab.panel === "problems") {
+              const { totalErrors, totalWarnings } = workspaceProblems(activeDirectory().trim())
+              if (totalErrors || totalWarnings) return {
+                dot: totalErrors ? "bad" : "warn", title: problemCountLabel(totalErrors, totalWarnings),
+              }
+            }
             if (tab.panel === "file") {
               return isFileTabDirty(tab.id) ? { dot: "warn", title: t("file_editor.unsaved") } : undefined
             }
@@ -4376,6 +4393,21 @@ function OverlayRoot() {
                   })
                 }}
               />
+            </div>
+          </TabPanel>
+          <TabPanel
+            value="problems"
+            forceMount={isRightDockPanelOpen("problems")}
+            class="center-workbench-view"
+            id="centerWorkbenchProblems"
+            data-workbench-view="problems"
+            data-open={String(isRightDockPanelOpen("problems"))}
+            data-active={String(isRightDockTabVisible("problems"))}
+            data-split-role={rightDockSplitRole("problems")}
+          >
+            <div class="center-workbench-activity">
+              <ProblemsPanel active={() => isRightDockTabVisible("problems")}
+                directory={activeDirectory} onNavigateToLocation={openProblemLocation} />
             </div>
           </TabPanel>
           <TabPanel
@@ -4638,6 +4670,8 @@ function OverlayRoot() {
                 <div class="center-workbench-activity chat-file-editor-activity file-editor-mount">
                   <FileEditorPane
                     tabID={tabID}
+                    onNavigateToLocation={openProblemLocation}
+                    onOpenProblems={() => openRightDockPanel("problems")}
                     active={() => isRightDockTabVisible(tabID)}
                     onCloseTab={() => closeRightDockTab(tabID)}
                     onTextShortcutsChange={(shortcuts) => {

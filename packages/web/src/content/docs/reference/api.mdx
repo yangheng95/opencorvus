@@ -141,11 +141,30 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | PATCH | `/project/{projectID}` | Update project Body: `commands`, `icon`, `name`; Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | Get VCS info Errors: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
 | POST | `/vcs/branch` | Switch local VCS branch Body: `branch`; Errors: `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
+| POST | `/vcs/branch/create` | Create and switch to a Git branch Body: `name`, `startPoint`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.createBranch` |
 | GET | `/vcs/branches` | List local VCS branches Errors: `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.branches` |
-| POST | `/vcs/commit` | Commit current VCS changes Body: `expectedBranch`, `message`; Errors: `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
+| POST | `/vcs/commit` | Commit current VCS changes Body: `expectedBranch`, `message`, `stageAll`; Errors: `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
 | POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI Body: `sessionID`, `taskID`; Errors: `UnknownError`. | `vcs.commitMessage.stream` |
 | GET | `/vcs/diff` | Get VCS diff Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.diff` |
+| POST | `/vcs/discard` | Discard selected working tree changes Body: `includeUntracked`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.discard` |
+| GET | `/vcs/log` | List recent Git commits Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
 | POST | `/vcs/push` | Push current VCS branch Body: `expectedBranch`; Errors: `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
+| POST | `/vcs/stage` | Stage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
+| GET | `/vcs/stash` | List Git stashes Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
+| POST | `/vcs/stash` | Stash working tree changes Body: `includeUntracked`, `message`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
+| POST | `/vcs/stash/apply` | Apply or pop a Git stash Body: `pop`, `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashApply` |
+| POST | `/vcs/stash/drop` | Drop a Git stash Body: `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashDrop` |
+| GET | `/vcs/status` | List working tree and index status Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.status` |
+| POST | `/vcs/unstage` | Unstage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.unstage` |
+
+### Language services
+
+| Method | Path | Summary | operationId |
+|---|---|---|---|
+| POST | `/lsp/definition` | Find workspace definitions at a one-based position Body: `character`, `content`, `line`, `path`; Errors: `BadRequestError`, `UnknownError`. | `lsp.definition` |
+| POST | `/lsp/diagnostics` | Check a file or unsaved editor buffer Body: `content`, `path`; Errors: `BadRequestError`, `UnknownError`. | `lsp.diagnostics` |
+| POST | `/lsp/hover` | Read type information and documentation at a one-based position Body: `character`, `content`, `line`, `path`; Errors: `BadRequestError`, `UnknownError`. | `lsp.hover` |
+| POST | `/lsp/problems` | Inspect up to 200 workspace files for errors and warnings Body: `limit`, `paths`; Errors: `BadRequestError`, `UnknownError`. | `lsp.problems` |
 
 ### Task / Orchestrator
 

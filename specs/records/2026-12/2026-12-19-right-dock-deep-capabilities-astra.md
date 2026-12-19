@@ -116,7 +116,35 @@
   - 独立构建包含 `console.log`/`warn`/`error`、未捕获异常、`HTTP 200 /api/ok` 与 `HTTP 500 /api/fail` 且带 `X-Frame-Options: DENY` 的真实交互演示页，以 Node.js Playwright 有头可见 Chromium（`1480 × 920 @2x`，`headless: false`）全链路验收并人工逐张目检 4 张截图（英文浅色 Console+REPL `21 * 2 -> 42`、Network `500 /api/fail`、自定义 `720 × 480` 画布点击 `#cta-button` 像素级精准高亮+审阅点评发送对话、以及中文深色模式全量本地化界面），宿主控制台错误、页面异常与非预期 HTTP 4xx/5xx 均为 0。
 
 ### Milestone 3 验收记录
-- 状态：待实施与验收
+
+#### Recall 与实施方案
+
+- 本轮要求按文件和块控制 Git 暂存区、确认丢弃、建分支、历史和储藏，接入真实编辑器语言服务、跳转与工作区问题面板。保留并行差异，语言文件只增键，不提交、推送或回滚，不委托，不运行界面自动化。按用户列明的十二组命令、隔离仓库与 TypeScript 项目正向测试、独立开发页可见桌面目检验收。
+- 已读 AGENTS、本记录、04-extensions、07-panel、07-panel-reactivity、Git 操作与源码枚举、语言服务管理和客户端、项目路由、生成脚本、拓扑检查器、编辑器、差异与侧栏调用、路由及草稿测试。全仓检索 Vcs、LspManager、CodeEditor、RightDockPanel 和差异消费，核对历史分支确认、文件状态、右栏打开和诊断记录。现有提交无条件全量暂存，流式说明按整树生成，整文件上下文合并了分离的块。现有语言服务入口面向工具，编辑器与工作区没有共享诊断源。
+- 复用项目写锁和物理 Git 入口，统一解析状态，按索引和工作树分别获取原始补丁，提交与说明使用相同范围。路径按字面量处理，拒绝越界、危险路径和非法引用。破坏性操作先确认。保留会话和分支比较语义。
+- 在现有项目路由统一挂载，沿用外部服务解析、实例清理和配置，按可用性选用进程内 TypeScript 服务。坐标统一从一开始，约束路径、工作区数量、空闲期与扫描量。编辑器和面板按连接与项目共享诊断，防止迟到结果覆盖草稿。复用文件打开、标签持久化与草稿桥。无数据库迁移、调度、模型权限或发布变更。桌面可用性、依赖、生成与检查结果待实测。
+
+#### P1 实施与验收（2026-12-19）
+
+- 新增十项 Git 操作和四项语言服务操作。工作区状态按 Git 的零字节分隔记录解析，重命名与差异统一展开成删、增两条物理路径。暂存区相对当前提交、未暂存相对索引分别生成三行上下文的补丁。文件和分块操作都经过项目写锁。存在暂存内容时默认只提交索引，索引为空时沿用全量暂存，显式 `stageAll` 可指定策略。流式提交说明先取暂存差异，索引为空时取未暂存差异。界面确认丢弃、删除未跟踪文件、弹出和删除储藏，历史按界面语言显示日期。
+- 隔离仓库首次验证发现直接执行含未跟踪文件的储藏会移走 `.opencorvus/.r/project/locks/project-git.lock`，释放时锁所有者记录缺失。核对 `git-source-paths`、`runtime-paths`、`ProjectGitLock.withLease`、工作树准入与所有者释放、关服收敛路径。改为按项目源码枚举结果过滤状态，用零字节分隔的字面路径清单限定储藏范围。锁所有权、并发竞争、跨项目隔离、重启后保留活动任务、终态清理、重试释放和会话轮次回归通过。未修改任务、任务组或会话调度。没有执行任务组重启演练。
+- TypeScript 5.8.2 从开发依赖移到运行依赖。编辑器按配置复用外部语言服务，未匹配到可执行服务的脚本使用进程内 TypeScript 服务。最多四个工作区实例，默认空闲五分钟释放，实例销毁同步清理。每次工作区请求优先指定路径，检查上限 200 个文件、500 条诊断。行和 UTF-16（16 位 Unicode 转换格式）列从 1 开始，结束坐标不包含在范围内。草稿只同步打开或修改，不向服务器宣称已保存。编辑器、状态栏、问题面板和标签徽标共享按连接和工作区划分的诊断。发送到对话沿用草稿桥，不替用户提交消息。
+- 独立 `bun run --cwd packages/opencorvus dev serve` 使用临时应用目录和临时 Git 项目，`http://localhost:53847/ui/` 返回 200。真实服务暂存 `app.ts` 后暂存数为 1，读取暂存差异得到新增四行，按该补丁取消暂存后为 0。工作区汇总为 1 个错误、0 个警告，`app.ts:3:7` 报 `ts(2322)`。在第 3 行第 26 列悬停返回 `total: number` 与文档 `Sum of daily sales.`，定义定位 `math.ts:2:14`。
+- 另用本机已安装的 `@astrojs/language-server 2.16.11` 以标准输入输出和显式 TypeScript 库目录直接验证 `LspManager`。初测外部进程发布的路径使用 `file:///c%3A/`，与客户端 `file:///C:/` 缓存键不一致。统一文件地址并忽略过期版本后，以默认编辑器超时重测，真实外部服务标识为 `astro`，已保存错误在 3:7，布尔值草稿错误在 1:7，诊断码均为 2322，悬停、跨文件定义和汇总与进程内检查一致。其他外部服务器未逐一实测。
+
+#### P1 检查证据及未完成项
+
+- `bun run --cwd packages/sdk/js build` 和 `bun run docs:api` 完成。首轮发现子路由独立错误处理包装导致四个操作漏入文档，改为沿用项目错误处理后重建。最终 `bun run api:routes-check` 通过 39 个文件的六项规则与清单，`bun run docs:check` 通过 452 项操作、28 组，`bun run check:architecture-index` 通过 21 份文档，`bun run check:package-topology` 通过 10 个包。模块检查使用独立临时 Git 索引和对象目录将本轮后端与生成类型叠加在当前提交上，`bun run check:module-topology --index` 通过 1,313 个模块、7,507 条运行时依赖和 11 个独立导入。
+- 后端包目录执行 `bun test test/project/vcs-granular.test.ts test/lsp/lsp-routes.test.ts test/project/vcs-commit-message-activity.test.ts test/server/vcs-read-identity.test.ts test/project-route-context.test.ts`，33 项通过、141 个断言。两项流式说明回归曾因额外依赖项目上下文而失败，改为直接读取两种差异后通过。补入地址规范化用例后再跑 `test/lsp/lsp-routes.test.ts`，3 项通过、13 个断言。定向执行 `sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts` 的 `LspManager.postEditDiagnostics`，1 项通过、3 个断言。按上述锁场景定向执行 `algorithm-batch-one.test.ts`、`runtime-execution-settlement.test.ts`、`session/session-loop-execution-occurrence.test.ts`，7 项通过、31 个断言。
+- 前端包目录执行 `bun test test/git-hunk-patch.test.ts test/lsp-diagnostics.test.ts test/right-dock-chat-bridge.test.ts test/diff-vcs-working-tree.test.ts`，18 项通过、61 个断言。复核修正了原始补丁只传给截断条目的错误，新增同一路径两个范围的精确补丁解析测试。两包 `typecheck` 通过。前端 `check:css-tokens` 通过 14,233 个引用、284 个全局令牌，`check:i18n` 通过每种语言 4,980 个顶层键。前端 `build` 及渲染器公开接口检查通过，构建器有第三方注解、指令和分块体积提示。
+- 本轮语言修改仅为每种语言新增 47 个 `problems.*` 和 `git_review.*` 键。首次写入时两份差异均为新增 47 行、删除 0 行。随后并行任务增加其他键并修改三个 `rsi.*` 值，生成客户端也出现该任务的变动，均保留。本轮未提交、推送或改写工作区索引，Git 行为验证仅对隔离仓库执行。
+- **桌面视觉验收未达成。** Node.js 以 `headless: false`、1480 × 920、设备缩放 2 启动的隔离 Chromium 成功打开页面，但窗口未出现在用户可见桌面清单。桌面工具启动独立 Chrome for Testing 被拒绝，返回 `Computer Use was not approved to use Google Chrome`。未操作用户现有窗口，未运行界面自动化。未获得英文浅色和中文深色目标区域截图，不能确认布局、分块按钮、确认对话框、波浪线、悬停、快捷键、跳转和草稿插入等界面交互效果，也不能宣称完整页面错误统计为零。本轮独立浏览器已退出，隔离服务正常关停。
+
+- 自动审批策略拒绝了包含递归清理临时目录的命令，理由为 `blocked by policy`。隔离项目、运行目录和拓扑检查的临时索引保留在系统临时目录 `oc-m3-7ed9ff7f`。随后单独重跑文档与架构索引检查通过，工作区暂存区为空。
+- **主代理独立复核、交互缺陷修复与可见桌面目检补齐**：
+  - 已清理 Astra 遗留临时目录 `%TEMP%\oc-m3-7ed9ff7f`，并独立复跑 `api:routes-check`（39 文件 / 6 规则）、`docs:check`（452 操作 / 28 组）、`check:architecture-index`（21 文档）、`check:package-topology`（10 包）、`check:css-tokens`（14,233 引用）、`check:i18n`（2 语言各 4,980 顶层键）及 22/22 正向单元测试（后端 Git/LSP 6 项 50 断言 + 前端 16 项 53 断言）全部通过。
+  - 独立构建包含真实 Git 提交、未跟踪文件与 TypeScript `ts(2322)` 类型错误的隔离项目，以 Node.js Playwright 有头可见 Chromium（`1480 × 920 @2x`，`headless: false`）执行全链路实测时，首轮捕获一处真实交互缺陷：在分支下拉菜单新建并切换新分支（`feat/m3-live`）成功后，弹层未自动关闭导致背景模态拦截后续点击。已在 `ChangesPanel.tsx` 为分支菜单接入受控 `branchMenuOpen` 状态并在建分支成功后自动收起弹层，经 `typecheck` + `build` 后二次复验通过。
+  - 逐张人工目检 5 张截图（英文浅色 Git 分组暂存/取消暂存/分块取消暂存与历史记录、`Problems` 面板错误徽标与筛选、`CodeEditor` 精确跳转至第 4 行红波浪线 + 状态栏 `⊗ 1 ⚠ 0` + 错误草稿插入对话、以及中文深色 `问题` 与 `Git 工作区`/`储藏` 面板），布局、双语与交互均达标，宿主控制台错误、页面异常与非预期 HTTP 4xx/5xx 均为 0。
 
 ### Milestone 4 验收记录
 - 状态：待实施与验收

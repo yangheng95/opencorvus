@@ -1,0 +1,99 @@
+import { createSignal } from "solid-js"
+import type {
+  EditorDiagnostic,
+  WorkspaceProblems,
+  LspDiagnosticsData,
+  LspDiagnosticsResponse,
+  LspHoverData,
+  LspHoverResponse,
+  LspDefinitionResponse,
+  LspProblemsData,
+} from "@opencorvus-ai/sdk"
+import { apiJson, captureApiAuthority } from "./api"
+import { projectScopedPath } from "./project-directory"
+import { countDiagnosticSeverities } from "../utils/lsp-diagnostics"
+
+export type EditorLocation = { path: string; line: number; character: number }
+type Document = LspDiagnosticsData["body"]
+type Position = LspHoverData["body"]
+
+function request<T>(directory: string, operation: string, data: object, signal?: AbortSignal) {
+  return apiJson<T>(projectScopedPath("lsp/" + operation, directory), {
+    authority: captureApiAuthority(),
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export const fetchLspDiagnostics = (directory: string, input: Document, signal?: AbortSignal) =>
+  request<LspDiagnosticsResponse>(directory, "diagnostics", input, signal)
+export const fetchLspHover = (directory: string, input: Position, signal?: AbortSignal) =>
+  request<LspHoverResponse>(directory, "hover", input, signal)
+export const fetchLspDefinition = (directory: string, input: Position, signal?: AbortSignal) =>
+  request<LspDefinitionResponse>(directory, "definition", input, signal)
+export const fetchWorkspaceProblems = (directory: string, input: LspProblemsData["body"], signal?: AbortSignal) =>
+  request<WorkspaceProblems>(directory, "problems", input, signal)
+
+// One record per path. A live buffer owns its slot even when it has zero issues.
+type Entry = WorkspaceProblems["files"][number] & { owner?: symbol }
+const [workspace, setWorkspace] = createSignal({ scope: "", entries: new Map<string, Entry>() })
+
+export function diagnosticScope(directory: string) {
+  return JSON.stringify([captureApiAuthority().revision, directory])
+}
+
+function update(scope: string, fn: (entries: Map<string, Entry>) => void) {
+  setWorkspace((previous) => {
+    const entries = new Map(previous.scope === scope ? previous.entries : undefined)
+    fn(entries)
+    return { scope, entries }
+  })
+}
+
+export function editorDiagnostics(scope: string, path: string) {
+  const state = workspace()
+  return state.scope === scope ? state.entries.get(path) : undefined
+}
+
+export function claimEditorDiagnostics(scope: string, path: string) {
+  const owner = Symbol()
+  function publish(diagnostics: EditorDiagnostic[]) {
+    update(scope, (entries) =>
+      entries.set(path, { path, owner, diagnostics, ...countDiagnosticSeverities(diagnostics) }),
+    )
+  }
+  publish([])
+  return {
+    publish,
+    release() {
+      setWorkspace((state) => {
+        if (state.scope !== scope || state.entries.get(path)?.owner !== owner) return state
+        const entries = new Map(state.entries)
+        entries.delete(path)
+        return { scope, entries }
+      })
+    },
+  }
+}
+
+export function publishWorkspaceProblems(scope: string, result: WorkspaceProblems) {
+  update(scope, (entries) => {
+    for (const [file, item] of entries) if (!item.owner) entries.delete(file)
+    for (const file of result.files) if (!entries.has(file.path)) entries.set(file.path, file)
+  })
+}
+
+export function workspaceProblems(directory: string): WorkspaceProblems {
+  const state = workspace()
+  const files =
+    state.scope === diagnosticScope(directory)
+      ? [...state.entries.values()].filter((item) => item.diagnostics.length)
+      : []
+  return {
+    files,
+    totalErrors: files.reduce((n, file) => n + file.errors, 0),
+    totalWarnings: files.reduce((n, file) => n + file.warnings, 0),
+  }
+}

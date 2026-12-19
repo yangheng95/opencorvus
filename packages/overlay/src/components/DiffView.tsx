@@ -4,6 +4,8 @@
 // render the same visuals from a single source.
 
 import { diffChars } from "diff"
+import { parseUnifiedHunks, buildSingleHunkPatch, type UnifiedHunk } from "../utils/git-hunk-patch"
+import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
 import { VList } from "virtua/solid"
@@ -71,6 +73,7 @@ export type FileChangeEvidence =
   | { kind: "incomplete"; reason: FileChangeIncompleteReason; receipts: readonly FileChangeReceipt[] }
 
 export interface FileChange {
+  gitPatch?: string
   /** Comparison identity; a rename includes both original and target labels. */
   file: string
   /** Actual current-file destination, resolved within the owning project. */
@@ -607,6 +610,8 @@ export function ChangeLineStats(props: { additions: number | null; deletions: nu
 // ── DiffView component ──
 
 interface DiffViewProps {
+  git?: GitReviewActions
+  gitScope?: GitScope
   item: FileChange
   editLabel?: string
   onOpenLine?: (line: number, options?: { split?: boolean }) => void
@@ -650,6 +655,9 @@ export function DiffView(props: DiffViewProps) {
       {(value) => (
         <div class="diff-comparison">
           <TextDiffView
+            git={props.git}
+            gitScope={props.gitScope}
+            gitPatch={props.item.gitPatch}
             before={value().before}
             after={value().after}
             path={props.item.openPath}
@@ -756,6 +764,9 @@ const lineEndingLabels = {
 
 /** Read-only comparison of actual text values, independent of persisted change receipts. */
 export function TextDiffView(props: {
+  git?: GitReviewActions
+  gitScope?: GitScope
+  gitPatch?: string
   before: string
   after: string
   path?: string
@@ -823,8 +834,45 @@ export function TextDiffView(props: {
     setActiveHunkIndex(-1)
     setActiveCommentTarget(null)
   }, { defer: true }))
-  const endings = createMemo(() => compareLineEndings(props.before, props.after))
+  const gitLines = createMemo(() => {
+    const first = new Map<RichDiffLine, UnifiedHunk>()
+    const hunks = parseUnifiedHunks(props.gitPatch ?? "")
+    const lines = hunks.flatMap((hunk, hunkIndex) => {
+      let left = hunk.oldStart
+      let right = hunk.newStart
+      const rows: RichDiffLine[] = []
+      for (const line of hunk.lines) {
+        if (line.startsWith("\\")) continue
+        const kind = line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "context"
+        rows.push({ kind, hunkIndex, left: kind === "add" ? "" : left++, right: kind === "del" ? "" : right++,
+          text: line.slice(1).replace(/\r$/, "") })
+      }
+      if (rows[0]) first.set(rows[0], hunk)
+      return rows
+    })
+    return { lines, first, hunkCount: hunks.length }
+  })
+  const gitHeader = (line?: RichDiffLine) => (
+    <Show when={line && gitLines().first.get(line)}>
+      {hunk => (
+        <div class="git-hunk-header">
+          <code>{hunk().header}</code>
+          <Show when={props.gitScope}>
+            {scope => (
+              <Button type="button" variant="outline" tone="neutral" size="sm" disabled={props.git?.busy}
+                data-ui={scope() === "staged" ? "git-unstage-hunk" : "git-stage-hunk"}
+                onClick={() => props.git?.index(scope(), { patch: buildSingleHunkPatch(props.path!, hunk()) })}>
+                {t(scope() === "staged" ? "git_review.unstage_hunk" : "git_review.stage_hunk")}
+              </Button>
+            )}
+          </Show>
+        </div>
+      )}
+    </Show>
+  )
+  const endings = createMemo(() => props.gitPatch ? undefined : compareLineEndings(props.before, props.after))
   const richDiff = createMemo(() => {
+    if (props.gitPatch) return gitLines()
     if (endings()) return { lines: [] as RichDiffLine[], hunkCount: 0 }
     return buildRichDiffLines(props.before, props.after, { ignoreWhitespace: ignoreWhitespace() })
   })
@@ -927,7 +975,7 @@ export function TextDiffView(props: {
             </Button>
           </div>
         </Show>
-        <Show when={!endings() && (hasChanges() || ignoreWhitespace())}>
+        <Show when={!props.gitPatch && !endings() && (hasChanges() || ignoreWhitespace())}>
           <Button
             type="button"
             variant={ignoreWhitespace() ? "outline" : "ghost"}
@@ -1015,6 +1063,7 @@ export function TextDiffView(props: {
                         line.kind === "skip" ? (
                           <DiffContext lines={line.lines} />
                         ) : (
+                          <>{gitHeader(line)}
                           <DiffLineRow
                             line={line}
                             activeHunk={line.hunkIndex !== undefined && line.hunkIndex === activeHunkIndex()}
@@ -1036,7 +1085,7 @@ export function TextDiffView(props: {
                               setActiveCommentTarget(null)
                             }}
                             onCancelComment={() => setActiveCommentTarget(null)}
-                          />
+                          /></>
                         )
                       }
                     </For>
@@ -1056,6 +1105,7 @@ export function TextDiffView(props: {
                     row.kind === "skip" ? (
                       <SplitDiffContext rows={row.rows} />
                     ) : (
+                      <>{gitHeader(row.left ?? row.right)}
                       <SplitDiffRowView
                         row={row}
                         activeHunk={row.hunkIndex !== undefined && row.hunkIndex === activeHunkIndex()}
@@ -1077,7 +1127,7 @@ export function TextDiffView(props: {
                           setActiveCommentTarget(null)
                         }}
                         onCancelComment={() => setActiveCommentTarget(null)}
-                      />
+                      /></>
                     )
                   }
                 </For>

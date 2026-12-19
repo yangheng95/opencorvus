@@ -2,11 +2,16 @@ import { indentUnit } from "@codemirror/language"
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
-import { highlightTrailingWhitespace, highlightWhitespace, keymap, runScopeHandlers } from "@codemirror/view"
+import { highlightTrailingWhitespace, highlightWhitespace, hoverTooltip, keymap, runScopeHandlers } from "@codemirror/view"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, on, onCleanup, onMount, Show, splitProps, type JSX } from "solid-js"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
+import { Icon } from "./Icon"
+import { lintGutter, setDiagnostics } from "@codemirror/lint"
+import { claimEditorDiagnostics, diagnosticScope, editorDiagnostics, fetchLspDefinition, fetchLspDiagnostics, fetchLspHover, type EditorLocation } from "../../services/lsp"
+import { lineColToOffset } from "../../utils/lsp-diagnostics"
+import { problemCountLabel } from "../../utils/problem-label"
 import {
   codeEditorIndentString,
   cycleCodeEditorIndent,
@@ -120,6 +125,10 @@ export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>
   path: string
   ariaLabel: string
   onValueChange: (value: string) => void
+  directory?: string
+  savedRevision?: unknown
+  onNavigateToLocation?: (location: EditorLocation) => void
+  onOpenProblems?: () => void
   onNavigationReady?: (navigation: CodeEditorNavigation | undefined) => void
   onSelectionInfoChange?: (info: CodeEditorSelectionInfo) => void
   initialSearchQuery?: CodeEditorSearchQuery
@@ -141,6 +150,10 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     "path",
     "ariaLabel",
     "onValueChange",
+    "directory",
+    "savedRevision",
+    "onNavigateToLocation",
+    "onOpenProblems",
     "onNavigationReady",
     "onSelectionInfoChange",
     "initialSearchQuery",
@@ -322,6 +335,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       scrollTo: initialReadingPosition?.scroll,
       parent: host,
       extensions: [
+        ...(local.directory ? editorServices : []),
         basicSetup,
         onGoToLineShortcut ? keymap.of(goToLineBindings.map((binding) => ({
           ...binding,
@@ -522,6 +536,123 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     applyingExternalValue = false
   })
 
+  const [languageError, setLanguageError] = createSignal(false)
+  const diagnostics = () => local.directory ? editorDiagnostics(diagnosticScope(local.directory), local.path) : undefined
+  const documentRequest = (editor: EditorView, offset: number) => {
+    const doc = editor.state.doc
+    const row = doc.lineAt(offset)
+    return { path: local.path, line: row.number, character: offset - row.from + 1, content: doc.toString() }
+  }
+  let hover: AbortController | undefined
+  let navigate: AbortController | undefined
+  async function goToDefinition(editor: EditorView, offset: number) {
+    const directory = local.directory
+    if (!directory || !editor.state.wordAt(offset)) return
+    navigate?.abort()
+    navigate = new AbortController()
+    const { signal } = navigate
+    const doc = editor.state.doc
+    try {
+      const { locations } = await fetchLspDefinition(directory, documentRequest(editor, offset), signal)
+      if (!signal.aborted && locations[0] && editor.state.doc === doc) local.onNavigateToLocation?.(locations[0])
+    } catch {
+      if (!signal.aborted) setLanguageError(true)
+    }
+  }
+  const editorServices = [
+    lintGutter(),
+    keymap.of([{ key: "F12", run(editor) {
+      if (!local.directory) return false
+      void goToDefinition(editor, editor.state.selection.main.head)
+      return true
+    } }]),
+    EditorView.domEventHandlers({
+      mousedown(event, editor) {
+        if (!(event.ctrlKey || event.metaKey) || event.button !== 0 || !local.directory) return false
+        const offset = editor.posAtCoords({ x: event.clientX, y: event.clientY })
+        if (offset === null || !editor.state.wordAt(offset)) return false
+        event.preventDefault()
+        void goToDefinition(editor, offset)
+        return true
+      },
+    }),
+    hoverTooltip(async (editor, offset) => {
+      const directory = local.directory
+      const word = editor.state.wordAt(offset)
+      if (!directory || !word) return null
+      hover?.abort()
+      hover = new AbortController()
+      const { signal } = hover
+      const doc = editor.state.doc
+      try {
+        const result = await fetchLspHover(directory, documentRequest(editor, offset), signal)
+        if (signal.aborted || editor.state.doc !== doc || !result.found || !result.contents) return null
+        const contents = result.contents
+        return {
+          pos: word.from, end: word.to, above: true,
+          create() {
+            const dom = document.createElement("div")
+            dom.className = "editor-type-tooltip"
+            dom.textContent = contents
+            return { dom }
+          },
+        }
+      } catch {
+        if (!signal.aborted) setLanguageError(true)
+        return null
+      }
+    }),
+  ]
+
+  createEffect(() => {
+    const directory = local.directory
+    const path = local.path
+    const editor = view
+    if (!directory || !editor) return
+    const scope = diagnosticScope(directory)
+    const slot = claimEditorDiagnostics(scope, path)
+    onCleanup(() => {
+      hover?.abort()
+      navigate?.abort()
+      slot.release()
+    })
+    let saved: CodeEditorProps["savedRevision"]
+    let initial = true
+    createEffect(() => {
+      const content = local.value
+      const immediate = initial || saved !== local.savedRevision
+      initial = false
+      saved = local.savedRevision
+      const controller = new AbortController()
+      const timer = setTimeout(async () => {
+        try {
+          const result = await fetchLspDiagnostics(directory, { path, content }, controller.signal)
+          if (controller.signal.aborted) return
+          setLanguageError(false)
+          slot.publish(result.diagnostics)
+        } catch {
+          if (controller.signal.aborted) return
+          setLanguageError(true)
+          slot.publish([])
+        }
+      }, immediate ? 0 : 450)
+      onCleanup(() => {
+        clearTimeout(timer)
+        controller.abort()
+      })
+    })
+    createEffect(() => {
+      const items = editorDiagnostics(scope, path)?.diagnostics ?? []
+      const doc = editor.state.doc
+      editor.dispatch(setDiagnostics(editor.state, items.map(item => {
+        const from = lineColToOffset(doc, item.line, item.character)
+        const to = Math.max(from, lineColToOffset(doc, item.endLine, item.endCharacter))
+        return { from, to, severity: item.severity, message: item.message,
+          source: [item.source, item.code].filter(value => value !== undefined).join(" ") }
+      })))
+    })
+  })
+
   // Apply navigation against the synchronized value. A completed reveal keeps
   // its identity through later draft edits, so typing owns the cursor again.
   createEffect(() => {
@@ -564,6 +695,18 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         }}
       />
       <div class="file-editor-language">
+        <Show when={local.directory}>
+          <button type="button" class="file-editor-status-item editor-problem-count"
+            data-ui="code-editor-problems-badge" onClick={() => local.onOpenProblems?.()}
+            title={languageError() ? t("problems.failed") : t("problems.title")}
+            aria-label={problemCountLabel(diagnostics()?.errors ?? 0, diagnostics()?.warnings ?? 0)}>
+            <Icon name="status-failed" size="compact" />
+            {(diagnostics()?.errors ?? 0).toLocaleString(localeTag())}
+            <Icon name="error-reason" size="compact" />
+            {(diagnostics()?.warnings ?? 0).toLocaleString(localeTag())}
+            <Show when={languageError()}>!</Show>
+          </button>
+        </Show>
         <button
           type="button"
           class="file-editor-status-item file-editor-status-cursor"

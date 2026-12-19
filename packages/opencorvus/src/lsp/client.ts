@@ -52,7 +52,8 @@ function abortErrorFromSignal(signal: AbortSignal): Error {
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
 
 export function filePathToUri(filePath: string): string {
-  return pathToFileURL(path.resolve(filePath)).href
+  const resolved = path.resolve(filePath)
+  return pathToFileURL(process.platform === "win32" ? resolved.replace(/^[a-z]:/, drive => drive.toUpperCase()) : resolved).href
 }
 
 export function uriToFilePath(uri: string): string {
@@ -61,6 +62,12 @@ export function uriToFilePath(uri: string): string {
   } catch {
     return uri
   }
+}
+
+/** Servers may percent-encode a Windows drive colon and lowercase the drive letter. */
+export function canonicalDocumentUri(uri: string): string {
+  const file = uriToFilePath(uri)
+  return path.isAbsolute(file) ? filePathToUri(file) : uri
 }
 
 export function languageIdForPath(filePath: string): string {
@@ -392,10 +399,12 @@ export class LspClient {
         return
       }
       if (message.method === "textDocument/publishDiagnostics" && message.params && typeof message.params === "object") {
-        const params = message.params as { uri?: string; diagnostics?: LspDiagnostic[] }
+        const params = message.params as { uri?: string; diagnostics?: LspDiagnostic[]; version?: number }
         if (typeof params.uri === "string" && Array.isArray(params.diagnostics)) {
-          this.diagnosticsByUri.set(params.uri, params.diagnostics)
-          for (const notify of this.diagnosticWaiters.get(params.uri) ?? []) notify()
+          const uri = canonicalDocumentUri(params.uri)
+          if (typeof params.version === "number" && params.version < (this.documentVersions.get(uri) ?? 0)) return
+          this.diagnosticsByUri.set(uri, params.diagnostics)
+          for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
         }
       }
     }
@@ -415,10 +424,11 @@ export class LspClient {
     }
   }
 
-  async syncDocument(filePath: string, text: string): Promise<string> {
+  async syncDocument(filePath: string, text: string, saved = true): Promise<string> {
     await this.ready()
     const uri = filePathToUri(filePath)
     const prev = this.documentVersions.get(uri)
+    if (!saved) this.diagnosticsByUri.delete(uri)
     if (prev === undefined) {
       this.documentVersions.set(uri, 1)
       this.sendNotification("textDocument/didOpen", {
@@ -437,7 +447,7 @@ export class LspClient {
         contentChanges: [{ text }],
       })
     }
-    this.sendNotification("textDocument/didSave", {
+    if (saved) this.sendNotification("textDocument/didSave", {
       textDocument: { uri },
       text,
     })
@@ -507,9 +517,9 @@ export class LspClient {
     return out
   }
 
-  async definition(filePath: string, text: string, position: LspPosition, signal?: AbortSignal): Promise<unknown> {
+  async definition(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
     signal?.throwIfAborted()
-    const uri = await this.syncDocument(filePath, text)
+    const uri = await this.syncDocument(filePath, text, saved)
     return this.sendRequest("textDocument/definition", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
@@ -534,9 +544,9 @@ export class LspClient {
     )
   }
 
-  async hover(filePath: string, text: string, position: LspPosition, signal?: AbortSignal): Promise<unknown> {
+  async hover(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
     signal?.throwIfAborted()
-    const uri = await this.syncDocument(filePath, text)
+    const uri = await this.syncDocument(filePath, text, saved)
     return this.sendRequest("textDocument/hover", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 

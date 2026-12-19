@@ -256,6 +256,8 @@ export function FileEditorPane(props: {
   active: () => boolean
   onTextShortcutsChange: (shortcuts: FileEditorTextShortcuts | undefined) => void
   onCloseTab?: () => Promise<boolean>
+  onNavigateToLocation: (location: import("../services/lsp").EditorLocation) => void
+  onOpenProblems: () => void
 }) {
   const tabTarget = () => fileTargetForTab(props.tabID)
   function ownsFileTarget(candidate: FileEditorTarget): boolean {
@@ -2095,6 +2097,10 @@ export function FileEditorPane(props: {
                 </Match>
                 <Match when={textContent()}>
                   <CodeEditor
+                    directory={folderTarget()?.directory}
+                    savedRevision={savedBaseline()?.revision}
+                    onNavigateToLocation={location => { if (props.active()) props.onNavigateToLocation(location) }}
+                    onOpenProblems={props.onOpenProblems}
                     hidden={
                       textView() === "preview" &&
                       Boolean(previewableFile()) &&

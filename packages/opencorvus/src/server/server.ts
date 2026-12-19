@@ -605,12 +605,17 @@ export namespace Server {
     return requireServerUrl()
   }
 
+  async function projectRoutes(factory: typeof import("./routes/app").AppRoutes) {
+    const { LspRoutes } = await import("./routes/lsp")
+    return factory().route("/lsp", LspRoutes())
+  }
+
   async function loadProjectRoutesApp() {
     if (projectRoutesApp) return projectRoutesApp
     if (!projectRoutesAppPromise) {
       projectRoutesAppPromise = import("./routes/app")
-        .then(({ AppRoutes }) => {
-          projectRoutesApp = AppRoutes()
+        .then(async ({ AppRoutes }) => {
+          projectRoutesApp = await projectRoutes(AppRoutes)
           return projectRoutesApp
         })
         .catch((error) => {
@@ -631,7 +636,7 @@ export namespace Server {
     resetAppRouteFactoriesForOpenApi()
     GlobalRoutes.reset()
     AuthRoutes.reset()
-    const documented = AppRoutes()
+    const documented = (await projectRoutes(AppRoutes))
       .route("/global/transport", StreamTransportRoutes())
       .route("/global", GlobalRoutes())
       .route("/auth", AuthRoutes())

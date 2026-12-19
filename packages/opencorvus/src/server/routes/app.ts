@@ -126,6 +126,7 @@ const VcsBranchConfirmation = z.object({
   expectedBranch: Vcs.Branch.shape.name.min(1).nullable(),
 })
 const VcsCommitInput = VcsBranchConfirmation.extend({
+  stageAll: z.boolean().optional(),
   message: z.string().trim().min(1).max(2_000),
 })
 const VcsCommitMessageInput = z.object({
@@ -426,6 +427,144 @@ export function AppRoutes() {
       },
     )
     .get(
+      "/vcs/status",
+      describeRoute({
+        summary: "List working tree and index status",
+        operationId: "vcs.status",
+        responses: {
+          200: { description: "List working tree and index status", content: { "application/json": { schema: resolver(Vcs.FileStatusEntry.array()) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      async (c) => c.json(await Vcs.status()),
+    )
+    .post(
+      "/vcs/stage",
+      describeRoute({
+        summary: "Stage literal files or one unified patch",
+        operationId: "vcs.stage",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", Vcs.IndexInput),
+      async (c) => c.json(await Vcs.stage(c.req.valid("json"))),
+    )
+    .post(
+      "/vcs/unstage",
+      describeRoute({
+        summary: "Unstage literal files or one unified patch",
+        operationId: "vcs.unstage",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", Vcs.IndexInput),
+      async (c) => c.json(await Vcs.unstage(c.req.valid("json"))),
+    )
+    .post(
+      "/vcs/discard",
+      describeRoute({
+        summary: "Discard selected working tree changes",
+        operationId: "vcs.discard",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ paths: Vcs.Paths, includeUntracked: z.boolean().optional() })),
+      async (c) => c.json(await Vcs.discard(c.req.valid("json"))),
+    )
+    .post(
+      "/vcs/branch/create",
+      describeRoute({
+        summary: "Create and switch to a Git branch",
+        operationId: "vcs.createBranch",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ name: z.string().min(1), startPoint: z.string().min(1).optional() })),
+      async (c) => c.json(await Vcs.createBranch(c.req.valid("json"))),
+    )
+    .get(
+      "/vcs/log",
+      describeRoute({
+        summary: "List recent Git commits",
+        operationId: "vcs.log",
+        responses: {
+          200: { description: "List recent Git commits", content: { "application/json": { schema: resolver(Vcs.CommitLogEntry.array()) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("query", z.strictObject({ limit: z.coerce.number().int().min(1).max(100).optional(), directory: z.string().optional() })),
+      async (c) => c.json(await Vcs.log(c.req.valid("query"))),
+    )
+    .get(
+      "/vcs/stash",
+      describeRoute({
+        summary: "List Git stashes",
+        operationId: "vcs.stashes",
+        responses: {
+          200: { description: "List Git stashes", content: { "application/json": { schema: resolver(Vcs.StashEntry.array()) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      async (c) => c.json(await Vcs.stashes()),
+    )
+    .post(
+      "/vcs/stash",
+      describeRoute({
+        summary: "Stash working tree changes",
+        operationId: "vcs.stashPush",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ message: z.string().max(2000).optional(), includeUntracked: z.boolean().optional() })),
+      async (c) => c.json(await Vcs.stashPush(c.req.valid("json"))),
+    )
+    .post(
+      "/vcs/stash/apply",
+      describeRoute({
+        summary: "Apply or pop a Git stash",
+        operationId: "vcs.stashApply",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ ref: Vcs.StashRef, pop: z.boolean().optional() })),
+      async (c) => c.json(await Vcs.stashApply(c.req.valid("json"))),
+    )
+    .post(
+      "/vcs/stash/drop",
+      describeRoute({
+        summary: "Drop a Git stash",
+        operationId: "vcs.stashDrop",
+        responses: {
+          200: { description: "Updated Git status", content: { "application/json": { schema: resolver(Vcs.Info) } } },
+          412: namedErrorResponse("Git prerequisite is not satisfied", "VcsPrerequisiteError"),
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ ref: Vcs.StashRef })),
+      async (c) => c.json(await Vcs.stashDrop(c.req.valid("json"))),
+    )
+    .get(
       "/vcs/branches",
       describeRoute({
         summary: "List local VCS branches",
@@ -485,7 +624,7 @@ export function AppRoutes() {
       describeRoute({
         summary: "Commit current VCS changes",
         description:
-          "Verify the confirmed Git branch, stage the current project working tree, and commit the exact supplied message.",
+          "Verify the branch and commit the index. With an empty index, stage all changes unless stageAll is false. Set stageAll to true to include all changes.",
         operationId: "vcs.commit",
         responses: {
           200: {
@@ -503,7 +642,7 @@ export function AppRoutes() {
       validator("json", VcsCommitInput),
       async (c) => {
         const input = c.req.valid("json")
-        return c.json(await Vcs.commit(input.message, input.expectedBranch))
+        return c.json(await Vcs.commit(input.message, input.expectedBranch, { stageAll: input.stageAll }))
       },
     )
     .post(
@@ -587,7 +726,7 @@ export function AppRoutes() {
       "/vcs/diff",
       describeRoute({
         summary: "Get VCS diff",
-        description: "Retrieve the current git diff for the working tree or against the default branch.",
+        description: "Compare the working tree with HEAD or the default branch, or inspect only staged or unstaged changes.",
         operationId: "vcs.diff",
         responses: {
           200: {

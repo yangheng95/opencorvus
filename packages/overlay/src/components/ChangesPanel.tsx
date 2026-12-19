@@ -4,6 +4,10 @@
 // FileChangesView renders the result inline below the row.
 
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { GitDrawers, type GitMutation } from "./GitDrawers"
+import { showAppDialog } from "../services/app-dialog"
+import { stageVcs, unstageVcs, discardVcs, createVcsBranch, loadVcsStatus } from "../services/meta"
+import type { GitReviewActions } from "../services/diff"
 import { activeSessionID, activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
 import {
   commitVcsChanges,
@@ -19,6 +23,7 @@ import {
   changeGroupsRevisionKey,
   currentChangeGroups,
   loadVcsDiffChangeGroups,
+  vcsDiffToChangeGroups,
   resolveCurrentChangeGroups,
   type ChangeGroup,
   type VcsDiffMode,
@@ -67,6 +72,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
   const [userPickedScope, setUserPickedScope] = createSignal(false)
   const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
   const [commitDrawerOpen, setCommitDrawerOpen] = createSignal(false)
+  const [branchName, setBranchName] = createSignal("")
+  const [writing, setWriting] = createSignal(false)
   const [commitMessage, setCommitMessage] = createSignal("")
   const [generatingMessage, setGeneratingMessage] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
@@ -76,6 +83,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     details?: string
   } | null>(null)
   const [branches, setBranches] = createSignal<VcsBranch[]>([])
+  const [branchMenuOpen, setBranchMenuOpen] = createSignal(false)
   const [branchesLoading, setBranchesLoading] = createSignal(false)
   const [branchesError, setBranchesError] = createSignal<string | null>(null)
   const [switchingBranch, setSwitchingBranch] = createSignal(false)
@@ -120,6 +128,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     branchAbortController?.abort()
     branchAbortController = undefined
     setBranches([])
+    setBranchName("")
     setBranchesLoading(false)
     setBranchesError(null)
     setSwitchingBranch(false)
@@ -192,8 +201,15 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const mode = scopeMode() as VcsDiffMode
     const directory = projectDirectory()
     const authority = captureApiAuthority()
-    const groups = await loadVcsDiffChangeGroups({ directory, mode, authority })
-    return { key, groups }
+    if (mode !== "git") return { key, groups: await loadVcsDiffChangeGroups({ directory, mode, authority }), status: [] }
+    const status = await loadVcsStatus(directory)
+    const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
+      const selected = new Set(status.filter(entry => entry[scope]).map(entry => entry.path))
+      if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
+      const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority })
+      return result.map(group => ({ ...group, changes: group.changes.filter(item => selected.has(item.file)) }))
+    }))
+    return { key, groups: grouped.flat(), status }
   })
 
   const groups = createMemo<ChangeGroup[]>(() => {
@@ -205,6 +221,48 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups()
     return resolved?.key === vcsRequestKey() ? resolved.groups : []
   })
+
+  const busy = () => writing() || committing() || switchingBranch()
+  const runGit: GitMutation = async (write, confirm) => {
+    const directory = projectDirectory()
+    const revision = captureApiAuthority().revision
+    if (!directory || busy()) return false
+    const owns = () => directory === projectDirectory() && captureApiAuthority().revision === revision
+    setWriting(true)
+    setBranchFeedback(null)
+    try {
+      if (confirm) {
+        const result = await showAppDialog({
+          title: confirm.label, message: confirm.message, kind: "warning", cancel: true,
+          okLabel: confirm.label, openingGuard: owns,
+        })
+        if (!result.confirmed || !owns()) return false
+      }
+      stopCommitMessageStream()
+      await write(directory)
+      return owns()
+    } catch (error) {
+      if (owns()) setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
+      return false
+    } finally {
+      setWriting(false)
+      if (owns()) setVcsRefreshToken(value => value + 1)
+    }
+  }
+  const gitActions: GitReviewActions = {
+    get busy() { return busy() || resolvedVcsGroups.loading },
+    index(scope, input) {
+      void runGit(dir => scope === "staged" ? unstageVcs(dir, input) : stageVcs(dir, input))
+    },
+    discard(file) {
+      const entry = resolvedVcsGroups()?.status.find(item => item.path === file && item.unstaged)
+      if (!entry) return
+      void runGit(dir => discardVcs(dir, { paths: [file], includeUntracked: entry.untracked }), {
+        label: t("git_review.discard"),
+        message: t(entry.untracked ? "git_review.confirm_delete" : "git_review.confirm_discard", { file }),
+      })
+    },
+  }
 
   const isLoading = () =>
     panelActive() && (scopeMode() === "session" ? resolvedGroups.loading : resolvedVcsGroups.loading)
@@ -256,7 +314,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
 
   async function handleSwitchBranch(branch: string): Promise<void> {
     const dir = projectDirectory()
-    if (!dir || switchingBranch()) return
+    if (!dir || busy()) return
     setSwitchingBranch(true)
     setBranchFeedback(null)
     try {
@@ -325,7 +383,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   async function handleCommit(andPush: boolean): Promise<void> {
     const dir = projectDirectory()
     const message = commitMessage().trim()
-    if (!dir || !message || committing()) return
+    if (!dir || !message || busy() || resolvedVcsGroups.loading) return
     stopCommitMessageStream()
     setCommitting(true)
     setCommitFeedback(null)
@@ -390,7 +448,9 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 placement="bottom-end"
                 gutter={4}
                 fitViewport
+                open={branchMenuOpen()}
                 onOpenChange={(open) => {
+                  setBranchMenuOpen(open)
                   if (open) void fetchBranches()
                 }}
               >
@@ -399,7 +459,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                   type="button"
                   class="changes-panel-branch-pill"
                   data-ui="changes-branch-switcher"
-                  disabled={switchingBranch()}
+                  disabled={busy()}
                   title={t("diff.branch.switch_hint", { branch: branch() })}
                   aria-label={t("diff.branch.switch_hint", { branch: branch() })}
                 >
@@ -409,6 +469,21 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content class="right-dock-menu changes-branch-menu" data-ui="changes-branch-menu">
+                    <form class="git-form" onKeyDown={event => event.stopPropagation()} onSubmit={async event => {
+                      event.preventDefault()
+                      const name = branchName().trim()
+                      if (name && await runGit(dir => createVcsBranch(dir, { name }))) {
+                        setBranchName("")
+                        setBranchMenuOpen(false)
+                        void fetchBranches()
+                      }
+                    }}>
+                      <input class="dock-input" data-ui="git-create-branch-input" value={branchName()}
+                        onInput={event => setBranchName(event.currentTarget.value)}
+                        aria-label={t("git_review.new_branch")} placeholder={t("git_review.new_branch")} />
+                      <Button type="submit" size="sm" tone="neutral" variant="outline" data-ui="git-create-branch-submit"
+                        disabled={!branchName().trim() || busy()}>{t("git_review.create")}</Button>
+                    </form>
                     <div class="right-dock-menu-heading">{t("diff.branch.switch_title")}</div>
                     <Show
                       when={!branchesLoading()}
@@ -435,7 +510,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                                 data-ui="changes-branch-option"
                                 data-branch={entry.name}
                                 data-checked={entry.current ? "" : undefined}
-                                disabled={entry.current || switchingBranch()}
+                                disabled={entry.current || busy()}
                                 onSelect={() => void handleSwitchBranch(entry.name)}
                               >
                                 <Icon name="git-branch" size="compact" />
@@ -510,10 +585,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
           </Feedback>
         )}
       </Show>
+      <Show when={panelActive() && scopeMode() === "git" && !prerequisiteNotice() && projectDirectory()} keyed>
+        {dir => <GitDrawers directory={dir} revision={vcsRefreshToken()} busy={busy()} run={runGit} />}
+      </Show>
       <Show when={scopeMode() === "git" && commitDrawerOpen()}>
         <div class="changes-commit-drawer" data-ui="changes-commit-drawer">
           <div class="changes-commit-drawer__header">
-            <span class="changes-commit-drawer__title">{t("diff.commit.drawer_title")}</span>
+            <span class="changes-commit-drawer__title">{t(groups().some(group => group.gitScope === "staged" && group.changes.length)
+              ? "git_review.commit_staged" : "git_review.commit_all")}</span>
             <Button
               type="button"
               variant="ghost"
@@ -550,7 +629,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
               size="sm"
               tone="accent"
               data-ui="changes-commit-submit"
-              disabled={!commitMessage().trim() || committing() || generatingMessage()}
+              disabled={!commitMessage().trim() || busy() || generatingMessage()}
               aria-busy={committing() || undefined}
               onClick={() => void handleCommit(false)}
             >
@@ -562,7 +641,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
               size="sm"
               tone="neutral"
               data-ui="changes-commit-push"
-              disabled={!commitMessage().trim() || committing() || generatingMessage()}
+              disabled={!commitMessage().trim() || busy() || generatingMessage()}
               onClick={() => void handleCommit(true)}
             >
               <Icon name="arrow-up-right" size="compact" />
@@ -618,6 +697,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
         </Show>
       }>
         <FileChangesView
+          git={scopeMode() === "git" ? gitActions : undefined}
           groups={groups()}
           directory={projectDirectory()}
           scopeKey={`${scopeMode()}:${activeTaskID() || projectDirectory()}`}

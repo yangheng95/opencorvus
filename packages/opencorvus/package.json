@@ -56,7 +56,6 @@
     "pngjs": "^7.0.0",
     "ssim.js": "^3.5.0",
     "tree-sitter-bash": "^0.25.1",
-    "typescript": "catalog:",
     "why-is-node-running": "3.2.2",
     "zod-to-json-schema": "3.24.5"
   },
@@ -152,6 +151,7 @@
     "sax": "1.6.1",
     "sucrase": "3.35.1",
     "turndown": "7.2.0",
+    "typescript": "catalog:",
     "ulid": "catalog:",
     "undici": "6.29.1",
     "vega-lite": "catalog:",

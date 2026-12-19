@@ -7,6 +7,7 @@ export type RightDockPanel =
   | "search"
   | "terminal"
   | "diff"
+  | "problems"
   | "browser"
   | "deliveries"
   | "screenshots"
@@ -54,7 +55,7 @@ function clampSplitRatio(ratio: number): number {
   return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, Math.round(ratio * 1000) / 1000))
 }
 
-const WORKSPACE_SCOPED_PANELS = new Set<RightDockPanel>(["explorer", "search", "terminal", "file"])
+const WORKSPACE_SCOPED_PANELS = new Set<RightDockPanel>(["explorer", "search", "problems", "terminal", "file"])
 const CONVERSATION_REACTIVE_PANELS = new Set<RightDockPanel>([
   "diff",
   "deliveries",

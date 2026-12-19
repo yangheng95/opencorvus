@@ -9,6 +9,8 @@ import {
   formatDiffLineCommentForChat,
   formatFileContextForChat,
   formatFileLineReference,
+  formatProblemDiagnosticForChat,
+  formatProblemsSummaryForChat,
   formatScreenshotContextForChat,
   formatTerminalContextForChat,
   formatWorkspaceSearchResultsForChat,
@@ -17,6 +19,15 @@ import {
 } from "../src/services/right-dock-chat-bridge"
 
 describe("right dock chat bridge", () => {
+  test("formats one location and a fenced summary of workspace errors", () => {
+    const error = { severity: "error" as const, source: "ts", code: 2322, line: 2, character: 7,
+      endLine: 2, endCharacter: 10, message: "Expected number" }
+    const expected = "```text\nmain.ts:2:7 · error [ts 2322]\nExpected number\n```"
+    expect(formatProblemDiagnosticForChat("main.ts", error)).toBe(expected)
+    expect(formatProblemsSummaryForChat({ totalErrors: 1, totalWarnings: 1, files: [
+      { path: "main.ts", errors: 1, warnings: 1, diagnostics: [error, { ...error, severity: "warning" }] },
+    ] })).toBe(expected)
+  })
   test("fences console and network evidence including source, failure and embedded Markdown", () => {
     const url = "https://example.org"
     const entry = { id: "log", timestamp: 1, url }

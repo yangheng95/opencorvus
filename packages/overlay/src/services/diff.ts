@@ -16,6 +16,7 @@ export interface DiffTarget {
 }
 export interface ChangeGroup {
   id: string
+  gitScope?: GitScope
   observationKind:
     | "tool_interval"
     | "saved_session_interval"
@@ -426,7 +427,13 @@ async function readObservedTextSide(input: {
   return textChunks.join("")
 }
 
-export type VcsDiffMode = "git" | "branch"
+export type GitScope = "staged" | "unstaged"
+export type VcsDiffMode = "git" | "branch" | GitScope
+export interface GitReviewActions {
+  busy: boolean
+  index: (scope: GitScope, input: { paths: string[] } | { patch: string }) => void
+  discard: (file: string) => void
+}
 
 export interface VcsFileDiffEntry {
   file: string
@@ -497,7 +504,8 @@ export function vcsDiffToChangeGroups(
   mode: VcsDiffMode,
   directory: string,
 ): ChangeGroup[] {
-  if (entries.length === 0) return []
+  const gitScope = mode === "staged" || mode === "unstaged" ? mode : undefined
+  if (!entries.length && !gitScope) return []
   const observationKind = mode === "branch" ? "vcs_branch" : "vcs_working_tree"
   const changes: FileChange[] = entries.map((entry, index) => {
     const receipts: readonly FileChangeReceipt[] = [{ sessionID: `vcs:${mode}:${directory}`, fileIndex: index }]
@@ -517,6 +525,7 @@ export function vcsDiffToChangeGroups(
     if (sides) {
       return {
         file: entry.file,
+        gitPatch: gitScope ? entry.patch : undefined,
         openPath: entry.file,
         status: resolvedStatus,
         isText: true,
@@ -556,6 +565,7 @@ export function vcsDiffToChangeGroups(
     {
       id: `vcs:${mode}:${directory}`,
       observationKind,
+      gitScope,
       ...summarizeFileChanges(changes),
       changes,
     },

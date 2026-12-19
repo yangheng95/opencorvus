@@ -1,3 +1,4 @@
+import type { EditorDiagnostic, WorkspaceProblems } from "@opencorvus-ai/sdk"
 import { createTwoFilesPatch } from "diff"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
@@ -23,6 +24,7 @@ export interface TerminalChatContextInput {
 }
 
 export interface DiffChatContextInput {
+  patch?: string
   path: string
   status?: "added" | "deleted" | "modified"
   additions?: number | null
@@ -187,8 +189,8 @@ export function formatDiffContextForChat(input: DiffChatContextInput): string {
   }
   const heading = metaParts.length > 0 ? `\`${normalizedPath}\` (${metaParts.join(", ")})` : `\`${normalizedPath}\``
 
-  if (typeof input.before === "string" && typeof input.after === "string" && input.before !== input.after) {
-    const patch = createTwoFilesPatch(
+  if (input.patch || typeof input.before === "string" && typeof input.after === "string" && input.before !== input.after) {
+    const patch = input.patch ?? createTwoFilesPatch(
       `a/${normalizedPath}`,
       `b/${normalizedPath}`,
       input.before,
@@ -305,6 +307,19 @@ export function formatGoalContextForChat(input: GoalChatContextInput): string {
   if (input.objective?.trim()) lines.push(`Objective: ${input.objective.trim()}`)
   if (input.acceptanceSummary?.trim()) lines.push(`Acceptance: ${input.acceptanceSummary.trim()}`)
   return lines.join("\n")
+}
+
+export function formatProblemDiagnosticForChat(path: string, item: EditorDiagnostic): string {
+  const source = [item.source, item.code].filter(value => value !== undefined).join(" ")
+  const text = path + ":" + item.line + ":" + item.character + " · " + item.severity +
+    (source ? " [" + source + "]" : "") + "\n" + item.message
+  const fence = chooseFence(text)
+  return [fence + "text", text, fence].join("\n")
+}
+
+export function formatProblemsSummaryForChat(problems: WorkspaceProblems): string {
+  return problems.files.flatMap(file => file.diagnostics.filter(item => item.severity === "error")
+    .map(item => formatProblemDiagnosticForChat(file.path, item))).join("\n\n")
 }
 
 export function appendToDraftText(existing: string, addition: string): string {

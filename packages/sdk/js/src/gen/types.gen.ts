@@ -1206,6 +1206,17 @@ export type DiscoveredProject = {
   name: string
 }
 
+export type EditorDiagnostic = {
+  character: number
+  code?: string | number
+  endCharacter: number
+  endLine: number
+  line: number
+  message: string
+  severity: "error" | "warning" | "info" | "hint"
+  source?: string
+}
+
 export type Event =
   | EventAgentCoordinationAction
   | EventAgentCoordinationRequested
@@ -7657,6 +7668,16 @@ export type VcsBranch = {
   name: string
 }
 
+export type VcsCommitLogEntry = {
+  author: string
+  date: string
+  email: string
+  hash: string
+  refs: Array<string>
+  shortHash: string
+  subject: string
+}
+
 export type VcsCommitResult = {
   commit: string
   info: VcsInfo
@@ -7669,6 +7690,16 @@ export type VcsFileDiff = {
   patch?: string
   patchTruncated?: boolean
   status?: "added" | "deleted" | "modified"
+}
+
+export type VcsFileStatusEntry = {
+  conflicted: boolean
+  indexStatus: string
+  path: string
+  staged: boolean
+  unstaged: boolean
+  untracked: boolean
+  worktreeStatus: string
 }
 
 export type VcsInfo = {
@@ -7688,6 +7719,13 @@ export type VcsInfo = {
 
 export type VcsPushResult = {
   info: VcsInfo
+}
+
+export type VcsStashEntry = {
+  date: string
+  index: number
+  message: string
+  ref: string
 }
 
 export type VisibleMessage =
@@ -8218,6 +8256,17 @@ export type Workspace = {
   }
   id: string
   projectID: string
+}
+
+export type WorkspaceProblems = {
+  files: Array<{
+    diagnostics: Array<EditorDiagnostic>
+    errors: number
+    path: string
+    warnings: number
+  }>
+  totalErrors: number
+  totalWarnings: number
 }
 
 export type Worktree = {
@@ -23435,6 +23484,179 @@ export type LogTailResponses = {
 }
 
 export type LogTailResponse = LogTailResponses[keyof LogTailResponses]
+
+export type LspDefinitionData = {
+  body: {
+    character: number
+    content?: string
+    line: number
+    path: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/lsp/definition"
+}
+
+export type LspDefinitionErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type LspDefinitionError = LspDefinitionErrors[keyof LspDefinitionErrors]
+
+export type LspDefinitionResponses = {
+  /**
+   * Find workspace definitions at a one-based position
+   */
+  200: {
+    locations: Array<{
+      character: number
+      endCharacter: number
+      endLine: number
+      line: number
+      path: string
+    }>
+  }
+}
+
+export type LspDefinitionResponse = LspDefinitionResponses[keyof LspDefinitionResponses]
+
+export type LspDiagnosticsData = {
+  body: {
+    content?: string
+    path: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/lsp/diagnostics"
+}
+
+export type LspDiagnosticsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type LspDiagnosticsError = LspDiagnosticsErrors[keyof LspDiagnosticsErrors]
+
+export type LspDiagnosticsResponses = {
+  /**
+   * Check a file or unsaved editor buffer
+   */
+  200: {
+    diagnostics: Array<EditorDiagnostic>
+    file: string
+    server?: string
+  }
+}
+
+export type LspDiagnosticsResponse = LspDiagnosticsResponses[keyof LspDiagnosticsResponses]
+
+export type LspHoverData = {
+  body: {
+    character: number
+    content?: string
+    line: number
+    path: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/lsp/hover"
+}
+
+export type LspHoverErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type LspHoverError = LspHoverErrors[keyof LspHoverErrors]
+
+export type LspHoverResponses = {
+  /**
+   * Read type information and documentation at a one-based position
+   */
+  200: {
+    contents?: string
+    found: boolean
+    range?: {
+      character: number
+      endCharacter: number
+      endLine: number
+      line: number
+    }
+  }
+}
+
+export type LspHoverResponse = LspHoverResponses[keyof LspHoverResponses]
+
+export type LspProblemsData = {
+  body?: {
+    limit?: number
+    paths?: Array<string>
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/lsp/problems"
+}
+
+export type LspProblemsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type LspProblemsError = LspProblemsErrors[keyof LspProblemsErrors]
+
+export type LspProblemsResponses = {
+  /**
+   * Inspect up to 200 workspace files for errors and warnings
+   */
+  200: WorkspaceProblems
+}
+
+export type LspProblemsResponse = LspProblemsResponses[keyof LspProblemsResponses]
 
 export type MailboxDeleteManyData = {
   body: {
@@ -41756,6 +41978,52 @@ export type VcsSwitchBranchResponses = {
 
 export type VcsSwitchBranchResponse = VcsSwitchBranchResponses[keyof VcsSwitchBranchResponses]
 
+export type VcsCreateBranchData = {
+  body: {
+    name: string
+    startPoint?: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/branch/create"
+}
+
+export type VcsCreateBranchErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsCreateBranchError = VcsCreateBranchErrors[keyof VcsCreateBranchErrors]
+
+export type VcsCreateBranchResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsCreateBranchResponse = VcsCreateBranchResponses[keyof VcsCreateBranchResponses]
+
 export type VcsBranchesData = {
   body?: never
   path?: never
@@ -41808,6 +42076,7 @@ export type VcsCommitData = {
   body: {
     expectedBranch: string | null
     message: string
+    stageAll?: boolean
   }
   path?: never
   query?: {
@@ -41896,7 +42165,7 @@ export type VcsDiffData = {
   body?: never
   path?: never
   query?: {
-    mode?: "git" | "branch"
+    mode?: "git" | "branch" | "staged" | "unstaged"
     context?: number
     directory?: string
   }
@@ -41941,6 +42210,93 @@ export type VcsDiffResponses = {
 
 export type VcsDiffResponse = VcsDiffResponses[keyof VcsDiffResponses]
 
+export type VcsDiscardData = {
+  body: {
+    includeUntracked?: boolean
+    paths: Array<string>
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/discard"
+}
+
+export type VcsDiscardErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsDiscardError = VcsDiscardErrors[keyof VcsDiscardErrors]
+
+export type VcsDiscardResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsDiscardResponse = VcsDiscardResponses[keyof VcsDiscardResponses]
+
+export type VcsLogData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    directory?: string
+  }
+  url: "/vcs/log"
+}
+
+export type VcsLogErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsLogError = VcsLogErrors[keyof VcsLogErrors]
+
+export type VcsLogResponses = {
+  /**
+   * List recent Git commits
+   */
+  200: Array<VcsCommitLogEntry>
+}
+
+export type VcsLogResponse = VcsLogResponses[keyof VcsLogResponses]
+
 export type VcsPushData = {
   body: {
     expectedBranch: string | null
@@ -41981,6 +42337,327 @@ export type VcsPushResponses = {
 }
 
 export type VcsPushResponse = VcsPushResponses[keyof VcsPushResponses]
+
+export type VcsStageData = {
+  body:
+    | {
+        paths: Array<string>
+      }
+    | {
+        patch: string
+      }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/stage"
+}
+
+export type VcsStageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsStageError = VcsStageErrors[keyof VcsStageErrors]
+
+export type VcsStageResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsStageResponse = VcsStageResponses[keyof VcsStageResponses]
+
+export type VcsStashesData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/stash"
+}
+
+export type VcsStashesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsStashesError = VcsStashesErrors[keyof VcsStashesErrors]
+
+export type VcsStashesResponses = {
+  /**
+   * List Git stashes
+   */
+  200: Array<VcsStashEntry>
+}
+
+export type VcsStashesResponse = VcsStashesResponses[keyof VcsStashesResponses]
+
+export type VcsStashPushData = {
+  body?: {
+    includeUntracked?: boolean
+    message?: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/stash"
+}
+
+export type VcsStashPushErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsStashPushError = VcsStashPushErrors[keyof VcsStashPushErrors]
+
+export type VcsStashPushResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsStashPushResponse = VcsStashPushResponses[keyof VcsStashPushResponses]
+
+export type VcsStashApplyData = {
+  body: {
+    pop?: boolean
+    ref: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/stash/apply"
+}
+
+export type VcsStashApplyErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsStashApplyError = VcsStashApplyErrors[keyof VcsStashApplyErrors]
+
+export type VcsStashApplyResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsStashApplyResponse = VcsStashApplyResponses[keyof VcsStashApplyResponses]
+
+export type VcsStashDropData = {
+  body: {
+    ref: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/stash/drop"
+}
+
+export type VcsStashDropErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsStashDropError = VcsStashDropErrors[keyof VcsStashDropErrors]
+
+export type VcsStashDropResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsStashDropResponse = VcsStashDropResponses[keyof VcsStashDropResponses]
+
+export type VcsStatusData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/status"
+}
+
+export type VcsStatusErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsStatusError = VcsStatusErrors[keyof VcsStatusErrors]
+
+export type VcsStatusResponses = {
+  /**
+   * List working tree and index status
+   */
+  200: Array<VcsFileStatusEntry>
+}
+
+export type VcsStatusResponse = VcsStatusResponses[keyof VcsStatusResponses]
+
+export type VcsUnstageData = {
+  body:
+    | {
+        paths: Array<string>
+      }
+    | {
+        patch: string
+      }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/vcs/unstage"
+}
+
+export type VcsUnstageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Git prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsUnstageError = VcsUnstageErrors[keyof VcsUnstageErrors]
+
+export type VcsUnstageResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsUnstageResponse = VcsUnstageResponses[keyof VcsUnstageResponses]
 
 export type WorkLedgerListData = {
   body?: never

@@ -446,6 +446,14 @@ import type {
   LogReadResponses,
   LogTailErrors,
   LogTailResponses,
+  LspDefinitionErrors,
+  LspDefinitionResponses,
+  LspDiagnosticsErrors,
+  LspDiagnosticsResponses,
+  LspHoverErrors,
+  LspHoverResponses,
+  LspProblemsErrors,
+  LspProblemsResponses,
   MailboxAcknowledgeErrors,
   MailboxAcknowledgeResponses,
   MailboxDeleteErrors,
@@ -814,14 +822,34 @@ import type {
   VcsCommitMessageStreamResponse,
   VcsCommitMessageStreamResponses,
   VcsCommitResponses,
+  VcsCreateBranchErrors,
+  VcsCreateBranchResponses,
   VcsDiffErrors,
   VcsDiffResponses,
+  VcsDiscardErrors,
+  VcsDiscardResponses,
   VcsGetErrors,
   VcsGetResponses,
+  VcsLogErrors,
+  VcsLogResponses,
   VcsPushErrors,
   VcsPushResponses,
+  VcsStageErrors,
+  VcsStageResponses,
+  VcsStashApplyErrors,
+  VcsStashApplyResponses,
+  VcsStashDropErrors,
+  VcsStashDropResponses,
+  VcsStashesErrors,
+  VcsStashesResponses,
+  VcsStashPushErrors,
+  VcsStashPushResponses,
+  VcsStatusErrors,
+  VcsStatusResponses,
   VcsSwitchBranchErrors,
   VcsSwitchBranchResponses,
+  VcsUnstageErrors,
+  VcsUnstageResponses,
   WorkCapabilityGetErrors,
   WorkCapabilityGetResponses,
   WorkCapabilityUpdateErrors,
@@ -12115,6 +12143,164 @@ export class Log extends HeyApiClient {
   }
 }
 
+export class Lsp extends HeyApiClient {
+  /**
+   * Find workspace definitions at a one-based position
+   *
+   * Paths are workspace-relative. Lines and UTF-16 columns start at one. End positions are exclusive.
+   */
+  public definition<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      character: number
+      content?: string
+      line: number
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "character" },
+            { in: "body", key: "content" },
+            { in: "body", key: "line" },
+            { in: "body", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<LspDefinitionResponses, LspDefinitionErrors, ThrowOnError>({
+      url: "/lsp/definition",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Check a file or unsaved editor buffer
+   *
+   * Paths are workspace-relative. Lines and UTF-16 columns start at one. End positions are exclusive.
+   */
+  public diagnostics<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      content?: string
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "content" },
+            { in: "body", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<LspDiagnosticsResponses, LspDiagnosticsErrors, ThrowOnError>({
+      url: "/lsp/diagnostics",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Read type information and documentation at a one-based position
+   *
+   * Paths are workspace-relative. Lines and UTF-16 columns start at one. End positions are exclusive.
+   */
+  public hover<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      character: number
+      content?: string
+      line: number
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "character" },
+            { in: "body", key: "content" },
+            { in: "body", key: "line" },
+            { in: "body", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<LspHoverResponses, LspHoverErrors, ThrowOnError>({
+      url: "/lsp/hover",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Inspect up to 200 workspace files for errors and warnings
+   *
+   * Paths are workspace-relative. Lines and UTF-16 columns start at one. End positions are exclusive.
+   */
+  public problems<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      limit?: number
+      paths?: Array<string>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "limit" },
+            { in: "body", key: "paths" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<LspProblemsResponses, LspProblemsErrors, ThrowOnError>({
+      url: "/lsp/problems",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Mailbox extends HeyApiClient {
   /**
    * Delete selected mailbox items
@@ -17957,6 +18143,41 @@ export class Vcs extends HeyApiClient {
   }
 
   /**
+   * Create and switch to a Git branch
+   */
+  public createBranch<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      name: string
+      startPoint?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "name" },
+            { in: "body", key: "startPoint" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsCreateBranchResponses, VcsCreateBranchErrors, ThrowOnError>({
+      url: "/vcs/branch/create",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * List local VCS branches
    *
    * List the exact local Git branches for the current project and identify the active branch.
@@ -17978,13 +18199,14 @@ export class Vcs extends HeyApiClient {
   /**
    * Commit current VCS changes
    *
-   * Verify the confirmed Git branch, stage the current project working tree, and commit the exact supplied message.
+   * Verify the branch and commit the index. With an empty index, stage all changes unless stageAll is false. Set stageAll to true to include all changes.
    */
   public commit<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
       expectedBranch: string | null
       message: string
+      stageAll?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -17996,6 +18218,7 @@ export class Vcs extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "expectedBranch" },
             { in: "body", key: "message" },
+            { in: "body", key: "stageAll" },
           ],
         },
       ],
@@ -18015,11 +18238,11 @@ export class Vcs extends HeyApiClient {
   /**
    * Get VCS diff
    *
-   * Retrieve the current git diff for the working tree or against the default branch.
+   * Compare the working tree with HEAD or the default branch, or inspect only staged or unstaged changes.
    */
   public diff<ThrowOnError extends boolean = false>(
     parameters?: {
-      mode?: "git" | "branch"
+      mode?: "git" | "branch" | "staged" | "unstaged"
       context?: number
       directory?: string
     },
@@ -18039,6 +18262,69 @@ export class Vcs extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<VcsDiffResponses, VcsDiffErrors, ThrowOnError>({
       url: "/vcs/diff",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Discard selected working tree changes
+   */
+  public discard<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      includeUntracked?: boolean
+      paths: Array<string>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "includeUntracked" },
+            { in: "body", key: "paths" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsDiscardResponses, VcsDiscardErrors, ThrowOnError>({
+      url: "/vcs/discard",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List recent Git commits
+   */
+  public log<ThrowOnError extends boolean = false>(
+    parameters?: {
+      limit?: number
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "limit" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<VcsLogResponses, VcsLogErrors, ThrowOnError>({
+      url: "/vcs/log",
       ...options,
       ...params,
     })
@@ -18069,6 +18355,221 @@ export class Vcs extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<VcsPushResponses, VcsPushErrors, ThrowOnError>({
       url: "/vcs/push",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Stage literal files or one unified patch
+   */
+  public stage<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      body:
+        | {
+            paths: Array<string>
+          }
+        | {
+            patch: string
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "body", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsStageResponses, VcsStageErrors, ThrowOnError>({
+      url: "/vcs/stage",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List Git stashes
+   */
+  public stashes<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<VcsStashesResponses, VcsStashesErrors, ThrowOnError>({
+      url: "/vcs/stash",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Stash working tree changes
+   */
+  public stashPush<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      includeUntracked?: boolean
+      message?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "includeUntracked" },
+            { in: "body", key: "message" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsStashPushResponses, VcsStashPushErrors, ThrowOnError>({
+      url: "/vcs/stash",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Apply or pop a Git stash
+   */
+  public stashApply<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      pop?: boolean
+      ref: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "pop" },
+            { in: "body", key: "ref" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsStashApplyResponses, VcsStashApplyErrors, ThrowOnError>({
+      url: "/vcs/stash/apply",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Drop a Git stash
+   */
+  public stashDrop<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      ref: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "ref" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsStashDropResponses, VcsStashDropErrors, ThrowOnError>({
+      url: "/vcs/stash/drop",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List working tree and index status
+   */
+  public status<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<VcsStatusResponses, VcsStatusErrors, ThrowOnError>({
+      url: "/vcs/status",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Unstage literal files or one unified patch
+   */
+  public unstage<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      body:
+        | {
+            paths: Array<string>
+          }
+        | {
+            patch: string
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "body", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsUnstageResponses, VcsUnstageErrors, ThrowOnError>({
+      url: "/vcs/unstage",
       ...options,
       ...params,
       headers: {
@@ -18513,6 +19014,11 @@ export class OpenCorvusClient extends HeyApiClient {
   private _log?: Log
   get log(): Log {
     return (this._log ??= new Log({ client: this.client }))
+  }
+
+  private _lsp?: Lsp
+  get lsp(): Lsp {
+    return (this._lsp ??= new Lsp({ client: this.client }))
   }
 
   private _mailbox?: Mailbox
