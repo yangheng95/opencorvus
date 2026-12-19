@@ -5,6 +5,7 @@ import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
+import { RsiInfoIcon } from "./RsiInfoIcon"
 
 export default function RsiOperationDetails(props: {
   id: string
@@ -34,43 +35,15 @@ export default function RsiOperationDetails(props: {
         <Show when={(data.state === "ready" || data.state === "refreshing") && data.latest}>
           {(op) => (
             <div class="rsi-trace-drawer">
-              <div class="rsi-trace-meta-grid">
-                <span>
-                  <code>operationID · {op().operationID}</code>
-                </span>
-                <span>
-                  <code>reasonCode · {op().reasonCode}</code>
-                </span>
-                <span>
-                  <code>correlationID · {op().correlationID}</code>
-                </span>
-                <Show when={op().candidateCommit}>
-                  {(sha) => (
-                    <span>
-                      <code>commit · {sha()}</code>
-                    </span>
-                  )}
-                </Show>
-              </div>
               <Show when={(op().evaluation?.review as { notes?: string } | undefined)?.notes}>
                 {(notes) => <p class="rsi-genome-item-summary">{notes()}</p>}
               </Show>
               <div class="rsi-trace-billing-row">
-                <strong>
-                  {t("rsi.trace.recordedCost", { amount: micro(op().costMicro) })}
-                </strong>
+                <strong>{t("rsi.trace.recordedCost", { amount: micro(op().costMicro) })}</strong>
                 <Show when={op().pendingMicro > 0}>
-                  <span>{t("rsi.operation.pending")} · {micro(op().pendingMicro)}</span>
-                </Show>
-                <Show when={op().charges.length > 0}>
-                  <span>{t("rsi.trace.related")}</span>
-                  <For each={Array.from(Map.groupBy(op().charges, (call) => call.state))}>
-                    {([state, calls]) => (
-                      <span>
-                        {t(`rsi.trace.${state}`)} · {calls.length.toLocaleString(localeTag())}
-                      </span>
-                    )}
-                  </For>
+                  <span>
+                    {t("rsi.operation.pending")} · {micro(op().pendingMicro)}
+                  </span>
                 </Show>
                 <Show
                   when={
@@ -95,25 +68,42 @@ export default function RsiOperationDetails(props: {
                     </span>
                   )}
                 </Show>
+                <RsiInfoIcon
+                  label={t("rsi.info.operation_ids")}
+                  heading={t("rsi.info.operation_ids")}
+                  entries={[
+                    { label: t("rsi.info.operation_id"), value: op().operationID, mono: true },
+                    { label: t("rsi.info.reason_code"), value: op().reasonCode, mono: true },
+                    { label: t("rsi.info.correlation_id"), value: op().correlationID, mono: true },
+                    ...(op().candidateCommit
+                      ? [{ label: t("rsi.info.commit"), value: op().candidateCommit!.slice(0, 12), mono: true }]
+                      : []),
+                    ...Array.from(Map.groupBy(op().charges, (call) => call.state)).map(([state, calls]) => ({
+                      label: t(`rsi.trace.${state}`),
+                      value: calls.length.toLocaleString(localeTag()),
+                    })),
+                  ]}
+                />
               </div>
-              <details class="rsi-trace-disclosure">
-                <summary>{t("rsi.trace.nodes")}</summary>
-                <div class="rsi-trace-disclosure-body">
-                  <For each={op().edges.filter((e) => e.rel === "source" || e.rel === "friction")}>
-                    {(edge) => (
-                      <code>
-                        {edge.src} → {t(`rsi.trace.${edge.rel}`)} · {edge.dst}
-                      </code>
-                    )}
-                  </For>
-                </div>
-              </details>
+              <Show when={op().edges.some((e) => e.rel === "source" || e.rel === "friction")}>
+                <details class="rsi-trace-disclosure">
+                  <summary>{t("rsi.trace.nodes")}</summary>
+                  <div class="rsi-trace-disclosure-body">
+                    <For each={op().edges.filter((e) => e.rel === "source" || e.rel === "friction")}>
+                      {(edge) => (
+                        <code>
+                          {edge.src} → {t(`rsi.trace.${edge.rel}`)} · {edge.dst}
+                        </code>
+                      )}
+                    </For>
+                  </div>
+                </details>
+              </Show>
               <Key each={op().plans} by="id">
                 {(plan) => (
                   <details class="rsi-trace-disclosure" open={plan().id === props.planID}>
                     <summary>
-                      {t("rsi.trace.plan")} · {t(`rsi.trace.${plan().purpose}`)} · {t(`rsi.plan.${plan().state}`)} ·{" "}
-                      {plan().id}
+                      {t("rsi.trace.plan")} · {t(`rsi.trace.${plan().purpose}`)} · {t(`rsi.plan.${plan().state}`)}
                     </summary>
                     <div class="rsi-trace-disclosure-body">
                       <code>
@@ -136,30 +126,32 @@ export default function RsiOperationDetails(props: {
                   </details>
                 )}
               </Key>
-              <details class="rsi-trace-disclosure">
-                <summary>
-                  {t("rsi.trace.calls")} · {op().charges.length.toLocaleString(localeTag())}
-                </summary>
-                <div class="rsi-trace-disclosure-body">
-                  <For each={op().charges}>
-                    {(call) => (
-                      <div class="rsi-genome-version-notes">
-                        <code>
-                          {call.runID} → {call.callID} → {call.usageID}
-                        </code>
-                        <span>
-                          {t(`rsi.trace.${call.state}`)}
-                          {call.micro !== null
-                            ? ` · ${micro(call.micro)}`
-                            : call.state === "released"
-                              ? ""
-                              : ` · ${t("rsi.operation.pending")}`}
-                        </span>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </details>
+              <Show when={op().charges.length > 0}>
+                <details class="rsi-trace-disclosure">
+                  <summary>
+                    {t("rsi.trace.calls")} · {op().charges.length.toLocaleString(localeTag())}
+                  </summary>
+                  <div class="rsi-trace-disclosure-body">
+                    <For each={op().charges}>
+                      {(call) => (
+                        <div class="rsi-genome-version-notes">
+                          <code>
+                            {call.runID} → {call.callID} → {call.usageID}
+                          </code>
+                          <span>
+                            {t(`rsi.trace.${call.state}`)}
+                            {call.micro !== null
+                              ? ` · ${micro(call.micro)}`
+                              : call.state === "released"
+                                ? ""
+                                : ` · ${t("rsi.operation.pending")}`}
+                          </span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </details>
+              </Show>
               <Show when={op().activations.length > 0 || op().audits.length > 0}>
                 <div class="rsi-trace-links">
                   <For each={op().activations}>

@@ -54,7 +54,7 @@ export function RsiRightDock() {
   const badge = createMemo(() => shortGatewayStatus(rsiDockLiveStatus().reason, online(), connection()))
   const target = createMemo(() => {
     const scope = rsiDockLiveStatus().scope
-    if (scope === "global") return t("rsi.scope.global")
+    if (scope === "global") return t("rsi.scope.global_short")
     if (scope !== "project") return ""
     return projectLedgerDisplayName({
       directory: activeProjectDirectory(),
@@ -78,7 +78,7 @@ export function RsiRightDock() {
             class="rsi-dock-header__label oc-surface-header__title"
             title={rsiDockLiveStatus().scope === "project" ? activeProjectDirectory() : target()}
           >
-            {t("rsi.title")}
+            {t("rsi.nav_label")}
             <Show when={target()}>{(label) => <span class="rsi-dock-target">{label()}</span>}</Show>
           </strong>
           <Badge tone={badge().tone} size="sm" data-ui="rsi-dock-status-badge">

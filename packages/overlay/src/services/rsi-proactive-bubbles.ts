@@ -37,7 +37,7 @@ export interface RsiProactiveScenarioSpec {
  * Adding a new scenario animation only requires registering an entry here
  * plus its corresponding `.rsi-bubble-motif[data-motif="..."]` CSS motion rule.
  */
-export const RSI_PROACTIVE_SCENARIOS: readonly RsiProactiveScenarioSpec[] = [
+const RSI_PROACTIVE_SCENARIOS: readonly RsiProactiveScenarioSpec[] = [
   {
     id: "crystallize_skill",
     motif: "orbit-crystal",
@@ -99,7 +99,6 @@ export interface RsiProactiveOpportunity {
   scopeKey: string
   projectID: string | null
   projectDirectory: string
-  preview?: boolean
   metrics: {
     occurrences: number
     signals: number
@@ -194,12 +193,9 @@ export function detectProactiveOpportunities(
 }
 
 const [liveOpportunities, setLiveOpportunities] = createSignal<RsiProactiveOpportunity[]>([])
-const [previewOpportunity, setPreviewOpportunity] = createSignal<RsiProactiveOpportunity | null>(null)
 const [dismissedSignatures, setDismissedSignatures] = createSignal<Set<string>>(new Set())
 
 export function activeProactiveOpportunity(): RsiProactiveOpportunity | null {
-  const preview = previewOpportunity()
-  if (preview) return preview
   if (!rsiProactiveBubblesEnabled() || rsiDockOpen()) return null
   const dismissed = dismissedSignatures()
   return liveOpportunities().find((item) => !dismissed.has(item.signature)) ?? null
@@ -240,35 +236,7 @@ export function syncLiveProactiveOverview(
   })
 }
 
-export function triggerProactivePreview(
-  id: RsiProactiveScenarioId,
-  options?: { scope?: RsiScope; projectDirectory?: string },
-): void {
-  const scope: RsiScope = options?.scope ?? (options?.projectDirectory ? "project" : "global")
-  const dir = scope === "project" ? (options?.projectDirectory ?? "") : ""
-  setPreviewOpportunity({
-    id,
-    signature: `preview:${id}:${Date.now()}`,
-    scope,
-    scopeKey: scope === "project" ? "preview:project" : "global",
-    projectID: null,
-    projectDirectory: dir,
-    preview: true,
-    metrics: {
-      occurrences: 15,
-      signals: 4,
-      frictionCount: 3,
-      pruneCount: 1,
-      skillName: "legacy-helper",
-    },
-  })
-}
-
 export function dismissProactiveOpportunity(opportunity: RsiProactiveOpportunity): void {
-  if (opportunity.preview) {
-    setPreviewOpportunity((current) => (current?.signature === opportunity.signature ? null : current))
-    return
-  }
   const currentBatch = liveOpportunities()
   setDismissedSignatures((current) => {
     const next = new Set(current)

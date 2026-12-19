@@ -174,6 +174,8 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     title: string
     message?: string
     detail?: string
+    operationID?: string
+    reasonCode?: string
   } | null>(null)
 
   let trackedOperation: RsiEvolveResponse | undefined
@@ -181,8 +183,10 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     trackedOperation = pending(op) ? op : undefined
     setActionBanner({
       tone: outcomeTone(op),
-      title: outcomeTitle(op.state) + " · " + op.operationID.slice(0, 8),
+      title: outcomeTitle(op.state),
       message: operationDetail(op),
+      operationID: op.operationID,
+      reasonCode: op.reasonCode,
     })
   }
   const effectiveScope = createMemo<RsiScope>(() => {

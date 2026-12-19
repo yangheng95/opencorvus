@@ -36,6 +36,7 @@ import { rsiDockExpanded, rsiDockOpen } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { localeTag, t } from "../utils/i18n"
 import RsiLineageView from "./settings/RsiLineageView"
+import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -102,10 +103,6 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
 
   async function runPrimaryAction() {
     const opp = props.opportunity
-    if (opp.preview) {
-      openInDock()
-      return
-    }
     if (busy()) return
     setBusy(true)
     setErrorText("")
@@ -167,7 +164,6 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
       class="rsi-evolution-bubble rsi-proactive-bubble"
       data-ui="rsi-proactive-bubble"
       data-scenario={props.opportunity.id}
-      data-preview={props.opportunity.preview ? "true" : "false"}
       data-exiting={exiting() ? "true" : "false"}
       role="status"
     >
@@ -181,13 +177,8 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
                 {t(spec().badgeKey)}
               </Badge>
               <Badge tone="neutral" size="sm">
-                {props.opportunity.scope === "project" ? t("rsi.scope.project") : t("rsi.scope.global")}
+                {props.opportunity.scope === "project" ? t("rsi.scope.project_short") : t("rsi.scope.global_short")}
               </Badge>
-              <Show when={props.opportunity.preview}>
-                <Badge tone="neutral" size="sm">
-                  {t("rsi.proactive.preview_badge")}
-                </Badge>
-              </Show>
             </div>
             <Button
               type="button"
@@ -321,10 +312,38 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
       <div class="rsi-evolution-bubble-head">
         <div class="rsi-evolution-bubble-badges">
           <Badge tone={pinned(item()) ? "warn" : "ok"}>{label()}</Badge>
-          <Badge tone="neutral">{item().scope.projectID ?? t("rsi.scope.global")}</Badge>
-          <Show when={item().effectiveTier}>
-            <code>T{item().effectiveTier}</code>
-          </Show>
+          <Badge tone="neutral">{item().scope.projectID ?? t("rsi.scope.global_short")}</Badge>
+          <RsiInfoIcon
+            label={t("rsi.info.bubble_details")}
+            heading={t("rsi.info.bubble_details")}
+            entries={[
+              ...(item().effectiveTier ? [{ label: t("rsi.info.tier"), value: `T${item().effectiveTier}` }] : []),
+              ...(diff()
+                ? [
+                    {
+                      label: t("rsi.info.commit_change"),
+                      value: `${diff()!.baseCommitSha.slice(0, 8)} → ${diff()!.commitSha.slice(0, 8)}`,
+                      mono: true,
+                    },
+                  ]
+                : []),
+              {
+                label: t("rsi.info.assets"),
+                value: t("rsi.event.assets", {
+                  assets: new Set(
+                    item().changedAssets.map((a) =>
+                      a.kind === "micro_tool"
+                        ? a.key.replace(/\.(ts|json)$/, "")
+                        : a.kind === "skill" || a.kind === "expert_squad"
+                          ? a.key.split("/").slice(0, 2).join("/")
+                          : a.key,
+                    ),
+                  ).size.toLocaleString(localeTag()),
+                  files: item().changedAssets.length.toLocaleString(localeTag()),
+                }),
+              },
+            ]}
+          />
         </div>
         <Show when={item().kind !== "stage"}>
           <Button size="sm" variant="ghost" tone="neutral" onClick={() => animatedDismiss(props.items)}>
@@ -364,19 +383,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           : item().title}
       </strong>
       <span class="rsi-genome-stat-meta">
-        {new Date(item().createdAt).toLocaleString(localeTag())} ·{" "}
-        {t("rsi.event.assets", {
-          assets: new Set(
-            item().changedAssets.map((a) =>
-              a.kind === "micro_tool"
-                ? a.key.replace(/\.(ts|json)$/, "")
-                : a.kind === "skill" || a.kind === "expert_squad"
-                  ? a.key.split("/").slice(0, 2).join("/")
-                  : a.key,
-            ),
-          ).size.toLocaleString(localeTag()),
-          files: item().changedAssets.length.toLocaleString(localeTag()),
-        })}
+        {new Date(item().createdAt).toLocaleString(localeTag())}
       </span>
       <Show when={item().versionNotes && ["activate", "stage"].includes(item().kind)}>
         <p class="rsi-evolution-bubble-notes-body">{item().versionNotes}</p>
@@ -386,35 +393,30 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
       </Show>
       <Show when={!diff.error && !diff.loading && diff()}>
         {(d) => (
-          <>
-            <code>
-              {d().baseCommitSha.slice(0, 8)} → {d().commitSha.slice(0, 8)}
-            </code>
-            <Show when={d().diffText.trim().length > 0}>
-              <div class="rsi-evolution-bubble-expand">
-                <div class="rsi-evolution-bubble-preview">
-                  <Show
-                    when={full()}
-                    fallback={
-                      <For each={preview()}>
-                        {(p) => (
-                          <div>
-                            <strong>{p.file}</strong>
-                            <pre class="rsi-genome-code-block">{p.lines.join("\n")}</pre>
-                          </div>
-                        )}
-                      </For>
-                    }
-                  >
-                    <pre class="rsi-genome-code-block">{d().diffText}</pre>
-                  </Show>
-                </div>
-                <Button size="sm" variant="ghost" tone="neutral" onClick={() => setFull(!full())}>
-                  {full() ? t("rsi.bubble.hide_changes") : t("rsi.generation.view_diff")}
-                </Button>
+          <Show when={d().diffText.trim().length > 0}>
+            <div class="rsi-evolution-bubble-expand">
+              <div class="rsi-evolution-bubble-preview">
+                <Show
+                  when={full()}
+                  fallback={
+                    <For each={preview()}>
+                      {(p) => (
+                        <div>
+                          <strong>{p.file}</strong>
+                          <pre class="rsi-genome-code-block">{p.lines.join("\n")}</pre>
+                        </div>
+                      )}
+                    </For>
+                  }
+                >
+                  <pre class="rsi-genome-code-block">{d().diffText}</pre>
+                </Show>
               </div>
-            </Show>
-          </>
+              <Button size="sm" variant="ghost" tone="neutral" onClick={() => setFull(!full())}>
+                {full() ? t("rsi.bubble.hide_changes") : t("rsi.generation.view_diff")}
+              </Button>
+            </div>
+          </Show>
         )}
       </Show>
       <Show when={notice()}>
@@ -518,7 +520,7 @@ export function RsiEvolutionBubbleHost() {
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
   const proactive = createMemo(() => {
     const opportunity = activeProactiveOpportunity()
-    if (opportunity?.preview || opportunity?.projectDirectory === activeProjectDirectory().trim()) return opportunity
+    if (opportunity && opportunity.projectDirectory === activeProjectDirectory().trim()) return opportunity
     return null
   })
 

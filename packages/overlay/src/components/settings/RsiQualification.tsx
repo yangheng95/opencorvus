@@ -5,7 +5,6 @@ import { pending } from "./rsi-control"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
-import { Icon } from "../ui/Icon"
 import { SelectField } from "../ui/SelectField"
 import { TextField } from "../ui/TextField"
 
@@ -81,14 +80,11 @@ export default function RsiQualification(props: {
     }
   })
   return (
-    <Disclosure.Root class="rsi-qualification-disclosure" variant="surface" size="md" data-ui="rsi-qualification">
-      <Disclosure.Trigger indicatorPosition="end" class="rsi-qualification-trigger">
-        <span class="rsi-qualification-trigger__title">
-          <Icon name="permission-workspace-auto" size="standard" />
-          <span>{t("rsi.qualify.title")}</span>
-        </span>
+    <Disclosure.Root class="rsi-sub-disclosure" variant="surface" size="sm" data-ui="rsi-qualification">
+      <Disclosure.Trigger indicatorPosition="end">
+        <span>{t("rsi.qualify.title")}</span>
       </Disclosure.Trigger>
-      <Disclosure.Content class="rsi-qualification-body" inert={props.busyAction === "qualify"}>
+      <Disclosure.Content class="rsi-sub-disclosure__body" inert={props.busyAction === "qualify"}>
         <p class="rsi-genome-item-summary">{t("rsi.reason.sourceHelp")}</p>
         <Show when={props.sources.length} fallback={<p class="rsi-genome-item-summary">{t("rsi.qualify.empty")}</p>}>
           <SelectField
