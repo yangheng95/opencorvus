@@ -45,6 +45,8 @@ import { canonicalWireSha256 } from "@/util/canonical-digest"
 import ORCHESTRATOR_CORE from "@/prompt/core/orchestrator-core.txt"
 import z from "zod"
 import { EffectiveGenome } from "@/rsi/effective-genome"
+import { RsiBudgetLedger } from "@/rsi/budget-ledger"
+import { ProjectReplayContext } from "@/project/instance-context"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
@@ -603,7 +605,13 @@ export namespace Orchestrator {
         }
         projection.push({
           label: "runtime:orchestrator-current-task-execution",
-          text: renderTaskExecutionFact({ taskID, activityStatus: liveTaskProjection.status }),
+          text: renderTaskExecutionFact({
+            taskID,
+            activityStatus: liveTaskProjection.status,
+            replayBudget: ProjectReplayContext.current()
+              ? RsiBudgetLedger.replayStepBudgetForSession(agentSession.id)
+              : undefined,
+          }),
         })
         return {
           parts: projection.map((part) => part.text),

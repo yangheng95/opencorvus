@@ -167,6 +167,10 @@ export namespace RsiBudgetLedger {
       return { limit, used }
     })
   }
+  export function replayStepBudgetForSession(sessionID: string) {
+    const ctx = forSession(sessionID)
+    return ctx && replayStepBudget(ctx)
+  }
   export function reserve(
     ctx: RsiAccountingContext,
     stepKey: string,

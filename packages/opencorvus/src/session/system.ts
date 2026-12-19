@@ -302,8 +302,7 @@ export namespace SystemPrompt {
     const hostname = os.hostname()
     const display = displayServer()
     const replay = ProjectReplayContext.current()
-    const accounting = replay && opts?.sessionID ? RsiBudgetLedger.forSession(opts.sessionID) : undefined
-    const budget = accounting && RsiBudgetLedger.replayStepBudget(accounting)
+    const budget = replay && opts?.sessionID ? RsiBudgetLedger.replayStepBudgetForSession(opts.sessionID) : undefined
 
     const rendered = [
       `You are powered by the model named ${model.api.id}. The exact model ID is ${model.providerID}/${model.api.id}`,
