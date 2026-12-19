@@ -8,16 +8,17 @@ import {
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { TaskArtifactRefSchema, type TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 import { EngineService } from "@/task-api"
-import { conversationMessageHasDisplay, type ConversationView } from "./view"
-import { ConversationTurnArtifactSummary } from "@/engine/model"
-import { requireEngineArtifactByLocator } from "@/engine/engine-artifact-version-facts"
+import { conversationPartHasDisplay, type ConversationView } from "./view"
+import { ConversationTurnArtifactSummary, ConversationTurnArtifactDetail } from "@/engine/model"
+import { requireEngineArtifactsByLocator } from "@/engine/engine-artifact-version-facts"
 import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
-import type { EngineArtifactKind } from "@/engine/engine.sql"
+import { EngineTaskTable, type EngineArtifactKind } from "@/engine/engine.sql"
 import { SchedulerMessagePayload } from "@/protocol/schema"
-import { ProtocolStore } from "@/protocol/store"
+import { SessionWake } from "@/session/wake"
+import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { Database, and, asc, eq } from "@/storage/db"
-import { findTask } from "@/engine/store"
+import { Database, and, asc, eq, sql } from "@/storage/db"
+import { requireTask } from "@/engine/store"
 
 function exactString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined
@@ -68,7 +69,7 @@ function resourceIdentity(resource: TaskArtifactRef): string {
   ].join("\u0000")
 }
 
-type DeclaredTurnOutput = z.infer<typeof ConversationTurnArtifactSummary>["declaredOutputs"][number]
+type DeclaredTurnOutput = z.infer<typeof ConversationTurnArtifactDetail>["declaredOutputs"][number]
 
 export function projectDeclaredTurnOutputs(input: {
   catalog: Awaited<ReturnType<typeof EngineService.readArtifactCatalog>>
@@ -77,6 +78,17 @@ export function projectDeclaredTurnOutputs(input: {
   if (input.locators.length === 0) return []
   const { catalog } = input
   const entries = resolveCompletionArtifactEntries(catalog.taskID, input.locators, catalog.entries)
+  const selected = entries.flatMap((entry) =>
+    entry.locator.source === "engine_artifact" && engineArtifactUsesTransportEnvelope(entry.kind as EngineArtifactKind)
+      ? [entry.locator]
+      : [],
+  )
+  const engineRows = new Map(
+    requireEngineArtifactsByLocator({ taskID: catalog.taskID, locators: selected }).map((row) => [
+      row.catalog_revision,
+      row,
+    ]),
+  )
   const outputs: DeclaredTurnOutput[] = []
 
   const appendResources = (input: {
@@ -98,10 +110,8 @@ export function projectDeclaredTurnOutputs(input: {
   for (const entry of entries) {
     const locator = entry.locator
     if (locator.source === "engine_artifact") {
-      const row = requireEngineArtifactByLocator({ taskID: catalog.taskID, locator })
-      if (!engineArtifactUsesTransportEnvelope(row.kind)) {
-        continue
-      }
+      if (!engineArtifactUsesTransportEnvelope(entry.kind as EngineArtifactKind)) continue
+      const row = engineRows.get(locator.catalog_revision)!
       const envelope = EngineArtifactEnvelopeSchema.safeParse(row.payload)
       if (entry.schema_diagnostic || !envelope.success) {
         const diagnostic =
@@ -140,45 +150,11 @@ export function projectDeclaredTurnOutputs(input: {
   return outputs
 }
 
-type MissionChildTaskResultWake = {
-  taskID: string
-  taskTitle: string
-  taskStatus: "settled" | "stopped"
-  settlementEventID: string
-  reason?: string
-}
-
 function isUserVisibleDeliverableEntry(entry: ArtifactCatalogEntry): boolean {
   if (entry.locator.source === "task_artifact_snapshot" || entry.locator.source === "task_artifact_resource") {
     return true
   }
   return entry.source === "engine_artifact" && engineArtifactUsesTransportEnvelope(entry.kind as EngineArtifactKind)
-}
-
-type MissionSettledTaskDeliverables = {
-  declaredOutputs: DeclaredTurnOutput[]
-  entries: ArtifactCatalogEntry[]
-  catalogComplete: boolean
-  providerErrors: Array<{ source: "engine_artifact" | "task_artifact"; message: string }>
-}
-
-const STOPPED_MISSION_TASK_DELIVERABLES: MissionSettledTaskDeliverables = {
-  declaredOutputs: [],
-  entries: [],
-  catalogComplete: true,
-  providerErrors: [],
-}
-
-async function readMissionSettledTaskDeliverables(taskID: string): Promise<MissionSettledTaskDeliverables> {
-  const catalog = await EngineService.readArtifactCatalog(taskID)
-  const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
-  const locators = entries.map((entry) => entry.locator)
-  return {
-    declaredOutputs: projectDeclaredTurnOutputs({ catalog, locators }),
-    entries,
-    catalogComplete: catalog.catalogComplete,
-    providerErrors: catalog.providerErrors,
-  }
 }
 
 export function resolveCompletionArtifactEntries(
@@ -202,179 +178,226 @@ export function resolveCompletionArtifactEntries(
   })
 }
 
-function buildFinalVisibleAssistantMessageIndex(
-  transcript: readonly any[],
-  view: ConversationView,
-): Map<string, string> {
-  const transcriptByID = new Map(transcript.map((message) => [String(message?.info?.id || ""), message]))
-  const byUserMessageID = new Map<string, string>()
-  for (const message of view.messages) {
-    const transcriptMessage = transcriptByID.get(message.messageID)
-    const parentID = exactString(transcriptMessage?.info?.parentID)
-    if (
-      transcriptMessage?.info?.role === "assistant" &&
-      parentID &&
-      conversationMessageHasDisplay(transcriptMessage)
-    ) {
-      byUserMessageID.set(parentID, message.messageID)
-    }
-  }
-  return byUserMessageID
-}
+type Owner = { userMessageID: string; messageID: string }
+type Wake = { userMessageID: string; eventID: string }
 
-function missionChildResultWake(
-  message: any,
-  taskTitleByID: Map<string, string>,
-): MissionChildTaskResultWake | undefined {
-  if (message?.info?.role !== "user") return undefined
-  const wake = message.info.extra?.wake_reason
-  if (!wake || typeof wake !== "object" || Array.isArray(wake)) return undefined
-  if (wake.source !== "scheduler.message" || wake.messageKind !== "notification") return undefined
-  const deliveryEvent = ProtocolStore.requireEvent(wake.eventID)
-  const deliveryPayload = SchedulerMessagePayload.parse(deliveryEvent.payload)
-  if (!deliveryPayload.source_settlement_event_id || deliveryEvent.causationID !== deliveryPayload.source_settlement_event_id) {
-    return undefined
-  }
-  const settlementEvent = ProtocolStore.requireEvent(deliveryPayload.source_settlement_event_id)
-  if (!settlementEvent.taskID) return undefined
-  const taskStatus =
-    settlementEvent.type === "task.settled"
-      ? ("settled" as const)
-      : settlementEvent.type === "task.stop.settled"
-        ? ("stopped" as const)
-        : undefined
-  if (!taskStatus) return undefined
-  let taskTitle = taskTitleByID.get(settlementEvent.taskID)
-  if (taskTitle === undefined) {
-    taskTitle = findTask(settlementEvent.taskID)?.title ?? `Task ${settlementEvent.taskID}`
-    taskTitleByID.set(settlementEvent.taskID, taskTitle)
-  }
-  const reason =
-    taskStatus === "stopped" && typeof settlementEvent.payload?.reason === "string"
-      ? settlementEvent.payload.reason
-      : undefined
-  return {
-    taskID: settlementEvent.taskID,
-    taskTitle,
-    taskStatus,
-    settlementEventID: settlementEvent.id,
-    ...(reason ? { reason } : {}),
-  }
-}
-
-export async function projectMissionTurnArtifacts(input: { transcript: readonly any[]; view: ConversationView }) {
-  const owners = projectMissionTurnArtifactOwners(input)
-  if (owners.length === 0) return []
-  const settledDeliverablesByTaskID = new Map<string, Promise<MissionSettledTaskDeliverables>>()
-  const deliverablesForWake = (wake: MissionChildTaskResultWake): Promise<MissionSettledTaskDeliverables> => {
-    if (wake.taskStatus === "stopped") return Promise.resolve(STOPPED_MISSION_TASK_DELIVERABLES)
-    let pending = settledDeliverablesByTaskID.get(wake.taskID)
-    if (!pending) {
-      pending = readMissionSettledTaskDeliverables(wake.taskID)
-      settledDeliverablesByTaskID.set(wake.taskID, pending)
-    }
-    return pending
-  }
-  const summaries = await Promise.all(
-    owners.map(async ({ wake, userMessageID, messageID }) => {
-      const delivery = await deliverablesForWake(wake)
-      return ConversationTurnArtifactSummary.parse({
-        messageID,
-        userMessageID,
-        task: {
-          id: wake.taskID,
-          title: wake.taskTitle,
-          status: wake.taskStatus,
-          ...(wake.reason ? { reason: wake.reason } : {}),
-        },
-        declaredOutputs: delivery.declaredOutputs,
-        entries: delivery.entries,
-        catalogComplete: delivery.catalogComplete,
-        providerErrors: delivery.providerErrors,
-      })
-    }),
+/** Only the display predicates are needed for a manifest refresh. Tool input,
+ * output and attachment bytes belong to transcript / exact Part reads. */
+function visibleReplies(rows: Array<Owner & { display: number }>) {
+  if (!rows.length) return []
+  const visible = new Set(rows.filter((row) => row.display).map((row) => row.messageID))
+  const pending = JSON.stringify(rows.filter((row) => !row.display).map((row) => row.messageID))
+  const parts = Database.use((db) =>
+    db.all<{
+      messageID: string
+      type: string
+      text: string | null
+      artifactID: string | null
+    }>(sql`
+    SELECT message_id AS messageID, json_extract(data, '$.type') AS type,
+      CASE WHEN json_extract(data, '$.type') IN ('text','reasoning') THEN json_extract(data, '$.text') END AS text,
+      json_extract(data, '$.artifactID') AS artifactID
+    FROM part WHERE message_id IN (SELECT value FROM json_each(${pending}))
+    UNION ALL
+    SELECT message_id, 'tool', NULL, NULL FROM tool_part_request
+    WHERE message_id IN (SELECT value FROM json_each(${pending}))
+  `),
   )
-  return summaries
+  for (const part of parts) if (conversationPartHasDisplay(part)) visible.add(part.messageID)
+  return rows.filter((row) => visible.has(row.messageID))
 }
 
-function projectMissionTurnArtifactOwners(input: {
-  transcript: readonly any[]
-  view: ConversationView
-}): Array<{ wake: MissionChildTaskResultWake; userMessageID: string; messageID: string }> {
-  const finalAssistantByUserMessageID = buildFinalVisibleAssistantMessageIndex(input.transcript, input.view)
-  const taskTitleByID = new Map<string, string>()
-  return input.transcript.flatMap((message) => {
-    const userMessageID = exactString(message?.info?.id)
-    const messageID = userMessageID ? finalAssistantByUserMessageID.get(userMessageID) : undefined
-    if (!userMessageID || !messageID) return []
-    const wake = missionChildResultWake(message, taskTitleByID)
-    return wake ? [{ wake, userMessageID, messageID }] : []
+function missionOwners(input: { sessionIDs: string[] } | { transcript: readonly any[]; view: ConversationView }) {
+  if ("sessionIDs" in input) {
+    const ids = JSON.stringify(input.sessionIDs)
+    const wakes = Database.use((db) =>
+      db.all<Wake>(sql`
+      SELECT id AS userMessageID, json_extract(data,${SessionWake.reasonJSONPath("eventID")}) AS eventID FROM message
+      WHERE session_id IN (SELECT value FROM json_each(${ids})) AND json_extract(data,'$.role') = 'user'
+        AND json_extract(data,${SessionWake.reasonJSONPath("source")}) = 'scheduler.message'
+        AND json_extract(data,${SessionWake.reasonJSONPath("messageKind")}) = 'notification'
+      ORDER BY time_created, id
+    `),
+    )
+    if (!wakes.length) return []
+    const parents = JSON.stringify(wakes.map((w) => w.userMessageID))
+    const replies = Database.use((db) =>
+      db.all<Owner & { display: number }>(sql`
+      SELECT id AS messageID, json_extract(data, '$.parentID') AS userMessageID,
+        (json_type(data, '$.error') = 'object' OR json_type(data, '$.structured') IS NOT NULL) AS display
+      FROM message WHERE session_id IN (SELECT value FROM json_each(${ids}))
+        AND json_extract(data, '$.role') = 'assistant'
+        AND json_extract(data, '$.parentID') IN (SELECT value FROM json_each(${parents}))
+      ORDER BY time_created, id
+    `),
+    )
+    return joinWakes(wakes, visibleReplies(replies))
+  }
+  const wakes: Wake[] = []
+  const assistants = new Set<string>()
+  for (const { info } of input.transcript) {
+    if (info.role === "assistant") assistants.add(info.id)
+    const wake = info.extra?.wake_reason
+    if (info.role === "user" && wake?.source === "scheduler.message" && wake.messageKind === "notification") {
+      wakes.push({ userMessageID: info.id, eventID: wake.eventID })
+    }
+  }
+  return joinWakes(
+    wakes,
+    input.view.messages
+      .filter((m) => assistants.has(m.messageID))
+      .map((m) => ({ userMessageID: m.inputMessageID, messageID: m.messageID })),
+  )
+}
+
+function joinWakes(wakes: Wake[], replies: Owner[]) {
+  const last = new Map(replies.map((row) => [row.userMessageID, row.messageID]))
+  return wakes.flatMap((wake) => {
+    const messageID = last.get(wake.userMessageID)
+    return messageID ? [{ ...wake, messageID }] : []
   })
 }
 
-export async function projectTaskTurnArtifacts(input: {
-  taskID: string
-  transcript: readonly any[]
-  view: ConversationView
-}) {
-  const task = await EngineService.getTask(input.taskID)
-  const visibleMessageIDs = new Set(input.view.messages.map((message) => message.messageID))
-  const transcriptByID = new Map(input.transcript.map((message) => [message?.info?.id, message]))
-  const settledEvents = Database.use((db) =>
+export function projectMissionTurnArtifacts(
+  input: { transcript: readonly any[]; view: ConversationView } | { sessionIDs: string[] },
+) {
+  const owners = missionOwners(input)
+  if (!owners.length) return []
+  const rows = Database.use((db) =>
+    db.all<{
+      id: string
+      payload: string
+      causation: string
+      settlement: string | null
+      type: string
+      taskID: string
+      title: string | null
+      reason: string | null
+    }>(sql`
+    SELECT d.id, d.payload, d.causation_id AS causation, s.id AS settlement, s.type,
+      s.aggregate_id AS taskID, t.title, json_extract(s.payload, '$.reason') AS reason
+    FROM protocol_event d
+    LEFT JOIN protocol_event s ON s.id = d.causation_id AND s.aggregate_type = 'task'
+    LEFT JOIN ${EngineTaskTable} t ON t.id = s.aggregate_id AND t.project_id = ${Instance.project.id}
+    WHERE d.id IN (SELECT value FROM json_each(${JSON.stringify(owners.map((o) => o.eventID))}))
+  `),
+  )
+  const deliveries = new Map(rows.map((row) => [row.id, row]))
+  return owners.flatMap(({ eventID, messageID, userMessageID }) => {
+    const row = deliveries.get(eventID)
+    if (!row) throw new Error(`Protocol event not found: ${eventID}`)
+    const payload = SchedulerMessagePayload.parse(JSON.parse(row.payload))
+    if (!payload.source_settlement_event_id || payload.source_settlement_event_id !== row.causation) return []
+    if (!row.settlement) throw new Error(`Task settlement not found: ${row.causation}`)
+    if (row.type !== "task.settled" && row.type !== "task.stop.settled") return []
+    const stopped = row.type === "task.stop.settled"
+    return [
+      ConversationTurnArtifactSummary.parse({
+        messageID,
+        userMessageID,
+        scope: "mission",
+        settlementEventID: row.settlement,
+        task: {
+          id: row.taskID,
+          title: row.title ?? `Task ${row.taskID}`,
+          status: stopped ? "stopped" : "settled",
+          ...(stopped && typeof row.reason === "string" && row.reason ? { reason: row.reason } : {}),
+        },
+      }),
+    ]
+  })
+}
+
+function taskSettlements(taskID: string) {
+  const e = ProtocolEventTable
+  return Database.use((db) =>
     db
       .select({
-        id: ProtocolEventTable.id,
-        emittedAt: ProtocolEventTable.emitted_at,
-        payload: ProtocolEventTable.payload,
+        settlementEventID: e.id,
+        emittedAt: e.emitted_at,
+        messageID: sql<string | null>`json_extract(${e.payload}, '$.assistantMessageID')`,
       })
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.aggregate_type, "task"),
-          eq(ProtocolEventTable.aggregate_id, input.taskID),
-          eq(ProtocolEventTable.type, "task.settled"),
-        ),
-      )
-      .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
+      .from(e)
+      .where(and(eq(e.aggregate_type, "task"), eq(e.aggregate_id, taskID), eq(e.type, "task.settled")))
+      .orderBy(asc(e.seq), asc(e.id))
       .all(),
   )
-  const owners: Array<{ messageID: string; userMessageID: string; startTime: number; endTime: number }> = []
-  let previousSettledAt = 0
-  for (const event of settledEvents) {
-    const assistantMessageID = exactString((event.payload as { assistantMessageID?: unknown } | null)?.assistantMessageID)
-    const startTime = previousSettledAt
-    previousSettledAt = event.emittedAt
-    if (!assistantMessageID || !visibleMessageIDs.has(assistantMessageID)) continue
-    const assistant = transcriptByID.get(assistantMessageID)
-    const userMessageID = exactString(assistant?.info?.parentID)
-    if (assistant?.info?.role !== "assistant" || !userMessageID) continue
-    owners.push({ messageID: assistantMessageID, userMessageID, startTime, endTime: event.emittedAt })
+}
+
+export function projectTaskTurnArtifacts(input: { taskID: string; view?: ConversationView }) {
+  const task = requireTask(input.taskID)
+  const events = taskSettlements(task.id)
+  if (!events.length) return []
+  const owners = input.view
+    ? input.view.messages
+        .filter((m) => m.inputMessageID !== m.messageID)
+        .map((m) => ({
+          userMessageID: m.inputMessageID,
+          messageID: m.messageID,
+        }))
+    : visibleReplies(
+        Database.use((db) =>
+          db.all<Owner & { display: number }>(sql`
+        SELECT id AS messageID, json_extract(data, '$.parentID') AS userMessageID,
+          (json_type(data, '$.error') = 'object' OR json_type(data, '$.structured') IS NOT NULL) AS display
+        FROM message WHERE id IN (SELECT value FROM json_each(${JSON.stringify(events.map((e) => e.messageID))}))
+          AND json_extract(data, '$.role') = 'assistant'
+      `),
+        ),
+      )
+  const byID = new Map(owners.map((owner) => [owner.messageID, owner.userMessageID]))
+  return events.flatMap(({ messageID, settlementEventID }) => {
+    const userMessageID = messageID && byID.get(messageID)
+    return userMessageID
+      ? [
+          ConversationTurnArtifactSummary.parse({
+            messageID,
+            userMessageID,
+            settlementEventID,
+            scope: "task",
+            task: { id: task.id, title: task.title, status: "settled" },
+          }),
+        ]
+      : []
+  })
+}
+
+/** A Mission receipt refers to the child Task catalog. Task replies own only
+ * their settlement interval, including gaps for settlements without a reply. */
+export async function readTurnArtifactDetails(taskID: string, scope: "task" | "mission") {
+  const events = scope === "task" ? taskSettlements(taskID) : []
+  const catalog = await EngineService.readArtifactCatalog(taskID)
+  const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
+  const outputs = projectDeclaredTurnOutputs({ catalog, locators: entries.map((entry) => entry.locator) })
+  const byLocator = new Map(outputs.map((output) => [locatorIdentity(output.declarationLocator), output]))
+  function detail(messageID: string | null, selected: ArtifactCatalogEntry[]) {
+    return ConversationTurnArtifactDetail.parse({
+      messageID,
+      entries: selected,
+      declaredOutputs: selected.flatMap((entry) => byLocator.get(locatorIdentity(entry.locator)) ?? []),
+      catalogComplete: catalog.catalogComplete,
+      providerErrors: catalog.providerErrors,
+    })
   }
-  if (owners.length === 0) return []
-  const catalog = await EngineService.readArtifactCatalog(input.taskID)
-  const deliverables = catalog.entries.filter(isUserVisibleDeliverableEntry)
-  const summaries: Array<z.infer<typeof ConversationTurnArtifactSummary>> = []
-  for (const owner of owners) {
-    const turnEntries = deliverables.filter(
-      (entry) => entry.created_at_ms > owner.startTime && entry.created_at_ms <= owner.endTime,
-    )
-    if (turnEntries.length === 0 && catalog.providerErrors.length === 0) continue
-    const locators = turnEntries.map((entry) => entry.locator)
-    summaries.push(
-      ConversationTurnArtifactSummary.parse({
-        messageID: owner.messageID,
-        userMessageID: owner.userMessageID,
-        task: {
-          id: task.id,
-          title: task.title,
-          status: "settled",
-        },
-        declaredOutputs: projectDeclaredTurnOutputs({ catalog, locators }),
-        entries: turnEntries,
-        catalogComplete: catalog.catalogComplete,
-        providerErrors: catalog.providerErrors,
-      }),
-    )
+  if (scope === "mission") return [detail(null, entries)]
+  // Catalog order is update time. Attribute by creation time without reordering the entries.
+  const groups = new Map<number, ArtifactCatalogEntry[]>()
+  for (const entry of entries) {
+    let lo = 0,
+      hi = events.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (events[mid]!.emittedAt < entry.created_at_ms) lo = mid + 1
+      else hi = mid
+    }
+    const group = groups.get(lo)
+    if (group) group.push(entry)
+    else groups.set(lo, [entry])
   }
-  return summaries
+  return events.flatMap((event, index) => {
+    const selected = groups.get(index) ?? []
+    return event.messageID && (selected.length || catalog.providerErrors.length)
+      ? [detail(event.messageID, selected)]
+      : []
+  })
 }

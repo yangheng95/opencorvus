@@ -121,27 +121,36 @@ export function executionIdentities(
   const descriptors = WorkerTurnDescriptor.forMessageAuthorities(session.id, inputs)
   return inputs.map(id => {
     const message = byID.get(id)
-    if (!message || message.sessionID !== session.id || message.data.role !== "user") {
-      throw new Error(`Execution identity ${session.id}/${id} requires its durable user Message`)
-    }
-    const descriptor = descriptors.get(id)
-    const agentID = persistedSessionAgentID({
-      sessionID: session.id,
-      sessionKind: session.kind,
-      metadata: session.metadata,
-      projectedIdentity: descriptor?.payload.identity,
-      inputAgentID: message.data.agent,
-    })
-    // A root Session is the control inbox. Its user messages address another Agent.
-    if (session.kind !== "root" && message.data.agent !== agentID) {
-      throw new Error(`Execution identity ${session.id}/${id} target ${message.data.agent} differs from owner ${agentID}`)
-    }
-    return {
-      agentID,
-      kind: session.kind,
-      parentID: session.parentID,
-      inputCreated: message.timeCreated,
-      preparedAt: descriptor?.time.created,
-    }
+    return executionIdentityFromFacts(session, id, message, descriptors.get(id))
   })
+}
+
+/** Both single-session reads and task-wide joins verify the same durable input. */
+export function executionIdentityFromFacts(
+  session: { id: string; kind: typeof SessionTable.$inferSelect.kind; parentID?: string | null; metadata?: unknown },
+  id: string,
+  message: { sessionID: string; timeCreated: number; data: { role: string; agent: string } } | undefined,
+  descriptor: WorkerTurnDescriptor.Info | undefined,
+) {
+  if (!message || message.sessionID !== session.id || message.data.role !== "user") {
+    throw new Error(`Execution identity ${session.id}/${id} requires its durable user Message`)
+  }
+  const agentID = persistedSessionAgentID({
+    sessionID: session.id,
+    sessionKind: session.kind,
+    metadata: session.metadata,
+    projectedIdentity: descriptor?.payload.identity,
+    inputAgentID: message.data.agent,
+  })
+  // A root Session is the control inbox. Its user messages address another Agent.
+  if (session.kind !== "root" && message.data.agent !== agentID) {
+    throw new Error(`Execution identity ${session.id}/${id} target ${message.data.agent} differs from owner ${agentID}`)
+  }
+  return {
+    agentID,
+    kind: session.kind,
+    parentID: session.parentID ?? null,
+    inputCreated: message.timeCreated,
+    preparedAt: descriptor?.time.created,
+  }
 }

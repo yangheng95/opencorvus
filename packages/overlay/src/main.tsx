@@ -25,7 +25,7 @@ import { App } from "./components/App"
 import { Icon, LUCIDE_ICON_NAMES, REGISTERED_ICONS, type IconName } from "./components/ui/Icon"
 import { Conversation } from "./components/Conversation"
 import { GoalsBoardPanel, RequirementsBoardPanel } from "./components/Board"
-import { currentConversationDeliveries, ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
+import { currentConversationDeliveryCount, ProjectDeliveriesPanel } from "./components/ProjectDeliveries"
 import { ChatComposer, type ChatComposerProps, type ComposerStopAction } from "./components/ChatComposer"
 import {
   conversationExperienceFromProductPillar,
@@ -4238,7 +4238,8 @@ function OverlayRoot() {
               return undefined
             }
             if (tab.panel === "deliveries") {
-              const count = currentConversationDeliveries().length
+              const count = currentConversationDeliveryCount()
+              if (count === undefined) return { dot: "accent" }
               return count > 0 ? { text: String(count) } : undefined
             }
             if (tab.panel === "screenshots") {

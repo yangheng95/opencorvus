@@ -523,9 +523,13 @@ export namespace ProtocolStore {
     })
   }
 
-  export function listTaskEventsAfter(taskID: string, sequence: number, opts?: { until?: number; limit?: number }) {
+  export function listTaskEventsAfter(taskID: string, sequence: number, opts?: {
+    until?: number; limit?: number; emittedFrom?: number | null; emittedThrough?: number | null
+  }) {
     return taskEventsWhere(taskID, [
       gt(ProtocolEventTable.seq, sequence),
+      opts?.emittedFrom == null ? undefined : sql`${ProtocolEventTable.emitted_at} >= ${opts.emittedFrom}`,
+      opts?.emittedThrough == null ? undefined : lte(ProtocolEventTable.emitted_at, opts.emittedThrough),
       opts?.until === undefined ? undefined : lte(ProtocolEventTable.seq, opts.until),
     ], opts?.limit)
   }

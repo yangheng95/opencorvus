@@ -11,10 +11,9 @@ import { SessionStatus } from "@/session"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
 import {
-  conversationMessageHasDisplay,
-  conversationTranscriptMessageOrder,
   executionProjectionLifecycleEvents,
   projectConversationAgentView,
+  projectHistoryAgentView,
   projectConversationView,
 } from "@/conversation/view"
 import { ConfigCandidateValidationError } from "@/config/candidate-error"
@@ -119,6 +118,7 @@ import {
   CONVERSATION_TAIL_MESSAGE_LIMIT,
   ConversationHydrationQuery,
   ConversationHistoryQuery,
+  conversationExecutionWindow,
   conversationHistoryBoundary,
 } from "@/conversation/history-window"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
@@ -258,12 +258,13 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
     ? await validatedRightSidebarConversationTaskID(session)
     : undefined
   const executionProjection = selectedTaskID ? taskExecutionProjectionForTask(selectedTaskID) : undefined
+  const occurrences = conversationExecutionWindow(executionProjection?.occurrences ?? [], transcript)
   const occurrenceEventIDs = new Set(executionEvents.map((event) => event.id))
   const agentView = projectConversationAgentView(
     transcript,
     [
       ...(executionProjection
-        ? executionProjectionLifecycleEvents(executionProjection).filter(
+        ? executionProjectionLifecycleEvents({ occurrences }).filter(
             (event) => !occurrenceEventIDs.has(String(event.payload?.eventID)),
           )
         : []),
@@ -272,7 +273,7 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
     hydratedAgentSessions,
     new Map(),
     TodoStore.getBySessionIDs(hydratedAgentSessions.map((entry) => entry.sessionID)),
-    executionProjection?.occurrences ?? [],
+    occurrences,
   )
   return {
     sessionIDs,
@@ -1042,16 +1043,7 @@ export const SessionRoutes = lazy(() =>
         const session = await getActiveProjectSession(sessionID)
         if (session.kind !== "mission") return c.json([])
         const sessionIDs = await Session.treeInProject({ sessionID, projectID: Instance.project.id })
-        const messages = (await Promise.all(sessionIDs.map((id) => Session.messages({ sessionID: id }))))
-          .flat()
-          .sort(conversationTranscriptMessageOrder)
-        const transcript = enrichStandaloneSessionTranscript(messages).filter(conversationMessageHasDisplay)
-        const agentSessions = listConversationAgentSessionsForSessionTree({
-          sessionID,
-          projectID: Instance.project.id,
-        })
-        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
-        return c.json(await projectMissionTurnArtifacts({ transcript, view }))
+        return c.json(projectMissionTurnArtifacts({ sessionIDs }))
       },
     )
     .get(
@@ -1106,7 +1098,7 @@ export const SessionRoutes = lazy(() =>
         }
         const turnArtifacts =
           session.kind === "mission"
-            ? await projectMissionTurnArtifacts({
+            ? projectMissionTurnArtifacts({
                 transcript,
                 view,
               })
@@ -1158,9 +1150,11 @@ export const SessionRoutes = lazy(() =>
           projectID: Instance.project.id,
         })
         const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
+        const events = sessionConversationExecutionEvents(view).map(protocolSessionEvent)
         return c.json({
           transcript: projectConversationTransportTranscript(transcript),
-          events: sessionConversationExecutionEvents(view).map(protocolSessionEvent),
+          events,
+          agentView: projectHistoryAgentView(transcript, events, agentSessions),
           view,
           history,
         })

@@ -287,7 +287,7 @@ export function buildTaskDebugBlob(
     `task.activity.sources: occurrence=${formatDebugTime(activity.updatedSources.occurrence)}; topology=${formatDebugTime(activity.updatedSources.topology)}; artifact=${formatDebugTime(activity.updatedSources.artifact)}; incident=${formatDebugTime(activity.updatedSources.incident)}`,
     `task.activity.after_terminal: ${activity.postTerminalActivity.length}`,
     ``,
-    `Agent Session Topology (${activity.nodes.length}) / Execution Occurrences (${activity.occurrences.length}):`,
+    `Agent Session Topology (${activity.nodes.length}) / Execution Occurrences (window ${activity.occurrences.length} of ${board?.executionProjection?.total ?? activity.occurrences.length}):`,
     `  statuses: ${activity.statusSummary || "-"}`,
     `  nonterminal:`,
   )

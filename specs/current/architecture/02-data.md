@@ -1132,12 +1132,19 @@ Agent 代码不手工调 trace；命名空间是 `AgentTrace`，不是历史文�
 - SSE 消费者订阅 → overlay 实时刷新
 - Trace 双写的第二条路径
 
-Task Conversation 的 Agent progress activity 是 `part` 持久事实的有界读时投影，
-不是第二份 transcript。`MessageStore.latestConversationAgentActivityBySession` 通过 canonical
-raw Part type/time 表达式索引，在每个 Session 的一个 compound read 中分别读取 Text、Tool、
-Patch、File、part-error 的首个有界页，只在该类型含非投影值时继续 indexed keyset，最终保留
-最新 24 个实际活动事实。reasoning、boundary、interaction 与 control 等 transcript-only Part
-不得先搬入 JavaScript 再被丢弃；其损坏诊断仍由精确 Session transcript route 单独拥有。
+Task Conversation 的成员活动是持久化消息和工具事实的有界读时投影。
+`MessageStore.latestConversationAgentActivityByExecution` 在同一读快照批量匹配会话、执行输入和回复，
+对普通片段与工具请求的身份按时间和标识排序，空白片段按游标继续取。对话只给最近 24 个成员的
+最新轮次补读历史活动。其余可见轮次使用当前消息页的真实活动，未提交轮次按会话独立识别。
+持久化与实时预览使用同一传输投影。每项编码最多 2,048 字节，每轮按时间保留至多 24 项且
+合计至多 8,192 字节。身份和来源路径不可截断，完整内容按消息与片段读取。
+
+对话看板和控制看板使用同一套任务事实。对话仅查询最近 80 条引擎产物的定位元数据，
+另按目标、审阅和文件差异投影需要读取特定种类。交付回执属于实际回复，任务以相邻结算时间
+之间的创建时间划分资源，Mission 以通知的因果结算事件关联子任务，停止原因单独保留。
+展开时通过 `GET /task/{taskID}/turn-artifacts/detail` 按 task 或 mission 范围读取验证后的目录。
+同一任务的多次 Mission 通知共享任务范围和文件身份。精确引擎版本按修订号集合读取当前及历史
+分区，逐项核对任务、产物、修订、摘要及目录完整性。原始内容仍按定位符通过 artifact-read 分块读取。
 
 事件清单定义在 `engine/model.ts` 的 `Event.*` namespace。Goal 面板更新来自 Slice
 revision、Session/dispatch、Artifact、review 与 Task decision 的真实事件；不存在

@@ -1,3 +1,4 @@
+import { BuildFileObservation } from "@/snapshot/types"
 import z from "zod"
 import { PermissionRequest } from "@/permission/types"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
@@ -824,7 +825,8 @@ export const TaskEvent = z.object({
   source: z.string().min(1),
   session_id: Identifier.schema("session").optional(),
   correlation_id: z.string().min(1).optional(),
-  causation_id: Identifier.schema("protocol_event").optional(),
+  // Durable causation can be an event, message or evidence Artifact.
+  causation_id: z.string().min(1).optional(),
   type: z.string(),
   emittedAt: z.number().int().positive(),
   timestamp: z.number(),
@@ -978,6 +980,14 @@ export const ConversationTurnArtifactSummary = z
         reason: z.string().optional(),
       })
       .strict(),
+    scope: z.enum(["task", "mission"]),
+    settlementEventID: Identifier.schema("protocol_event"),
+  })
+  .strict()
+
+export const ConversationTurnArtifactDetail = z
+  .object({
+    messageID: Identifier.schema("message").nullable(),
     declaredOutputs: z.array(
       z
         .object({
@@ -1011,9 +1021,27 @@ const TaskConversationHistoryState = z.object({
   limit: z.number().int().positive(),
 })
 
+export const TaskConversationBoard = TaskBoard.extend({
+  artifacts: Artifact.omit({ payload: true }).strict().array(),
+  buildObservations: z.array(z.object({
+    id: Identifier.schema("artifact"),
+    session_id: z.string().nullable(),
+    task_id: z.string(),
+    contribution_commit_ref: z.string().nullable(),
+    published_commit_ref: z.string().nullable(),
+    diff_base_ref: z.string().nullable(),
+    diff_head_ref: z.string().nullable(),
+    diffs: BuildFileObservation.array(),
+  })),
+  executionProjection: TaskExecutionProjection.extend({
+    total: z.number().int().nonnegative(),
+    occurrences: AgentExecutionOccurrence.omit({ events: true }).strict().array(),
+  }),
+})
+
 export const TaskConversationHydration = z.object({
   lastSequence: z.number().int().nonnegative(),
-  board: TaskBoard,
+  board: TaskConversationBoard,
   transcript: MessageVisibleWithPartsArray,
   events: TaskEvent.array(),
   eventReplay: TaskConversationEventReplay,
@@ -1154,6 +1182,7 @@ export const SessionConversationHydration = z.object({
 })
 
 export const SessionConversationHistoryPage = z.object({
+  agentView: TaskConversationAgentView,
   transcript: MessageVisibleWithPartsArray,
   events: SessionEvent.array(),
   view: TaskConversationView,
@@ -1166,13 +1195,14 @@ export const TaskConversationEventPage = z.object({
 })
 
 export const TaskConversationHistoryPage = z.object({
+  agentView: TaskConversationAgentView,
   transcript: MessageVisibleWithPartsArray,
   events: TaskEvent.array(),
   view: TaskConversationView,
   history: TaskConversationHistoryState,
 })
 
-export const TaskConversationSessionPage = TaskConversationHistoryPage.extend({
+export const TaskConversationSessionPage = TaskConversationHistoryPage.omit({ agentView: true }).extend({
   removedMessageIDs: z.array(Identifier.schema("message")),
   lastLiveSequence: z.number().int().nonnegative(),
   liveEpoch: z.number().int().nonnegative(),

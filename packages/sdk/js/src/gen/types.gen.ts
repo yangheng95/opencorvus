@@ -279,6 +279,16 @@ export type BillingCoverage = {
   status: "priced" | "unpriced"
 }
 
+export type BuildFileObservation = {
+  additions: number
+  after: GitObjectContent | null
+  before: GitObjectContent | null
+  deletions: number
+  file: string
+  is_binary: boolean
+  status: "added" | "deleted" | "modified"
+}
+
 /**
  * Channel integration configuration
  */
@@ -3036,6 +3046,11 @@ export type FormatterStatus = {
   enabled: boolean
   extensions: Array<string>
   name: string
+}
+
+export type GitObjectContent = {
+  bytes: number
+  oid: string
 }
 
 export type GitSourceEnumerationError = {
@@ -29101,204 +29116,9 @@ export type SessionConversationResponses = {
     resolvedQuestions: Array<SessionResolvedQuestion>
     transcript: Array<VisibleMessageWithParts>
     turnArtifacts: Array<{
-      catalogComplete: boolean
-      declaredOutputs: Array<{
-        artifactType?: string
-        declarationLocator:
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        label: string
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-          | null
-        resources: Array<{
-          bytes: number
-          media_type: string
-          path: string
-          sha256: string
-          snapshot: {
-            manifest_sha256: string
-            project_id: string
-            schema_version: 2
-            snapshot_id: string
-            task_id: string
-          }
-          tree: string
-        }>
-      }>
-      entries: Array<{
-        artifact_type?: string
-        bytes: number
-        created_at_ms: number
-        goal_id: string | null
-        import_source_task_id: string | null
-        kind: string
-        label: string
-        label_truncated: boolean
-        locator:
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        match?: {
-          matched_fields: Array<string>
-          score?: number
-          tier:
-            | "exact_identity"
-            | "exact_label"
-            | "exact_metadata_value"
-            | "label_prefix"
-            | "label_substring"
-            | "metadata_substring"
-            | "fuzzy_label"
-            | "fuzzy_metadata"
-        }
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-          | null
-        resource_count: number
-        resource_media_types: Array<string>
-        resource_media_types_truncated: boolean
-        schema_diagnostic?: string
-        schema_diagnostic_truncated: boolean
-        sha256: string
-        source: "engine_artifact" | "task_artifact"
-        updated_at_ms?: number
-        version:
-          | {
-              catalog_revision: number
-              state: "current"
-            }
-          | {
-              catalog_revision: number
-              state: "historical"
-            }
-          | {
-              publication_sequence: number
-              state: "immutable"
-            }
-      }>
       messageID: string
-      providerErrors: Array<{
-        message: string
-        source: "engine_artifact" | "task_artifact"
-      }>
+      scope: "task" | "mission"
+      settlementEventID: string
       task: {
         id: string
         reason?: string
@@ -29577,6 +29397,223 @@ export type SessionConversationHistoryResponses = {
    * Session conversation history page
    */
   200: {
+    agentView: {
+      messages: Array<{
+        agentID: string
+        inputMessageID: string
+        messageID: string
+        orderKey: string
+        parentSessionID?: string
+        placement: "top_level"
+        sessionAgentID: string
+        sessionID: string
+        stage: string
+        time: number
+      }>
+      sessions: Array<
+        | {
+            activity: Array<
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  text: string
+                  type: "text"
+                }
+              | {
+                  callID?: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  state: {
+                    [key: string]: unknown
+                  }
+                  tool: string
+                  type: "tool"
+                }
+              | {
+                  files: Array<unknown>
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "patch"
+                }
+              | {
+                  filename: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "file"
+                }
+              | {
+                  id: string
+                  message: string
+                  messageID: string
+                  orderKey: string
+                  title?: string
+                  type: "part-error"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title?: string
+                  type: "source-url"
+                  url: string
+                }
+              | {
+                  filename?: string
+                  id: string
+                  mediaType: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title: string
+                  type: "source-document"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  path: string
+                  range?: SourceFileRange
+                  sourceId: string
+                  title: string
+                  type: "source-file"
+                }
+            >
+            agentID: string
+            errorReason?: string
+            executionID: string
+            firstMessageTime: number
+            firstObservedAt?: number
+            inputMessageID: string
+            inputPreview?: {
+              messageID: string
+              observedAt: number
+              source: "user_message"
+              text: string
+            }
+            lastDisplayMessageID?: string
+            lastMessageTime: number
+            lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
+            messageIDs: Array<string>
+            orderKey: string
+            parentSessionID?: string
+            placement: "top_level"
+            sessionID: string
+            stage: string
+            status?: "unobserved" | "pending" | "running" | "idle" | "completed" | "error" | "skipped"
+            todoUpdatedAt: number
+            todos: Array<Todo>
+          }
+        | {
+            activity: Array<
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  text: string
+                  type: "text"
+                }
+              | {
+                  callID?: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  state: {
+                    [key: string]: unknown
+                  }
+                  tool: string
+                  type: "tool"
+                }
+              | {
+                  files: Array<unknown>
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "patch"
+                }
+              | {
+                  filename: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "file"
+                }
+              | {
+                  id: string
+                  message: string
+                  messageID: string
+                  orderKey: string
+                  title?: string
+                  type: "part-error"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title?: string
+                  type: "source-url"
+                  url: string
+                }
+              | {
+                  filename?: string
+                  id: string
+                  mediaType: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title: string
+                  type: "source-document"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  path: string
+                  range?: SourceFileRange
+                  sourceId: string
+                  title: string
+                  type: "source-file"
+                }
+            >
+            agentID: string
+            errorReason?: string
+            firstMessageTime: number
+            firstObservedAt?: number
+            inputPreview?: {
+              messageID: string
+              observedAt: number
+              source: "user_message"
+              text: string
+            }
+            lastDisplayMessageID?: string
+            lastMessageTime: number
+            lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
+            messageIDs: Array<string>
+            orderKey: string
+            parentSessionID?: string
+            placement: "top_level"
+            sessionID: string
+            stage: string
+            status?: "unobserved" | "pending" | "running" | "idle" | "completed" | "error" | "skipped"
+            todoUpdatedAt: number
+            todos: Array<Todo>
+          }
+      >
+      topLevelExecutionIDs: Array<string>
+    }
     events: Array<{
       emittedAt: number
       event_id: string
@@ -31687,204 +31724,9 @@ export type SessionTurnArtifactsResponses = {
    * Mission artifact summaries keyed by assistant message
    */
   200: Array<{
-    catalogComplete: boolean
-    declaredOutputs: Array<{
-      artifactType?: string
-      declarationLocator:
-        | {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-        | {
-            snapshot: {
-              manifest_sha256: string
-              project_id: string
-              schema_version: 2
-              snapshot_id: string
-              task_id: string
-            }
-            source: "task_artifact_snapshot"
-          }
-        | {
-            ref: {
-              bytes: number
-              media_type: string
-              path: string
-              sha256: string
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              tree: string
-            }
-            source: "task_artifact_resource"
-          }
-      label: string
-      producer:
-        | {
-            agent_id: string
-            expert_squad_id: string
-            message_id: string
-            owner_kind: "projected-scheduler" | "projected-worker"
-            package_revision: {
-              id: string
-              namespace: string
-              package_digest: string
-              project_id: string | null
-              scope: "built_in" | "project" | "global"
-              version: string
-            }
-            projection_hash: string
-            session_id: string
-            tool_call_id: string
-          }
-        | {
-            message_id: string
-            mission_id: string
-            owner_kind: "mission"
-            session_id: string
-            tool_call_id: string
-          }
-        | {
-            component_id: string
-            operation_id: string
-            owner_kind: "core"
-          }
-        | null
-      resources: Array<{
-        bytes: number
-        media_type: string
-        path: string
-        sha256: string
-        snapshot: {
-          manifest_sha256: string
-          project_id: string
-          schema_version: 2
-          snapshot_id: string
-          task_id: string
-        }
-        tree: string
-      }>
-    }>
-    entries: Array<{
-      artifact_type?: string
-      bytes: number
-      created_at_ms: number
-      goal_id: string | null
-      import_source_task_id: string | null
-      kind: string
-      label: string
-      label_truncated: boolean
-      locator:
-        | {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-        | {
-            snapshot: {
-              manifest_sha256: string
-              project_id: string
-              schema_version: 2
-              snapshot_id: string
-              task_id: string
-            }
-            source: "task_artifact_snapshot"
-          }
-        | {
-            ref: {
-              bytes: number
-              media_type: string
-              path: string
-              sha256: string
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              tree: string
-            }
-            source: "task_artifact_resource"
-          }
-      match?: {
-        matched_fields: Array<string>
-        score?: number
-        tier:
-          | "exact_identity"
-          | "exact_label"
-          | "exact_metadata_value"
-          | "label_prefix"
-          | "label_substring"
-          | "metadata_substring"
-          | "fuzzy_label"
-          | "fuzzy_metadata"
-      }
-      producer:
-        | {
-            agent_id: string
-            expert_squad_id: string
-            message_id: string
-            owner_kind: "projected-scheduler" | "projected-worker"
-            package_revision: {
-              id: string
-              namespace: string
-              package_digest: string
-              project_id: string | null
-              scope: "built_in" | "project" | "global"
-              version: string
-            }
-            projection_hash: string
-            session_id: string
-            tool_call_id: string
-          }
-        | {
-            message_id: string
-            mission_id: string
-            owner_kind: "mission"
-            session_id: string
-            tool_call_id: string
-          }
-        | {
-            component_id: string
-            operation_id: string
-            owner_kind: "core"
-          }
-        | null
-      resource_count: number
-      resource_media_types: Array<string>
-      resource_media_types_truncated: boolean
-      schema_diagnostic?: string
-      schema_diagnostic_truncated: boolean
-      sha256: string
-      source: "engine_artifact" | "task_artifact"
-      updated_at_ms?: number
-      version:
-        | {
-            catalog_revision: number
-            state: "current"
-          }
-        | {
-            catalog_revision: number
-            state: "historical"
-          }
-        | {
-            publication_sequence: number
-            state: "immutable"
-          }
-    }>
     messageID: string
-    providerErrors: Array<{
-      message: string
-      source: "engine_artifact" | "task_artifact"
-    }>
+    scope: "task" | "mission"
+    settlementEventID: string
     task: {
       id: string
       reason?: string
@@ -36164,9 +36006,6 @@ export type TaskConversationResponses = {
           expected_sha256: string
           source: "engine_artifact"
         }
-        payload?: {
-          [key: string]: unknown
-        }
         taskID: string
         time: {
           created: number
@@ -36177,6 +36016,16 @@ export type TaskConversationResponses = {
         content: string
         updated_at: number
       }
+      buildObservations: Array<{
+        contribution_commit_ref: string | null
+        diff_base_ref: string | null
+        diff_head_ref: string | null
+        diffs: Array<BuildFileObservation>
+        id: string
+        published_commit_ref: string | null
+        session_id: string | null
+        task_id: string
+      }>
       channels: Array<{
         channel: string
         id: string
@@ -36193,16 +36042,6 @@ export type TaskConversationResponses = {
       executionProjection: {
         occurrences: Array<{
           agent: string
-          events: Array<{
-            emittedAt: number
-            eventID: string
-            sequence: number
-            status: {
-              error?: string
-              reason?: string
-              type: string
-            }
-          }>
           inputMessageID: string
           kind:
             | "root"
@@ -36241,6 +36080,7 @@ export type TaskConversationResponses = {
           settledAt: number
         }>
         taskID: string
+        total: number
       }
       goals: Array<{
         acceptance: {
@@ -36998,204 +36838,9 @@ export type TaskConversationResponses = {
     lastSequence: number
     transcript: Array<VisibleMessageWithParts>
     turnArtifacts: Array<{
-      catalogComplete: boolean
-      declaredOutputs: Array<{
-        artifactType?: string
-        declarationLocator:
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        label: string
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-          | null
-        resources: Array<{
-          bytes: number
-          media_type: string
-          path: string
-          sha256: string
-          snapshot: {
-            manifest_sha256: string
-            project_id: string
-            schema_version: 2
-            snapshot_id: string
-            task_id: string
-          }
-          tree: string
-        }>
-      }>
-      entries: Array<{
-        artifact_type?: string
-        bytes: number
-        created_at_ms: number
-        goal_id: string | null
-        import_source_task_id: string | null
-        kind: string
-        label: string
-        label_truncated: boolean
-        locator:
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        match?: {
-          matched_fields: Array<string>
-          score?: number
-          tier:
-            | "exact_identity"
-            | "exact_label"
-            | "exact_metadata_value"
-            | "label_prefix"
-            | "label_substring"
-            | "metadata_substring"
-            | "fuzzy_label"
-            | "fuzzy_metadata"
-        }
-        producer:
-          | {
-              agent_id: string
-              expert_squad_id: string
-              message_id: string
-              owner_kind: "projected-scheduler" | "projected-worker"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              projection_hash: string
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              message_id: string
-              mission_id: string
-              owner_kind: "mission"
-              session_id: string
-              tool_call_id: string
-            }
-          | {
-              component_id: string
-              operation_id: string
-              owner_kind: "core"
-            }
-          | null
-        resource_count: number
-        resource_media_types: Array<string>
-        resource_media_types_truncated: boolean
-        schema_diagnostic?: string
-        schema_diagnostic_truncated: boolean
-        sha256: string
-        source: "engine_artifact" | "task_artifact"
-        updated_at_ms?: number
-        version:
-          | {
-              catalog_revision: number
-              state: "current"
-            }
-          | {
-              catalog_revision: number
-              state: "historical"
-            }
-          | {
-              publication_sequence: number
-              state: "immutable"
-            }
-      }>
       messageID: string
-      providerErrors: Array<{
-        message: string
-        source: "engine_artifact" | "task_artifact"
-      }>
+      scope: "task" | "mission"
+      settlementEventID: string
       task: {
         id: string
         reason?: string
@@ -37426,6 +37071,904 @@ export type TaskConversationResponses = {
 
 export type TaskConversationResponse = TaskConversationResponses[keyof TaskConversationResponses]
 
+export type TaskConversationBoardData = {
+  body?: never
+  path: {
+    taskID: string
+  }
+  query?: never
+  url: "/task/{taskID}/conversation/board"
+}
+
+export type TaskConversationBoardErrors = {
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type TaskConversationBoardError = TaskConversationBoardErrors[keyof TaskConversationBoardErrors]
+
+export type TaskConversationBoardResponses = {
+  /**
+   * Conversation board
+   */
+  200: {
+    architect?: {
+      categories: Array<string>
+      contractCount: number
+      decisions?: Array<{
+        goalID: string | null
+        key: string
+        reason: string
+        value: string
+      }>
+      summary: string
+    }
+    artifacts: Array<{
+      id: string
+      kind:
+        | "patch"
+        | "log"
+        | "image"
+        | "link"
+        | "git_ref"
+        | "pr"
+        | "host_verification_observation"
+        | "visual_feedback_verification"
+        | "build_host_observation"
+        | "integrity_review"
+        | "fact_check_review"
+        | "fact_check_incomplete"
+        | "visual_review"
+        | "intent_analysis"
+        | "requirement_set"
+        | "research_brief"
+        | "frontend_research_brief"
+        | "frontend_design"
+        | "design_resource_manifest"
+        | "architect_contract_graph"
+        | "goal_graph_projection"
+        | "goal_workload"
+        | "dispatch_lineage"
+        | "dispatch_settlement"
+        | "dispatch_delivery_disposition"
+        | "task_root_ingress_disposition"
+        | "mission_acceptance_resume_receipt"
+        | "mission_acceptance_extension_request"
+        | "mission_acceptance_extension_outcome"
+        | "task_acceptance_ledger"
+        | "task_checkpoint_settlement"
+        | "task_auxiliary_settlement"
+        | "exploration"
+        | "browser_preview_target"
+        | "browser_preview_evidence"
+        | "orchestrator-stream-error"
+        | "task-infrastructure-error"
+        | "tool-execute-error"
+        | "agent_coordination_request"
+        | "agent_coordination_response"
+        | "agent_coordination_action"
+        | "agent_coordination_action_outcome"
+        | "task_completion_decision"
+        | "task_package_revision_binding"
+        | "task_execution_capsule_binding"
+        | "expert_output"
+      label: string
+      locator: {
+        artifact_id: string
+        catalog_revision: number
+        expected_sha256: string
+        source: "engine_artifact"
+      }
+      taskID: string
+      time: {
+        created: number
+        updated: number
+      }
+    }>
+    brief: {
+      content: string
+      updated_at: number
+    }
+    buildObservations: Array<{
+      contribution_commit_ref: string | null
+      diff_base_ref: string | null
+      diff_head_ref: string | null
+      diffs: Array<BuildFileObservation>
+      id: string
+      published_commit_ref: string | null
+      session_id: string | null
+      task_id: string
+    }>
+    channels: Array<{
+      channel: string
+      id: string
+      payload?: {
+        [key: string]: unknown
+      }
+      platform: string
+      thread: string
+      time: {
+        created: number
+        updated: number
+      }
+    }>
+    executionProjection: {
+      occurrences: Array<{
+        agent: string
+        inputMessageID: string
+        kind:
+          | "root"
+          | "orchestrator"
+          | "assistant"
+          | "mission"
+          | "delegated-worker"
+          | "intent-analysis"
+          | "requirements"
+          | "frontend-design"
+          | "architect"
+          | "goal-workload-analyst"
+          | "integrity"
+          | "fact-check"
+          | "build"
+          | "explore"
+          | "deep-research"
+          | "frontend-research"
+          | "visual-qa"
+          | "system"
+        latest?: {
+          emittedAt: number
+          eventID: string
+          sequence: number
+          status: {
+            error?: string
+            reason?: string
+            type: string
+          }
+        }
+        preparedAt?: number
+        sessionID: string
+      }>
+      stopBoundaries: Array<{
+        eventID: string
+        settledAt: number
+      }>
+      taskID: string
+      total: number
+    }
+    goals: Array<{
+      acceptance: {
+        accepted: boolean
+      }
+      acceptanceSpecs?: Array<{
+        /**
+         * Stable spec ID, e.g. 'acc-login-3s'.
+         */
+        id: string
+        /**
+         * Gherkin Given/When/Then scenario. Optional — omit for pure code checks.
+         */
+        scenario?: {
+          given: Array<string>
+          then: Array<string>
+          when: Array<string>
+        }
+        /**
+         * At least one scorer — a spec without a scorer is untestable.
+         */
+        scorers: Array<
+          | {
+              expect?: {
+                exit_code?: number
+              }
+              name: string
+              spec:
+                | {
+                    /**
+                     * Shell command. Exit 0 = pass unless expect.exit_code set.
+                     */
+                    cmd: string
+                    cwd?: string
+                    /**
+                     * shell — run an inline command. Requires: cmd; optional cwd.
+                     */
+                    kind: "shell"
+                  }
+                | {
+                    args?: Array<string>
+                    /**
+                     * script_ref — run an existing repo script. Requires: path; optional args. Not for contract_audit; contract_audit is its own scorer type.
+                     */
+                    kind: "script_ref"
+                    /**
+                     * Repo-relative script path that already exists at registration time.
+                     */
+                    path: string
+                  }
+              /**
+               * heuristic — deterministic shell/script check, pass/fail by exit code. Requires: name, spec{kind}.
+               */
+              type: "heuristic"
+            }
+          | {
+              /**
+               * Single-criterion evaluation question in natural language.
+               */
+              criteria: string
+              /**
+               * Which parts of the acceptance to feed the judge. Default: acceptance_summary. LLM judges cannot consume visual feedback; final rendered reference parity uses prebuilt visual-feedback-verification.
+               */
+              inputs?: Array<"acceptance_summary" | "changed_files" | "requirement_text">
+              name: string
+              /**
+               * Ordinal anchors, 2-5 levels. Omit for binary MET/UNMET.
+               */
+              rubric?: Array<{
+                /**
+                 * Behavioral description: what earns this score.
+                 */
+                anchor: string
+                /**
+                 * Short level label, e.g. 'fully met'.
+                 */
+                label: string
+                /**
+                 * Does this level count as pass for binary verdict?
+                 */
+                passes: boolean
+                /**
+                 * Integer score for this level.
+                 */
+                score: number
+              }>
+              /**
+               * llm_judge — natural-language rubric evaluation. Requires: name, criteria; optional rubric, inputs.
+               */
+              type: "llm_judge"
+            }
+          | {
+              /**
+               * Exact executable prebuilt scorer identity for rendered visual feedback verification.
+               */
+              name: "visual-feedback-verification"
+              /**
+               * prebuilt — the platform-owned rendered visual feedback verification scorer.
+               */
+              type: "prebuilt"
+            }
+          | {
+              expect: {
+                status: "passed"
+              }
+              name: string
+              spec: {
+                contract_ids: Array<string>
+                kind: "contract_graph"
+              }
+              /**
+               * contract_audit — static audit of typed-contract field literals and graph artifact path materialization against registered graph contract_ids. This is a scorer type, not a script_ref path. Requires: name, spec.contract_ids, expect.status='passed'.
+               */
+              type: "contract_audit"
+            }
+        >
+        severity: "essential" | "important" | "optional" | "pitfall"
+        /**
+         * Optional origin of this atomic acceptance contract. This is not a runtime evidence reference.
+         */
+        source?: {
+          /**
+           * Source-local contract identity.
+           */
+          id: string
+          /**
+           * Source contract kind. Core preserves this value without interpreting it.
+           */
+          kind: string
+        }
+        title: string
+      }>
+      activity: {
+        activeSessionIDs: Array<string>
+        evidenceArtifactIDs: Array<string>
+        sessionIDs: Array<string>
+      }
+      contribution: {
+        contributionCommitRefs: Array<string>
+        diffRefs: Array<{
+          base: string
+          head: string
+        }>
+        files: Array<{
+          additions: number
+          deletions: number
+          file: string
+          isBinary: boolean
+          status: string
+        }>
+        observationArtifactIDs: Array<string>
+        publishedCommitRefs: Array<string>
+        sessionIDs: Array<string>
+      }
+      deliverySliceID: string
+      deliverySliceRevisionID: string
+      goalID: string
+      goalObjective?: string
+      goalTitle: string
+      kind: string
+      orderIndex: number
+      orderKey: string
+      ownedPaths: Array<string>
+      priorRevisionID?: string
+      priority: "blocking" | "advisory"
+      reviewAssociations: Array<{
+        artifactID: string
+        deliverySliceRevisionID: string
+        judgment: "accepted" | "rejected" | "inconclusive"
+      }>
+      revision: number
+    }>
+    interactions: Array<{
+      body: string
+      externalID: string
+      id: string
+      orderKey: string
+      payload?: {
+        [key: string]: unknown
+      }
+      response?: {
+        [key: string]: unknown
+      }
+      responseOrderKey?: string
+      sessionID?: string | null
+      status: "pending" | "answered" | "rejected" | "expired"
+      taskID: string
+      time: {
+        created: number
+        resolved?: number
+        updated: number
+      }
+      title: string
+      type: "permission" | "question"
+    }>
+    lastSequence?: number
+    overview: {
+      controls: {
+        canCancel: boolean
+      }
+      currentFailure?: {
+        source: "task" | "interaction"
+        summary: string
+        title: string
+      }
+      headline: string
+      nextStep: {
+        detail?: string
+        kind: "resolve_blocker" | "observe" | "review_acceptance" | "message"
+        title: string
+      }
+      summary: string
+    }
+    processIncidents: Array<{
+      affectedExecutions?: Array<{
+        inputMessageID?: string
+        sessionID: string
+      }>
+      assistantMessageID?: string
+      emittedAt: number
+      errorName: string
+      id: string
+      inputMessageID?: string
+      message?: string
+      processOccurrenceID?: string
+      sessionID?: string
+      source: "session_stream" | "execution_lifecycle" | "infrastructure"
+      streamRequest?: {
+        agentID: string
+        apiModelID: string
+        modelID: string
+        providerID: string
+        requestID: string
+      }
+    }>
+    project?: {
+      id: string
+      name?: string
+      worktree: string
+    }
+    requirements?: Array<{
+      acceptance: {
+        accepted: boolean
+        acceptedDeliverySliceRevisionIDs: Array<string>
+        claimingDeliverySliceRevisionIDs: Array<string>
+      }
+      description: string
+      id: string
+      priority: "blocking" | "advisory"
+      type: "explicit" | "inferred" | "system"
+    }>
+    sessionInvocationTopology: {
+      edges: Array<{
+        fromSessionID: string
+        relation: "agent_call"
+        toSessionID: string
+        viaSessionIDs?: Array<string>
+      }>
+      nodes: Array<{
+        agent: string
+        kind:
+          | "root"
+          | "orchestrator"
+          | "assistant"
+          | "mission"
+          | "delegated-worker"
+          | "intent-analysis"
+          | "requirements"
+          | "frontend-design"
+          | "architect"
+          | "goal-workload-analyst"
+          | "integrity"
+          | "fact-check"
+          | "build"
+          | "explore"
+          | "deep-research"
+          | "frontend-research"
+          | "visual-qa"
+          | "system"
+        orderKey: string
+        parentAgentSessionID?: string
+        parentSessionID?: string
+        sessionID: string
+        time: {
+          created: number
+          updated: number
+        }
+        title?: string
+      }>
+      rootSessionID?: string
+      taskID: string
+      topLevelSessionIDs: Array<string>
+    }
+    snapshotVersion: string
+    task: {
+      attachments?: Array<{
+        filename?: string
+        intent: "task_input"
+        mime: string
+        sha: string
+        size: number
+        source: "user-upload"
+        url: string
+      }>
+      blockingReason?: string
+      budget?: {
+        maxExecutorGroups?: number
+      }
+      cancellation?:
+        | {
+            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
+            messageID?: string
+            missionID?: string
+            reason: string
+            requestEventID: string
+            requestID: string
+            requestedAt: number
+            sessionID?: string
+            source:
+              | "task.cancel"
+              | "task.delete"
+              | "task.archive"
+              | "mission.abort"
+              | "mission.archive"
+              | "mission.delete"
+              | "panel.cancel_task"
+              | "session.delete"
+              | "project.delete"
+            status: "cancelling"
+            surface:
+              | "api"
+              | "overlay.work_ledger"
+              | "overlay.selected_task"
+              | "overlay.composer_stop"
+              | "overlay.chat_request_stop"
+              | "overlay.interrupt_task"
+              | "overlay.archive_panel"
+              | "panel"
+              | "gateway"
+              | "slack"
+              | "telegram"
+              | "discord"
+              | "feishu"
+              | "whatsapp"
+              | "googlechat"
+              | "msteams"
+              | "line"
+              | "matrix"
+              | "mattermost"
+              | "signal"
+              | "wecom"
+              | "dingtalk"
+              | "clickclack"
+              | "imessage"
+              | "irc"
+              | "nextcloud-talk"
+              | "nostr"
+              | "qqbot"
+              | "raft"
+              | "reef"
+              | "sms"
+              | "synology-chat"
+              | "tlon"
+              | "twitch"
+              | "zalo"
+              | "zalouser"
+              | "right-sidebar"
+              | "runtime"
+            toolCallID?: string
+            toolPartID?: string
+          }
+        | {
+            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
+            messageID?: string
+            missionID?: string
+            reason: string
+            requestEventID: string
+            requestID: string
+            requestedAt: number
+            sessionID?: string
+            settledAt: number
+            settledEventID: string
+            source:
+              | "task.cancel"
+              | "task.delete"
+              | "task.archive"
+              | "mission.abort"
+              | "mission.archive"
+              | "mission.delete"
+              | "panel.cancel_task"
+              | "session.delete"
+              | "project.delete"
+            status: "stopped"
+            surface:
+              | "api"
+              | "overlay.work_ledger"
+              | "overlay.selected_task"
+              | "overlay.composer_stop"
+              | "overlay.chat_request_stop"
+              | "overlay.interrupt_task"
+              | "overlay.archive_panel"
+              | "panel"
+              | "gateway"
+              | "slack"
+              | "telegram"
+              | "discord"
+              | "feishu"
+              | "whatsapp"
+              | "googlechat"
+              | "msteams"
+              | "line"
+              | "matrix"
+              | "mattermost"
+              | "signal"
+              | "wecom"
+              | "dingtalk"
+              | "clickclack"
+              | "imessage"
+              | "irc"
+              | "nextcloud-talk"
+              | "nostr"
+              | "qqbot"
+              | "raft"
+              | "reef"
+              | "sms"
+              | "synology-chat"
+              | "tlon"
+              | "twitch"
+              | "zalo"
+              | "zalouser"
+              | "right-sidebar"
+              | "runtime"
+            toolCallID?: string
+            toolPartID?: string
+          }
+      directory?: string
+      id: string
+      metadata?: {
+        [key: string]: unknown
+      }
+      orderKey: string
+      packageRevisionBinding: {
+        id: string
+        namespace: string
+        package_digest: string
+        project_id: string | null
+        scope: "built_in" | "project" | "global"
+        version: string
+      }
+      priority: "critical" | "high" | "normal" | "low"
+      productPillar: "code" | "work"
+      projectID: string
+      request: string
+      requestID?: string
+      sessionID?: string | null
+      source: string
+      status: "running" | "inactive"
+      time: {
+        archived?: number
+        created: number
+        started: number
+        updated: number
+      }
+      title: string
+    }
+    team?: {
+      board: {
+        blockedItemIDs: Array<string>
+        counts: {
+          blocked: number
+          cancelled: number
+          completed: number
+          in_progress: number
+          open: number
+          ready: number
+          total: number
+        }
+        fileOwnershipMap: {
+          [key: string]: Array<string>
+        }
+        items: Array<{
+          assigneeMemberName?: string
+          createdAt: number
+          createdByMemberName: string
+          dependsOn: Array<string>
+          description?: string
+          evidenceLocators: Array<
+            | {
+                artifact_id: string
+                catalog_revision: number
+                expected_sha256: string
+                source: "engine_artifact"
+              }
+            | {
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                source: "task_artifact_snapshot"
+              }
+            | {
+                ref: {
+                  bytes: number
+                  media_type: string
+                  path: string
+                  sha256: string
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
+                  }
+                  tree: string
+                }
+                source: "task_artifact_resource"
+              }
+            | {
+                session_id: string
+                source: "session"
+              }
+            | {
+                /**
+                 * Exact Message ID stored in the paired session_id.
+                 */
+                message_id: string
+                /**
+                 * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                 */
+                session_id: string
+                source: "session_message"
+              }
+            | {
+                goal_id: string
+                source: "goal_revision"
+              }
+            | {
+                request_id: string
+                source: "coordination_request"
+              }
+          >
+          itemID: string
+          notes: Array<{
+            actorAgentID: string
+            actorMemberName: string
+            at: number
+            eventID: string
+            evidenceLocators: Array<
+              | {
+                  artifact_id: string
+                  catalog_revision: number
+                  expected_sha256: string
+                  source: "engine_artifact"
+                }
+              | {
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
+                  }
+                  source: "task_artifact_snapshot"
+                }
+              | {
+                  ref: {
+                    bytes: number
+                    media_type: string
+                    path: string
+                    sha256: string
+                    snapshot: {
+                      manifest_sha256: string
+                      project_id: string
+                      schema_version: 2
+                      snapshot_id: string
+                      task_id: string
+                    }
+                    tree: string
+                  }
+                  source: "task_artifact_resource"
+                }
+              | {
+                  session_id: string
+                  source: "session"
+                }
+              | {
+                  /**
+                   * Exact Message ID stored in the paired session_id.
+                   */
+                  message_id: string
+                  /**
+                   * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+                   */
+                  session_id: string
+                  source: "session_message"
+                }
+              | {
+                  goal_id: string
+                  source: "goal_revision"
+                }
+              | {
+                  request_id: string
+                  source: "coordination_request"
+                }
+            >
+            note?: string
+            status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+          }>
+          ownedPaths: Array<string>
+          ownerAgentID?: string
+          ownerMemberName?: string
+          ownerSessionID?: string
+          priority: "critical" | "high" | "normal" | "low"
+          ready: boolean
+          status: "open" | "in_progress" | "blocked" | "completed" | "cancelled"
+          title: string
+          unmetDependsOn: Array<string>
+          updatedAt: number
+        }>
+        readyItemIDs: Array<string>
+      }
+      members: Array<{
+        boundary: string
+        dependsOn: Array<string>
+        dispatchArtifactID: string
+        dispatchID: string
+        expectedResult: string
+        finalMessageID?: string
+        joinMode: "all" | "any"
+        maxSteps?: number
+        memberName: string
+        model?: string
+        ownedPaths: Array<string>
+        responsibility: string
+        sessionID: string
+        status: "running" | "completed" | "blocked" | "partial" | "failed"
+        targetAgentID: string
+        updatedAt: number
+      }>
+      messages: Array<{
+        body: string
+        createdAt: number
+        evidenceLocators: Array<
+          | {
+              artifact_id: string
+              catalog_revision: number
+              expected_sha256: string
+              source: "engine_artifact"
+            }
+          | {
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
+              }
+              source: "task_artifact_snapshot"
+            }
+          | {
+              ref: {
+                bytes: number
+                media_type: string
+                path: string
+                sha256: string
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                tree: string
+              }
+              source: "task_artifact_resource"
+            }
+          | {
+              session_id: string
+              source: "session"
+            }
+          | {
+              /**
+               * Exact Message ID stored in the paired session_id.
+               */
+              message_id: string
+              /**
+               * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
+               */
+              session_id: string
+              source: "session_message"
+            }
+          | {
+              goal_id: string
+              source: "goal_revision"
+            }
+          | {
+              request_id: string
+              source: "coordination_request"
+            }
+        >
+        id: string
+        kind: "finding" | "contract" | "question" | "handoff" | "warning" | "reply"
+        recipientMemberName?: string
+        recipientSessionID?: string
+        recipientType: "all" | "orchestrator" | "member"
+        replyToMessageID?: string
+        senderAgentID: string
+        senderMemberName: string
+        sessionID: string
+        subject: string
+        taskID: string
+      }>
+    }
+  }
+}
+
+export type TaskConversationBoardResponse = TaskConversationBoardResponses[keyof TaskConversationBoardResponses]
+
 export type TaskConversationEventsData = {
   body?: never
   path: {
@@ -37545,6 +38088,223 @@ export type TaskConversationHistoryResponses = {
    * Task conversation history page
    */
   200: {
+    agentView: {
+      messages: Array<{
+        agentID: string
+        inputMessageID: string
+        messageID: string
+        orderKey: string
+        parentSessionID?: string
+        placement: "top_level"
+        sessionAgentID: string
+        sessionID: string
+        stage: string
+        time: number
+      }>
+      sessions: Array<
+        | {
+            activity: Array<
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  text: string
+                  type: "text"
+                }
+              | {
+                  callID?: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  state: {
+                    [key: string]: unknown
+                  }
+                  tool: string
+                  type: "tool"
+                }
+              | {
+                  files: Array<unknown>
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "patch"
+                }
+              | {
+                  filename: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "file"
+                }
+              | {
+                  id: string
+                  message: string
+                  messageID: string
+                  orderKey: string
+                  title?: string
+                  type: "part-error"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title?: string
+                  type: "source-url"
+                  url: string
+                }
+              | {
+                  filename?: string
+                  id: string
+                  mediaType: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title: string
+                  type: "source-document"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  path: string
+                  range?: SourceFileRange
+                  sourceId: string
+                  title: string
+                  type: "source-file"
+                }
+            >
+            agentID: string
+            errorReason?: string
+            executionID: string
+            firstMessageTime: number
+            firstObservedAt?: number
+            inputMessageID: string
+            inputPreview?: {
+              messageID: string
+              observedAt: number
+              source: "user_message"
+              text: string
+            }
+            lastDisplayMessageID?: string
+            lastMessageTime: number
+            lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
+            messageIDs: Array<string>
+            orderKey: string
+            parentSessionID?: string
+            placement: "top_level"
+            sessionID: string
+            stage: string
+            status?: "unobserved" | "pending" | "running" | "idle" | "completed" | "error" | "skipped"
+            todoUpdatedAt: number
+            todos: Array<Todo>
+          }
+        | {
+            activity: Array<
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  text: string
+                  type: "text"
+                }
+              | {
+                  callID?: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  state: {
+                    [key: string]: unknown
+                  }
+                  tool: string
+                  type: "tool"
+                }
+              | {
+                  files: Array<unknown>
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "patch"
+                }
+              | {
+                  filename: string
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  type: "file"
+                }
+              | {
+                  id: string
+                  message: string
+                  messageID: string
+                  orderKey: string
+                  title?: string
+                  type: "part-error"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title?: string
+                  type: "source-url"
+                  url: string
+                }
+              | {
+                  filename?: string
+                  id: string
+                  mediaType: string
+                  messageID: string
+                  orderKey: string
+                  sourceId: string
+                  title: string
+                  type: "source-document"
+                }
+              | {
+                  id: string
+                  messageID: string
+                  orderKey: string
+                  path: string
+                  range?: SourceFileRange
+                  sourceId: string
+                  title: string
+                  type: "source-file"
+                }
+            >
+            agentID: string
+            errorReason?: string
+            firstMessageTime: number
+            firstObservedAt?: number
+            inputPreview?: {
+              messageID: string
+              observedAt: number
+              source: "user_message"
+              text: string
+            }
+            lastDisplayMessageID?: string
+            lastMessageTime: number
+            lastObservedAt?: number
+            memberBoundary?: string
+            memberName?: string
+            memberOwnedPaths?: Array<string>
+            memberResponsibility?: string
+            messageIDs: Array<string>
+            orderKey: string
+            parentSessionID?: string
+            placement: "top_level"
+            sessionID: string
+            stage: string
+            status?: "unobserved" | "pending" | "running" | "idle" | "completed" | "error" | "skipped"
+            todoUpdatedAt: number
+            todos: Array<Todo>
+          }
+      >
+      topLevelExecutionIDs: Array<string>
+    }
     events: Array<{
       causation_id?: string
       correlation_id?: string
@@ -39660,6 +40420,62 @@ export type TaskTurnArtifactsResponses = {
    * Terminal artifact summaries keyed by assistant message
    */
   200: Array<{
+    messageID: string
+    scope: "task" | "mission"
+    settlementEventID: string
+    task: {
+      id: string
+      reason?: string
+      status: "settled" | "stopped"
+      title: string
+    }
+    userMessageID: string
+  }>
+}
+
+export type TaskTurnArtifactsResponse = TaskTurnArtifactsResponses[keyof TaskTurnArtifactsResponses]
+
+export type TaskTurnArtifactDetailsData = {
+  body?: never
+  path: {
+    taskID: string
+  }
+  query: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+    scope: "task" | "mission"
+  }
+  url: "/task/{taskID}/turn-artifacts/detail"
+}
+
+export type TaskTurnArtifactDetailsErrors = {
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type TaskTurnArtifactDetailsError = TaskTurnArtifactDetailsErrors[keyof TaskTurnArtifactDetailsErrors]
+
+export type TaskTurnArtifactDetailsResponses = {
+  /**
+   * Delivery declarations and exact artifact locators
+   */
+  200: Array<{
     catalogComplete: boolean
     declaredOutputs: Array<{
       artifactType?: string
@@ -39853,22 +40669,15 @@ export type TaskTurnArtifactsResponses = {
             state: "immutable"
           }
     }>
-    messageID: string
+    messageID: string | null
     providerErrors: Array<{
       message: string
       source: "engine_artifact" | "task_artifact"
     }>
-    task: {
-      id: string
-      reason?: string
-      status: "settled" | "stopped"
-      title: string
-    }
-    userMessageID: string
   }>
 }
 
-export type TaskTurnArtifactsResponse = TaskTurnArtifactsResponses[keyof TaskTurnArtifactsResponses]
+export type TaskTurnArtifactDetailsResponse = TaskTurnArtifactDetailsResponses[keyof TaskTurnArtifactDetailsResponses]
 
 export type TaskListData = {
   body?: never

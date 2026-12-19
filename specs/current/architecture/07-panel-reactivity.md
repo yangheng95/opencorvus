@@ -640,6 +640,23 @@ tails use the same window primitive. File-change surfaces identify partial
 history in the current language while older conversation pages remain available;
 the existing intentional upward scroll loads them and preserves its anchor.
 
+Task conversation hydration and subsequent `GET /task/{taskID}/conversation/board`
+refreshes use the same versioned conversation board. It includes recent artifact
+locators, build observation file receipts with their original indices, stop
+boundaries, the total occurrence count and latest status summaries for the
+newest 80 occurrences, each physical member's latest occurrence and open work.
+Agent hydration also includes the occurrences in the message page. Older
+Task and Session pages carry additive agentView records. Rebuilding their
+targets preserves newer live state and the current member's Todos. The scrollable
+Agent Rail virtualizes individual occurrences and keeps keyboard focus mounted.
+
+The turn-artifact manifest contains message and settlement ownership, Task
+identity, status and delivery scope. Expanding a receipt or opening Deliveries
+loads verified declarations and catalog entries on demand. A Mission's repeated
+receipts resolve the child catalog once per inventory read. The file count
+is unknown until the catalog is read. The panel and disclosures page long
+lists and the inspector reads exact bytes only for the selected locator.
+
 Partial history hydration reads the complete canonical turn-artifact manifest
 before committing messages, under the same project directory, authority and
 abort ownership as the history page. After message replacement and card

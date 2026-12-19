@@ -2,7 +2,7 @@
 // Solid reactive store for board + task list data.
 // Replaces direct reads of state.board / state.tasks.
 
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile, unwrap } from "solid-js/store"
 import { batch } from "solid-js"
 import { ApiError, apiJson, apiRequest } from "../services/api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "../services/api"
@@ -195,14 +195,14 @@ function selectedTaskOwningDirectory(taskID: string): string {
 // only unchanged fields (interactions, task, etc.) stop firing on dense
 // server-sent event bursts that mutate just one corner of the tree.
 //
-// JSON.stringify is acceptable because typical board fields are small (KB
-// scale) and the diff cost is amortised against the recompute work it avoids
-// — downstream memos cost tens of ms vs sub-ms per-field stringify.
-
-function fieldChanged(a: unknown, b: unknown): boolean {
+// Compare raw snapshot values without allocating serialized copies of both boards.
+function fieldChanged(a: any, b: any): boolean {
   if (Object.is(a, b)) return false
-  if (a === undefined || b === undefined) return true
-  return JSON.stringify(a) !== JSON.stringify(b)
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return true
+  if (Array.isArray(a)) return !Array.isArray(b) || a.length !== b.length || a.some((v, i) => fieldChanged(v, b[i]))
+  const keys = Object.keys(a)
+  return Array.isArray(b) || keys.length !== Object.keys(b).length ||
+    keys.some(key => !Object.hasOwn(b, key) || fieldChanged(a[key], b[key]))
 }
 
 // ── Boundary invariants ──
@@ -258,7 +258,7 @@ function applyBoardDelta(data: any): boolean {
     }
     return false
   }
-  const old = boardStore.board
+  const old = unwrap(boardStore.board)
   if (!old || typeof old !== "object") {
     setBoardStore("board", data)
     return true
@@ -354,7 +354,7 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
       const headers: Record<string, string> = {}
       if (boardStore.boardEtag) headers["If-None-Match"] = boardStore.boardEtag
       const directory = selectedTaskOwningDirectory(taskID)
-      const boardPath = directoryScopedPath(`task/${encodeURIComponent(taskID)}/board`, directory, "loadBoard")
+      const boardPath = directoryScopedPath(`task/${encodeURIComponent(taskID)}/conversation/board`, directory, "loadBoard")
       const method = "GET" as const
       const res = await apiRequest<any>(boardPath, {
         method,

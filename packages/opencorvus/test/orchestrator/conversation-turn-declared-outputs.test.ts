@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -10,10 +10,11 @@ import {
 } from "../../src/artifact-catalog"
 import {
   projectDeclaredTurnOutputs,
-  projectMissionTurnArtifacts,
   resolveCompletionArtifactEntries,
 } from "../../src/conversation/turn-artifacts"
-import type { ConversationView } from "../../src/conversation/view"
+import { ensureMissionSession } from "../../src/mission/session"
+import { SessionWake } from "../../src/session/wake"
+import { SessionConversationHydration } from "../../src/engine/model"
 import { recordEngineArtifact } from "../../src/engine/artifact"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
 import { recordDesignResourceManifest } from "../../src/frontend-design/design-resource-manifest"
@@ -23,7 +24,7 @@ import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { ProtocolStore } from "../../src/protocol/store"
 import { Session } from "../../src/session"
 import { Database } from "../../src/storage/db"
-import { EngineService } from "../../src/task-api"
+import { Server } from "../../src/server/server"
 import { createTaskArtifactStoreExecution } from "../../src/task-artifact/store"
 import { createToolExecutionSurface } from "../../src/tool/execution-surface"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
@@ -422,7 +423,7 @@ describe("Conversation Agent-declared output projection", () => {
   })
 
   test(
-    "deduplicates Mission turn-artifact catalog hydration across repeated settlements of the same child Task",
+    "keeps repeated Mission settlement receipts small and reads their verified child catalog on demand",
     async () => {
       await using project = await memoryProject()
       const settledTask = await taskFixture(project.path)
@@ -433,7 +434,9 @@ describe("Conversation Agent-declared output projection", () => {
       const summary = await Instance.provide({
         directory: project.path,
         fn: async () => {
-          const missionSession = await Session.create({ kind: "root", title: "Mission turn deliverable projection" })
+          const missionSession = await ensureMissionSession({
+            missionID: "turn-deliveries", defaultCwd: project.path, productPillar: "code", heldExpertSquadIDs: ["base"],
+          })
           const reportArtifactID = recordEngineArtifact({
             taskID: settledTask.taskID,
             kind: "expert_output",
@@ -553,66 +556,56 @@ describe("Conversation Agent-declared output projection", () => {
           const user3 = Identifier.ascending("message")
           const assistant3 = Identifier.ascending("message")
 
-          const makeWakeUser = (id: string, eventID: string, time: number) => ({
-            info: {
-              id,
-              sessionID: missionSession.id,
-              role: "user",
-              time: { created: time },
-              extra: {
-                wake_reason: {
-                  source: "scheduler.message",
-                  messageKind: "notification",
-                  eventID,
+          const sessionID = missionSession.id
+          const wake = async (id: string, eventID: string, task: typeof settledTask) => {
+            await Session.updateMessage({
+              id, sessionID, role: "user", author: "user", agent: "mission", time: { created: Date.now() },
+              model: { providerID: "test", modelID: "test" },
+              extra: SessionWake.reasonExtra({
+                source: "scheduler.message", messageKind: "notification", eventID,
+                threadID: `thread-${task.taskID}`, inboxID: Identifier.ascending("protocol_inbox"),
+                sourceEndpoint: {
+                  kind: "task_scheduler", project_id: Instance.project.id, task_id: task.taskID,
+                  root_session_id: task.scope.sessionID,
                 },
-              },
-            },
-            parts: [{ id: Identifier.ascending("part"), messageID: id, sessionID: missionSession.id, type: "text", text: "settled" }],
-          })
-          const makeVisibleAssistant = (id: string, parentID: string, text: string, time: number) => ({
-            info: {
-              id,
-              sessionID: missionSession.id,
-              parentID,
-              role: "assistant",
-              time: { created: time, completed: time + 1 },
-            },
-            parts: [{ id: Identifier.ascending("part"), messageID: id, sessionID: missionSession.id, type: "text", text }],
-          })
-
-          const transcript = [
-            makeWakeUser(user1, firstWakeEventID, 1_000),
-            makeVisibleAssistant(assistant1, user1, "Reviewed initial settlement", 1_010),
-            makeWakeUser(user2, secondWakeEventID, 2_000),
-            makeVisibleAssistant(assistant2Interim, user2, "Inspecting resumed settlement", 2_010),
-            makeVisibleAssistant(assistant2Final, user2, "Accepted resumed settlement", 2_020),
-            makeWakeUser(user3, stoppedWakeEventID, 3_000),
-            makeVisibleAssistant(assistant3, user3, "Acknowledged stopped task", 3_010),
-          ]
-
-          const view: ConversationView = {
-            topLevelSessionIDs: [missionSession.id],
-            sessions: [],
-            messages: transcript.map((entry, index) => ({
-              messageID: entry.info.id,
-              inputMessageID: entry.info.role === "assistant" ? (entry as any).info.parentID : entry.info.id,
-              orderKey: `s:${String(index).padStart(4, "0")}`,
-              sessionID: missionSession.id,
-              sessionAgentID: "mission",
-              agentID: entry.info.role === "assistant" ? "mission" : "user",
-              stage: "main",
-              time: entry.info.time.created,
-              placement: "top_level",
-            })),
+                targetEndpoint: {
+                  kind: "mission_scheduler", project_id: Instance.project.id, mission_id: missionSession.missionID, session_id: sessionID,
+                },
+              }),
+            })
+            await Session.updatePart({ id: Identifier.ascending("part"), messageID: id, sessionID, type: "text", text: "Settlement" })
           }
+          const answer = async (id: string, parentID: string, text: string) => {
+            await Session.updateMessage({
+              id, parentID, sessionID, role: "assistant", author: "mission", agent: "mission", time: { created: Date.now() },
+              modelID: "test", providerID: "test", path: { cwd: project.path, root: project.path },
+              cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            })
+            await Session.updatePart({ id: Identifier.ascending("part"), messageID: id, sessionID, type: "text", text })
+          }
+          await wake(user1, firstWakeEventID, settledTask)
+          await answer(assistant1, user1, "Reviewed initial settlement")
+          await wake(user2, secondWakeEventID, settledTask)
+          await answer(assistant2Interim, user2, "Inspecting resumed settlement")
+          await answer(assistant2Final, user2, "Accepted resumed settlement")
+          await wake(user3, stoppedWakeEventID, stoppedTask)
+          await answer(assistant3, user3, "Acknowledged stopped task")
 
-          const catalogSpy = spyOn(EngineService, "readArtifactCatalog")
-          try {
-            const projected = await projectMissionTurnArtifacts({ transcript, view })
-            return {
-              projected,
-              readCatalogCallCount: catalogSpy.mock.calls.length,
-              readCatalogArgs: catalogSpy.mock.calls.map((args) => args[0]),
+          const headers = { "x-opencorvus-directory": project.path }
+          const hydrated = await Server.App().request(`/session/${sessionID}/conversation?tail_limit=80`, { headers })
+          const { turnArtifacts: projected } = SessionConversationHydration.parse(await hydrated.json())
+          const refreshed = await Server.App().request(`/session/${sessionID}/turn-artifacts`, { headers })
+          expect(await refreshed.json()).toEqual(projected)
+          console.info("Mission receipts", { bytes: Buffer.byteLength(JSON.stringify(projected)) })
+          const response = await Server.App().request(`/task/${settledTask.taskID}/turn-artifacts/detail?scope=mission`, {
+            headers: { "x-opencorvus-directory": project.path },
+          })
+          expect(response.status).toBe(200)
+          const details = await response.json() as Array<{
+            declaredOutputs: Array<{ declarationLocator: unknown }>; catalogComplete: boolean
+          }>
+          return {
+              projected, details,
               expectedMessagePairs: [
                 { userMessageID: user1, messageID: assistant1 },
                 { userMessageID: user2, messageID: assistant2Final },
@@ -620,31 +613,29 @@ describe("Conversation Agent-declared output projection", () => {
               ],
               reportLocator,
             }
-          } finally {
-            catalogSpy.mockRestore()
-          }
         },
       })
 
-      expect(summary.readCatalogCallCount).toBe(1)
-      expect(summary.readCatalogArgs).toEqual([settledTask.taskID])
+      expect(Buffer.byteLength(JSON.stringify(summary.projected))).toBeLessThan(4096)
+      expect(summary.details).toHaveLength(1)
+      expect(summary.details[0]!.catalogComplete).toBe(true)
       expect(
         summary.projected.map((item) => ({
           userMessageID: item.userMessageID,
           messageID: item.messageID,
           task: item.task,
-          catalogComplete: item.catalogComplete,
+          scope: item.scope,
         })),
       ).toEqual([
         {
           ...summary.expectedMessagePairs[0]!,
           task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled" },
-          catalogComplete: true,
+          scope: "mission",
         },
         {
           ...summary.expectedMessagePairs[1]!,
           task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled" },
-          catalogComplete: true,
+          scope: "mission",
         },
         {
           ...summary.expectedMessagePairs[2]!,
@@ -654,7 +645,7 @@ describe("Conversation Agent-declared output projection", () => {
             status: "stopped",
             reason: "Operator stopped exploratory branch",
           },
-          catalogComplete: true,
+          scope: "mission",
         },
       ])
 
@@ -662,13 +653,9 @@ describe("Conversation Agent-declared output projection", () => {
         { source: "task_artifact_snapshot" as const, snapshot: firstBatch.snapshot },
         { source: "task_artifact_snapshot" as const, snapshot: secondBatch.snapshot },
       ]
-      expect(summary.projected[0]!.declaredOutputs).toEqual(summary.projected[1]!.declaredOutputs)
-      expect(summary.projected[0]!.entries).toEqual(summary.projected[1]!.entries)
-      expect(summary.projected[0]!.declaredOutputs.map((output) => output.declarationLocator)).toEqual(
+      expect(summary.details[0]!.declaredOutputs.map((output) => output.declarationLocator)).toEqual(
         expect.arrayContaining([...expectedSnapshotLocators, summary.reportLocator]),
       )
-      expect(summary.projected[2]!.declaredOutputs).toEqual([])
-      expect(summary.projected[2]!.entries).toEqual([])
     },
     120_000,
   )

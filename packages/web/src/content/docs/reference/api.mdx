@@ -191,6 +191,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/task/{taskID}/build-observation/{artifactID}/content` | Read an exact Build observation content range Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.buildObservationContent` |
 | POST | `/task/{taskID}/cancel` | Cancel task Body: `reason`, `surface`; Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.cancel` |
 | GET | `/task/{taskID}/conversation` | Hydrate task conversation state Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation` |
+| GET | `/task/{taskID}/conversation/board` | Refresh the conversation board and recent execution summaries Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.board` |
 | GET | `/task/{taskID}/conversation/events` | Page task conversation replay events Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.events` |
 | GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.history` |
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.session` |
@@ -211,6 +212,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | Get task transcript Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.transcript` |
 | GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.turnArtifacts` |
+| GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog Errors: `LogFileNotFoundError`, `NotFoundError`. | `task.turnArtifactDetails` |
 | GET | `/tasks` | List project tasks | `task.list` |
 | GET | `/work-ledger` | List Work Ledger rows Errors: `BadRequestError`. | `workLedger.list` |
 | GET | `/work-ledger/archive` | List archived Work Ledger rows Errors: `BadRequestError`. | `workLedger.listArchived` |

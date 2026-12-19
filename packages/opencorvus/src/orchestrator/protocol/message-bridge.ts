@@ -8,6 +8,7 @@ import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import {
   originSourceFromMessageExtra,
   overlayMeta,
+  transcriptIdentities,
   type OverlayChannel,
   type OverlayResolvedRole,
 } from "@/protocol/message-identity"
@@ -348,17 +349,18 @@ export function enrichMessageEventProperties(
   properties: Record<string, unknown>,
   sessionID: string,
   taskID?: string,
+  page?: TranscriptContext,
 ): Record<string, unknown> {
   const info = infoForEvent(properties)
   let rootSessionID = ""
   if (taskID !== undefined) {
-    const persistedRootSessionID = taskSession(taskID)
+    const persistedRootSessionID = page ? page.rootSessionID : taskSession(taskID)
     if (!persistedRootSessionID) {
       throw new Error(`bridge: task-owned message event for ${taskID} has no persisted root session`)
     }
     rootSessionID = persistedRootSessionID
   }
-  const meta = overlayMeta(sessionID, rootSessionID, info)
+  const meta = overlayMeta(sessionID, rootSessionID, info, page?.owners.get(sessionID))
   const enriched: Record<string, unknown> = { ...properties, ...meta }
 
   if (type === Message.Event.PartUpdated.type) {
@@ -424,9 +426,23 @@ function assertPersistedParts(info: Message.Info, parts: Message.Part[]): assert
   }
 }
 
+type TranscriptContext = {
+  rootSessionID: string | undefined
+  owners: ReturnType<typeof transcriptIdentities>
+}
+
+export function projectPersistedTaskTranscript<TInfo extends Message.Info>(
+  messages: { info: TInfo; parts: Message.Part[] }[],
+  taskID: string,
+) {
+  const page = { rootSessionID: taskSession(taskID), owners: transcriptIdentities(messages) }
+  return messages.map(message => projectPersistedMessage(message, taskID, page))
+}
+
 function projectPersistedMessage<TInfo extends Message.Info>(
   message: { info: TInfo; parts: Message.Part[] },
   taskID?: string,
+  page?: TranscriptContext,
 ): ProjectedTaskMessage<TInfo> {
   const sessionID = message.info.sessionID
   const messageProperties = enrichMessageEventProperties(
@@ -434,6 +450,7 @@ function projectPersistedMessage<TInfo extends Message.Info>(
     { info: message.info },
     sessionID,
     taskID,
+    page,
   )
   assertPersistedParts(message.info, message.parts)
   return {

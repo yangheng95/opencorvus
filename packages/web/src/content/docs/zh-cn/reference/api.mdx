@@ -191,6 +191,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/task/{taskID}/build-observation/{artifactID}/content` | Read an exact Build observation content range 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.buildObservationContent` |
 | POST | `/task/{taskID}/cancel` | Cancel task 请求体: `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.cancel` |
 | GET | `/task/{taskID}/conversation` | Hydrate task conversation state 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation` |
+| GET | `/task/{taskID}/conversation/board` | Refresh the conversation board and recent execution summaries 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.board` |
 | GET | `/task/{taskID}/conversation/events` | Page task conversation replay events 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.events` |
 | GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.history` |
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.session` |
@@ -211,6 +212,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | Get task transcript 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.transcript` |
 | GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.turnArtifacts` |
+| GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.turnArtifactDetails` |
 | GET | `/tasks` | List project tasks | `task.list` |
 | GET | `/work-ledger` | List Work Ledger rows 错误: `BadRequestError`. | `workLedger.list` |
 | GET | `/work-ledger/archive` | List archived Work Ledger rows 错误: `BadRequestError`. | `workLedger.listArchived` |

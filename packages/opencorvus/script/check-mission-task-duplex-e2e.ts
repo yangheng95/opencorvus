@@ -802,7 +802,7 @@ while (Date.now() < activityDeadline.deadlineMs) {
   }>
   process.stdout.write(`[duplex-e2e] turn-artifacts=${turnArtifacts.length}\n`)
   for (const taskID of [evidence.taskAID, evidence.taskBID]) {
-    if (!turnArtifacts.some((entry) => entry.task?.id === taskID && entry.task.status === "completed")) {
+    if (!turnArtifacts.some((entry) => entry.task?.id === taskID && entry.task.status === "settled")) {
       throw new Error(`Mission turn-artifact hydration is missing completed Task ${taskID}.`)
     }
   }

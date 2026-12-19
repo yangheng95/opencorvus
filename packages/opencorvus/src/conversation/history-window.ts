@@ -1,8 +1,10 @@
 import z from "zod"
-import { compareTimelineOrderKeys, requireTimelineEntityOrderKey } from "@/timeline/order"
+import type { AgentExecutionOccurrence } from "@/orchestrator/task-event"
+import { compareTimelineText, compareTimelineOrderKeys, requireTimelineEntityOrderKey } from "@/timeline/order"
 
 export const CONVERSATION_TAIL_MESSAGE_LIMIT = 80
 export const CONVERSATION_HISTORY_PAGE_LIMIT = 160
+export const CONVERSATION_ACTIVITY_MEMBER_LIMIT = 24
 
 export const ConversationHydrationQuery = z.object({
   tail_limit: z.coerce.number().int().min(1).max(2000).optional(),
@@ -79,4 +81,19 @@ export function conversationHistoryBoundary(oldestItem: any, hasMore: boolean, l
     hasMore,
     limit,
   }
+}
+
+/** Descriptor rows and lifecycle-only rows arrive in different orders. */
+export function conversationExecutionWindow(
+  occurrences: readonly AgentExecutionOccurrence[],
+  transcript: readonly { info: { id: string; parentID?: string } }[] = [],
+) {
+  const visible = new Set(transcript.map(({ info }) => info.parentID ?? info.id))
+  const ordered = [...occurrences].sort((a, b) =>
+    (a.preparedAt ?? 0) - (b.preparedAt ?? 0) || compareTimelineText(a.inputMessageID, b.inputMessageID))
+  const last = new Map(ordered.map(row => [row.sessionID, row]))
+  return ordered.filter((row, i) =>
+    i >= ordered.length - CONVERSATION_TAIL_MESSAGE_LIMIT ||
+    last.get(row.sessionID) === row || visible.has(row.inputMessageID) ||
+    !row.latest || row.latest.status.type === "streaming" || row.latest.status.type === "retry")
 }

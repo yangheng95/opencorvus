@@ -85,7 +85,7 @@ import { occludeNativeSurfaces, revealNativeSurfaces } from "../services/native-
 import { settingsStore } from "../store/settings"
 import { rightDockOpen } from "../store/right-dock"
 import { layoutTokenPx } from "../utils/layout-tokens"
-import { currentConversationDeliveries } from "./ProjectDeliveries"
+import { currentConversationDeliveryCount } from "./ProjectDeliveries"
 
 const directoryMemo = () => activeDirectory()
 const WORKTREE_PROJECTION_RETRY_MS = 3_000
@@ -246,7 +246,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const runtimePanelOpen = createMemo(
     () => props.anchorVisible && panelOpen() && !gitActionOpen() && !localEnvironmentOpen(),
   )
-  const deliveryCount = createMemo(() => (runtimePanelOpen() ? currentConversationDeliveries().length : 0))
+  const deliveryCount = createMemo(() => (runtimePanelOpen() ? currentConversationDeliveryCount() : 0))
   const showingGitMetadata = () => runtimePanelOpen() || gitActionOpen()
   const [localEnvironmentName, setLocalEnvironmentName] = createSignal("")
   const [localEnvironmentVariables, setLocalEnvironmentVariables] = createStore<LocalEnvironmentVariableDraft[]>([])
@@ -500,7 +500,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         ? new Set<RightDockPanel>()
         : new Set<RightDockPanel>([
             ...taskScopeShortcuts().map((shortcut) => shortcut.id),
-            ...(deliveryCount() > 0 ? (["deliveries"] as const) : []),
+            ...(deliveryCount() !== 0 ? (["deliveries"] as const) : []),
             ...(browserCanInspect() ? (["browser"] as const) : []),
             ...(changedFileCount() > 0 ? (["diff"] as const) : []),
             ...(filesHaveInformation() ? (["explorer"] as const) : []),
@@ -517,7 +517,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
       return taskScope ?? {
         id: meta.id,
         label: t(meta.labelKey),
-        summary: meta.id === "deliveries" ? deliveryCount().toLocaleString(localeTag()) : "",
+        summary: meta.id === "deliveries" ? deliveryCount()?.toLocaleString(localeTag()) ?? "" : "",
         resource: true,
       }
     })

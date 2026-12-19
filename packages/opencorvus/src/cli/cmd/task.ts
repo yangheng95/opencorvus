@@ -173,7 +173,7 @@ const TaskArtifactsCommand = cmd({
     withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
   handler: async (args) => {
     const server = attach(args)
-    const artifacts = await server.result("task artifacts", server.client.task.turnArtifacts({ taskID: args.taskID }))
+    const artifacts = await server.result("task artifacts", server.client.task.turnArtifactDetails({ taskID: args.taskID, scope: "task" }))
     console.log(JSON.stringify(artifacts, null, 2))
   },
 })

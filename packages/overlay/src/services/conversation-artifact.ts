@@ -1,4 +1,6 @@
-import { ApiError, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
+import type { TaskTurnArtifactDetailsResponse, TaskTurnArtifactsResponse } from "@opencorvus-ai/sdk"
+import { boardStore } from "../store/board"
+import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 import { activeProjectDirectory } from "./project-directory"
 import { taskScopedPath } from "./task-path"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
@@ -169,4 +171,43 @@ export async function loadConversationArtifactContent(input: {
     if (chunk.byteEnd <= offset) throw new Error("Artifact read did not advance")
     offset = chunk.byteEnd
   }
+}
+
+export type TurnReceipt = TaskTurnArtifactsResponse[number]
+export type TurnDetail = TaskTurnArtifactDetailsResponse[number]
+
+type Catalog = Map<string | null, TurnDetail>
+const pendingCatalogs = new Map<string, Promise<Catalog>>()
+
+/** A child Task may have several Mission receipts. Share the in-flight read,
+ * retaining large catalogs only in the disclosure or panel that requested one. */
+export function loadTurnCatalog(receipt: TurnReceipt) {
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
+  const directory = activeProjectDirectory()
+  const path = taskScopedPath(receipt.task.id, directory, `/turn-artifacts/detail?scope=${receipt.scope}`)
+  const key = JSON.stringify([authority.revision, epoch, path])
+  const pending = pendingCatalogs.get(key)
+  if (pending) return pending
+  const request = apiJson<TaskTurnArtifactDetailsResponse>(path, { authority }).then((rows) => {
+    assertApiAuthorityCurrent(authority)
+    if (epoch !== boardStore.selectEpoch || directory !== activeProjectDirectory()) {
+      throw new DOMException("Delivery selection changed", "AbortError")
+    }
+    const catalog: Catalog = new Map()
+    for (const row of rows) {
+      if (!Array.isArray(row.entries) || !Array.isArray(row.declaredOutputs) || !Array.isArray(row.providerErrors) ||
+          (receipt.scope === "mission" ? row.messageID !== null : !row.messageID)) {
+        throw new Error("Invalid delivery catalog")
+      }
+      catalog.set(row.messageID, row)
+    }
+    return catalog
+  }).finally(() => pendingCatalogs.delete(key))
+  pendingCatalogs.set(key, request)
+  return request
+}
+
+export function turnDetail(catalog: Catalog, receipt: TurnReceipt) {
+  return catalog.get(receipt.scope === "mission" ? null : receipt.messageID)
 }

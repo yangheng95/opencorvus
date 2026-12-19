@@ -237,20 +237,18 @@ export function conversationTransportEventDisposition(type: string, payload: unk
 }
 
 /** Project the exact Message payload families used by both Task and Session SSE. */
-export function projectConversationTransportEventPayload(type: string, payload: unknown): unknown {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload
-  const record = payload as Record<string, unknown>
+export function projectConversationTransportEventPayload(type: string, payload: Record<string, unknown>): Record<string, unknown> {
   if (type === Message.Event.PartUpdated.type) {
-    const parsed = Message.VisiblePart.safeParse(record.part)
+    const parsed = Message.VisiblePart.safeParse(payload.part)
     if (!parsed.success) return payload
     const part = projectConversationTransportPart(parsed.data)
-    return part ? { ...record, part } : payload
+    return part ? { ...payload, part } : payload
   }
   if (type === Message.Event.Moved.type) {
-    const parsed = Message.VisiblePart.array().safeParse(record.parts)
+    const parsed = Message.VisiblePart.array().safeParse(payload.parts)
     if (!parsed.success) return payload
     return {
-      ...record,
+      ...payload,
       parts: parsed.data.flatMap((part) => {
         const projected = projectConversationTransportPart(part)
         return projected ? [projected] : []

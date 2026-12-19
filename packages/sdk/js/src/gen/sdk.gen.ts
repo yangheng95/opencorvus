@@ -711,6 +711,8 @@ import type {
   TaskCancelResponses,
   TaskClearRewindCursorErrors,
   TaskClearRewindCursorResponses,
+  TaskConversationBoardErrors,
+  TaskConversationBoardResponses,
   TaskConversationErrors,
   TaskConversationEventsErrors,
   TaskConversationEventsResponses,
@@ -761,6 +763,8 @@ import type {
   TaskTraceResponses,
   TaskTranscriptErrors,
   TaskTranscriptResponses,
+  TaskTurnArtifactDetailsErrors,
+  TaskTurnArtifactDetailsResponses,
   TaskTurnArtifactsErrors,
   TaskTurnArtifactsResponses,
   TaskUpdateBudgetErrors,
@@ -9831,6 +9835,27 @@ export class Global2 extends HeyApiClient {
 
 export class Conversation extends HeyApiClient {
   /**
+   * Refresh the conversation board and recent execution summaries
+   */
+  public board<ThrowOnError extends boolean = false>(
+    parameters: {
+      taskID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "taskID" }] }])
+    return (options?.client ?? this.client).get<
+      TaskConversationBoardResponses,
+      TaskConversationBoardErrors,
+      ThrowOnError
+    >({
+      url: "/task/{taskID}/conversation/board",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Page task conversation replay events
    *
    * Return a bounded protocol_event slice for rebuilding task conversation history after the initial hydrate.
@@ -11138,6 +11163,40 @@ export class Task extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<TaskTurnArtifactsResponses, TaskTurnArtifactsErrors, ThrowOnError>({
       url: "/task/{taskID}/turn-artifacts",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read verified delivery records by Task turn or as one Mission child catalog
+   */
+  public turnArtifactDetails<ThrowOnError extends boolean = false>(
+    parameters: {
+      taskID: string
+      directory?: string
+      scope: "task" | "mission"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "taskID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scope" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      TaskTurnArtifactDetailsResponses,
+      TaskTurnArtifactDetailsErrors,
+      ThrowOnError
+    >({
+      url: "/task/{taskID}/turn-artifacts/detail",
       ...options,
       ...params,
     })

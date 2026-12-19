@@ -30,7 +30,7 @@ export const ProjectedWorkerIdentitySchema = z
   })
   .strict()
   .superRefine((identity, ctx) => {
-    const contract = RuntimeTemplateRegistry.get(identity.baseRole)
+    const contract = RuntimeTemplateRegistry.identity(identity.baseRole)
     const adapter = DispatchAdapterContractRegistry.get(contract.dispatchAdapterID)
     if (adapter.sessionKind !== identity.sessionKind) {
       ctx.addIssue({

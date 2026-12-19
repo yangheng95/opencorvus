@@ -4,7 +4,7 @@ import { sessionParentID } from "@/engine/task-session-lineage"
 import { PersistedWorkerTurnDescriptorIncompatibleError } from "@/agent/worker-turn-descriptor-facts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
-import { persistedExecutionIdentity } from "@/agent/persisted-execution-identity"
+import { executionIdentityFromFacts } from "@/agent/persisted-execution-identity"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { MessageTable, type SessionKind } from "@/session/session.sql"
 import { projectSessionTreeSql } from "@/session/tree-sql"
@@ -507,20 +507,31 @@ export function taskExecutionProjectionForTask(
       ORDER BY seq
     `),
   )
+  const descriptors = WorkerTurnDescriptor.listForTask(taskID)
+  const descriptorByInput = new Map<string, WorkerTurnDescriptor.Info>()
+  const inputIDs = new Set(descriptors.map(d => d.payload.messageAuthority.user_message_id))
+  for (const row of rows) if (row.inputMessageID) inputIDs.add(row.inputMessageID)
+  const inputs = Database.use(db => db.select({
+    id: MessageTable.id,
+    sessionID: MessageTable.session_id,
+    timeCreated: MessageTable.time_created,
+    role: sql<string>`json_extract(${MessageTable.data}, '$.role')`,
+    agent: sql<string>`json_extract(${MessageTable.data}, '$.agent')`,
+  }).from(MessageTable)
+    .where(sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify([...inputIDs])}))`).all())
+  const byInput = new Map(inputs.map(row => [row.id, { ...row, data: row }]))
   const occurrences = new Map<string, AgentExecutionOccurrence>()
-  for (const descriptor of WorkerTurnDescriptor.listForTask(taskID)) {
+  for (const descriptor of descriptors) {
     const inputMessageID = descriptor.payload.messageAuthority.user_message_id
     const session = sessionsByID.get(descriptor.sessionID)
     if (!session || !isAgentInvocationSession(session)) {
       throw new Error(`Task ${taskID} worker descriptor ${descriptor.id} has no Agent Session topology`)
     }
-    const inputMessage = Database.use((db) =>
-      db
-        .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, inputMessageID))
-        .get(),
-    )
+    const inputMessage = byInput.get(inputMessageID)
+    if (descriptorByInput.has(inputMessageID)) {
+      throw new Error(`Task ${taskID} input message ${inputMessageID} has multiple Worker Turn descriptors`)
+    }
+    descriptorByInput.set(inputMessageID, descriptor)
     if (!inputMessage || inputMessage.sessionID !== descriptor.sessionID || inputMessage.data.role !== "user") {
       throw new Error(`Task ${taskID} worker descriptor ${descriptor.id} does not reference its durable user message`)
     }
@@ -538,7 +549,7 @@ export function taskExecutionProjectionForTask(
       latest: current?.latest,
     })
   }
-  const identityByExecution = new Map<string, ReturnType<typeof persistedExecutionIdentity>>()
+  const identityByExecution = new Map<string, ReturnType<typeof executionIdentityFromFacts>>()
   for (const row of rows) {
     const session = sessionsByID.get(row.sessionID)
     if (!session || !isAgentInvocationSession(session)) {
@@ -550,10 +561,12 @@ export function taskExecutionProjectionForTask(
     const executionKey = `${row.sessionID}\0${row.inputMessageID}`
     let identity = identityByExecution.get(executionKey)
     if (!identity) {
-      identity = persistedExecutionIdentity({
-        sessionID: row.sessionID,
-        inputMessageID: row.inputMessageID,
-      })
+      identity = executionIdentityFromFacts(
+        { id: session.sessionID, kind: session.stage, metadata: session.metadata, parentID: session.parentSessionID },
+        row.inputMessageID,
+        byInput.get(row.inputMessageID),
+        descriptorByInput.get(row.inputMessageID),
+      )
       identityByExecution.set(executionKey, identity)
     }
     const event: AgentExecutionLifecycleEvent = {
@@ -583,7 +596,7 @@ export function taskExecutionProjectionForTask(
       sessionID: row.sessionID,
       agent: identity.agentID,
       kind: identity.kind,
-      preparedAt: identity.preparedAt,
+      preparedAt: identity.preparedAt ?? identity.inputCreated,
       events: [event],
       latest: event,
     })

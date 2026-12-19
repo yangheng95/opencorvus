@@ -340,6 +340,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const [snapshotHtmlDocument] = createResource(snapshotHtmlSource, (input) =>
     buildSnapshotHtmlPreviewDocument(input),
   )
+  const filename = () => props.content.filename ?? props.title
   const officeSource = createMemo(() => {
     const content = props.content
     if (!content.bytes) return undefined
@@ -358,7 +359,6 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     }
   })
   const objectURL = useObjectURL(() => props.content)
-  const filename = () => props.content.filename ?? props.title
   const zipSource = createMemo<ZipPreviewSource | undefined>(() => {
     const content = props.content
     const bytes = content.bytes

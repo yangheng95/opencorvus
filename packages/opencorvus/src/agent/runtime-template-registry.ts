@@ -151,12 +151,14 @@ const definitions = {
   },
 } as const satisfies Record<RuntimeTemplateIDValue, RuntimeTemplateDefinition>
 
+function identity(id: RuntimeTemplateIDValue) {
+  return { id, templateABIVersion: 1 as const, dispatchAdapterID: definitions[id].adapterID }
+}
+
 function createContract(id: RuntimeTemplateIDValue): RuntimeTemplateContract {
   const definition = definitions[id]
   return Object.freeze({
-    id,
-    templateABIVersion: 1,
-    dispatchAdapterID: definition.adapterID,
+    ...identity(id),
     corePromptSeed: withObservableWorkNarrative(withProjectMutationOwnership(definition.corePromptSeed())),
     description: definition.description,
     skillMountable: definition.skillMountable,
@@ -168,6 +170,7 @@ function createContract(id: RuntimeTemplateIDValue): RuntimeTemplateContract {
 
 export const RuntimeTemplateRegistry = Object.freeze({
   ids: RuntimeTemplateID.ids,
+  identity,
   get(id: string): RuntimeTemplateContract {
     const exactID = RuntimeTemplateID.get(id)
     return createContract(exactID)

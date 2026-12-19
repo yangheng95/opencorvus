@@ -1,11 +1,12 @@
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
-import { executionIdentityForSession, readExecutionSession } from "@/agent/persisted-execution-identity"
+import { executionIdentities, executionIdentityForSession, readExecutionSession } from "@/agent/persisted-execution-identity"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import {
   type MissionCallerReceiptParticipantEvidence,
   resolveMissionCallerReceiptParticipant,
 } from "@/mission/caller-participant"
+import { isRightSidebarConversationSession } from "@/chat/identity"
 import type { SessionKind } from "@/session/session.sql"
 
 // ── Overlay rendering metadata ──
@@ -36,6 +37,26 @@ type OverlayMessageInfo = {
   extra?: Record<string, unknown>
 }
 
+type SessionRow = NonNullable<ReturnType<typeof readExecutionSession>>
+type PageIdentity = { session: SessionRow; agents: Map<string, string> }
+
+/** Read the persisted owners once per physical Session, including parents
+ * preceding this page. Live drafts still use the event's own input facts. */
+export function transcriptIdentities(messages: readonly { info: OverlayMessageInfo & { sessionID: string } }[]) {
+  const owners = new Map<string, PageIdentity>()
+  for (const [id, group] of Map.groupBy(messages, message => message.info.sessionID)) {
+    const session = readExecutionSession(id)
+    if (!session) throw new Error(`Transcript Session ${id} is missing`)
+    const agents = new Map<string, string>()
+    if (session.kind !== "root") {
+      const ids = [...new Set(group.map(({ info }) => (info.role === "user" ? info.id : info.parentID) ?? ""))]
+      executionIdentities(session, ids).forEach((identity, index) => agents.set(ids[index]!, identity.agentID))
+    }
+    owners.set(id, { session, agents })
+  }
+  return owners
+}
+
 /**
  * Compute overlay metadata for a message event.
  *
@@ -46,6 +67,7 @@ export function overlayMeta(
   sessionID: string,
   rootSessionID: string,
   info: OverlayMessageInfo,
+  page?: PageIdentity,
 ): {
   resolvedRole: OverlayResolvedRole
   channel: OverlayChannel
@@ -73,7 +95,7 @@ export function overlayMeta(
   const declaredAgentID = typeof info.agent === "string" ? info.agent.trim() : ""
   if (!declaredAgentID) throw new Error(`overlayMeta: message on session ${sessionID} has no info.agent`)
 
-  const sessionRow = readExecutionSession(sessionID)
+  const sessionRow = page ? page.session : readExecutionSession(sessionID)
   const kind = sessionRow?.kind
   if (!kind) {
     throw new Error(
@@ -115,15 +137,15 @@ export function overlayMeta(
   if (!occurrenceInputMessageID) throw new Error(`overlayMeta: message on session ${sessionID} has no execution input`)
   const helperParticipant =
     role === "assistant" && author === declaredAgentID && HelperAgentRegistry.isID(declaredAgentID)
-  const participantEvidence = resolveMissionCallerReceiptParticipant({
+  const participantEvidence = isRightSidebarConversationSession(sessionRow) ? resolveMissionCallerReceiptParticipant({
     ownerSessionID: sessionID,
     messageID: String(info.id || ""),
     parentMessageID: typeof info.parentID === "string" ? info.parentID : undefined,
     author,
     agentID: declaredAgentID,
-  })
+  }) : undefined
   const externalParticipant = helperParticipant || participantEvidence !== undefined
-  const sessionAgentID =
+  const sessionAgentID = page ? page.agents.get(occurrenceInputMessageID) :
     role === "user"
       ? persistedSessionAgentID({
           sessionID,
@@ -136,6 +158,7 @@ export function overlayMeta(
           })?.payload.identity,
         })
       : executionIdentityForSession(sessionRow, occurrenceInputMessageID).agentID
+  if (!sessionAgentID) throw new Error(`Missing execution identity for ${sessionID}/${occurrenceInputMessageID}`)
   const agentID = externalParticipant ? declaredAgentID : sessionAgentID
   if (declaredAgentID !== agentID) {
     throw new Error(

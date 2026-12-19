@@ -16,7 +16,7 @@ import {
 } from "../utils/timeline-order"
 import { messagePartHasDisplayContent } from "../utils/message-part"
 import {
-  CONVERSATION_AGENT_ACTIVITY_LIMIT,
+  conversationActivityWindow,
   projectConversationAgentActivityPart,
   type ConversationAgentActivityItem,
 } from "@opencorvus-ai/transport-protocol"
@@ -459,9 +459,9 @@ function mergeConversationAgentActivity(
 ): ConversationAgentActivityItem[] {
   const byID = new Map<string, ConversationAgentActivityItem>()
   for (const item of [...left, ...right]) byID.set(item.id, item)
-  return [...byID.values()]
+  return conversationActivityWindow([...byID.values()]
     .sort((first, second) => compareTimelineOrderKeys(first.orderKey, second.orderKey, "conversation agent activity"))
-    .slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT)
+  )
 }
 
 function liveActivityPartKey(sourceKey: string, sessionID: string, messageID: string, partID: string): string {
@@ -819,13 +819,10 @@ function applyTargetRecordsToStore(sourceKey: string, targets: ConversationAgent
   const nextRecords = [...currentRecords]
   const attachedInputMessageIDs = new Set<string>()
   let structureChanged = false
+  const byInput = new Map(nextRecords.map((record, i) => [record.inputMessageID, i]))
   for (const target of targets) {
-    const index = conversationAgentIndexForOccurrence(nextRecords, {
-      sessionID: target.sessionID,
-      inputMessageID: target.inputMessageID,
-      messageID: target.targetMessageID,
-    })
-    if (index === undefined) continue
+    const index = byInput.get(target.inputMessageID)
+    if (index === undefined || nextRecords[index]?.sessionID !== target.sessionID) continue
     const existing = nextRecords[index]!
     const updated = mergeTargetIntoRecord(existing, target)
     structureChanged ||= updated.orderKey !== existing.orderKey || updated.parentSessionID !== existing.parentSessionID
@@ -1172,13 +1169,15 @@ export function hydrateConversationAgentView(
       inputPreview: newerInputPreview(record.inputPreview, pendingInputPreview),
     })
   }
-  for (const [executionID, record] of recordsBySession) {
-    const newerSameSession = sessionRecords.some(
-      (candidate) =>
-        candidate.sessionID === record.sessionID &&
-        compareTimelineOrderKeys(candidate.orderKey, record.orderKey, "conversation agent pending todos") > 0,
-    )
-    if (newerSameSession) continue
+  const latest = new Map<string, AgentActivityRecord>()
+  for (const record of recordsBySession.values()) {
+    const prior = latest.get(record.sessionID)
+    if (!prior || compareTimelineOrderKeys(record.orderKey, prior.orderKey, "conversation agent pending todos") > 0) {
+      latest.set(record.sessionID, record)
+    }
+  }
+  for (const record of latest.values()) {
+    const executionID = record.id
     const sessionID = record.sessionID
     const pendingTodos = takePendingTodos(taskID, sessionID)
     if (!pendingTodos) continue
@@ -1188,23 +1187,15 @@ export function hydrateConversationAgentView(
     })
   }
   for (const target of agentTargetRecordsFromMessages(Array.isArray(view?.messages) ? view.messages : [])) {
-    const existing = [...recordsBySession.values()].find(
-      (record) =>
-        record.sessionID === target.sessionID &&
-        (record.inputMessageID === target.inputMessageID || record.id === target.inputMessageID),
-    )
-    if (!existing) continue
+    const existing = recordsBySession.get(target.inputMessageID)
+    if (!existing || existing.sessionID !== target.sessionID) continue
     recordsBySession.set(existing.id, mergeTargetIntoRecord(existing, target))
   }
   recordsBySession = mergeHydratedRecordsWithCurrentSource(taskID, recordsBySession)
   const sourcePendingTargets = pendingTargetsForCurrentRecords(taskID, [...recordsBySession.values()])
   for (const target of sourcePendingTargets) {
-    const existing = [...recordsBySession.values()].find(
-      (record) =>
-        record.sessionID === target.sessionID &&
-        (record.inputMessageID === target.inputMessageID || record.id === target.inputMessageID),
-    )
-    if (!existing) continue
+    const existing = recordsBySession.get(target.inputMessageID)
+    if (!existing || existing.sessionID !== target.sessionID) continue
     recordsBySession.set(existing.id, mergeTargetIntoRecord(existing, target))
   }
   forgetPendingTargets(taskID, new Set(sourcePendingTargets.map((target) => target.inputMessageID)))
@@ -1213,6 +1204,21 @@ export function hydrateConversationAgentView(
     taskID,
     records: applyDepth(records),
   })
+}
+
+/** Older pages are additive. Overlapping records keep their current lifecycle
+ * and latest Session Todos, while targets are attached to the rebuilt cards. */
+export function mergeConversationAgentHistory(sourceKey: string, view: ConversationAgentView) {
+  validateConversationAgentView(view)
+  if (conversationAgentStore.taskID !== sourceKey) throw new Error("History has a different conversation owner")
+  const records = new Map(conversationAgentStore.records.map(record => [record.id, record]))
+  const size = records.size
+  for (const session of view.sessions) {
+    const record = agentRecordFromSession(session)
+    if (record && !records.has(record.id)) records.set(record.id, record)
+  }
+  if (records.size !== size) setConversationAgentStore("records", applyDepth(sortAgentRecords([...records.values()])))
+  attachConversationAgentViewTargets(sourceKey, view)
 }
 
 export function attachConversationAgentViewTargets(

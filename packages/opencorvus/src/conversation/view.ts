@@ -1,6 +1,6 @@
 import { compareTimelineOrderKeys, timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
 import {
-  CONVERSATION_AGENT_ACTIVITY_LIMIT,
+  conversationActivityWindow,
   conversationMessageDisplayStage,
   isConversationDisplayMessagePartType,
   parseConversationInteractiveArtifactMessagePart,
@@ -306,7 +306,7 @@ function userMessageInputPreview(message: any): ConversationSessionView["inputPr
     .map((part: any) => String(part?.text || "").trim())
     .filter(Boolean)
     .join("\n\n")
-  return text ? { text, messageID, observedAt, source: "user_message" } : undefined
+  return text ? { text: Array.from(text.slice(0, 720)).slice(0, 360).join(""), messageID, observedAt, source: "user_message" } : undefined
 }
 
 export function projectConversationView(input: {
@@ -665,9 +665,9 @@ export function projectConversationAgentView(
     const activityExecutionID = session.executionID ?? `precommit:${session.sessionID}`
     const source = persistedActivityByExecution.get(activityExecutionID) ?? exactTranscriptActivity
     const byID = new Map(source.map((item) => [item.id, item]))
-    session.activity = [...byID.values()]
+    session.activity = conversationActivityWindow([...byID.values()]
       .sort((left, right) => compareTimelineOrderKeys(left.orderKey, right.orderKey))
-      .slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT)
+    )
     const todoSnapshot = isLatestExecution ? todoSnapshotsBySession.get(session.sessionID) : undefined
     session.todos = todoSnapshot?.todos ?? []
     session.todoUpdatedAt = todoSnapshot?.updatedAt ?? 0
@@ -686,4 +686,16 @@ export function projectConversationAgentView(
     sessions,
     messages: messages.filter((message) => sessionIDs.has(message.sessionID)),
   }
+}
+
+/** A history page supplies occurrence identities only for the requested slice.
+ * Session-wide Todos and unrelated precommit rows belong to the current tail. */
+export function projectHistoryAgentView(
+  transcript: any[],
+  events: ConversationLifecycleEvent[],
+  sessions: ConversationAgentSessionLedgerEntry[],
+) {
+  const owners = new Set(transcript.map(message => message.info.sessionID))
+  const agents = projectConversationAgentView(transcript, events, sessions.filter(row => owners.has(row.sessionID)))
+  return { ...agents, sessions: agents.sessions.filter(row => !!row.executionID) }
 }

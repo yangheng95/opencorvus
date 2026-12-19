@@ -92,7 +92,6 @@ type ConversationActivityQueryScope = {
   cursor?: { timeCreated: number; id: string }
 }
 
-const CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE = 64
 const MESSAGE_STORE_QUERY_CHUNK_SIZE = 200
 
 function uniquePartRow<T extends { id: string }>({ row, conflict }: { row: T; conflict: string | null }): T {
@@ -226,17 +225,18 @@ function conversationActivityRowsPage(
   scopes: ConversationActivityQueryScope[],
   beforeOrAt?: number | null,
 ) {
-  const requested = sql.join(scopes.map(scope => sql`(
-    ${scope.executionID}, ${scope.sessionID}, ${scope.inputMessageID ?? null},
-    ${scope.cursor?.timeCreated ?? null}, ${scope.cursor?.id ?? null}
-  )`), sql`, `)
+  const requested = JSON.stringify(scopes.map(scope => [
+    scope.executionID, scope.sessionID, scope.inputMessageID, scope.cursor?.timeCreated, scope.cursor?.id,
+  ]))
   const rewind = beforeOrAt == null ? sql.empty() : sql`AND p.time_created <= ${beforeOrAt}`
   const withinPage = sql`
     p.message_id = m.message_id
     ${rewind}
     AND (m.cursor_time IS NULL OR (p.time_created, p.id) < (m.cursor_time, m.cursor_id))`
   return db.all<ConversationActivityQueryRow>(sql`
-    WITH requested(execution_id, session_id, input_id, cursor_time, cursor_id) AS (VALUES ${requested}),
+    WITH requested(execution_id, session_id, input_id, cursor_time, cursor_id) AS MATERIALIZED (
+      SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4 FROM json_each(${requested})
+    ),
     -- Decode the parent once per stored reply even when many turns share a Session.
     replies AS MATERIALIZED (
       SELECT id, session_id, json_extract(data, '$.parentID') AS input_id
@@ -245,9 +245,10 @@ function conversationActivityRowsPage(
         AND json_extract(data, '$.role') = 'assistant'
     ), assistants AS MATERIALIZED (
       SELECT r.execution_id, r.session_id, m.id AS message_id, r.cursor_time, r.cursor_id
-      FROM replies m CROSS JOIN requested r
-      WHERE r.session_id = m.session_id
-        AND (r.input_id IS NULL OR m.input_id = r.input_id)
+      FROM replies m JOIN requested r ON r.session_id = m.session_id AND r.input_id = m.input_id
+      UNION ALL
+      SELECT r.execution_id, r.session_id, m.id, r.cursor_time, r.cursor_id
+      FROM replies m JOIN requested r ON r.session_id = m.session_id AND r.input_id IS NULL
     ), candidates AS (
       SELECT m.execution_id, m.session_id, m.message_id, p.id, p.time_created
       FROM assistants m CROSS JOIN part p
@@ -513,39 +514,36 @@ export namespace MessageStore {
     }
     const result = new Map<string, ConversationAgentActivityItem[]>()
     for (const executionID of scopes.keys()) result.set(executionID, [])
-    const requests = [...scopes.values()]
-    const size = CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE
-    for (let offset = 0; offset < requests.length; offset += size) {
-      Database.transaction(db => {
-        let pending = requests.slice(offset, offset + size)
-        while (pending.length) {
-          const rows = conversationActivityRowsPage(db, pending, input.beforeOrAt)
-          const owners = new Map(rows.map(row => [row.messageID, row.sessionID]))
-          const parts = partsByMessageIDsInTransaction(db, [...owners.keys()], owners, {
-            partIDs: rows.map(row => row.id),
-          })
-          const visible = new Map<string, ConversationAgentActivityItem>()
-          for (const group of parts.values()) {
-            for (const part of group) {
-              const item = projectConversationAgentActivityPart(part)
-              if (item) visible.set(part.id, item)
-            }
-          }
-
-          // Blank or otherwise non-displayable Parts still advance the physical cursor.
-          pending = []
-          for (const row of rows) {
-            const activity = result.get(row.executionID)!
-            if (activity.length >= CONVERSATION_AGENT_ACTIVITY_LIMIT) continue
-            const item = visible.get(row.id)
-            if (item) activity.push(item)
-            if (row.pageRank === CONVERSATION_AGENT_ACTIVITY_LIMIT && activity.length < CONVERSATION_AGENT_ACTIVITY_LIMIT) {
-              pending.push({ ...scopes.get(row.executionID)!, cursor: { timeCreated: row.timeCreated, id: row.id } })
-            }
+    if (!scopes.size) return result
+    Database.readSnapshot(db => {
+      let pending = [...scopes.values()]
+      while (pending.length) {
+        const rows = conversationActivityRowsPage(db, pending, input.beforeOrAt)
+        const owners = new Map(rows.map(row => [row.messageID, row.sessionID]))
+        const parts = partsByMessageIDsInTransaction(db, [...owners.keys()], owners, {
+          partIDs: rows.map(row => row.id),
+        })
+        const visible = new Map<string, ConversationAgentActivityItem>()
+        for (const group of parts.values()) {
+          for (const part of group) {
+            const item = projectConversationAgentActivityPart(part)
+            if (item) visible.set(part.id, item)
           }
         }
-      })
-    }
+
+        // Blank or otherwise non-displayable Parts still advance the physical cursor.
+        pending = []
+        for (const row of rows) {
+          const activity = result.get(row.executionID)!
+          if (activity.length >= CONVERSATION_AGENT_ACTIVITY_LIMIT) continue
+          const item = visible.get(row.id)
+          if (item) activity.push(item)
+          if (row.pageRank === CONVERSATION_AGENT_ACTIVITY_LIMIT && activity.length < CONVERSATION_AGENT_ACTIVITY_LIMIT) {
+            pending.push({ ...scopes.get(row.executionID)!, cursor: { timeCreated: row.timeCreated, id: row.id } })
+          }
+        }
+      }
+    })
     for (const activity of result.values()) activity.reverse()
     return result
   }

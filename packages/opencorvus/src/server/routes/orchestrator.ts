@@ -11,14 +11,17 @@ import {
   conversationTranscriptMessageOrder,
   executionProjectionLifecycleEvents,
   projectConversationAgentView,
+  projectHistoryAgentView,
   projectConversationView,
 } from "@/conversation/view"
-import { projectTaskTurnArtifacts } from "@/conversation/turn-artifacts"
+import { projectTaskTurnArtifacts, readTurnArtifactDetails } from "@/conversation/turn-artifacts"
 import {
   CONVERSATION_TAIL_MESSAGE_LIMIT,
+  CONVERSATION_ACTIVITY_MEMBER_LIMIT,
   ConversationHydrationQuery,
   ConversationHistoryQuery,
   compareConversationItems,
+  conversationExecutionWindow,
   conversationHistoryState,
   conversationHistoryBoundary,
 } from "@/conversation/history-window"
@@ -37,12 +40,14 @@ import {
   UserRejectInteractionInput,
   UserReplyInteractionInput,
   TaskBoard,
+  TaskConversationBoard,
   TaskRootIngressDebugProjection,
   TaskBrief,
   TaskConversationEventPage,
   TaskConversationHistoryPage,
   TaskConversationHydration,
   ConversationTurnArtifactSummary,
+  ConversationTurnArtifactDetail,
   TaskConversationSessionPage,
   TaskMessageInput,
   TaskMessageResult,
@@ -74,7 +79,7 @@ import { SessionObservationMicroCompactor } from "@/session/observation-micro-co
 import { TodoStore } from "@/session/todo-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
-import { compileBoard } from "@/workbench/board"
+import { compileConversationBoard } from "@/workbench/board"
 import { buildTaskProjectArchive, ProjectArchiveUnsupportedProjectError } from "@/engine/task-project-archive"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse, operatorSteerRouteErrors } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
@@ -84,10 +89,10 @@ import { lazy } from "../../util/lazy"
 import { Log } from "@/util/log"
 import {
   listTaskConversationAgentSessions,
-  type ConversationAgentSessionLedgerRow,
+  isAgentInvocationSession,
 } from "@/orchestrator/task-event"
 import { sessionBelongsToTask, sessionRole, taskIDForSession, taskSession } from "@/engine/task-session-lineage"
-import { bridgePeerPart, ensureTaskMessageProtocolBridge, projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
+import { bridgePeerPart, ensureTaskMessageProtocolBridge, projectPersistedTaskTranscript } from "@/orchestrator/protocol/message-bridge"
 import { BusEvent } from "@/bus/bus-event"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -117,11 +122,6 @@ function requireRouteTaskInCurrentProject(taskID: string) {
   const current = Instance.current()
   if (task.project_id !== "global" && (!current || task.project_id === current.project.id)) return task
   throw new HTTPException(404, { message: `Task not found: ${taskID}` })
-}
-
-function taskConversationBoard(taskID: string, agentSessions?: readonly ConversationAgentSessionLedgerRow[]) {
-  requireTask(taskID)
-  return compileBoard({ taskID, agentSessions })
 }
 
 const TASK_LIST_PROJECTION_EVENT_TYPES = new Set([
@@ -862,12 +862,26 @@ export const EngineRoutes = lazy(() =>
       async (c) => {
         const taskID = c.req.valid("param").taskID
         requireRouteTaskInCurrentProject(taskID)
-        const transcript = await loadFullTaskTranscript(taskID, { scope: "task" })
-        const view = projectConversationView({
-          transcript,
-          ledgerSessions: listTaskConversationAgentSessions(taskID),
-        })
-        return c.json(await projectTaskTurnArtifacts({ taskID, transcript, view }))
+        return c.json(projectTaskTurnArtifacts({ taskID }))
+      },
+    )
+    .get(
+      "/task/:taskID/turn-artifacts/detail",
+      describeRoute({
+        summary: "Read verified delivery records by Task turn or as one Mission child catalog",
+        operationId: "task.turnArtifactDetails",
+        responses: {
+          200: { description: "Delivery declarations and exact artifact locators",
+            content: { "application/json": { schema: resolver(ConversationTurnArtifactDetail.array()) } } },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", z.object({ scope: z.enum(["task", "mission"]) })),
+      async (c) => {
+        const { taskID } = c.req.valid("param")
+        requireRouteTaskInCurrentProject(taskID)
+        return c.json(await readTurnArtifactDetails(taskID, c.req.valid("query").scope))
       },
     )
     .post(
@@ -920,6 +934,27 @@ export const EngineRoutes = lazy(() =>
       },
     )
     .get(
+      "/task/:taskID/conversation/board",
+      describeRoute({
+        summary: "Refresh the conversation board and recent execution summaries",
+        operationId: "task.conversation.board",
+        responses: {
+          200: { description: "Conversation board", content: { "application/json": { schema: resolver(TaskConversationBoard) } } },
+          304: { description: "Conversation board is unchanged" },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      etag({ weak: true }),
+      async (c) => {
+        const { taskID } = c.req.valid("param")
+        requireRouteTaskInCurrentProject(taskID)
+        const { board } = compileConversationBoard(taskID, listTaskConversationAgentSessions(taskID))
+        c.header("ETag", board.snapshotVersion)
+        return c.json(board)
+      },
+    )
+    .get(
       "/task/:taskID/conversation",
       describeRoute({
         summary: "Hydrate task conversation state",
@@ -947,43 +982,41 @@ export const EngineRoutes = lazy(() =>
         requireTask(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
-        const transcriptLimit = Math.max(tailLimit, CONVERSATION_TAIL_MESSAGE_LIMIT)
         const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
         const agentSessions = listTaskConversationAgentSessions(taskID)
         const primary = new Set(agentSessions
           .filter(session => session.stage === "root" || session.stage === "orchestrator")
           .map(session => session.sessionID))
         const primaryIDs = sessionIDs.filter(id => primary.has(id))
-        const board = taskConversationBoard(taskID, agentSessions)
-        const occurrenceSessionIDs = new Set(
-          board.executionProjection.occurrences.map((occurrence) => occurrence.sessionID),
-        )
+        const { board, executionProjection } = compileConversationBoard(taskID, agentSessions)
+        // Progress cards are keyed by physical Session. Earlier occurrences have
+        // their own transcript and must never inherit the latest tool state.
+        const latestBySession = new Map(board.executionProjection.occurrences.map(row => [row.sessionID, row]))
+        const members = agentSessions.filter(isAgentInvocationSession)
+          .sort((a, b) => (b.latestStatusEmittedAt ?? b.timeUpdated) - (a.latestStatusEmittedAt ?? a.timeUpdated))
+          .slice(0, CONVERSATION_ACTIVITY_MEMBER_LIMIT)
         const latest = (sessionIDs: string[], limit: number) =>
           MessageStore.pageAcrossSessions({ sessionIDs, limit, beforeOrAt: rewindCursor })
         const [globalPage, protectedPage, agentActivityByExecution, todoSnapshotsBySession] =
           await Promise.all([
-            latest(sessionIDs, transcriptLimit),
+            latest(sessionIDs, tailLimit),
             primaryIDs.length === sessionIDs.length ? null : latest(primaryIDs, tailLimit),
             MessageStore.latestConversationAgentActivityByExecution({
-              executions: [
-                ...board.executionProjection.occurrences.map((occurrence) => ({
-                  sessionID: occurrence.sessionID,
-                  inputMessageID: occurrence.inputMessageID,
-                })),
-                ...agentSessions
-                  .filter((session) => !occurrenceSessionIDs.has(session.sessionID))
-                  .map((session) => ({ sessionID: session.sessionID })),
-              ],
+              executions: members.map(({ sessionID }) => ({
+                sessionID,
+                inputMessageID: latestBySession.get(sessionID)?.inputMessageID,
+              })),
               beforeOrAt: rewindCursor,
             }),
             Promise.resolve(TodoStore.getBySessionIDs(agentSessions.map((session) => session.sessionID))),
           ])
-        const globalTranscript = globalPage.messages
-          .map(message => projectPersistedTaskMessage(message, taskID))
-        const byID = new Map(globalTranscript.map(message => [message.info.id, message]))
+        const globalTranscript = projectPersistedTaskTranscript(globalPage.messages, taskID)
         const visible = new Map(globalTranscript.slice(-tailLimit).map(message => [message.info.id, message]))
-        for (const message of protectedPage?.messages ?? []) {
-          visible.set(message.info.id, byID.get(message.info.id) ?? projectPersistedTaskMessage(message, taskID))
+        const protectedMessages = protectedPage?.messages.filter(message => !visible.has(message.info.id)) ?? []
+        if (protectedMessages.length) {
+          for (const message of projectPersistedTaskTranscript(protectedMessages, taskID)) {
+            visible.set(message.info.id, message)
+          }
         }
         const transcript = [...visible.values()].sort(compareConversationItems)
         // Only the global page proves continuous coverage. Protected rows can precede an unknown gap.
@@ -1001,18 +1034,15 @@ export const EngineRoutes = lazy(() =>
           sinceTimestamp: history.hasMore ? history.oldestTimestamp : null,
         })
         const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
-        const turnArtifacts = await projectTaskTurnArtifacts({
-          taskID,
-          transcript,
-          view,
-        })
+        const turnArtifacts = projectTaskTurnArtifacts({ taskID, view })
+        const occurrences = conversationExecutionWindow(executionProjection.occurrences, transcript)
         const agentView = projectConversationAgentView(
-          globalTranscript,
-          executionProjectionLifecycleEvents(board.executionProjection),
+          transcript,
+          executionProjectionLifecycleEvents({ occurrences }),
           agentSessions,
           agentActivityByExecution,
           todoSnapshotsBySession,
-          board.executionProjection.occurrences,
+          occurrences,
         )
         return c.json({
           lastSequence: latestSequence,
@@ -1104,7 +1134,7 @@ export const EngineRoutes = lazy(() =>
             sessionID,
             messageIDs: [...changedMessageIDs],
           })
-          transcript = changed.map((message) => projectPersistedTaskMessage(message, taskID))
+          transcript = projectPersistedTaskTranscript(changed, taskID)
           for (const message of changed) changedMessageIDs.delete(message.info.id)
           removedMessageIDs = [...changedMessageIDs]
         } else {
@@ -1155,9 +1185,8 @@ export const EngineRoutes = lazy(() =>
           limit: query.limit,
         })
         const groups = Map.groupBy(messages, message => message.info.sessionID)
-        const transcript = [...groups].flatMap(([id, rows]) => SessionObservationMicroCompactor.projectLatchedReceipts(id, rows))
-          .sort(conversationTranscriptMessageOrder)
-          .map(message => projectPersistedTaskMessage(message, taskID))
+        const transcript = projectPersistedTaskTranscript([...groups].flatMap(([id, rows]) => SessionObservationMicroCompactor.projectLatchedReceipts(id, rows))
+          .sort(conversationTranscriptMessageOrder), taskID)
         const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
         const events = history.oldestTimestamp == null ? [] : ProtocolStore.taskExecutionEvents(
           taskID, { from: history.oldestTimestamp, before: query.before.timeCreated }, rewindCursor,
@@ -1166,6 +1195,7 @@ export const EngineRoutes = lazy(() =>
         return c.json({
           transcript: projectConversationTransportTranscript(transcript),
           events,
+          agentView: projectHistoryAgentView(transcript, events, agentSessions),
           view: projectConversationView({ transcript, ledgerSessions: agentSessions }),
           history,
         })
@@ -1948,14 +1978,13 @@ async function loadTaskSessionTranscript(taskID: string, sessionID: string, befo
   const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
   if (!sessionIDs.includes(sessionID)) return []
   const messages = await Session.messages({ sessionID, beforeOrAt })
-  return messages.map((message) => projectPersistedTaskMessage(message, taskID))
+  return projectPersistedTaskTranscript(messages, taskID)
 }
 
 async function loadFullTaskTranscript(taskID: string, input: { scope?: TaskTranscriptScope } = {}) {
   const { sessionIDs } = await taskSessionIDs(taskID, input)
   const sessions = await Promise.all(sessionIDs.map(sessionID => Session.messages({ sessionID })))
-  return sessions.flat().sort(conversationTranscriptMessageOrder)
-    .map(message => projectPersistedTaskMessage(message, taskID))
+  return projectPersistedTaskTranscript(sessions.flat().sort(conversationTranscriptMessageOrder), taskID)
 }
 
 function conversationEventPage(
@@ -1972,15 +2001,11 @@ function conversationEventPage(
   const rows = ProtocolStore.listTaskEventsAfter(taskID, input.after, {
     until: latestSequence,
     limit: input.limit,
+    emittedFrom: input.sinceTimestamp,
+    emittedThrough: input.rewindCursor,
   })
   const cursor = rows.reduce((max, event) => Math.max(max, event.sequence), input.after)
-  const events = rows
-    .map(protocolTaskEvent)
-    .filter(
-      (event) =>
-        (input.rewindCursor == null || event.timestamp <= input.rewindCursor) &&
-        (input.sinceTimestamp == null || event.timestamp >= input.sinceTimestamp),
-    )
+  const events = rows.map(protocolTaskEvent)
   return {
     events,
     eventReplay: {

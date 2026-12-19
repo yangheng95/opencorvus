@@ -1,8 +1,9 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, Show } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
-import type { ArtifactReadLocator } from "../services/conversation-artifact"
+import { formatErrorDetails } from "../utils/error-details"
+import { loadTurnCatalog, turnDetail, type TurnReceipt, type ArtifactReadLocator } from "../services/conversation-artifact"
 import { loadSessionInteractiveArtifact } from "../services/interactive-artifact"
 import { activeProjectDirectory } from "../services/project-directory"
 import {
@@ -14,6 +15,7 @@ import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
 import { filterDeliveries, type DeliveryKindFilter } from "../utils/deliveries-filter"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
+import { DeliveryRows } from "./DeliveryRows"
 import { Section } from "./ui/Section"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -28,31 +30,16 @@ type Delivery = { id: string; title: string; description: string } & (
   | { kind: "interactive"; part: any }
 )
 
-/** One inventory derived from the current accepted conversation projection. */
-export function currentConversationDeliveries(): Delivery[] {
-  if (!boardStore.selectedSource || boardStore.taskSwitching) return []
+function inventory() {
+  const receipts: TurnReceipt[] = []
   const rows = new Map<string, Delivery>()
+  if (!boardStore.selectedSource || boardStore.taskSwitching) return { receipts, rows }
   const cards = Object.values(cardTreeStore.cards)
     .filter((card) => card.turnArtifacts?.length || card.parts.some((part) => part.type === "interactive-artifact"))
     .sort((a, b) => b.time - a.time)
   for (const card of cards) {
-    for (const summary of card.turnArtifacts ?? []) {
-      const snapshots = deliverySnapshotLabels(summary.entries)
-      for (const output of summary.declaredOutputs) {
-        for (const resource of output.resources) {
-          const locator = { source: "task_artifact_resource", ref: resource }
-          const id = JSON.stringify(locator)
-          rows.set(id, {
-            id,
-            kind: "resource",
-            title: resource.path,
-            description: summary.task.title,
-            snapshotLabel: snapshots.get(String(resource.snapshot.snapshot_id)),
-            taskID: summary.task.id,
-            locator,
-          })
-        }
-      }
+    for (const receipt of card.turnArtifacts ?? []) {
+      if (receipt.task.status === "settled") receipts.push(receipt)
     }
     for (const part of card.parts) {
       if (part.type !== "interactive-artifact") continue
@@ -65,6 +52,36 @@ export function currentConversationDeliveries(): Delivery[] {
         description: t("project_runtime.interactive_delivery"),
         part,
       })
+    }
+  }
+  return { receipts, rows }
+}
+
+/** A receipt proves a settlement, not the number of downloadable files. */
+export function currentConversationDeliveryCount(): number | undefined {
+  const { rows, receipts } = inventory()
+  return receipts.length ? undefined : rows.size
+}
+
+async function readDeliveries(receipts: TurnReceipt[]) {
+  const rows = new Map<string, Delivery>()
+  for (const group of Map.groupBy(receipts, receipt => receipt.task.id).values()) {
+    const first = group[0]!
+    const catalog = await loadTurnCatalog(first)
+    for (const receipt of first.scope === "mission" ? [first] : group) {
+      const detail = turnDetail(catalog, receipt)
+      if (!detail) continue
+      const snapshots = deliverySnapshotLabels(detail.entries)
+      for (const output of detail.declaredOutputs) {
+        for (const resource of output.resources) {
+          const locator = { source: "task_artifact_resource", ref: resource }
+          const id = JSON.stringify(locator)
+          rows.set(id, {
+            id, kind: "resource", title: resource.path, description: receipt.task.title,
+            snapshotLabel: snapshots.get(resource.snapshot.snapshot_id), taskID: receipt.task.id, locator,
+          })
+        }
+      }
     }
   }
   return [...rows.values()]
@@ -94,7 +111,16 @@ function formatDeliveryPresentation(
 }
 
 export function ProjectDeliveriesPanel() {
-  const deliveries = createMemo(currentConversationDeliveries)
+  const source = createMemo(inventory)
+  const receipts = createMemo(() => source().receipts, [], {
+    equals: (a, b) => a.length === b.length && a.every((row, i) => row.settlementEventID === b[i]?.settlementEventID &&
+      row.messageID === b[i]?.messageID && row.task.title === b[i]?.task.title),
+  })
+  const [files, { refetch }] = createResource(receipts, readDeliveries)
+  const deliveries = createMemo(() => [
+    ...(files.loading || files.error ? [] : files() ?? []),
+    ...source().rows.values(),
+  ])
   const [query, setQuery] = createSignal("")
   const [kindFilter, setKindFilter] = createSignal<DeliveryKindFilter>("all")
   const filteredDeliveries = createMemo(() =>
@@ -114,6 +140,7 @@ export function ProjectDeliveriesPanel() {
     return boardStore.selectedSource?.kind === "task" && error?.taskID === boardStore.selectedSource.id ? error : undefined
   }
   const emptyMessage = () => {
+    if (files.loading) return t("chat.artifacts.loading")
     if (failure()) return t("task_scope.load_failed")
     if (boardStore.taskSwitching || boardStore.loading) return t("task_scope.loading")
     return t(boardStore.selectedSource ? "deliveries.empty" : "deliveries.choose_source")
@@ -201,7 +228,7 @@ export function ProjectDeliveriesPanel() {
           defaultOpen
         >
           <div class="project-deliveries-list">
-            <For each={filteredDeliveries()}>
+            <DeliveryRows each={filteredDeliveries()}>
               {(delivery) => {
                 const [artifact] = createResource(
                   () =>
@@ -293,7 +320,7 @@ export function ProjectDeliveriesPanel() {
                   </div>
                 )
               }}
-            </For>
+            </DeliveryRows>
           </div>
         </Section>
       </Show>
@@ -301,7 +328,13 @@ export function ProjectDeliveriesPanel() {
   )
   return (
     <div class="project-deliveries-panel right-dock-panel-body">
-      <Inventory />
+      <Show when={files.error}>
+        <Feedback tone="error" title={t("chat.artifacts.read_failed")} details={formatErrorDetails(files.error)}
+          actions={<Button variant="outline" tone="neutral" size="sm" onClick={() => void refetch()}>{t("common.retry")}</Button>}>
+          {t("chat.artifacts.read_failed_hint")}
+        </Feedback>
+      </Show>
+      <Show when={!files.error || deliveries().length}><Inventory /></Show>
     </div>
   )
 }

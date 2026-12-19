@@ -60,7 +60,7 @@ export type RequestMethod = (typeof REQUEST_METHODS)[number]
 
 const TASK_ROUTE_ID_SEGMENT = "(?!events(?:/|$))[^/]+"
 const TASK_RECORD_READ_ROUTE = new RegExp(
-  `^/task/${TASK_ROUTE_ID_SEGMENT}(?:/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:/(?:history|events|session/${TASK_ROUTE_ID_SEGMENT}))?))?$`,
+  `^/task/${TASK_ROUTE_ID_SEGMENT}(?:/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:/(?:board|history|events|session/${TASK_ROUTE_ID_SEGMENT}))?))?$`,
 )
 const CHANNEL_ATTACHMENT_PUBLIC_ROUTE = /^\/channel\/attachment\/[^/]+$/
 

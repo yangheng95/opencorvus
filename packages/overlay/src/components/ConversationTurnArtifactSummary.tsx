@@ -1,12 +1,13 @@
-import { For, Show, createMemo } from "solid-js"
+import { For, Show, createMemo, createResource, createSignal } from "solid-js"
 
-import type { CardNode } from "../store/card-tree"
-import type { ArtifactReadLocator } from "../services/conversation-artifact"
+import { formatErrorDetails } from "../utils/error-details"
+import { loadTurnCatalog, turnDetail, type TurnReceipt, type TurnDetail, type ArtifactReadLocator } from "../services/conversation-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
 import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
 import { artifactByteCount } from "./ConversationArtifactInspector"
 import { activeProjectDirectory } from "../services/project-directory"
 import { openTaskArtifactInRightDock } from "../services/right-dock-artifact"
+import { DeliveryRows } from "./DeliveryRows"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -17,7 +18,7 @@ import { conversationArtifactDisplayState, setConversationArtifactDisplayState }
 
 const DEFAULT_VISIBLE_OUTPUT_COUNT = 5
 
-type Summary = NonNullable<CardNode["turnArtifacts"]>[number]
+type Summary = TurnReceipt & Omit<TurnDetail, "messageID">
 type Entry = Summary["entries"][number]
 type DeclaredOutput = Summary["declaredOutputs"][number]
 type DeclaredOutputRow = {
@@ -71,7 +72,52 @@ function outputSecondaryLabel(output: DeclaredOutputRow): string {
   return [...new Set(output.declarations.map((declaration) => producerLabel(declaration.producer)))].join(", ")
 }
 
-export function ConversationTurnArtifactSummary(props: { summary: Summary; onContentChanged?: () => void }) {
+export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; onContentChanged?: () => void }) {
+  const [opened, setOpened] = createSignal<string>()
+  const stopped = () => props.summary.task.status === "stopped"
+  const expanded = () => opened() === props.summary.settlementEventID && !stopped()
+  const [catalog, { refetch }] = createResource(() => expanded() && props.summary, loadTurnCatalog)
+  return (
+    <section class="conversation-artifact-summary conversation-turn-artifact-summary" data-ui="conversation-turn-artifact-summary"
+      data-task-id={props.summary.task.id} aria-label={t("chat.artifacts.label")}>
+      <Show when={!stopped()} fallback={
+        <div class="conversation-artifact-summary__outcome" data-status="stopped" role="status">
+          <strong>{t("chat.artifacts.task_stopped")}</strong>
+          <span>{props.summary.task.title}</span>
+          <Show when={props.summary.task.reason}>{(reason) => <span>{reason()}</span>}</Show>
+        </div>
+      }>
+        <Button type="button" variant="ghost" size="sm" tone="neutral"
+          class="conversation-artifact-summary__header" title={props.summary.task.title} aria-expanded={expanded()} onClick={() => {
+            setOpened(expanded() ? undefined : props.summary.settlementEventID)
+            props.onContentChanged?.()
+          }}>
+          <Icon name="file-document" size="medium" />
+          <strong>{t("chat.artifacts.label")}</strong>
+          <span class="conversation-artifact-summary__file-total">{props.summary.task.title}</span>
+          <Icon name={expanded() ? "chevron-down" : "chevron"} size="compact" />
+        </Button>
+        <Show when={expanded()}>
+          <Show when={!catalog.error} fallback={
+            <Feedback tone="error" title={t("chat.artifacts.read_failed")} details={formatErrorDetails(catalog.error)}
+              actions={<Button variant="outline" tone="neutral" size="sm" onClick={() => void refetch()}>{t("common.retry")}</Button>}>
+              {t("chat.artifacts.read_failed_hint")}
+            </Feedback>
+          }>
+            <Show when={!catalog.loading && catalog()} fallback={<span role="status">{t("chat.artifacts.loading")}</span>}>
+              {(loaded) => <Show when={turnDetail(loaded(), props.summary)} fallback={<p>{t("chat.artifacts.none")}</p>}>
+                {(detail) => <TurnContents summary={{ ...props.summary, ...detail(), messageID: props.summary.messageID }}
+                  onContentChanged={props.onContentChanged} />}
+              </Show>}
+            </Show>
+          </Show>
+        </Show>
+      </Show>
+    </section>
+  )
+}
+
+function TurnContents(props: { summary: Summary; onContentChanged?: () => void }) {
   const stateKey = () => JSON.stringify(["turn-artifacts", props.summary.task.id, props.summary.messageID])
   const display = () => conversationArtifactDisplayState(stateKey())
   const outputsExpanded = () => display()?.outputsExpanded ?? false
@@ -106,55 +152,18 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
     outputsExpanded() ? outputRows() : outputRows().slice(0, DEFAULT_VISIBLE_OUTPUT_COUNT),
   )
   const remainingOutputs = createMemo(() => Math.max(0, outputRows().length - DEFAULT_VISIBLE_OUTPUT_COUNT))
-  const title = createMemo(() =>
-    outputRows().length > 0 ? tc("chat.artifacts.count", outputRows().length) : t("chat.artifacts.none_title"),
-  )
+  const title = () => tc("chat.artifacts.count", outputRows().length, { count: outputRows().length.toLocaleString(localeTag()) })
 
   return (
-    <Show
-      when={
-        props.summary.task.status === "stopped" ||
-        outputRows().length > 0 ||
-        props.summary.entries.length > 0 ||
-        props.summary.providerErrors.length > 0
-      }
-    >
-      <section
-        class="conversation-artifact-summary conversation-turn-artifact-summary"
-        data-ui="conversation-turn-artifact-summary"
-        data-task-id={props.summary.task.id}
-        aria-label={title()}
-      >
-        <header class="conversation-artifact-summary__header">
-          <span class="conversation-artifact-summary__icon" aria-hidden="true">
-            <Icon name="file-document" size="medium" />
-          </span>
-          <div class="conversation-artifact-summary__identity">
-            <strong>{t("chat.artifacts.label")}</strong>
-            <span class="conversation-artifact-summary__count">{title()}</span>
-            <span class="conversation-artifact-summary__file-total">{props.summary.task.title}</span>
-          </div>
-        </header>
-
-        <Show when={props.summary.task.status === "stopped"}>
-          <div
-            class="conversation-artifact-summary__outcome"
-            data-status={props.summary.task.status}
-            role="status"
-          >
-            <strong>{t("chat.artifacts.task_stopped")}</strong>
-            <Show when={props.summary.task.reason}>{(reason) => <span>{reason()}</span>}</Show>
-          </div>
-        </Show>
-
-        <Show when={outputRows().length === 0}>
-          <div class="conversation-artifact-summary__empty">{t("chat.artifacts.none")}</div>
+    <>
+        <Show when={outputRows().length > 0}>
+          <span class="conversation-artifact-summary__count">{title()}</span>
         </Show>
 
         <Show when={outputRows().length > 0}>
           <div class="conversation-artifact-summary__section">
             <div class="conversation-artifact-summary__artifacts">
-              <For each={visibleOutputs()}>
+              <DeliveryRows each={visibleOutputs()}>
                 {(output) => {
                   const title = outputPrimaryLabel(output)
                   const basename = title.split(/[\\/]/).at(-1) || title
@@ -224,7 +233,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                     </div>
                   )
                 }}
-              </For>
+              </DeliveryRows>
             </div>
             <Show when={remainingOutputs() > 0}>
               <Button
@@ -267,12 +276,12 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                 props.onContentChanged?.()
               }}
             >
-              <span>{t("chat.artifacts.delivery_records", { count: props.summary.entries.length })}</span>
+              <span>{t("chat.artifacts.delivery_records", { count: props.summary.entries.length.toLocaleString(localeTag()) })}</span>
               <Icon name={recordsExpanded() ? "chevron-down" : "chevron"} size="compact" />
             </Button>
             <Show when={recordsExpanded()}>
               <div class="conversation-artifact-summary__artifacts conversation-artifact-summary__record-list">
-                <For each={props.summary.entries}>
+                <DeliveryRows each={props.summary.entries}>
                   {(entry) => {
                     const identity = artifactIdentity(entry)
                     const originalTitle = entry.label || entry.artifact_type || entry.kind
@@ -315,7 +324,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                       </div>
                     )
                   }}
-                </For>
+                </DeliveryRows>
               </div>
             </Show>
           </div>
@@ -330,7 +339,6 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
             </For>
           </div>
         </Show>
-      </section>
-    </Show>
+    </>
   )
 }

@@ -1208,6 +1208,24 @@ export type ConversationSeparatorMessagePartType = (typeof CONVERSATION_SEPARATO
  * progress card. This is deliberately smaller than a transcript: exact
  * session history remains owned by the session conversation route. */
 export const CONVERSATION_AGENT_ACTIVITY_LIMIT = 24 as const
+export const CONVERSATION_ACTIVITY_ITEM_BYTES = 2048
+const ACTIVITY_WINDOW_BYTES = 8192
+const activityEncoder = new TextEncoder()
+
+function activityBytes(value: unknown) {
+  return activityEncoder.encode(JSON.stringify(value)).byteLength
+}
+
+export function conversationActivityWindow(sorted: ConversationAgentActivityItem[]) {
+  let bytes = 2
+  let start = sorted.length
+  while (start > 0 && sorted.length - start < CONVERSATION_AGENT_ACTIVITY_LIMIT) {
+    bytes += activityBytes(sorted[start - 1]) + (start < sorted.length ? 1 : 0)
+    if (bytes > ACTIVITY_WINDOW_BYTES) break
+    start--
+  }
+  return sorted.slice(start)
+}
 
 /** Message observations do not establish a queued or running execution. */
 export const CONVERSATION_AGENT_ACTIVITY_STATUSES = [
@@ -1294,8 +1312,8 @@ function boundedConversationAgentActivityValue(value: unknown, depth = 0): unkno
   if (typeof value !== "object") return compactConversationAgentActivityText(value, 160)
   const result: Record<string, unknown> = {}
   for (const key of Object.keys(value as Record<string, unknown>)
-    .sort()
-    .slice(0, 12)) {
+    .slice(0, 6)) {
+    if (key.length > 80) continue
     result[key] = boundedConversationAgentActivityValue((value as Record<string, unknown>)[key], depth + 1)
   }
   return result
@@ -1309,6 +1327,13 @@ function conversationSourceIdentityText(value: unknown): string {
  * contract. Transcript-only parts (reasoning, interactions, boundaries, and
  * control markers) intentionally return null. */
 export function projectConversationAgentActivityPart(value: unknown): ConversationAgentActivityItem | null {
+  const item = activityPreview(value)
+  // Source locators and Part identities are indivisible. Oversize facts remain
+  // readable in the owning transcript, never as a broken URL or path.
+  return item && activityBytes(item) <= CONVERSATION_ACTIVITY_ITEM_BYTES ? item : null
+}
+
+function activityPreview(value: unknown): ConversationAgentActivityItem | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const part = value as Record<string, unknown>
   const id = typeof part.id === "string" ? part.id.trim() : ""
@@ -1325,10 +1350,17 @@ export function projectConversationAgentActivityPart(value: unknown): Conversati
   if (part.type === "tool") {
     const tool = compactConversationAgentActivityText(part.tool, 120)
     if (!tool) return null
-    const state =
-      part.state && typeof part.state === "object" && !Array.isArray(part.state)
-        ? (boundedConversationAgentActivityValue(part.state) as Record<string, unknown>)
-        : {}
+    const original = part.state && typeof part.state === "object" && !Array.isArray(part.state)
+      ? part.state as Record<string, unknown>
+      : {}
+    const state: Record<string, unknown> = {}
+    // Spend one shared budget in display order. Key count and recursion
+    // limits alone can multiply the size of a nested input by several orders.
+    for (const key of ["status", "title", "time", "input", "failure", "metadata", "output", "raw"]) {
+      if (!(key in original)) continue
+      const preview = boundedConversationAgentActivityValue(original[key])
+      if (activityBytes({ ...state, [key]: preview }) <= 1100) state[key] = preview
+    }
     const callID = compactConversationAgentActivityText(part.callID, 120)
     return {
       ...base,
@@ -1339,7 +1371,9 @@ export function projectConversationAgentActivityPart(value: unknown): Conversati
     }
   }
   if (part.type === "patch") {
-    const files = Array.isArray(part.files) ? (boundedConversationAgentActivityValue(part.files) as unknown[]) : []
+    const files = Array.isArray(part.files) ? part.files.slice(0, 4).map(file =>
+      compactConversationAgentActivityText(typeof file === "string" ? file : file?.file ?? file?.path ?? file?.filename, 96),
+    ).filter(Boolean) : []
     return files.length > 0 ? { ...base, type: "patch", files } : null
   }
   if (part.type === "file") {
@@ -1498,7 +1532,7 @@ export type RequestMethod = (typeof REQUEST_METHODS)[number]
 
 const TASK_ROUTE_ID_SEGMENT = "(?!events(?:/|$))[^/]+"
 const TASK_RECORD_READ_ROUTE = new RegExp(
-  `^/task/${TASK_ROUTE_ID_SEGMENT}(?:/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:/(?:history|events|session/${TASK_ROUTE_ID_SEGMENT}))?))?$`,
+  `^/task/${TASK_ROUTE_ID_SEGMENT}(?:/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:/(?:board|history|events|session/${TASK_ROUTE_ID_SEGMENT}))?))?$`,
 )
 const CHANNEL_ATTACHMENT_PUBLIC_ROUTE = /^\/channel\/attachment\/[^/]+$/
 

@@ -174,19 +174,12 @@ function immutableBuildIntervalSignature(group: ChangeGroup): string | undefined
 }
 
 export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
-  if (!record(board) || !Array.isArray(board.artifacts)) return []
-  const nodes = Array.isArray(board.sessionInvocationTopology?.nodes) ? board.sessionInvocationTopology.nodes : []
-  const rawGroups = board.artifacts.flatMap((artifact: any): ChangeGroup[] => {
-    if (
-      !record(artifact) ||
-      artifact.kind !== "build_host_observation" ||
-      !text(artifact.id) ||
-      !record(artifact.payload)
-    )
-      return []
-    const payload = artifact.payload
+  if (!record(board) || !Array.isArray(board.buildObservations)) return []
+  const nodes = new Map<string, any>(board.sessionInvocationTopology.nodes.map((node: any) => [node.sessionID, node]))
+  const rawGroups = board.buildObservations.flatMap((artifact: any): ChangeGroup[] => {
+    const payload = artifact
     const sessionID = text(payload.session_id)
-    const node = nodes.find((candidate: any) => candidate.sessionID === sessionID)
+    const node = sessionID ? nodes.get(sessionID) : undefined
     const changes: FileChange[] = (Array.isArray(payload.diffs) ? payload.diffs : []).flatMap(
       (item: any, fileIndex: number): FileChange[] => {
         if (!record(item) || !text(item.file)) return []

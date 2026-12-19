@@ -26,8 +26,7 @@ import { createStore, produce, reconcile } from "solid-js/store"
 import type { ScreenshotBrowserItem } from "../utils/screenshot-browser"
 import type { ContextKind } from "../utils/message-origin"
 import { emptyUsageAggregate, type PromptUsage, type UsageAggregate } from "../utils/format-usage"
-import type { SessionStatus } from "@opencorvus-ai/sdk"
-import type { ArtifactCatalogEntry } from "@opencorvus-ai/plugin/artifact-catalog"
+import type { SessionStatus, TaskTurnArtifactsResponse } from "@opencorvus-ai/sdk"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
 
 export type CardKind =
@@ -163,36 +162,7 @@ export interface CardNode {
   /** Terminal artifacts authored for the exact user/assistant turn represented
    * by this card. The backend resolves immutable completion locators; the
    * renderer never infers ownership from the currently selected Task. */
-  turnArtifacts?: Array<{
-    messageID: string
-    userMessageID: string
-    task: {
-      id: string
-      title: string
-      status: "settled" | "stopped"
-      reason?: string
-    }
-    declaredOutputs: Array<{
-      declarationLocator: unknown
-      producer: Record<string, unknown> | null
-      label: string
-      artifactType?: string
-      resources: Array<{
-        snapshot: Record<string, unknown>
-        tree: string
-        path: string
-        media_type: string
-        bytes: number
-        sha256: string
-      }>
-    }>
-    entries: ArtifactCatalogEntry[]
-    catalogComplete: boolean
-    providerErrors: Array<{
-      source: "engine_artifact" | "task_artifact"
-      message: string
-    }>
-  }>
+  turnArtifacts?: TaskTurnArtifactsResponse
   /** Disclosure identity only. The original message content stays in parts. */
   collapsedContexts?: Array<{ messageID: string; kind: ContextKind }>
   /** Projected display role or exact dynamic agent stage. */

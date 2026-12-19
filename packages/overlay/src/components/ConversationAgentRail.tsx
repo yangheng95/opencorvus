@@ -1,5 +1,6 @@
 import { Tooltip } from "./ui/Tooltip"
-import { Index, Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
+import { Virtualizer } from "virtua/solid"
+import { Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { cardTreeStore } from "../store/card-tree"
 import { boardStore } from "../store/board"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
@@ -49,28 +50,8 @@ function agentRailStatusLabel(status: AgentActivityStatus): string {
   return AGENT_RAIL_STATUS_LABELS[status]()
 }
 
-interface AgentRailStack {
-  id: string
-  stage: string
-  agentID: string
-  records: AgentActivityRecord[]
-}
-
 function agentRailStage(record: AgentActivityRecord): string {
   return subagentDisplayRole(record)
-}
-
-function buildAdjacentAgentRailStacks(records: AgentActivityRecord[]): AgentRailStack[] {
-  return groupAdjacentAgentActivityRecordsByIdentity(records).map((group) => {
-    const record = group[0]!
-    const stage = agentRailStage(record)
-    return {
-      id: `${record.agentID}:${record.sessionID}`,
-      stage,
-      agentID: record.agentID,
-      records: group,
-    }
-  })
 }
 
 function parentIDsForCard(cardID: string): string[] {
@@ -341,7 +322,17 @@ function AgentRailRow(props: {
 
 export function ConversationAgentRail(props: { onOpenSubagentConversation: (sessionID: string) => void }) {
   const records = createMemo(() => conversationAgentRecordsForSource(boardStore.selectedSource))
-  const stacks = createMemo(() => buildAdjacentAgentRailStacks(records()))
+  const rows = createMemo(() => {
+    const order: string[] = []
+    const byID = new Map<string, { record: AgentActivityRecord; first: boolean; last: boolean; index: number }>()
+    for (const group of groupAdjacentAgentActivityRecordsByIdentity(records())) {
+      for (const record of group) {
+        byID.set(record.id, { record, first: record === group[0], last: record === group.at(-1), index: order.length })
+        order.push(record.id)
+      }
+    }
+    return { order, byID }
+  })
   const hasVisibleRecords = createMemo(() => records().length >= AGENT_RAIL_MINIMUM_VISIBLE_RECORDS)
   const [pointerExecutionID, setPointerExecutionID] = createSignal<string | undefined>()
   const [focusedExecutionID, setFocusedExecutionID] = createSignal<string | undefined>()
@@ -353,12 +344,12 @@ export function ConversationAgentRail(props: { onOpenSubagentConversation: (sess
   const activeIndex = createMemo(() => {
     const executionID = activeExecutionID()
     if (!executionID) return -1
-    return records().findIndex((record) => record.id === executionID)
+    return rows().byID.get(executionID)?.index ?? -1
   })
   const proximityForRecord = (record: AgentActivityRecord): number | undefined => {
     const index = activeIndex()
     if (index < 0) return undefined
-    const recordIndex = records().findIndex((candidate) => candidate.id === record.id)
+    const recordIndex = rows().byID.get(record.id)?.index ?? -1
     if (recordIndex < 0) return undefined
     const distance = Math.abs(recordIndex - index)
     return distance <= AGENT_RAIL_PROXIMITY_DEPTH ? distance : undefined
@@ -396,32 +387,22 @@ export function ConversationAgentRail(props: { onOpenSubagentConversation: (sess
     <Show when={hasVisibleRecords()}>
       <aside class="conversation-agent-rail" aria-label={t("agent_rail.activity_label")}>
         <div class="conversation-agent-rail__lanes" role="list" onPointerLeave={() => setPointerExecutionID(undefined)}>
-          <Index each={stacks()}>
-            {(stack) => (
-              <div
-                class="conversation-agent-rail__stack"
-                data-stack-id={stack().id}
-                data-agent={stack().stage}
-                data-agent-id={stack().agentID}
-                data-count={stack().records.length}
-                role="listitem"
-              >
-                <Index each={stack().records}>
-                  {(record) => (
-                    <AgentRailRow
-                      record={record}
-                      records={records}
-                      proximity={() => proximityForRecord(record())}
-                      onPointerActivate={activatePointerRecord}
-                      onFocusActivate={activateFocusedRecord}
-                      onFocusDeactivate={deactivateFocusedRecord}
-                      onLocate={runLocate}
-                    />
-                  )}
-                </Index>
-              </div>
-            )}
-          </Index>
+          <Virtualizer data={rows().order} bufferSize={96}
+            keepMounted={focusedExecutionID() ? [rows().byID.get(focusedExecutionID()!)?.index ?? 0] : []}>
+            {(id) => {
+              const row = () => rows().byID.get(id)!
+              const record = () => row().record
+              return (
+                <div class="conversation-agent-rail__stack" data-first={String(row().first)} data-last={String(row().last)}
+                  data-agent={agentRailStage(record())} data-agent-id={record().agentID} role="listitem"
+                  aria-posinset={row().index + 1} aria-setsize={rows().order.length}>
+                  <AgentRailRow record={record} records={records} proximity={() => proximityForRecord(record())}
+                    onPointerActivate={activatePointerRecord} onFocusActivate={activateFocusedRecord}
+                    onFocusDeactivate={deactivateFocusedRecord} onLocate={runLocate} />
+                </div>
+              )
+            }}
+          </Virtualizer>
         </div>
       </aside>
     </Show>

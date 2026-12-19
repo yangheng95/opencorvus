@@ -6,7 +6,7 @@ import { Question } from "@/question"
 import { Message, Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { isStandaloneInteractionSession, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
-import { originSourceFromMessageExtra, overlayMeta } from "./message-identity"
+import { originSourceFromMessageExtra, overlayMeta, transcriptIdentities } from "./message-identity"
 import { Database } from "@/storage/db"
 import { readExecutionSession, sessionNotificationAgentID } from "@/agent/persisted-execution-identity"
 import {
@@ -218,8 +218,9 @@ function stampSessionEventPayload(
 export function enrichStandaloneSessionTranscript<Parts extends Message.Part[]>(
   messages: { info: Message.Info; parts: Parts }[],
 ) {
+  const owners = transcriptIdentities(messages)
   return messages.map((message) => {
-    const meta = overlayMeta(message.info.sessionID, "", message.info)
+    const meta = overlayMeta(message.info.sessionID, "", message.info, owners.get(message.info.sessionID))
     const source = originSourceFromMessageExtra((message.info as { extra?: unknown }).extra)
     return {
       ...message,

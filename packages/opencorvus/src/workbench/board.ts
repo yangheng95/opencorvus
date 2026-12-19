@@ -25,7 +25,8 @@ import {
 } from "@/engine"
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
-import { Database, and, desc, eq, sql } from "@/storage/db"
+import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
+import { CONVERSATION_TAIL_MESSAGE_LIMIT, conversationExecutionWindow } from "@/conversation/history-window"
 import { timelineOrderKey } from "@/timeline/order"
 import { compileBrief } from "./brief"
 import { Project } from "@/project/project"
@@ -46,7 +47,6 @@ import { VisualReviewArtifactPayloadSchema } from "@/visual-qa/persist"
 import { FactCheckReviewArtifactSchema } from "@/fact-check/schema"
 import { parseProcessRecoveryFactContext } from "@/engine/process-recovery-fact"
 import { projectTaskTeamSnapshot } from "@/engine/team-collaboration"
-import { MessageTable } from "@/session/session.sql"
 import { StreamRequestIdentity } from "@/session/stream-request"
 
 const BOARD_SNAPSHOT_LIMIT = 80
@@ -59,26 +59,80 @@ function artifactPayloadRecord(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {}
 }
 
-export function compileBoard(input: {
-  taskID: string
-  agentSessions?: readonly ConversationAgentSessionLedgerRow[]
-}) {
-  const task = findTask(input.taskID)
-  if (!task) throw new Error(`Task not found: ${input.taskID}`)
-  const lastSequence = latestTaskProtocolSequence(task.id)
-  const board: ReturnType<typeof buildBoard> = JSON.parse(
-    JSON.stringify(buildBoard(task, taskDirectory(task), lastSequence, input.agentSessions)),
-  )
+function versionedBoard<T extends object>(projection: T) {
+  const board: T = JSON.parse(JSON.stringify(projection))
   const digest = canonicalDigestSource("opencorvus.task-board-json.v1", board).sha256
   return { ...board, snapshotVersion: `W/"task-board-v1:${digest}"` }
 }
 
-function buildBoard(
-  task: TaskRow,
-  directory: string,
-  lastSequence = latestTaskProtocolSequence(task.id),
-  preloadedAgentSessions?: readonly ConversationAgentSessionLedgerRow[],
-) {
+function artifactMetadata(item: Pick<ArtifactRow, "id" | "task_id" | "catalog_revision" | "payload_sha256" | "kind" | "label" | "time_created" | "time_updated">) {
+  return {
+    id: item.id,
+    taskID: item.task_id,
+    locator: {
+      source: "engine_artifact" as const,
+      artifact_id: item.id,
+      catalog_revision: item.catalog_revision,
+      expected_sha256: item.payload_sha256,
+    },
+    kind: item.kind,
+    label: item.label,
+    time: {
+      created: item.time_created,
+      updated: item.time_updated,
+    },
+  }
+}
+
+export function compileBoard(input: { taskID: string }) {
+  const { artifacts, ...board } = buildBoard(input.taskID, listTaskConversationAgentSessions(input.taskID), "control")
+  return versionedBoard({
+    ...board,
+    artifacts: artifacts.map(item => ({
+      ...artifactMetadata(item),
+      payload: item.kind === "build_host_observation"
+        ? compactBuildObservationPayload(item)
+        : compactArtifactPayload(item.kind, item.payload),
+    })),
+  })
+}
+
+/** Conversation refreshes never materialize the control board's diagnostic payloads. */
+export function compileConversationBoard(taskID: string, sessions: readonly ConversationAgentSessionLedgerRow[]) {
+  const { artifacts, executionProjection, ...fields } = buildBoard(taskID, sessions, "conversation")
+  const a = EngineArtifactTable
+  const recent = Database.use(db => db.select({
+    id: a.id, task_id: a.task_id, kind: a.kind, label: a.label,
+    catalog_revision: a.catalog_revision, payload_sha256: a.payload_sha256,
+    time_created: a.time_created, time_updated: a.time_updated,
+  }).from(a).where(inArray(a.id, db.select({ id: a.id }).from(a)
+    .where(eq(a.task_id, taskID)).orderBy(desc(a.time_created), desc(a.id)).limit(CONVERSATION_TAIL_MESSAGE_LIMIT)))
+    .orderBy(desc(a.time_created), desc(a.id)).all())
+  const board = versionedBoard({
+    ...fields,
+    artifacts: recent.reverse().map(artifactMetadata),
+    buildObservations: artifacts.filter(item => item.kind === "build_host_observation").map(item => {
+      const observation = viewBuildHostObservationArtifact(item)
+      return {
+        id: item.id, session_id: observation.session_id, task_id: observation.task_id,
+        contribution_commit_ref: observation.commit_ref, published_commit_ref: observation.published_commit_ref,
+        diff_base_ref: observation.diff_base_ref, diff_head_ref: observation.diff_head_ref, diffs: observation.diffs,
+      }
+    }),
+    executionProjection: {
+      ...executionProjection,
+      total: executionProjection.occurrences.length,
+      occurrences: conversationExecutionWindow(executionProjection.occurrences).map(({ events, ...summary }) => summary),
+    },
+  })
+  return { board, executionProjection }
+}
+
+function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSessionLedgerRow[], purpose: "control" | "conversation") {
+  const task = findTask(taskID)
+  if (!task) throw new Error(`Task not found: ${taskID}`)
+  const directory = taskDirectory(task)
+  const lastSequence = latestTaskProtocolSequence(task.id)
   const goals = listCurrentGoals(task.id)
   const interactions = listInteractions(task.id).toReversed()
   const brief = compileBrief(task, goals)
@@ -94,12 +148,17 @@ function buildBoard(
     db
       .select()
       .from(EngineArtifactTable)
-      .where(eq(EngineArtifactTable.task_id, task.id))
+      .where(and(
+        eq(EngineArtifactTable.task_id, task.id),
+        purpose === "conversation" ? inArray(EngineArtifactTable.kind, [
+          "dispatch_lineage", "integrity_review", "visual_review", "fact_check_review",
+          "build_host_observation", "requirement_set", "architect_contract_graph",
+        ]) : undefined,
+      ))
       .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
       .all(),
   )
   const pendingInteractions = interactions.filter((item) => item.status === "pending")
-  const agentSessions = preloadedAgentSessions ?? listTaskConversationAgentSessions(task.id)
   const executionProjection = taskExecutionProjectionForTask(task.id, { sessions: agentSessions })
   const currentFailure = boardFailure({
     task,
@@ -123,6 +182,7 @@ function buildBoard(
   const project = Project.get(task.project_id)
   return {
     lastSequence,
+    artifacts,
     ...goalFields,
     ...(hasTeamData ? { team: teamSnapshot } : {}),
     project: project
@@ -148,29 +208,6 @@ function buildBoard(
     sessionInvocationTopology: sessionInvocationTopologyForTask(task.id, { sessions: agentSessions }),
     executionProjection,
     processIncidents: taskProcessIncidents(task.id, executionProjection),
-    artifacts: artifacts.map((item) => {
-      const payload =
-        item.kind === "build_host_observation"
-          ? compactBuildObservationPayload(item)
-          : compactArtifactPayload(item.kind, item.payload)
-      return {
-        id: item.id,
-        taskID: item.task_id,
-        locator: {
-          source: "engine_artifact" as const,
-          artifact_id: item.id,
-          catalog_revision: item.catalog_revision,
-          expected_sha256: item.payload_sha256,
-        },
-        kind: item.kind,
-        label: item.label,
-        payload,
-        time: {
-          created: item.time_created,
-          updated: item.time_updated,
-        },
-      }
-    }),
     overview,
     brief: {
       content: brief.content,
@@ -315,32 +352,26 @@ function taskProcessIncidents(taskID: string, executionProjection: ReturnType<ty
       },
     ]
   })
-  const inputAuthorityForAssistant = (assistantMessageID: string, sessionID: string): string | undefined => {
-    let messageID: string | undefined = assistantMessageID
-    const visited = new Set<string>()
-    while (messageID && !visited.has(messageID)) {
-      visited.add(messageID)
-      const message = Database.use((db) =>
-        db
-          .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
-          .from(MessageTable)
-          .where(eq(MessageTable.id, messageID!))
-          .get(),
+  const assistantIDs = streamIncidents.flatMap(row => row.assistantMessageID ? [row.assistantMessageID] : [])
+  const recovered = new Set<string>()
+  if (assistantIDs.length && recoveryInputMessageIDs.size) {
+    const rows = Database.use(db => db.all<{ assistantID: string; sessionID: string; inputID: string }>(sql`
+      WITH RECURSIVE owners(assistantID, sessionID, id, role, parent) AS (
+        SELECT id, session_id, id, json_extract(data, '$.role'), json_extract(data, '$.parentID')
+        FROM message WHERE id IN (SELECT value FROM json_each(${JSON.stringify(assistantIDs)}))
+        UNION
+        SELECT o.assistantID, o.sessionID, m.id, json_extract(m.data, '$.role'), json_extract(m.data, '$.parentID')
+        FROM owners o JOIN message m ON m.id = o.parent AND m.session_id = o.sessionID
+        WHERE o.role = 'assistant'
       )
-      if (!message || message.sessionID !== sessionID) return undefined
-      if (message.data.role === "user") return messageID
-      messageID =
-        message.data.role === "assistant" && "parentID" in message.data && typeof message.data.parentID === "string"
-          ? message.data.parentID
-          : undefined
+      SELECT assistantID, sessionID, id AS inputID FROM owners WHERE role = 'user'
+    `))
+    for (const row of rows) {
+      if (recoveryInputMessageIDs.has(row.inputID)) recovered.add(`${row.sessionID}\0${row.assistantID}`)
     }
-    return undefined
   }
-  const independentStreamIncidents = streamIncidents.filter((incident) => {
-    if (!incident.assistantMessageID) return true
-    const inputMessageID = inputAuthorityForAssistant(incident.assistantMessageID, incident.sessionID)
-    return !inputMessageID || !recoveryInputMessageIDs.has(inputMessageID)
-  })
+  const independentStreamIncidents = streamIncidents.filter(incident =>
+    !incident.assistantMessageID || !recovered.has(`${incident.sessionID}\0${incident.assistantMessageID}`))
   return [...independentStreamIncidents, ...infrastructureIncidents, ...lifecycleIncidents].sort(
     (left, right) => left.emittedAt - right.emittedAt || left.id.localeCompare(right.id),
   )
