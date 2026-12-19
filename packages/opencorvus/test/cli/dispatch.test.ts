@@ -1,0 +1,182 @@
+import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import path from "node:path"
+import { commandHelp } from "../../src/cli/registry"
+import { FormatError } from "../../src/cli/error"
+import { ExitCode } from "../../src/cli/exit"
+import { isJsonRun } from "../../src/cli/run-error"
+import { splitMcpCommand } from "../../src/cli/cmd/mcp"
+import { formatSessionTable } from "../../src/cli/cmd/session"
+import { displayWidth } from "../../src/cli/terminal/width"
+import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
+
+test("root command groups give each workflow a stable home", () => {
+  const groups = commandHelp()
+    .trim()
+    .split("\n\n")
+    .map((section) => section.split("\n"))
+  expect(groups.map(([name]) => name)).toEqual([
+    "Execution",
+    "Sessions",
+    "Configuration & Diagnostics",
+    "Server & Control Plane",
+    "Maintenance & Debug",
+  ])
+  expect(groups.map(([, ...rows]) => rows.map((row) => row.trim().split(" ")[0]))).toEqual([
+    ["run", "github", "pr"],
+    ["session", "export", "import", "stats"],
+    ["auth", "models", "mcp", "doctor", "sandbox"],
+    ["serve", "acp", "mission", "task", "ledger", "permission", "question"],
+    ["upgrade", "uninstall", "db", "debug", "generate", "completion"],
+  ])
+})
+
+test("exit status distinguishes runtime, interaction, output and process outcomes", () => {
+  expect(ExitCode).toEqual({
+    OK: 0,
+    FAILURE: 1,
+    INTERACTION_REQUIRED: 3,
+    STRUCTURED_OUTPUT_FAILED: 4,
+    TIMEOUT: 124,
+    INTERRUPTED: 130,
+  })
+})
+
+test("run error output follows the root operation, option values and end-of-options marker", () => {
+  const cases: [string[], string][] = [
+    [["run", "--format", "json"], "json"],
+    [["--profile", "studio-full", "exec", "hi", "--format=json"], "json"],
+    [["--print-logs", "-p", "hi", "--format", "json"], "json"],
+    [["--format=json", "--print", "hi"], "json"],
+    [["--profile", "run", "models", "--format=json"], "text"],
+    [["--log-level", "exec", "--format=json"], "text"],
+    [["--model", "run", "--format=json"], "text"],
+    [["github", "run", "--format=json"], "text"],
+    [["session", "list", "--format=json", "-p"], "text"],
+    [["run", "--", "--format=json"], "text"],
+    [["run", "--format=default"], "text"],
+  ]
+  for (const [args, mode] of cases) expect(isJsonRun(args) ? "json" : "text", args.join(" ")).toBe(mode)
+})
+
+test("structured CLI errors preserve their actionable diagnostics", () => {
+  const format = (name: string, data: unknown) => FormatError({ name, data })
+  expect(FormatError(Object.assign(new Error("invalid option"), { name: "YError" }))).toBe("invalid option")
+  expect(FormatError(Object.assign(new Error("locked"), { code: "SQLITE_BUSY" }))).toBe(
+    [
+      "locked (SQLITE_BUSY)",
+      "Wait for other database operations to finish and try again.",
+      "If upgrading, first close older OpenCorvus instances using the same data directory.",
+    ].join("\n"),
+  )
+  const target = { operation: "list", baseUrl: "http://localhost" }
+  expect(format("CliAttachError", { ...target, status: 401, detail: "unauthorized" })).toBe(
+    'list failed against http://localhost (HTTP 401)\nunauthorized\nSet OPENCORVUS_SERVER_PASSWORD (and OPENCORVUS_SERVER_USERNAME if it is not "opencorvus").',
+  )
+  expect(format("CliAttachError", target)).toBe(
+    "list failed against http://localhost\nIs a server running there? Start one with `opencorvus serve`, or pass --url.",
+  )
+  expect(format("MCPFailed", { name: "local" })).toBe(
+    'MCP server "local" failed. Check its configuration and run `opencorvus mcp auth` if authentication is required.',
+  )
+  expect(format("ProviderModelNotFoundError", { providerID: "p", modelID: "m", suggestions: ["a", "b"] })).toBe(
+    [
+      "Model not found: p/m",
+      "Did you mean: a, b",
+      "Try: `opencorvus models` to list available models",
+      "Or check your config (opencorvus.jsonc) provider/model names",
+    ].join("\n"),
+  )
+  expect(format("ProviderInitError", { providerID: "p" })).toBe(
+    'Failed to initialize provider "p". Check credentials and configuration.',
+  )
+  expect(format("ConfigJsonError", { path: "f", message: "bad token" })).toBe(
+    "Config file at f is not valid JSON(C): bad token",
+  )
+  expect(format("ConfigDirectoryTypoError", { dir: "tools", path: "f", suggestion: "tool" })).toBe(
+    'Directory "tools" in f is not valid. Rename the directory to "tool" or remove it. This is a common typo.',
+  )
+  expect(format("ConfigFrontmatterError", { message: "missing header" })).toBe("missing header")
+  expect(
+    format("ConfigInvalidError", {
+      path: "f",
+      message: "invalid",
+      issues: [{ message: "expected string", path: ["a", 1] }],
+    }),
+  ).toBe("Configuration is invalid at f: invalid\n↳ expected string a.1")
+  expect(format("UICancelledError", undefined)).toBe("")
+})
+
+test("MCP local commands preserve literal executable paths, arguments and empty strings", () => {
+  expect(
+    splitMcpCommand(String.raw`"C:\Program Files\MCP\tool.exe"   --dir 'D:\My Folder' --key="some value" ""`),
+  ).toEqual([String.raw`C:\Program Files\MCP\tool.exe`, "--dir", String.raw`D:\My Folder`, "--key=some value", ""])
+  expect(splitMcpCommand(String.raw`node my\ script.js "say \"hi\""`)).toEqual(["node", "my script.js", 'say "hi"'])
+  expect(() => splitMcpCommand('node "broken')).toThrow("Unclosed quote in MCP command")
+  expect(() => splitMcpCommand("  ")).toThrow("MCP command requires an executable")
+})
+
+test("session table aligns the timestamp at a display cell across scripts", () => {
+  const titles = ["a", "项目分析".repeat(4), "東京", "서울", "e\u0301 👩‍💻"]
+  expect(titles.map(displayWidth)).toEqual([1, 32, 4, 4, 4])
+  const [header, rule, ...rows] = formatSessionTable(
+    titles.map((title, i) => ({
+      id: "s" + i,
+      title,
+      time: { updated: 1000 },
+    })),
+  ).split(/\r?\n/)
+  expect(header.indexOf("Updated")).toBe(56)
+  expect(displayWidth(rule)).toBe(displayWidth(header))
+  const timestamp = rows[0].slice(56)
+  expect(timestamp).toMatch(/\d/)
+  expect(rows.map((row) => displayWidth(row.slice(0, row.indexOf(timestamp))))).toEqual([56, 56, 56, 56, 56])
+})
+
+test("static session classification and template contracts agree in a fresh process", () => {
+  const base = currentTestChildEnvironment()
+  const root = mkdtempSync(path.join(base.OPENCORVUS_TEST_PROCESS_ROOT!, "metadata-"))
+  const child = Bun.spawnSync(
+    [
+      process.execPath,
+      "--no-env-file",
+      "--eval",
+      `
+    const { Database } = await import("./src/storage/db")
+    const { Database: SQLite } = await import("bun:sqlite")
+    const { unlinkSync } = await import("node:fs")
+    const db = new SQLite(Database.Path(), { create: true })
+    db.exec("CREATE TABLE metadata_probe (id INTEGER PRIMARY KEY)")
+    db.close()
+    const { RuntimeTemplateRegistry: registry } = await import("./src/agent/runtime-template-registry")
+    const { AgentRuntimeMetadata } = await import("./src/session/agent-runtime-metadata")
+    const metadata = registry.ids.map(id => registry.metadata(id))
+    const state = Database.hasOpenConnection() ? "open" : "closed"
+    // Full prompt resolution is deliberately runtime-dependent. Compare it
+    // against the static projection using the factory definitions on a fresh root.
+    unlinkSync(Database.Path())
+    const contracts = registry.ids.map(id => {
+      const { corePromptSeed, baseToolPool, ...contract } = registry.get(id)
+      return contract
+    })
+    console.log(JSON.stringify({ metadata, contracts, state, after: Database.hasOpenConnection() ? "open" : "closed", kinds: AgentRuntimeMetadata.AGENT_OWNED_SESSION_KINDS }))
+  `,
+    ],
+    {
+      cwd: path.resolve(import.meta.dir, "../.."),
+      env: { ...base, OPENCORVUS_HOME: root },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 30_000,
+    },
+  )
+  expect(child.exitCode, child.stderr.toString()).toBe(0)
+  const result = JSON.parse(child.stdout.toString())
+  expect([result.state, result.after]).toEqual(["closed", "closed"])
+  expect(result.metadata).toEqual(result.contracts)
+  expect(result.metadata).toContainEqual(
+    expect.objectContaining({ id: "build", dispatchAdapterID: "build", templateABIVersion: 1 }),
+  )
+  expect(result.kinds).toContain("build")
+}, 40_000)

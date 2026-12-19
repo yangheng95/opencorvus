@@ -1,5 +1,3 @@
-import { Snapshot } from "../../../snapshot"
-import { bootstrap } from "../../bootstrap"
 import { cmd } from "../cmd"
 
 export const SnapshotCommand = cmd({
@@ -13,6 +11,8 @@ const TrackCommand = cmd({
   command: "track",
   describe: "track current snapshot state",
   async handler() {
+    const { Snapshot } = await import("../../../snapshot")
+    const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       console.log(await Snapshot.track())
     })
@@ -29,6 +29,8 @@ const PatchCommand = cmd({
       demandOption: true,
     }),
   async handler(args) {
+    const { Snapshot } = await import("../../../snapshot")
+    const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       console.log(await Snapshot.patch(args.hash))
     })
@@ -45,6 +47,8 @@ const DiffCommand = cmd({
       demandOption: true,
     }),
   async handler(args) {
+    const { Snapshot } = await import("../../../snapshot")
+    const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       console.log(await Snapshot.diff(args.hash))
     })

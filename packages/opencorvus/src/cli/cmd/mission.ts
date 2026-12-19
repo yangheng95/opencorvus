@@ -1,9 +1,10 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
-import { attach, printAttachedResult, withAttachOptions } from "./attach"
+import { withAttachOptions } from "./attach-options"
 
 /**
  * Mission and Expert Squad orchestration for hosts that drive a running server
@@ -15,8 +16,7 @@ import { attach, printAttachedResult, withAttachOptions } from "./attach"
  * bare Tasks and never reach squad orchestration.
  */
 export const MissionCommand = cmd({
-  command: "mission",
-  describe: "create, dispatch, and observe Missions on a running server",
+  ...commands.mission,
   builder: (yargs: Argv) =>
     yargs
       .command(MissionSquadsCommand)
@@ -49,6 +49,7 @@ const MissionSquadsCommand = cmd({
         describe: "continue a previous page (search returns at most 20 entries)",
       }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const page = await server.result(
       "expert squad search",
@@ -92,6 +93,7 @@ const MissionListCommand = cmd({
       .option("limit", { type: "number", describe: "maximum Missions to return" })
       .option("archived", { type: "boolean", describe: "list archived Missions instead of active ones" }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const missions = await server.result(
       "mission list",
@@ -139,6 +141,7 @@ const MissionCreateCommand = cmd({
         describe: "Expert Squad ID to hold in the Mission's immutable snapshot (repeatable)",
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const mission = await server.result(
       "mission create",
@@ -172,6 +175,7 @@ const MissionDispatchCommand = cmd({
         describe: "idempotency key; replaying it with changed facts is rejected as a conflict",
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result(
       "mission dispatch",
@@ -217,6 +221,7 @@ const MissionSendCommand = cmd({
         describe: "idempotency key; replaying it with changed facts is rejected as a conflict",
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result(
       "mission send",
@@ -249,6 +254,7 @@ const MissionStatusCommand = cmd({
       demandOption: true,
     }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const status = await server.result("mission status", server.client.mission.status({ missionID: args.missionID }))
 
@@ -280,6 +286,7 @@ const MissionAbortCommand = cmd({
         demandOption: true,
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result(
       "mission abort",

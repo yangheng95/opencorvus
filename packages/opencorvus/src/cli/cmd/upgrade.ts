@@ -1,24 +1,27 @@
+import { cmd } from "./cmd"
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { UI } from "../ui"
-import * as prompts from "@clack/prompts"
-import { Installation } from "../../installation"
+import { ExitCode } from "../exit"
 
-export const UpgradeCommand = {
-  command: "upgrade [target]",
-  describe: "upgrade opencorvus to the latest or a specific version",
+export const UpgradeCommand = cmd({
+  ...commands.upgrade,
   builder: (yargs: Argv) => {
     return yargs.positional("target", {
       describe: "version to upgrade to, for ex '0.1.48' or 'v0.1.48'",
       type: "string",
     })
   },
-  handler: async (args: { target?: string }) => {
+  handler: async (args) => {
+    const prompts = await import("@clack/prompts")
+    const { Installation } = await import("../../installation")
     UI.empty()
     UI.println(UI.logo("  "))
     UI.empty()
     prompts.intro("Upgrade")
     const method = await Installation.method()
     if (method === "unknown") {
+      process.exitCode = ExitCode.FAILURE
       prompts.log.error(`opencorvus is not running from a native installation: ${process.execPath}`)
       prompts.outro("Done")
       return
@@ -40,6 +43,7 @@ export const UpgradeCommand = {
       (error: unknown) => ({ ok: false as const, error }),
     )
     if (!outcome.ok) {
+      process.exitCode = ExitCode.FAILURE
       spinner.stop("Upgrade failed", 1)
       if (outcome.error instanceof Installation.UpgradeFailedError) {
         prompts.log.error(outcome.error.data.stderr || outcome.error.data.message)
@@ -51,4 +55,4 @@ export const UpgradeCommand = {
     spinner.stop(`Upgrade complete (${outcome.receipt.observedVersion})`)
     prompts.outro("Done")
   },
-}
+})

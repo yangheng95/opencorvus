@@ -1,8 +1,9 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
-import { attach, printAttachedResult, withAttachOptions } from "./attach"
+import { withAttachOptions } from "./attach-options"
 import { PermissionDecision } from "../../permission/decision"
 
 /**
@@ -13,8 +14,7 @@ import { PermissionDecision } from "../../permission/decision"
  * stays empty — that empty result is the healthy answer, not a failure.
  */
 export const PermissionCommand = cmd({
-  command: "permission",
-  describe: "review and decide operator permission requests on a running server",
+  ...commands.permission,
   builder: (yargs: Argv) =>
     yargs
       .command(PermissionListCommand)
@@ -31,6 +31,7 @@ const PermissionListCommand = cmd({
   describe: "list durable pending permission requests",
   builder: (yargs: Argv) => withAttachOptions(yargs),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const requests = await server.result("permission list", server.client.permission.list({}))
 
@@ -82,6 +83,7 @@ const PermissionReplyCommand = cmd({
         describe: "actor identity recorded in the permission ledger (default: local-operator)",
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const resolution = await server.result(
       "permission reply",
@@ -105,6 +107,7 @@ const PermissionGrantsCommand = cmd({
   describe: "list active permission grants",
   builder: (yargs: Argv) => withAttachOptions(yargs),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const grants = await server.result("permission grants", server.client.permission.grants({}))
 
@@ -136,6 +139,7 @@ const PermissionRevokeCommand = cmd({
       demandOption: true,
     }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result("permission revoke", server.client.permission.revoke({ grantID: args.grantID }))
     printAttachedResult(args.format, result, `Revoked permission grant ${args.grantID}`)

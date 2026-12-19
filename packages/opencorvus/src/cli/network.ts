@@ -1,5 +1,4 @@
 import type { Argv, InferredOptionTypes } from "yargs"
-import { Config } from "../config/config"
 import { DEFAULT_MDNS_DOMAIN, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from "../server/defaults"
 
 const options = {
@@ -38,6 +37,7 @@ export function withNetworkOptions<T>(yargs: Argv<T>) {
 }
 
 export async function resolveNetworkOptions(args: NetworkOptions) {
+  const { Config } = await import("../config/config")
   const { server } = await Config.global()
   const mdns = args.mdns ?? server?.mdns ?? false
   const mdnsDomain = args["mdns-domain"] ?? server?.mdnsDomain ?? DEFAULT_MDNS_DOMAIN

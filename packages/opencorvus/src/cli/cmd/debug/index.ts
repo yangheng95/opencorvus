@@ -1,5 +1,4 @@
-import { Global } from "../../../global"
-import { bootstrap } from "../../bootstrap"
+import { commands } from "../../command-info"
 import { cmd } from "../cmd"
 import { ConfigCommand } from "./config"
 import { FileCommand } from "./file"
@@ -11,8 +10,7 @@ import { GcCommand } from "./gc"
 import { WorkArtifactLifecycleCommand } from "./work-artifact"
 
 export const DebugCommand = cmd({
-  command: "debug",
-  describe: "debugging and troubleshooting tools",
+  ...commands.debug,
   builder: (yargs) =>
     yargs
       .command(ConfigCommand)
@@ -28,6 +26,7 @@ export const DebugCommand = cmd({
         command: "wait",
         describe: "wait indefinitely (for debugging)",
         async handler() {
+          const { bootstrap } = await import("../../bootstrap")
           await bootstrap(process.cwd(), async () => {
             await new Promise((resolve) => setTimeout(resolve, 1_000 * 60 * 60 * 24))
           })
@@ -40,7 +39,8 @@ export const DebugCommand = cmd({
 const PathsCommand = cmd({
   command: "paths",
   describe: "show global paths (data, config, cache, state)",
-  handler() {
+  async handler() {
+    const { Global } = await import("../../../global")
     for (const [key, value] of Object.entries(Global.Path)) {
       console.log(key.padEnd(10), value)
     }

@@ -1,8 +1,9 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
-import { attach, printAttachedResult, withAttachOptions } from "./attach"
+import { withAttachOptions } from "./attach-options"
 import { Answer } from "../../question/types"
 
 /**
@@ -14,8 +15,7 @@ import { Answer } from "../../question/types"
  * continues on its own assumption instead of the operator's answer.
  */
 export const QuestionCommand = cmd({
-  command: "question",
-  describe: "list and answer pending assistant questions on a running server",
+  ...commands.question,
   builder: (yargs: Argv) =>
     yargs.command(QuestionListCommand).command(QuestionReplyCommand).command(QuestionRejectCommand).demandCommand(),
   async handler() {},
@@ -27,6 +27,7 @@ const QuestionListCommand = cmd({
   describe: "list pending question requests",
   builder: (yargs: Argv) => withAttachOptions(yargs),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const questions = await server.result("question list", server.client.question.list({}))
 
@@ -82,6 +83,7 @@ const QuestionReplyCommand = cmd({
         demandOption: true,
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const answers = parseQuestionAnswers(args.answers)
     const server = attach(args)
     const result = await server.result(
@@ -102,6 +104,7 @@ const QuestionRejectCommand = cmd({
       demandOption: true,
     }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result("question reject", server.client.question.reject({ requestID: args.requestID }))
     printAttachedResult(args.format, result, `Rejected question ${args.requestID}`)

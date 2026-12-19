@@ -14,7 +14,7 @@ function filterSessionKinds(
 }
 
 const runtimeTemplateContracts = RuntimeTemplateRegistry.ids.map((id) => {
-  const contract = RuntimeTemplateRegistry.get(id)
+  const contract = RuntimeTemplateRegistry.metadata(id)
   return {
     contract,
     sessionKind: DispatchAdapterContractRegistry.get(contract.dispatchAdapterID).sessionKind,

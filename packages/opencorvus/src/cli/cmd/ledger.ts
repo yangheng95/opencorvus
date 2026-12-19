@@ -1,9 +1,10 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import type { WorkLedgerRow } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
-import { attach, withAttachOptions } from "./attach"
+import { withAttachOptions } from "./attach-options"
 
 /**
  * The Work Ledger is the single unified projection of Missions, Tasks, and
@@ -12,8 +13,7 @@ import { attach, withAttachOptions } from "./attach"
  * signal that work is blocked on an operator decision rather than progressing.
  */
 export const LedgerCommand = cmd({
-  command: "ledger",
-  describe: "read the unified Mission, Task, and Chat Work Ledger on a running server",
+  ...commands.ledger,
   builder: (yargs: Argv) => yargs.command(LedgerListCommand).command(LedgerArchiveCommand).demandCommand(),
   async handler() {},
 })
@@ -32,6 +32,7 @@ const LedgerListCommand = cmd({
   describe: "list active Work Ledger rows",
   builder: (yargs: Argv) => listOptions(yargs),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const ledger = await server.result(
       "work ledger list",
@@ -71,6 +72,7 @@ const LedgerArchiveCommand = cmd({
   describe: "list archived Work Ledger rows",
   builder: (yargs: Argv) => listOptions(yargs),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const ledger = await server.result(
       "work ledger archive",

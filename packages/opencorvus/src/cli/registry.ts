@@ -1,0 +1,86 @@
+import type { Argv, CommandModule } from "yargs"
+import { commands } from "./command-info"
+
+function lazy(info: { command: string; describe: string }, load: () => Promise<CommandModule<any, any>>) {
+  return { ...info, load }
+}
+
+const groups = {
+  Execution: [
+    lazy(commands.run, async () => (await import("./cmd/run")).RunCommand),
+    lazy(commands.github, async () => (await import("./cmd/github")).GithubCommand),
+    lazy(commands.pr, async () => (await import("./cmd/pr")).PrCommand),
+  ],
+  Sessions: [
+    lazy(commands.session, async () => (await import("./cmd/session")).SessionCommand),
+    lazy(commands.export, async () => (await import("./cmd/export")).ExportCommand),
+    lazy(commands.import, async () => (await import("./cmd/import")).ImportCommand),
+    lazy(commands.stats, async () => (await import("./cmd/stats")).StatsCommand),
+  ],
+  "Configuration & Diagnostics": [
+    lazy(commands.auth, async () => (await import("./cmd/auth")).AuthCommand),
+    lazy(commands.models, async () => (await import("./cmd/models")).ModelsCommand),
+    lazy(commands.mcp, async () => (await import("./cmd/mcp")).McpCommand),
+    lazy(commands.doctor, async () => (await import("./cmd/doctor")).DoctorCommand),
+    // The external command supplies the complete option and subcommand tree.
+    lazy(
+      { command: "sandbox [subcommand..]", describe: "inspect and validate OS sandbox isolation" },
+      async () => (await import("./cmd/sandbox")).SandboxCommand,
+    ),
+  ],
+  "Server & Control Plane": [
+    lazy(commands.serve, async () => (await import("./cmd/serve")).ServeCommand),
+    lazy(commands.acp, async () => (await import("./cmd/acp")).AcpCommand),
+    lazy(commands.mission, async () => (await import("./cmd/mission")).MissionCommand),
+    lazy(commands.task, async () => (await import("./cmd/task")).TaskCommand),
+    lazy(commands.ledger, async () => (await import("./cmd/ledger")).LedgerCommand),
+    lazy(commands.permission, async () => (await import("./cmd/permission")).PermissionCommand),
+    lazy(commands.question, async () => (await import("./cmd/question")).QuestionCommand),
+  ],
+  "Maintenance & Debug": [
+    lazy(commands.upgrade, async () => (await import("./cmd/upgrade")).UpgradeCommand),
+    lazy(commands.uninstall, async () => (await import("./cmd/uninstall")).UninstallCommand),
+    lazy(commands.db, async () => (await import("./cmd/db")).DbCommand),
+    lazy(commands.debug, async () => (await import("./cmd/debug")).DebugCommand),
+    lazy(commands.generate, async () => (await import("./cmd/generate")).GenerateCommand),
+  ],
+}
+
+const completion = { command: "completion", describe: "generate shell completion script" }
+
+export function commandHelp() {
+  const lines: string[] = []
+  for (const [title, commands] of Object.entries(groups)) {
+    lines.push("", title)
+    for (const { command, describe } of commands) lines.push("  " + String(command).padEnd(26) + describe)
+  }
+  lines.push("  " + completion.command.padEnd(26) + completion.describe)
+  return lines.join("\n")
+}
+
+export function registerCommands(
+  cli: Argv,
+  completing: boolean,
+  activate: (options: Record<string, unknown>, command: string) => Promise<void>,
+) {
+  cli.completion(completion.command, completing && completion.describe)
+  for (const { command, describe, load } of Object.values(groups).flat()) {
+    cli.command({
+      command,
+      describe: completing && describe,
+      async builder(parser) {
+        const descriptor = await load()
+        parser.usage("$0 " + command + "\n\n" + describe)
+        if (typeof descriptor.builder === "function") await descriptor.builder(parser)
+        // .check() is middleware too. Register activation last so rejected
+        // invocations never initialize logging, proxies or the runtime.
+        parser.middleware((options) => activate(options, command.split(" ")[0]!))
+        return parser
+      },
+      async handler(options) {
+        const descriptor = await load()
+        await descriptor.handler(options)
+      },
+    })
+  }
+}

@@ -4,18 +4,20 @@ import { Server } from "../../src/server/server"
 import { inProcessRunClientOptions, runRequest } from "../../src/cli/cmd/run-client"
 
 test("consecutive in-process requests use one installed server", async () => {
-  const installed = spyOn(InProcess, "installInProcessServerApp")
+  // Other CLI tests may already have initialized the process-wide app.
+  // Observe requests on that exact instance across idempotent installation.
+  const fetch = spyOn(Server.App(), "fetch")
   try {
-    Server.installInProcessClient()
     const request = InProcess.createInProcessFetch({ authorization: "" })
     for (let index = 0; index < 2; index++) {
+      Server.installInProcessClient()
       const response = await request(InProcess.IN_PROCESS_BASE_URL + "/global/health")
       expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({ healthy: true })
     }
-    expect(installed).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
   } finally {
-    installed.mockRestore()
+    fetch.mockRestore()
   }
 }, 30_000)
 

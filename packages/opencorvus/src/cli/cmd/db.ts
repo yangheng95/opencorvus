@@ -1,8 +1,7 @@
+import { ExitCode } from "../exit"
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
-import { Database } from "../../storage/db"
-import { Database as BunDatabase } from "bun:sqlite"
-import { Instance } from "../../project/instance"
-import { ProjectIdentityConvergence } from "../../project/identity-convergence"
+import type { Database as BunDatabase } from "bun:sqlite"
 import { UI } from "../ui"
 import { cmd } from "./cmd"
 
@@ -23,7 +22,9 @@ const QueryCommand = cmd({
       })
   },
   handler: async (args: { query?: string; format: string }) => {
+    const { Database } = await import("../../storage/db")
     if (!args.query) throw new Error("db query requires a nonempty SQL query")
+    const { Database: BunDatabase } = await import("bun:sqlite")
     const db = new BunDatabase(Database.Path(), { readonly: true })
     let result: Record<string, unknown>[] = []
     let failure: unknown
@@ -60,7 +61,7 @@ const QueryCommand = cmd({
     }
     if (failed) {
       UI.error(failure instanceof Error ? failure.message : String(failure))
-      process.exitCode = 1
+      process.exitCode = ExitCode.FAILURE
       return
     }
 
@@ -79,7 +80,8 @@ const QueryCommand = cmd({
 const PathCommand = cmd({
   command: "path",
   describe: "print the database path",
-  handler: () => {
+  handler: async () => {
+    const { Database } = await import("../../storage/db")
     console.log(Database.Path())
   },
 })
@@ -97,10 +99,12 @@ const ResetCommand = cmd({
     })
   },
   handler: async (args: { force: boolean }) => {
+    const { Database } = await import("../../storage/db")
+    const { Instance } = await import("../../project/instance")
     if (!args.force) {
       UI.error("opencorvus db reset is DESTRUCTIVE — wipes DB + worktrees + ownership + snapshots.")
       UI.error("Re-run with --force to proceed.")
-      process.exit(1)
+      process.exit(ExitCode.FAILURE)
     }
 
     // CLI is invoked from the project directory; capture cwd BEFORE disposing
@@ -115,7 +119,7 @@ const ResetCommand = cmd({
       console.log("")
       console.log("opencorvus db reset complete. Next process start will rebuild schema from DDL.")
     } catch (error) {
-      process.exitCode = 1
+      process.exitCode = ExitCode.FAILURE
       throw error
     }
   },
@@ -143,10 +147,12 @@ const ConvergeProjectIdentitiesCommand = cmd({
       })
   },
   handler: async (args: { worktree: string; canonicalProjectId: string; force: boolean }) => {
+    const { Instance } = await import("../../project/instance")
+    const { ProjectIdentityConvergence } = await import("../../project/identity-convergence")
     if (!args.force) {
       UI.error("Project identity convergence is a durable repair operation.")
       UI.error("Re-run with --force after reviewing the duplicate Project identities.")
-      process.exitCode = 1
+      process.exitCode = ExitCode.FAILURE
       return
     }
     await Instance.disposeAll()
@@ -159,8 +165,7 @@ const ConvergeProjectIdentitiesCommand = cmd({
 })
 
 export const DbCommand = cmd({
-  command: "db",
-  describe: "database tools",
+  ...commands.db,
   builder: (yargs: Argv) => {
     return yargs
       .command(QueryCommand)

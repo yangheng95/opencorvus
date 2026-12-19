@@ -1,8 +1,4 @@
 import { EOL } from "os"
-import { Ripgrep } from "../../../file/ripgrep"
-import { readProjectDirectoryTree } from "../../../file/project-directory-tree"
-import { Instance } from "../../../project/instance"
-import { bootstrap } from "../../bootstrap"
 import { cmd } from "../cmd"
 
 export const RipgrepCommand = cmd({
@@ -20,6 +16,9 @@ const TreeCommand = cmd({
       type: "number",
     }),
   async handler(args) {
+    const { readProjectDirectoryTree } = await import("../../../file/project-directory-tree")
+    const { Instance } = await import("../../../project/instance")
+    const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       process.stdout.write((await readProjectDirectoryTree({ cwd: Instance.directory, limit: args.limit })) + EOL)
     })
@@ -44,6 +43,9 @@ const FilesCommand = cmd({
         description: "Limit number of results",
       }),
   async handler(args) {
+    const { Ripgrep } = await import("../../../file/ripgrep")
+    const { Instance } = await import("../../../project/instance")
+    const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const files: string[] = []
       for await (const file of Ripgrep.filesForHost({
@@ -77,6 +79,7 @@ const SearchCommand = cmd({
         description: "Limit number of results",
       }),
   async handler(args) {
+    const { Ripgrep } = await import("../../../file/ripgrep")
     const results = await Ripgrep.searchHost({
       cwd: process.cwd(),
       pattern: args.pattern,

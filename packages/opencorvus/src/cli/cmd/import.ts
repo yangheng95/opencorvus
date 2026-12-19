@@ -1,9 +1,8 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
-import { Session } from "../../session"
+import type { Session } from "../../session"
 import { cmd } from "./cmd"
-import { bootstrap } from "../bootstrap"
 import { EOL } from "os"
-import { Filesystem } from "../../util/filesystem"
 
 class ImportFileMissingError extends Error {
   constructor(file: string) {
@@ -20,6 +19,8 @@ class ImportFileInvalidJsonError extends Error {
 }
 
 async function readSessionImportFile(file: string) {
+  const { Session } = await import("../../session")
+  const { Filesystem } = await import("../../util/filesystem")
   try {
     return await Filesystem.readJson<Parameters<typeof Session.importSnapshot>[0]>(file)
   } catch (error) {
@@ -30,8 +31,7 @@ async function readSessionImportFile(file: string) {
 }
 
 export const ImportCommand = cmd({
-  command: "import <file>",
-  describe: "import session data from JSON file",
+  ...commands.import,
   builder: (yargs: Argv) => {
     return yargs.positional("file", {
       describe: "path to JSON file",
@@ -40,6 +40,8 @@ export const ImportCommand = cmd({
     })
   },
   handler: async (args) => {
+    const { Session } = await import("../../session")
+    const { bootstrap } = await import("../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const exportData = await readSessionImportFile(args.file)
       await Session.importSnapshot(exportData)

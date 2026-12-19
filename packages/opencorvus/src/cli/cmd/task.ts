@@ -1,9 +1,10 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
-import { attach, printAttachedResult, withAttachOptions } from "./attach"
+import { withAttachOptions } from "./attach-options"
 
 /**
  * Task lifecycle for hosts that drive a running server over HTTP.
@@ -13,8 +14,7 @@ import { attach, printAttachedResult, withAttachOptions } from "./attach"
  * observe the ones a Mission dispatched.
  */
 export const TaskCommand = cmd({
-  command: "task",
-  describe: "create, observe, and steer Tasks on a running server",
+  ...commands.task,
   builder: (yargs: Argv) =>
     yargs
       .command(TaskListCommand)
@@ -39,6 +39,7 @@ const TaskListCommand = cmd({
       .option("status", { type: "string", describe: "filter by activity status (running or inactive)" })
       .option("limit", { type: "number", describe: "maximum Tasks to return" }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     // The route returns a project board: the Task rows plus the project
     // identity and a lifecycle summary. Keep all of it under --format json so a
@@ -103,6 +104,7 @@ const TaskCreateCommand = cmd({
         describe: "idempotency key; replaying it with changed facts is rejected as a conflict",
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const accepted = await server.result(
       "task create",
@@ -133,6 +135,7 @@ const TaskStatusCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const status = await server.result("task status", server.client.task.status({ taskID: args.taskID }))
     console.log(JSON.stringify(status, null, 2))
@@ -145,6 +148,7 @@ const TaskBoardCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const board = await server.result("task board", server.client.task.board({ taskID: args.taskID }))
     console.log(JSON.stringify(board, null, 2))
@@ -157,6 +161,7 @@ const TaskInteractionsCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const interactions = await server.result(
       "task interactions",
@@ -172,6 +177,7 @@ const TaskArtifactsCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
   handler: async (args) => {
+    const { attach } = await import("./attach")
     const server = attach(args)
     const artifacts = await server.result("task artifacts", server.client.task.turnArtifactDetails({ taskID: args.taskID, scope: "task" }))
     console.log(JSON.stringify(artifacts, null, 2))
@@ -194,6 +200,7 @@ const TaskMessageCommand = cmd({
       })
       .option("model", { type: "string", describe: "model to use in the format provider/model" }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result(
       "task message",
@@ -229,6 +236,7 @@ const TaskCancelCommand = cmd({
         demandOption: true,
       }),
   handler: async (args) => {
+    const { attach, printAttachedResult } = await import("./attach")
     const server = attach(args)
     const result = await server.result(
       "task cancel",

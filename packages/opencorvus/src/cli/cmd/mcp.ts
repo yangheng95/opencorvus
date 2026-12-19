@@ -1,15 +1,9 @@
+import { commands } from "../command-info"
 import { cmd } from "./cmd"
-import * as prompts from "@clack/prompts"
 import { UI } from "../ui"
-import { MCP } from "../../mcp"
-import { McpDiscovery } from "../../mcp/discovery"
-import { McpAuth } from "../../mcp/auth"
-import { Config } from "../../config/config"
-import { Instance } from "../../project/instance"
-import { Project } from "../../project/project"
-import { Installation } from "../../installation"
-import { Global } from "../../global"
-import { Bus } from "../../bus"
+import type { MCP } from "../../mcp"
+import type { McpAuth } from "../../mcp/auth"
+import type { Config } from "../../config/config"
 
 function getAuthStatusIcon(status: MCP.AuthStatus): string {
   switch (status) {
@@ -65,8 +59,7 @@ function isMcpRemote(config: McpEntry): config is McpRemote {
 }
 
 export const McpCommand = cmd({
-  command: "mcp",
-  describe: "manage MCP (Model Context Protocol) servers",
+  ...commands.mcp,
   builder: (yargs) =>
     yargs
       .command(McpAddCommand)
@@ -84,6 +77,10 @@ const McpListCommand = cmd({
   aliases: ["ls"],
   describe: "list MCP servers and their status",
   async handler() {
+    const prompts = await import("@clack/prompts")
+    const { MCP } = await import("../../mcp")
+    const { Config } = await import("../../config/config")
+    const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -172,6 +169,11 @@ const McpAuthCommand = cmd({
       })
       .command(McpAuthListCommand),
   async handler(args) {
+    const prompts = await import("@clack/prompts")
+    const { MCP } = await import("../../mcp")
+    const { Config } = await import("../../config/config")
+    const { Instance } = await import("../../project/instance")
+    const { Bus } = await import("../../bus")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -311,6 +313,10 @@ const McpAuthListCommand = cmd({
   aliases: ["ls"],
   describe: "list OAuth-capable MCP servers and their auth status",
   async handler() {
+    const prompts = await import("@clack/prompts")
+    const { MCP } = await import("../../mcp")
+    const { Config } = await import("../../config/config")
+    const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -355,6 +361,10 @@ const McpLogoutCommand = cmd({
       type: "string",
     }),
   async handler(args) {
+    const prompts = await import("@clack/prompts")
+    const { MCP } = await import("../../mcp")
+    const { Config } = await import("../../config/config")
+    const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -413,6 +423,8 @@ const McpLogoutCommand = cmd({
 })
 
 async function resolveConfigPath(baseDir: string, global = false) {
+  const { Config } = await import("../../config/config")
+  const { Instance } = await import("../../project/instance")
   return Config.resolveMcpConfigFile({
     baseDirectory: baseDir,
     worktree: global ? undefined : Instance.worktree,
@@ -420,10 +432,52 @@ async function resolveConfigPath(baseDir: string, global = false) {
   })
 }
 
+// Parse an argv vector, without shell expansion. Preserve ordinary Windows
+// separators and empty quoted arguments, including quotes inside --key=value.
+export function splitMcpCommand(command: string): string[] {
+  const words: string[] = []
+  let quote: string | undefined
+  let word: string | undefined
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]!
+    const next = command[i + 1]
+    if (!quote && /\s/u.test(char)) {
+      if (word !== undefined) words.push(word)
+      word = undefined
+      continue
+    }
+    word ??= ""
+    if (char === quote) {
+      quote = undefined
+    } else if (!quote && (char === '"' || char === "'")) {
+      quote = char
+    } else if (
+      char === "\\" &&
+      next &&
+      quote !== "'" &&
+      (next === '"' || (!quote && (next === "'" || /\s/u.test(next))))
+    ) {
+      word += next
+      i++
+    } else {
+      word += char
+    }
+  }
+  if (quote) throw new Error("Unclosed quote in MCP command")
+  if (word !== undefined) words.push(word)
+  if (!words[0]?.trim()) throw new Error("MCP command requires an executable")
+  return words
+}
+
 const McpAddCommand = cmd({
   command: "add",
   describe: "add an MCP server",
   async handler() {
+    const prompts = await import("@clack/prompts")
+    const { Config } = await import("../../config/config")
+    const { Instance } = await import("../../project/instance")
+    const { Project } = await import("../../project/project")
+    const { Global } = await import("../../global")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -485,13 +539,19 @@ const McpAddCommand = cmd({
           const command = await prompts.text({
             message: "Enter command to run",
             placeholder: "e.g., opencorvus x @modelcontextprotocol/server-filesystem",
-            validate: (x) => (x && x.length > 0 ? undefined : "Required"),
+            validate: (value) => {
+              try {
+                splitMcpCommand(value ?? "")
+              } catch (error) {
+                return error instanceof Error ? error.message : String(error)
+              }
+            },
           })
           if (prompts.isCancel(command)) throw new UI.CancelledError()
 
           const mcpConfig: Config.Mcp = {
             type: "local",
-            command: command.split(" "),
+            command: splitMcpCommand(command),
           }
 
           await Config.writeMcpConfigEntry(name, mcpConfig, configPath)
@@ -612,6 +672,11 @@ export const McpDebugCommand = cmd({
       demandOption: true,
     }),
   async handler(args) {
+    const prompts = await import("@clack/prompts")
+    const { MCP } = await import("../../mcp")
+    const { Config } = await import("../../config/config")
+    const { Instance } = await import("../../project/instance")
+    const { VERSION } = await import("../../installation/version")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -688,7 +753,7 @@ export const McpDebugCommand = cmd({
               params: {
                 protocolVersion: "2024-11-05",
                 capabilities: {},
-                clientInfo: { name: "opencorvus-debug", version: Installation.VERSION },
+                clientInfo: { name: "opencorvus-debug", version: VERSION },
               },
               id: 1,
             }),
@@ -768,6 +833,9 @@ const McpScanCommand = cmd({
         describe: "target configuration scope when importing (defaults to source recommendation)",
       }),
   async handler(args) {
+    const prompts = await import("@clack/prompts")
+    const { McpDiscovery } = await import("../../mcp/discovery")
+    const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {

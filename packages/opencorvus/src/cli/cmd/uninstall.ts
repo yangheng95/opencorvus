@@ -1,12 +1,11 @@
+import { cmd } from "./cmd"
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { UI } from "../ui"
-import * as prompts from "@clack/prompts"
-import { Installation } from "../../installation"
-import { Global } from "../../global"
+import type { Installation } from "../../installation"
 import fs from "fs/promises"
 import path from "path"
 import os from "os"
-import { Filesystem } from "../../util/filesystem"
 
 interface UninstallArgs {
   keepConfig: boolean
@@ -21,9 +20,8 @@ interface RemovalTargets {
   binary: string | null
 }
 
-export const UninstallCommand = {
-  command: "uninstall",
-  describe: "uninstall opencorvus and remove all related files",
+export const UninstallCommand = cmd({
+  ...commands.uninstall,
   builder: (yargs: Argv) =>
     yargs
       .option("keep-config", {
@@ -50,7 +48,9 @@ export const UninstallCommand = {
         default: false,
       }),
 
-  handler: async (args: UninstallArgs) => {
+  handler: async (args) => {
+    const prompts = await import("@clack/prompts")
+    const { Installation } = await import("../../installation")
     UI.empty()
     UI.println(UI.logo("  "))
     UI.empty()
@@ -84,9 +84,10 @@ export const UninstallCommand = {
 
     prompts.outro("Done")
   },
-}
+})
 
 async function collectRemovalTargets(args: UninstallArgs, method: Installation.Method): Promise<RemovalTargets> {
+  const { Global } = await import("../../global")
   const directories: RemovalTargets["directories"] = [
     { path: Global.Path.data, label: "Data", keep: args.keepData },
     { path: Global.Path.cache, label: "Cache", keep: false },
@@ -105,6 +106,7 @@ async function collectRemovalTargets(args: UninstallArgs, method: Installation.M
 }
 
 async function showRemovalSummary(targets: RemovalTargets, method: Installation.Method) {
+  const prompts = await import("@clack/prompts")
   prompts.log.message("The following will be removed:")
 
   for (const dir of targets.directories) {
@@ -132,6 +134,8 @@ async function showRemovalSummary(targets: RemovalTargets, method: Installation.
 }
 
 async function executeUninstall(method: Installation.Method, targets: RemovalTargets) {
+  const prompts = await import("@clack/prompts")
+  const { Global } = await import("../../global")
   const spinner = prompts.spinner()
   const errors: string[] = []
 
@@ -192,6 +196,8 @@ async function executeUninstall(method: Installation.Method, targets: RemovalTar
 }
 
 async function getShellConfigFile(): Promise<string | null> {
+  const { Global } = await import("../../global")
+  const { Filesystem } = await import("../../util/filesystem")
   const shell = path.basename(process.env.SHELL || "bash")
   const home = os.homedir()
   const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, ".config")
@@ -234,6 +240,8 @@ async function getShellConfigFile(): Promise<string | null> {
 }
 
 async function cleanShellConfig(file: string) {
+  const { Global } = await import("../../global")
+  const { Filesystem } = await import("../../util/filesystem")
   const content = await Filesystem.readText(file)
   const lines = content.split("\n")
 

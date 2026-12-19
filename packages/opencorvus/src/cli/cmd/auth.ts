@@ -1,22 +1,14 @@
-import { Auth } from "../../auth"
-import { fetchWellKnownManifest } from "../../auth/wellknown"
+import { commands } from "../command-info"
 import { cmd } from "./cmd"
-import * as prompts from "@clack/prompts"
+import type * as prompts from "@clack/prompts"
 import { UI } from "../ui"
-import { ModelsDev } from "../../provider/models"
-import { map, pipe, sortBy, values } from "remeda"
 import path from "path"
 import os from "os"
 import fs from "node:fs/promises"
 import z from "zod"
-import { Config } from "../../config/config"
-import { Global } from "../../global"
-import { Plugin } from "../../plugin"
-import { Instance } from "../../project/instance"
+import type { Config } from "../../config/config"
 import type { Hooks } from "@opencorvus-ai/plugin"
 import { entries } from "@/util/object"
-import { ProviderAuth } from "@/provider/auth"
-import { ProviderDiscovery } from "@/provider/discovery"
 
 type PluginAuth = NonNullable<Hooks["auth"]>
 type AuthPromptRuntime = Pick<typeof prompts, "select" | "text" | "password" | "isCancel" | "log" | "spinner" | "outro">
@@ -28,8 +20,10 @@ type AuthPromptRuntime = Pick<typeof prompts, "select" | "text" | "password" | "
 export async function handlePluginAuth(
   plugin: { auth: PluginAuth },
   provider: string,
-  promptRuntime: AuthPromptRuntime = prompts,
+  runtime?: AuthPromptRuntime,
 ): Promise<boolean> {
+  const { ProviderAuth } = await import("@/provider/auth")
+  const promptRuntime = runtime ?? (await import("@clack/prompts"))
   let index = 0
   if (plugin.auth.methods.length > 1) {
     const method = await promptRuntime.select({
@@ -185,8 +179,7 @@ export function resolvePluginProviders(input: {
 }
 
 export const AuthCommand = cmd({
-  command: "auth",
-  describe: "manage credentials",
+  ...commands.auth,
   builder: (yargs) =>
     yargs
       .command(AuthLoginCommand)
@@ -204,6 +197,10 @@ export const AuthListCommand = cmd({
   aliases: ["ls"],
   describe: "list providers",
   async handler() {
+    const { Auth } = await import("../../auth")
+    const prompts = await import("@clack/prompts")
+    const { ModelsDev } = await import("../../provider/models")
+    const { Global } = await import("../../global")
     UI.empty()
     const authPath = path.join(Global.Path.data, "auth.json")
     const homedir = os.homedir()
@@ -255,6 +252,14 @@ export const AuthLoginCommand = cmd({
       type: "string",
     }),
   async handler(args) {
+    const { Auth } = await import("../../auth")
+    const { fetchWellKnownManifest } = await import("../../auth/wellknown")
+    const prompts = await import("@clack/prompts")
+    const { ModelsDev } = await import("../../provider/models")
+    const { map, pipe, sortBy, values } = await import("remeda")
+    const { Config } = await import("../../config/config")
+    const { Plugin } = await import("../../plugin")
+    const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -436,6 +441,10 @@ export const AuthLogoutCommand = cmd({
   command: "logout",
   describe: "log out from a configured provider",
   async handler() {
+    const { Auth } = await import("../../auth")
+    const prompts = await import("@clack/prompts")
+    const { ModelsDev } = await import("../../provider/models")
+    const { ProviderAuth } = await import("@/provider/auth")
     UI.empty()
     const credentials = await Auth.all().then((x) => Object.entries(x))
     prompts.intro("Remove credential")
@@ -467,6 +476,7 @@ export const AuthExportCommand = cmd({
       type: "string",
     }),
   async handler(args) {
+    const { Auth } = await import("../../auth")
     const all = await Auth.all()
     const target = args.provider?.trim()
     const exported = target
@@ -492,6 +502,8 @@ export const AuthImportCommand = cmd({
       type: "string",
     }),
   async handler(args) {
+    const { Auth } = await import("../../auth")
+    const prompts = await import("@clack/prompts")
     const raw = args.file ? await fs.readFile(args.file, "utf8") : await new Response(Bun.stdin.stream()).text()
     const parsed = z.record(z.string().min(1), Auth.Info).parse(JSON.parse(raw))
     const entriesList = Object.entries(parsed)
@@ -513,6 +525,11 @@ export const AuthScanCommand = cmd({
       default: false,
     }),
   async handler(args) {
+    const { Auth } = await import("../../auth")
+    const prompts = await import("@clack/prompts")
+    const { Plugin } = await import("../../plugin")
+    const { Instance } = await import("../../project/instance")
+    const { ProviderDiscovery } = await import("@/provider/discovery")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {

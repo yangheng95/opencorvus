@@ -1,9 +1,21 @@
-import { ConfigMarkdown } from "@/config/markdown"
-import { Config } from "../config/config"
-import { MCP } from "../mcp"
-import { Provider } from "../provider/provider"
-import { UI } from "./ui"
-import { AttachError } from "./cmd/attach"
+import type { ConfigMarkdown } from "@/config/markdown"
+import type { Config } from "../config/config"
+import type { MCP } from "../mcp"
+import type { Provider } from "../provider/provider"
+import type { UI } from "./ui"
+import type { AttachError } from "./cmd/attach"
+
+type CliError = InstanceType<
+  | typeof AttachError
+  | typeof MCP.Failed
+  | typeof Provider.ModelNotFoundError
+  | typeof Provider.InitError
+  | typeof Config.JsonError
+  | typeof Config.ConfigDirectoryTypoError
+  | typeof ConfigMarkdown.FrontmatterError
+  | typeof Config.InvalidError
+  | typeof UI.CancelledError
+>
 
 export function FormatError(input: unknown) {
   // yargs wraps option errors before logging starts and does not export YError.
@@ -15,8 +27,13 @@ export function FormatError(input: unknown) {
       "If upgrading, first close older OpenCorvus instances using the same data directory.",
     ].join("\n")
   }
-  if (AttachError.isInstance(input)) {
-    const { operation, baseUrl, status, detail } = input.data
+  // NamedError instances and serialized errors share the same discriminant.
+  if (!input || typeof input !== "object" || !("name" in input)) return
+  if (input.name === "UICancelledError") return ""
+  if (!("data" in input) || !input.data || typeof input.data !== "object") return
+  const error = input as CliError
+  if (error.name === "CliAttachError") {
+    const { operation, baseUrl, status, detail } = error.data
     return [
       `${operation} failed against ${baseUrl}${status ? ` (HTTP ${status})` : ""}`,
       ...(detail ? [detail] : []),
@@ -31,10 +48,10 @@ export function FormatError(input: unknown) {
         : []),
     ].join("\n")
   }
-  if (MCP.Failed.isInstance(input))
-    return `MCP server "${input.data.name}" failed. Note, opencorvus does not support MCP authentication yet.`
-  if (Provider.ModelNotFoundError.isInstance(input)) {
-    const { providerID, modelID, suggestions } = input.data
+  if (error.name === "MCPFailed")
+    return `MCP server "${error.data.name}" failed. Check its configuration and run \`opencorvus mcp auth\` if authentication is required.`
+  if (error.name === "ProviderModelNotFoundError") {
+    const { providerID, modelID, suggestions } = error.data
     return [
       `Model not found: ${providerID}/${modelID}`,
       ...(Array.isArray(suggestions) && suggestions.length ? ["Did you mean: " + suggestions.join(", ")] : []),
@@ -42,26 +59,24 @@ export function FormatError(input: unknown) {
       `Or check your config (opencorvus.jsonc) provider/model names`,
     ].join("\n")
   }
-  if (Provider.InitError.isInstance(input)) {
-    return `Failed to initialize provider "${input.data.providerID}". Check credentials and configuration.`
+  if (error.name === "ProviderInitError") {
+    return `Failed to initialize provider "${error.data.providerID}". Check credentials and configuration.`
   }
-  if (Config.JsonError.isInstance(input)) {
+  if (error.name === "ConfigJsonError") {
     return (
-      `Config file at ${input.data.path} is not valid JSON(C)` + (input.data.message ? `: ${input.data.message}` : "")
+      `Config file at ${error.data.path} is not valid JSON(C)` + (error.data.message ? `: ${error.data.message}` : "")
     )
   }
-  if (Config.ConfigDirectoryTypoError.isInstance(input)) {
-    return `Directory "${input.data.dir}" in ${input.data.path} is not valid. Rename the directory to "${input.data.suggestion}" or remove it. This is a common typo.`
+  if (error.name === "ConfigDirectoryTypoError") {
+    return `Directory "${error.data.dir}" in ${error.data.path} is not valid. Rename the directory to "${error.data.suggestion}" or remove it. This is a common typo.`
   }
-  if (ConfigMarkdown.FrontmatterError.isInstance(input)) {
-    return input.data.message
+  if (error.name === "ConfigFrontmatterError") {
+    return error.data.message
   }
-  if (Config.InvalidError.isInstance(input))
+  if (error.name === "ConfigInvalidError")
     return [
-      `Configuration is invalid${input.data.path && input.data.path !== "config" ? ` at ${input.data.path}` : ""}` +
-        (input.data.message ? `: ${input.data.message}` : ""),
-      ...(input.data.issues?.map((issue) => "↳ " + issue.message + " " + issue.path.join(".")) ?? []),
+      `Configuration is invalid${error.data.path && error.data.path !== "config" ? ` at ${error.data.path}` : ""}` +
+        (error.data.message ? `: ${error.data.message}` : ""),
+      ...(error.data.issues?.map((issue) => "↳ " + issue.message + " " + issue.path.join(".")) ?? []),
     ].join("\n")
-
-  if (UI.CancelledError.isInstance(input)) return ""
 }

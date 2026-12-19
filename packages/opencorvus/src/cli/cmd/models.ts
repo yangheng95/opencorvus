@@ -1,13 +1,12 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
-import { Instance } from "../../project/instance"
-import { Provider } from "../../provider/provider"
+import { ExitCode } from "../exit"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { EOL } from "os"
 
 export const ModelsCommand = cmd({
-  command: "models [provider]",
-  describe: "list all available models",
+  ...commands.models,
   builder: (yargs: Argv) => {
     return yargs
       .positional("provider", {
@@ -25,12 +24,15 @@ export const ModelsCommand = cmd({
       })
   },
   handler: async (args) => {
+    const { Instance } = await import("../../project/instance")
+    const { Provider } = await import("../../provider/provider")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
         if (args.refresh) {
           const result = await Provider.refreshCatalog()
           if (!result.ok) {
+            process.exitCode = ExitCode.FAILURE
             UI.error(`Models cache refresh failed: ${result.error}`)
             return
           }
@@ -55,6 +57,7 @@ export const ModelsCommand = cmd({
         if (args.provider) {
           const provider = providers[args.provider]
           if (!provider) {
+            process.exitCode = ExitCode.FAILURE
             UI.error(`Provider not found: ${args.provider}`)
             return
           }

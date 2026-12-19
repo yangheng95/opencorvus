@@ -6,11 +6,7 @@ import { NodeProcess } from "@opencorvus-ai/util/process-node"
 import { valid as validSemver } from "semver"
 import { Log } from "../util/log"
 import { Flag } from "../flag/flag"
-
-declare global {
-  const OPENCORVUS_VERSION: string
-  const OPENCORVUS_CHANNEL: string
-}
+import * as version from "./version"
 
 export namespace Installation {
   const log = Log.create({ service: "installation" })
@@ -53,9 +49,7 @@ export namespace Installation {
     return CHANNEL !== "latest"
   }
 
-  export function isLocal() {
-    return CHANNEL === "local"
-  }
+  export const isLocal = version.isLocal
 
   export function methodForExecutable(execPath: string): Method {
     return execPath.includes(path.join(".opencorvus", "bin")) ? "native" : "unknown"
@@ -285,10 +279,8 @@ export namespace Installation {
     return upgradeWithRunner(method, target, runner)
   }
 
-  export const VERSION =
-    process.env.OPENCORVUS_VERSION?.trim() || (typeof OPENCORVUS_VERSION === "string" ? OPENCORVUS_VERSION : "local")
-  export const CHANNEL =
-    process.env.OPENCORVUS_CHANNEL?.trim() || (typeof OPENCORVUS_CHANNEL === "string" ? OPENCORVUS_CHANNEL : "local")
+  export const VERSION = version.VERSION
+  export const CHANNEL = version.CHANNEL
   export const USER_AGENT = `opencorvus/${VERSION} (${CHANNEL}; ${Flag.OPENCORVUS_CLIENT})`
 
   export async function latest() {

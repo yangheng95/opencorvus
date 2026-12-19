@@ -1,5 +1,3 @@
-import { ProjectGC } from "../../../project/gc"
-import { bootstrap } from "../../bootstrap"
 import { cmd } from "../cmd"
 
 export const GcCommand = cmd({
@@ -13,6 +11,8 @@ export const GcCommand = cmd({
         description: "actually delete; default is dry-run",
       }),
   async handler(args) {
+    const { ProjectGC } = await import("../../../project/gc")
+    const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const plan = await ProjectGC.inspect()
       console.log("[plan]")

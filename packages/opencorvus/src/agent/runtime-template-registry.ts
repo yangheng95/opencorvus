@@ -155,26 +155,32 @@ function identity(id: RuntimeTemplateIDValue) {
   return { id, templateABIVersion: 1 as const, dispatchAdapterID: definitions[id].adapterID }
 }
 
-function createContract(id: RuntimeTemplateIDValue): RuntimeTemplateContract {
+function metadata(value: string) {
+  const id = RuntimeTemplateID.get(value)
   const definition = definitions[id]
   return Object.freeze({
     ...identity(id),
-    corePromptSeed: withObservableWorkNarrative(withProjectMutationOwnership(definition.corePromptSeed())),
     description: definition.description,
     skillMountable: definition.skillMountable,
     exactRuntimeContract: definition.exactRuntimeContract,
     broadProjectSourceWork: definition.broadProjectSourceWork,
-    baseToolPool: AgentToolPool.runtimeTemplateAssignment(id),
+  })
+}
+
+function createContract(value: string): RuntimeTemplateContract {
+  const contract = metadata(value)
+  return Object.freeze({
+    ...contract,
+    corePromptSeed: withObservableWorkNarrative(withProjectMutationOwnership(definitions[contract.id].corePromptSeed())),
+    baseToolPool: AgentToolPool.runtimeTemplateAssignment(contract.id),
   })
 }
 
 export const RuntimeTemplateRegistry = Object.freeze({
   ids: RuntimeTemplateID.ids,
   identity,
-  get(id: string): RuntimeTemplateContract {
-    const exactID = RuntimeTemplateID.get(id)
-    return createContract(exactID)
-  },
+  metadata,
+  get: createContract,
   isWorkerSessionKind(kind: string): boolean {
     return DispatchAdapterContractRegistry.ids.some(
       (adapterID) => DispatchAdapterContractRegistry.get(adapterID).sessionKind === kind,

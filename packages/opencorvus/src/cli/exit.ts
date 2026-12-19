@@ -1,0 +1,8 @@
+export const ExitCode = {
+  OK: 0,
+  FAILURE: 1,
+  INTERACTION_REQUIRED: 3,
+  STRUCTURED_OUTPUT_FAILED: 4,
+  TIMEOUT: 124,
+  INTERRUPTED: 130,
+} as const

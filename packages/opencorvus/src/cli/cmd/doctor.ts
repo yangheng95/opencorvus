@@ -1,7 +1,9 @@
+import { ExitCode } from "../exit"
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
 import { cmd } from "./cmd"
-import { Capability } from "../../platform/capability"
+import type { Capability } from "../../platform/capability"
 
 function icon(state: Capability.State) {
   if (state === "ok") return "OK"
@@ -19,8 +21,7 @@ function show(report: Capability.Report) {
 }
 
 export const DoctorCommand = cmd({
-  command: "doctor",
-  describe: "check local desktop capability health",
+  ...commands.doctor,
   builder: (yargs: Argv) => {
     return yargs
       .option("json", {
@@ -37,6 +38,7 @@ export const DoctorCommand = cmd({
       })
   },
   handler: async (args) => {
+    const { Capability } = await import("../../platform/capability")
     const report = await Capability.collect(Boolean(args.refresh))
     if (args.json) {
       process.stdout.write(JSON.stringify(report, null, 2) + EOL)
@@ -45,6 +47,6 @@ export const DoctorCommand = cmd({
     }
     const bad = report.total.fail > 0
     const strict = Boolean(args.strict) && report.total.warn > 0
-    if (bad || strict) process.exitCode = 1
+    if (bad || strict) process.exitCode = ExitCode.FAILURE
   },
 })

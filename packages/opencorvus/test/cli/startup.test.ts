@@ -1,0 +1,133 @@
+import { expect, test } from "bun:test"
+import { Database } from "bun:sqlite"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs"
+import path from "node:path"
+import { VERSION } from "../../src/installation/version"
+import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
+
+const packageRoot = path.resolve(import.meta.dir, "../..")
+
+function isolatedCli() {
+  const base = currentTestChildEnvironment({ NO_COLOR: "1" })
+  const root = mkdtempSync(path.join(base.OPENCORVUS_TEST_PROCESS_ROOT!, "cli-"))
+  const dbPath = path.join(root, "data", "opencorvus.db")
+  const env = { ...base, OPENCORVUS_HOME: root }
+  function run(args: string[], cwd = packageRoot) {
+    const entry =
+      cwd === packageRoot
+        ? ["./src/index.ts"]
+        : ["--tsconfig-override=" + path.join(packageRoot, "tsconfig.json"), path.join(packageRoot, "src/index.ts")]
+    const start = performance.now()
+    const child = Bun.spawnSync([process.execPath, ...entry, ...args], {
+      cwd,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 30_000,
+    })
+    const elapsed = performance.now() - start
+    return { exit: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString(), elapsed }
+  }
+  return { root, dbPath, run }
+}
+
+function databaseSnapshot(dbPath: string) {
+  const db = new Database(dbPath, { readonly: true })
+  try {
+    return {
+      bytes: readFileSync(dbPath),
+      modified: statSync(dbPath, { bigint: true }).mtimeNs,
+      schema: db.query("SELECT type, name, sql FROM sqlite_schema ORDER BY name").all(),
+      records: db.query("SELECT value FROM startup_probe").all(),
+    }
+  } finally {
+    db.close()
+  }
+}
+
+for (const state of ["empty", "populated"]) {
+  test(
+    "parser preserves the " + state + " runtime and produces only the requested output",
+    () => {
+      const { root, dbPath, run } = isolatedCli()
+      if (state === "populated") {
+        mkdirSync(path.dirname(dbPath))
+        const db = new Database(dbPath, { create: true })
+        try {
+          db.exec("CREATE TABLE startup_probe (value TEXT); INSERT INTO startup_probe VALUES ('preserve me')")
+        } finally {
+          db.close()
+        }
+      }
+      const snapshot = () => ({
+        files: readdirSync(root, { recursive: true }).sort(),
+        database: state === "populated" ? databaseSnapshot(dbPath) : undefined,
+      })
+      const initial = snapshot()
+      function invoke(args: string[], exit = 0, stderr = "") {
+        const result = run(args)
+        expect({ exit: result.exit, stderr: result.stderr.trim() }, args.join(" ")).toEqual({ exit, stderr })
+        expect(snapshot()).toEqual(initial)
+        return result
+      }
+      for (const arg of ["--help", "--version"]) {
+        const cold = invoke([arg])
+        const warm = invoke([arg])
+        console.info(`CLI ${state} ${arg} cold=${cold.elapsed.toFixed(1)}ms warm=${warm.elapsed.toFixed(1)}ms`)
+        expect(warm.stdout).toBe(cold.stdout)
+        if (arg === "--version") expect(cold.stdout.trim()).toBe(VERSION)
+        else expect(cold.stdout).toMatch(/^OpenCorvus\r?\n\r?\nUsage: opencorvus <command> \[options\]/)
+      }
+      expect(invoke(["run", "--help"]).stdout).toContain("opencorvus run [message..]")
+      expect(invoke(["completion"]).stdout).toContain("--get-yargs-completions")
+      expect(invoke(["--invalid"], 1, "Unknown argument: invalid").stdout).toBe("")
+      const bad = invoke(["run", "Review.", "--file=", "--format", "json"], 1)
+      expect(JSON.parse(bad.stdout)).toMatchObject({
+        type: "error",
+        error: { data: { message: "--file requires a path" } },
+      })
+      const session = invoke(["run", "--format=json", "--session="], 1)
+      expect(JSON.parse(session.stdout)).toMatchObject({
+        type: "error",
+        error: { data: { message: "--session requires a valid session ID" } },
+      })
+    },
+    60_000,
+  )
+}
+
+test("sandbox delegates its help and JSON policy inspection to the external command", () => {
+  const { run, root } = isolatedCli()
+  const workspace = mkdtempSync(path.join(path.dirname(root), "sandbox-"))
+  const help = run(["sandbox", "--help"], workspace)
+  expect(help.exit, help.stderr).toBe(0)
+  expect(help.stdout).toContain("opencorvus sandbox check")
+  const check = run(["sandbox", "check", "--json"], workspace)
+  expect(check.exit, check.stderr).toBe(0)
+  expect(JSON.parse(check.stdout)).toMatchObject({
+    platform: process.platform,
+    backend: expect.any(String),
+    policy: { workspaceRoot: workspace },
+  })
+}, 60_000)
+
+test("activation logs only the selected command and flag names", () => {
+  const { run, root } = isolatedCli()
+  const result = run(["--print-logs", "run", "private prompt", "--format=json", "--dir", path.join(root, "missing")])
+  expect(result.exit, result.stderr).toBe(1)
+  const records = result.stderr
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line))
+  const startup = records.find((record) => record.message === "opencorvus")
+  expect(startup.data).toEqual({ version: VERSION, command: "run", flags: ["print-logs", "format", "dir"] })
+}, 45_000)
+
+test("models reports an unknown provider as a command failure", () => {
+  const { run, root } = isolatedCli()
+  const workspace = mkdtempSync(path.join(path.dirname(root), "models-"))
+  const result = run(["models", "cli-missing-test-provider"], workspace)
+  expect(result.exit, result.stderr).toBe(1)
+  expect(result.stderr).toContain("Provider not found: cli-missing-test-provider")
+}, 45_000)

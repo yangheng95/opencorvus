@@ -1,37 +1,28 @@
+import { ExitCode } from "../exit"
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import path from "path"
-import { pathToFileURL } from "bun"
+import { pathToFileURL } from "node:url"
 import { UI } from "../ui"
 import { cmd } from "./cmd"
 import { Flag } from "../../flag/flag"
-import { bootstrap } from "../bootstrap"
 import { EOL } from "os"
-import { Filesystem } from "../../util/filesystem"
-import { createOpenCorvusClient, type OpenCorvusClient, type PermissionRequest, type ToolPart } from "@opencorvus-ai/sdk"
+import type { OpenCorvusClient, PermissionRequest, ToolPart } from "@opencorvus-ai/sdk"
 import { Identifier } from "../../id/id"
-import { Command } from "../../command"
-import { deriveFileTitle, deriveTitle } from "../../title/derive"
-import { Provider } from "../../provider/provider"
-import { PrimaryAssistantRegistry } from "../../agent/primary-assistant-registry"
-import { CapabilityRules } from "../../capability/rules"
-import { Tool } from "../../tool/tool"
-import { GlobTool } from "../../tool/glob"
-import { SearchCodeTool } from "../../tool/grep"
-import { ListTool } from "../../tool/ls"
-import { ReadTool } from "../../tool/read"
-import { WebFetchTool } from "../../tool/webfetch"
-import { EditTool } from "../../tool/edit"
-import { WriteTool } from "../../tool/write"
-import { ExternalCodeSearchTool } from "../../tool/codesearch"
-import { WebSearchTool } from "../../tool/websearch"
-import { SkillTool } from "../../tool/skill"
-import { BashTool } from "../../tool/bash"
-import { TodoTool } from "../../tool/todo"
-import { createInProcessFetch } from "@/server/in-process-client"
-import { renderToolFailureCause } from "@/session/tool-failure-cause"
-import { inProcessRunClientOptions, runRequest } from "./run-client"
-import { runFileMime } from "./run-file"
-import { durablePendingPermissionsForSession } from "@/permission/pending-projection"
+import type { CapabilityRules } from "../../capability/rules"
+import type { Tool } from "../../tool/tool"
+import type { GlobTool } from "../../tool/glob"
+import type { SearchCodeTool } from "../../tool/grep"
+import type { ListTool } from "../../tool/ls"
+import type { ReadTool } from "../../tool/read"
+import type { WebFetchTool } from "../../tool/webfetch"
+import type { EditTool } from "../../tool/edit"
+import type { WriteTool } from "../../tool/write"
+import type { ExternalCodeSearchTool } from "../../tool/codesearch"
+import type { WebSearchTool } from "../../tool/websearch"
+import type { SkillTool } from "../../tool/skill"
+import type { BashTool } from "../../tool/bash"
+import type { TodoTool } from "../../tool/todo"
 import { runErrorObject, writeRunError } from "../run-error"
 import { FormatError } from "../error"
 
@@ -239,13 +230,13 @@ function normalizePath(input?: string) {
 
 export async function resolveRunAgent(agent?: string) {
   if (!agent) return undefined
+  const { PrimaryAssistantRegistry } = await import("../../agent/primary-assistant-registry")
   if (!PrimaryAssistantRegistry.isID(agent)) throw new Error(`agent "${agent}" is not a primary assistant`)
   return agent
 }
 
 export const RunCommand = cmd({
-  command: "run [message..]",
-  describe: "run opencorvus with a message",
+  ...commands.run,
   builder: (yargs: Argv) => {
     return yargs
       .positional("message", {
@@ -324,22 +315,30 @@ export const RunCommand = cmd({
         }
         if (args.file?.some(path => !path.trim())) throw new Error("--file requires a path")
         if (Array.isArray(args.title)) throw new Error("--title accepts one value")
+        if (args.session !== undefined) {
+          if (args.continue) throw new Error("Cannot combine --continue and --session")
+          if (!Identifier.schema("session").safeParse(args.session).success) {
+            throw new Error("--session requires a valid session ID")
+          }
+        }
+        if (args.fork && !args.continue && !args.session) {
+          throw new Error("--fork requires --continue or --session")
+        }
         return true
       })
   },
   handler: async (args) => {
+    const { Filesystem } = await import("../../util/filesystem")
+    const { createOpenCorvusClient } = await import("@opencorvus-ai/sdk")
+    const { Command } = await import("../../command")
+    const { deriveFileTitle, deriveTitle } = await import("../../title/derive")
+    const { Provider } = await import("../../provider/provider")
+    const { renderToolFailureCause } = await import("@/session/tool-failure-cause")
+    const { inProcessRunClientOptions, runRequest } = await import("./run-client")
+    const { runFileMime } = await import("./run-file")
+    const { durablePendingPermissionsForSession } = await import("@/permission/pending-projection")
     let sessionID: string | undefined
     try {
-      if (args.session !== undefined) {
-        if (args.continue) throw new Error("Cannot combine --continue and --session")
-        if (!Identifier.schema("session").safeParse(args.session).success) {
-          throw new Error("--session requires a valid session ID")
-        }
-      }
-      if (args.fork && !args.continue && !args.session) {
-        throw new Error("--fork requires --continue or --session")
-      }
-
       const words = [...args.message, ...(args["--"] || [])]
       const positional = args.command ? Command.formatArguments(words) : words.join(" ")
 
@@ -739,6 +738,8 @@ export const RunCommand = cmd({
         return await execute(sdk)
       }
 
+      const { bootstrap } = await import("../bootstrap")
+      const { createInProcessFetch } = await import("@/server/in-process-client")
       await bootstrap(process.cwd(), async () => {
         const sdk = createOpenCorvusClient(inProcessRunClientOptions(process.cwd(), createInProcessFetch()))
         await execute(sdk)
@@ -746,7 +747,7 @@ export const RunCommand = cmd({
     } catch (cause) {
       if (args.format === "json") writeRunError(cause, sessionID)
       else UI.error(FormatError(cause) ?? String(runErrorObject(cause).data.message ?? runErrorObject(cause).name))
-      process.exitCode = 1
+      process.exitCode = ExitCode.FAILURE
     }
   },
 })

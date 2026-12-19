@@ -2,12 +2,45 @@ import { NamedError } from "@opencorvus-ai/util/error"
 
 /** Also covers failures raised before the command handler (argument parsing/startup). */
 export function isJsonRun(args: string[]): boolean {
-  const end = args.indexOf("--")
-  const options = end < 0 ? args : args.slice(0, end)
-  return (
-    options.includes("run") &&
-    options.some((arg, i) => arg === "--format=json" || (arg === "--format" && options[i + 1] === "json"))
-  )
+  let command: string | undefined
+  let print = false
+  let format: string | undefined
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === "--") break
+    if (arg === "--format") {
+      if (args[i + 1] === "--") break
+      format = args[++i]
+    } else if (arg.startsWith("--format=")) {
+      format = arg.slice("--format=".length)
+    } else if (arg === "-p" || arg === "--print") {
+      if (!command) print = true
+    } else if (arg.startsWith("-")) {
+      if (command || print) continue
+      // Before a command, an unrecognised option may own the next word.
+      // A value such as "--profile run" must never select the run protocol.
+      if (
+        !arg.includes("=") &&
+        ![
+          "--print-logs",
+          "--no-print-logs",
+          "--help",
+          "-h",
+          "--version",
+          "-v",
+          "--thinking",
+          "--continue",
+          "-c",
+          "--fork",
+        ].includes(arg)
+      ) {
+        if (args[i + 1] && !args[i + 1]!.startsWith("-")) i++
+      }
+    } else {
+      command ??= arg
+    }
+  }
+  return format === "json" && (print || command === "run" || command === "exec")
 }
 
 export function runErrorObject(cause: unknown): { name: string; data: Record<string, unknown> } {

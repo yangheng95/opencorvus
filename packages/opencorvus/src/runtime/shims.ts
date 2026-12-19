@@ -10,7 +10,8 @@ import { declareNativeTaskProcessDeployment } from "./task-process-deployment"
 
 declare const OPENCORVUS_EMBEDDED_ENV: Record<string, string> | undefined
 
-let installed = false
+let earlyInstalled = false
+let runtimeInstalled = false
 
 function warn(step: string, error: unknown) {
   const detail = error instanceof Error ? error.message : String(error)
@@ -18,8 +19,13 @@ function warn(step: string, error: unknown) {
 }
 
 export function installProcessShims() {
-  if (installed) return
-  installed = true
+  installEarlyProcessShims()
+  installRuntimeProcessShims()
+}
+
+export function installEarlyProcessShims() {
+  if (earlyInstalled) return
+  earlyInstalled = true
 
   // 1. Apply embedded env vars (baked in at build time via --embed-env).
   //    External env vars take priority so users can still override at runtime.
@@ -56,6 +62,11 @@ export function installProcessShims() {
   // 5. Prevent ai-sdk from logging warnings to stdout
   //    https://github.com/vercel/ai/blob/2dc67e0ef538307f21368db32d5a12345d98831b/packages/ai/src/logger/log-warnings.ts#L85
   muteAISdkWarnings()
+}
+
+export function installRuntimeProcessShims() {
+  if (runtimeInstalled) return
+  runtimeInstalled = true
 
   // 6. Auto-detect the operating-system proxy before any network client or
   //    child process starts. Explicit env values remain authoritative.

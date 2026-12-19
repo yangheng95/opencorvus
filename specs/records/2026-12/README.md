@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 命令行界面（CLI）对标 SOTA 体验重构与 Astra 分里程碑实施验收方案](2026-12-20-sota-cli-experience-overhaul.md)
 - [RSI Gateway 生命周期加固与上下文工程优化方案（Astra 审计与实施）](2026-12-20-rsi-gateway-lifecycle-context-engineering.md)
 - [Server memory and resource optimization](2026-12-20-server-memory-and-resource-optimization.md)
 - [自进化面板极简通俗化重构与悬浮键值图标方案](2026-12-20-rsi-panel-plain-minimal-redesign.md)

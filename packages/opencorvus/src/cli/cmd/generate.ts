@@ -1,4 +1,5 @@
-import { Server } from "../../server/server"
+import { commands } from "../command-info"
+import type { Server } from "../../server/server"
 import type { CommandModule } from "yargs"
 
 type OperationTreeNode = {
@@ -97,6 +98,7 @@ export function serializeOpenApiSpec(specs: unknown): string {
 }
 
 export async function generateOpenApiSpec() {
+  const { Server } = await import("../../server/server")
   const specs = await Server.openapi()
   const sdkOperationAccessor = buildSdkAccessorResolver(specs)
   for (const item of Object.values(specs.paths)) {
@@ -122,7 +124,7 @@ export async function generateOpenApiSpec() {
 }
 
 export const GenerateCommand = {
-  command: "generate",
+  ...commands.generate,
   handler: async () => {
     const specs = await generateOpenApiSpec()
     const json = serializeOpenApiSpec(specs)

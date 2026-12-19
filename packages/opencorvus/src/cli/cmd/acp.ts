@@ -1,33 +1,30 @@
-import { Log } from "@/util/log"
+import { commands } from "../command-info"
 import path from "node:path"
 import { cmd } from "./cmd"
-import { AgentSideConnection, ndJsonStream } from "@agentclientprotocol/sdk"
-import { ACP } from "@/acp/agent"
-import { Server } from "@/server/server"
-import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+import type { Server } from "@/server/server"
 import { withNetworkOptions, resolveNetworkOptions } from "../network"
-import { listenWithRecoveredServerRuntime, requireRecoveredServerRuntime } from "../server-runtime"
-import { assertStartedTaskProjectRecoverySucceeded, recoverStartedTaskExecutions } from "@/engine/host-recovery"
-import { Instance } from "@/project/instance"
-import { InstanceBootstrap } from "@/project/bootstrap"
-
-const log = Log.create({ service: "acp-command" })
 
 export async function listenForAcp(options: Server.ListenOptions) {
-  const prepared = await requireRecoveredServerRuntime(await listenWithRecoveredServerRuntime({
-    options,
-    recover: async () => {
-      const result = await recoverStartedTaskExecutions()
-      assertStartedTaskProjectRecoverySucceeded(result)
-    },
-    disposeInstances: () => Instance.disposeAll(),
-  }))
+  const { listenWithRecoveredServerRuntime, requireRecoveredServerRuntime } = await import("../server-runtime")
+  const { assertStartedTaskProjectRecoverySucceeded, recoverStartedTaskExecutions } = await import(
+    "@/engine/host-recovery"
+  )
+  const { Instance } = await import("@/project/instance")
+  const prepared = await requireRecoveredServerRuntime(
+    await listenWithRecoveredServerRuntime({
+      options,
+      recover: async () => {
+        const result = await recoverStartedTaskExecutions()
+        assertStartedTaskProjectRecoverySucceeded(result)
+      },
+      disposeInstances: () => Instance.disposeAll(),
+    }),
+  )
   return prepared.server
 }
 
 export const AcpCommand = cmd({
-  command: "acp",
-  describe: "start ACP (Agent Client Protocol) server",
+  ...commands.acp,
   builder: (yargs) => {
     return withNetworkOptions(yargs).option("cwd", {
       describe: "working directory",
@@ -36,7 +33,14 @@ export const AcpCommand = cmd({
     })
   },
   handler: async (args) => {
+    const { Log } = await import("@/util/log")
+    const { AgentSideConnection, ndJsonStream } = await import("@agentclientprotocol/sdk")
+    const { ACP } = await import("@/acp/agent")
+    const { createOpenCorvusClient } = await import("@opencorvus-ai/sdk")
+    const { Instance } = await import("@/project/instance")
+    const { InstanceBootstrap } = await import("@/project/bootstrap")
     process.env.OPENCORVUS_CLIENT = "acp"
+    const log = Log.create({ service: "acp-command" })
     const cwd = path.resolve(args.cwd as string)
     const opts = await resolveNetworkOptions(args)
     const server = await listenForAcp(opts)
@@ -45,7 +49,6 @@ export const AcpCommand = cmd({
         directory: cwd,
         init: InstanceBootstrap,
         fn: async () => {
-
           const sdk = createOpenCorvusClient({
             baseUrl: server.url.origin,
           })

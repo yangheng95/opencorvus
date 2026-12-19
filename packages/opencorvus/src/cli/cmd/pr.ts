@@ -1,12 +1,11 @@
+import { ExitCode } from "../exit"
+import { commands } from "../command-info"
 import { UI } from "../ui"
 import { cmd } from "./cmd"
-import { Instance } from "@/project/instance"
-import { Project } from "@/project/project"
 import { $ } from "bun"
 
 export const PrCommand = cmd({
-  command: "pr <number>",
-  describe: "fetch and checkout a GitHub PR branch",
+  ...commands.pr,
   builder: (yargs) =>
     yargs.positional("number", {
       type: "number",
@@ -14,12 +13,14 @@ export const PrCommand = cmd({
       demandOption: true,
     }),
   async handler(args) {
+    const { Instance } = await import("@/project/instance")
+    const { Project } = await import("@/project/project")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
         if (!Project.isGitRepo(Instance.directory)) {
           UI.error("Could not find git repository. Please run this command from a git repository.")
-          process.exit(1)
+          process.exit(ExitCode.FAILURE)
         }
 
         const prNumber = args.number
@@ -31,7 +32,7 @@ export const PrCommand = cmd({
 
         if (result.exitCode !== 0) {
           UI.error(`Failed to checkout PR #${prNumber}. Make sure you have gh CLI installed and authenticated.`)
-          process.exit(1)
+          process.exit(ExitCode.FAILURE)
         }
 
         // Fetch PR info for fork handling and session link detection

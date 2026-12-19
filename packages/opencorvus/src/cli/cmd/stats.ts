@@ -1,13 +1,11 @@
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
-import { bootstrap } from "../bootstrap"
-import { Instance } from "../../project/instance"
 import type { UsageStats } from "../../usage"
-import { readSessionStats } from "../../usage/session-stats"
+import type { readSessionStats } from "../../usage/session-stats"
 
 export const StatsCommand = cmd({
-  command: "stats",
-  describe: "show recorded usage and costs for existing sessions",
+  ...commands.stats,
   builder: (yargs: Argv) => {
     return yargs
       .option("days", {
@@ -27,6 +25,9 @@ export const StatsCommand = cmd({
       })
   },
   handler: async (args) => {
+    const { bootstrap } = await import("../bootstrap")
+    const { Instance } = await import("../../project/instance")
+    const { readSessionStats } = await import("../../usage/session-stats")
     await bootstrap(process.cwd(), async () => {
       const stats = readSessionStats({
         days: args.days,

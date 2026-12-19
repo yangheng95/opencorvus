@@ -1,28 +1,24 @@
+import { ExitCode } from "../exit"
+import { commands } from "../command-info"
+import { displayWidth, padCells } from "../terminal/width"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
 import { sessionForExport } from "./export"
-import { Session } from "../../session"
-import { SessionContextDiagnostics } from "../../session/context-diagnostics"
-import { SessionEventLog } from "../../session/event-log"
-import { Plugin } from "@/plugin"
+import type { Session } from "../../session"
 import { HarnessOpSchema, HarnessStreamQueryBoundSchema } from "../../runtime/harness-protocol"
-import { SessionRewind } from "../../session/rewind"
 import fs from "node:fs/promises"
-import { bootstrap } from "../bootstrap"
 import { UI } from "../ui"
 import { Locale } from "../../util/locale"
 import { Flag } from "../../flag/flag"
-import { Filesystem } from "../../util/filesystem"
-import { Process } from "../../util/process"
 import { EOL } from "os"
 import path from "path"
-import * as prompts from "@clack/prompts"
-import { which } from "@/util/which"
-import { EngineService, type SessionDeleteResult } from "@/task-api"
+import type { SessionDeleteResult } from "@/task-api"
 import { randomUUID } from "node:crypto"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 
-function pagerCmd(): string[] {
+async function pagerCmd() {
+  const { Filesystem } = await import("../../util/filesystem")
+  const { which } = await import("@/util/which")
   const lessOptions = ["-R", "-S"]
   if (process.platform !== "win32") {
     return ["less", ...lessOptions]
@@ -50,8 +46,7 @@ function pagerCmd(): string[] {
 }
 
 export const SessionCommand = cmd({
-  command: "session",
-  describe: "manage sessions",
+  ...commands.session,
   builder: (yargs: Argv) =>
     yargs
       .command(SessionListCommand)
@@ -68,7 +63,8 @@ export const SessionCommand = cmd({
 
 const SessionRolloutCommand = cmd({
   command: "rollout <sessionID>",
-  describe: "export a session rollout including messages, interactive artifacts and attachment bytes, or summarize its events",
+  describe:
+    "export a session rollout including messages, interactive artifacts and attachment bytes, or summarize its events",
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
@@ -88,7 +84,8 @@ const SessionRolloutCommand = cmd({
       })
       .option("benchmark", {
         type: "boolean",
-        describe: "evaluate deterministic SOTA Harness Benchmark Scorecard (KV cache hit rate, first-turn budget, tool error rate, micro-compaction savings)",
+        describe:
+          "evaluate deterministic SOTA Harness Benchmark Scorecard (KV cache hit rate, first-turn budget, tool error rate, micro-compaction savings)",
         default: false,
       })
       .option("json", {
@@ -102,59 +99,70 @@ const SessionRolloutCommand = cmd({
         describe: "write rollout output to a file path instead of stdout",
       }),
   handler: async (args) => {
-    await bootstrap(process.cwd(), async () => {
-      if (!(await sessionForExport(args.sessionID))) return
-      let rendered: string
-      if (args.benchmark) {
-        const scorecard = SessionEventLog.evaluateHarnessScorecard(args.sessionID)
-        rendered = args.json
-          ? JSON.stringify(scorecard, null, 2) + EOL
-          : SessionEventLog.formatHarnessScorecard(scorecard, EOL) + EOL
-      } else if (args.timeline) {
-        const events = SessionEventLog.list(args.sessionID)
-        const timeline = SessionEventLog.projectTimeline(events)
-        if (args.json) {
-          rendered = JSON.stringify({ sessionID: args.sessionID, ...timeline }, null, 2) + EOL
+    const { SessionEventLog } = await import("../../session/event-log")
+    const { bootstrap } = await import("../bootstrap")
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        if (!(await sessionForExport(args.sessionID))) return
+        let rendered: string
+        if (args.benchmark) {
+          const scorecard = SessionEventLog.evaluateHarnessScorecard(args.sessionID)
+          rendered = args.json
+            ? JSON.stringify(scorecard, null, 2) + EOL
+            : SessionEventLog.formatHarnessScorecard(scorecard, EOL) + EOL
+        } else if (args.timeline) {
+          const events = SessionEventLog.list(args.sessionID)
+          const timeline = SessionEventLog.projectTimeline(events)
+          if (args.json) {
+            rendered = JSON.stringify({ sessionID: args.sessionID, ...timeline }, null, 2) + EOL
+          } else {
+            const lines = timeline.entries.map((entry) => `  #${entry.seq} ${entry.label}`)
+            rendered =
+              [
+                `Session Rollout Timeline: ${args.sessionID}`,
+                `Events: ${timeline.summary.totalEvents} | Input: ${timeline.totals.inputTokens} | Cache read: ${timeline.totals.cacheReadTokens} | Output: ${timeline.totals.outputTokens} | Tool time: ${timeline.totals.toolDurationMs}ms`,
+                ...(lines.length > 0 ? ["Trajectory:", ...lines] : []),
+              ].join(EOL) + EOL
+          }
+        } else if (args.summary) {
+          const summary = SessionEventLog.readSummary(args.sessionID)
+          if (args.json) {
+            rendered = JSON.stringify({ sessionID: args.sessionID, ...summary }, null, 2) + EOL
+          } else {
+            const toolCounts = Object.entries(summary.toolCallCounts)
+              .sort(([left], [right]) => left.localeCompare(right))
+              .map(([name, count]) => `  - ${name}: ${count}`)
+            rendered =
+              [
+                `Session Rollout Summary: ${args.sessionID}`,
+                `Total events: ${summary.totalEvents} | Latest seq: ${summary.latestSeq}`,
+                `By kind: ${
+                  Object.entries(summary.counts)
+                    .filter(([, count]) => count > 0)
+                    .map(([kind, count]) => `${kind}=${count}`)
+                    .join(", ") || "none"
+                }`,
+                ...(summary.lastCompactionSeq !== undefined
+                  ? [`Last compaction seq: ${summary.lastCompactionSeq}`]
+                  : []),
+                ...(toolCounts.length > 0 ? ["Tool calls:", ...toolCounts] : []),
+              ].join(EOL) + EOL
+          }
         } else {
-          const lines = timeline.entries.map((entry) => `  #${entry.seq} ${entry.label}`)
-          rendered =
-            [
-              `Session Rollout Timeline: ${args.sessionID}`,
-              `Events: ${timeline.summary.totalEvents} | Input: ${timeline.totals.inputTokens} | Cache read: ${timeline.totals.cacheReadTokens} | Output: ${timeline.totals.outputTokens} | Tool time: ${timeline.totals.toolDurationMs}ms`,
-              ...(lines.length > 0 ? ["Trajectory:", ...lines] : []),
-            ].join(EOL) + EOL
+          const jsonl = await SessionEventLog.exportJsonl(args.sessionID)
+          rendered = jsonl ? jsonl + EOL : ""
         }
-      } else if (args.summary) {
-        const summary = SessionEventLog.readSummary(args.sessionID)
-        if (args.json) {
-          rendered = JSON.stringify({ sessionID: args.sessionID, ...summary }, null, 2) + EOL
+        if (args.output) {
+          await fs.mkdir(path.dirname(path.resolve(args.output)), { recursive: true })
+          await fs.writeFile(args.output, rendered, "utf8")
+          process.stdout.write(`Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`)
         } else {
-          const toolCounts = Object.entries(summary.toolCallCounts)
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([name, count]) => `  - ${name}: ${count}`)
-          rendered = [
-            `Session Rollout Summary: ${args.sessionID}`,
-            `Total events: ${summary.totalEvents} | Latest seq: ${summary.latestSeq}`,
-            `By kind: ${Object.entries(summary.counts)
-              .filter(([, count]) => count > 0)
-              .map(([kind, count]) => `${kind}=${count}`)
-              .join(", ") || "none"}`,
-            ...(summary.lastCompactionSeq !== undefined ? [`Last compaction seq: ${summary.lastCompactionSeq}`] : []),
-            ...(toolCounts.length > 0 ? ["Tool calls:", ...toolCounts] : []),
-          ].join(EOL) + EOL
+          process.stdout.write(rendered)
         }
-      } else {
-        const jsonl = await SessionEventLog.exportJsonl(args.sessionID)
-        rendered = jsonl ? jsonl + EOL : ""
-      }
-      if (args.output) {
-        await fs.mkdir(path.dirname(path.resolve(args.output)), { recursive: true })
-        await fs.writeFile(args.output, rendered, "utf8")
-        process.stdout.write(`Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`)
-      } else {
-        process.stdout.write(rendered)
-      }
-    }, "identity")
+      },
+      "identity",
+    )
   },
 })
 
@@ -205,6 +213,8 @@ const SessionEventsCommand = cmd({
         describe: "maximum number of events to emit (nonnegative integer, zero closes immediately)",
       }),
   handler: async (args) => {
+    const { Plugin } = await import("@/plugin")
+    const { bootstrap } = await import("../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const port = await Plugin.openHarnessPort(args.sessionID)
       if (args.live) {
@@ -242,16 +252,20 @@ const SessionSubmitCommand = cmd({
       })
       .option("op", {
         type: "string",
-        describe: "JSON-encoded HarnessOp payload (e.g. '{\"type\":\"steer\",\"text\":\"continue\"}')",
+        describe: 'JSON-encoded HarnessOp payload (e.g. \'{"type":"steer","text":"continue"}\')',
         demandOption: true,
       }),
   handler: async (args) => {
+    const { Plugin } = await import("@/plugin")
+    const { bootstrap } = await import("../bootstrap")
     await bootstrap(process.cwd(), async () => {
       let rawParsed: unknown
       try {
         rawParsed = JSON.parse(args.op)
       } catch (error) {
-        throw new Error(`Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        throw new Error(`Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`, {
+          cause: error,
+        })
       }
       const op = HarnessOpSchema.parse(rawParsed)
       const port = await Plugin.openHarnessPort(args.sessionID)
@@ -277,6 +291,8 @@ const SessionContextCommand = cmd({
         default: false,
       }),
   handler: async (args) => {
+    const { SessionContextDiagnostics } = await import("../../session/context-diagnostics")
+    const { bootstrap } = await import("../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const report = await SessionContextDiagnostics.inspect(args.sessionID)
       if (args.json) {
@@ -326,8 +342,13 @@ const SessionForkCommand = cmd({
         default: false,
       }),
   handler: async (args) => {
+    const { Session } = await import("../../session")
+    const { Plugin } = await import("@/plugin")
+    const { bootstrap } = await import("../bootstrap")
     if (args.through && args.before) {
-      throw new Error("Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.")
+      throw new Error(
+        "Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.",
+      )
     }
     await bootstrap(process.cwd(), async () => {
       const port = await Plugin.openHarnessPort(args.sessionID)
@@ -392,6 +413,8 @@ const SessionRewindCommand = cmd({
         default: false,
       }),
   handler: async (args) => {
+    const { SessionRewind } = await import("../../session/rewind")
+    const { bootstrap } = await import("../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const result = await SessionRewind.rewindAndFork({
         sessionID: args.sessionID,
@@ -454,6 +477,10 @@ const SessionDeleteCommand = cmd({
         default: false,
       }),
   handler: async (args) => {
+    const { Session } = await import("../../session")
+    const { bootstrap } = await import("../bootstrap")
+    const prompts = await import("@clack/prompts")
+    const { EngineService } = await import("@/task-api")
     await bootstrap(process.cwd(), async () => {
       const all = args.sessionID ? [] : [...Session.list({ limit: 10_000 })]
       const roots = all.filter((x) => !x.parentID)
@@ -474,7 +501,7 @@ const SessionDeleteCommand = cmd({
         const session = await Session.get(args.sessionID).catch(() => null)
         if (!session) {
           UI.error(`Session not found: ${args.sessionID}`)
-          process.exitCode = 1
+          process.exitCode = ExitCode.FAILURE
           return
         }
         targets = [session]
@@ -561,67 +588,79 @@ const SessionListCommand = cmd({
       })
   },
   handler: async (args) => {
-    await bootstrap(process.cwd(), async () => {
-      const sessions = [...Session.list({ roots: true, limit: args.maxCount })]
-      if (args.format === "json") {
-        console.log(formatSessionJSON(sessions))
-        return
-      }
-      if (sessions.length === 0) return
-
-      const output = formatSessionTable(sessions)
-      if (process.stdout.isTTY && !args.maxCount) {
-        const proc = await Process.spawnHost(pagerCmd(), {
-          stdin: "pipe",
-          stdout: "inherit",
-          stderr: "inherit",
-        })
-
-        if (!proc.stdin) {
-          console.log(output)
+    const { Session } = await import("../../session")
+    const { bootstrap } = await import("../bootstrap")
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const sessions = [...Session.list({ roots: true, limit: args.maxCount })]
+        if (args.format === "json") {
+          console.log(formatSessionJSON(sessions, Session.forkLineage))
           return
         }
+        if (sessions.length === 0) return
 
-        await proc.stdin.write(new TextEncoder().encode(output))
-        await proc.stdin.close()
-        await proc.exited
-      } else {
-        console.log(output)
-      }
-    }, "identity")
+        const output = formatSessionTable(
+          sessions.map((session) => ({
+            id: session.id,
+            time: session.time,
+            title: formatSessionDisplayTitle(session, Session.forkLineage(session.metadata)),
+          })),
+        )
+        if (process.stdout.isTTY && !args.maxCount) {
+          const { Process } = await import("../../util/process")
+          const proc = await Process.spawnHost(await pagerCmd(), {
+            stdin: "pipe",
+            stdout: "inherit",
+            stderr: "inherit",
+          })
+
+          if (!proc.stdin) {
+            console.log(output)
+            return
+          }
+
+          await proc.stdin.write(new TextEncoder().encode(output))
+          await proc.stdin.close()
+          await proc.exited
+        } else {
+          console.log(output)
+        }
+      },
+      "identity",
+    )
   },
 })
 
-function formatSessionDisplayTitle(session: Session.Info): string {
-  const lineage = Session.forkLineage(session.metadata)
+function formatSessionDisplayTitle(session: Session.Info, lineage: ReturnType<typeof Session.forkLineage>): string {
   if (!lineage) return session.title
   const suffix = lineage.isolation === "worktree" ? `[fork·wt]` : `[fork]`
   return `${session.title} ${suffix}`
 }
 
-function formatSessionTable(sessions: Session.Info[]): string {
+export function formatSessionTable(
+  sessions: readonly { id: string; title: string; time: { updated: number } }[],
+): string {
   const lines: string[] = []
-  const displayTitles = sessions.map(formatSessionDisplayTitle)
 
-  const maxIdWidth = Math.max(20, ...sessions.map((s) => s.id.length))
-  const maxTitleWidth = Math.max(25, ...displayTitles.map((t) => t.length))
+  const maxIdWidth = Math.max(20, ...sessions.map((s) => displayWidth(s.id)))
+  const maxTitleWidth = Math.max(25, ...sessions.map((s) => displayWidth(s.title)))
 
-  const header = `Session ID${" ".repeat(maxIdWidth - 10)}  Title${" ".repeat(maxTitleWidth - 5)}  Updated`
+  const header = `${padCells("Session ID", maxIdWidth)}  ${padCells("Title", maxTitleWidth)}  Updated`
   lines.push(header)
-  lines.push("─".repeat(header.length))
-  for (let index = 0; index < sessions.length; index++) {
-    const session = sessions[index]!
+  lines.push("─".repeat(displayWidth(header)))
+  for (const session of sessions) {
     const timeStr = Locale.todayTimeOrDateTime(session.time.updated)
-    const line = `${session.id.padEnd(maxIdWidth)}  ${displayTitles[index]!.padEnd(maxTitleWidth)}  ${timeStr}`
+    const line = `${padCells(session.id, maxIdWidth)}  ${padCells(session.title, maxTitleWidth)}  ${timeStr}`
     lines.push(line)
   }
 
   return lines.join(EOL)
 }
 
-function formatSessionJSON(sessions: Session.Info[]): string {
+function formatSessionJSON(sessions: Session.Info[], forkLineage: typeof Session.forkLineage): string {
   const jsonData = sessions.map((session) => {
-    const lineage = Session.forkLineage(session.metadata)
+    const lineage = forkLineage(session.metadata)
     return {
       id: session.id,
       title: session.title,

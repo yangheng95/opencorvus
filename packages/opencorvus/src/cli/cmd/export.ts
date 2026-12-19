@@ -1,28 +1,26 @@
+import { ExitCode } from "../exit"
+import { commands } from "../command-info"
 import type { Argv } from "yargs"
-import { Session } from "../../session"
-import { getActiveProjectSession } from "../../server/active-project-session"
-import { NotFoundError } from "../../storage/db"
 import { ZodError } from "zod"
 import { cmd } from "./cmd"
-import { bootstrap } from "../bootstrap"
 import { UI } from "../ui"
-import * as prompts from "@clack/prompts"
 import { EOL } from "os"
 
 export async function sessionForExport(sessionID: string) {
+  const { getActiveProjectSession } = await import("../../server/active-project-session")
+  const { NotFoundError } = await import("../../storage/db")
   try {
     return await getActiveProjectSession(sessionID)
   } catch (error) {
     if (NotFoundError.isInstance(error)) UI.error(error.data.message)
     else if (error instanceof ZodError) UI.error(error.issues.map((issue) => issue.message).join(EOL))
     else throw error
-    process.exitCode = 1
+    process.exitCode = ExitCode.FAILURE
   }
 }
 
 export const ExportCommand = cmd({
-  command: "export [sessionID]",
-  describe: "export session data as JSON",
+  ...commands.export,
   builder: (yargs: Argv) => {
     return yargs.positional("sessionID", {
       describe: "session id to export",
@@ -30,6 +28,9 @@ export const ExportCommand = cmd({
     })
   },
   handler: async (args) => {
+    const { Session } = await import("../../session")
+    const { bootstrap } = await import("../bootstrap")
+    const prompts = await import("@clack/prompts")
     await bootstrap(process.cwd(), async () => {
       let sessionID = args.sessionID
 
