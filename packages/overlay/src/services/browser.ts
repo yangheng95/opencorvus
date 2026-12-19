@@ -1,5 +1,5 @@
 import type {
-  BrowserOpenData, BrowserOpenResponse, BrowserCloseResponse, BrowserTabsResponse,
+  BrowserStreamResponse, BrowserOpenData, BrowserOpenResponse, BrowserCloseResponse, BrowserTabsResponse,
   BrowserNewTabData, BrowserNewTabResponse, BrowserAttachTabData, BrowserAttachTabResponse,
   BrowserSelectTabResponse, BrowserCloseTabResponse,
   BrowserInputData, BrowserInputResponse, BrowserViewportData, BrowserViewportResponse,
@@ -23,16 +23,23 @@ export type BrowserInspectedElement = NonNullable<BrowserInspectResponse["elemen
 export type BrowserInspectInput = NonNullable<BrowserInspectData["body"]>
 export type BrowserEvalResult = BrowserEvalResponse
 
-export type BrowserScreencastFrame = {
-  sessionId: string
-  tabId: string
-  dataBase64: string
-  format: "jpeg" | "png" | "webp"
-  width: number
-  height: number
-  url: string
-  title: string
-  timestamp: number
+export type BrowserScreencastFrame = Extract<BrowserStreamResponse, { dataBase64: string }>
+
+export function parseBrowserFrame(raw: string): BrowserScreencastFrame | undefined {
+  let frame: Partial<BrowserScreencastFrame>
+  try {
+    frame = JSON.parse(raw)
+  } catch {
+    return
+  }
+  if (typeof frame?.sessionId !== "string" || !frame.sessionId.trim() ||
+      typeof frame.tabId !== "string" || !frame.tabId.trim() ||
+      typeof frame.dataBase64 !== "string" || !frame.dataBase64.trim() ||
+      (frame.mimeType !== "image/jpeg" && frame.mimeType !== "image/png" && frame.mimeType !== "image/webp") ||
+      typeof frame.width !== "number" || !Number.isFinite(frame.width) || frame.width <= 0 ||
+      typeof frame.height !== "number" || !Number.isFinite(frame.height) || frame.height <= 0 ||
+      typeof frame.url !== "string" || typeof frame.title !== "string" || !Number.isFinite(frame.timestamp)) return
+  return frame as BrowserScreencastFrame
 }
 
 export async function listBrowserSessions(sessionID?: string, authority?: ApiAuthority, directory?: string): Promise<BrowserOwnership[]> {
@@ -151,25 +158,8 @@ export function openBrowserScreencastStream(
     {
       onOpen: handlers.onOpen,
       onEvent(raw) {
-        try {
-          const parsed = JSON.parse(raw) as Partial<BrowserScreencastFrame> & { mimeType?: string }
-          const format = parsed.mimeType?.split("/")[1] ?? parsed.format
-          if (typeof parsed.dataBase64 === "string" && parsed.dataBase64.length > 0) {
-            handlers.onFrame({
-              sessionId: parsed.sessionId ?? target.browserSessionID,
-              tabId: parsed.tabId ?? "",
-              dataBase64: parsed.dataBase64,
-              format: format === "png" || format === "webp" ? format : "jpeg",
-              width: typeof parsed.width === "number" ? parsed.width : 0,
-              height: typeof parsed.height === "number" ? parsed.height : 0,
-              url: typeof parsed.url === "string" ? parsed.url : "",
-              title: typeof parsed.title === "string" ? parsed.title : "",
-              timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
-            })
-          }
-        } catch {
-          // Ignore malformed or keepalive SSE frames
-        }
+        const frame = parseBrowserFrame(raw)
+        if (frame) handlers.onFrame(frame)
       },
       onError: handlers.onError,
       onClose: (reason) => handlers.onClose?.(reason),

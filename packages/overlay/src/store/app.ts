@@ -89,9 +89,6 @@ export interface AppState {
   logEntries: LogEntry[]
   /** Current filter level for log display */
   logFilterLevel: LogLevel
-  // ── i18n (mirrors state.i18n / state.i18nReady / state.localeSeq) ──
-  /** Loaded translation dictionary for the active locale */
-  i18n: Record<string, string>
   /** Whether i18n translations have been loaded and are ready for use */
   i18nReady: boolean
   /** Monotonic counter incremented on each locale reload; used to sequence async loads */
@@ -152,8 +149,6 @@ export interface AppState {
   /** Whether the memory panel is in search mode */
   memorySearchMode: boolean
   projectMemory: ProjectMemoryProjection | null
-  // ── Criteria ──
-  criteriaSpecs: any[]
 }
 
 // ── Defaults ──
@@ -167,7 +162,6 @@ const DEFAULT_APP_STATE: AppState = {
   zoom: 1,
   logEntries: [],
   logFilterLevel: "debug",
-  i18n: {},
   i18nReady: false,
   localeSeq: 0,
   coreVersion: "",
@@ -195,7 +189,6 @@ const DEFAULT_APP_STATE: AppState = {
   memoryFiles: [],
   memorySearchMode: false,
   projectMemory: null,
-  criteriaSpecs: [],
 }
 
 // ── Store ──
@@ -272,10 +265,6 @@ export function setConnectionStatus(status: ConnectionStatus): void {
 }
 
 // ── i18n helpers ──
-
-export function setI18n(dict: Record<string, string>, seq: number): void {
-  setAppStore({ i18n: dict, i18nReady: true, localeSeq: seq })
-}
 
 export function setI18nReady(ready: boolean): void {
   setAppStore("i18nReady", ready)

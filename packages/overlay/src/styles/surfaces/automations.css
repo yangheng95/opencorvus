@@ -519,8 +519,9 @@
 }
 
 .automation-run-row__error {
+  grid-column: 2 / -1;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--bad);
   font-family: var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -545,11 +546,6 @@
 .automation-run-row__project {
   color: var(--text-muted);
   overflow-wrap: anywhere;
-}
-
-.automation-run-row__error {
-  grid-column: 2 / -1;
-  color: var(--bad);
 }
 
 .automation-form {

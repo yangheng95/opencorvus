@@ -42,9 +42,8 @@
 // populated. The public collectors in `utils/card-tree.ts` keep a direct
 // recursive path for cards without cached aggregates.
 
-import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "../utils/tool"
-import { extractTodos } from "../utils/todos"
-import { timelineOrderKeyTime } from "../utils/timeline-order"
+import { toolNameKey, toolHitText, isAgentDispatchTool } from "../utils/tool"
+import { activityHitTime, extractTodoList } from "../utils/card-activity"
 import {
   collectScreenshotBrowserItemsFromCard,
   mergeScreenshotBrowserItemSets,
@@ -103,13 +102,6 @@ function partText(part: any): string {
   return ""
 }
 
-function extractTodoList(part: any): any[] | null {
-  if (!part || part.type !== "tool") return null
-  const key = toolNameKey(part.tool || "")
-  if (!TODO_TOOLS.has(key)) return null
-  return extractTodos(part.state || {})
-}
-
 /** Newer hit wins by (time, index). Tied null + non-null returns non-null. */
 function pickLater<T extends { time: number; index: number }>(a: T | undefined, b: T | undefined): T | undefined {
   if (!a) return b
@@ -121,10 +113,6 @@ function pickLater<T extends { time: number; index: number }>(a: T | undefined, 
 /** Compute a single card's OWN-LEVEL contributions (parts + toolPart only,
  *  no recursion). Returns a tuple ready to be combined with cached child
  *  aggregates. */
-function activityHitTime(part: any, label: string): number {
-  return timelineOrderKeyTime(part?.orderKey, label)
-}
-
 function ownLevelStats(card: CardNode): {
   counts: ActivityCounts
   latestHit: LatestActivityHit | undefined

@@ -63,7 +63,7 @@ import { WorkspaceSearchPanel } from "./components/WorkspaceSearchPanel"
 import { ProblemsPanel } from "./components/ProblemsPanel"
 import { workspaceProblems, type EditorLocation } from "./services/lsp"
 import { problemCountLabel } from "./utils/problem-label"
-import { removePtySession, terminalTabState, terminalTabStates } from "./services/pty"
+import { removePtySession, terminalTabState } from "./services/pty"
 import { requestWorkspaceSearch } from "./services/workspace-search"
 import { openQuickOpenDialog } from "./components/QuickOpenDialog"
 import {
@@ -72,12 +72,8 @@ import {
   registerRightDockChatComposerBridge,
   sendContextToChat,
 } from "./services/right-dock-chat-bridge"
-import {
-  loadPersistedRightDockProjectState,
-  rightDockPersistenceProjectKey,
-  savePersistedRightDockProjectState,
-  serializeRightDockSnapshot,
-} from "./services/right-dock-persistence"
+import { createRightDockController } from "./services/right-dock-controller"
+import { serializeRightDockSnapshot } from "./services/right-dock-persistence"
 import { currentChangeGroups } from "./services/diff"
 import { currentConversationFileChangeSource, reduceToolFileChangeGroups } from "./utils/file-change-summary"
 import { conversationAgentRecordsForSource } from "./store/conversation-agents"
@@ -2919,151 +2915,87 @@ function OverlayRoot() {
     return active?.panel === "file" ? fileTextShortcutsByTabID()[active.id] : undefined
   }
 
-  let hydratedRightDockKey = ""
-  let restoringRightDockKey = ""
-  let rightDockRestoreSeq = 0
-  let rightDockPersistTimer: ReturnType<typeof setTimeout> | undefined
-  const rightDockPersistReadyKeys = new Set<string>()
-
-  function flushRightDockPersistence(serverUrl: string, directory: string): void {
-    const key = rightDockPersistenceProjectKey(serverUrl, directory)
-    if (!key || !rightDockPersistReadyKeys.has(key) || restoringRightDockKey === key) return
-    const snapshot = serializeRightDockSnapshot({
-      open: untrack(rightDockOpen),
-      expanded: untrack(rightDockExpanded),
-      activeTabID: untrack(rightDockActiveTabID),
-      splitTabID: untrack(rightDockSplitTabID),
-      splitRatio: untrack(rightDockSplitRatio),
-      tabs: untrack(rightDockTabs),
-      fileTargetForTab,
-      browserUrlForTab: (tabID) => untrack(browserPreviewTabUrls)[tabID],
-      terminalInfoForTab: (tabID) => terminalTabState(tabID),
-    })
-    void savePersistedRightDockProjectState(serverUrl, directory, snapshot)
-  }
-
-  createEffect(() => {
-    const connected = appStore.connected
-    const dir = activeDirectory().trim()
-    const serverUrl = settingsStore.serverUrl
-    if (!connected || !dir) return
-    const projectKey = rightDockPersistenceProjectKey(serverUrl, dir)
-    if (!projectKey || projectKey === hydratedRightDockKey) return
-    hydratedRightDockKey = projectKey
-    const seq = ++rightDockRestoreSeq
-    void (async () => {
-      try {
-        const saved = await loadPersistedRightDockProjectState(serverUrl, dir)
-        if (seq !== rightDockRestoreSeq || activeDirectory().trim() !== dir) return
-        if (saved && untrack(rightDockTabs).length === 0 && !untrack(rightDockOpen) && (saved.tabs.length > 0 || saved.open)) {
-          restoringRightDockKey = projectKey
-          const restoredIDs: string[] = []
-          for (const item of saved.tabs) {
-            if (seq !== rightDockRestoreSeq || activeDirectory().trim() !== dir) return
-            if (item.kind === "panel") {
-              openRightDockTab(
-                { id: item.panel, panel: item.panel, ...(item.pinned ? { pinned: true } : {}) },
-                { reveal: false },
-              )
-              restoredIDs.push(item.panel)
-            } else if (item.kind === "browser") {
-              const id = item.taskPreview ? "browser" : `browser:${randomUUID()}`
-              if (item.url && !item.taskPreview) {
-                setBrowserPreviewTabUrls((current) => ({ ...current, [id]: item.url! }))
-              }
-              openRightDockTab(
-                {
-                  id,
-                  panel: "browser",
-                  ...(item.url ? { initialUrl: item.url } : {}),
-                  ...(item.taskPreview ? { taskPreview: true as const } : {}),
-                  ...(item.pinned ? { pinned: true } : {}),
-                },
-                { reveal: false },
-              )
-              restoredIDs.push(id)
-            } else if (item.kind === "terminal") {
-              const id = `terminal:${randomUUID()}`
-              openNewTerminalTab(id, item.profileID, {
-                ptyID: item.ptyID,
-                title: item.title,
-                pinned: item.pinned,
-                reveal: false,
-              })
-              restoredIDs.push(id)
-            } else if (item.kind === "file") {
-              try {
-                if (item.sourceAbsolutePath) {
-                  await openSourceFileEditor(item.sourceAbsolutePath, { directory: dir })
-                } else {
-                  await openFileEditor(item.path, { directory: dir })
-                }
-                const openedID = untrack(activeFileTabID)
-                if (openedID) {
-                  openRightDockTab(
-                    { id: openedID, panel: "file", ...(item.pinned ? { pinned: true } : {}) },
-                    { reveal: false },
-                  )
-                  if (item.pinned) updateRightDockTab(openedID, { pinned: true })
-                  restoredIDs.push(openedID)
-                }
-              } catch {
-                // Skip deleted or unreadable persisted files gracefully.
-              }
-            }
-          }
-          if (seq !== rightDockRestoreSeq || activeDirectory().trim() !== dir) return
-          const targetActiveID = restoredIDs[saved.activeTabIndex] ?? restoredIDs[0] ?? null
-          if (targetActiveID) {
-            selectRightDockTab(targetActiveID)
-            if (targetActiveID.startsWith("file:")) selectFileTab(targetActiveID)
-          }
-          if (saved.splitTabIndex !== undefined) {
-            const targetSplitID = restoredIDs[saved.splitTabIndex]
-            if (targetSplitID && targetSplitID !== targetActiveID) {
-              if (saved.splitRatio !== undefined) setRightDockSplitRatio(saved.splitRatio)
-              openRightDockSplitTab(targetSplitID)
-            }
-          }
-          setRightDockVisible(saved.open)
-          if (saved.open && saved.expanded) setRightDockExpanded(true)
+  const dockProject = createMemo(() => {
+    const directory = activeDirectory().trim()
+    if (appStore.connected && directory) return { directory, serverUrl: settingsStore.serverUrl, authority: captureApiAuthority() }
+  })
+  const dockPersistence = createRightDockController({
+    empty: () => !rightDockTabs().length && !rightDockOpen(),
+    openTab(item) {
+      if (item.kind === "panel") {
+        openRightDockTab(
+          { id: item.panel, panel: item.panel, ...(item.pinned ? { pinned: true } : {}) },
+          { reveal: false },
+        )
+        return item.panel
+      } else if (item.kind === "browser") {
+        const id = item.taskPreview ? "browser" : `browser:${randomUUID()}`
+        if (item.url && !item.taskPreview) {
+          setBrowserPreviewTabUrls((current) => ({ ...current, [id]: item.url! }))
         }
-      } finally {
-        if (restoringRightDockKey === projectKey) restoringRightDockKey = ""
-        if (seq === rightDockRestoreSeq && activeDirectory().trim() === dir) {
-          rightDockPersistReadyKeys.add(projectKey)
-        }
+        openRightDockTab(
+          {
+            id,
+            panel: "browser",
+            ...(item.url ? { initialUrl: item.url } : {}),
+            ...(item.taskPreview ? { taskPreview: true as const } : {}),
+            ...(item.pinned ? { pinned: true } : {}),
+          },
+          { reveal: false },
+        )
+        return id
+      } else {
+        const id = `terminal:${randomUUID()}`
+        openNewTerminalTab(id, item.profileID, {
+          ptyID: item.ptyID,
+          title: item.title,
+          pinned: item.pinned,
+          reveal: false,
+        })
+        return id
       }
-    })()
+    },
+    openFile: (item, scope) => item.sourceAbsolutePath
+      ? openSourceFileEditor(item.sourceAbsolutePath, scope)
+      : openFileEditor(item.path, scope),
+    registerFile(item) {
+      const id = activeFileTabID()
+      if (id) {
+        openRightDockTab({ id, panel: "file", pinned: item.pinned }, { reveal: false })
+        if (item.pinned) updateRightDockTab(id, { pinned: true })
+      }
+      return id
+    },
+    restoreLayout(saved, active, split) {
+      if (active) {
+        selectRightDockTab(active)
+        if (active.startsWith("file:")) selectFileTab(active)
+      }
+      if (split) {
+        if (saved.splitRatio !== undefined) setRightDockSplitRatio(saved.splitRatio)
+        openRightDockSplitTab(split)
+      }
+      setRightDockVisible(saved.open)
+      if (saved.open && saved.expanded) setRightDockExpanded(true)
+    },
   })
-
+  createEffect(() => { void dockPersistence.select(dockProject()) })
   createEffect(() => {
-    const dir = activeDirectory().trim()
-    const serverUrl = settingsStore.serverUrl
-    rightDockOpen()
-    rightDockExpanded()
-    rightDockActiveTabID()
-    rightDockSplitTabID()
-    rightDockSplitRatio()
-    rightDockTabs()
-    openFileTabs()
-    browserPreviewTabUrls()
-    terminalTabStates()
-    const key = rightDockPersistenceProjectKey(serverUrl, dir)
-    if (!key || !rightDockPersistReadyKeys.has(key) || restoringRightDockKey === key) return
-    if (rightDockPersistTimer) clearTimeout(rightDockPersistTimer)
-    rightDockPersistTimer = setTimeout(() => {
-      rightDockPersistTimer = undefined
-      flushRightDockPersistence(serverUrl, dir)
-    }, 250)
+    const project = dockProject()
+    if (!project) return
+    dockPersistence.schedule(project, serializeRightDockSnapshot({
+      open: rightDockOpen(),
+      expanded: rightDockExpanded(),
+      activeTabID: rightDockActiveTabID(),
+      splitTabID: rightDockSplitTabID(),
+      splitRatio: rightDockSplitRatio(),
+      tabs: rightDockTabs(),
+      fileTargetForTab,
+      browserUrlForTab: (tabID) => browserPreviewTabUrls()[tabID],
+      terminalInfoForTab: (tabID) => terminalTabState(tabID),
+    }))
   })
-
-  onCleanup(() => {
-    if (rightDockPersistTimer) {
-      clearTimeout(rightDockPersistTimer)
-      rightDockPersistTimer = undefined
-    }
-  })
+  onCleanup(dockPersistence.dispose)
   const taskBrowserPreview = createTaskBrowserPreviewRead(() => {
     const taskID = activeBrowserPreviewTaskID()
     const directory = activeDirectory().trim()
@@ -3620,7 +3552,7 @@ function OverlayRoot() {
     const splitReq = untrack(fileEditorSplitOpenRequest)
     for (const fileTab of fileTabs) {
       if (!existingIDs.has(fileTab.id)) {
-        const silentRestore = Boolean(restoringRightDockKey)
+        const silentRestore = dockPersistence.restoring()
         const isSplitOpen = !silentRestore && splitReq?.tabID === fileTab.id
         if (!silentRestore) showRightDockForExplicitAction()
         if (isSplitOpen) {
@@ -3723,38 +3655,6 @@ function OverlayRoot() {
       sidebarWidth: settingsStore.sidebarWidth,
     })
     renderRightDockWidth()
-  })
-
-  createEffect(() => {
-    const open = rsiDockOpen()
-    rsiDockExpanded()
-    rsiDockWidth()
-    const dock = document.getElementById("rsiDock")
-    const resizer = document.getElementById("rsiDockResizer")
-    const focused = document.activeElement
-    if (
-      !open &&
-      (dock?.contains(focused) || focused === resizer) &&
-      !untrack(() => dialogStore.config.open)
-    ) {
-      const toggle =
-        document.querySelector<HTMLButtonElement>('[data-ui="chat-header-rsi-dock-toggle"]') ??
-        document.querySelector<HTMLButtonElement>('[data-ui="work-ledger-rsi"]')
-      if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
-        toggle.focus({ preventScroll: true })
-      }
-    }
-    if (dock) {
-      dock.dataset.open = open ? "true" : "false"
-      dock.inert = !open
-      dock.setAttribute("aria-hidden", String(!open))
-    }
-    if (resizer) {
-      resizer.dataset.open = open ? "true" : "false"
-      resizer.setAttribute("aria-hidden", String(!open))
-      resizer.tabIndex = open ? 0 : -1
-    }
-    renderRsiDockWidth()
   })
 
   return (

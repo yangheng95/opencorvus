@@ -285,7 +285,6 @@ export function clearProjectScopeData(): void {
     memoryFiles: [],
     memorySearchMode: false,
     projectMemory: null,
-    criteriaSpecs: [],
   })
 }
 
@@ -882,50 +881,6 @@ export function syncActiveDirectoryApiContext(): string {
   return directory
 }
 
-// ── Recent directories ──
-
-const RECENT_DIRS_KEY = "oc_recent_directories"
-const MAX_RECENT_DIRS = 10
-
-/**
- * Load the recent-directories list from localStorage.
- * Returns a plain array of trimmed path strings.
- */
-export function loadRecentDirectories(): string[] {
-  try {
-    const raw = localStorage.getItem(RECENT_DIRS_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter((d) => typeof d === "string" && (d as string).trim()) : []
-  } catch {
-    return []
-  }
-}
-
-/**
- * Persist the given array of directory paths to localStorage.
- */
-export function saveRecentDirectories(dirs: string[]): void {
-  try {
-    localStorage.setItem(RECENT_DIRS_KEY, JSON.stringify(dirs))
-  } catch {
-    /* ignore quota errors */
-  }
-}
-
-/**
- * Prepend `dir` to the recent-directories list (deduplicating by case-
- * insensitive comparison) and persist.
- */
-export function addRecentDirectory(dir: string): void {
-  if (!dir || typeof dir !== "string") return
-  const normalized = dir.trim()
-  if (!normalized) return
-  const dirs = loadRecentDirectories().filter((d) => d.toLowerCase() !== normalized.toLowerCase())
-  dirs.unshift(normalized)
-  saveRecentDirectories(dirs.slice(0, MAX_RECENT_DIRS))
-}
-
 export async function loadDiscoveredProjects(authority = captureApiAuthority()): Promise<ProjectDiscovery> {
   const result = await apiJson("global/projects/discover", { authority })
   const root = typeof result?.root === "string" ? result.root : ""
@@ -1203,7 +1158,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
 
   if (!owns()) return false
 
-  if (options.save === true && next) addRecentDirectory(next)
 
   // Capture epoch before entering async phase — if another applyDirectory
   // call supersedes us while we await, our epoch will be stale.

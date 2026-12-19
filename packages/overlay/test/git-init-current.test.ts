@@ -15,11 +15,6 @@ mock.module("../src/services/app-dialog", () => ({
 }))
 
 mock.module("../src/services/config", () => ({
-  checkConfig: () => ({}),
-  hasExplicitChecks: () => false,
-  checkCanToggle: () => true,
-  checkSelectionConfig: () => undefined,
-  buildCheckConfigFromSpecs: () => ({}),
   patchConfig: async () => ({}),
   modelContextID: () => "",
   sessionConfigRefreshToken: () => 0,

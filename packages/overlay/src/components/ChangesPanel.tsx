@@ -8,16 +8,14 @@ import { GitDrawers, type GitMutation } from "./GitDrawers"
 import { showAppDialog } from "../services/app-dialog"
 import { stageVcs, unstageVcs, discardVcs, createVcsBranch, loadVcsStatus } from "../services/meta"
 import type { GitReviewActions } from "../services/diff"
-import { activeSessionID, activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
+import { activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
 import {
-  commitVcsChanges,
   loadVcsBranches,
-  pushVcsBranch,
-  streamVcsCommitMessage,
   switchVcsBranch,
   type VcsBranch,
 } from "../services/meta"
-import type { StreamHandle } from "../services/host-transport"
+import { VcsCommitForm } from "./VcsCommitForm"
+import { createVcsCommitController, ownsCommitScope } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
 import {
   changeGroupsRevisionKey,
@@ -71,17 +69,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
   const [scopeMode, setScopeMode] = createSignal<ReviewScopeMode>("session")
   const [userPickedScope, setUserPickedScope] = createSignal(false)
   const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
-  const [commitDrawerOpen, setCommitDrawerOpen] = createSignal(false)
   const [branchName, setBranchName] = createSignal("")
   const [writing, setWriting] = createSignal(false)
-  const [commitMessage, setCommitMessage] = createSignal("")
-  const [generatingMessage, setGeneratingMessage] = createSignal(false)
-  const [committing, setCommitting] = createSignal(false)
-  const [commitFeedback, setCommitFeedback] = createSignal<{
-    tone: "success" | "error"
-    message: string
-    details?: string
-  } | null>(null)
   const [branches, setBranches] = createSignal<VcsBranch[]>([])
   const [branchMenuOpen, setBranchMenuOpen] = createSignal(false)
   const [branchesLoading, setBranchesLoading] = createSignal(false)
@@ -93,24 +82,13 @@ export function ChangesPanel(props: ChangesPanelProps) {
     details?: string
   } | null>(null)
   let branchAbortController: AbortController | undefined
-  let commitStreamHandle: StreamHandle | undefined
-  let commitStreamController: AbortController | undefined
-
-  function stopCommitMessageStream(): void {
-    commitStreamController?.abort()
-    commitStreamController = undefined
-    commitStreamHandle?.close("consumer-dispose")
-    commitStreamHandle = undefined
-    setGeneratingMessage(false)
-  }
-
   onCleanup(() => {
-    stopCommitMessageStream()
     branchAbortController?.abort()
     branchAbortController = undefined
   })
 
   const selectScope = (next: ReviewScopeMode) => {
+    if (next !== "git") git.close()
     setUserPickedScope(true)
     setScopeMode(next)
   }
@@ -124,18 +102,18 @@ export function ChangesPanel(props: ChangesPanelProps) {
     void boardStore.selectedSource?.kind
     void boardStore.selectedSource?.id
     void projectDirectory()
-    stopCommitMessageStream()
+    void captureApiAuthority().revision
+    void boardStore.selectEpoch
+    setWriting(false)
     branchAbortController?.abort()
     branchAbortController = undefined
+    setBranchMenuOpen(false)
     setBranches([])
     setBranchName("")
     setBranchesLoading(false)
     setBranchesError(null)
     setSwitchingBranch(false)
     setBranchFeedback(null)
-    setCommitDrawerOpen(false)
-    setCommitMessage("")
-    setCommitFeedback(null)
     setUserPickedScope(false)
     setScopeMode("session")
   })
@@ -194,7 +172,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     if (!panelActive() || mode === "session") return false
     const directory = projectDirectory()
     if (!directory) return false
-    return JSON.stringify([captureApiAuthority().revision, directory, mode, vcsRefreshToken()])
+    return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, directory, mode, vcsRefreshToken()])
   })
 
   const [resolvedVcsGroups, { refetch: refetchVcs }] = createResource(vcsRequestKey, async (key) => {
@@ -222,12 +200,22 @@ export function ChangesPanel(props: ChangesPanelProps) {
     return resolved?.key === vcsRequestKey() ? resolved.groups : []
   })
 
-  const busy = () => writing() || committing() || switchingBranch()
+  const git = createVcsCommitController({
+    directory: projectDirectory,
+    blocked: () => writing() || switchingBranch(),
+    reviewScope: () => {
+      const data = resolvedVcsGroups.error || resolvedVcsGroups.loading ? undefined : resolvedVcsGroups()
+      if (!data || data.key !== vcsRequestKey() || !data.status.length) return
+      return data.status.some(item => item.staged) ? "staged" : "all"
+    },
+    onCommitted: () => setVcsRefreshToken(value => value + 1),
+  })
+  const busy = () => writing() || git.busy() || switchingBranch()
   const runGit: GitMutation = async (write, confirm) => {
     const directory = projectDirectory()
-    const revision = captureApiAuthority().revision
+    const owner = { directory, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
     if (!directory || busy()) return false
-    const owns = () => directory === projectDirectory() && captureApiAuthority().revision === revision
+    const owns = () => ownsCommitScope(owner, projectDirectory())
     setWriting(true)
     setBranchFeedback(null)
     try {
@@ -238,15 +226,17 @@ export function ChangesPanel(props: ChangesPanelProps) {
         })
         if (!result.confirmed || !owns()) return false
       }
-      stopCommitMessageStream()
+      git.stop()
       await write(directory)
       return owns()
     } catch (error) {
       if (owns()) setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
       return false
     } finally {
-      setWriting(false)
-      if (owns()) setVcsRefreshToken(value => value + 1)
+      if (owns()) {
+        setWriting(false)
+        setVcsRefreshToken(value => value + 1)
+      }
     }
   }
   const gitActions: GitReviewActions = {
@@ -283,9 +273,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
   }
 
   const vcsBranchLabel = createMemo(() => {
-    const dir = projectDirectory()
-    if (!dir || boardStore.vcsDirectory !== dir) return ""
-    const info = boardStore.vcs as { initialized?: boolean; branch?: string; commit?: string } | null
+    const info = git.info()
     if (!info?.initialized) return ""
     return info.branch || (info.commit ? info.commit.slice(0, 8) : "")
   })
@@ -315,23 +303,28 @@ export function ChangesPanel(props: ChangesPanelProps) {
   async function handleSwitchBranch(branch: string): Promise<void> {
     const dir = projectDirectory()
     if (!dir || busy()) return
+    const owner = { directory: dir, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
+    const owns = () => ownsCommitScope(owner, projectDirectory())
+    git.stop()
     setSwitchingBranch(true)
     setBranchFeedback(null)
     try {
-      await switchVcsBranch(branch, dir, captureApiAuthority())
+      await switchVcsBranch(branch, dir, owner.authority)
+      if (!owns()) return
       setBranchFeedback({
         tone: "success",
         message: t("diff.branch.switched", { branch }),
       })
       setVcsRefreshToken((value) => value + 1)
     } catch (error) {
+      if (!owns()) return
       setBranchFeedback({
         tone: "error",
         message: t("diff.branch.switch_failed", { branch }),
         details: formatErrorDetails(error),
       })
     } finally {
-      setSwitchingBranch(false)
+      if (owns()) setSwitchingBranch(false)
     }
   }
 
@@ -339,79 +332,6 @@ export function ChangesPanel(props: ChangesPanelProps) {
     if (scopeMode() !== "git" || !projectDirectory()) return false
     return groups().some((group) => group.changes.length > 0)
   })
-
-  function handleGenerateCommitMessage(): void {
-    if (generatingMessage()) {
-      stopCommitMessageStream()
-      return
-    }
-    const dir = projectDirectory()
-    if (!dir) return
-    stopCommitMessageStream()
-    const controller = new AbortController()
-    commitStreamController = controller
-    setGeneratingMessage(true)
-    setCommitFeedback(null)
-    setCommitMessage("")
-    let accumulated = ""
-    commitStreamHandle = streamVcsCommitMessage({
-      taskID: activeTaskID() || undefined,
-      sessionID: activeSessionID() || undefined,
-      signal: controller.signal,
-      onDelta: (delta) => {
-        if (commitStreamController !== controller) return
-        accumulated += delta
-        setCommitMessage(accumulated)
-      },
-      onDone: (message) => {
-        if (commitStreamController !== controller) return
-        setCommitMessage(message || accumulated)
-        stopCommitMessageStream()
-      },
-      onError: (error) => {
-        if (commitStreamController !== controller) return
-        setCommitFeedback({
-          tone: "error",
-          message: t("diff.commit.generate_failed"),
-          details: formatErrorDetails(error),
-        })
-        stopCommitMessageStream()
-      },
-    })
-  }
-
-  async function handleCommit(andPush: boolean): Promise<void> {
-    const dir = projectDirectory()
-    const message = commitMessage().trim()
-    if (!dir || !message || busy() || resolvedVcsGroups.loading) return
-    stopCommitMessageStream()
-    setCommitting(true)
-    setCommitFeedback(null)
-    const info = boardStore.vcsDirectory === dir ? (boardStore.vcs as { branch?: string } | null) : null
-    const expectedBranch = info?.branch ?? null
-    try {
-      const result = await commitVcsChanges(message, dir, expectedBranch)
-      if (andPush) {
-        await pushVcsBranch(dir, expectedBranch)
-      }
-      setCommitMessage("")
-      setCommitFeedback({
-        tone: "success",
-        message: t(andPush ? "diff.commit.pushed" : "diff.commit.committed", {
-          hash: result.commit.slice(0, 8),
-        }),
-      })
-      setVcsRefreshToken((value) => value + 1)
-    } catch (error) {
-      setCommitFeedback({
-        tone: "error",
-        message: t(andPush ? "diff.commit.push_failed" : "diff.commit.failed"),
-        details: formatErrorDetails(error),
-      })
-    } finally {
-      setCommitting(false)
-    }
-  }
 
   // When opening Review on a conversation with no edits yet in a dirty Git repo,
   // automatically present live Git working-tree changes unless the user explicitly chose a scope.
@@ -529,19 +449,17 @@ export function ChangesPanel(props: ChangesPanelProps) {
               </DropdownMenu.Root>
             )}
           </Show>
-          <Show when={canCommitGitChanges() || commitDrawerOpen()}>
+          <Show when={canCommitGitChanges() || git.open()}>
             <Button
               type="button"
-              variant={commitDrawerOpen() ? "solid" : "outline"}
+              variant={git.open() ? "solid" : "outline"}
               size="sm"
-              tone={commitDrawerOpen() ? "accent" : "neutral"}
+              tone={git.open() ? "accent" : "neutral"}
               data-ui="changes-commit-toggle"
-              aria-expanded={commitDrawerOpen()}
+              aria-expanded={git.open()}
               title={t("diff.commit.toggle_hint")}
-              onClick={() => {
-                setCommitFeedback(null)
-                setCommitDrawerOpen((open) => !open)
-              }}
+              disabled={!git.open() && (!git.info() || busy() || !git.scope())}
+              onClick={() => git.open() ? git.close() : git.show()}
             >
               <Icon name="check" size="compact" />
               <span>{t("diff.commit.button")}</span>
@@ -588,73 +506,9 @@ export function ChangesPanel(props: ChangesPanelProps) {
       <Show when={panelActive() && scopeMode() === "git" && !prerequisiteNotice() && projectDirectory()} keyed>
         {dir => <GitDrawers directory={dir} revision={vcsRefreshToken()} busy={busy()} run={runGit} />}
       </Show>
-      <Show when={scopeMode() === "git" && commitDrawerOpen()}>
+      <Show when={scopeMode() === "git" && git.open()}>
         <div class="changes-commit-drawer" data-ui="changes-commit-drawer">
-          <div class="changes-commit-drawer__header">
-            <span class="changes-commit-drawer__title">{t(groups().some(group => group.gitScope === "staged" && group.changes.length)
-              ? "git_review.commit_staged" : "git_review.commit_all")}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              tone={generatingMessage() ? "danger" : "accent"}
-              data-ui="changes-commit-generate"
-              disabled={committing()}
-              onClick={handleGenerateCommitMessage}
-            >
-              <Icon name={generatingMessage() ? "stop" : "mission"} size="compact" />
-              <span>{t(generatingMessage() ? "common.stop" : "diff.commit.generate")}</span>
-            </Button>
-          </div>
-          <textarea
-            class="changes-commit-drawer__input"
-            data-ui="changes-commit-input"
-            rows={3}
-            value={commitMessage()}
-            placeholder={t("diff.commit.placeholder")}
-            aria-label={t("diff.commit.placeholder")}
-            disabled={committing()}
-            onInput={(event) => setCommitMessage(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault()
-                void handleCommit(false)
-              }
-            }}
-          />
-          <div class="changes-commit-drawer__actions">
-            <Button
-              type="button"
-              variant="solid"
-              size="sm"
-              tone="accent"
-              data-ui="changes-commit-submit"
-              disabled={!commitMessage().trim() || busy() || generatingMessage()}
-              aria-busy={committing() || undefined}
-              onClick={() => void handleCommit(false)}
-            >
-              <span>{t("diff.commit.button")}</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              tone="neutral"
-              data-ui="changes-commit-push"
-              disabled={!commitMessage().trim() || busy() || generatingMessage()}
-              onClick={() => void handleCommit(true)}
-            >
-              <Icon name="arrow-up-right" size="compact" />
-              <span>{t("diff.commit.commit_and_push")}</span>
-            </Button>
-          </div>
-          <Show when={commitFeedback()}>
-            {(feedback) => (
-              <Feedback tone={feedback().tone} details={feedback().details}>
-                {feedback().message}
-              </Feedback>
-            )}
-          </Show>
+          <VcsCommitForm controller={git} branchLabel={vcsBranchLabel()} drawer />
         </div>
       </Show>
       <Show when={panelActive() && scopeMode() === "session" && hasOlderConversationHistory()}>

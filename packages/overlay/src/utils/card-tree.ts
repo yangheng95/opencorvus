@@ -15,10 +15,10 @@ import type {
   ActivityCounts as StoreActivityCounts,
 } from "../store/card-tree"
 import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
-import { extractTodos, summarizeTodos, type TodoSummary } from "./todos"
+import { summarizeTodos, type TodoSummary } from "./todos"
 import { isBoundaryMessagePart, isCardBodyMessagePart } from "./message-part"
 import { isGoalControllerMessage, normalizeAgentRole } from "./message"
-import { timelineOrderKeyTime } from "./timeline-order"
+import { activityHitTime, extractTodoList } from "./card-activity"
 import { partitionCardMessageRuns } from "./card-message-run"
 
 export type { CardNode, CardKind, CardStatus, BoundaryPart } from "../store/card-tree"
@@ -247,10 +247,6 @@ interface LatestHit {
   text: string
 }
 
-function activityHitTime(part: any, label: string): number {
-  return timelineOrderKeyTime(part?.orderKey, label)
-}
-
 function gatherLatest(node: CardNode, hits: LatestHit[]): void {
   if (!node) return
   if (node.kind === "tool" && node.toolPart) {
@@ -435,13 +431,6 @@ export function collectActivityCounts(node: CardNode): ActivityCounts {
 // the header then skips the third row entirely.
 
 export type { TodoSummary } from "./todos"
-
-function extractTodoList(part: any): any[] | null {
-  if (!part || part.type !== "tool") return null
-  const key = toolNameKey(part.tool || "")
-  if (!TODO_TOOLS.has(key)) return null
-  return extractTodos(part.state || {})
-}
 
 interface TodoHit {
   time: number

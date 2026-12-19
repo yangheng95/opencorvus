@@ -1,17 +1,12 @@
-import { createContext, createEffect, createMemo, createResource, createSignal, For, type JSX, onCleanup, Show, useContext } from "solid-js"
-import { captureApiAuthority } from "../services/api-state"
+import { createContext, createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show, useContext } from "solid-js"
+import { createBrowserLiveStream, createBrowserSessions, ownsBrowserTarget, type LiveTarget } from "../services/browser-live-stream"
 import { Popover } from "./ui/Popover"
 import { Icon } from "./ui/Icon"
 import {
-  listBrowserSessions,
-  openBrowserScreencastStream,
   returnBrowserControl,
   takeOverBrowser,
   type BrowserOwnership,
-  type BrowserScreencastFrame,
 } from "../services/browser"
-import { listenCompletedConversationTools } from "../services/subagent-conversation"
-import { listenNativeControlChanges } from "../services/native-control-events"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -25,34 +20,6 @@ export interface BrowserLiveViewProps {
   browserSessionID: string
   mode?: string
   url?: string
-}
-
-export function createBrowserSessions(sessionID: () => string, directory?: () => string) {
-  const scope = createMemo(() => {
-    const id = sessionID()
-    return id ? { id, authority: captureApiAuthority(), directory: directory?.() } : undefined
-  })
-  const [sessions, { refetch, mutate }] = createResource(scope, async (key) => ({
-    key,
-    items: (await listBrowserSessions(key.id, key.authority, key.directory)).filter((item) => item.ownerSessionID === key.id),
-  }))
-  const items = createMemo(() => {
-    const result = sessions.error ? undefined : sessions()
-    return result && result.key === scope() ? result.items : []
-  })
-  createEffect(() => {
-    const key = scope()
-    if (!key) return
-    onCleanup(listenCompletedConversationTools(
-      key.id, ["browser_session", "browser_act", "browser_observe", "browser_eval"], refetch,
-    ))
-  })
-  function update(state: BrowserOwnership) {
-    mutate((current) => current && current.key === scope() && current.key.id === state.ownerSessionID
-      ? { ...current, items: current.items.map((item) => item.sessionId === state.sessionId ? state : item) }
-      : current)
-  }
-  return { scope, items, refetch, update, loading: () => sessions.loading, error: () => sessions.error }
 }
 
 const BrowserSessions = createContext<ReturnType<typeof createBrowserSessions>>()
@@ -96,66 +63,52 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const ownership = createMemo(() => sessions().items().find((item) => item.sessionId === props.browserSessionID))
   const refetch = () => sessions().refetch()
   const sessionActive = createMemo(() => Boolean(ownership()))
-  createEffect(() => {
-    if (!sessionActive()) return
-    onCleanup(listenNativeControlChanges(props.sessionID, { kind: "browser", refresh: sessions().refetch }))
-  })
   const [operation, setOperation] = createSignal<"takeover" | "return">()
   const [operationError, setOperationError] = createSignal("")
   const [liveEnabled, setLiveEnabled] = createSignal(false)
-  const [streamState, setStreamState] = createSignal<"idle" | "connecting" | "streaming" | "error">("idle")
-  const [streamError, setStreamError] = createSignal("")
-  const [latestFrame, setLatestFrame] = createSignal<BrowserScreencastFrame | null>(null)
-
-  createEffect(() => {
-    const enabled = liveEnabled() && sessionActive()
-    const id = props.browserSessionID
-    setLatestFrame(null)
-    if (!enabled || !id) {
-      setStreamState("idle")
-      return
+  const target = createMemo(() => {
+    const key = sessions().scope()
+    if (key && props.browserSessionID) return {
+      sessionID: key.id, browserSessionID: props.browserSessionID, authority: key.authority, directory: key.directory,
     }
-    setStreamState("connecting")
-    setStreamError("")
-    let disposed = false
-    let failed = false
-    const handle = openBrowserScreencastStream({ sessionID: props.sessionID, browserSessionID: id }, {
-      onFrame: (frame) => {
-        if (disposed) return
-        setStreamState("streaming")
-        setLatestFrame(frame)
-      },
-      onError: (err) => {
-        if (disposed) return
-        failed = true
-        setLatestFrame(null)
-        setStreamState("error")
-        setStreamError(errorMessage(err))
-      },
-      onClose: () => {
-        if (disposed || failed) return
+  })
+  const live = createBrowserLiveStream(() => liveEnabled() && sessionActive() ? target() : undefined, {
+    close(_, failed) {
+      if (!failed) {
         setLiveEnabled(false)
         void refetch()
-      },
-    })
-    onCleanup(() => {
-      disposed = true
-      handle.close("consumer-dispose")
-    })
+      }
+    },
   })
+  const latestFrame = live.frame
+  const streamState = () => live.error() ? "error" : latestFrame() ? "streaming" : "connecting"
+  let operationID = 0
+  function retireOperation() {
+    operationID++
+    setOperation()
+    setOperationError("")
+  }
+  createEffect(() => {
+    target()
+    retireOperation()
+  })
+  onCleanup(retireOperation)
 
-  async function run(kind: "takeover" | "return", action: () => Promise<BrowserOwnership>) {
+  async function run(kind: "takeover" | "return", action: (target: LiveTarget) => Promise<BrowserOwnership>) {
     const origin = sessions()
-    const key = origin.scope()
+    const owner = target()
+    if (!owner || operation()) return
+    const id = ++operationID
+    const current = () => operationID === id && origin === sessions() && ownsBrowserTarget(owner, target())
     setOperation(kind)
     setOperationError("")
     try {
-      const updated = await action()
-      if (key === origin.scope()) origin.update(updated)
+      const updated = await action(owner)
+      if (current() && updated.sessionId === owner.browserSessionID) origin.update(updated)
     } catch (error) {
-      setOperationError(errorMessage(error))
+      if (current()) setOperationError(errorMessage(error))
     } finally {
-      setOperation()
+      if (current()) setOperation()
     }
   }
 
@@ -236,7 +189,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
                 size="sm"
                 tone="accent"
                 disabled={Boolean(operation()) || sessions().loading()}
-                onClick={() => run("takeover", () => takeOverBrowser(props))}
+                onClick={() => run("takeover", takeOverBrowser)}
               >
                 {operation() === "takeover" ? t("browser.live.switching") : t("browser.live.takeover")}
               </Button>
@@ -248,7 +201,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
               size="sm"
               tone="accent"
               disabled={Boolean(operation()) || sessions().loading()}
-              onClick={() => run("return", () => returnBrowserControl(props))}
+              onClick={() => run("return", returnBrowserControl)}
             >
               {operation() === "return" ? t("browser.live.switching") : t("browser.live.return")}
             </Button>
@@ -274,7 +227,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
             fallback={
               <div class="browser-live-surface__placeholder">
                 {streamState() === "error"
-                  ? t("browser.live.stream_failed", { error: streamError() })
+                  ? t("browser.live.stream_failed", { error: live.error()?.message ?? "" })
                   : t("browser.live.connecting")}
               </div>
             }
@@ -283,7 +236,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
               <>
                 <img
                   class="browser-live-surface__frame"
-                  src={`data:image/${frame().format};base64,${frame().dataBase64}`}
+                  src={`data:${frame().mimeType};base64,${frame().dataBase64}`}
                   alt={t("browser.live.frame_alt", { url: frame().url || props.browserSessionID })}
                 />
                 <Show when={frame().width > 0 && frame().height > 0}>

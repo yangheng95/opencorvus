@@ -203,10 +203,14 @@ test("saved session and immutable build observations retain their actual file de
   expect(savedSessionChangeGroups([{ file, status: "modified" }], "ses_saved")[0].changes[0]).toMatchObject({
     file, openPath: file, evidence: { kind: "incomplete", reason: "saved_session_flags_missing" },
   })
-  expect(immutableBuildChangeGroups({ artifacts: [{ id: "build_original", kind: "build_host_observation", payload: {
-    task_id: "tsk_original", session_id: "ses_build", diffs: [{ file, status: "added", is_binary: false,
-      before: null, after: { oid: "a".repeat(40), bytes: 1 }, additions: 1, deletions: 0 }],
-  } }] })[0].changes[0]).toMatchObject({ file, openPath: file, status: "added", evidence: { kind: "complete" } })
+  expect(immutableBuildChangeGroups({
+    sessionInvocationTopology: { nodes: [{ sessionID: "ses_build", agent: "implementation-engineer" }] },
+    buildObservations: [{
+      id: "build_original", task_id: "tsk_original", session_id: "ses_build",
+      diffs: [{ file, status: "added", is_binary: false,
+        before: null, after: { oid: "a".repeat(40), bytes: 1 }, additions: 1, deletions: 0 }],
+    }],
+  })[0].changes[0]).toMatchObject({ file, openPath: file, status: "added", evidence: { kind: "complete" } })
 })
 
 test("saved session comparisons retain verified text, empty files and binary evidence", () => {

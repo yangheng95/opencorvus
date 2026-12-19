@@ -1,11 +1,12 @@
 // Observed comparison evidence and immutable content authority.
+import type { VcsDiffData, VcsDiffResponse, VcsStageData } from "@opencorvus-ai/sdk"
 import { boardStore } from "../store/board"
 import type { FileChange, FileChangeReceipt } from "../components/DiffView"
 import { apiJson, apiRequest, ApiError, captureApiAuthority, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
 import { taskScopedPath } from "./task-path"
 import { taskOwningDirectory } from "./task-directory"
-import { toolFileChangesFromState } from "../utils/tool-file-changes"
+import { record, toolFileChangesFromState } from "../utils/tool-file-changes"
 import { readToolPart } from "./tool-part"
 const BUILD_OBSERVATION_CONTENT_CHUNK_BYTES = 256 * 1024
 export interface DiffTarget {
@@ -85,9 +86,6 @@ export function changeGroupsRevisionKey(groups: readonly ChangeGroup[]): string 
 }
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined
-}
-function record(value: unknown): value is Record<string, any> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
 }
 function status(value: unknown): FileChange["status"] {
   return value === "added" || value === "deleted" || value === "modified" ? value : undefined
@@ -177,15 +175,14 @@ function immutableBuildIntervalSignature(group: ChangeGroup): string | undefined
 export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
   if (!record(board) || !Array.isArray(board.buildObservations)) return []
   const nodes = new Map<string, any>(board.sessionInvocationTopology.nodes.map((node: any) => [node.sessionID, node]))
-  const rawGroups = board.buildObservations.flatMap((artifact: any): ChangeGroup[] => {
-    const payload = artifact
+  const rawGroups = board.buildObservations.flatMap((payload: any): ChangeGroup[] => {
     const sessionID = text(payload.session_id)
     const node = sessionID ? nodes.get(sessionID) : undefined
     const changes: FileChange[] = (Array.isArray(payload.diffs) ? payload.diffs : []).flatMap(
       (item: any, fileIndex: number): FileChange[] => {
         if (!record(item) || !text(item.file)) return []
         const file = item.file
-        const receipts = [{ artifactID: artifact.id, fileIndex }]
+        const receipts = [{ artifactID: payload.id, fileIndex }]
         const beforeObject = object(item.before),
           afterObject = object(item.after),
           physical = status(item.status)
@@ -218,10 +215,10 @@ export function immutableBuildChangeGroups(board: unknown): ChangeGroup[] {
     return changes.length
       ? [
           {
-            id: `artifact:${artifact.id}`,
+            id: `artifact:${payload.id}`,
             observationKind: "immutable_build_interval",
             taskID: text(payload.task_id) ?? text(board.task?.id),
-            artifactID: artifact.id,
+            artifactID: payload.id,
             sessionID,
             agentID: text(node?.agent),
             commitRef: text(payload.contribution_commit_ref),
@@ -427,22 +424,15 @@ async function readObservedTextSide(input: {
   return textChunks.join("")
 }
 
-export type GitScope = "staged" | "unstaged"
-export type VcsDiffMode = "git" | "branch" | GitScope
+export type VcsDiffMode = NonNullable<NonNullable<VcsDiffData["query"]>["mode"]>
+export type GitScope = Extract<VcsDiffMode, "staged" | "unstaged">
 export interface GitReviewActions {
   busy: boolean
-  index: (scope: GitScope, input: { paths: string[] } | { patch: string }) => void
+  index: (scope: GitScope, input: VcsStageData["body"]) => void
   discard: (file: string) => void
 }
 
-export interface VcsFileDiffEntry {
-  file: string
-  patch?: string
-  patchTruncated?: boolean
-  additions: number
-  deletions: number
-  status?: "added" | "deleted" | "modified"
-}
+export type VcsFileDiffEntry = VcsDiffResponse[number]
 
 /**
  * Reconstruct before/after text from a unified diff patch produced by `GET /vcs/diff`.
@@ -583,9 +573,9 @@ export async function loadVcsDiffChangeGroups(input: {
   const authority = input.authority ?? captureApiAuthority()
   const basePath = projectScopedPath("vcs/diff", directory)
   const separator = basePath.includes("?") ? "&" : "?"
-  const entries = (await apiJson(`${basePath}${separator}mode=${encodeURIComponent(input.mode)}`, {
+  const entries = await apiJson<VcsDiffResponse>(`${basePath}${separator}mode=${encodeURIComponent(input.mode)}`, {
     authority,
     signal: input.signal,
-  })) as VcsFileDiffEntry[]
+  })
   return vcsDiffToChangeGroups(entries, input.mode, directory)
 }

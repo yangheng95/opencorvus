@@ -38,6 +38,7 @@ import {
 import { resetSelectedLiveCursor, selectedLiveReplayQuery } from "./selected-stream-cursor"
 import { AppLog } from "../utils/log"
 import {
+  eventProperties,
   pauseSelectedTaskSseActivity,
   recordSelectedTaskSseEventActivity,
   selectedTaskSseActivityStatus,
@@ -114,14 +115,6 @@ function payloadKeyDiagnostic(properties: Record<string, any>): Record<string, u
     total: keys.length,
     truncated: Math.max(0, keys.length - SSE_DISPATCH_PAYLOAD_KEY_LIMIT),
   }
-}
-
-function eventProperties(event: any): Record<string, any> {
-  const properties = event?.properties
-  if (properties && typeof properties === "object" && !Array.isArray(properties)) return properties
-  const payload = event?.payload
-  if (payload && typeof payload === "object" && !Array.isArray(payload)) return payload
-  return {}
 }
 
 function selectedTaskRuntimeKey(taskID: string): string {

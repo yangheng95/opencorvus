@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
-import { fetchTaskTrace } from "../src/services/trace"
+import { renewApiAuthority } from "../src/services/api-state"
+import { fetchSessionTrace, fetchTaskTrace, invalidateTraceCache } from "../src/services/trace"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 
@@ -52,4 +53,21 @@ test("fetchTaskTrace returns explicit error result on malformed response", async
   expect(result.ok === false ? result.error : "").toContain("events must be an array")
   expect(captured?.path).toBe("task/task_1/trace")
   expect(captured?.query?.directory).toBe(DIRECTORY)
+})
+
+test("trace reads share canonical paths within one connection and rotate with its authority", async () => {
+  invalidateTraceCache()
+  let read = 0
+  __setHostTransportForTest(fakeTransport(() => ({
+    status: 200, ok: true, headers: {}, body: { events: [], traceDir: "trace-" + ++read, enabled: true },
+  })))
+  const task = (directory = DIRECTORY, taskID = "shared") => fetchTaskTrace({ taskID, directory })
+  expect((await task()).traceDir).toBe("trace-1")
+  expect((await task("d:/repo/trace/")).traceDir).toBe("trace-1")
+  expect((await fetchSessionTrace({ sessionID: "shared", directory: DIRECTORY })).traceDir).toBe("trace-2")
+  expect((await task("D:/other")).traceDir).toBe("trace-3")
+  renewApiAuthority()
+  expect((await task()).traceDir).toBe("trace-4")
+  for (let i = 0; i < 8; i++) await task(DIRECTORY, "task-" + i)
+  expect((await task()).traceDir).toBe("trace-13")
 })

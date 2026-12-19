@@ -29,10 +29,16 @@ afterEach(() => {
   applySettings({ ...DEFAULT_SETTINGS })
 })
 
-const accepted = { commit: "accepted-commit", info: { branch: "accepted-branch" } }
+const accepted = {
+  commit: "accepted-commit",
+  info: {
+    branch: "accepted-branch", commit: "accepted-commit", initialized: true, hasRemote: true,
+    clean: true, dirty: false, staged: 0, modified: 0, untracked: 0, conflicts: 0, ahead: 1, behind: 0,
+  },
+} satisfies import("@opencorvus-ai/sdk").VcsCommitResult
 const actions = [
-  { action: "commit", route: "vcs/commit", invoke: () => commitVcsChanges("exact message", DIRECTORY, "accepted-branch"), result: accepted },
-  { action: "push", route: "vcs/push", invoke: () => pushVcsBranch(DIRECTORY, "accepted-branch"), result: undefined },
+  { action: "commit", route: "vcs/commit", invoke: () => commitVcsChanges({ message: "exact message", expectedBranch: "accepted-branch", stageAll: false }, DIRECTORY, captureApiAuthority()), result: accepted },
+  { action: "push", route: "vcs/push", invoke: () => pushVcsBranch(DIRECTORY, { expectedBranch: "accepted-branch" }, captureApiAuthority()), result: undefined },
   { action: "switch-branch", route: "vcs/branch", invoke: () => switchVcsBranch("accepted-branch", DIRECTORY), result: undefined },
 ] as const
 
@@ -114,8 +120,8 @@ test("accepted commit metadata failure permits the separately accepted push and 
     return ok(refreshed)
   })
   const authority = captureApiAuthority()
-  const result = await commitVcsChanges("exact message", DIRECTORY, "accepted-branch", authority)
-  await pushVcsBranch(DIRECTORY, "accepted-branch", authority)
+  const result = await commitVcsChanges({ message: "exact message", expectedBranch: "accepted-branch", stageAll: false }, DIRECTORY, authority)
+  await pushVcsBranch(DIRECTORY, { expectedBranch: "accepted-branch" }, authority)
   expect(result).toBe(accepted)
   expect(requests).toEqual(["vcs/commit", "path", "vcs", "vcs/push", "path", "vcs"])
   expect({ vcs: boardStore.vcs, directory: boardStore.vcsDirectory, error: boardStore.vcsError, loading: boardStore.vcsLoading }).toEqual({ vcs: refreshed, directory: DIRECTORY, error: null, loading: false })
@@ -203,6 +209,7 @@ describe("VCS action service", () => {
     const requests: TransportRequest[] = []
     const refreshed = {
       initialized: true,
+      hasRemote: true,
       branch: "feature/environment",
       commit: "abcd1234",
       clean: true,
@@ -235,14 +242,14 @@ describe("VCS action service", () => {
     configureApi({ directory: DIRECTORY })
     __setHostTransportForTest(transport)
 
-    const result = await commitVcsChanges("  Refine environment controls  ", DIRECTORY, "feature/environment")
+    const result = await commitVcsChanges({ message: "  Refine environment controls  ", expectedBranch: "feature/environment", stageAll: false }, DIRECTORY, captureApiAuthority())
 
     expect(result.commit).toBe("abcd1234")
     expect(requests[0]).toMatchObject({
       path: "vcs/commit",
       method: "POST",
       query: { directory: DIRECTORY },
-      body: { kind: "json", value: { message: "Refine environment controls", expectedBranch: "feature/environment" } },
+      body: { kind: "json", value: { message: "Refine environment controls", expectedBranch: "feature/environment", stageAll: false } },
       timeoutMilliseconds: null,
     })
     expect(
@@ -258,6 +265,7 @@ describe("VCS action service", () => {
     const requests: TransportRequest[] = []
     const refreshed = {
       initialized: true,
+      hasRemote: true,
       branch: "feature/environment",
       commit: "abcd1234",
       clean: true,
@@ -290,7 +298,7 @@ describe("VCS action service", () => {
     configureApi({ directory: DIRECTORY })
     __setHostTransportForTest(transport)
 
-    await pushVcsBranch(DIRECTORY, "feature/environment")
+    await pushVcsBranch(DIRECTORY, { expectedBranch: "feature/environment" }, captureApiAuthority())
 
     expect(requests[0]).toMatchObject({
       path: "vcs/push",

@@ -46,7 +46,7 @@
   /* `height: fit-content` shrinks the modal to the natural sum of its
    * flex children. Without this Chromium gives modal dialog content enough
    * vertical space to fill the max-height even when the children only need a fraction.
-   * Audited 2026-05-06 against goal / app / session dialogs — they
+   * Audited 2026-05-06 against goal / app dialogs — they
    * already declared their own children's heights, so shrinking the
    * frame to fit-content does not clip anything. */
   height: fit-content;
@@ -192,25 +192,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-lg);
-}
-
-/* Session viewer dialog body — services/dialog.ts opens this when
- * an operator clicks an executor session id from the inspector.
- * The accent-tinged gradient sheen + inset 1px highlight render a
- * subtle frame around the message list; both colours route through
- * color-mix on white / var(--accent) / var(--surface-inset) tokens
- * rather than raw rgba. */
-.session-dialog-body {
-  overflow-y: auto;
-  max-height: calc(var(--ui-overlay-shell-height) * 0.7 * var(--ui-scale));
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-lg);
-  padding: var(--ui-gap-xl);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-medium);
-  background: var(--surface-inset);
-  box-shadow: none;
 }
 
 /* ─────────────────────────────────────────────────────────────

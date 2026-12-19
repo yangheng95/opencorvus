@@ -105,11 +105,7 @@ const OPERATOR_STEER_STATE_CACHE_LIMIT = 64
 function createOperatorSteerState(admissionBlocked = false): OperatorSteerState {
   const [text, setText] = createSignal("")
   const [sending, setSending] = createSignal(false)
-  const [error, setError] = createSignal<string>(
-    admissionBlocked
-      ? "Too many unresolved guidance requests are retained. Reopen this agent after another request settles."
-      : "",
-  )
+  const [error, setError] = createSignal("")
   const [receiptRequestID, setReceiptRequestID] = createSignal("")
   const [open, setOpen] = createSignal(false)
   return {
@@ -119,7 +115,7 @@ function createOperatorSteerState(admissionBlocked = false): OperatorSteerState 
     setText,
     sending,
     setSending,
-    error,
+    error: () => admissionBlocked ? t("card.agent_reply_failed") : error(),
     setError,
     receiptRequestID,
     setReceiptRequestID,

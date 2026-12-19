@@ -521,51 +521,6 @@ body {
   padding-left: 0;
 }
 
-.card__agent-summary {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: var(--ui-gap-md);
-  margin-top: var(--ui-gap-sm);
-  min-height: calc(36px * var(--ui-scale));
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid var(--border);
-  background: var(--surface-inset);
-}
-
-.card__agent-summary-label {
-  display: inline-flex;
-  align-items: center;
-  min-height: calc(18px * var(--ui-scale));
-  padding: 0 var(--ui-gap-xs);
-  border-radius: var(--oc-radius-xs);
-  border: var(--oc-border-width) solid var(--border);
-  background: var(--surface);
-  color: var(--text-soft);
-  font-family: var(--mono);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-  letter-spacing: var(--ui-letter-spacing-normal);
-  line-height: var(--ui-line-height-flat);
-  white-space: nowrap;
-}
-
-.card__agent-summary-text {
-  min-width: 0;
-  color: color-mix(in srgb, var(--text) 92%, transparent);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-body);
-  line-height: var(--ui-line-height-normal);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-
 /* One accessible TODO progress primitive is reused by collapsed cards, the
  * detailed TODO surface, and child-Agent progress footers. */
 .todo-progress {

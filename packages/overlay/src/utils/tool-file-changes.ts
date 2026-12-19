@@ -13,13 +13,13 @@ export interface ToolFileChange extends FileChange {
 }
 export type ToolReceiptContext = Extract<FileChangeReceipt, { partID: string }>
 
-function record(value: unknown): value is Record<string, any> {
+export function record(value: unknown): value is Record<string, any> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined
 }
-function displayPath(path: string, base: string): string {
+export function displayPath(path: string, base: string): string {
   return relativePathFrom(base, path) || path
 }
 function identity(source: string, target: string, base: string) {

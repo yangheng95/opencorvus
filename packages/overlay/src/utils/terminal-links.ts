@@ -1,3 +1,4 @@
+import { parsePositiveInt } from "./quick-open-query"
 import { isAbsoluteServerPath, normalizeProjectFilePath } from "./server-path"
 import { relativePathFrom } from "./tool"
 
@@ -57,12 +58,6 @@ function trimBalancedUrlTail(raw: string): string {
   return raw.slice(0, end)
 }
 
-function parseOptionalInt(value: string | undefined): number | undefined {
-  if (!value) return undefined
-  const parsed = Number.parseInt(value, 10)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
-}
-
 function overlaps(ranges: readonly { startIndex: number; endIndex: number }[], start: number, end: number): boolean {
   return ranges.some((range) => start < range.endIndex && end > range.startIndex)
 }
@@ -112,8 +107,8 @@ export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[
     if (/^\d+(?:\.\d+)+$/.test(rawPath)) continue
     // Require a valid extension or directory separator (avoid matching bare `foo.bar` unless it has line/col or path sep)
     const hasSlash = rawPath.includes("/") || rawPath.includes("\\")
-    const line = parseOptionalInt(match[1] ?? match[3] ?? match[5] ?? match[7])
-    const column = parseOptionalInt(match[2] ?? match[4] ?? match[6] ?? match[8])
+    const line = parsePositiveInt(match[1] ?? match[3] ?? match[5] ?? match[7])
+    const column = parsePositiveInt(match[2] ?? match[4] ?? match[6] ?? match[8])
     if (!hasSlash && line === undefined) continue
     // Avoid matching domain-like tokens inside emails or host:port like `localhost.local:3000`
     if (!hasSlash && /\.(?:com|org|net|io|dev|app|local|localhost)$/i.test(rawPath)) continue

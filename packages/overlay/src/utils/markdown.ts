@@ -550,11 +550,6 @@ export function renderMarkdownToken(token: Token, growingLine: boolean): string 
   return marked.parser([growingLine ? growingBlock(token) : token]) as string
 }
 
-/** Alias for renderMarkdown — used by some callers. */
-export function renderMarkdownBlock(text: string): string {
-  return renderMarkdown(text)
-}
-
 // ── Code block rendering for tool outputs ──
 
 export function renderCodeBlock(

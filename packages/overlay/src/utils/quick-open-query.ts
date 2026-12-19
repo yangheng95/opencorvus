@@ -34,7 +34,7 @@ function splitPathParts(rawPath: string): { fileName: string; directory: string 
   }
 }
 
-function parsePositiveInt(value: string | undefined): number | undefined {
+export function parsePositiveInt(value: string | undefined): number | undefined {
   if (!value) return undefined
   const parsed = Number.parseInt(value, 10)
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined

@@ -5,33 +5,13 @@ import type { StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 import { projectScopedPath } from "./project-directory"
 
-export type TerminalProfileIcon = "terminal" | "powershell" | "command-prompt" | "bash"
+import type {
+  TerminalProfile as TerminalProfileInfo, TerminalProfileList, Pty as PtySessionInfo,
+  PtyOutputResponse as PtyOutputEvent, PtyCreateData, PtyUpdateData, PtyOutputData, PtyInputData,
+} from "@opencorvus-ai/sdk"
 
-export interface TerminalProfileInfo {
-  id: string
-  label: string
-  icon: TerminalProfileIcon
-}
-
-export interface TerminalProfileList {
-  defaultProfileID: string
-  profiles: TerminalProfileInfo[]
-}
-
-export interface PtySessionInfo {
-  id: string
-  title: string
-  command: string
-  args: string[]
-  cwd: string
-  status: "running" | "exited"
-  pid: number
-}
-
-export type PtyOutputEvent =
-  | { type: "data"; data: string }
-  | { type: "cursor"; cursor: number }
-  | { type: "exit"; code: number; reason: string }
+export type { TerminalProfileInfo, TerminalProfileList, PtySessionInfo, PtyOutputEvent }
+export type TerminalProfileIcon = TerminalProfileInfo["icon"]
 
 export interface TerminalTabRuntimeState {
   status: "starting" | "running" | "exited" | "error"
@@ -147,13 +127,13 @@ export async function listPtySessions(
   })) as PtySessionInfo[]
 }
 
-export async function createPtySession(input: {
-  directory: string
-  profileID: string
-  title?: string
-  authority?: ApiAuthority
-  signal?: AbortSignal
-}): Promise<PtySessionInfo> {
+type PtyRequest = { directory: string; authority?: ApiAuthority; signal?: AbortSignal }
+type PtySessionRequest = PtyRequest & PtyUpdateData["path"]
+type PtyUpdate = NonNullable<PtyUpdateData["body"]>
+
+export async function createPtySession(
+  input: PtyRequest & Pick<PtyCreateData["body"], "profileID" | "title">,
+): Promise<PtySessionInfo> {
   const authority = input.authority ?? captureApiAuthority()
   return (await apiJson(projectScopedPath("pty", input.directory), {
     authority,
@@ -168,14 +148,7 @@ export async function createPtySession(input: {
   })) as PtySessionInfo
 }
 
-export async function resizePtySession(input: {
-  directory: string
-  ptyID: string
-  cols: number
-  rows: number
-  authority?: ApiAuthority
-  signal?: AbortSignal
-}): Promise<PtySessionInfo> {
+export async function resizePtySession(input: PtySessionRequest & NonNullable<PtyUpdate["size"]>): Promise<PtySessionInfo> {
   const authority = input.authority ?? captureApiAuthority()
   const cols = Math.max(1, Math.min(500, Math.round(input.cols)))
   const rows = Math.max(1, Math.min(200, Math.round(input.rows)))
@@ -188,13 +161,7 @@ export async function resizePtySession(input: {
   })) as PtySessionInfo
 }
 
-export async function renamePtySession(input: {
-  directory: string
-  ptyID: string
-  title: string
-  authority?: ApiAuthority
-  signal?: AbortSignal
-}): Promise<PtySessionInfo> {
+export async function renamePtySession(input: PtySessionRequest & Required<Pick<PtyUpdate, "title">>): Promise<PtySessionInfo> {
   const authority = input.authority ?? captureApiAuthority()
   const title = input.title.trim()
   if (!title) throw new Error("Terminal title must not be empty")
@@ -207,13 +174,7 @@ export async function renamePtySession(input: {
   })) as PtySessionInfo
 }
 
-export async function writePtyInput(input: {
-  directory: string
-  ptyID: string
-  data: string
-  authority?: ApiAuthority
-  signal?: AbortSignal
-}): Promise<boolean> {
+export async function writePtyInput(input: PtySessionRequest & PtyInputData["body"]): Promise<boolean> {
   const authority = input.authority ?? captureApiAuthority()
   return (await apiJson(projectScopedPath(`pty/${encodeURIComponent(input.ptyID)}/input`, input.directory), {
     authority,
@@ -224,12 +185,7 @@ export async function writePtyInput(input: {
   })) as boolean
 }
 
-export async function removePtySession(input: {
-  directory: string
-  ptyID: string
-  authority?: ApiAuthority
-  signal?: AbortSignal
-}): Promise<boolean> {
+export async function removePtySession(input: PtySessionRequest): Promise<boolean> {
   const authority = input.authority ?? captureApiAuthority()
   return (await apiJson(projectScopedPath(`pty/${encodeURIComponent(input.ptyID)}`, input.directory), {
     authority,
@@ -238,11 +194,7 @@ export async function removePtySession(input: {
   })) as boolean
 }
 
-export function openPtyOutputStream(input: {
-  directory: string
-  ptyID: string
-  cursor?: number
-  authority?: ApiAuthority
+export function openPtyOutputStream(input: PtySessionRequest & Pick<NonNullable<PtyOutputData["query"]>, "cursor"> & {
   onOpen?: () => void
   onEvent: (event: PtyOutputEvent) => void
   onError?: (error: Error) => void

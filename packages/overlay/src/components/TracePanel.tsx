@@ -25,7 +25,7 @@ import {
   fetchTaskTrace,
   invalidateTraceCache,
   type TraceEvent,
-  type TraceFetchResult,
+  traceCacheKey,
 } from "../services/trace"
 import { Panel } from "./ui/Panel"
 import { Icon } from "./ui/Icon"
@@ -150,24 +150,16 @@ function TraceEventRow(props: { event: TraceEvent; defaultOpen?: boolean }) {
 }
 
 export function TracePanel(props: TracePanelProps) {
-  const cacheKey = createMemo(() => `${props.directory}:${props.sessionID ?? `task:${props.taskID ?? ""}`}`)
-  const [refreshTick, setRefreshTick] = createSignal(0)
-
-  const [data] = createResource<TraceFetchResult, { key: string; tick: number }>(
-    () => ({ key: cacheKey(), tick: refreshTick() }),
-    async () => {
-      if ("sessionID" in props && props.sessionID) {
-        return fetchSessionTrace(
-          { sessionID: props.sessionID, directory: props.directory },
-          { force: refreshTick() > 0 },
-        )
-      }
-      if ("taskID" in props && props.taskID) {
-        return fetchTaskTrace({ taskID: props.taskID, directory: props.directory }, { force: refreshTick() > 0 })
-      }
-      return { ok: true, events: [], traceDir: "", enabled: true }
-    },
-  )
+  const cacheKey = createMemo(() => props.sessionID
+    ? traceCacheKey("session", props.directory, props.sessionID)
+    : traceCacheKey("task", props.directory, props.taskID ?? ""))
+  const [resource, { refetch }] = createResource(cacheKey, async (key) => ({
+    key,
+    result: props.sessionID
+      ? await fetchSessionTrace({ sessionID: props.sessionID, directory: props.directory })
+      : await fetchTaskTrace({ taskID: props.taskID ?? "", directory: props.directory }),
+  }))
+  const data = () => resource()?.key === cacheKey() ? resource()?.result : undefined
   const events = createMemo<TraceEvent[]>(() => data()?.events ?? [])
   const traceError = createMemo(() => {
     const result = data()
@@ -180,7 +172,7 @@ export function TracePanel(props: TracePanelProps) {
     } else if ("taskID" in props && props.taskID) {
       invalidateTraceCache({ taskID: props.taskID, directory: props.directory })
     }
-    setRefreshTick((v) => v + 1)
+    void refetch()
   }
 
   // ── Copy trace as JSON ────────────────────────────────────────────────
@@ -313,18 +305,18 @@ export function TracePanel(props: TracePanelProps) {
       <Show when={!hasTarget()}>
         <div class="trace-panel-empty">{t("trace.empty_select_task")}</div>
       </Show>
-      <Show when={hasTarget() && data.loading}>
+      <Show when={hasTarget() && resource.loading}>
         <div class="trace-panel-empty" role="status" aria-live="polite" aria-busy="true">
           {t("trace.loading")}
         </div>
       </Show>
-      <Show when={hasTarget() && !data.loading && traceError()}>
+      <Show when={hasTarget() && !resource.loading && traceError()}>
         <div class="trace-panel-empty trace-panel-empty--error">
           <p>{t("trace.fetch_failed")}</p>
           <p>{traceError()}</p>
         </div>
       </Show>
-      <Show when={hasTarget() && !data.loading && data()?.ok !== false && events().length === 0}>
+      <Show when={hasTarget() && !resource.loading && data()?.ok !== false && events().length === 0}>
         <div class="trace-panel-empty">
           <p>{t("trace.empty_no_events")}</p>
           <Show when={data()?.enabled === false}>

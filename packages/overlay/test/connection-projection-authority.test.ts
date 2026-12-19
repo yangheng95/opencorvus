@@ -28,16 +28,16 @@ import {
   workLedgerSessionExecution,
   retireWorkLedgerProjection,
 } from "../src/services/work-ledger"
-import { submitMessage } from "../src/services/task"
-import { refreshProjectMemory, acknowledgeProjectMemoryNotice } from "../src/services/project-memory"
+import type { SkillMountsResponse } from "@opencorvus-ai/sdk"
+import { type ProjectMemoryDocument, refreshProjectMemory, acknowledgeProjectMemoryNotice } from "../src/services/project-memory"
 import {
   loadGlobalComposerReferences,
   retireGlobalComposerReferences,
 } from "../src/services/global-composer-references"
 import { loadExpertSquadCatalog, retireExpertSquadProjection } from "../src/services/expert-squad"
 import { composerReferenceCatalogRequestKey } from "../src/services/expert-squad-scope"
-import { promptSessionMessage, stopChatRequest, retireChatRequestProjection } from "../src/services/chat"
-import { setChatRequest } from "../src/store/messages"
+import { panelMessage, promptSessionMessage, stopChatRequest, retireChatRequestProjection } from "../src/services/chat"
+import { messageStore, setChatRequest } from "../src/store/messages"
 import { openMcpAppHostEventStream, retireMcpAppEventStreams } from "../src/services/interactive-artifact"
 import { deleteAllSkills, loadInstalledSkills, loadSkillMountMatrix } from "../src/services/extensions"
 import { missionBoardStore, reloadMissionBoard, retireMissionBoardProjection } from "../src/services/mission-board"
@@ -194,7 +194,7 @@ test("local Task list distinguishes a cleared project from an accepted empty pag
     .toEqual({ accepted: true, count: 0, error: "" })
 })
 
-test("local same-ID Session mutation retains A receipt and B busy owner before B completes", async () => {
+test("local same-ID Session mutation retains A receipt and projects B after B completes", async () => {
   const a = captureApiAuthority()
   const pendingA = deferred<TransportResponse>()
   const pendingB = deferred<TransportResponse>()
@@ -210,13 +210,11 @@ test("local same-ID Session mutation retains A receipt and B busy owner before B
   const outcome = await old
   expect(outcome).toBeInstanceOf(ApiAuthorityChangedError)
   expect(outcome.outcome.response).toMatchObject({ status: 200, headers: { "x-opencorvus-request-id": "accepted-a" } })
-  expect(conversationSessionStore.actionBusyID).toBe("ses_same")
   pendingB.resolve(ok({ session: { id: target.sessionID, kind: "conversation", title: "B title" } }))
   expect(await current).toBe(true)
   expect(conversationSessionStore.sessions.map(({ id, title }) => ({ id, title }))).toEqual([
     { id: "ses_same", title: "B title" },
   ])
-  expect(conversationSessionStore.actionBusyID).toBe("")
 })
 
 test("Work Ledger replacement snapshot and retirement use the existing current map", () => {
@@ -246,7 +244,7 @@ test("Work Ledger replacement snapshot and retirement use the existing current m
   expect(workLedgerSessionExecution("ses_next")?.title).toBe("next B")
 })
 
-test("local VCS and panel POST close settle their original operations with actual stream-close facts", async () => {
+test("local VCS POST close settles its original operation with actual stream-close facts", async () => {
   const streams: Array<{ input: StreamOpenRequest; handlers: StreamHandlers }> = []
   transport(
     () => ok({}),
@@ -258,25 +256,28 @@ test("local VCS and panel POST close settle their original operations with actua
   const a = captureApiAuthority()
   const vcs = deferred<Error>()
   streamVcsCommitMessage({ authority: a, onDelta() {}, onDone() {}, onError: vcs.resolve })
-  const panel = submitMessage("dummy local input", [], { authority: a }).catch((error) => error)
   configure({ serverUrl: "http://b.invalid" })
   const info = { authority: a, current: false }
   for (const stream of streams) stream.handlers.onClose?.("auth-changed", info)
-  for (const error of [await vcs.promise, await panel]) {
-    expect(error).toBeInstanceOf(ApiAuthorityChangedError)
-    expect((error as ApiAuthorityChangedError).outcome).toEqual({
-      phase: "stream_closed",
-      reason: "auth-changed",
-      info,
-    })
-    expect(JSON.parse(JSON.stringify(error))).toEqual({
-      name: "ApiAuthorityChangedError",
-      phase: "stream_closed",
-      expectedRevision: a.revision,
-      currentRevision: a.revision + 1,
-    })
-  }
+  const error = await vcs.promise
+  expect(error).toBeInstanceOf(ApiAuthorityChangedError)
+  expect((error as ApiAuthorityChangedError).outcome).toEqual({
+    phase: "stream_closed",
+    reason: "auth-changed",
+    info,
+  })
+  expect(JSON.parse(JSON.stringify(error))).toEqual({
+    name: "ApiAuthorityChangedError",
+    phase: "stream_closed",
+    expectedRevision: a.revision,
+    currentRevision: a.revision + 1,
+  })
 })
+
+const memoryDocument: ProjectMemoryDocument = {
+  filename: "MEMORY.MD", scope: "project", content: "notes", status: "idle", tokenCount: 5, revision: 1,
+  pendingCount: 0, droppedPendingCount: 0, rolloutCount: 1, timeCreated: 1, timeUpdated: 2,
+}
 
 test("project memory refresh and acknowledgement follow one directory and authority", async () => {
   const a = captureApiAuthority()
@@ -286,7 +287,7 @@ test("project memory refresh and acknowledgement follow one directory and author
     requests.push({ path: request.path, authority: request.authority!.revision, directory: request.query?.directory })
     if (request.authority?.revision === a.revision) await old.promise
     if (request.path === "experimental/project-memory/notice/acknowledge") return ok({ acknowledged: true })
-    return ok({ status: request.authority?.revision === a.revision ? "A" : "B", pendingCount: 0, tokenCount: 5 })
+    return ok({ ...memoryDocument, content: request.authority?.revision === a.revision ? "A" : "B" })
   })
   const oldLoad = refreshProjectMemory({ authority: a, directory }).catch((error) => error)
   configure({ serverUrl: "http://b.invalid" })
@@ -298,7 +299,7 @@ test("project memory refresh and acknowledgement follow one directory and author
     directory,
     directoryEpoch: 0,
     authorityRevision: b.revision,
-    document: { status: "B", pendingCount: 0, tokenCount: 5 },
+    document: { ...memoryDocument, content: "B" },
   })
   expect(requests).toEqual([
     { path: "experimental/project-memory", authority: a.revision, directory },
@@ -311,11 +312,13 @@ test("project memory keeps the active directory's accepted notice when a prior p
   const authority = captureApiAuthority()
   const nextDirectory = "D:/owned/other"
   const old = deferred<void>()
-  const oldDocument = {
+  const oldDocument: ProjectMemoryDocument = {
+    ...memoryDocument,
     status: "capacity_reached",
     notice: { status: "capacity_reached", message: "Capacity reached", generation: "old-notice", acknowledged: false },
   }
-  const nextDocument = {
+  const nextDocument: ProjectMemoryDocument = {
+    ...memoryDocument,
     status: "evidence_too_large",
     notice: { status: "evidence_too_large", message: "Evidence too large", generation: "current-notice", acknowledged: false },
   }
@@ -350,14 +353,14 @@ test("global and scoped reference pending owners return B's current catalog afte
   const scope = { kind: "project" as const, directory }
   const oldGlobal = loadGlobalComposerReferences(a).catch((error) => error)
   const oldScoped = loadExpertSquadCatalog({ ...scope, authority: a }).catch((error) => error)
-  const keyA = composerReferenceCatalogRequestKey()
+  const keyA = composerReferenceCatalogRequestKey("code")
   configure({ password: "DUMMY_NON_CREDENTIAL" })
   const b = captureApiAuthority()
   const global: unknown = await loadGlobalComposerReferences(b)
   const scoped: unknown = await loadExpertSquadCatalog({ ...scope, authority: b })
   expect(global).toEqual({ catalogOwner: "B" })
   expect(scoped).toEqual({ catalogOwner: "B" })
-  expect(composerReferenceCatalogRequestKey()).toBe(keyA.replace(`api:${a.revision}:`, `api:${b.revision}:`))
+  expect(composerReferenceCatalogRequestKey("code")).toBe(keyA.replace(`api:${a.revision}:`, `api:${b.revision}:`))
   old.resolve()
   expect(await oldGlobal).toBeInstanceOf(ApiAuthorityChangedError)
   expect(await oldScoped).toBeInstanceOf(ApiAuthorityChangedError)
@@ -468,22 +471,58 @@ test("MCP stream same-ID replacement publishes B capability events after late A 
   handle.close("consumer-dispose")
 })
 
-test("panel stream preserves the original completed result when authority retires before close", async () => {
-  let handlers!: StreamHandlers
-  transport(
-    () => ok({}),
-    (_input, next) => {
-      handlers = next
-      return { close() {} }
-    },
-  )
-  const authority = captureApiAuthority()
-  const pending = submitMessage("local fixture", [], { authority })
-  const result = { requestID: "original-a", outcome: "completed" }
-  handlers.onEvent(JSON.stringify({ type: "done", result }))
+test("task chat keeps the retired response receipt and the successor request owner", async () => {
+  const receipt = deferred<TransportResponse>()
+  const original = captureApiAuthority()
+  const target = { taskID: "tsk_a", directory }
+  transport(() => receipt.promise)
+  const pending = panelMessage("first", { target }, {}, undefined, { authority: original }).catch(error => error)
   configure({ serverUrl: "http://b.invalid" })
-  handlers.onClose?.("auth-changed", { authority, current: false })
-  expect(await pending).toEqual(result)
+  retireChatRequestProjection()
+  const successor = captureApiAuthority()
+  setChatRequest({
+    requestID: "next", authority: successor, controller: new AbortController(),
+    target: { kind: "task", ...target },
+  })
+  const response = ok({ user_message: { id: "accepted-a" } })
+  receipt.resolve(response)
+  const error = await pending
+  expect(error).toBeInstanceOf(ApiAuthorityChangedError)
+  expect(error.outcome).toEqual({ phase: "response", response })
+  expect(messageStore.chatRequest).toMatchObject({ requestID: "next", authority: successor })
+})
+
+test("stopping dispatched task chat cancels its exact target and releases the request", async () => {
+  const requests: TransportRequest[] = []
+  const pending = deferred<TransportResponse>()
+  const target = { taskID: "tsk_active", directory }
+  transport(request => {
+    requests.push(request)
+    if (request.path.endsWith("/cancel")) return ok(true)
+    request.signal?.addEventListener("abort", () => pending.reject(request.signal!.reason))
+    return pending.promise
+  })
+  const sending = panelMessage("cancel me", { target }).catch(error => error)
+  expect(messageStore.chatRequest?.target).toEqual({ kind: "task", ...target })
+  expect(await stopChatRequest()).toBe(true)
+  expect((await sending).name).toBe("AbortError")
+  expect(requests.map(r => [r.path, r.query?.directory, r.authority])).toEqual([
+    ["task/tsk_active/message", directory, captureApiAuthority()],
+    ["task/tsk_active/cancel", directory, captureApiAuthority()],
+  ])
+  expect(messageStore.chatRequest).toBeNull()
+})
+
+test("task chat returns the accepted result across a connection change after acceptance", async () => {
+  const result = { user_message: { id: "accepted-a" } }
+  transport(() => ok(result))
+  const accepted = await panelMessage("first", { target: { taskID: "tsk_a", directory } }, {}, undefined, {
+    onAccepted: () => {
+      configure({ serverUrl: "http://b.invalid" })
+      retireChatRequestProjection()
+    },
+  })
+  expect(accepted).toEqual(result)
 })
 
 const missionRow: MissionRecord = {
@@ -564,7 +603,17 @@ test("Mission board keeps the accepted list and original failed page until a ful
 test("Skill inventory and mount reads keep their accepted project data in the matching projection", async () => {
   const authority = captureApiAuthority()
   const installed = [{ name: "project-installed", source_type: "external" }]
-  const matrix = { skills: [{ name: "role-projected", projection_source: "package" }] }
+  const matrix: SkillMountsResponse = {
+    scope: "project", active_profile: "review", agents: [], matrix: [], virtual_workflows: {},
+    projected_agents: [], projected_tool_ids: [], selector_skill_names: [], unmounted_count: 1,
+    production_skill_names: ["role-projected"], projected_skill_names: ["role-projected"], projection_hash: "skills",
+    skills: [{
+      name: "role-projected", projection_source: "package", source_type: "external", trust: "local",
+      description: "Review", content: "Review", location: directory, ref: "review", managed: false,
+      policy: "allow", recommended_policy: "allow", writable: true,
+      risk: { level: "low", has_agents: false, has_references: false, has_scripts: false, has_templates: false },
+    }],
+  }
   const installedRead = deferred<TransportResponse>()
   transport((request) => request.path === "skill/installed" ? installedRead.promise : ok(matrix))
   try {

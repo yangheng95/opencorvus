@@ -2,7 +2,6 @@
 // Responsibilities:
 // - Select a task (stop SSE, clear the board, load board + transcript, start SSE)
 // - Delete a task
-// - Submit a message to the current task (direct API)
 // - Retry / cancel / interrupt a task (direct API)
 // This module owns no render-side effects. Callers are responsible for
 // driving UI updates through reactive Solid stores.
@@ -11,18 +10,13 @@ import { batch } from "solid-js"
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
-  UnknownPanelMessageStreamEvent,
   type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
-  type UnknownPanelMessageStreamEvent as PanelMessageStreamEvent,
 } from "@opencorvus-ai/transport-protocol"
 
 import { apiJson, ApiError, serverSettledRequest } from "./api"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { settleArchiveState } from "./archive-state"
-import type { StreamHandle } from "./host-transport"
-import { getHostTransport } from "./host-transport-runtime"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
-import { t } from "../utils/i18n"
 import { retireChatRequestProjection, setChatAttachments, messageStore } from "../store/messages"
 import { clearConversationUiState, loadConversationUiStateForSource } from "../store/conversation-ui"
 import {
@@ -38,11 +32,10 @@ import {
   rootTaskSessionID,
 } from "../store/board"
 import { settingsStore, setSettingsStore, saveSettings, workspaceRestoreDirectory } from "../store/settings"
-import { appStore, setAppStore } from "../store/app"
-import { directoryScopedPath, taskScopedPath } from "./task-path"
+import { appStore } from "../store/app"
+import { taskScopedPath } from "./task-path"
 import { taskOwningDirectory } from "./task-directory"
 import { downloadProjectArchive } from "./project-archive"
-import { activeProjectDirectory } from "./project-directory"
 import {
   applyDirectory,
   beginWorkspaceSelection,
@@ -50,10 +43,8 @@ import {
   requestWorkspaceSelection,
   isWorkspaceSelectionReady,
 } from "./workspace"
-import { ingestPersistedConversationMessage } from "./tree-writer"
 import {
   cancelConversationReplay,
-  conversationSourceDirectory,
   hydrateTaskConversation,
   resetConversationProjection,
 } from "./conversation"
@@ -68,34 +59,10 @@ import {
   projectComposerModelFromSession,
   restoreDraftComposerModel,
 } from "./composer-model"
-import { wakeMission } from "./mission"
-import { verifyWorkLedgerArchiveState, workLedgerSessionExecution, workLedgerTaskExecution } from "./work-ledger"
-import { randomUUID } from "../utils/random-id"
+import { verifyWorkLedgerArchiveState, workLedgerTaskExecution } from "./work-ledger"
 import { replaceWorkspaceLocation } from "./workspace-location"
 
 // ── Types ──
-
-export interface Attachment {
-  mime: string
-  url: string
-  filename?: string
-}
-
-export interface SubmitMessageOptions {
-  authority?: ApiAuthority
-  /** Pre-allocated requestID (UUID). Generated internally if omitted. */
-  requestID?: string
-  /** Metadata forwarded to the panel message endpoint. */
-  metadata?: Record<string, unknown>
-  /** AbortSignal for cancellation. */
-  signal?: AbortSignal
-  /** Workspace epoch guard — if supplied, response is ignored on mismatch. */
-  workspaceEpoch?: number
-  /** Called once the panel stream response is accepted and ready to read. */
-  onOpen?: () => void | Promise<void>
-  /** Called for each parsed panel stream event before the final result resolves. */
-  onEvent?: (event: PanelMessageStreamEvent) => void | Promise<void>
-}
 
 export interface SelectTaskOptions {
   authority?: ApiAuthority
@@ -109,17 +76,6 @@ export interface SelectTaskOptions {
 
 function taskPath(taskID: string, suffix = ""): string {
   return taskScopedPath(taskID, taskOwningDirectory(taskID), suffix)
-}
-
-/** Chat request timeout. */
-const CHAT_REQUEST_TIMEOUT_MS = 10 * 60 * 1000
-
-function activeDirectory(): string {
-  return activeProjectDirectory()
-}
-
-function inactivityTimeoutError(timeoutMs: number): DOMException {
-  return new DOMException(`Panel stream inactive for ${timeoutMs}ms`, "TimeoutError")
 }
 
 export function currentOpenCorvusModel(): string | undefined {
@@ -140,53 +96,6 @@ export function currentOpenCorvusPromptModel():
     providerID: model.slice(0, slash),
     modelID: model.slice(slash + 1),
   }
-}
-
-function relayAbort(source: AbortSignal | undefined, controller: AbortController): () => void {
-  if (!source) return () => undefined
-  const abort = () => {
-    controller.abort(source.reason instanceof Error ? source.reason : (source.reason ?? undefined))
-  }
-  if (source.aborted) {
-    abort()
-    return () => undefined
-  }
-  source.addEventListener("abort", abort, { once: true })
-  return () => source.removeEventListener("abort", abort)
-}
-
-// ── Panel message request body builder ──
-
-export function panelRequestBody(
-  text: string,
-  metadata: Record<string, unknown> = {},
-  requestID: string = "",
-  attachments: Attachment[] = [],
-): Record<string, unknown> {
-  const taskID = activeTaskID() || undefined
-  const body: Record<string, unknown> = {
-    surface: "panel",
-    text,
-    time_created: Date.now(),
-    taskID,
-    model: currentOpenCorvusModel(),
-    request_id: requestID || undefined,
-    allow_create: true,
-    allow_session_mutation: false,
-    directory: activeDirectory() || undefined,
-    metadata: {
-      selectedTaskID: taskID,
-      ...metadata,
-    },
-  }
-  if (attachments.length > 0) {
-    body.attachments = attachments.map((att) => ({
-      mime: att.mime,
-      url: att.url,
-      ...(att.filename ? { filename: att.filename } : {}),
-    }))
-  }
-  return body
 }
 
 // ── Public: selectTask ──
@@ -572,218 +481,6 @@ export async function downloadTaskProjectArchive(input: { taskID: string; direct
   if (!taskID) return false
   return downloadProjectArchive({
     path: taskScopedPath(taskID, input.directory, "/project-archive"),
-  })
-}
-
-// ── Public: submitMessage ──
-
-/**
- * Send a message to the current task (or create a new task if none is
- * selected). Uses the panel/message/stream endpoint.
- * This is a lean version of panelMessage that omits
- * placeholder mutations. The caller is responsible for pre-inserting
- * optimistic messages into the Solid message store if desired.
- */
-export async function submitMessage(
-  text: string,
-  attachments: Attachment[] = [],
-  options: SubmitMessageOptions = {},
-): Promise<unknown> {
-  const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  const selectionEpoch = boardStore.selectEpoch
-  const ownsProjection = () => isApiAuthorityCurrent(authority) && selectionEpoch === boardStore.selectEpoch
-  const requestID = options.requestID ?? randomUUID()
-  const timeoutMs = CHAT_REQUEST_TIMEOUT_MS
-  const controller = new AbortController()
-  const cleanupRelay = relayAbort(options.signal, controller)
-  let inactivityTimer: ReturnType<typeof setTimeout> | null = null
-
-  const markActivity = () => {
-    if (inactivityTimer) clearTimeout(inactivityTimer)
-    inactivityTimer = setTimeout(() => {
-      controller.abort(inactivityTimeoutError(timeoutMs))
-    }, timeoutMs)
-  }
-
-  const requestPayload = panelRequestBody(text, options.metadata ?? {}, requestID, attachments)
-
-  const selectedSource = boardStore.selectedSource
-  if (selectedSource?.kind === "session") {
-    const directory = conversationSourceDirectory(selectedSource)
-    try {
-      if (selectedSource.sessionKind === "mission") {
-        const mission = workLedgerSessionExecution(selectedSource.id)
-        if (mission?.kind !== "mission") {
-          throw new Error(`Mission Work Ledger identity is unavailable for Session ${selectedSource.id}`)
-        }
-        return await wakeMission({
-          authority,
-          requestID,
-          missionID: mission.missionID,
-          directory: mission.directory,
-          productPillar: mission.productPillar,
-          text,
-          attachments,
-          model: currentOpenCorvusModel(),
-          signal: controller.signal,
-        })
-      }
-      const result = await apiJson(
-        directoryScopedPath(`session/${encodeURIComponent(selectedSource.id)}/message`, directory, "submitMessage"),
-        {
-          authority,
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messageID: `msg_${requestID}`,
-            parts: [
-              {
-                type: "text",
-                text,
-                ...(options.metadata ? { metadata: options.metadata } : {}),
-              },
-            ],
-            model: currentOpenCorvusPromptModel(),
-            ...(attachments.length > 0 ? { attachments } : {}),
-          }),
-          signal: controller.signal,
-        },
-      )
-      if (ownsProjection()) ingestPersistedConversationMessage(result)
-      return result
-    } finally {
-      if (inactivityTimer) clearTimeout(inactivityTimer)
-      cleanupRelay()
-    }
-  }
-
-  markActivity()
-
-  // Route through HostTransport.openStream so this POST-stream pattern works
-  // identically under Tauri (fetch + ReadableStream + manual Server-Sent
-  // Events block parsing in tauri-transport) and the standalone browser/Vite
-  // host. Per-event activity tracking replaces the historical per-chunk
-  // tracking; events arrive frequently enough that the granularity loss is
-  // imperceptible while removing reader-level abort plumbing.
-  return new Promise<unknown>((resolve, reject) => {
-    let result: unknown = null
-    let settled = false
-    let handle: StreamHandle | null = null
-    let abortListener: (() => void) | null = null
-
-    const cleanup = () => {
-      if (inactivityTimer) {
-        clearTimeout(inactivityTimer)
-        inactivityTimer = null
-      }
-      cleanupRelay()
-      if (abortListener) {
-        controller.signal.removeEventListener("abort", abortListener)
-        abortListener = null
-      }
-    }
-
-    const rejectStream = (error: unknown) => {
-      if (settled) return
-      settled = true
-      cleanup()
-      handle?.close("consumer-error")
-      reject(error)
-    }
-
-    const observeStreamHook = (run: () => void | Promise<void>) => {
-      try {
-        const hookResult = run()
-        if (hookResult && typeof (hookResult as Promise<void>).then === "function") {
-          void Promise.resolve(hookResult).catch(rejectStream)
-        }
-      } catch (error) {
-        rejectStream(error)
-      }
-    }
-
-    handle = getHostTransport().openStream(
-      {
-        authority,
-        path: "panel/message/stream",
-        method: "POST",
-        body: { kind: "json", value: requestPayload },
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-      },
-      {
-        onOpen: () => {
-          if (!isApiAuthorityCurrent(authority)) return
-          markActivity()
-          if (ownsProjection()) observeStreamHook(() => options.onOpen?.())
-        },
-        onEvent: (data) => {
-          if (!isApiAuthorityCurrent(authority)) return
-          let decoded: unknown
-          try {
-            decoded = JSON.parse(data)
-          } catch (error) {
-            const parseError = new Error(`Malformed panel message stream event for request ${requestID}`)
-            AppLog.error("task", "malformed panel message stream event", {
-              requestID,
-              taskID: activeTaskID(),
-              error: formatErrorDetails(error),
-              payloadSample: String(data || "").slice(0, 500),
-              diagnosticID: `task:panel-message-stream-parse-error:${requestID}`,
-              diagnosticTitle: "Malformed message stream event",
-              diagnosticMessage: "OpenCorvus received a malformed message stream event.",
-              diagnosticDetails: `${formatErrorDetails(error)}\n\npayload sample:\n${String(data || "").slice(0, 500)}`,
-            })
-            rejectStream(parseError)
-            return
-          }
-          const parsed = UnknownPanelMessageStreamEvent.safeParse(decoded)
-          if (!parsed.success) {
-            rejectStream(
-              new Error(`Panel message stream event violated the transport contract for request ${requestID}`, {
-                cause: parsed.error,
-              }),
-            )
-            return
-          }
-          const ev = parsed.data
-          markActivity()
-          if (ownsProjection()) observeStreamHook(() => options.onEvent?.(ev))
-          if (ev?.type === "done") result = ev.result
-        },
-        onError: (err) => {
-          if (settled) return
-          settled = true
-          cleanup()
-          reject(err)
-        },
-        onClose: (reason, info) => {
-          if (settled) return
-          settled = true
-          cleanup()
-          if (result !== null && result !== undefined) {
-            resolve(result)
-            return
-          }
-          if (info?.current === false || !isApiAuthorityCurrent(authority)) {
-            reject(info
-              ? new ApiAuthorityChangedError(authority, { phase: "stream_closed", reason, info })
-              : new Error("Retired panel stream closed without its transport authority receipt"))
-            return
-          }
-          reject(new Error("Panel stream ended without a final result"))
-        },
-      },
-    )
-
-    // Mirror prior abort behaviour: caller-side abort closes the stream.
-    abortListener = () => handle?.close("abort-signal")
-    if (controller.signal.aborted) {
-      handle?.close("abort-signal")
-    } else {
-      controller.signal.addEventListener("abort", abortListener, { once: true })
-    }
   })
 }
 

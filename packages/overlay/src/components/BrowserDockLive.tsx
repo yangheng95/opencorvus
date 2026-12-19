@@ -1,13 +1,12 @@
 import { Key } from "@solid-primitives/keyed"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js"
-import { captureApiAuthority } from "../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   attachBrowserTab, captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, evalBrowserExpression,
-  listBrowserSessions, listBrowserTabs, openBrowserScreencastStream, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
-  setBrowserViewport, takeOverBrowser, type BrowserOperatorInputAction, type BrowserScreencastFrame,
-  type BrowserScreenshot, type BrowserTabs, type BrowserTarget,
+  listBrowserSessions, listBrowserTabs, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
+  setBrowserViewport, takeOverBrowser, type BrowserOperatorInputAction,
+  type BrowserScreenshot, type BrowserTabs,
 } from "../services/browser"
-import { listenNativeControlChanges } from "../services/native-control-events"
 import { formatBrowserScreenshotForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { browserDockOpenInput, browserDockScopeTransition } from "../utils/browser-dock"
 import type { BrowserExtensionTabItem } from "../utils/browser-extension"
@@ -16,12 +15,12 @@ import { localeTag, t } from "../utils/i18n"
 import { randomUUID } from "../utils/random-id"
 import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
 import { BrowserExtensionTabContent } from "./BrowserExtensionCard"
-import { createBrowserSessions } from "./BrowserLiveViewSurface"
+import { createBrowserSessions, createBrowserLiveStream, type LiveTarget } from "../services/browser-live-stream"
 import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 
-type Connection = BrowserTarget & { ownedLiveSession: boolean }
+type Connection = LiveTarget & { ownedLiveSession: boolean }
 type Viewport = BrowserTabs["viewport"]
 type Dock = ReturnType<typeof createDockBrowser>
 export type BrowserTargetMode = "isolated" | "extension"
@@ -41,7 +40,6 @@ export function createDockBrowser(props: {
   const sessions = createBrowserSessions(() => props.active() && props.directory() ? props.sessionID() || "" : "", props.directory)
   const [connection, setConnection] = createSignal<Connection>()
   const [state, setState] = createSignal<BrowserTabs>()
-  const [frame, setFrame] = createSignal<BrowserScreencastFrame>()
   const [capture, setCapture] = createSignal<BrowserScreenshot>()
   const [error, setError] = createSignal("")
   const [opening, setOpening] = createSignal(false)
@@ -63,7 +61,6 @@ export function createDockBrowser(props: {
       setConnection(undefined)
       setOpening(false)
       setState(undefined)
-      setFrame(undefined)
       setCapture(undefined)
       setError("")
     })
@@ -75,12 +72,12 @@ export function createDockBrowser(props: {
         try {
           await closeBrowserSession(old)
         } catch (cause) {
-          if (generation === id) report(cause)
+          if (generation === id && inProject(old)) report(cause)
         } finally {
-          afterClose?.()
+          if (generation === id && inProject(old)) afterClose?.()
         }
       })
-    } else if (old) afterClose?.()
+    } else if (old && inProject(old)) afterClose?.()
   }
   function syncTarget() {
     const next = props.targetMode()
@@ -100,9 +97,13 @@ export function createDockBrowser(props: {
 
   // Keep transport ordering even when a wheel burst, a key chord and a tab
   // switch arrive before the first fetch resolves. Retired work cannot write.
+  function inProject(owner: Pick<LiveTarget, "directory" | "authority">) {
+    return isApiAuthorityCurrent(owner.authority) && owner.directory === props.directory()
+  }
   function enqueue(work: (valid: () => boolean) => Promise<void>) {
     const id = generation
-    const valid = () => generation === id
+    const owner = untrack(scope)
+    const valid = () => generation === id && inProject(owner)
     tail = tail.then(async () => {
       if (!valid()) return
       try {
@@ -163,7 +164,7 @@ export function createDockBrowser(props: {
         })
       } finally {
         if (valid()) setOpening(false)
-        if (targetMode === "extension") props.onExtensionActivity?.()
+        if (valid() && targetMode === "extension") props.onExtensionActivity?.()
       }
     })
   }
@@ -252,10 +253,6 @@ export function createDockBrowser(props: {
   })
 
   createEffect(() => {
-    const key = sessions.scope()
-    if (key) onCleanup(listenNativeControlChanges(key.id, { kind: "browser", refresh: sessions.refetch }))
-  })
-  createEffect(() => {
     const items = sessions.items()
     const target = untrack(connection)
     if (!target || !sessions.scope() || sessions.loading() || sessions.error()) return
@@ -263,46 +260,36 @@ export function createDockBrowser(props: {
     else if (!target.ownedLiveSession) disconnect(false)
   })
 
-  createEffect(() => {
-    const target = connection()
-    if (!target || !props.active() || !props.enabled()) return
+  let refreshing: Connection | undefined
+  const { frame } = createBrowserLiveStream(() => {
     retry()
-    let listening = true
-    let pending = false
-    const refresh = () => {
-      if (pending) return
-      pending = true
-      void tabs().finally(() => { pending = false })
-    }
-    const stream = openBrowserScreencastStream(target, {
-      onFrame(next) {
-        if (!listening || next.sessionId !== target.browserSessionID) return
-        setFrame(next)
-        if (next.tabId !== state()?.tabId || next.url !== current()?.url || next.title !== current()?.title ||
-            next.width !== state()?.viewport.width || next.height !== state()?.viewport.height) refresh()
-      },
-      onError(cause) { if (listening) report(cause) },
-      onClose() {
-        if (!listening) return
-        setFrame(undefined)
-        if (!error()) setError(t("browser.live.closed"))
-        if (mode === "extension") {
-          props.onExtensionActivity?.()
-          // A quick pause/resume can fall between two relay snapshots. A
-          // stream ending alone does not distinguish that from a network drop.
-          if (target.ownedLiveSession) void enqueue(async (valid) => {
-            const items = await listBrowserSessions(target.sessionID, target.authority, target.directory)
-            if (valid() && !items.some((item) => item.sessionId === target.browserSessionID)) disconnect(false)
-          })
-        }
-        if (!target.ownedLiveSession) void sessions.refetch()
-      },
-    })
-    onCleanup(() => {
-      listening = false
-      stream.close("consumer-dispose")
-      setFrame(undefined)
-    })
+    const target = connection()
+    return props.active() && props.enabled() && target && inProject(target) ? target : undefined
+  }, {
+    frame(next) {
+      const target = connection()
+      if (!target || refreshing === target) return
+      if (next.tabId === state()?.tabId && next.url === current()?.url && next.title === current()?.title &&
+          next.width === state()?.viewport.width && next.height === state()?.viewport.height) return
+      refreshing = target
+      void tabs().finally(() => { if (refreshing === target) refreshing = undefined })
+    },
+    error: report,
+    close(_, failed) {
+      const target = connection()
+      if (!target) return
+      if (!failed) setError(t("browser.live.closed"))
+      if (mode === "extension") {
+        props.onExtensionActivity?.()
+        // A quick pause/resume can fall between two relay snapshots. A
+        // stream ending alone does not distinguish that from a network drop.
+        if (target.ownedLiveSession) void enqueue(async (valid) => {
+          const items = await listBrowserSessions(target.sessionID, target.authority, target.directory)
+          if (valid() && !items.some((item) => item.sessionId === target.browserSessionID)) disconnect(false)
+        })
+      }
+      if (!target.ownedLiveSession) void sessions.refetch()
+    },
   })
 
   return {
@@ -498,7 +485,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       <Show when={live.frame()} fallback={<span>{t(live.error() ? "browser.live.unavailable" : "browser.live.connecting")}</span>}>
         {(frame) => <img ref={image} data-ui="browser-live-frame" draggable={false}
           alt={t("browser.live.frame_alt", { url: frame().url })}
-          src={`data:image/${frame().format};base64,${frame().dataBase64}`} />}
+          src={`data:${frame().mimeType};base64,${frame().dataBase64}`} />}
       </Show>
       <Show when={highlight()}>{(box) => (
         <div class="browser-inspect-box" data-ui="browser-live-inspect-highlight" aria-hidden="true"

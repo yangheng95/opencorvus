@@ -149,7 +149,6 @@ export function installClipboardApiKeyPrompt(): ClipboardApiKeyPromptController 
     appStore.connected &&
     !dialogStore.app.open &&
     !dialogStore.config.open &&
-    !dialogStore.session.open &&
     !dialogStore.goal.open
 
   const runCheck = async (): Promise<ClipboardApiKeyPromptCheck> => {

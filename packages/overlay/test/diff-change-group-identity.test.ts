@@ -71,7 +71,7 @@ test("identity encoding retains literal field boundaries", () => {
   ])
 })
 
-test("concurrent build_host_observation artifacts over the exact same git interval deduplicate while retaining all receipts", () => {
+test("concurrent build observations over the exact same git interval deduplicate while retaining all receipts", () => {
   const sharedDiff = {
     file: "dist/bastion.svg",
     status: "added",
@@ -99,45 +99,36 @@ test("concurrent build_host_observation artifacts over the exact same git interv
         { sessionID: "ses_3", agent: "implementation-engineer" },
       ],
     },
-    artifacts: [
+    buildObservations: [
       {
         id: "art_obs_1",
-        kind: "build_host_observation",
-        payload: {
-          task_id: "tsk_1",
-          session_id: "ses_1",
-          diff_base_ref: "9b592e63aaaa",
-          diff_head_ref: "bd2e6227bbbb",
-          contribution_commit_ref: "e3ad4361cccc",
-          published_commit_ref: "e3ad4361cccc",
-          diffs: [sharedDiff],
-        },
+        task_id: "tsk_1",
+        session_id: "ses_1",
+        diff_base_ref: "9b592e63aaaa",
+        diff_head_ref: "bd2e6227bbbb",
+        contribution_commit_ref: "e3ad4361cccc",
+        published_commit_ref: "e3ad4361cccc",
+        diffs: [sharedDiff],
       },
       {
         id: "art_obs_2",
-        kind: "build_host_observation",
-        payload: {
-          task_id: "tsk_1",
-          session_id: "ses_2",
-          diff_base_ref: "9b592e63aaaa",
-          diff_head_ref: "bd2e6227bbbb",
-          contribution_commit_ref: "e3ad4361cccc",
-          published_commit_ref: "e3ad4361cccc",
-          diffs: [sharedDiff],
-        },
+        task_id: "tsk_1",
+        session_id: "ses_2",
+        diff_base_ref: "9b592e63aaaa",
+        diff_head_ref: "bd2e6227bbbb",
+        contribution_commit_ref: "e3ad4361cccc",
+        published_commit_ref: "e3ad4361cccc",
+        diffs: [sharedDiff],
       },
       {
         id: "art_obs_3",
-        kind: "build_host_observation",
-        payload: {
-          task_id: "tsk_1",
-          session_id: "ses_3",
-          diff_base_ref: "bd2e6227bbbb",
-          diff_head_ref: "ffffffffdddd",
-          contribution_commit_ref: "11111111eeee",
-          published_commit_ref: "11111111eeee",
-          diffs: [secondIntervalDiff],
-        },
+        task_id: "tsk_1",
+        session_id: "ses_3",
+        diff_base_ref: "bd2e6227bbbb",
+        diff_head_ref: "ffffffffdddd",
+        contribution_commit_ref: "11111111eeee",
+        published_commit_ref: "11111111eeee",
+        diffs: [secondIntervalDiff],
       },
     ],
   })

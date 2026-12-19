@@ -187,3 +187,45 @@
 - **验收证据**：依次完成客户端构建、`docs:api`、`api:routes-check`（41 文件、12 条流）、`docs:check`（459 操作、28 组、另核验 202 个 JSON 请求体操作均声明 400）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）及 `check:sdk-imports`。主包、传输协议、客户端、插件、Overlay 和共享工具包类型检查通过。另用 TypeScript 编译器核验 19 个主包脚本和测试、4 个其他包测试文件，零诊断。额外 `check:module-topology` 通过，仅覆盖脚本默认的 `HEAD` 快照 `18b10188ffca`（1,327 模块、7,597 运行时边）。
 - **行为验收**：共享工具包 220 通过、1 项 Unix 套接字用例在 Windows 跳过。主包 6 组 45 通过，覆盖真实注册工具、动态联合、配置损坏后的两类会话删除与重放、路径校验、记忆确认、健康投影、投屏和跨进程取消。客户端 4 组 26 通过，传输协议 10 个聚焦用例通过。投屏验证使用可控帧源与真实本机 HTTP 路由及跨进程转发，网关使用可控消息接收端。未运行界面自动化。
 - **主代理独立复核与收口**：复核时确认 `session/index.ts`、`session/message.ts`、`storage/db.ts` 与 `server/server.ts` 均已合入主干且工作区干净，已由主代理完成最后 4 处导入迁至 `@opencorvus-ai/util/{fn,lazy}` 并彻底删除 `packages/opencorvus/src/util/{fn,lazy}.ts` 转导出壳，实现 `fn`/`lazy` 零双源、零过渡壳完全收敛；复跑 `api:routes-check`（41 文件 / 12 流）、`docs:check`（459 操作 / 28 组）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）、`check:sdk-imports`、`packages/opencorvus` 全量 `typecheck` 与共享 `util` 测试均通过。`check:dead-code`（Knip 6.57.0）仅余受保护的并行文件 `src/rsi/index.ts`（同时保留并行 benchmark 文件中的旧环境赋值）。
+
+### Wave 4（2026-12-20）实施复核
+
+- **Recall**：按用户本轮“Overlay 前端核心控制器统一、连接/缓存/持久化一致性与整链死代码清理”清单执行。开工只读核对工作区，主入口、Markdown 工具和设置样式均干净，本轮明确纳入原延后项 S4-P1-01、S4-P1-04 和设置重复规则。保护并行文件和语言包，禁止 Git 写入、委托、界面自动化。验收覆盖设计令牌、语言、传输协议及前端类型、构建及渲染公开面、定向非界面正向测试，有头桌面人工目检交主代理。
+- **调查与方案**：对照面板及响应式架构、11 月分支确认与草稿保留记录、12 月右侧栏及浏览器记录，全仓搜查两个提交入口、生成客户端类型、后端提交及投屏路由、连接更换监听、项目切换、存储、历史入口与测试。共用提交交互，按实际提交回执分隔提交和推送错误，固定分支、选择轮次、连接及显式暂存范围。已有连接版本为 ApiAuthority.revision，统一沿用该来源。Trace 已有容量 8 的缓存，补足连接隔离并阻止旧结果回填。投屏以服务端 mimeType 和实际帧身份为准，统一读流与异步回写归属。
+- **影响与风险**：原定时器在触发时读取新项目状态，早退可能遗留旧写，文件失败又会挤压标签索引。按项目切换先处理待写、调度时固定快照，恢复逐项核对所有权和实际打开结果，按原索引回填。存储打开失败允许重试，保持原记录格式。删除无生产调用的旧链和专属样式，保留实际会话目录、架构师事实、目标及需求展示，消息测试改走当前聊天入口。原生命令补齐判别、能力和调度。无任务、使命或会话执行调度、数据库迁移、版本及发布变更。实际桌面展示与本机原生交接效果待实测。
+
+#### Wave 4 交付范围
+
+共 64 个路径，新增 8 个，删除 2 个，修改 54 个。下表仅列本轮涉及的文件。主入口、应用壳、浏览器侧栏和检查器样式在落地后又出现并行修改，复核时以本轮差异块为准。
+
+| 目录 | 文件 |
+| --- | --- |
+| `packages/overlay/src/components/` | `App.tsx`、`ArchitectPanel.tsx`、`Board.tsx`、`BrowserDockLive.tsx`、`BrowserLiveViewSurface.tsx`、`ChangesPanel.tsx`、`OperatorSteerBox.tsx`、`SessionDialogHost.tsx`、`TaskDirBar.tsx`、`TracePanel.tsx`、`VcsCommitForm.tsx` |
+| `packages/overlay/src/` | `main.tsx` |
+| `packages/overlay/src/services/` | `browser-live-stream.ts`、`browser.ts`、`clipboard-api-key-prompt.ts`、`config.ts`、`conversation-session.ts`、`dialog.ts`、`diff.ts`、`expert-squad-install-handoff.ts`、`host-transport.ts`、`meta.ts`、`pty.ts`、`right-dock-controller.ts`、`right-dock-persistence.ts`、`sse.ts`、`task-runtime-activity.ts`、`task.ts`、`tauri-transport.ts`、`trace.ts`、`vcs-commit-controller.ts`、`workspace.ts` |
+| `packages/overlay/src/store/` | `app.ts`、`card-tree-stats.ts`、`conversation-session.ts`、`dialog.ts` |
+| `packages/overlay/src/styles/surfaces/` | `automations.css`、`card.css`、`dialog.css`、`inline-pill.css`、`inspector.css`、`settings.css` |
+| `packages/overlay/src/utils/` | `card-activity.ts`、`card-tree.ts`、`file-change-summary.ts`、`i18n.ts`、`markdown.ts`、`quick-open-query.ts`、`terminal-links.ts`、`tool-file-changes.ts`、`verdict-tone.ts` |
+| `packages/overlay/test/` | `browser-live-stream.test.ts`、`card-activity.test.ts`、`connection-projection-authority.test.ts`、`diff-change-group-identity.test.ts`、`git-init-current.test.ts`、`meta-vcs-actions.test.ts`、`recorded-tool-comparison.test.ts`、`right-dock-persistence.test.ts`、`trace-error.test.ts`、`vcs-commit-controller.test.ts` |
+| `packages/transport-protocol/src/` | `index.ts` |
+| `packages/transport-protocol/test/` | `contract.test.ts` |
+| `specs/records/2026-12/` | `2026-12-19-systemic-coherence-audit-and-consolidation.md` |
+
+- **提交与连接**　两个入口共用提交表单和控制器。先确认分支和暂存范围，范围变化时重新确认。保留在途操作后新增的草稿。仅本地提交成功后才可能推送，推送失败展示原提交编号。连接版本失效后旧结果不能启动新连接推送。Trace 按连接版本、资源种类、规范项目目录和编号缓存。两处投屏共用会话与读流服务，按真实会话、目录及连接筛选帧、错误与关闭通知。
+- **右侧栏**　调度时序列化全部持久字段。切换项目先冲洗原项目快照，失效连接的待写作废。文件打开成功且仍属当前项目时才登记，按原始索引恢复主标签和分屏。数据库打开失败会释放失败的请求，供后续读写重试。删除第二段重复的演化侧栏副作用。
+- **整链移除**　移除任务服务旧消息提交、独占流解析和专用协议壳，保留服务端公共消息流。测试改走聊天服务的派发、取消及结果归属。删除旧会话弹窗、架构师视图和专属样式、无调用的状态徽标和 Markdown 别名、会话列表分页与搜索、检查配置构造、最近目录持久化、字典镜像及旧属性扫描。保留架构师数据和会话目录投影。专家团安装交接改由宿主能力表和统一原生命令处理，配置、终端和版本控制请求及结果使用生成类型。归并事件、待办、时间、整数和文件变更辅助函数。
+- **并行差异边界**　`App.tsx` 仅移除旧弹窗导入和挂载，`main.tsx` 仅处理右侧栏持久化与重复副作用，`BrowserDockLive.tsx` 仅处理会话、流、操作归属及帧媒体类型，`inspector.css` 仅删除旧架构师和会话样式。其余并行改动，包括语言包与已删除产物，未纳入本轮。
+
+#### Wave 4 验收证据
+
+- 设计令牌检查通过，共 14,457 处引用、287 个令牌。语言检查通过，两种语言、5,287 个顶层键。传输协议类型检查通过。Overlay 按文件独立运行 59 个非界面测试文件，438 项通过。传输协议原生命令有效载荷测试另 1 项通过。对本轮 55 个 TypeScript 源码和测试文件使用项目编译选项、环境声明及 Bun 类型检查，零诊断。其中 11 个测试文件也单独检查通过。
+- 两处旧构建差异测试已对照 `workbench/board.ts` 改用 `buildObservations`，继续验证文件目标、相同区间去重及全部回执。提交、投屏和 IndexedDB 重试使用可控传输或存储，未操作真实 Git 仓库或原生安装交接。
+- **共享工作区**　Overlay 类型检查与构建曾通过，构建转换 8,031 个模块，渲染公开面检查通过，1 个赋值和 1 个全局声明。构建提示大包和混合静态、动态导入。之后并行修改 `settings/rsi-presentation.ts` 移除了 `resolvePanelTab`、`RsiPanelTab` 和 `canTriggerDirectly`，`RsiGenomePanel.tsx` 仍有引用。随后 Overlay 类型检查和构建未通过。两文件均属并行保护范围。
+- **主代理独立复核、实页问题修复与有头视觉验收（2026-12-20）**：
+  - 实页有头 Chromium（`headless: false`，`1480 × 920 @2x`）测试发现一处真实交互缺陷：`ChangesPanel` 完成一次“仅提交已暂存更改”（`stageAll: false`）清空消息后，剩余未暂存文件使 `scope()` 切至 `"all"`，但旧 `confirmation().stageAll` 仍为 `false`，导致空表单下新键入提交说明时提交按钮被 `scopeChanged()` 持续禁用。主代理在 `services/vcs-commit-controller.ts` 补齐“空草稿且分支未变时随实际作用域刷新确认，非空草稿或流式生成中仍严格锁定防误提交”的规则，并在 `test/vcs-commit-controller.test.ts` 补充对应正向单测（8/8 通过）。
+  - 复跑 `packages/overlay` `typecheck`、`build`（含 `check:renderer-surface`）、`check:css-tokens`（14,469 引用 / 287 令牌）、`check:i18n`（2 语言 / 5,298 键）、`packages/transport-protocol` `typecheck`，以及 11 组定向非界面单测 136/136 全部通过（1,476 断言）。
+  - 重新在独立隔离服务 `http://127.0.0.1:<port>/ui/` 上运行 Node.js Playwright 有头可见 Chromium 完成英浅/中深双语实页交互与截图人工目检：
+    1. 英文浅色：打开右侧栏 → 审阅 `Git` → 抽屉准确展示 `Commit staged changes only` → 仅提交已暂存 `app.ts`（`Committed 841ce26.`），实测 `git show --name-only HEAD` 仅含 `app.ts` 且 `README.md` 保持未暂存；
+    2. 英文浅色：剩余未暂存 `README.md` 自动切至 `Commit all changes` → 点击 `Commit & Push`（指向不可达 `origin`）→ 实页严格呈现四态分离：`Committed locally, but push failed (68e2d26)` + 可展开错误详情 + `Push` 重试按钮，且 `git log` 确认本地提交 `68e2d26` 保留、工作区干净；
+    3. 中文深色：审阅 `Git 工作区` 提交抽屉（`提交全部更改` / `AI 生成说明` / `提交` / `提交并推送`）与右侧栏浏览器标签页（`嵌入预览` / `实时 Chromium`）双语本地化与暗色令牌均无截断、错位或溢出；页面异常 0、控制台与网络非预期异常 0（唯一 HTTP 500 为主动构造不可达远端的 `/vcs/push` 负向探针）。
+  - 严格按并行边界拆块暂存，对 4 份共享活跃文件（`App.tsx`、`main.tsx`、`BrowserDockLive.tsx`、`inspector.css`）仅纳入 Wave 4 对应差异块，不混入任何并行改动。

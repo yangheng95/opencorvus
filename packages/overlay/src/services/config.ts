@@ -1,5 +1,9 @@
 // ── Config Service ──
-// Check config accessors and config update helpers.
+import type {
+  SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
+  TaskOperatorModelContextData, TaskOperatorModelContextResponse as TaskOperatorModelContext,
+  ProviderAccountUsageResponse, NetworkProxyConfig, NetworkProxyTestResponse as NetworkProxyTestResult,
+} from "@opencorvus-ai/sdk"
 
 import { ApiError, apiJson, configure as configureApi, serverSettledRequest } from "./api"
 import { readConfigMutationReceipt } from "./config-mutation-receipt"
@@ -9,99 +13,11 @@ import { t } from "../utils/i18n"
 import { beginConfigSnapshotRead, loadConfigInfo } from "./config-load"
 import { loadExtensions } from "./extensions"
 import { loadMeta } from "./meta"
+import { directoryScopedPath } from "./task-path"
 import { activeProjectDirectory, restoreWorkspaceDirectory } from "./project-directory"
 import { boardStore, loadTasks, clearTasksForMissingDirectory } from "../store/board"
 import { createSignal } from "solid-js"
 import { AppLog } from "../utils/log"
-
-// ── Check Config Accessors ──
-
-/**
- * Extract the `checks` config object from a task's metadata.
- * Returns a clone so callers can mutate the result safely.
- */
-export function checkConfig(task: any): Record<string, any> {
-  const checks = task?.metadata?.checks
-  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return {}
-  return structuredClone(checks)
-}
-
-/**
- * Returns true when the config object has at least one key (i.e. the user has
- * explicitly configured one or more checks).
- */
-export function hasExplicitChecks(config: Record<string, any>): boolean {
-  return Object.keys(config).length > 0
-}
-
-/**
- * Returns true when `key` names a check that can be freely toggled on/off by
- * the user (as opposed to command-type checks whose enabled state is implicit).
- */
-export function checkCanToggle(key: string): boolean {
-  return ["artifact", "ui_review", "code_quality", "code_review", "dead_code_review", "spec_check"].includes(key)
-}
-
-/**
- * Build the config value to store when `key` is toggled on.
- * Returns `undefined` for keys that have no structured representation (i.e.
- * they are handled elsewhere or do not need an object value).
- */
-export function checkSelectionConfig(key: string, current: any): Record<string, any> | undefined {
-  const base = current && typeof current === "object" && !Array.isArray(current) ? structuredClone(current) : undefined
-  if (key === "artifact") return base || {}
-  if (key === "ui_review") return { ...(base || {}), target: "web" }
-  if (["code_quality", "code_review", "dead_code_review", "spec_check"].includes(key)) {
-    return { ...(base || {}), enabled: true }
-  }
-  if (["startup", "visual", "playwright"].includes(key)) return base
-  return { ...(base || {}), enabled: true }
-}
-
-/**
- * Build an updated checks config from the current criteriaSpecs in appStore
- * and a map of `{ [specKey]: enabled }` selection values.
- * This is the Solid-store equivalent of the DOM-reading buildCheckConfig
- * ( line 6874). Pass `selection` as a plain object keyed by spec key.
- */
-export function buildCheckConfigFromSpecs(task: any, selection: Record<string, boolean>): Record<string, any> {
-  const current = checkConfig(task)
-  const next = structuredClone(current)
-  const named: Record<string, any> =
-    next.named && typeof next.named === "object" && !Array.isArray(next.named) ? structuredClone(next.named) : {}
-
-  for (const spec of appStore.criteriaSpecs as any[]) {
-    if (spec.readOnly) continue
-    const enabled = selection[spec.key]
-    if (enabled === undefined) continue
-    if (spec.kind === "named") {
-      const currentNamed = named[spec.name]
-      if (!currentNamed || typeof currentNamed !== "object" || Array.isArray(currentNamed)) continue
-      named[spec.name] = { ...currentNamed, enabled }
-      continue
-    }
-    if (spec.kind === "command") {
-      if (enabled) {
-        if (next[spec.name] === false) delete next[spec.name]
-        continue
-      }
-      next[spec.name] = false
-      continue
-    }
-    if (enabled) {
-      const currentValue = next[spec.name]
-      const value = checkSelectionConfig(spec.name, currentValue)
-      if (value) next[spec.name] = value
-      continue
-    }
-    delete next[spec.name]
-  }
-
-  if (Object.keys(named).length > 0) next.named = named
-  else delete next.named
-
-  return next
-}
 
 // ── Config Update ──
 
@@ -203,104 +119,22 @@ export async function patchGlobalConfig(
   return await writeConfigPatch(captureConfigWriter(options, "global"), diff)
 }
 
-export interface SessionConfigResponse {
-  config: Record<string, any>
-  origin: Record<string, any>
-}
+export type { SessionConfigResponse, TaskOperatorModelContext, ProviderAccountUsageResponse, NetworkProxyTestResult }
+export type {
+  ProviderAccountUsageCapability, ProviderAccountUsage, ProviderMonetaryBalanceUsage,
+  ProviderRateLimitWindow, ProviderRateLimitsUsage,
+} from "@opencorvus-ai/sdk"
 
-export interface TaskOperatorModelContext {
-  taskID: string
-  sessionID: string
-  agent: string
-  model: {
-    providerID: string
-    modelID: string
-  }
-}
-
-export type ProviderAccountUsageCapability = "monetary_balance" | "rate_limits"
-
-export interface ProviderMonetaryBalanceUsage {
-  kind: "monetary_balance"
-  currency: "USD"
-  limit: number
-  used: number
-  remaining: number
-  exceeded: boolean
-}
-
-export interface ProviderRateLimitWindow {
-  usedPercent: number
-  remainingPercent: number
-  windowMinutes: number
-  resetsAt: number
-}
-
-export interface ProviderRateLimitsUsage {
-  kind: "rate_limits"
-  planType: string
-  primary?: ProviderRateLimitWindow
-  secondary?: ProviderRateLimitWindow
-  credits?: {
-    hasCredits: boolean
-    unlimited: boolean
-    balance?: string
-  }
-}
-
-export type ProviderAccountUsage = ProviderMonetaryBalanceUsage | ProviderRateLimitsUsage
-
-export type ProviderAccountUsageResponse =
-  | { ok: true; usage: ProviderAccountUsage }
-  | {
-      ok: false
-      error: {
-        code:
-          | "PROVIDER_USAGE_UNSUPPORTED"
-          | "PROVIDER_CREDENTIAL_REQUIRED"
-          | "PROVIDER_USAGE_REQUEST_FAILED"
-          | "PROVIDER_USAGE_RESPONSE_INVALID"
-        message: string
-      }
-    }
-
-export interface SessionConfigRequest {
-  authority?: ApiAuthority
-  sessionID: string
-  directory: string
-}
-
-export interface SessionConfigPatchRequest extends SessionConfigRequest {
-  diff: Record<string, any>
-}
-
-export interface TaskOperatorModelContextRequest {
-  authority?: ApiAuthority
-  taskID: string
-  directory: string
-}
+export type SessionConfigRequest = DirectoryScopedRequest & SessionConfigGetData["path"]
+export type SessionConfigPatchRequest = SessionConfigRequest & { diff: NonNullable<SessionConfigUpdateData["body"]> }
+export type TaskOperatorModelContextRequest = DirectoryScopedRequest & TaskOperatorModelContextData["path"]
 
 export interface DirectoryScopedRequest {
   authority?: ApiAuthority
   directory: string
 }
 
-export interface NetworkProxyDraft {
-  url: string
-  llmProvider: boolean
-  webResearch: boolean
-  username?: string
-  password?: string
-}
-
-export interface NetworkProxyTestResult {
-  ok: boolean
-  status: "connected" | "error"
-  targetUrl: string
-  statusCode?: number
-  durationMs: number
-  message: string
-}
+export type NetworkProxyDraft = NetworkProxyConfig & Required<Pick<NetworkProxyConfig, "url" | "llmProvider" | "webResearch">>
 
 export function modelContextID(context: TaskOperatorModelContext | null | undefined): string {
   const providerID = context?.model?.providerID
@@ -316,13 +150,6 @@ export function sessionConfigRefreshToken(): number {
 
 export function markSessionConfigStale(_sessionID?: string): void {
   setSessionConfigRefreshTokenValue((value) => value + 1)
-}
-
-function directoryScopedPath(path: string, directory: string, label: string): string {
-  const trimmed = directory.trim()
-  if (!trimmed) throw new Error(`${label}: directory is required`)
-  const params = new URLSearchParams({ directory: trimmed })
-  return `${path}?${params.toString()}`
 }
 
 export async function getSessionConfig(input: SessionConfigRequest, signal?: AbortSignal): Promise<SessionConfigResponse> {

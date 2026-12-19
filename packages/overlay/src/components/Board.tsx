@@ -1,6 +1,5 @@
 // ── Task-scope panel components ──
-// Solid.js components that render requirements, architect contracts, goals,
-// acceptance evidence, and status badges.
+// Solid.js components for requirements, goals, and acceptance evidence.
 // Data is read from boardStore (store/board.ts).
 
 import { createMemo, Match, Show, Switch } from "solid-js"
@@ -8,34 +7,13 @@ import { activeTaskID, boardStore } from "../store/board"
 import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
-import { taskActivityStatusOrIdleLabel } from "../utils/status-labels"
-import { activeTone, verdictTone } from "../utils/verdict-tone"
+import { verdictTone } from "../utils/verdict-tone"
 import { GoalList } from "./GoalGroup"
 import { RequirementsPanel } from "./RequirementsPanel"
-import { ArchitectPanel } from "./ArchitectPanel"
 import { SurfaceHeader } from "./ui/SurfaceHeader"
-import { StatusIndicator } from "./ui/StatusIndicator"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
-
-// ── StatusBadge ──
-// General-purpose status badge with an icon + label.
-
-interface StatusBadgeProps {
-  status: string
-  class?: string
-}
-
-export function StatusBadge(props: StatusBadgeProps) {
-  const label = () => taskActivityStatusOrIdleLabel(props.status)
-  return (
-    <span class={`status-badge ${props.class || ""}`}>
-      <StatusIndicator status={props.status} label={label()} />
-      <span class="status-label">{label()}</span>
-    </span>
-  )
-}
 
 // Pending-interaction rendering is delegated to the shared <InteractionCard>
 // component, which is also used inline in the conversation timeline. The
@@ -44,11 +22,11 @@ export function StatusBadge(props: StatusBadgeProps) {
 // pipe callbacks down for this surface.
 
 // ── Right Dock task scope panels ──
-// Requirements, Architect, and Goals are mounted as separate Right Dock
+// Requirements and Goals are mounted as separate Right Dock
 // panels. They share the boardStore projection; no panel owns its own copy of
 // task-scope data.
 
-type TaskScopePanelID = "requirements" | "architect" | "goals"
+type TaskScopePanelID = "requirements" | "goals"
 
 interface TaskScopePanelShellProps {
   panelID: TaskScopePanelID
@@ -174,12 +152,10 @@ function createTaskScopeProjection() {
   const board = selectedTaskScopeBoard
 
   const requirements = () => board()?.requirements
-  const architect = () => board()?.architect
   const goals = () => board()?.goals || []
 
   return {
     requirements,
-    architect,
     goals,
   }
 }
@@ -210,23 +186,6 @@ export function RequirementsBoardPanel() {
     >
       <div id="requirementsSection" class="task-scope-panel__content" data-task-scope-content="requirements">
         <RequirementsPanel requirements={scope.requirements()} />
-      </div>
-    </TaskScopePanelShell>
-  )
-}
-
-export function ArchitectBoardPanel() {
-  const scope = createTaskScopeProjection()
-  const badgeText = createMemo(() => {
-    if (scope.architect()) return String(scope.architect()!.contractCount)
-    return ""
-  })
-  const badgeTone = createMemo(() => activeTone(Boolean(scope.architect())))
-
-  return (
-    <TaskScopePanelShell panelID="architect" badgeId="architectBadge" badgeText={badgeText()} badgeTone={badgeTone()}>
-      <div id="architectSection" class="task-scope-panel__content" data-task-scope-content="architect">
-        <ArchitectPanel architect={scope.architect()} />
       </div>
     </TaskScopePanelShell>
   )

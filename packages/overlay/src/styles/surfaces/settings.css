@@ -3272,7 +3272,7 @@ button.release-notes-row:focus-visible {
 .expert-squad-selection-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: var(--ui-gap-sm);
 }
@@ -3288,10 +3288,6 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-danger-action {
   color: var(--bad);
-}
-
-.expert-squad-selection-actions {
-  justify-content: flex-start;
 }
 
 .expert-squad-selection-actions:empty {
@@ -5527,8 +5523,14 @@ button.release-notes-row:focus-visible {
   background: var(--hover-wash);
 }
 
+.rsi-info-icon.oc-button[data-size="icon"][aria-pressed="true"] {
+  color: var(--accent-fg);
+  background: var(--selected-wash);
+}
+
 .rsi-kv-tooltip {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-xs);
   min-width: calc(220px * var(--ui-scale));
   max-width: min(calc(340px * var(--ui-scale)), calc(100vw - calc(32px * var(--ui-scale))));
@@ -5536,6 +5538,7 @@ button.release-notes-row:focus-visible {
 }
 
 .rsi-kv-tooltip__heading {
+  overflow-wrap: anywhere;
   color: var(--text-strong);
   font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-strong);
@@ -5589,6 +5592,8 @@ button.release-notes-row:focus-visible {
 
 .rsi-status-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-lg);
   border: var(--oc-border-width) solid var(--border);
@@ -5611,19 +5616,15 @@ button.release-notes-row:focus-visible {
   border-color: color-mix(in srgb, var(--good) 40%, var(--border));
 }
 
-.rsi-status-card__head {
+.rsi-status-card__head,
+.rsi-settings-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: var(--ui-gap-sm);
 }
 
-.rsi-status-card__title-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-gap-sm);
-  min-width: 0;
+.rsi-settings-head {
+  justify-content: space-between;
 }
 
 .rsi-status-dot {
@@ -5651,15 +5652,6 @@ button.release-notes-row:focus-visible {
   font-size: var(--ui-font-emphasis);
   font-weight: var(--ui-font-weight-strong);
   line-height: var(--ui-line-height-tight);
-}
-
-.rsi-inline-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-gap-sm);
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  cursor: pointer;
 }
 
 .rsi-status-card__summary {
@@ -5716,37 +5708,35 @@ button.release-notes-row:focus-visible {
   padding-top: var(--ui-gap-xs);
 }
 
-/* Streamlined 4-tab explorer */
+/* Single-column feed and first-use guide */
 
-.rsi-explorer {
+.rsi-section-title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+}
+
+.rsi-simple-guide {
   display: grid;
-  gap: var(--ui-gap-md);
-  min-width: 0;
+  gap: var(--ui-gap-sm);
+  margin: 0;
+  padding-block: var(--ui-gap-md);
+  padding-inline: var(--ui-gap-3xl) var(--ui-gap-md);
+  list-style: decimal;
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
 }
 
-.rsi-main-tabs.oc-tabs {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  gap: var(--ui-gap-xs);
+.rsi-simple-guide > li {
+  padding-inline-start: var(--ui-gap-xs);
 }
 
-.rsi-main-tabs.oc-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.rsi-tab-count {
-  margin-left: var(--ui-gap-xs);
+.rsi-simple-guide > li::marker {
   color: var(--text-muted);
-  font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
-}
-
-.rsi-genome-tabpanel {
-  display: grid;
-  gap: var(--ui-gap-md);
-  padding-top: var(--ui-gap-md);
 }
 
 .rsi-genome-inline-control,
@@ -5895,10 +5885,13 @@ button.release-notes-row:focus-visible {
 
 .rsi-disclosure-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-sm);
 }
 
 .rsi-sub-disclosure {
+  min-width: 0;
+  scroll-margin-top: var(--ui-gap-md);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface);
@@ -5917,16 +5910,6 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md);
   border-top: var(--oc-border-width) solid var(--divider-soft);
-}
-
-.rsi-inline-disclosure {
-  padding-top: var(--ui-gap-xs);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
-}
-
-.rsi-inline-disclosure > summary {
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
 }
 
 .rsi-qualify-grid {
@@ -5952,29 +5935,24 @@ button.release-notes-row:focus-visible {
 .rsi-subsection,
 .rsi-lineage-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-sm);
 }
 
-.rsi-subsection-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-gap-sm);
-}
-
-.rsi-subsection-head > strong {
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
+.rsi-subsection {
+  padding-top: var(--ui-gap-md);
+  scroll-margin-top: var(--ui-gap-md);
 }
 
 .rsi-genome-card-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-sm);
 }
 
 .rsi-clean-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-md);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 84%, transparent);
@@ -5983,10 +5961,35 @@ button.release-notes-row:focus-visible {
 }
 
 .rsi-clean-item__meta {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-xs);
   flex-shrink: 0;
+}
+
+#rsi-section-history .rsi-genome-card-list {
+  margin-inline-start: var(--ui-gap-xs);
+  padding-inline-start: var(--ui-gap-lg);
+  border-inline-start: var(--oc-border-width) solid var(--border);
+}
+
+#rsi-section-history .rsi-clean-item {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: var(--ui-gap-sm) 0;
+}
+
+#rsi-section-history .rsi-clean-item::before {
+  content: "";
+  position: absolute;
+  inset-block-start: var(--ui-gap-lg);
+  inset-inline-start: calc(-1 * var(--ui-gap-xl));
+  width: var(--ui-gap-md);
+  height: var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
+  background: var(--border-strong);
 }
 
 .rsi-lineage-row {
@@ -6042,6 +6045,12 @@ button.release-notes-row:focus-visible {
   min-width: 0;
 }
 
+.rsi-genome-item-title > strong,
+.rsi-genome-item-title > code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .rsi-genome-item-title > strong {
   color: var(--text-strong);
   font-size: var(--ui-font-body);
@@ -6050,45 +6059,14 @@ button.release-notes-row:focus-visible {
 
 .rsi-genome-item-summary {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-secondary);
   line-height: var(--ui-line-height-normal);
   overflow-wrap: anywhere;
 }
 
-.rsi-squad-detail-grid {
-  display: grid;
-  gap: var(--ui-gap-sm);
-  padding-top: var(--ui-gap-sm);
-}
-
-.rsi-squad-sublist {
-  display: grid;
-  gap: var(--ui-gap-xs);
-}
-
-.rsi-squad-sublist > strong {
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-}
-
-.rsi-squad-chip-row {
-  display: grid;
-  gap: var(--ui-gap-xs);
-}
-
-.rsi-squad-detail-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 64%, transparent);
-  background: var(--surface-inset);
-  color: var(--text);
-  font-size: var(--ui-font-caption);
+.rsi-genome-asset-row .rsi-genome-asset-meta {
+  flex: 1 1 0;
 }
 
 .rsi-assets-toolbar {
@@ -6108,6 +6086,7 @@ button.release-notes-row:focus-visible {
 
 .rsi-genome-asset-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface);
@@ -6140,6 +6119,7 @@ button.release-notes-row:focus-visible {
 
 .rsi-genome-drawer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md);
   border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 30%, var(--border));

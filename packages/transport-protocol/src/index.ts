@@ -402,11 +402,6 @@ export function panelMessageStreamEventSchema<ResultSchema extends z.ZodType>(re
   ])
 }
 
-export const UnknownPanelMessageStreamEvent = panelMessageStreamEventSchema(
-  z.unknown().refine((value) => value !== undefined, "Panel message done event requires a result"),
-)
-export type UnknownPanelMessageStreamEvent = z.infer<typeof UnknownPanelMessageStreamEvent>
-
 // ── Version Control System commit-message stream ──
 
 export const VcsCommitMessageStreamEvent = z.discriminatedUnion("type", [
@@ -1725,6 +1720,8 @@ export interface BrowserPreviewNativePage {
 }
 
 export type NativeCommand =
+  | { kind: "expertSquadInstallHandoff.current" }
+  | { kind: "expertSquadInstallHandoff.acknowledge"; raw: string }
   | { kind: "open-url"; url: string }
   | { kind: "open-path"; path: string }
   | { kind: "file.save"; filename: string; bytes: Uint8Array }
@@ -1797,6 +1794,8 @@ export type NativeCommandKind = NativeCommand["kind"]
  * error instead of a runtime surprise.
  */
 export const NATIVE_COMMAND_KINDS = [
+  "expertSquadInstallHandoff.current",
+  "expertSquadInstallHandoff.acknowledge",
   "open-url",
   "open-path",
   "file.save",
@@ -2049,6 +2048,10 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
   if (!value || typeof value !== "object") return false
   const obj = value as Record<string, unknown>
   switch (obj["kind"]) {
+    case "expertSquadInstallHandoff.current":
+      return true
+    case "expertSquadInstallHandoff.acknowledge":
+      return isNonBlankString(obj["raw"])
     case "open-url":
       return typeof obj["url"] === "string"
     case "open-path":

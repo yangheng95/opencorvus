@@ -1,8 +1,11 @@
 // ── Meta Service ──
 // TypeScript port of metadata and diff-normalization functions.
 
-import type { VcsInfo, VcsFileStatusEntry, VcsCommitLogEntry, VcsStashEntry, VcsStageData,
-  VcsDiscardData, VcsCreateBranchData, VcsStashPushData, VcsStashApplyData, VcsStashDropData } from "@opencorvus-ai/sdk"
+import type {
+  FileDiff, VcsBranch, VcsCommitData, VcsCommitMessageStreamData, VcsCommitResult, VcsPushData, VcsPushResult, VcsInfo,
+  VcsFileStatusEntry, VcsCommitLogEntry, VcsStashEntry, VcsStageData, VcsDiscardData,
+  VcsCreateBranchData, VcsStashPushData, VcsStashApplyData, VcsStashDropData,
+} from "@opencorvus-ai/sdk"
 import { boardStore, setBoardStore } from "../store/board"
 import { settingsStore } from "../store/settings"
 import { AppLog } from "../utils/log"
@@ -27,31 +30,13 @@ import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 
 // ── Types ──
 
-export type DiffStatus = "added" | "deleted" | "modified"
+export type { VcsBranch } from "@opencorvus-ai/sdk"
+export type DiffStatus = NonNullable<FileDiff["status"]>
+export type DiffItem = Pick<FileDiff, "file" | "additions" | "deletions"> &
+  Partial<Pick<FileDiff, "before" | "after">> & { status: DiffStatus }
 
-export interface DiffItem {
-  file: string
-  before?: string
-  after?: string
-  additions: number
-  deletions: number
-  status: DiffStatus
-}
-
-export interface VcsBranch {
-  name: string
-  current: boolean
-}
-
-export interface VcsCommitResult {
-  commit: string
-  info: { branch?: string }
-}
-
-export interface VcsCommitMessageStreamOptions {
+export type VcsCommitMessageStreamOptions = NonNullable<VcsCommitMessageStreamData["body"]> & {
   authority?: ApiAuthority
-  taskID?: string
-  sessionID?: string
   signal?: AbortSignal
   onDelta: (delta: string) => void
   onDone: (message: string) => void
@@ -374,19 +359,19 @@ export function streamVcsCommitMessage(options: VcsCommitMessageStreamOptions): 
 }
 
 export async function commitVcsChanges(
-  message: string,
+  input: Required<VcsCommitData["body"]>,
   directory: string,
-  expectedBranch: string | null,
-  authority = captureApiAuthority(),
+  authority: ApiAuthority,
 ): Promise<VcsCommitResult> {
   const selectionEpoch = boardStore.selectEpoch
-  const requested = message.trim()
+  if (typeof input.stageAll !== "boolean") throw new TypeError("commitVcsChanges requires an explicit stageAll")
+  const requested = input.message.trim()
   if (!requested) throw new Error("commitVcsChanges requires a message")
   const result = await apiJson<VcsCommitResult>(projectScopedPath("vcs/commit", directory), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: requested, expectedBranch }),
+    body: JSON.stringify({ ...input, message: requested }),
     timeoutMilliseconds: null,
   })
   await refreshMetaAfterAcceptedMutation("commit", directory, authority, selectionEpoch)
@@ -395,15 +380,15 @@ export async function commitVcsChanges(
 
 export async function pushVcsBranch(
   directory: string,
-  expectedBranch: string | null,
-  authority = captureApiAuthority(),
+  input: VcsPushData["body"],
+  authority: ApiAuthority,
 ): Promise<void> {
   const selectionEpoch = boardStore.selectEpoch
-  await apiJson(projectScopedPath("vcs/push", directory), {
+  await apiJson<VcsPushResult>(projectScopedPath("vcs/push", directory), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ expectedBranch }),
+    body: JSON.stringify(input),
     timeoutMilliseconds: null,
   })
   await refreshMetaAfterAcceptedMutation("push", directory, authority, selectionEpoch)

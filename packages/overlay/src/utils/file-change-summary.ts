@@ -4,8 +4,7 @@ import { selectedConversationDirectory } from "../store/board"
 import type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "../components/DiffView"
 import { changeGroupIdentity, summarizeFileChanges, type ChangeGroup } from "../services/diff"
 import { textComparisonCounts } from "./text-comparison"
-import { toolFileChangesFromState, type ToolFileChange, type ToolReceiptContext } from "./tool-file-changes"
-import { relativePathFrom } from "./tool"
+import { record, text, displayPath, toolFileChangesFromState, type ToolFileChange, type ToolReceiptContext } from "./tool-file-changes"
 import { conversationFactsVersion, projectedConversationMessageFacts, type ProjectedMessageFacts } from "../services/tree-writer"
 import { conversationDeferredToolState, conversationToolFileChanges } from "@opencorvus-ai/transport-protocol"
 import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../services/api"
@@ -32,15 +31,6 @@ export interface FileChangeInput {
   part: unknown
   agentID: string
   sessionID?: string
-}
-function record(value: unknown): value is Record<string, any> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
-}
-function text(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value : undefined
-}
-function displayPath(path: string, base: string): string {
-  return relativePathFrom(base, path) || path
 }
 function receiptsUnique(receipts: readonly FileChangeReceipt[]): FileChangeReceipt[] {
   return [...new Map(receipts.map((receipt) => [JSON.stringify(receipt), receipt])).values()]

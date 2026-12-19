@@ -1,0 +1,184 @@
+import { afterEach, expect, test } from "bun:test"
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
+import { createRoot } from "solid-js"
+import { setAppStore } from "../src/store/app"
+import { createVcsCommitController, executeVcsCommit } from "../src/services/vcs-commit-controller"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import { HOST_CAPABILITIES, type StreamHandlers, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
+import { boardStore, setBoardStore } from "../src/store/board"
+
+const commit = "0123456789abcdef"
+const scope = (stageAll = false) => ({
+  stageAll, directory: "D:/repo", authority: captureApiAuthority(),
+  expectedBranch: "confirmed", selectionEpoch: boardStore.selectEpoch,
+})
+
+function transport(reply: (request: TransportRequest) => unknown) {
+  const calls: TransportRequest[] = []
+  __setHostTransportForTest({
+    kind: "tauri", capabilities: HOST_CAPABILITIES.tauri,
+    async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
+      calls.push(request)
+      return { status: 200, ok: true, headers: {}, body: reply(request) as T }
+    },
+    openStream() { throw new Error("unexpected stream") },
+    async native() { throw new Error("unexpected native") },
+  })
+  return calls
+}
+
+afterEach(() => {
+  __setHostTransportForTest(undefined)
+  setAppStore("connected", false)
+  setBoardStore({ selectEpoch: 0, vcs: null, vcsDirectory: "", metadataAuthorityRevision: 0 })
+})
+
+for (const stageAll of [false, true]) {
+  test(`commit sends explicit stageAll=${stageAll} and uses one authority`, async () => {
+    const owner = scope(stageAll)
+    const calls = transport(() => ({ commit, info: { branch: "confirmed" } }))
+    const result = await executeVcsCommit(owner, "  edited  ", stageAll, () => true)
+    expect(result).toEqual({ kind: stageAll ? "pushed" : "committed", commit })
+    expect(calls[0]).toMatchObject({ path: "vcs/commit", authority: owner.authority,
+      body: { kind: "json", value: { message: "edited", expectedBranch: "confirmed", stageAll } } })
+    if (stageAll) expect(calls.at(-1)).toMatchObject({ path: "vcs/push", authority: owner.authority,
+      body: { kind: "json", value: { expectedBranch: "confirmed" } } })
+  })
+}
+
+test("commit rejection during commit and push returns the commit failure", async () => {
+  const error = new Error("index empty")
+  transport(() => { throw error })
+  expect(await executeVcsCommit(scope(), "draft", true, () => true)).toEqual({ kind: "commit_failed", error })
+})
+
+test("push rejection retains the accepted local commit", async () => {
+  const error = new Error("remote refused")
+  transport(request => {
+    if (request.path === "vcs/push") throw error
+    return { commit, info: {} }
+  })
+  expect(await executeVcsCommit(scope(), "draft", true, () => true)).toEqual({ kind: "push_failed", commit, error })
+})
+
+for (const change of ["connection", "selection"]) {
+  test(`a retired ${change} after commit settles as local only`, async () => {
+    const owner = scope()
+    transport(() => ({ commit, info: {} }))
+    let check = 0
+    const result = await executeVcsCommit(owner, "draft", true, () => {
+      if (++check === 2) {
+        if (change === "connection") renewApiAuthority()
+        else setBoardStore("selectEpoch", owner.selectionEpoch + 1)
+      }
+      return true
+    })
+    expect(result).toEqual({ kind: "committed", commit })
+  })
+}
+
+test("confirmed branch and streamed draft survive an intervening edit and only the submitted revision settles", async () => {
+  const streams: StreamHandlers[] = []
+  const pending = Promise.withResolvers<TransportResponse>()
+  const sent: TransportRequest[] = []
+  __setHostTransportForTest({
+    kind: "tauri", capabilities: HOST_CAPABILITIES.tauri,
+    async request<T>(request: TransportRequest) {
+      sent.push(request)
+      return await pending.promise as TransportResponse<T>
+    },
+    openStream(_, handlers) {
+      streams.push(handlers)
+      return { close() {} }
+    },
+    async native() { throw new Error("unexpected native") },
+  })
+  const owner = scope()
+  setAppStore("connected", true)
+  setBoardStore({
+    vcsDirectory: owner.directory, metadataAuthorityRevision: owner.authority.revision,
+    vcs: { branch: "one", dirty: true, staged: 1, initialized: true }, vcsLoading: false, vcsError: null,
+  })
+  const { git, dispose } = createRoot(dispose => ({
+    git: createVcsCommitController({ directory: () => owner.directory, blocked: () => false }),
+    dispose,
+  }))
+  try {
+    git.show(true)
+    streams[0]!.onEvent(JSON.stringify({ type: "delta", delta: "first" }))
+    expect(git.draft()).toBe("first")
+    git.edit("manual")
+    streams[0]!.onEvent(JSON.stringify({ type: "done", message: "late" }))
+    expect(git.message()).toBe("manual")
+    setBoardStore("vcs", { branch: "two", staged: 0, dirty: true, initialized: true })
+    expect(git.confirmation()).toMatchObject({ expectedBranch: "one", stageAll: false })
+    expect(git.branchChanged()).toBe(true)
+    expect(git.scopeChanged()).toBe(true)
+    git.confirm()
+    git.generate()
+    streams[1]!.onEvent(JSON.stringify({ type: "done", message: "accepted subject" }))
+    const submitting = git.run("commit")
+    git.edit("newer draft")
+    pending.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: { branch: "two" } } })
+    await submitting
+    expect(sent[0]?.body).toEqual({ kind: "json", value: {
+      message: "accepted subject", stageAll: true, expectedBranch: "two",
+    } })
+    expect(git.message()).toBe("newer draft")
+    expect(git.result()).toEqual({ kind: "committed", commit })
+  } finally {
+    dispose()
+  }
+})
+
+test("empty form refreshes commit scope after a completed staged commit while preserving scope lock for active drafts", async () => {
+  const sent: TransportRequest[] = []
+  transport((request) => {
+    sent.push(request)
+    if (request.path === "vcs/commit") return { commit, info: { branch: "main", dirty: true, staged: 0, initialized: true } }
+    return { branch: "main", dirty: true, staged: 0, initialized: true }
+  })
+  const owner = scope(false)
+  setAppStore("connected", true)
+  setBoardStore({
+    vcsDirectory: owner.directory,
+    metadataAuthorityRevision: owner.authority.revision,
+    vcs: { branch: "main", dirty: true, staged: 1, initialized: true },
+    vcsLoading: false,
+    vcsError: null,
+  })
+  const { git, dispose } = createRoot((dispose) => ({
+    git: createVcsCommitController({ directory: () => owner.directory, blocked: () => false }),
+    dispose,
+  }))
+  try {
+    git.show()
+    expect(git.scope()).toBe("staged")
+    expect(git.confirmation()?.stageAll).toBe(false)
+    git.edit("first staged commit")
+    await git.run("commit")
+    expect(git.message()).toBe("")
+    expect(git.result()).toEqual({ kind: "committed", commit })
+
+    // Remaining unstaged edits shift scope from "staged" -> "all" while textarea is empty:
+    // beginning a fresh draft binds cleanly to the new live scope so the user can commit immediately.
+    setBoardStore("vcs", { branch: "main", dirty: true, staged: 0, initialized: true })
+    expect(git.scope()).toBe("all")
+    git.edit("draft for all changes")
+    expect(git.scopeChanged()).toBe(false)
+    expect(git.confirmation()?.stageAll).toBe(true)
+    expect(git.canCommit()).toBe(true)
+
+    // Once a draft is non-empty, an external scope shift still locks commit until confirmed.
+    setBoardStore("vcs", { branch: "main", dirty: true, staged: 1, initialized: true })
+    expect(git.scope()).toBe("staged")
+    expect(git.scopeChanged()).toBe(true)
+    expect(git.canCommit()).toBe(false)
+    // Continuing to edit an existing draft must NOT bypass the scope lock.
+    git.edit("draft for all changes (edited)")
+    expect(git.scopeChanged()).toBe(true)
+    expect(git.canCommit()).toBe(false)
+  } finally {
+    dispose()
+  }
+})

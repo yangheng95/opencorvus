@@ -1,5 +1,9 @@
+import { createRightDockController } from "../src/services/right-dock-controller"
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { describe, expect, test } from "bun:test"
 import {
+  loadPersistedRightDockProjectState,
+  type PersistedRightDockProjectState,
   parsePersistedRightDockProjectState,
   parsePersistedRightDockRecords,
   rightDockPersistenceProjectKey,
@@ -83,4 +87,92 @@ describe("right dock persistence serialization and parsing", () => {
     expect(bounded["p:44"]?.updatedAt).toBe(44)
     expect(bounded["p:5"]?.updatedAt).toBe(5)
   })
+})
+
+const saved: PersistedRightDockProjectState = {
+  open: true, expanded: true, activeTabIndex: 2, splitTabIndex: 3, splitRatio: 0.45, updatedAt: 100,
+  tabs: [{ kind: "panel", panel: "search" }, { kind: "file", path: "deleted" },
+    { kind: "file", path: "readable" }, { kind: "panel", panel: "goals" }],
+}
+
+function project(directory: string) {
+  return { directory, serverUrl: "http://local", authority: captureApiAuthority() }
+}
+
+test("restoration maps actual file admissions to saved active and split indices", async () => {
+  const registered: string[] = []
+  const layout: unknown[] = []
+  const dock = createRightDockController({
+    empty: () => true,
+    openTab: item => item.kind === "panel" ? item.panel : item.kind,
+    openFile: async item => item.path === "readable",
+    registerFile: item => {
+      registered.push(item.path)
+      return "file:" + item.path
+    },
+    restoreLayout: (state, active, split) => layout.push(active, split, state.splitRatio),
+  }, async () => saved)
+  await dock.select(project("A"))
+  expect(registered).toEqual(["readable"])
+  expect(layout).toEqual(["file:readable", "goals", 0.45])
+})
+
+test("switching flushes the scheduled project snapshot before the next read, retiring late opens", async () => {
+  const log: unknown[] = []
+  const file = Promise.withResolvers<boolean>()
+  const started = Promise.withResolvers<void>()
+  const dock = createRightDockController({
+    empty: () => true,
+    openTab: item => item.kind,
+    openFile: () => { started.resolve(); return file.promise },
+    registerFile: item => { log.push(item.path); return item.path },
+    restoreLayout: () => log.push("restored"),
+  }, async (_, dir) => {
+    log.push("read " + dir)
+    return dir === "B" ? saved : null
+  }, async (_, dir, state) => { log.push([dir, state.updatedAt]) })
+  await dock.select(project("A"))
+  dock.schedule(project("A"), { ...saved, updatedAt: 1 })
+  dock.schedule(project("A"), { ...saved, updatedAt: 2 })
+  const b = dock.select(project("B"))
+  await started.promise
+  dock.schedule(project("B"), saved)
+  await dock.select(project("C"))
+  file.resolve(true)
+  await b
+  dock.schedule(project("C"), saved)
+  renewApiAuthority()
+  await dock.select(project("C"))
+  dock.schedule(project("C"), { ...saved, updatedAt: 3 })
+  dock.dispose()
+  expect(log).toEqual(["read A", ["A", 2], "read B", "read C", "read C", ["C", 3]])
+})
+
+test("failed IndexedDB open is retried by the next project read", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB")
+  let opens = 0
+  const records = { [rightDockPersistenceProjectKey("server", "D:/project")]: saved }
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: {
+    open() {
+      if (++opens === 1) throw new Error("storage temporarily unavailable")
+      const request = {
+        result: { transaction: () => ({ objectStore: () => ({ get() {
+          const read = { result: records, onsuccess: () => {} }
+          queueMicrotask(() => read.onsuccess())
+          return read
+        } }) }) },
+        onsuccess: () => {},
+      }
+      queueMicrotask(() => request.onsuccess())
+      return request
+    },
+  } })
+  try {
+    await loadPersistedRightDockProjectState("server", "D:/project")
+    expect(await loadPersistedRightDockProjectState("server", "D:/project")).toEqual(saved)
+    expect(opens).toBe(2)
+  } finally {
+    if (original) Object.defineProperty(globalThis, "indexedDB", original)
+    else Reflect.deleteProperty(globalThis, "indexedDB")
+  }
 })

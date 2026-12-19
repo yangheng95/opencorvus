@@ -7,11 +7,7 @@ import {
   type ExpertSquadInstallationScope,
 } from "./expert-squad"
 import { getHostTransport } from "./host-transport-runtime"
-import {
-  acknowledgeExpertSquadInstallHandoff,
-  currentExpertSquadInstallHandoff,
-  listenTauriEvent,
-} from "./tauri-transport"
+import { listenTauriEvent } from "./tauri-transport"
 import { showOverlayWindow } from "./window"
 import {
   parseExpertSquadInstallHandoff,
@@ -83,7 +79,9 @@ function reportExpertSquadInstallHandoffError(error: unknown): void {
 }
 
 export function installExpertSquadInstallHandoffBridge(): () => void {
-  if (getHostTransport().kind !== "tauri") return () => undefined
+  const host = getHostTransport()
+  if (!host.capabilities.nativeCommands["expertSquadInstallHandoff.current"] ||
+      !host.capabilities.nativeCommands["expertSquadInstallHandoff.acknowledge"]) return () => undefined
 
   let disposed = false
   let unlisten: (() => void) | undefined
@@ -93,13 +91,15 @@ export function installExpertSquadInstallHandoffBridge(): () => void {
   const reconcilePendingHandoff = async (): Promise<void> => {
     while (!disposed) {
       reconciliationRequested = false
-      const pending = await currentExpertSquadInstallHandoff()
-      if (!pending || disposed) return
+      const pending = await host.native({ kind: "expertSquadInstallHandoff.current" })
+      if (pending === null || disposed) return
+      if (typeof pending !== "string" || !pending.trim()) throw new Error("Invalid native install handoff")
 
       await acceptExpertSquadInstallHandoff(pending)
       if (disposed) return
 
-      const acknowledged = await acknowledgeExpertSquadInstallHandoff(pending)
+      const acknowledged = await host.native({ kind: "expertSquadInstallHandoff.acknowledge", raw: pending })
+      if (typeof acknowledged !== "boolean") throw new Error("Invalid native install handoff acknowledgement")
       if (acknowledged && !reconciliationRequested) return
     }
   }

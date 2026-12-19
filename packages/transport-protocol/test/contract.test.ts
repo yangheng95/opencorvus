@@ -447,6 +447,8 @@ describe("native command validation", () => {
 
   test("accepts every canonical native command payload", () => {
     const valid = [
+      { kind: "expertSquadInstallHandoff.current" },
+      { kind: "expertSquadInstallHandoff.acknowledge", raw: "opencorvus://expert-squad/install?id=review" },
       { kind: "open-url", url: "https://example.com" },
       {
         kind: "browserPreview.sync",

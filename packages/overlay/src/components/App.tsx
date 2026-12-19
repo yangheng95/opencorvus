@@ -21,7 +21,6 @@ import { RsiEvolutionBubbleHost } from "./RsiEvolutionBubbleHost"
 import { InteractionDialogHost } from "./InteractionDialogHost"
 import { SidebarVersionLabel } from "./SidebarVersionLabel"
 import { SidebarUpdateButton } from "./SidebarUpdateButton"
-import { SessionDialogHost } from "./SessionDialogHost"
 import { TaskStatusHeader } from "./TaskStatusHeader"
 import { ContinuousGoalControl } from "./ContinuousGoalControl"
 import { WorkOutcomeBadge } from "./WorkOutcomeBadge"
@@ -1159,7 +1158,6 @@ export function App(props: AppProps) {
         <AppDialogHost />
       </div>
       <div id="sessionDialogHost">
-        <SessionDialogHost />
       </div>
       <div id="interactionDialogHost">
         <InteractionDialogHost deferred={props.sideChatVisible} />

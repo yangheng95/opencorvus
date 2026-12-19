@@ -2,9 +2,7 @@ import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
 import { abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import {
-  conversationSessionStore,
   setConversationStore,
-  type ConversationSessionCursor,
   type ConversationExperience,
   type ConversationSessionInfo,
 } from "../store/conversation-session"
@@ -35,27 +33,11 @@ type ConversationSessionResponse = {
   session: ConversationSessionInfo
 }
 
-type ConversationSessionsResponse = {
-  sessions: ConversationSessionInfo[]
-  nextCursor?: ConversationSessionCursor
-}
-
-let sessionListLoadOwner: symbol | null = null
-let sessionListLoadMoreOwner: symbol | null = null
 let sessionActionOwner: symbol | null = null
 
 export function retireConversationSessionProjection(clear = true): void {
-  sessionListLoadOwner = null
-  sessionListLoadMoreOwner = null
   sessionActionOwner = null
-  setConversationStore({
-    loading: false,
-    loadingMore: false,
-    actionBusyID: "",
-    error: "",
-    nextCursor: null,
-    ...(clear ? { sessions: [], searchQuery: "" } : {}),
-  })
+  if (clear) setConversationStore("sessions", [])
 }
 
 export type SelectConversationSessionOptions = {
@@ -116,38 +98,9 @@ function sessionIDFromResponse(value: ConversationSessionResponse): string {
   return id
 }
 
-function normalizeSession(input: ConversationSessionInfo): ConversationSessionInfo {
-  return {
-    id: String(input.id || ""),
-    kind: String(input.kind || ""),
-    title: input.title ?? null,
-    directory: input.directory ?? null,
-    metadata: input.metadata ?? null,
-    time: input.time,
-  }
-}
-
-function sessionUpdated(session: ConversationSessionInfo): number {
-  return Number(session.time?.updated || session.time?.created || 0)
-}
-
-function mergeSessions(
-  current: ConversationSessionInfo[],
-  incoming: ConversationSessionInfo[],
-): ConversationSessionInfo[] {
-  const map = new Map<string, ConversationSessionInfo>()
-  for (const session of current) {
-    if (session.id) map.set(session.id, session)
-  }
-  for (const raw of incoming) {
-    const session = normalizeSession(raw)
-    if (session.id) map.set(session.id, session)
-  }
-  return [...map.values()].sort((a, b) => sessionUpdated(b) - sessionUpdated(a))
-}
-
 function setSessionRow(session: ConversationSessionInfo): void {
-  setConversationStore("sessions", (current) => mergeSessions(current, [session]))
+  if (!session.id) return
+  setConversationStore("sessions", (current) => [...current.filter(item => item.id !== session.id), session])
 }
 
 function removeSessionRow(sessionID: string): void {
@@ -168,33 +121,6 @@ function reconcileSessionAfterCommit(sessionID: string, operation: "archive" | "
       diagnosticDetails: formatErrorDetails(error),
     })
   }
-}
-
-function sameCursor(a: ConversationSessionCursor | null | undefined, b: ConversationSessionCursor | null | undefined) {
-  if (!a && !b) return true
-  if (!a || !b) return false
-  return a.updated === b.updated && a.sessionID === b.sessionID
-}
-
-function conversationSessionsPath(input: {
-  experience: ConversationExperience
-  directory: string
-  limit: number
-  searchQuery: string
-  cursor?: ConversationSessionCursor | null
-}): string {
-  const directory = input.directory.trim()
-  if (!directory) throw new Error("conversationSessionSessionsPath: directory is required")
-  const params = new URLSearchParams()
-  params.set("directory", directory)
-  params.set("limit", String(input.limit))
-  const search = input.searchQuery.trim()
-  if (search) params.set("search", search)
-  if (input.cursor) {
-    params.set("cursorUpdated", String(input.cursor.updated))
-    params.set("cursorSessionID", input.cursor.sessionID)
-  }
-  return `coding/${input.experience}/sessions?${params.toString()}`
 }
 
 function conversationSessionPath(target: ConversationSessionActionTarget, suffix = ""): string {
@@ -234,69 +160,6 @@ function confirmedConversationArchive(
   return response
 }
 
-export async function loadConversationSessions(options: {
-  authority?: ApiAuthority
-  experience: ConversationExperience
-  directory: string
-  signal?: AbortSignal
-  append?: boolean
-  searchQuery?: string
-  cursor?: ConversationSessionCursor | null
-  isCurrentSource?: () => boolean
-}): Promise<void> {
-  const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  assertNotAborted(options.signal)
-  const directory = String(options.directory || "").trim()
-  if (!directory) throw new Error("loadConversationSessions: directory is required")
-  const append = options.append === true
-  const searchQuery = String(options.searchQuery ?? conversationSessionStore.searchQuery).trim()
-  const cursor = append ? (options.cursor ?? conversationSessionStore.nextCursor) : null
-  const token = Symbol("conversation-session-session-list")
-  if (append) sessionListLoadMoreOwner = token
-  else {
-    sessionListLoadOwner = token
-    sessionListLoadMoreOwner = null
-    setConversationStore("loadingMore", false)
-  }
-  const ownsOwner = () =>
-    isApiAuthorityCurrent(authority) && (append ? sessionListLoadMoreOwner === token : sessionListLoadOwner === token)
-  const ownsRequest = () => {
-    if (!ownsOwner()) return false
-    if (conversationSessionStore.searchQuery.trim() !== searchQuery) return false
-    if (append && !sameCursor(conversationSessionStore.nextCursor, cursor)) return false
-    return options.isCurrentSource?.() ?? true
-  }
-  setConversationStore(append ? "loadingMore" : "loading", true)
-  setConversationStore("error", "")
-  try {
-    const listed = (await apiJson(
-      conversationSessionsPath({ experience: options.experience, directory, limit: 30, searchQuery, cursor }),
-      {
-        authority,
-        signal: options.signal,
-      },
-    )) as ConversationSessionsResponse
-    assertNotAborted(options.signal)
-    if (!ownsRequest()) return
-    setConversationStore("sessions", (current) =>
-      append ? mergeSessions(current, listed.sessions || []) : (listed.sessions || []).map(normalizeSession),
-    )
-    setConversationStore("nextCursor", listed.nextCursor ?? null)
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error
-    if (!ownsRequest()) return
-    setConversationStore("error", error instanceof Error ? error.message : String(error))
-    throw error
-  } finally {
-    if (ownsOwner()) {
-      setConversationStore(append ? "loadingMore" : "loading", false)
-      if (append) sessionListLoadMoreOwner = null
-      else sessionListLoadOwner = null
-    }
-  }
-}
-
 export function isConversationSource(source: BoardSource | null = boardStore.selectedSource): boolean {
   return source?.kind === "session" && source.sessionKind === "conversation"
 }
@@ -306,10 +169,6 @@ export function conversationSourceExperience(
 ): ConversationExperience | undefined {
   if (source?.kind !== "session" || source.sessionKind !== "conversation") return undefined
   return source.experience
-}
-
-export function setConversationSearchQuery(query: string): void {
-  setConversationStore("searchQuery", query)
 }
 
 async function createConversationSessionFromPath(options: {
@@ -543,7 +402,6 @@ export async function renameConversationSession(
     throw new Error("renameConversationSession: sessionID, directory, and 1-200 character title are required")
   }
   sessionActionOwner = owner
-  setConversationStore("actionBusyID", id)
   try {
     const response = (await apiJson(conversationSessionPath(target), {
       authority,
@@ -560,8 +418,6 @@ export async function renameConversationSession(
   } catch (error) {
     if (owns()) console.error("[conversation-session] rename failed", { sessionID: id, error })
     throw error
-  } finally {
-    if (owns()) setConversationStore("actionBusyID", "")
   }
 }
 
@@ -573,7 +429,6 @@ export async function stopConversationSession(target: ConversationSessionActionT
   const id = target.sessionID.trim()
   if (!id || !target.directory.trim()) throw new Error("stopConversationSession: sessionID and directory are required")
   sessionActionOwner = owner
-  setConversationStore("actionBusyID", id)
   try {
     if (isConversationSource() && boardStore.selectedSource?.id === id) abortChatRequest()
     await apiJson(conversationSessionPath(target, "/abort"), { method: "POST", authority })
@@ -581,8 +436,6 @@ export async function stopConversationSession(target: ConversationSessionActionT
   } catch (error) {
     if (owns()) console.error("[conversation-session] stop failed", { sessionID: id, error })
     throw error
-  } finally {
-    if (owns()) setConversationStore("actionBusyID", "")
   }
 }
 
@@ -596,7 +449,6 @@ export async function deleteConversationSession(target: ConversationSessionActio
     throw new Error("deleteConversationSession: sessionID and directory are required")
   }
   sessionActionOwner = owner
-  setConversationStore("actionBusyID", id)
   const selectionEpoch = boardStore.selectEpoch
   const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
   try {
@@ -626,8 +478,6 @@ export async function deleteConversationSession(target: ConversationSessionActio
   } catch (error) {
     if (owns()) console.error("[conversation-session] delete failed", { sessionID: id, error })
     throw error
-  } finally {
-    if (owns()) setConversationStore("actionBusyID", "")
   }
 }
 
@@ -644,7 +494,6 @@ export async function setConversationSessionArchived(
     throw new Error("setConversationSessionArchived: sessionID and directory are required")
   }
   sessionActionOwner = owner
-  setConversationStore("actionBusyID", id)
   const selectionEpoch = boardStore.selectEpoch
   const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
   try {
@@ -692,7 +541,5 @@ export async function setConversationSessionArchived(
   } catch (error) {
     if (owns()) console.error("[conversation-session] archive update failed", { sessionID: id, archived, error })
     throw error
-  } finally {
-    if (owns()) setConversationStore("actionBusyID", "")
   }
 }

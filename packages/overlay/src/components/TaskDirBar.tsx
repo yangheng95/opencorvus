@@ -17,18 +17,13 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { activeSessionID, activeTaskID, boardStore, loadBoard } from "../store/board"
+import { activeTaskID, boardStore, loadBoard } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { appStore } from "../store/app"
 import { activeDirectory, browseDirectory, openDirectory, pathRevealLabelKey } from "../services/workspace"
 import {
-  commitVcsChanges,
-  isVcsBranchChange,
   loadMeta,
   loadVcsBranches,
-  pushVcsBranch,
-  streamVcsCommitMessage,
-  VcsCommitMessageError,
   switchVcsBranch,
   type VcsBranch,
 } from "../services/meta"
@@ -63,7 +58,9 @@ import { FilePart } from "./FilePart"
 import { Button } from "./ui/Button"
 import { RIGHT_DOCK_ENVIRONMENT_TOOL_CATALOG, rightDockPanelMeta, type RightDockPanel } from "./RightDock"
 import { TaskProgressBar } from "./TaskProgressBar"
-import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
+import { VcsCommitForm } from "./VcsCommitForm"
+import { createVcsCommitController } from "../services/vcs-commit-controller"
+import type { VcsInfo as ProjectVcsInfo } from "@opencorvus-ai/sdk"
 import { Section } from "./ui/Section"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
@@ -96,21 +93,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-// VCS (Version Control System) metadata projected by GET /vcs into boardStore.
-interface ProjectVcsInfo {
-  initialized?: boolean
-  branch?: string
-  commit?: string
-  clean?: boolean
-  dirty?: boolean
-  staged?: number
-  modified?: number
-  untracked?: number
-  conflicts?: number
-  ahead?: number
-  behind?: number
-  hasRemote: boolean
-}
 
 type ProjectVcsTone = "neutral" | "good" | "warn" | "bad"
 
@@ -223,31 +205,25 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const [branchError, setBranchError] = createSignal("")
   const branchMenuOwner = "project-runtime-branch"
   let branchMenuAnchor!: HTMLButtonElement
-  const [gitBusy, setGitBusy] = createSignal(false)
-  const [gitActionOpen, setGitActionOpen] = createSignal(false)
-  const [gitActionBranch, setGitActionBranch] = createSignal<string | null>()
+  const [initializing, setGitBusy] = createSignal(false)
+  const git = createVcsCommitController({ directory: dir, blocked: initializing })
+  const gitBusy = () => initializing() || git.busy()
   const [pendingFileMetadata, setPendingFileMetadata] = createSignal<{
     directory: string
     authority: ApiAuthority
     selectionEpoch: number
     directoryEpoch: number
   }>()
-  const [commitMessage, setCommitMessage] = createSignal("")
-  const [streamedCommitMessage, setStreamedCommitMessage] = createSignal<string>()
-  const commitMessageGenerating = () => streamedCommitMessage() !== undefined
-  const [commitMessageGenerationError, setCommitMessageGenerationError] = createSignal<Error>()
-  const [gitActionError, setGitActionError] = createSignal("")
-  const [gitActionNotice, setGitActionNotice] = createSignal("")
   const [localEnvironmentOpen, setLocalEnvironmentOpen] = createSignal(false)
   const localEnvironmentFormID = `project-runtime-local-environment-${createUniqueId()}`
   let localEnvironmentNameInput: HTMLInputElement | undefined
   let localEnvironmentCheckControl: HTMLButtonElement | undefined
   let localEnvironmentPrimaryControl: HTMLButtonElement | undefined
   const runtimePanelOpen = createMemo(
-    () => props.anchorVisible && panelOpen() && !gitActionOpen() && !localEnvironmentOpen(),
+    () => props.anchorVisible && panelOpen() && !git.open() && !localEnvironmentOpen(),
   )
   const deliveryCount = createMemo(() => (runtimePanelOpen() ? currentConversationDeliveryCount() : 0))
-  const showingGitMetadata = () => runtimePanelOpen() || gitActionOpen()
+  const showingGitMetadata = () => runtimePanelOpen() || git.open()
   const [localEnvironmentName, setLocalEnvironmentName] = createSignal("")
   const [localEnvironmentVariables, setLocalEnvironmentVariables] = createStore<LocalEnvironmentVariableDraft[]>([])
   const [localEnvironmentSetupScript, setLocalEnvironmentSetupScript] = createSignal("")
@@ -261,8 +237,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   let localEnvironmentBaseline: LocalEnvironmentConfig | undefined
   let localEnvironmentVariableID = 0
   let gitOperationID = 0
-  let commitMessageStream: ReturnType<typeof streamVcsCommitMessage> | undefined
-  let commitMessageRevision = 0
   const [worktrees, setWorktrees] = createSignal<ProjectWorktreeInfo[]>([])
   const [worktreeDirectory, setWorktreeDirectory] = createSignal("")
   const [worktreeRead, setWorktreeRead] = createSignal<{ loading: boolean; failure?: { cause: unknown } }>({ loading: false })
@@ -299,14 +273,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const lastVcs = createMemo(projectVcsInfo)
   const vcs = createMemo(() => gitReadFailure() ? null : lastVcs())
   const gitMetadataFresh = () => !!vcs() && !boardStore.vcsLoading
-  const gitActionBranchChanged = () => {
-    const expected = gitActionBranch()
-    const current = lastVcs()
-    return expected !== undefined && !!current && expected !== (current.branch ?? null)
-  }
-  const gitActionReady = () => gitMetadataFresh() && gitActionBranch() !== undefined && !gitActionBranchChanged()
-  const canCommitGit = () => gitActionReady() && vcs()?.dirty === true &&
-    !commitMessageGenerating() && !gitBusy() && !!commitMessage().trim()
   const canDeleteAll = createMemo(() => gitMetadataFresh() && removableWorktrees().length > 0 && !bulkDeleteBusy())
   const canReadWorktrees = createMemo(() => appStore.connected && !!dir().trim() && lastVcs()?.initialized === true)
   const metadataRefreshLabel = () => t(metadataBusy() ? "common.loading" :
@@ -721,69 +687,15 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     }
   }
 
-  function disposeCommitMessageStream(): void {
-    const stream = commitMessageStream
-    commitMessageStream = undefined
-    setStreamedCommitMessage(undefined)
-    stream?.close("consumer-dispose")
-  }
-
-  function generateCommitMessage(): void {
-    if (!gitActionReady() || !vcs()?.dirty || gitBusy() || commitMessageGenerating()) return
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const directory = dir().trim()
-    setStreamedCommitMessage("")
-    setCommitMessageGenerationError(undefined)
-    let stream: ReturnType<typeof streamVcsCommitMessage>
-    const ownsStream = () => ownsProject(authority, directory, selectionEpoch) && commitMessageStream === stream
-    stream = streamVcsCommitMessage({
-      authority,
-      taskID: activeTaskID().trim() || undefined,
-      sessionID: activeSessionID().trim() || undefined,
-      onDelta: (delta) => {
-        if (ownsStream()) setStreamedCommitMessage((current) => (current ?? "") + delta)
-      },
-      onDone: (message) => {
-        if (!ownsStream()) return
-        commitMessageStream = undefined
-        batch(() => {
-          setCommitMessage(message)
-          setStreamedCommitMessage(undefined)
-        })
-      },
-      onError: (error) => {
-        if (!ownsStream()) return
-        commitMessageStream = undefined
-        batch(() => {
-          setStreamedCommitMessage(undefined)
-          setCommitMessageGenerationError(error)
-        })
-      },
-    })
-    commitMessageStream = stream
-  }
-
   function toggleGitAction(): void {
-    const nextOpen = !gitActionOpen()
-    if (nextOpen && !gitMetadataFresh()) return
-    setGitActionOpen(nextOpen)
-    setGitActionError("")
-    setGitActionNotice("")
-    setCommitMessageGenerationError(undefined)
-    if (nextOpen) {
-      closeRuntimePanel()
-      if (!commitMessage()) {
-        setGitActionBranch(vcs()?.branch ?? null)
-        generateCommitMessage()
-      }
-    }
-    if (!nextOpen) disposeCommitMessageStream()
+    if (git.open()) return closeGitAction()
+    if (!gitMetadataFresh()) return
+    closeRuntimePanel()
+    git.show(true)
   }
 
   function closeGitAction(): void {
-    setGitActionOpen(false)
-    disposeCommitMessageStream()
+    git.close()
     closeRuntimePanel()
   }
 
@@ -794,85 +706,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
       dialog?.querySelector<HTMLElement>('[data-ui="project-runtime-push"]') ??
       dialog?.querySelector<HTMLElement>('[data-ui="project-runtime-git-dialog-close"]')
     target?.focus()
-  }
-
-  function confirmCurrentGitBranch(): void {
-    if (!gitMetadataFresh() || gitBusy()) return
-    setGitActionBranch(vcs()?.branch ?? null)
-    setGitActionError("")
-    setCommitMessageGenerationError(undefined)
-    focusGitAction()
-  }
-
-  async function showGitActionFailure(
-    error: unknown,
-    directory: string,
-    authority: ApiAuthority,
-    ownsPresentation: () => boolean,
-  ): Promise<void> {
-    if (!ownsPresentation()) return
-    if (!isVcsBranchChange(error)) {
-      setGitActionError(t("project_runtime.git_action_failed", { error: errorMessage(error) }))
-      return
-    }
-    setGitActionError(t("project_runtime.git_branch_changed_retry"))
-    await loadMeta(directory, authority).catch(() => undefined)
-    if (ownsPresentation() && gitActionBranchChanged()) setGitActionError("")
-  }
-
-  async function commitChanges(pushAfterCommit: boolean): Promise<void> {
-    const message = commitMessage().trim()
-    const directory = dir().trim()
-    const expectedBranch = gitActionBranch()
-    if (!directory || expectedBranch === undefined || !canCommitGit()) return
-    const submittedMessageRevision = commitMessageRevision
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const operationID = ++gitOperationID
-    const ownsPresentation = () => gitOperationID === operationID && ownsProject(authority, directory, selectionEpoch)
-    setGitBusy(true)
-    setGitActionError("")
-    setGitActionNotice("")
-    try {
-      const result = await commitVcsChanges(message, directory, expectedBranch, authority)
-      const committedBranch = expectedBranch ?? result.info.branch ?? null
-      if (ownsPresentation()) {
-        setGitActionNotice(t("project_runtime.commit_success", { commit: result.commit }))
-        if (commitMessageRevision === submittedMessageRevision) setCommitMessage("")
-        setGitActionBranch(committedBranch)
-      }
-      if (pushAfterCommit) {
-        await pushVcsBranch(directory, committedBranch, authority)
-        if (ownsPresentation()) {
-          setGitActionNotice(t("project_runtime.commit_push_success", { commit: result.commit }))
-        }
-      }
-    } catch (error) {
-      await showGitActionFailure(error, directory, authority, ownsPresentation)
-    } finally {
-      if (ownsPresentation()) setGitBusy(false)
-    }
-  }
-
-  async function pushChanges(): Promise<void> {
-    const directory = dir().trim()
-    const expectedBranch = gitActionBranch()
-    if (!directory || expectedBranch === undefined || !gitActionReady() || gitBusy()) return
-    const authority = captureApiAuthority()
-    const selectionEpoch = boardStore.selectEpoch
-    const operationID = ++gitOperationID
-    const ownsPresentation = () => gitOperationID === operationID && ownsProject(authority, directory, selectionEpoch)
-    setGitBusy(true)
-    setGitActionError("")
-    setGitActionNotice("")
-    try {
-      await pushVcsBranch(directory, expectedBranch, authority)
-      if (ownsPresentation()) setGitActionNotice(t("project_runtime.push_success"))
-    } catch (error) {
-      await showGitActionFailure(error, directory, authority, ownsPresentation)
-    } finally {
-      if (ownsPresentation()) setGitBusy(false)
-    }
   }
 
   function openRuntimeShortcut(shortcut: ProjectRuntimeToolShortcut): void {
@@ -919,12 +752,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
 
   createEffect(on(() => lastVcs()?.branch, () => closeBranchMenu(), { defer: true }))
 
-  createEffect(() => {
-    if (gitActionBranchChanged()) untrack(disposeCommitMessageStream)
-  })
-
   onCleanup(() => {
-    disposeCommitMessageStream()
     closeBranchMenu()
     void closeCommandMenuSurface(localMenuOwner)
     void closeCommandMenuSurface(branchMenuOwner)
@@ -1478,13 +1306,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     setLocalMenuOpen(false)
     closeBranchMenu()
     setBranchError("")
-    disposeCommitMessageStream()
-    setGitActionOpen(false)
-    setGitActionBranch(undefined)
-    setCommitMessage("")
-    setCommitMessageGenerationError(undefined)
-    setGitActionError("")
-    setGitActionNotice("")
   })
 
   onCleanup(invalidateWorktreeProjection)
@@ -2386,32 +2207,14 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
       </Dialog>
       <Dialog
         id="projectRuntimeGitDialog"
-        open={gitActionOpen()}
+        open={git.open()}
         title={
           <span class="project-runtime-git-dialog-title">
             <Icon name="git-branch" size="medium" />
-            <span>{gitActionBranch() || t("project_runtime.local")}</span>
+            <span>{git.confirmation()?.expectedBranch || t("project_runtime.local")}</span>
           </span>
         }
         headerActions={
-          <>
-            <Show when={vcs()?.dirty}>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                tone="neutral"
-                data-ui="project-runtime-regenerate-commit-message"
-                data-busy={commitMessageGenerating() ? "true" : "false"}
-                disabled={!gitActionReady() || gitBusy()}
-                aria-disabled={commitMessageGenerating() || undefined}
-                title={t("project_runtime.commit_message_regenerate")}
-                aria-label={t("project_runtime.commit_message_regenerate")}
-                onClick={generateCommitMessage}
-              >
-                <Icon name={commitMessageGenerating() ? "loading" : "refresh"} />
-              </Button>
-            </Show>
             <Button
               type="button"
               variant="ghost"
@@ -2424,7 +2227,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
             >
               <Icon name="close" />
             </Button>
-          </>
         }
         overlayClass="project-runtime-git-dialog-overlay"
         formClass="project-runtime-git-dialog-form"
@@ -2436,123 +2238,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         onClose={() => closeGitAction()}
       >
         <div class="project-runtime-git-dialog-body" data-ui="project-runtime-git-dialog">
-          <Show when={gitActionBranchChanged()}>
-            <Feedback
-              tone="warning"
-              actions={
-                <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!gitMetadataFresh() || gitBusy()}
-                  onClick={confirmCurrentGitBranch}>
-                  {t("project_runtime.git_use_current_branch", { branch: branchLabel() })}
-                </Button>
-              }
-            >
-              {t("project_runtime.git_branch_changed", { branch: branchLabel() })}
-            </Feedback>
-          </Show>
-          <Show when={vcs()?.dirty || commitMessage() || commitMessageGenerating()}>
-            <AutoGrowTextarea
-              class="project-runtime-commit-message"
-              data-ui="project-runtime-commit-message"
-              value={streamedCommitMessage() || commitMessage()}
-              placeholder={
-                commitMessageGenerating()
-                  ? t("project_runtime.commit_message_generating")
-                  : t("project_runtime.commit_message_placeholder")
-              }
-              aria-label={t("project_runtime.commit_message")}
-              readOnly={commitMessageGenerating()}
-              onInput={(event) => {
-                commitMessageRevision += 1
-                setCommitMessage(event.currentTarget.value)
-                setCommitMessageGenerationError(undefined)
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return
-                event.preventDefault()
-                void commitChanges(false)
-              }}
-            />
-          </Show>
-          <div class="project-runtime-git-dialog-actions">
-            <Show when={vcs()?.dirty}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                tone="neutral"
-                class="project-runtime-git-dialog-action"
-                data-ui="project-runtime-commit"
-                disabled={!canCommitGit()}
-                onClick={() => void commitChanges(false)}
-              >
-                <Icon name="git-compare" size="medium" />
-                <span>{gitBusy() ? t("common.loading") : t("project_runtime.commit")}</span>
-                <kbd>Ctrl+Enter</kbd>
-              </Button>
-              <Show when={vcs()?.hasRemote}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="md"
-                  tone="neutral"
-                  class="project-runtime-git-dialog-action"
-                  data-ui="project-runtime-commit-and-push"
-                  disabled={!canCommitGit()}
-                  onClick={() => void commitChanges(true)}
-                >
-                  <Icon name="upload" size="medium" />
-                  <span>{gitBusy() ? t("common.loading") : t("project_runtime.commit_and_push")}</span>
-                </Button>
-              </Show>
-            </Show>
-            <Show when={vcs()?.hasRemote && Boolean(vcs()?.commit)}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                tone="neutral"
-                class="project-runtime-git-dialog-action"
-                data-ui="project-runtime-push"
-                disabled={!gitActionReady() || gitBusy()}
-                onClick={() => void pushChanges()}
-              >
-                <Icon name="upload" size="medium" />
-                <span>{gitBusy() ? t("common.loading") : t("project_runtime.push")}</span>
-              </Button>
-            </Show>
-          </div>
-          <Show when={gitMetadataFresh() && !vcs()?.dirty && (vcs()?.ahead ?? 0) === 0 && !gitActionNotice()}>
-            <div class="project-runtime-git-empty">
-              {t(vcs()?.hasRemote ? "project_runtime.nothing_to_commit_or_push" : "project_runtime.nothing_to_commit")}
-            </div>
-          </Show>
-          <Show when={gitActionNotice()}>
-            <div class="project-runtime-git-notice" role="status">
-              <Icon name="check" size="compact" />
-              <span>{gitActionNotice()}</span>
-            </div>
-          </Show>
-          <Show when={commitMessageGenerationError()} keyed>
-            {(error) => {
-              const noModel = error instanceof VcsCommitMessageError && error.code === "model_not_configured"
-              const messageKey = noModel
-                ? (commitMessage() ? "project_runtime.commit_message_model_required_retained" : "project_runtime.commit_message_model_required")
-                : error instanceof VcsCommitMessageError
-                  ? "project_runtime.commit_message_generation_failed"
-                  : "project_runtime.commit_message_failed"
-              return (
-                <Feedback tone={noModel ? "info" : "warning"} details={noModel ? undefined : formatErrorDetails(error)}>
-                  {t(messageKey, { error: error.message })}
-                </Feedback>
-              )
-            }}
-          </Show>
-          <Show when={gitActionError()}>
-            <div class="project-runtime-operation-error" role="alert">
-              <Icon name="status-failed" />
-              <span>{gitActionError()}</span>
-            </div>
-          </Show>
+          <VcsCommitForm controller={git} branchLabel={branchLabel()} />
         </div>
       </Dialog>
     </>

@@ -41,12 +41,16 @@ let recordHandle: Promise<BrowserRecord<PersistedRightDockRecords>> | undefined
 function getStorageRecord(): Promise<BrowserRecord<PersistedRightDockRecords>> | null {
   if (typeof indexedDB === "undefined") return null
   if (!recordHandle) {
-    recordHandle = openBrowserRecord<PersistedRightDockRecords>({
+    const opening = openBrowserRecord<PersistedRightDockRecords>({
       name: DB_NAME,
       store: STORE_NAME,
       key: RECORD_KEY,
       initialValue: () => ({}),
       upgrade: { version: 1, migrate: (records) => parsePersistedRightDockRecords(records) },
+    })
+    recordHandle = opening
+    void opening.catch(() => {
+      if (recordHandle === opening) recordHandle = undefined
     })
   }
   return recordHandle
@@ -185,14 +189,22 @@ export function parsePersistedRightDockProjectState(value: unknown): PersistedRi
   if (!value || typeof value !== "object") return null
   const item = value as Record<string, unknown>
   if (!Array.isArray(item.tabs)) return null
-  const tabs = item.tabs.map(parsePersistedTab).filter((tab): tab is PersistedRightDockTab => tab !== null)
+  const tabs: PersistedRightDockTab[] = []
+  const indices = new Map<number, number>()
+  item.tabs.forEach((raw, index) => {
+    const tab = parsePersistedTab(raw)
+    if (tab) {
+      indices.set(index, tabs.length)
+      tabs.push(tab)
+    }
+  })
   const open = item.open === true
   const expanded = open && item.expanded === true
   const rawIndex = typeof item.activeTabIndex === "number" && Number.isInteger(item.activeTabIndex) ? item.activeTabIndex : -1
-  const activeTabIndex = rawIndex >= 0 && rawIndex < tabs.length ? rawIndex : tabs.length > 0 ? 0 : -1
+  const activeTabIndex = indices.get(rawIndex) ?? (tabs.length > 0 ? 0 : -1)
   const rawSplitIndex = typeof item.splitTabIndex === "number" && Number.isInteger(item.splitTabIndex) ? item.splitTabIndex : -1
-  const splitTabIndex =
-    rawSplitIndex >= 0 && rawSplitIndex < tabs.length && rawSplitIndex !== activeTabIndex ? rawSplitIndex : undefined
+  const split = indices.get(rawSplitIndex)
+  const splitTabIndex = split !== activeTabIndex ? split : undefined
   const rawSplitRatio =
     typeof item.splitRatio === "number" && Number.isFinite(item.splitRatio)
       ? Math.min(0.75, Math.max(0.25, Math.round(item.splitRatio * 1000) / 1000))

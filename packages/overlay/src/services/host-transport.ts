@@ -129,12 +129,6 @@ export function transportRequestSignal(
 // adding an ad-hoc Tauri invoke without listing it here is a violation
 // of the single-chokepoint contract.
 
-export interface ServerInfo {
-  url: string
-  pid?: number
-  port?: number
-}
-
 export type {
   BrowserPreviewNativeBounds,
   BrowserPreviewNativeNavigationAction,
@@ -179,6 +173,8 @@ export interface HostCapabilities {
 }
 
 const TAURI_NATIVE_COMMANDS: NativeCommandCapabilities = {
+  "expertSquadInstallHandoff.current": true,
+  "expertSquadInstallHandoff.acknowledge": true,
   "open-url": true,
   "open-path": true,
   "file.save": true,
@@ -211,6 +207,8 @@ const TAURI_NATIVE_COMMANDS: NativeCommandCapabilities = {
 }
 
 const BROWSER_NATIVE_COMMANDS: NativeCommandCapabilities = {
+  "expertSquadInstallHandoff.current": false,
+  "expertSquadInstallHandoff.acknowledge": false,
   "open-url": true,
   "open-path": false,
   "file.save": false,

@@ -120,16 +120,6 @@ export function t(key: string, vars?: Record<string, any>): string {
   return fillTemplate(translationTemplate(key), vars)
 }
 
-export function tArray(key: string): string[] {
-  const value = runtimeLocaleValue(key, "string array")
-  if (value === undefined) return [key]
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    reportMissingI18nKey(key, "string array")
-    return [key]
-  }
-  return value
-}
-
 export function tc(key: string, count: number, vars?: Record<string, any>): string {
   const value = runtimeLocaleValue(key, "plural object")
   if (value === undefined) return fillTemplate(key, { count, ...vars })
@@ -189,7 +179,6 @@ export async function setLocale(locale: string): Promise<void> {
   setI18nReady(true)
   if (typeof document !== "undefined") {
     document.documentElement.lang = normalized
-    applyI18n(document)
   }
   setLocaleState(normalized)
 }
@@ -223,51 +212,4 @@ export function loadedLocaleCatalog(locale: string): Readonly<Record<string, unk
 /** Install the page's catalog in its inline Markdown worker. */
 export function setLocaleData(locale: string, data: Record<string, any>): void {
   messages[sanitizeLocale(locale)] = data
-}
-
-// ── DOM helpers ──
-
-/**
- * Collect all elements within `root` that match `selector`.
- * When `root` itself is an Element and matches the selector it is included.
- * TODO: DOM side — callers that need server-side rendering should avoid this.
- */
-export function i18nTargets(root: Document | Element, selector: string): Element[] {
-  const items: Element[] = []
-  if (root instanceof Element && root.matches(selector)) items.push(root)
-  ;(root as Element).querySelectorAll?.(selector)?.forEach((node) => items.push(node))
-  return items
-}
-
-/**
- * Walk `root` and replace text / attributes driven by data-i18n-* attributes
- * with the current locale's translated strings.
- * Supported attributes:
- * data-i18n → textContent
- * data-i18n-html → innerHTML
- * data-i18n-placeholder → placeholder attribute
- * data-i18n-title → title attribute
- * data-i18n-aria-label → aria-label attribute
- * data-i18n-alt → alt attribute
- * TODO: DOM side — this function mutates the live DOM.
- */
-export function applyI18n(root: Document | Element = document): void {
-  i18nTargets(root, "[data-i18n]").forEach((node) => {
-    node.textContent = t((node as HTMLElement).dataset.i18n!)
-  })
-  i18nTargets(root, "[data-i18n-html]").forEach((node) => {
-    ;(node as Element).innerHTML = t((node as HTMLElement).dataset.i18nHtml!)
-  })
-  i18nTargets(root, "[data-i18n-placeholder]").forEach((node) => {
-    node.setAttribute("placeholder", t((node as HTMLElement).dataset.i18nPlaceholder!))
-  })
-  i18nTargets(root, "[data-i18n-title]").forEach((node) => {
-    node.setAttribute("title", t((node as HTMLElement).dataset.i18nTitle!))
-  })
-  i18nTargets(root, "[data-i18n-aria-label]").forEach((node) => {
-    node.setAttribute("aria-label", t((node as HTMLElement).dataset.i18nAriaLabel!))
-  })
-  i18nTargets(root, "[data-i18n-alt]").forEach((node) => {
-    node.setAttribute("alt", t((node as HTMLElement).dataset.i18nAlt!))
-  })
 }

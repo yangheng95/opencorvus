@@ -17,7 +17,7 @@ export function taskRuntimeActivityKey(input: { taskID: string; startedAt: numbe
   return `${taskID}:${input.startedAt}`
 }
 
-function eventProperties(event: any): Record<string, any> {
+export function eventProperties(event: any): Record<string, any> {
   const properties = event?.properties
   if (properties && typeof properties === "object" && !Array.isArray(properties)) return properties
   const payload = event?.payload
