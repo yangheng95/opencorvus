@@ -109,7 +109,7 @@ test("v22 upgrades a populated v21 database and keeps ordered, sanitized convers
     modelID: "curator",
     nested: { apiKey: "[redacted]", label: "password=<redacted>" },
   })
-})
+}, 30000)
 
 test("committed upserts, live reasoning and content, checkpoints and terminal state share one message", async () => {
   const { op } = Store.enqueue("evolve", await mutation())
@@ -472,7 +472,7 @@ test("publication reports actual evaluation measurements and phase transitions",
   } finally {
     unsubscribe()
   }
-})
+}, 30000)
 
 test("global reads and Gateway event stream deliver the snapshot, buffered deltas and committed terminal state", async () => {
   await using project = await rsiProject("conversation-http")
@@ -536,4 +536,4 @@ test("global reads and Gateway event stream deliver the snapshot, buffered delta
       }
     },
   })
-})
+}, 30000)

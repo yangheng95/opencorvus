@@ -5,7 +5,7 @@ import { Log } from "@/util/log"
 import { RsiBudgetLedger } from "./budget-ledger"
 import type { DecisionObserver } from "./decision-stream"
 import { deployment } from "./operator-policy"
-import { RsiOperationStore, type Command } from "./operation-store"
+import { projectRsiOperation } from "./operation-view"
 import {
   RsiConversationMessageTable as Messages,
   RsiGenomeGenerationTable as Generations,
@@ -19,6 +19,7 @@ import {
   type RsiConversationSnapshot,
   type RsiConversationStreamEvent as Event,
   type RsiConversationSummary as Summary,
+  type RsiMutation,
   type RsiScope,
 } from "./types"
 
@@ -423,7 +424,7 @@ export namespace RsiConversation {
           .where(sql`scope_key=${scopeKey} AND commit_sha=${commitSha}`)
           .get()
       : undefined
-    const baseCommitSha = (first?.request as Command | undefined)?.expected?.commitSha ?? null
+    const baseCommitSha = (first?.request as (RsiMutation & Record<string, unknown>) | undefined)?.expected?.commitSha ?? null
     const audit = generation
       ? undefined
       : db.get<{ title: string; summary: string }>(sql`
@@ -510,7 +511,7 @@ export namespace RsiConversation {
       return {
         ...summary,
         ...state,
-        latestOperation: latest ? RsiOperationStore.view(db, latest) : null,
+        latestOperation: latest ? projectRsiOperation(db, latest) : null,
         messages,
       }
     })
