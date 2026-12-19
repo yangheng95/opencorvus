@@ -344,6 +344,22 @@ export namespace RsiOperationStore {
       options.event ?? "audit",
     )
   }
+  // Run under the caller's writer transaction. A sealed review cannot switch
+  // to a replacement revision, even if the family itself stays eligible.
+  export function reconcileStagedReview(db: Database.TxOrDb, key: string, now: number) {
+    const review = db.get<{ id: string; deadline: number }>(sql`
+      SELECT o.id,min(CASE WHEN r.state='eligible' AND r.scope_key=o.scope_key THEN r.expires_ms ELSE 0 END) deadline
+      FROM rsi_operation o JOIN rsi_evaluation_plan p ON p.op_id=o.id
+        AND (p.id=json_extract(o.result,'$.replayPlanID') OR p.purpose='meta')
+      JOIN rsi_plan_member m ON m.plan_id=p.id
+      LEFT JOIN rsi_capsule_revision r ON r.id=m.revision_id
+      WHERE o.scope_key=${key} AND o.state='staged'
+      GROUP BY o.id`)
+    if (!review) return
+    if (review.deadline > now) return review.deadline
+    finish(db, row(db, review.id), "superseded", "staged_superseded", { event: "supersede" })
+  }
+
   export function supersede(db: Database.TxOrDb, key: string, cause: "stage" | "revision") {
     // Only a committed revision changes another scope's baseline. Every project
     // depends on global, and a skill promotion also pins its source project.
@@ -445,7 +461,11 @@ export namespace RsiOperationStore {
       AND (state IN ('running','cancelling') OR (${includeQueued ? 1 : 0} AND state='queued' AND due_ms<=${Date.now()}))`)!
     return daemonLimits.automaticParallelism - n
   }
-  export function launch(op: Operation, execute: (ctx: OperationContext) => Promise<void>) {
+  export function launch(
+    op: Operation,
+    execute: (ctx: OperationContext) => Promise<void>,
+    onReviewExpiry?: (deadline: number) => void,
+  ) {
     const current = jobs.get(op.id)
     if (current) return current.promise
     if (stopping) throw new RsiDomainError("provider_unavailable")
@@ -510,12 +530,17 @@ export namespace RsiOperationStore {
               assertControlLeaseInTransaction(db, operationFence)
               interrupt(db, current, abort.signal.reason)
             }
+            const deadline = reconcileStagedReview(db, op.scope_key, Date.now())
+            if (deadline !== undefined && onReviewExpiry) Database.effect(() => onReviewExpiry(deadline))
           })
         } catch (error) {
           Database.immediateTransaction((db) => {
             assertControlLeaseInTransaction(db, operationFence)
             const actual = row(db, op.id)
-            if (actual.lease_id === operationFence.leaseID) interrupt(db, actual, error)
+            if (actual.lease_id === operationFence.leaseID) {
+              interrupt(db, actual, error)
+              reconcileStagedReview(db, op.scope_key, Date.now())
+            }
           })
         } finally {
           clearInterval(monitor)

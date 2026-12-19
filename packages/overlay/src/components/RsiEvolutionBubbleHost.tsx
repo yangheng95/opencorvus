@@ -37,6 +37,7 @@ import { rsiDockExpanded, rsiDockOpen } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { localeTag, t } from "../utils/i18n"
 import { RsiGatewayConversationModal } from "./RsiGatewayConversationModal"
+import { restoredVersionTitle } from "./settings/rsi-control"
 import RsiLineageView from "./settings/RsiLineageView"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge } from "./ui/Badge"
@@ -252,9 +253,20 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   }
 
   const [overview, { refetch }] = createResource(
-    () => (history() ? item() : null),
+    () => {
+      const event = item()
+      if (!history() && event.kind !== "activate") return null
+      return { scope: event.scope, revision: rsiRevision() }
+    },
     (e) => fetchRsiOverview({ ...e.scope, authority: captureApiAuthority() }),
   )
+  const undoTarget = () => {
+    const event = item()
+    if (event.kind !== "activate" || !event.changedAssets.length || !event.deploymentAfter) return
+    if (overview.loading || overview.error) return
+    const pointer = event.scope.scope === "global" ? overview()?.global : overview()?.project
+    if (pointer?.deployment.activationID === event.deploymentAfter.activationID) return event.deploymentBefore
+  }
   const changePair = createMemo(() => {
     const event = item()
     const baseCommitSha = event.deploymentBefore?.commitSha
@@ -268,6 +280,12 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   }, fetchRsiGenerationDiff)
   const label = () =>
     item().reasonCode === "quote_overrun" ? t("rsi.operation.overrun") : t(`rsi.event.${item().kind}`)
+  const title = () => {
+    const event = item()
+    if (event.kind === "supersede" || event.kind === "breaker" || event.reasonCode === "quote_overrun") return label()
+    if (event.kind === "rollback" && event.deploymentAfter) return restoredVersionTitle(event.deploymentAfter.commitSha)
+    return event.title
+  }
   async function act(action: "approve" | "rollback" | "reject") {
     const e = item(),
       before = e.deploymentBefore
@@ -377,14 +395,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           </For>
         </details>
       </Show>
-      <strong class="rsi-evolution-bubble-title">
-        {item().kind === "supersede" ||
-        item().kind === "breaker" ||
-        item().kind === "rollback" ||
-        item().reasonCode === "quote_overrun"
-          ? label()
-          : item().title}
-      </strong>
+      <strong class="rsi-evolution-bubble-title">{title()}</strong>
       <span class="rsi-genome-stat-meta">{new Date(item().createdAt).toLocaleString(localeTag())}</span>
       <Show when={item().versionNotes && ["activate", "stage"].includes(item().kind)}>
         <p class="rsi-evolution-bubble-notes-body">{item().versionNotes}</p>
@@ -468,7 +479,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             {t("rsi.event.reject")}
           </Button>
         </Show>
-        <Show when={item().kind === "activate" && item().changedAssets.length > 0 && item().deploymentBefore}>
+        <Show when={undoTarget()}>
           <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("rollback")}>
             {t("rsi.bubble.rollback_prev")}
           </Button>

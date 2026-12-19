@@ -786,10 +786,52 @@ export namespace GenomeRepository {
       FROM attributable`)!
   }
 
+  type GenerationHistory = {
+    commitSha: string
+    activationID: string | null
+    withdrawal: string | null
+    declined: number
+  }
+
+  // Generation rows describe the proposal at creation. A later review or
+  // rollback belongs to the activation chain, including re-use of a commit.
+  function generationHistory(db: Database.TxOrDb, key: string, commits: string[]) {
+    const facts = db.all<GenerationHistory>(sql`
+      WITH requested AS (SELECT value sha FROM json_each(${JSON.stringify(commits)})),
+      latest AS (
+        SELECT commit_sha,max(rowid) position FROM rsi_activation
+        WHERE scope_key=${key} AND commit_sha IN (SELECT sha FROM requested) GROUP BY commit_sha
+      ), declined AS (
+        SELECT DISTINCT commit_sha FROM rsi_operation
+        WHERE scope_key=${key} AND state='rejected' AND json_extract(result,'$.reasonCode')='approval_rejected'
+      )
+      SELECT r.sha commitSha,a.id activationID,op.kind withdrawal,d.commit_sha IS NOT NULL declined
+      FROM requested r
+      LEFT JOIN latest l ON l.commit_sha=r.sha
+      LEFT JOIN rsi_activation a ON a.rowid=l.position
+      LEFT JOIN rsi_activation successor ON successor.prior_id=a.id AND successor.scope_key=a.scope_key
+      LEFT JOIN rsi_operation op ON op.id=successor.id AND op.scope_key=a.scope_key
+        AND op.kind IN ('rollback','circuit_break') AND op.state='activated'
+      LEFT JOIN declined d ON d.commit_sha=r.sha`)
+    return new Map(facts.map((fact) => [fact.commitSha, fact]))
+  }
+
   export function toGenerationItem(
     row: typeof RsiGenomeGenerationTable.$inferSelect,
     pointer?: RsiPointerState,
+    history = Database.use((db) => generationHistory(db, row.scope_key, [row.commit_sha]).get(row.commit_sha)!),
   ): RsiGenerationItem {
+    const isActive = pointer?.activeCommit === row.commit_sha
+    const isStaged = pointer?.stagedCommit === row.commit_sha
+    const status = (): RsiGenerationItem["status"] => {
+      if (isActive) return "active"
+      if (isStaged) return "staged_l2"
+      if (history.withdrawal) return "rolled_back"
+      if (row.status === "pruned") return "pruned"
+      if (history.activationID) return "active"
+      if (history.declined || row.status === "rejected") return "rejected"
+      return row.status === "rolled_back" ? "rolled_back" : "experimental"
+    }
     return RsiGenerationItemSchema.parse({
       scopeKey: row.scope_key,
       commitSha: row.commit_sha,
@@ -810,14 +852,7 @@ export namespace GenomeRepository {
             }),
       modules: extractModulesFromChangedAssets(row.changed_assets),
       changedAssets: row.changed_assets,
-      status:
-        pointer?.activeCommit === row.commit_sha
-          ? "active"
-          : pointer?.stagedCommit === row.commit_sha
-            ? "staged_l2"
-            : row.status === "rejected" || row.status === "rolled_back" || row.status === "pruned"
-              ? row.status
-              : "experimental",
+      status: status(),
       evaluationStatus: row.evaluation_status,
       passRate: row.pass_rate,
       holdoutPassRate: row.holdout_pass_rate,
@@ -826,15 +861,10 @@ export namespace GenomeRepository {
       smokeBootOk: row.smoke_boot_ok !== 0,
       criticVerdict: row.critic_verdict,
       criticNotes: row.critic_notes,
-      activationID: Database.use(
-        (db) =>
-          db.get<{ id: string }>(
-            sql`SELECT id FROM rsi_activation WHERE scope_key=${row.scope_key} AND commit_sha=${row.commit_sha} ORDER BY rowid DESC LIMIT 1`,
-          )?.id ?? null,
-      ),
-      isActive: pointer?.activeCommit === row.commit_sha,
+      activationID: history.activationID,
+      isActive,
       isLastKnownGood: pointer ? pointer.lastKnownGoodCommit === row.commit_sha : false,
-      isStaged: pointer?.stagedCommit === row.commit_sha,
+      isStaged,
       timeCreated: row.time_created,
     })
   }
@@ -848,7 +878,7 @@ export namespace GenomeRepository {
     const scopeKey = rsiScopeKey(input.scope, projectID)
     await ensureInitialized({ scope: input.scope, projectID })
     const limit = Math.min(Math.max(input.limit ?? 30, 1), 100)
-    return Database.use((db) => {
+    return Database.transaction((db) => {
       const pointer = getPointerSync(input.scope, projectID)
       const rows = db
         .select()
@@ -857,7 +887,8 @@ export namespace GenomeRepository {
         .orderBy(desc(RsiGenomeGenerationTable.time_created))
         .limit(limit)
         .all()
-      return rows.map((row) => toGenerationItem(row, pointer))
+      const history = generationHistory(db, scopeKey, rows.map((row) => row.commit_sha))
+      return rows.map((row) => toGenerationItem(row, pointer, history.get(row.commit_sha)!))
     })
   }
 
@@ -869,7 +900,7 @@ export namespace GenomeRepository {
   }): Promise<{ baseCommitSha: string; diffText: string; generation: RsiGenerationItem | null }> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
-    const ptr = await ensureInitialized({ scope: input.scope, projectID })
+    await ensureInitialized({ scope: input.scope, projectID })
     const genRow = Database.use((db) =>
       db
         .select()
@@ -895,7 +926,9 @@ export namespace GenomeRepository {
     return {
       baseCommitSha,
       diffText,
-      generation: genRow ? toGenerationItem(genRow, ptr) : null,
+      generation: genRow
+        ? Database.transaction(() => toGenerationItem(genRow, getPointerSync(input.scope, projectID)))
+        : null,
     }
   }
 }

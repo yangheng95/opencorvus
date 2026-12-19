@@ -31,6 +31,8 @@ export namespace RsiRecovery {
             assertControlLeaseInTransaction(db, fence)
             const pending: Operation[] = []
             const now = Date.now()
+            const reviewExpiry = Store.reconcileStagedReview(db, key, now)
+            if (reviewExpiry !== undefined) wakeAt(reviewExpiry)
             const future = db.get<{ due: number | null }>(sql`SELECT min(due_ms) due FROM rsi_operation
               WHERE scope_key=${key} AND state IN ('queued','running','cancelling','reconciling') AND due_ms>${now}`)
             if (future?.due) wakeAt(future.due)

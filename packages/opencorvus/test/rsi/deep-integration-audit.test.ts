@@ -43,6 +43,7 @@ import { InvariantVerifier as Verify } from "../../src/rsi/invariant-verifier"
 import { RsiDomainError, type RsiAssetKind, type ScopeRef } from "../../src/rsi/types"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
+import { RsiRecovery } from "../../src/rsi/recovery"
 import {
   RsiOperationTable as Ops,
   RsiActivationTable as Activations,
@@ -863,6 +864,73 @@ async function publication(projects = 5) {
   return { plan, qualified, denied, save, changes }
 }
 
+test("review history follows the latest activation across withdrawal and restoration", async () => {
+  await reset()
+  await deploy(globalScope, new Map([[prompt, "Review history"]]))
+  const prior = pointer(globalScope)
+  const commitSha = prior.commitSha
+  Database.immediateTransaction((db) => {
+    db.insert(RsiGenomeGenerationTable).values({
+      scope_key: "global", scope: "global", commit_sha: commitSha, parent_commits: [],
+      tier: 3, origin: "manual", title: "Review history", hypothesis: "Track an approved version",
+      changed_assets: [], status: "staged_l2",
+    }).run()
+  })
+  const history = async () => (await Repo.listGenerations(globalScope))[0]!
+  expect(await history()).toMatchObject({ isActive: true, status: "active", activationID: prior.activationID })
+  await Daemon.submit("rollback", { ...command(globalScope), targetActivationID: "factory", reason: "Withdraw" }, true)
+  await Daemon.stop()
+  Database.close()
+  const withdrawn = { isActive: false, isStaged: false, status: "rolled_back", activationID: prior.activationID }
+  expect(await history()).toMatchObject(withdrawn)
+  expect((await Repo.diffCommit({ ...globalScope, commitSha })).generation).toMatchObject(withdrawn)
+  const restored = await Daemon.submit("rollback", {
+    ...command(globalScope), targetActivationID: prior.activationID, reason: "Restore",
+  }, true)
+  expect(await history()).toMatchObject({ isActive: true, status: "active", activationID: restored.operationID })
+}, 60000)
+
+test("review history distinguishes an operator decline from insufficient evidence", async () => {
+  const { plan } = await publication()
+  Database.immediateTransaction((db) => {
+    db.insert(RsiGenomeGenerationTable).values({
+      scope_key: "global", scope: "global", commit_sha: "candidate", parent_commits: [],
+      tier: 1, origin: "slow_evolve", title: "Review", hypothesis: "Decline a proposal",
+      changed_assets: [], status: "staged_l2",
+    }).run()
+  })
+  expect((await Repo.listGenerations(globalScope))[0]).toMatchObject({ isStaged: true, status: "staged_l2" })
+  const declined = await Daemon.submit("cancel", { ...command(globalScope), operationID: plan.operationID }, true)
+  expect(declined).toMatchObject({ state: "rejected", reasonCode: "approval_rejected" })
+  expect((await Repo.listGenerations(globalScope))[0]).toMatchObject({
+    isActive: false, isStaged: false, status: "rejected", activationID: null,
+  })
+}, 60000)
+
+test("review recovery schedules the first evidence expiry and releases a retired review once", async () => {
+  const { plan } = await publication()
+  const deadline = Date.now() + 60_000
+  Database.immediateTransaction((db) => {
+    db.run(sql`UPDATE rsi_capsule_revision SET expires_ms=${deadline} WHERE id='family-0'`)
+  })
+  const deadlines: number[] = []
+  const { op } = Store.enqueue("edit", command(globalScope))
+  await Store.launch(op, async ({ op }) => {
+    Database.immediateTransaction((db) => Store.finish(db, op, "noop", "no_changes"))
+  }, (at) => deadlines.push(at))
+  expect(deadlines).toEqual([deadline])
+  expect((await RsiRecovery.collectRecoverable()).nextWakeAt).toBe(deadline)
+  expect(pointer(globalScope)).toEqual(plan.basis.deploymentBase)
+  Database.immediateTransaction((db) => EvalBank.retire(db, "family-0"))
+  Database.close()
+  await RsiRecovery.collectRecoverable()
+  await RsiRecovery.collectRecoverable()
+  expect(Store.get(plan.operationID)).toMatchObject({ state: "superseded", reasonCode: "staged_superseded" })
+  expect(Repo.getPointerSync("global")).toMatchObject({ deployment: plan.basis.deploymentBase, stagedOperationID: null })
+  expect(Database.use((db) => db.all(sql`SELECT kind FROM rsi_event WHERE op_id=${plan.operationID}`)))
+    .toEqual([{ kind: "supersede" }])
+}, 60000)
+
 test("J1 sealed eligibility, identity, module, budget, arm, membership and receipt preconditions reach typed approval decisions", async () => {
   const { plan, qualified, denied, save } = await publication()
   expect(qualified()?.size).toBe(20)
@@ -887,11 +955,6 @@ test("J1 sealed eligibility, identity, module, budget, arm, membership and recei
   plan.basis.limits = limits
   save()
   const run = (query: ReturnType<typeof sql>) => Database.immediateTransaction((db) => db.run(query))
-  run(sql`UPDATE rsi_capsule_revision SET expires_ms=1 WHERE id='family-0'`)
-  await denied()
-  run(
-    sql`UPDATE rsi_capsule_revision SET expires_ms=json_extract((SELECT context_ref FROM rsi_plan_member WHERE pair_id='family-0'),'$.expiresAt') WHERE id='family-0'`,
-  )
   run(sql`UPDATE rsi_family SET bucket='meta_holdout' WHERE id='family-0'`)
   await denied()
   run(sql`UPDATE rsi_family SET bucket='hot' WHERE id='family-0'`)
@@ -918,6 +981,10 @@ test("J1 sealed eligibility, identity, module, budget, arm, membership and recei
   await denied()
   run(sql`UPDATE rsi_capsule_run SET rep=1 WHERE id=${first.id}`)
   expect(qualified()).toEqual(new Set(plan.capsuleRevisionIDs))
+  run(sql`UPDATE rsi_capsule_revision SET expires_ms=1 WHERE id='family-0'`)
+  await denied()
+  expect(Store.get(plan.operationID)).toMatchObject({ state: "superseded", reasonCode: "staged_superseded" })
+  expect(Repo.getPointerSync("global")).toMatchObject({ deployment: plan.basis.deploymentBase, stagedOperationID: null })
 })
 
 test("J2 slice certification requires one matching family with measured holdout gain", async () => {

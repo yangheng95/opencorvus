@@ -502,6 +502,10 @@ export namespace GatewayRsiDaemon {
     if (runtime && active(runtime)) void dispatch(runtime, op)
   }
   function resume(op: Operation) {
+    const owner = runtime
+    const onReviewExpiry = (deadline: number) => {
+      if (owner) schedule(owner, deadline)
+    }
     return Database.runOutsideContext(() =>
       runOutsideInstanceContext(() =>
         Store.launch(op, async (ctx) => {
@@ -515,7 +519,7 @@ export namespace GatewayRsiDaemon {
               fn: execute,
             })
           return execute()
-        }),
+        }, onReviewExpiry),
       ),
     )
   }

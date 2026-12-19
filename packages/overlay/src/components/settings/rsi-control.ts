@@ -35,6 +35,12 @@ export function formatTimestamp(ms: number): string {
   })
 }
 
+export function restoredVersionTitle(commit: string) {
+  return commit === "factory"
+    ? t("rsi.event.restoredFactory")
+    : t("rsi.event.restoredVersion", { version: commit.slice(0, 8) })
+}
+
 export function outcomeTitle(state: RsiEvolveOutcome) {
   return t(`rsi.operation.${state}`)
 }
@@ -174,13 +180,15 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   const [refreshToken, setRefreshToken] = createSignal(0)
   const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
   const [busyAction, setBusyAction] = createSignal<string | null>(null)
-  const [actionBanner, setActionBanner] = createSignal<{
+  const [lastAction, setActionBanner] = createSignal<{
     tone: "info" | "warning" | "error"
     title: string
     message?: string
     detail?: string
     operationID?: string
     reasonCode?: string
+    state?: RsiEvolveOutcome
+    activationID?: string | null
   } | null>(null)
 
   let trackedOperation: RsiEvolveResponse | undefined
@@ -188,10 +196,15 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     trackedOperation = pending(op) ? op : undefined
     setActionBanner({
       tone: outcomeTone(op),
-      title: outcomeTitle(op.state),
+      title:
+        op.reasonCode === "rolled_back" && op.candidateCommit
+          ? restoredVersionTitle(op.candidateCommit)
+          : outcomeTitle(op.state),
       message: operationDetail(op),
       operationID: op.operationID,
       reasonCode: op.reasonCode,
+      state: op.state,
+      activationID: op.activationID,
     })
   }
   const effectiveScope = createMemo<RsiScope>(() => {
@@ -270,6 +283,13 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     const data = readyData()
     if (!data) return null
     return effectiveScope() === "project" ? data.project : data.global
+  })
+
+  const actionBanner = createMemo(() => {
+    const result = lastAction()
+    if (result?.activationID && result.activationID !== activePointer()?.deployment.activationID) return null
+    if (result?.state === "staged" && result.operationID !== activePointer()?.stagedOperationID) return null
+    return result
   })
 
   function identity(requested: RsiScope = effectiveScope()) {
