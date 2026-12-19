@@ -17,7 +17,7 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, PartTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
-import { deliverTaskRootMessageToOrchestratorSession } from "@/task-api/task-root-message"
+import { prepareTaskRootMessageDelivery } from "@/task-api/task-root-message"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 const packageRevision = {
   scope: "built_in" as const,
@@ -159,18 +159,13 @@ test("Mission acceptance wake reads its exact Mission-authored Task-root message
       const automaticDrain = Bus.TestHooks.suppressAutomaticDurableDrain()
       let durableDeliveryOccurrenceIDs: string[] = []
       try {
-        await Promise.all([
-          deliverTaskRootMessageToOrchestratorSession({
-            task: { id: taskID, session_id: root.id, project_id: Instance.project.id },
-            messageID,
-            orchestratorSessionID: orchestrator.id,
-          }),
-          deliverTaskRootMessageToOrchestratorSession({
-            task: { id: taskID, session_id: root.id, project_id: Instance.project.id },
-            messageID,
-            orchestratorSessionID: orchestrator.id,
-          }),
-        ])
+        const delivery = {
+          task: { id: taskID, session_id: root.id, project_id: Instance.project.id },
+          messageID,
+          orchestratorSessionID: orchestrator.id,
+        }
+        const commits = await Promise.all([prepareTaskRootMessageDelivery(delivery), prepareTaskRootMessageDelivery(delivery)])
+        for (const commit of commits) commit()
         const durableDeliveryRows = Bus.TestHooks.outbox().filter((row) => {
           if (row.event_type === Message.Event.Moved.type) {
             return (row.properties as { info?: { id?: string } }).info?.id === messageID
@@ -437,11 +432,12 @@ test("successor runtime replays one atomic Task-root Message move after register
       await Database.awaitEffectIdle(5_000)
       const automaticDrain = Bus.TestHooks.suppressAutomaticDurableDrain()
       try {
-        await deliverTaskRootMessageToOrchestratorSession({
+        const commit = await prepareTaskRootMessageDelivery({
           task: { id: taskID, session_id: root.id, project_id: Instance.project.id },
           messageID,
           orchestratorSessionID: orchestrator.id,
         })
+        commit()
         const move = Bus.TestHooks.outbox().find(
           (row) =>
             row.event_type === Message.Event.Moved.type &&

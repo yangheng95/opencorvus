@@ -6,6 +6,8 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { readReplyForAdmission } from "@/session/completed-reply"
+import { isSettledReplyToUserMessage } from "@/session/reply-boundary"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -237,7 +239,7 @@ test.each(["manual_summarize", "compaction_request"] as const)("a failed prepara
       const session = await Session.create({ kind: "assistant", title: "Preparation retry" })
       const history = await CompactionPolicyCase.history({ target: model, project: project.path })
       const source = await history.user(session.id, "Summarize the inventory.")
-      await history.assistant(session.id, source.id, "Reviewed invoice totals. ".repeat(500))
+      const original = await history.assistant(session.id, source.id, "Reviewed invoice totals. ".repeat(500))
       const failure = new Error("Inventory evidence unavailable during preparation")
       let attempts = 0
       await (await Plugin.extensionHost()).register({
@@ -257,17 +259,24 @@ test.each(["manual_summarize", "compaction_request"] as const)("a failed prepara
       expect(control).toMatchObject({
         status: "failed", payload: { source_user_message_id: source.id, error: failure.toString() },
       })
-      const failed = (await Session.messages({ sessionID: session.id })).at(-1)!
+      const transcript = await Session.messages({ sessionID: session.id })
+      const failed = transcript.at(-1)!
       expect(failed.info).toMatchObject({
         role: "assistant", author: "compaction", parentID: source.id, summary: false,
         finish: "error", error: { name: "UnknownError", data: { message: failure.toString() } },
         time: { completed: expect.any(Number) },
       })
+      expect(transcript.filter(message => isSettledReplyToUserMessage(message, source.id)).map(message => message.info.id))
+        .toEqual([original.id])
+      for (const mode of ["success", "settled", "retry"] as const) {
+        expect(readReplyForAdmission(session.id, source.id, mode).reply?.info.id).toBe(original.id)
+      }
       const retry = await compact()
       expect(retry.detail).toMatchObject({ validSummary: true, summaryMessageID: expect.any(String) })
       expect(JSON.stringify(provider.promptRequests().at(-1)!.body)).toContain(failure.message)
       Database.close()
       expect((await MessageStore.get({ sessionID: session.id, messageID: failed.info.id })).info).toEqual(failed.info)
+      expect(readReplyForAdmission(session.id, source.id, "settled").reply?.info.id).toBe(original.id)
       expect(SessionControl.list(session.id).map(c => c.status)).toEqual(["failed", "consumed"])
       expect(attempts).toBe(2)
     } })

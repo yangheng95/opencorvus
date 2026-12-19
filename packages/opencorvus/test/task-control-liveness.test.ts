@@ -14,7 +14,7 @@ import {
 } from "@/engine/task-root-fact-store"
 import { joinProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
-import { taskRootIngressWakeInstant } from "@/engine/task-root-ingress-reducer"
+import { classifyTaskRootIngressWake } from "@/engine/task-root-ingress-reducer"
 import { restartTaskControlProjectFrontier } from "@/engine/task-root-ingress-disposition"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -1399,26 +1399,24 @@ describe("Task-control driver", () => {
     expect(cancelled).toEqual([5_000])
   })
 
-  test("derives the wake instant from the time-dependent projections only", () => {
+  test("classifies lease, interaction, deadline and terminal wake obligations", () => {
+    const now = 100
     expect({
-      leased: taskRootIngressWakeInstant({
-        state: "leased",
-        activationID: "act",
-        ownerOccurrenceID: "own",
-        expiresAt: 500,
-      }),
-      waiting: taskRootIngressWakeInstant({ state: "waiting", interactionID: "int", resumeAt: 700 }),
-      blocking: taskRootIngressWakeInstant({ state: "waiting", interactionID: "int" }),
-      ready: taskRootIngressWakeInstant({ state: "ready" }),
-      deadline: taskRootIngressWakeInstant({ state: "ready" }, 900),
-      resolved: taskRootIngressWakeInstant({ state: "resolved", decisionIDs: ["d"] }, 900),
+      leased: classifyTaskRootIngressWake(
+        { state: "leased", activationID: "act", ownerOccurrenceID: "own", expiresAt: 500 }, undefined, now,
+      ),
+      waiting: classifyTaskRootIngressWake({ state: "waiting", interactionID: "int", resumeAt: 700 }, undefined, now),
+      blocking: classifyTaskRootIngressWake({ state: "waiting", interactionID: "int" }, undefined, now),
+      ready: classifyTaskRootIngressWake({ state: "ready" }, undefined, now),
+      deadline: classifyTaskRootIngressWake({ state: "ready" }, 900, now),
+      resolved: classifyTaskRootIngressWake({ state: "resolved", decisionIDs: ["d"] }, 900, now),
     }).toEqual({
-      leased: 500,
-      waiting: 700,
-      blocking: undefined,
-      ready: undefined,
-      deadline: 900,
-      resolved: undefined,
+      leased: { class: "finite_wake", wakeAt: 500 },
+      waiting: { class: "finite_wake", wakeAt: 700 },
+      blocking: { class: "operator_gated", surface: "interaction" },
+      ready: { class: "fifo_deferred" },
+      deadline: { class: "finite_wake", wakeAt: 900 },
+      resolved: { class: "absorbing" },
     })
   })
 })

@@ -143,28 +143,6 @@ export async function awaitSessionPromptFinishedInScope(input: {
   }
 }
 
-export async function cancelSessionPromptSubtreeInScope(input: {
-  sessionID: string
-  projectID: string
-  taskID?: string
-  handle?: string
-  origin: Omit<ExecutionCancellationOrigin, "targetSessionID">
-  inactivityTimeoutMs?: number
-}): Promise<{ sessionIDs: string[]; cancelledSessionIDs: string[] }> {
-  const requested = await requestSessionPromptSubtreeCancellation(input)
-  await assertSessionPromptSubtreeFinished({
-    sessions: requested.cancelledSessions,
-    failures: requested.failures,
-    taskID: input.taskID,
-    handle: input.handle,
-    inactivityTimeoutMs: input.inactivityTimeoutMs,
-  })
-  return {
-    sessionIDs: requested.sessionIDs,
-    cancelledSessionIDs: requested.cancelledSessions.map((session) => session.id),
-  }
-}
-
 export async function requestSessionPromptSubtreeCancellation(input: {
   sessionID: string
   projectID: string
@@ -310,23 +288,6 @@ export async function terminateOwnedSessionPromptInScope(input: {
   } catch (cause) {
     throw createTaskCancellationIncomplete({ handle, cause })
   }
-}
-
-export async function cancelSessionPromptByID(input: {
-  sessionID: string
-  taskID?: string
-  handle?: string
-  origin: ExecutionCancellationOrigin
-}): Promise<boolean> {
-  return Boolean(
-    cancelSessionPromptInScope({
-      session: await Session.get(input.sessionID),
-      taskID: input.taskID,
-      handle: input.handle,
-      origin: input.origin,
-      settleBeforeReuse: false,
-    }),
-  )
 }
 
 function waitForPromptFinishAfterInactivity(input: {

@@ -6,10 +6,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { MessageTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
-import {
-  deliverTaskRootMessageToOrchestratorSession,
-  prepareTaskRootMessageDelivery,
-} from "@/task-api/task-root-message"
+import { prepareTaskRootMessageDelivery } from "@/task-api/task-root-message"
 import { requireTask } from "@/engine/store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { Bus } from "@/bus"
@@ -39,18 +36,25 @@ describe("accepted Task-root Message delivery", () => {
   test("same-time Parts read in canonical binary identity order through both message readers", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Canonical Part order" })
+      const { taskID, root, orchestrator } = await acceptedRootMessage("Canonical Part order")
       const messageID = Identifier.ascending("message")
       await Session.persistMessage({
         info: {
-          id: messageID, sessionID: session.id, role: "user", author: "user", agent: "chat",
+          id: messageID, sessionID: root.id, role: "user", author: "user", agent: "chat",
           model: { providerID: "test", modelID: "canonical-order" }, time: { created: Date.now() + 60_000 },
         },
-        parts: ["prt_a", "prt_Z"].map(id => ({ id, messageID, sessionID: session.id, type: "text" as const, text: id })),
+        parts: ["prt_a", "prt_Z"].map(id => ({ id, messageID, sessionID: root.id, type: "text" as const, text: id })),
       })
-      const direct = await MessageStore.get({ sessionID: session.id, messageID })
-      const messages = await Session.messages({ sessionID: session.id })
-      expect(direct.parts.map(part => ({ id: part.id, text: part.type === "text" ? part.text : "" })))
+      const direct = await MessageStore.get({ sessionID: root.id, messageID })
+      expect(direct.parts.map(part => part.id)).toEqual(["prt_a", "prt_Z"])
+      // Delivery assigns one visibility time to every Part in this Message.
+      const commit = await prepareTaskRootMessageDelivery({
+        task: requireTask(taskID), messageID, orchestratorSessionID: orchestrator.id,
+      })
+      commit()
+      const moved = await MessageStore.get({ sessionID: orchestrator.id, messageID })
+      const messages = await Session.messages({ sessionID: orchestrator.id })
+      expect(moved.parts.map(part => ({ id: part.id, text: part.type === "text" ? part.text : "" })))
         .toEqual([{ id: "prt_Z", text: "prt_Z" }, { id: "prt_a", text: "prt_a" }])
       expect(messages[0]!.parts.map(part => part.id)).toEqual(["prt_Z", "prt_a"])
     } })
@@ -155,11 +159,12 @@ describe("accepted Task-root Message delivery", () => {
           })
           try {
             const accepted = await acceptedRootMessage(`${author} delayed original input`, author, true)
-            await deliverTaskRootMessageToOrchestratorSession({
+            const commit = await prepareTaskRootMessageDelivery({
               task: requireTask(accepted.taskID),
               messageID: accepted.messageID,
               orchestratorSessionID: accepted.orchestrator.id,
             })
+            commit()
             const originals = Database.use((db) => db.select().from(BusPublicationOutboxTable).all()).filter(
               (row) =>
                 [
@@ -334,11 +339,12 @@ describe("accepted Task-root Message delivery", () => {
         directory: project.path,
         fn: async () => {
           const accepted = await acceptedRootMessage(`${author} input accepted before delivery`, author)
-          await deliverTaskRootMessageToOrchestratorSession({
+          const commit = await prepareTaskRootMessageDelivery({
             task: requireTask(accepted.taskID),
             messageID: accepted.messageID,
             orchestratorSessionID: accepted.orchestrator.id,
           })
+          commit()
           const delivered = Database.use((db) =>
             db
               .select({ sessionID: MessageTable.session_id, data: MessageTable.data })

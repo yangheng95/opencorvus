@@ -884,14 +884,52 @@ export namespace EventService {
 
   async function admitEventSessionWake<Receipt extends { activation: Promise<unknown> }>(
     session: Session.Info,
+    fire: EventJobFire,
     wake: (admission?: MissionExecutionWakeAdmission) => Receipt | Promise<Receipt>,
   ): Promise<Receipt> {
-    if (session.kind !== "mission") return wake()
+    if (session.kind !== "mission") {
+      const receipt = await wake()
+      await receipt.activation
+      return receipt
+    }
     const mission = await requireMissionSession(session.id)
+    // Mission admission owns the same activation wait under its opening fence.
     return admitMissionExecutionWake({
       missionID: mission.missionID,
       sessionID: mission.id,
-      wake: (admission) => wake(admission),
+      wake: (admission) => {
+        if (!fire.mission_opened_event_id) {
+          throw new Error(`Event fire ${fire.id} has no exact Mission opened occurrence binding`)
+        }
+        assertMissionSchedulerOccurrenceAdmission({
+          sessionID: session.id,
+          openedEventID: fire.mission_opened_event_id,
+          admissionOpenedEventID: admission.closureEventID,
+        })
+        return wake(admission)
+      },
+    })
+  }
+
+  function resumeAdmittedEventWake(
+    input: {
+      session: Session.Info
+      messageID: string
+      fire: EventJobFire
+      signal: AbortSignal
+    },
+    missionAdmission?: MissionExecutionWakeAdmission,
+  ) {
+    return requireSessionWake().resumePersistedWakeWithReceipt({
+      sessionID: input.session.id,
+      messageID: input.messageID,
+      directory: input.session.directory,
+      signal: input.signal,
+      ownerPreflight: (db) => {
+        assertEventProjectOwner(db, input.fire)
+        missionAdmission?.ownerPreflight?.(db)
+      },
+      ownerLifecycle: missionAdmission?.ownerLifecycle,
     })
   }
 
@@ -899,18 +937,10 @@ export namespace EventService {
     session: Session.Info
     messageID: string
     fire: EventJobFire
-  }): Promise<void> {
-    await admitEventSessionWake(input.session, (missionAdmission) =>
-      requireSessionWake().resumePersistedWakeWithReceipt({
-        sessionID: input.session.id,
-        messageID: input.messageID,
-        directory: input.session.directory,
-        ownerPreflight: (db) => {
-          assertEventProjectOwner(db, input.fire)
-          missionAdmission?.ownerPreflight?.(db)
-        },
-        ownerLifecycle: missionAdmission?.ownerLifecycle,
-      }),
+    signal: AbortSignal
+  }) {
+    return admitEventSessionWake(input.session, input.fire, (missionAdmission) =>
+      resumeAdmittedEventWake(input, missionAdmission),
     )
   }
 
@@ -1003,8 +1033,10 @@ export namespace EventService {
       }
       if (existingMessageID) {
         const session = await Session.get(claimed.target_session_id)
+        await beforeSessionWakeForTest?.({ fire: claimed, ownerID: s.ownerID, signal })
         throwIfAborted(signal)
-        await resumeEventWake({ session, messageID: existingMessageID, fire: claimed })
+        await resumeEventWake({ session, messageID: existingMessageID, fire: claimed, signal })
+        throwIfAborted(signal)
         settleSuccess(claimed, job, s.ownerID, claimed.target_session_id, existingMessageID)
         return
       }
@@ -1031,7 +1063,6 @@ export namespace EventService {
       settleSuccess(claimed, activeJob, s.ownerID, result.sessionID, result.messageID)
     } catch (error) {
       try {
-        const reconciledMessageID = findWakeMessageID(claimed)
         const missionAdmissionRejected =
           MissionExecutionWakeClosedError.isInstance(error) ||
           MissionExecutionWakeNotOpenedError.isInstance(error) ||
@@ -1053,11 +1084,6 @@ export namespace EventService {
           Database.use((db) => Session.deletedInTransaction(db, claimed.target_session_id))
         ) {
           settleDisposition(claimed, s.ownerID, "target_deleted", null)
-        } else if (reconciledMessageID && !leaseFence.lost) {
-          const session = await Session.get(claimed.target_session_id)
-          throwIfAborted(leaseFence.signal)
-          await resumeEventWake({ session, messageID: reconciledMessageID, fire: claimed })
-          settleSuccess(claimed, job, s.ownerID, claimed.target_session_id, reconciledMessageID)
         } else if (leaseFence.lost) {
           scheduleLeaseRecovery(claimed.id)
         } else if (s.lifecycle.signal.aborted || runtimeSignal.aborted) {
@@ -1325,17 +1351,7 @@ export namespace EventService {
     await beforeSessionWakeForTest?.({ fire: input.fire, ownerID: input.ownerID, signal: input.signal })
     throwIfAborted(input.signal)
     const session = await Session.get(input.fire.target_session_id)
-    const receipt = await admitEventSessionWake(session, (missionAdmission) => {
-      if (missionAdmission) {
-        if (!input.fire.mission_opened_event_id) {
-          throw new Error(`Event fire ${input.fire.id} has no exact Mission opened occurrence binding`)
-        }
-        assertMissionSchedulerOccurrenceAdmission({
-          sessionID: input.fire.target_session_id,
-          openedEventID: input.fire.mission_opened_event_id,
-          admissionOpenedEventID: missionAdmission.closureEventID,
-        })
-      }
+    const receipt = await admitEventSessionWake(session, input.fire, (missionAdmission) => {
       return requireSessionWake().wakeWithReceipt({
         sessionID: input.fire.target_session_id,
         messageID,
@@ -1368,6 +1384,16 @@ export namespace EventService {
           missionAdmission?.ownerPreflight?.(db)
         },
         ownerLifecycle: missionAdmission?.ownerLifecycle,
+      }).catch(async (error) => {
+        // Only a lost persistence response can be reconciled in this attempt.
+        // Activation failures must return to the durable retry owner.
+        throwIfAborted(input.signal)
+        if (findWakeMessageID(input.fire) !== messageID) throw error
+        const resumed = await resumeAdmittedEventWake(
+          { session, messageID, fire: input.fire, signal: input.signal },
+          missionAdmission,
+        )
+        return { sessionID: session.id, messageID, ...resumed }
       })
     })
     const sessionID = receipt.sessionID

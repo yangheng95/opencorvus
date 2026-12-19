@@ -302,15 +302,6 @@ export function classifyTaskRootIngressWake(
   }
 }
 
-export function taskRootIngressWakeInstant(
-  projection: TaskRootIngressProjection,
-  absoluteDeadline?: number,
-  now: number = Date.now(),
-): number | undefined {
-  const classification = classifyTaskRootIngressWake(projection, absoluteDeadline, now)
-  return classification.class === "finite_wake" ? classification.wakeAt : undefined
-}
-
 /** Total reduction over durable facts. Its order is part of the public
  * correctness contract: a Host fault wins before any apparent completion, so
  * no ambiguous evidence can be read as a decision and executed. */

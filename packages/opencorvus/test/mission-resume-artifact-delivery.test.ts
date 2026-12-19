@@ -30,6 +30,7 @@ import { InstanceBootstrap } from "@/project/bootstrap"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { SessionWake } from "@/session/wake"
+import { SessionPromptState } from "@/session/prompt/state"
 import { Database, eq } from "@/storage/db"
 import { publishEngineArtifactResources, readTaskArtifactRef } from "@/task-artifact/store"
 import { removeUnreferencedTaskArtifactRoots } from "@/task-artifact/recovery"
@@ -219,6 +220,79 @@ async function fixture(directory: string) {
   }
   return { taskID, sourceID, indirectID, resource, input }
 }
+
+test("concurrent resume callers join the committing ingress and validate their own receipt identity", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    init: InstanceBootstrap,
+    fn: async () => {
+      using taskLoop = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
+      const f = await fixture(project.path)
+      using missionLoop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+
+      // SQLite commits synchronously. Park callers at ingress, then let them join
+      // the real owner from inside its commit callback without suspending SQLite.
+      const ownerReady = Promise.withResolvers<void>()
+      const peersReady = Promise.withResolvers<void>()
+      const join: Array<() => void> = []
+      const ingress = SessionPromptState.runTaskRootIngress
+      let owner: Promise<unknown> | undefined
+      using barrier = spyOn(SessionPromptState, "runTaskRootIngress").mockImplementation(input => {
+        if (!owner) {
+          owner = ingress({
+            ...input,
+            run: async () => {
+              ownerReady.resolve()
+              await peersReady.promise
+              return input.run()
+            },
+          })
+          return owner
+        }
+        const result = Promise.withResolvers<unknown>()
+        join.push(() => {
+          const shared = ingress(input)
+          expect(shared).toBe(owner!)
+          result.resolve(shared)
+        })
+        if (join.length === 3) peersReady.resolve()
+        return result.promise
+      })
+      const persist = Session.persistMessageWithCommitInTransaction
+      using commit = spyOn(Session, "persistMessageWithCommitInTransaction").mockImplementationOnce(
+        (bundle, write, ...options) => persist(bundle, () => {
+          Database.requireActiveTransaction("concurrent Mission acceptance")
+          for (const enter of join) enter()
+          write()
+        }, ...options),
+      )
+      const first = EngineService.resumeMissionTask(f.input)
+      await ownerReady.promise
+      const repeated = EngineService.resumeMissionTask(f.input)
+      const differentSources = EngineService.resumeMissionTask({ ...f.input, artifactSources: [] })
+      const differentLedger = EngineService.resumeMissionTask({
+        ...f.input, expectedAcceptanceLedgerArtifactID: Identifier.ascending("artifact"),
+      })
+      const [accepted, replay, conflicts] = await Promise.all([
+        first, repeated, Promise.allSettled([differentSources, differentLedger]),
+      ])
+      const persisted = readMissionTaskResumeReceipt(f.taskID, { toolCallID: f.input.importer.toolCallID })!
+      for (const conflict of conflicts) {
+        expect(conflict).toMatchObject({
+          status: "rejected",
+          reason: { message: `Mission acceptance-resume tool identity conflicts with receipt ${persisted.artifactID}.` },
+        })
+      }
+      for (const result of [accepted, replay]) {
+        expect(result).toMatchObject({
+          kind: "resumed", receipt_artifact_id: persisted.artifactID, ...persisted.receipt,
+        })
+      }
+      expect(readLatestTaskAcceptanceLedger(f.taskID)?.revision.revision).toBe(1)
+    },
+  })
+}, 60_000)
 
 // Native service calls are authored by this test driver. Worker/model decisions
 // are outside this checker; no assistant Messages or Tool outcomes are invented.

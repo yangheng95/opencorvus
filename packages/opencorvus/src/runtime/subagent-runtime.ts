@@ -1250,23 +1250,4 @@ export namespace SubagentRuntime {
     }
     return { snapshot: snapshotsOf([entry])[0]!, cancelled }
   }
-
-  export async function cancelManagedRunsForParent(parentSessionID: string, reason?: string): Promise<number> {
-    const store = managedSubagentStore()
-    const ids = store.byParentID.get(parentSessionID)
-    if (!ids || ids.size === 0) return 0
-    const running = [...ids]
-      .map((id) => store.bySessionID.get(id))
-      .filter((entry): entry is ManagedSubagentEntry => Boolean(entry && entry.status === "running"))
-    await Promise.allSettled(
-      running.map((entry) =>
-        cancelManagedRun({
-          parentSessionID,
-          sessionID: entry.sessionID,
-          reason,
-        }),
-      ),
-    )
-    return running.length
-  }
 }

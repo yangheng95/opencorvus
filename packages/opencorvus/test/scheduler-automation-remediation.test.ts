@@ -4,6 +4,9 @@ import { createExecutionCancellationOrigin, ExecutionCancellationError } from ".
 import { SessionWake } from "../src/session/wake"
 import { Session } from "../src/session"
 import { Identifier } from "../src/id/id"
+import { ensureMissionSession } from "@/mission/session"
+import { closeMissionExecutionOperation, MissionExecutionClosureTestHooks } from "@/mission/execution-closure"
+import { openMissionThroughRealWake } from "./fixture/mission-opened"
 import { AutomationService } from "../src/scheduler/automation-service"
 import { AutomationFireFrontierTable, AutomationRunReceiptTable } from "../src/scheduler/automation.sql"
 import {
@@ -262,6 +265,77 @@ test("a stopped target stays superseded while a peer retries an ordinary failure
     expect(AutomationService.list().find((entry) => entry.id === definition.id)).toMatchObject({
       nextRun: definition.nextRun, pendingState: null, failureCount: 0,
     })
+  } })
+}, 60_000)
+
+test("a recovered Mission Automation receives the claim cancellation and stays bound across reopening", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const mission = await ensureMissionSession({
+      missionID: "recover-automation", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+    })
+    const target = { sessionID: mission.id, missionID: mission.missionID }
+    const open = (requestID: string) => openMissionThroughRealWake({ ...target, source: "mission.wake", requestID })
+    await open("original-automation-opening")
+    const rule = await AutomationService.create({
+      name: "recover the same input", target: { scope: "session", sessionId: mission.id },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY", prompt: "inspect delivery",
+    })
+    let messageID!: string
+    {
+      using loop = SessionWake.TestHooks.installWakeLoopExecutor(async input => {
+        messageID = input.messageID
+        throw new Error("first execution failed")
+      })
+      expect(await AutomationService.runNow(rule.id)).toMatchObject([{
+        outcome: "retry_wait", error: "Scheduled Automation Session wake failed: first execution failed",
+      }])
+    }
+    const retry = (owner: string, runtimeSignal?: AbortSignal) => {
+      const fire = AutomationService.listFireHistory(rule.id).find(row => row.origin === "manual_api")!
+      const job = AutomationService.TestHooks.claim(rule.id, owner, fire.retryAt!, false, fire.fireId)!
+      return AutomationService.TestHooks.executeClaimedOccurrence({ job, owner, now: fire.retryAt!, runtimeSignal })
+    }
+    {
+      const controller = new AbortController()
+      const reason = new Error("cancel Automation recovery")
+      const owner = Promise.withResolvers<{ messageID: string; signal: AbortSignal }>()
+      const release = Promise.withResolvers<void>()
+      using loop = SessionWake.TestHooks.installWakeLoopExecutor(async input => {
+        owner.resolve(input)
+        await release.promise
+        input.signal.throwIfAborted()
+      })
+      const recovery = retry("cancel-retry", controller.signal)
+      try {
+        const wake = await owner.promise
+        expect(wake.messageID).toBe(messageID)
+        controller.abort(reason)
+        expect(wake.signal.reason).toMatchObject({
+          name: "ExecutionCancellationError",
+          origin: { source: "runtime.prompt_owner", targetSessionID: mission.id, messageID },
+        })
+      } finally {
+        release.resolve()
+        await recovery
+      }
+      expect(AutomationService.listRuns(rule.id)).toMatchObject([{ outcome: "retry_wait" }])
+    }
+    let closingID!: string
+    using lease = MissionExecutionClosureTestHooks.installAfterCloseLeaseAcquired(closing => {
+      closingID = closing.eventID
+    })
+    using admission = AutomationService.TestHooks.installBeforeMissionSessionAdmission(async () => {
+      await closeMissionExecutionOperation({
+        ...target, source: "mission.abort", requestID: "close-retry",
+        provenance: { kind: "request", surface: "api", reason: "Close the original Automation occurrence" },
+      })
+      await open("next-automation-opening")
+    })
+    await retry("closed-retry")
+    expect(AutomationService.listRuns(rule.id)).toMatchObject([{
+      outcome: "disposition", disposition: "mission_closed", closureEventID: closingID,
+    }])
   } })
 }, 60_000)
 

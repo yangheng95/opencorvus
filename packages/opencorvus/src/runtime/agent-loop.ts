@@ -6,7 +6,7 @@ import type { Provider } from "@/provider/provider"
 import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
-import { isSettledReplyToUserMessage, unfinishedToolStep } from "@/session/completed-reply"
+import { isSettledReplyToUserMessage, unfinishedToolStep } from "@/session/reply-boundary"
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import {
   compactionAnchorIndex,
@@ -156,6 +156,7 @@ export function failedAcceptedInputBatch(
     const message = msgs[index]!
     if (
       message.info.role !== "assistant" ||
+      message.info.author === "compaction" ||
       message.info.summary === true ||
       message.info.parentID !== tailMessageID ||
       message.info.time.completed === undefined ||

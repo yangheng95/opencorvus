@@ -19,6 +19,7 @@ import { abortAfterAny } from "@/util/abort"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { findActiveMissionTaskIDInTransaction } from "@/engine/store"
 import { MessageTable, SessionTable } from "@/session/session.sql"
+import { settledRecoveryReplyPredicateSql } from "@/session/reply-boundary"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { SessionPromptState } from "@/session/prompt/state"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
@@ -337,11 +338,12 @@ function assertMissionSchedulerWakesSettledForClosureInTransaction(
     }
     return
   }
+  const userMessageID = sql<string>`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`
   const unsettled = db
     .select({
       inboxID: ProtocolInboxTable.id,
       eventID: ProtocolInboxTable.envelope_id,
-      messageID: sql<string>`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`,
+      messageID: userMessageID,
     })
     .from(ProtocolInboxTable)
     .innerJoin(ProtocolEventTable, eq(ProtocolEventTable.id, ProtocolInboxTable.envelope_id))
@@ -361,9 +363,11 @@ function assertMissionSchedulerWakesSettledForClosureInTransaction(
           SELECT 1
           FROM ${MessageTable} AS scheduler_terminal_reply
           WHERE scheduler_terminal_reply.session_id = ${closure.sessionID}
-            AND json_extract(scheduler_terminal_reply.data, '$.role') = 'assistant'
-            AND json_extract(scheduler_terminal_reply.data, '$.parentID') = json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')
-            AND json_extract(scheduler_terminal_reply.data, '$.time.completed') IS NOT NULL
+            AND ${settledRecoveryReplyPredicateSql({
+              data: sql`scheduler_terminal_reply.data`,
+              messageID: sql`scheduler_terminal_reply.id`,
+              userMessageID,
+            })}
         )`,
       ),
     )

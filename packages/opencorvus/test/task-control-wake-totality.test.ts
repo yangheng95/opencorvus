@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import {
   CANCELLATION_RECONCILE_WAKE_MS,
   classifyTaskRootIngressWake,
-  taskRootIngressWakeInstant,
   type TaskRootIngressProjection,
 } from "@/engine/task-root-ingress-reducer"
 
@@ -81,7 +80,7 @@ describe("Task-root ingress wake classification", () => {
     ])
   })
 
-  test("no non-absorbing arm rests without either a wake or a durable surface", () => {
+  test("the ready state is paced by the ingress queue", () => {
     const silent = Object.values(FIXTURES)
       .flat()
       .filter((projection) => classifyTaskRootIngressWake(projection, undefined, NOW).class === "fifo_deferred")
@@ -126,23 +125,5 @@ describe("Task-root ingress wake classification", () => {
       "exhausted:operator_gated",
       "ready:1000",
     ])
-  })
-
-  test("the wake-instant projection keeps reporting only finite instants", () => {
-    expect({
-      leased: taskRootIngressWakeInstant(
-        { state: "leased", activationID: "a", ownerOccurrenceID: "o", expiresAt: NOW + 42 },
-        undefined,
-        NOW,
-      ),
-      waitingOpen: taskRootIngressWakeInstant({ state: "waiting", interactionID: "i" }, undefined, NOW),
-      hostFault: taskRootIngressWakeInstant({ state: "host_fault", reason: "policy_drift" }, undefined, NOW),
-      cancelling: taskRootIngressWakeInstant({ state: "cancelling", requestEventID: "e" }, undefined, NOW),
-    }).toEqual({
-      leased: NOW + 42,
-      waitingOpen: undefined,
-      hostFault: undefined,
-      cancelling: NOW + CANCELLATION_RECONCILE_WAKE_MS,
-    })
   })
 })

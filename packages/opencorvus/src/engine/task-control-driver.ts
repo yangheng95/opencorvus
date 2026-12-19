@@ -12,7 +12,7 @@
  *   (F) a fact append — a newly accepted ingress, a decision receipt, a
  *       terminalized assistant, an answered Interaction, an effect outcome;
  *   (T) the passage of time across one of the finitely many instants the
- *       reducer reads (`taskRootIngressWakeInstant`).
+ *       reducer reads (`classifyTaskRootIngressWake`).
  *
  * This driver closes both, per Task:
  *
@@ -72,8 +72,6 @@ export type TaskControlScanContext = {
    * reconciler that can observe a coalesced source must read it on every fresh
    * pass; only work independent of source revisions may limit itself to pass 0. */
   pass: number
-  /** Delegates only one physical activation's completion after its durable lease exists. */
-  runWithActivationOwner?: <T>(run: () => Promise<T>) => Promise<T>
 }
 
 export type TaskControlScan = (taskID: string, context: TaskControlScanContext) => Promise<TaskControlScanResult>
@@ -228,7 +226,7 @@ export class TaskControlDriver {
    */
   async request(
     taskID: string,
-    options?: { propagateFailure?: boolean; runWithActivationOwner?: <T>(run: () => Promise<T>) => Promise<T> },
+    options?: { propagateFailure?: boolean },
   ): Promise<number> {
     const result = await this.requestWithAdmission(taskID, options)
     return result.status === "admitted" ? result.activated : 0
@@ -239,7 +237,7 @@ export class TaskControlDriver {
    * the first two outcomes. */
   async requestWithAdmission(
     taskID: string,
-    options?: { propagateFailure?: boolean; runWithActivationOwner?: <T>(run: () => Promise<T>) => Promise<T> },
+    options?: { propagateFailure?: boolean },
   ): Promise<TaskControlRequestAdmission> {
     const request = this.startRequest(taskID, options)
     if (request.status !== "admitted") return request
@@ -248,7 +246,7 @@ export class TaskControlDriver {
 
   private startRequest(
     taskID: string,
-    options?: { propagateFailure?: boolean; runWithActivationOwner?: <T>(run: () => Promise<T>) => Promise<T> },
+    options?: { propagateFailure?: boolean },
   ): { status: "admitted"; completion: Promise<number> } | { status: "coalesced" | "rejected" } {
     if (this.disposed) return { status: "rejected" }
     const entry = this.entry(taskID)
@@ -288,12 +286,7 @@ export class TaskControlDriver {
       }
       return {
         status: "admitted",
-        completion: this.runOwnedScan(
-          taskID,
-          entry,
-          options?.propagateFailure === true,
-          options?.runWithActivationOwner,
-        ),
+        completion: this.runOwnedScan(taskID, entry, options?.propagateFailure === true),
       }
     }
     return {
@@ -304,7 +297,7 @@ export class TaskControlDriver {
           if (this.retireSettledEntries && !entry.timer) this.entries.delete(taskID)
           return 0
         }
-        return this.runOwnedScan(taskID, entry, options?.propagateFailure === true, options?.runWithActivationOwner)
+        return this.runOwnedScan(taskID, entry, options?.propagateFailure === true)
       }),
     }
   }
@@ -313,10 +306,9 @@ export class TaskControlDriver {
     taskID: string,
     entry: Entry,
     propagateFailure: boolean,
-    runWithActivationOwner: (<T>(run: () => Promise<T>) => Promise<T>) | undefined,
   ): Promise<number> {
     try {
-      return await this.own(taskID, entry, propagateFailure, runWithActivationOwner)
+      return await this.own(taskID, entry, propagateFailure)
     } finally {
       this.releaseScanSlot()
     }
@@ -483,7 +475,6 @@ export class TaskControlDriver {
     taskID: string,
     entry: Entry,
     propagateFailure: boolean,
-    runWithActivationOwner: (<T>(run: () => Promise<T>) => Promise<T>) | undefined,
   ): Promise<number> {
     let activated = 0
     // One reported instant per pass, bounded by maxPasses. A scalar minimum
@@ -498,7 +489,7 @@ export class TaskControlDriver {
         let result: TaskControlScanResult
         try {
           entry.inputRevision = this.readInputRevision(taskID, entry)
-          result = await this.scan(taskID, { pass, ...(runWithActivationOwner ? { runWithActivationOwner } : {}) })
+          result = await this.scan(taskID, { pass })
         } catch (error) {
           const retryAt = this.penalize(entry, wakeInstants)
           log.error("Task-control scan faulted; re-armed under backoff", {

@@ -2685,6 +2685,7 @@ export namespace AutomationService {
         sessionID: existing.sessionID,
         messageID: existing.messageID,
         directory: session.directory,
+        signal: inactivityFence.signal,
         retryFailedReply: true,
         ownerPreflight: (db) => {
           const row = db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get()

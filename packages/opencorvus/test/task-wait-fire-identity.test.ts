@@ -51,6 +51,7 @@ import {
   AutomationTable,
 } from "../src/scheduler/automation.sql"
 import { AutomationService } from "../src/scheduler/automation-service"
+import { deterministicAutomationID } from "../src/scheduler/automation-identity"
 import { createDelayedSessionWake } from "../src/scheduler/delayed-wake-schedule"
 import { createExecutionCancellationOrigin } from "../src/session/prompt/cancellation"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "../src/scheduler/session-delay-admission"
@@ -1286,6 +1287,47 @@ describe("Session one-shot delay admission", () => {
       },
     })
   }, 60_000)
+
+  test("a delayed Automation cancels the exact persisted wake with its current execution", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "root", title: "Recover delayed Session" })
+      const occurrence = await persistedToolOccurrence({
+        sessionID: session.id, tool: "wait", toolInput: { duration_ms: 1, reason: "delayed recovery" },
+      })
+      const delay = await createDelayedSessionWake({
+        name: "recover delay", projectId: Instance.project.id, sessionId: session.id,
+        durationMs: 1, prompt: "recover persisted delay", occurrence,
+      })
+      const now = delay.nextRun + 1
+      const owner = "recover-session-delay"
+      const job = AutomationService.TestHooks.claim(delay.id, owner, now)!
+      const fireID = job.pending_fire_id!
+      const messageID = deterministicAutomationID("msg", deterministicAutomationID("atr", fireID, `session:${session.id}`))
+      await Session.updateMessage({
+        id: messageID, sessionID: session.id, role: "user", author: "orchestrator", agent: "primary",
+        model: { providerID: "test", modelID: "session-delay" }, time: { created: now },
+        extra: SessionWake.reasonExtra({
+          source: "scheduler.automation", jobID: delay.id, jobName: "recover delay", fireID, scope: "session", recurrence: null,
+        }),
+      })
+      const controller = new AbortController()
+      const reason = new Error("delay owner cancelled")
+      let cancellation: unknown
+      using loop = SessionWake.TestHooks.installWakeLoopExecutor(async input => {
+        controller.abort(reason)
+        cancellation = input.signal.reason
+        input.signal.throwIfAborted()
+      })
+      await expect(AutomationService.TestHooks.executeClaimedOccurrence({
+        job, owner, now, runtimeSignal: controller.signal,
+      })).rejects.toBe(reason)
+      expect(cancellation).toMatchObject({
+        name: "ExecutionCancellationError",
+        origin: { source: "runtime.prompt_owner", targetSessionID: session.id, messageID },
+      })
+    } })
+  }, 30_000)
 
   test("an explicit operator stop consumes the exact due Session delay with a superseded receipt", async () => {
     await using project = await memoryProject()

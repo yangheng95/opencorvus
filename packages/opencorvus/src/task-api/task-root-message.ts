@@ -118,8 +118,3 @@ export async function prepareTaskRootMessageDelivery(input: TaskRootMessageDeliv
       })
     })
 }
-
-export async function deliverTaskRootMessageToOrchestratorSession(input: TaskRootMessageDeliveryInput): Promise<void> {
-  const commit = await prepareTaskRootMessageDelivery(input)
-  commit()
-}

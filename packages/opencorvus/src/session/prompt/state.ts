@@ -129,7 +129,6 @@ export namespace SessionPromptState {
   >()
   type RootSessionDestructiveOrigin = Omit<ExecutionCancellationOrigin, "targetSessionID" | "wakeID">
   const rootSessionDestructiveScopes = new Map<string, Map<symbol, RootSessionDestructiveOrigin>>()
-  const rootSessionProcessShutdownHandoffs = new Map<string, Set<symbol>>()
   const promptStartReservations = new Map<string, symbol>()
   const promptSettlementReservations = new Map<string, { token: symbol; owner?: AbortSignal }>()
   type OwnerCapture = (owner: AbortSignal, startedOwner: boolean, generation: string) => void
@@ -594,11 +593,12 @@ export namespace SessionPromptState {
    * Preserve one physical writer for persisted Task ingress within a root
    * Session. The durable ingress ID is supplied by the caller; this owner
    * chain does not rank work or decide whether another Task may execute.
+   * Joiners receive the writer's result and must verify their own request identity.
    */
   export function runTaskRootIngress<T>(input: {
     rootSessionID: string
     wakeID: string
-    run: (signal: AbortSignal) => Promise<T>
+    run: () => Promise<T>
   }): Promise<T> {
     const destructiveOrigin = rootSessionDestructiveOrigin(input.rootSessionID)
     if (destructiveOrigin) {
@@ -630,17 +630,15 @@ export namespace SessionPromptState {
 
     const controller = new AbortController()
     ownership.controllers.set(input.wakeID, controller)
-    const execution = ownership.tail
-      .catch(() => undefined)
-      .then(async () => {
-        if (controller.signal.aborted) {
-          if (!isExecutionCancellationError(controller.signal.reason)) {
-            throw new Error(`Root Session wake ${input.wakeID} has an untyped cancellation reason`)
-          }
-          throw controller.signal.reason
+    const execution = ownership.tail.then(() => {
+      if (controller.signal.aborted) {
+        if (!isExecutionCancellationError(controller.signal.reason)) {
+          throw new Error(`Root Session wake ${input.wakeID} has an untyped cancellation reason`)
         }
-        return await input.run(controller.signal)
-      })
+        throw controller.signal.reason
+      }
+      return input.run()
+    })
     ownership.entries.set(input.wakeID, execution)
     ownership.tail = execution.then(
       () => undefined,
@@ -722,40 +720,12 @@ export namespace SessionPromptState {
     }
   }
 
-  /**
-   * Process shutdown is the one destructive lifecycle that must leave its
-   * durable Task wake for the replacement process. Keep that policy separate
-   * from cancel/delete/archive/rewind scopes, whose concurrent wakes retain
-   * their existing rejection semantics.
-   */
+  /** The shutdown writer persists recovery facts while this destructive scope fences new ingress. */
   export function beginRootSessionProcessShutdownHandoff(
     rootSessionID: string,
     origin: RootSessionDestructiveOrigin,
-  ): {
-    cancelledWakes: number
-    close(): void
-  } {
-    const destructive = beginRootSessionDestructiveScope(rootSessionID, origin)
-    const token = Symbol(rootSessionID)
-    const handoffs = rootSessionProcessShutdownHandoffs.get(rootSessionID) ?? new Set<symbol>()
-    handoffs.add(token)
-    rootSessionProcessShutdownHandoffs.set(rootSessionID, handoffs)
-    let closed = false
-    return {
-      cancelledWakes: destructive.cancelledWakes,
-      close() {
-        if (closed) return
-        closed = true
-        const current = rootSessionProcessShutdownHandoffs.get(rootSessionID)
-        current?.delete(token)
-        if (current?.size === 0) rootSessionProcessShutdownHandoffs.delete(rootSessionID)
-        destructive.close()
-      },
-    }
-  }
-
-  export function isRootSessionProcessShutdownHandoffActive(rootSessionID: string): boolean {
-    return (rootSessionProcessShutdownHandoffs.get(rootSessionID)?.size ?? 0) > 0
+  ) {
+    return beginRootSessionDestructiveScope(rootSessionID, origin)
   }
 
   export async function waitForTaskRootIngressIdle(

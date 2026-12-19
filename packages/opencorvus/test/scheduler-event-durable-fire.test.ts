@@ -95,7 +95,7 @@ async function configureMissionWakeModel(): Promise<void> {
 }
 
 describe("Event Job durable fact authority", () => {
-  test("settles an old Mission fire against its first opened occurrence after close and reopen", async () => {
+  test.each(["new", "persisted"])("settles a %s Mission fire against its original opened occurrence after close and reopen", async path => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -137,6 +137,19 @@ describe("Event Job durable fact authority", () => {
           prompt: "This old fire must not cross the reopen.",
           projectId: Instance.project.id,
           sessionId: mission.id,
+        })
+        using _claim = EventService.TestHooks.installAfterEventFireClaim(async ({ fire }) => {
+          if (path === "persisted") {
+            await Session.updateMessage({
+              id: EventService.TestHooks.messageID(fire.id), sessionID: mission.id,
+              role: "user", author: "orchestrator", agent: "mission", time: { created: Date.now() },
+              model: { providerID: "scheduler-event-mission", modelID: "wake-model" },
+              extra: SessionWake.reasonExtra({
+                source: "scheduler.event", jobID: job.id, jobName: job.name, fireID: fire.id,
+                eventType: TYPE, oneShot: false,
+              }),
+            })
+          }
         })
         using _admission = EventService.TestHooks.installBeforeSessionWake(async () => {
           await closeMissionExecutionOperation({
@@ -382,10 +395,15 @@ describe("Event Job durable fact authority", () => {
     await provideInitializedProjectExecution({
       directory: project.path,
       fn: async () => {
-        let resolveActivation!: (value: { sessionID: string; messageID: string }) => void
-        const activation = new Promise<{ sessionID: string; messageID: string }>((resolve) => { resolveActivation = resolve })
+        const entered = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        using barrier = SessionWake.TestHooks.installBeforeWakeLoopActivation(async () => {
+          entered.resolve()
+          await release.promise
+        })
+        const activation = Promise.withResolvers<{ sessionID: string; messageID: string }>()
         using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async ({ sessionID, messageID }) => {
-          resolveActivation({ sessionID, messageID })
+          activation.resolve({ sessionID, messageID })
         })
         const job = await EventService.create({
           name: "production wake",
@@ -399,6 +417,15 @@ describe("Event Job durable fact authority", () => {
           type: TYPE,
           properties: { value: "exact" },
         })
+        try {
+          await entered.promise
+          await Bun.sleep(0)
+          const pending = EventService.TestHooks.fires(Instance.project.id)[0]!
+          expect(pending).toMatchObject({ event_job_id: job.id, status: "running", owner_id: expect.any(String) })
+          expect(pending.lease_until).toBeGreaterThan(Date.now())
+        } finally {
+          release.resolve()
+        }
         await EventService.TestHooks.waitForIdle()
         const fire = EventService.TestHooks.fires(Instance.project.id)[0]!
         expect(fire).toMatchObject({
@@ -406,7 +433,7 @@ describe("Event Job durable fact authority", () => {
           event_occurrence_id: "event:production-wake:1",
           status: "succeeded",
         })
-        const activated = await activation
+        const activated = await activation.promise
         expect(await Session.get(fire.target_session_id)).toMatchObject({
           id: fire.target_session_id,
           projectID: Instance.project.id,
@@ -441,6 +468,105 @@ describe("Event Job durable fact authority", () => {
         })
       },
     })
+  }, 60_000)
+
+  test("a lost enqueue response reconciles the committed Message under the same claim before success", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Reconcile committed input" })
+      const resumed = Promise.withResolvers<Parameters<typeof SessionWake.resumePersistedWakeWithReceipt>[0]>()
+      const release = Promise.withResolvers<void>()
+      let signal!: AbortSignal
+      using claim = EventService.TestHooks.installAfterEventFireClaim(input => { signal = input.signal })
+      using barrier = SessionWake.TestHooks.installBeforeWakeLoopActivation(() => release.promise)
+      using loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+      EventService.init({ sessionWake: {
+        async wakeWithReceipt(input) {
+          const info = {
+            id: input.messageID!, sessionID: input.sessionID, role: "user" as const, author: input.author, agent: "chat",
+            time: { created: Date.now() }, model: { providerID: "local", modelID: "reconcile" },
+            extra: SessionWake.reasonExtra(input.reason),
+          }
+          const parts = [{
+            id: input.textPartID!, sessionID: info.sessionID, messageID: info.id, type: "text" as const, text: input.prompt,
+          }]
+          Session.persistMessageWithCommitInTransaction({ info, parts }, () => input.commitBundle!(info, parts))
+          throw new Error("enqueue response lost")
+        },
+        resumePersistedWakeWithReceipt(input) {
+          resumed.resolve(input)
+          return SessionWake.resumePersistedWakeWithReceipt(input)
+        },
+      } })
+      await EventService.create({
+        name: "recover enqueue", eventType: TYPE, prompt: "recover the committed input",
+        projectId: Instance.project.id, sessionId: session.id,
+      })
+      await EventService.TestHooks.acceptEnvelope({ occurrenceID: "event:lost-enqueue", type: TYPE, properties: {} })
+      const input = await resumed.promise
+      try {
+        expect(input.signal).toBe(signal)
+        expect(EventService.TestHooks.fires(Instance.project.id)[0]).toMatchObject({ status: "running", attempt: 1 })
+      } finally {
+        release.resolve()
+      }
+      await EventService.TestHooks.waitForIdle()
+      expect(EventService.TestHooks.fires(Instance.project.id)[0]).toMatchObject({
+        status: "succeeded", attempt: 1, message_id: input.messageID,
+      })
+    } })
+  }, 60_000)
+
+  test("a failed activation retries its persisted Message under the new claim's cancellation signal", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await configureMissionWakeModel()
+      const session = await Session.create({ kind: "assistant", title: "Activation retry" })
+      let cancel!: (reason: unknown) => void
+      let claimSignal!: AbortSignal
+      const resumed = Promise.withResolvers<Parameters<typeof SessionWake.resumePersistedWakeWithReceipt>[0]>()
+      const release = Promise.withResolvers<void>()
+      using permit = EventService.TestHooks.installAfterExecutionPermit(stop => { cancel = stop })
+      using claim = EventService.TestHooks.installAfterEventFireClaim(({ signal }) => { claimSignal = signal })
+      using loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+      let attempt = 0
+      using activation = SessionWake.TestHooks.installBeforeWakeLoopActivation(async () => {
+        if (++attempt === 1) throw new Error("activation interrupted before ownership")
+        await release.promise
+      })
+      EventService.init({ sessionWake: {
+        wakeWithReceipt: SessionWake.wakeWithReceipt,
+        resumePersistedWakeWithReceipt(input) {
+          resumed.resolve(input)
+          return SessionWake.resumePersistedWakeWithReceipt(input)
+        },
+      } })
+      const job = await EventService.create({
+        name: "retry activation", eventType: TYPE, prompt: "resume the saved input",
+        projectId: Instance.project.id, sessionId: session.id,
+      })
+      await EventService.TestHooks.acceptEnvelope({ occurrenceID: "event:failed-activation", type: TYPE, properties: {} })
+      await EventService.TestHooks.waitForIdle()
+      const first = EventService.TestHooks.fires(Instance.project.id)[0]!
+      expect(first).toMatchObject({
+        event_job_id: job.id, status: "retry_wait", error: "Error: activation interrupted before ownership",
+      })
+      const reason = new Error("cancel the retry after admission")
+      try {
+        const input = await resumed.promise
+        expect(input.messageID).toBe(EventService.TestHooks.messageID(first.id))
+        expect(input.signal).toBe(claimSignal)
+        cancel(reason)
+        expect(input.signal?.reason).toBe(reason)
+      } finally {
+        release.resolve()
+      }
+      await EventService.TestHooks.waitForIdle()
+      expect(EventService.TestHooks.fires(Instance.project.id)[0]).toMatchObject({
+        id: first.id, attempt: 2, status: "running",
+      })
+      expect(EventService.TestHooks.recoveryTimerActive(first.id)).toBe(true)
+    } })
   }, 60_000)
 
   test("persists a transient Bus input once and binds one successful fire to the exact definition revision", async () => {
@@ -561,13 +687,8 @@ describe("Event Job durable fact authority", () => {
         projectId: Instance.project.id,
       })
       const reason = new DOMException("Event owner cancelled after permit grant", "AbortError")
-      let wakeCalls = 0
       using _capacity = EventService.TestHooks.installExecutionCapacity(1)
       using _postPermit = EventService.TestHooks.installAfterExecutionPermit((cancel) => cancel(reason))
-      using _wake = EventService.TestHooks.installWakeExecutor(async ({ fire }) => {
-        wakeCalls += 1
-        return { sessionID: fire.target_session_id, messageID: `message:${fire.id}` }
-      })
 
       await EventService.TestHooks.acceptEnvelope({
         occurrenceID: "event:post-permit-cancellation:1",
@@ -576,10 +697,9 @@ describe("Event Job durable fact authority", () => {
       })
       await EventService.TestHooks.waitForIdle()
 
-      expect({ wakeCalls, fires: EventService.TestHooks.fires(Instance.project.id) }).toEqual({
-        wakeCalls: 0,
-        fires: [expect.objectContaining({ event_job_id: job.id, status: "pending", attempt: 0 })],
-      })
+      expect(EventService.TestHooks.fires(Instance.project.id)).toMatchObject([
+        { event_job_id: job.id, status: "pending", attempt: 0 },
+      ])
     } })
   })
 

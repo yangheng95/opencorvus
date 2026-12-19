@@ -203,7 +203,7 @@ import {
   TaskRootMessageProvenance,
   type SchedulerDeliveryReference as SchedulerDeliveryReferenceValue,
 } from "@/protocol/task-root-message-schema"
-import { deliverTaskRootMessageToOrchestratorSession, getTaskRootMessage, getTaskRootMessageInTransaction } from "./task-root-message"
+import { getTaskRootMessage, getTaskRootMessageInTransaction } from "./task-root-message"
 import {
   assertNoCallerSuppliedTaskCreatorMetadata,
   assertMissionTaskCreationOpenedOccurrence,
@@ -281,6 +281,7 @@ import {
   appendTaskAcceptanceLedgerRevisionInTransaction,
   currentTaskAcceptanceRepairInTransaction,
   readLatestTaskAcceptanceLedgerInTransaction,
+  readTaskAcceptanceLedgerArtifact,
   MissionAcceptanceLedgerConflictError,
 } from "@/mission/acceptance-ledger"
 import { MissionTaskResumeReceiptSchema, readMissionTaskResumeReceipt } from "@/mission/acceptance-resume-receipt"
@@ -3733,10 +3734,13 @@ export namespace EngineService {
   ) {
     const receipt = existing.receipt
     if (
+      receipt.tool_call_id !== input.importer.toolCallID ||
       receipt.mission_id !== input.importer.missionID ||
       receipt.mission_session_id !== input.importer.sessionID ||
       receipt.panel_message_id !== input.importer.messageID ||
       receipt.tool_part_id !== input.toolPartID ||
+      readTaskAcceptanceLedgerArtifact(receipt.task_id, receipt.acceptance_ledger_revision_artifact_id)
+        .revision.previous_revision_artifact_id !== input.expectedAcceptanceLedgerArtifactID ||
       JSON.stringify(receipt.acceptance_gap) !== JSON.stringify(MissionAcceptanceGapSchema.parse(input.acceptanceGap)) ||
       canonicalJSONValue(receipt.artifact_sources ?? []) !== canonicalJSONValue(input.artifactSources ?? [])
     ) {
@@ -3930,7 +3934,8 @@ export namespace EngineService {
       projectID: Instance.project.id,
       importer: input.importer,
     })
-    const existing = readMissionTaskResumeReceipt(input.taskID, { toolCallID: input.importer.toolCallID })
+    const findReceipt = () => readMissionTaskResumeReceipt(input.taskID, { toolCallID: input.importer.toolCallID })
+    const existing = findReceipt()
     if (existing) {
       assertMissionTaskResumeReceiptIdentity(existing, { ...input, acceptanceGap })
       return {
@@ -4005,17 +4010,12 @@ export namespace EngineService {
         acceptanceGap,
       },
     })
-    let durableReceipt: { artifactID: string; receipt: z.infer<typeof MissionTaskResumeReceiptSchema> } | undefined
-    await SessionPromptState.runTaskRootIngress({
+    const durableReceipt = await SessionPromptState.runTaskRootIngress({
       rootSessionID: task.session_id!,
       wakeID: `mission-acceptance-resume:${input.importer.toolCallID}`,
       run: async () => {
-        const committed = readMissionTaskResumeReceipt(input.taskID, { toolCallID: input.importer.toolCallID })
-        if (committed) {
-          assertMissionTaskResumeReceiptIdentity(committed, { ...input, acceptanceGap })
-          durableReceipt = committed
-          return
-        }
+        const committed = findReceipt()
+        if (committed) return committed
         Session.persistMessageWithCommitInTransaction(bundle, () => {
           Database.use((db) => {
             const participant = MessageStore.info({ sessionID: bundle.info.sessionID, messageID: bundle.info.id })
@@ -4085,19 +4085,21 @@ export namespace EngineService {
               artifact_imports: artifactImports,
               time_accepted: now,
             })
-            const artifactID = insertEngineArtifact(db, {
+            insertEngineArtifact(db, {
               taskID: input.taskID,
               kind: "mission_acceptance_resume_receipt",
               label: "accepted",
               payload: receipt,
               timeCreated: now,
             })
-            durableReceipt = { artifactID, receipt }
           })
         })
+        const recorded = findReceipt()
+        if (!recorded) throw new Error("Mission acceptance-resume transaction committed without a receipt.")
+        return recorded
       },
     })
-    if (!durableReceipt) throw new Error(`Mission acceptance-resume transaction committed without a receipt.`)
+    assertMissionTaskResumeReceiptIdentity(durableReceipt, { ...input, acceptanceGap })
     const wakeStatus: DispatchTaskLoopResult = await dispatchPersistedTaskLoop(
       input.taskID,
       durableReceipt.receipt.ingress_artifact_id,

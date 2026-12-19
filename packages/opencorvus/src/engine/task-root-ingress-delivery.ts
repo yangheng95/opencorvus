@@ -998,7 +998,6 @@ type ActivationAttempt =
 async function activate(input: {
   taskID: string
   ingressID: string
-  runWithActivationOwner?: <T>(run: () => Promise<T>) => Promise<T>
 }): Promise<ActivationAttempt> {
   let reservation: RuntimeExecutionReservation | undefined
   let bound = false
@@ -1049,16 +1048,14 @@ async function activate(input: {
     activation = { id: acquired.activationID, ownerOccurrenceID: ownerID }
     // The lease transaction may have applied this exact Mission input. Rebuild from its immutable outcome.
     event = eventForIngress(ingress)
-    const runActivation = () =>
-      runTaskIngress({
-        taskID: input.taskID,
-        event,
-        signal: reservation.signal,
-        wakeID: ingress.id,
-        activationID: acquired.activationID,
-        predecessorID: acquired.predecessorID,
-      })
-    const operation = input.runWithActivationOwner ? input.runWithActivationOwner(runActivation) : runActivation()
+    const operation = runTaskIngress({
+      taskID: input.taskID,
+      event,
+      signal: reservation.signal,
+      wakeID: ingress.id,
+      activationID: acquired.activationID,
+      predecessorID: acquired.predecessorID,
+    })
     reservation.settleWith(operation)
     bound = true
     let renewalFailure: unknown
@@ -2007,11 +2004,7 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
           break
         }
         if (projection.state === "ready") {
-          const attempt = await activate({
-            taskID,
-            ingressID: ingress.id,
-            runWithActivationOwner: context.runWithActivationOwner,
-          })
+          const attempt = await activate({ taskID, ingressID: ingress.id })
           if (attempt.activated) {
             activated += 1
             continue
@@ -2137,19 +2130,11 @@ const driverState = createInstanceState(
  * A single-Task request reports its owner's first-pass fault; a project-wide
  * request isolates each Task so one faulted Task cannot starve the rest.
  */
-export async function reconcileTaskControlPlane(
-  taskID?: string,
-  options?: { runWithActivationOwner?: <T>(run: () => Promise<T>) => Promise<T> },
-): Promise<number> {
+export async function reconcileTaskControlPlane(taskID?: string): Promise<number> {
   const state = driverState()
   state.liveness.assertOwned(ownerOccurrenceID())
   const driver = state.driver
-  if (taskID) {
-    return driver.request(taskID, {
-      propagateFailure: true,
-      runWithActivationOwner: options?.runWithActivationOwner,
-    })
-  }
+  if (taskID) return driver.request(taskID, { propagateFailure: true })
   // Install the first discovery tick; physical Turns acquire their own Project
   // scope after initialization and cannot delay Project open.
   return driver.bootstrapHeartbeatSlice()

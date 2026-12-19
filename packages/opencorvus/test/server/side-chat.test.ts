@@ -17,8 +17,10 @@ import { requireTask } from "../../src/engine/store"
 import { taskOrchestratorSession } from "../../src/orchestrator/task-session"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
-import { deliverTaskRootMessageToOrchestratorSession } from "../../src/task-api/task-root-message"
+import { prepareTaskRootMessageDelivery } from "../../src/task-api/task-root-message"
 import { LLM } from "../../src/session/llm"
+import { Provider } from "../../src/provider/provider"
+import { controlledProviderDefinition } from "../fixture/controlled-streaming-provider"
 import { Database } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { persistNaturalTaskReply } from "../fixture/task-root-reply"
@@ -406,7 +408,9 @@ describe("source-scoped side conversations", () => {
             sessionID: side.id,
             agentID: "chat",
             agent: { options: {}, prompt: "Primary assistant" },
-            model: {} as never,
+            model: await Provider.getModel("test", "side-chat", {
+              config: { provider: { test: controlledProviderDefinition("side-chat", "http://127.0.0.1:1/v1") } },
+            }),
             system: [],
           })
           expect(system.join("\n")).toContain(sideChatInstructions(identity))
@@ -552,11 +556,12 @@ describe("source-scoped side conversations", () => {
             now: Date.now(),
           }),
         )
-        await deliverTaskRootMessageToOrchestratorSession({
+        const commit = await prepareTaskRootMessageDelivery({
           task: requireTask(taskID),
           messageID: operatorMessageID,
           orchestratorSessionID: orchestrator.id,
         })
+        commit()
         const lease = acquireTaskRootIngressLease({
           ingressID: ingress.id,
           ownerOccurrenceID: currentRuntimeOccurrenceID(),

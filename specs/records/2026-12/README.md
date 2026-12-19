@@ -1,5 +1,8 @@
 # 2026-12 Records
 
+- [Server memory and resource optimization](2026-12-20-server-memory-and-resource-optimization.md)
+- [自进化面板极简通俗化重构与悬浮键值图标方案](2026-12-20-rsi-panel-plain-minimal-redesign.md)
+- [OpenCorvus 全仓系统性架构审计、裁决与分波次收敛治理方案](2026-12-19-systemic-coherence-audit-and-consolidation.md)
 - [右侧停靠栏文档操作体验调查与升级方案](2026-12-19-right-dock-document-experience-upgrade.md)
 - [OpenCorvus 自进化（RSI）产品概念宣传片方案与交付记录](2026-12-19-rsi-concept-promo-video.md)
 - [自进化（RSI）系统性算法审计、鲁棒性改进与全透明文档方案](2026-12-19-rsi-systematic-algorithm-audit-and-docs.md)

@@ -76,41 +76,6 @@ export namespace EngineEventLog {
     return ProjectRuntimePaths.eventLogPath(project.worktree, taskID)
   }
 
-  export function appendPhysicalDeleteBreadcrumb(
-    taskID: string,
-    input: {
-      origin: string
-      projectID: string
-      sessionID?: string
-      status: string
-      detail?: Record<string, unknown>
-    },
-  ) {
-    const paths = eventLogPathsForTask(taskID)
-    mkdirSync(dirname(paths.ndjson), { recursive: true })
-    const now = new Date().toISOString()
-    const sessionPart = input.sessionID ? ` session=${input.sessionID}` : ""
-    appendFileSync(
-      paths.timeline,
-      `[delete] TASK physical_delete_pending task=${taskID} origin=${input.origin} status=${input.status}${sessionPart}\n`,
-      "utf-8",
-    )
-    appendFileSync(
-      paths.ndjson,
-      JSON.stringify({
-        at: now,
-        type: "task.physical_delete_pending",
-        taskID,
-        origin: input.origin,
-        projectID: input.projectID,
-        sessionID: input.sessionID ?? null,
-        status: input.status,
-        detail: input.detail ?? {},
-      }) + "\n",
-      "utf-8",
-    )
-  }
-
   function elapsed(ctx: TaskCtx) {
     const ms = Date.now() - ctx.t0
     const s = Math.floor(ms / 1000)
