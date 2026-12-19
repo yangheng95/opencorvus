@@ -196,7 +196,11 @@ export function buildPersistentPosixWorkerScript(): string {
     `  { eval "$__oc_cmd"; } 3<&-`,
     `  __oc_ec=$?`,
     `  case "$-" in *u*) __oc_had_u=1; set +u ;; *) __oc_had_u=0 ;; esac`,
-    `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$PWD"`,
+    `  __oc_pwd="$PWD"`,
+    `  if [ -n "\${MSYSTEM:-}" ] || [ "\${OSTYPE:-}" = "msys" ] || [ "\${OSTYPE:-}" = "cygwin" ]; then`,
+    `    __oc_win_pwd=$(builtin pwd -W 2>/dev/null) && [ -n "$__oc_win_pwd" ] && __oc_pwd="$__oc_win_pwd"`,
+    `  fi`,
+    `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$__oc_pwd"`,
     `  \\printf '\\n__OC_ERR_%s__\\n' "$__oc_tok" >&2`,
     `done`,
   ].join("\n")
@@ -422,6 +426,11 @@ function normalizeObservedPwd(rawPwd: string, fallbackCwd: string): string {
   const trimmed = rawPwd.trim()
   if (!trimmed) return fallbackCwd
   const nativePath = process.platform === "win32" ? Filesystem.windowsPath(trimmed) : trimmed
+  if (process.platform === "win32") {
+    const normalized = path.normalize(nativePath)
+    if (!/^[A-Za-z]:[\\/]/.test(normalized) && !normalized.startsWith("\\\\")) return fallbackCwd
+    return normalized
+  }
   return path.isAbsolute(nativePath) ? path.normalize(nativePath) : fallbackCwd
 }
 
@@ -1016,6 +1025,13 @@ function find(sessionID: string, identifier: string | number): PersistentShellSn
   return entry && shellSnapshot(entry)
 }
 
+function planWorkdir(root: string, input: { workdir?: string; shell_id?: string }, sessionID?: string) {
+  const existing = sessionID && input.shell_id ? find(sessionID, "shell:" + input.shell_id) : undefined
+  const raw = input.workdir || existing?.cwd || root
+  const native = process.platform === "win32" ? Filesystem.windowsPath(raw) : raw
+  return { cwd: path.resolve(root, native), existing }
+}
+
 function shellSnapshot(entry: ManagedPersistentShell): PersistentShellSnapshot {
   return {
     sessionID: entry.sessionID,
@@ -1141,6 +1157,7 @@ export const PersistentShellRegistry = {
   openCount,
   list,
   find,
+  planWorkdir,
   busySessionIDs,
   readOutput,
   writeInput,

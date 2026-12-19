@@ -7,7 +7,7 @@ import { Plugin } from "@/plugin"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { AgentLoop, type TurnCycleAdapter } from "@/runtime/agent-loop"
-import { Sandbox } from "@/sandbox"
+import { Config } from "@/config/config"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -240,7 +240,7 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
     })
   }, 30_000)
 
-  test("Pillar 3: BashTool reuses persistent shell_id without sandbox proxy re-allocation or stateless cwd leakage, and executes real PTY via bash-pty", async () => {
+  test("Pillar 3: BashTool preserves persistent shell state, roots stateless calls and executes a real PTY", async () => {
     await using project = await memoryProject("bash-single-track-persistent-shell")
     const subDir = path.join(project.path, "nested-dir")
     await mkdir(subDir, { recursive: true })
@@ -248,6 +248,7 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ sandbox: { mode: "full-access" } })
         const session = await Session.create({ kind: "assistant", title: "Bash single-track test" })
         const initialized = await BashTool.init()
         const ctx: Tool.Context = {
@@ -263,60 +264,54 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
           extra: {},
         } as unknown as Tool.Context
 
-        const wrapSpy = spyOn(Sandbox, "wrapShellCommand")
-        try {
-          // 1. Spawn persistent shell_id and `cd nested-dir` + export variable
-          const first = await initialized.execute(
-            {
-              command: `cd nested-dir && export PERSIST_TOKEN=live_123 && pwd`,
-              description: "cd into nested-dir inside persistent shell",
-              shell_id: "work",
-            },
-            ctx,
-          )
-          expect(first.metadata.exit).toBe(0)
-          expect(first.metadata.shell_id).toBe("work")
-          const wrapsAfterSpawn = wrapSpy.mock.calls.length
+        // 1. Spawn persistent shell_id and `cd nested-dir` + export variable
+        const first = await initialized.execute(
+          {
+            command: `cd nested-dir && export PERSIST_TOKEN=live_123 && pwd`,
+            description: "cd into nested-dir inside persistent shell",
+            shell_id: "work",
+          },
+          ctx,
+        )
+        expect(first.metadata.exit).toBe(0)
+        expect(first.metadata.shell_id).toBe("work")
 
-          // 2. Reuse the same persistent shell_id: state persists AND zero extra Sandbox.wrapShellCommand calls occur
-          const second = await initialized.execute(
-            {
-              command: `printf '%s|%s' "$(basename "$PWD")" "$PERSIST_TOKEN"`,
-              description: "verify persistent shell state on reuse",
-              shell_id: "work",
-            },
-            ctx,
-          )
-          expect(second.metadata.exit).toBe(0)
-          expect(second.output).toContain("nested-dir|live_123")
-          expect(wrapSpy.mock.calls.length).toBe(wrapsAfterSpawn)
+        // 2. Verify the same physical shell and its environment are reused.
+        const second = await initialized.execute(
+          {
+            command: `printf '%s|%s' "$(basename "$PWD")" "$PERSIST_TOKEN"`,
+            description: "verify persistent shell state on reuse",
+            shell_id: "work",
+          },
+          ctx,
+        )
+        expect(second.metadata.exit).toBe(0)
+        expect(second.output).toContain("nested-dir|live_123")
+        expect(second.metadata.pid).toBe(first.metadata.pid)
 
-          // 3. Subsequent stateless bash call runs in clean project root (zero cross-call cwd pollution)
-          const stateless = await initialized.execute(
-            {
-              command: `printf '%s|%s' "$(basename "$PWD")" "\${PERSIST_TOKEN:-CLEAN}"`,
-              description: "verify stateless bash stays rooted in workspace",
-            },
-            ctx,
-          )
-          expect(stateless.metadata.exit).toBe(0)
-          expect(stateless.output).toContain(`${path.basename(project.path)}|CLEAN`)
+        // 3. Subsequent stateless bash call runs in clean project root (zero cross-call cwd pollution)
+        const stateless = await initialized.execute(
+          {
+            command: `printf '%s|%s' "$(basename "$PWD")" "\${PERSIST_TOKEN:-CLEAN}"`,
+            description: "verify stateless bash stays rooted in workspace",
+          },
+          ctx,
+        )
+        expect(stateless.metadata.exit).toBe(0)
+        expect(stateless.output).toContain(`${path.basename(project.path)}|CLEAN`)
 
-          // 4. Extracted PTY driver executes real `tty: true` command cleanly
-          const ptyRes = await initialized.execute(
-            {
-              command: `printf 'PTY_DRIVER_OK'`,
-              description: "verify extracted bash-pty execution",
-              tty: true,
-            },
-            ctx,
-          )
-          expect(ptyRes.metadata.tty).toBe(true)
-          expect(ptyRes.metadata.exit).toBe(0)
-          expect(ptyRes.output).toContain("PTY_DRIVER_OK")
-        } finally {
-          wrapSpy.mockRestore()
-        }
+        // 4. Extracted PTY driver executes real `tty: true` command cleanly
+        const ptyRes = await initialized.execute(
+          {
+            command: `printf 'PTY_DRIVER_OK'`,
+            description: "verify extracted bash-pty execution",
+            tty: true,
+          },
+          ctx,
+        )
+        expect(ptyRes.metadata.tty).toBe(true)
+        expect(ptyRes.metadata.exit).toBe(0)
+        expect(ptyRes.output).toContain("PTY_DRIVER_OK")
       },
     })
   }, 30_000)

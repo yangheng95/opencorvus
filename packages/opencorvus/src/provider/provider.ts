@@ -16,7 +16,7 @@ import { entries } from "@/util/object"
 import { ProviderInfoSchema, ProviderModelSchema, type ProviderInfo, type ProviderModel } from "./model-schema"
 
 import { ProviderTransform } from "./transform"
-import { CUSTOM_LOADERS, type CustomModelLoader } from "./vendor"
+import { CUSTOM_LOADERS, resolveGoogleVertex, type CustomModelLoader } from "./vendor"
 import { installProvider, loadProviderModule } from "./install"
 import { InvalidModelReferenceError as ProviderInvalidModelReferenceError, parseModelReference } from "./model-ref"
 import { ProviderError } from "./error"
@@ -103,18 +103,7 @@ export namespace Provider {
   }
 
   function googleVertexVars(options: Record<string, any>) {
-    const project =
-      options["project"] ??
-      Env.get("GOOGLE_VERTEX_PROJECT") ??
-      Env.get("GOOGLE_CLOUD_PROJECT") ??
-      Env.get("GCP_PROJECT") ??
-      Env.get("GCLOUD_PROJECT")
-    const location =
-      options["location"] ??
-      Env.get("GOOGLE_VERTEX_LOCATION") ??
-      Env.get("GOOGLE_CLOUD_LOCATION") ??
-      Env.get("VERTEX_LOCATION") ??
-      "us-central1"
+    const { project, location } = resolveGoogleVertex(options, "us-central1")
     const endpoint = location === "global" ? "aiplatform.googleapis.com" : `${location}-aiplatform.googleapis.com`
 
     return {
@@ -129,7 +118,7 @@ export namespace Provider {
     if (typeof raw !== "string") return raw
     const vars = model.providerID === "google-vertex" ? googleVertexVars(options) : undefined
     return raw.replace(/\$\{([^}]+)\}/g, (match, key) => {
-      const val = Env.get(String(key)) ?? vars?.[String(key) as keyof typeof vars]
+      const val = vars?.[String(key) as keyof typeof vars] ?? Env.get(String(key))
       return val ?? match
     })
   }
@@ -493,7 +482,7 @@ export namespace Provider {
                     model.modalities?.output?.includes("video") ?? existingModel?.capabilities.output.video ?? false,
                   pdf: model.modalities?.output?.includes("pdf") ?? existingModel?.capabilities.output.pdf ?? false,
                 },
-                interleaved: model.interleaved ?? false,
+                interleaved: model.interleaved ?? existingModel?.capabilities.interleaved ?? false,
               },
               cost: mergeModelCost(existingModel?.cost, model.cost),
               options: mergeDeep(existingModel?.options ?? {}, model.options ?? {}),
@@ -554,7 +543,7 @@ export namespace Provider {
 
     // alibaba-coding-plan-cn: no embedded key. Provider is still registered
     // via the env loop above (ALIBABA_CODING_PLAN_API_KEY / DASHSCOPE_API_KEY),
-    // Auth.all(), config, or surfaced via database() for the UI to prompt input.
+    // Auth.all(), config, or surfaced via catalog() for the UI to prompt input.
 
     // alibaba-cn: resolve key from DASHSCOPE_API_KEY or embedded key
     if (!disabled.has("alibaba-cn")) {
@@ -745,15 +734,21 @@ export namespace Provider {
     "provider",
   )
 
-  function configStateSource(snapshot: Config.Info, configAvailable = true) {
-    return canonicalDigestSource("opencorvus.provider.config-state.v2", { config: snapshot, configAvailable })
-  }
-
-  function cachedState(
+  async function cachedState(
     states: CanonicalCache<Promise<ProviderState>>,
-    source: ReturnType<typeof canonicalDigestSource>,
+    snapshot: Config.Info,
+    configAvailable: boolean,
     init: () => Promise<ProviderState>,
   ): Promise<ProviderState> {
+    if (containsRuntimeCapability(snapshot)) return init()
+    // A sibling process may replace auth.json without triggering this process's route invalidation.
+    // On a read error, build an uncached projection carrying the normal auth.read issue.
+    const auth = await Auth.generations().catch((error) => {
+      if (!Auth.findReadError(error)) throw error
+      return undefined
+    })
+    if (!auth) return init()
+    const source = canonicalDigestSource("opencorvus.provider.config-state.v3", { config: snapshot, configAvailable, auth })
     const existing = states.get(source)
     if (existing) return existing
     const next = init().catch((error) => {
@@ -769,10 +764,7 @@ export namespace Provider {
     if (!config) config = await Config.get()
     const snapshot = Config.Info.parse(config)
     const init = () => buildState(snapshot, { configAvailable })
-    if (containsRuntimeCapability(snapshot)) return init()
-    const source = configStateSource(snapshot, configAvailable)
-    if (isDefault) return cachedState(defaultStates(), source, init)
-    return cachedState(scopedStates(), source, init)
+    return cachedState(isDefault ? defaultStates() : scopedStates(), snapshot, configAvailable, init)
   }
 
   function globalBuildOptions(configAvailable = true) {
@@ -787,9 +779,7 @@ export namespace Provider {
   function globalStateFor(config: Config.Info, configAvailable = true): Promise<ProviderState> {
     const snapshot = Config.Info.parse(config)
     const init = () => buildState(snapshot, globalBuildOptions(configAvailable))
-    if (containsRuntimeCapability(snapshot)) return init()
-    const source = configStateSource(snapshot, configAvailable)
-    return cachedState(globalScopedStates, source, init)
+    return cachedState(globalScopedStates, snapshot, configAvailable, init)
   }
 
   export async function reset(): Promise<void> {
@@ -952,21 +942,6 @@ export namespace Provider {
   export async function validationCatalog(config: Config.Info, scope: "project" | "global" = "project") {
     const snapshot = Config.Info.parse(config)
     return catalogFromState(await buildState(snapshot, scope === "global" ? globalBuildOptions() : {}))
-  }
-
-  /**
-   * Returns the augmented provider database — modelsDev entries plus any
-   * built-in providers registered outside the remote catalog. Use this when you need the
-   * full discoverable provider catalog (e.g. UI selectors that show
-   * "API key required" for unconfigured providers); use list() when you only
-   * want providers with actual credentials.
-   */
-  export async function database(opts?: { config?: Config.Info }) {
-    return stateFor(opts?.config).then((state) => state.database)
-  }
-
-  export async function databaseGlobal(config: Config.Info) {
-    return globalStateFor(config).then((state) => state.database)
   }
 
   async function getSDK(
@@ -1281,21 +1256,6 @@ export namespace Provider {
   export async function getLanguageGlobal(model: Model, config: Config.Info): Promise<LanguageModel> {
     const globalState = globalStateFor(config)
     return getLanguage(model, { config, state: globalState })
-  }
-
-  export async function closest(providerID: string, query: string[], opts?: { config?: Config.Info }) {
-    const s = await stateFor(opts?.config)
-    const provider = runnableProvider(s, providerID)
-    if (!provider) return undefined
-    for (const item of query) {
-      for (const modelID of Object.keys(provider.models)) {
-        if (modelID.includes(item))
-          return {
-            providerID,
-            modelID,
-          }
-      }
-    }
   }
 
   const priority = ["gpt-5", "claude-sonnet-4", "gemini-3-pro"]

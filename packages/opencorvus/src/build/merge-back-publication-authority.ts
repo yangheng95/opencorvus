@@ -8,7 +8,8 @@ import {
 } from "@/session/runtime-contract"
 import type { TaskToolExecutionScope } from "@/tool/task-tool-execution-scope"
 import { runtimeToolOwnerIDs } from "@/session/runtime-tool-owner"
-import { GitObjectIDSchema, MergeBackToolOutputSchema } from "./merge-back-tool-contract"
+import { GitObjectIDSchema } from "@/util/git-object-id"
+import { MergeBackToolOutputSchema } from "./merge-back-tool-contract"
 
 export type ArtifactSnapshotReadAuthority =
   | Readonly<{ kind: "merged_primary_commit"; commit: string }>

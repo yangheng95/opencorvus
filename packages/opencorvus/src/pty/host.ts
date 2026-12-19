@@ -34,7 +34,7 @@ try {
     cols: payload.cols,
     rows: payload.rows,
     cwd: payload.cwd,
-    env: { ...process.env, ...payload.env },
+    env: payload.env,
     useConptyDll: false,
   })
   proc.on("error", (error) => {
@@ -109,13 +109,13 @@ export interface PtyPreparedCommand {
   url?: string
   port?: number
   hostname?: string
-  env?: Record<string, string>
+  /** Complete child environment, including any caller-approved inheritance. */
+  env: NodeJS.ProcessEnv
 }
 
 const state = createInstanceState(
   () => ({
     sessions: new Map<string, HostSession>(),
-    primaryID: null as string | null,
     bridgeCleanupPending: new Set<() => Promise<void>>(),
   }),
   async (s) => {
@@ -136,7 +136,6 @@ const state = createInstanceState(
       throw new AggregateError(failures, `PTY host cleanup failed for ${failures.length} owner(s)`)
     }
     s.sessions.clear()
-    s.primaryID = null
   },
   "pty-host",
 )
@@ -223,11 +222,6 @@ function info(session: HostSession | null) {
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
   }
-}
-
-function currentSession() {
-  const s = state()
-  return s.primaryID ? (s.sessions.get(s.primaryID) ?? null) : null
 }
 
 async function closeSession(session: HostSession, reason: string) {
@@ -483,6 +477,7 @@ async function nodeBridgePtyProcess(input: {
   ).toString("base64")
   const child = nodeSpawn(runtime.nodeExecutable, ["-e", NODE_BRIDGE_SCRIPT, payload], {
     cwd: runtime.cwd,
+    env: input.env,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   })
@@ -707,7 +702,6 @@ async function spawnPrepared(input: {
   if (input.onExit) session.exitHandlers.add((event) => input.onExit!(session.id, event))
   const env = Object.fromEntries(
     Object.entries({
-      ...process.env,
       ...input.command.env,
       OPENCORVUS_PTY_HOST: "1",
     }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
@@ -767,7 +761,6 @@ async function spawnPrepared(input: {
     session.exitHandlers.clear()
     if (session.connections.size === 0 && owner.sessions.get(session.id) === session) {
       owner.sessions.delete(session.id)
-      if (owner.primaryID === session.id) owner.primaryID = Array.from(owner.sessions.keys()).at(-1) ?? null
     }
   })
   return session
@@ -775,8 +768,6 @@ async function spawnPrepared(input: {
 
 export namespace PtyHost {
   export type Info = ReturnType<typeof info>
-  export type Snapshot = Info & { buffer: string }
-  export type Output = ReturnType<typeof readOutput>
   export type PreparedConnection = {
     attach(input: HostConnection): {
       onMessage(data: string): void
@@ -789,7 +780,6 @@ export namespace PtyHost {
     cols?: number
     rows?: number
     title?: string
-    setPrimary?: boolean
     onData?: (id: string, chunk: string) => void
     onExit?: (id: string, event: PtyExitEvent) => void
   }) {
@@ -804,15 +794,8 @@ export namespace PtyHost {
     })
     if (session.status === "running") {
       s.sessions.set(session.id, session)
-      if (input.setPrimary !== false) {
-        s.primaryID = session.id
-      }
     }
     return info(session)
-  }
-
-  export function status() {
-    return info(currentSession())
   }
 
   export function list() {
@@ -821,18 +804,6 @@ export namespace PtyHost {
 
   export function get(id: string) {
     return info(state().sessions.get(id) ?? null)
-  }
-
-  export function snapshot(): Snapshot {
-    const session = currentSession()
-    return {
-      ...info(session),
-      buffer: session?.buffer ?? "",
-    }
-  }
-
-  export function output(input?: { cursor?: number }): Output {
-    return readOutput(currentSession(), input?.cursor)
   }
 
   export function preparePtyConnect(input: { id: string; cursor?: number }): PreparedConnection {
@@ -872,31 +843,12 @@ export namespace PtyHost {
     }
   }
 
-  export function input(data: string) {
-    const session = currentSession()
-    if (!session?.process || session.status !== "running") throw new Error("PTY host is not running")
-    session.process.write(data)
-    session.updatedAt = Date.now()
-    return true
-  }
-
   export function inputPty(input: { id: string; data: string }) {
     const session = state().sessions.get(input.id)
     if (!session?.process || session.status !== "running") return
     session.process.write(input.data)
     session.updatedAt = Date.now()
     return true
-  }
-
-  export function resize(input: { cols: number; rows: number }) {
-    assertSize(input.cols, input.rows)
-    const session = currentSession()
-    if (!session?.process || session.status !== "running") throw new Error("PTY host is not running")
-    session.process.resize(input.cols, input.rows)
-    session.cols = input.cols
-    session.rows = input.rows
-    session.updatedAt = Date.now()
-    return info(session)
   }
 
   export function rename(input: { id: string; title: string }) {
@@ -918,23 +870,12 @@ export namespace PtyHost {
     return info(session)
   }
 
-  export async function stop() {
-    const s = state()
-    const session = currentSession()
-    if (!session) return true
-    await closeSession(session, "PTY host stopped")
-    s.sessions.delete(session.id)
-    if (s.primaryID === session.id) s.primaryID = Array.from(s.sessions.keys()).at(-1) ?? null
-    return true
-  }
-
   export async function remove(input: { id: string }) {
     const s = state()
     const session = s.sessions.get(input.id)
     if (!session) return true
     await closeSession(session, "PTY session removed")
     s.sessions.delete(input.id)
-    if (s.primaryID === input.id) s.primaryID = Array.from(s.sessions.keys()).at(-1) ?? null
     return true
   }
 }

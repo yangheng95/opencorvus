@@ -1,3 +1,4 @@
+import { sanitizeShellEnvironment } from "@/shell/environment"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { existsSync } from "fs"
 import fs from "fs/promises"
@@ -137,6 +138,10 @@ export namespace TerminalProfile {
       }
     }
     return { defaultProfileID: terminal.default_profile_id, profiles }
+  }
+
+  export function environment(profile?: Resolved, overrides: Record<string, string> = {}) {
+    return sanitizeShellEnvironment(process.env, overrides, profile?.env ?? {})
   }
 
   export async function resolve(profileID: string): Promise<Resolved> {

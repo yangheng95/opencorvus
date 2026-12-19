@@ -48,11 +48,11 @@ export async function resolveThroughExistingAncestor(target: string): Promise<st
 }
 
 /** One live session and policy per invocation, with a separate check for each resolved path. */
-export async function writeScope(ctx: Tool.Context) {
+export async function writeScope(ctx: Tool.Context, cwd?: string) {
   const session = await Session.getInProject({ sessionID: ctx.sessionID, projectID: Instance.project.id })
   const { config } = await Tool.sessionOptions(ctx)
   const workspaceRoot = Instance.directory
-  const policy = Sandbox.resolvePolicy(workspaceRoot, { config: config.sandbox, securityPreset: config.security_preset })
+  const policy = Sandbox.resolvePolicy(workspaceRoot, { config: config.sandbox, securityPreset: config.security_preset, cwd })
   const buildRoot = session.kind === "build" ? await resolveThroughExistingAncestor(session.directory) : undefined
   const writePolicy =
     buildRoot && session.directory !== workspaceRoot
@@ -71,6 +71,7 @@ export async function writeScope(ctx: Tool.Context) {
 
   return {
     config,
+    policy,
     checkDirectory,
     isTaskReadDirectory(resolvedTarget: string) {
       const authority = ctx.executionAuthority

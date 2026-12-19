@@ -31,13 +31,21 @@ export function materializeBuildMergeBackTool(raw: Record<string, unknown>, onMe
     const outcome = await Worktree.mergeSafely({ branch: input.branch, worktreeDir: input.worktreeDir })
     if (outcome.status === "merged") {
       onMerged?.(outcome.primaryHead)
-      return MergeBackToolOutputSchema.parse({ status: "merged", primary_head: outcome.primaryHead, primary_branch: outcome.primaryBranch, ...(outcome.primaryRecoveryCommit ? { primary_recovery_commit: outcome.primaryRecoveryCommit } : {}) })
+      return MergeBackToolOutputSchema.parse({ status: "merged", primary_head: outcome.primaryHead, primary_branch: outcome.primaryBranch })
     }
     if (outcome.status === "conflict") {
       return MergeBackToolOutputSchema.parse({ status: "conflict", primary_branch: outcome.primaryBranch, primary_tip: outcome.primaryTip, conflict_paths: outcome.conflictPaths, hint: "Worktree is in MERGING state with conflict markers in the listed paths. Edit each path to resolve the markers, git add <path>, then `git commit` to finalize the merge. Then call merge_back again to ff-publish into " + outcome.primaryBranch + "." })
     }
     if (outcome.status === "blocked") {
-      return MergeBackToolOutputSchema.parse({ status: "blocked", reason: outcome.reason, branch: outcome.branch, worktree_dir: outcome.worktreeDir, ...(outcome.dirtyPaths ? { dirty_paths: outcome.dirtyPaths } : {}), ...(outcome.mergeHead ? { merge_head: true } : {}) })
+      return MergeBackToolOutputSchema.parse({
+        status: "blocked",
+        reason: outcome.reason,
+        branch: outcome.branch,
+        worktree_dir: outcome.worktreeDir,
+        ...(outcome.primaryDir ? { primary_dir: outcome.primaryDir, primary_branch: outcome.primaryBranch } : {}),
+        ...(outcome.dirtyPaths ? { dirty_paths: outcome.dirtyPaths } : {}),
+        ...(outcome.mergeHead ? { merge_head: true } : {}),
+      })
     }
     return MergeBackToolOutputSchema.parse({ status: "infra_error", reason: outcome.reason, branch: outcome.branch, ...(outcome.worktreeDir ? { worktree_dir: outcome.worktreeDir } : {}), ...(outcome.stderr ? { stderr: outcome.stderr } : {}) })
   })

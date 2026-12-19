@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Database as BunDatabase } from "bun:sqlite"
@@ -13,9 +13,13 @@ import { Global } from "@/global"
 import { Config } from "@/config/config"
 import { BUNDLED_PROVIDERS } from "@/provider/bundled"
 import { Instance } from "@/project/instance"
-import { memoryDirectory, memoryProject } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { controlledProviderDefinition } from "./fixture/controlled-streaming-provider"
 import { ExecutionCapacityTestHooks } from "@/runtime/execution-capacity"
+
+// The temporary projects are removed after each test. Retire their registrations
+// before a later global configuration writer validates all known projects.
+afterAll(resetMemoryDatabase)
 
 describe.serial("Provider cache identity", () => {
   test("canonical sources are runtime-independent and exact bytes remain the cache authority", () => {

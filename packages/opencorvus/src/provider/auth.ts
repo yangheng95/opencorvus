@@ -715,19 +715,6 @@ export namespace ProviderAuth {
     }
   }
 
-  export const api = fn(
-    z.object({
-      providerID: z.string(),
-      key: z.string(),
-    }),
-    async (input) => {
-      await Auth.set(input.providerID, {
-        type: "api",
-        key: input.key,
-      })
-    },
-  )
-
   export const ProviderNotFound = NamedError.create(
     "ProviderAuthProviderNotFound",
     z.object({ providerID: z.string() }),

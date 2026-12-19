@@ -1840,10 +1840,6 @@ export namespace Session {
   // under a parent must use this instead of rolling their own recursion
   // (rule 8 single source, rule 9 shared abstraction). Previously duplicated
   // as private `sessionTree` helpers in engine/writer.ts and task-api/index.ts.
-  export const tree = fn(Identifier.schema("session"), async (sessionID) => {
-    return treeInProject({ sessionID, projectID: Instance.project.id })
-  })
-
   export function treeInProjectInTransaction(
     db: Database.TxOrDb,
     input: {
@@ -1991,23 +1987,6 @@ export namespace Session {
     })
     return deletedCount
   }
-
-  export const childrenInProject = fn(
-    z.object({
-      parentID: Identifier.schema("session"),
-      projectID: z.string().min(1),
-    }),
-    async ({ parentID, projectID }) => {
-      const rows = Database.use((db) =>
-        db
-          .select()
-          .from(SessionTable)
-          .where(and(eq(SessionTable.project_id, projectID), eq(SessionTable.parent_id, parentID), sessionNotDeletedSql(SessionTable.id)))
-          .all(),
-      )
-      return rows.map(fromRow)
-    },
-  )
 
   function jsonEquivalent(left: unknown, right: unknown) {
     return isDeepStrictEqual(JSON.parse(JSON.stringify(left)), JSON.parse(JSON.stringify(right)))

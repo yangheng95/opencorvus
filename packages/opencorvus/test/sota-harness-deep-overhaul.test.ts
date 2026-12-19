@@ -43,6 +43,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ sandbox: { mode: "full-access" } })
         const session = await Session.create({ kind: "assistant", title: "UnifiedExec Persistent Shell" })
         const bash = await BashTool.init()
         const makeCtx = (): Tool.Context => ({
@@ -151,6 +152,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         expect(BackgroundProcessRegistry.list("ses_b").map((item) => item.id)).toEqual(["bg_instance_a"])
         await projAProc.stop("done")
 
+        await Config.updateProjectPatch({ sandbox: { mode: "full-access" } })
         const session = await Session.create({ kind: "assistant", title: "UnifiedExec Real PTY" })
         const bash = await BashTool.init()
         const procTool = await ProcessTool.init()
@@ -207,7 +209,19 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           makeCtx(),
         )
         expect(reply.output).toContain("tty: true")
-        expect(reply.output).toContain("PTY_ECHO:hello_from_pty")
+        // The first page can contain just the terminal's startup control sequences.
+        let page = reply
+        let output = reply.output
+        const until = Date.now() + 10_000
+        while (page.metadata.snapshot?.status === "running" && Date.now() < until) {
+          page = await procTool.execute(
+            { action: "output", process_id: processID, cursor: page.metadata.nextCursor, wait_ms: 3_000 },
+            makeCtx(),
+          )
+          output += page.output
+        }
+        expect(page.metadata.snapshot).toMatchObject({ status: "exited", exitCode: 0 })
+        expect(output).toContain("PTY_ECHO:hello_from_pty")
       },
     })
 

@@ -22,6 +22,18 @@ export type CustomLoader = (
   options?: Record<string, any>
 }>
 
+export function resolveGoogleVertex(
+  options: Record<string, any>,
+  defaultLocation: "global" | "us-central1",
+  metadata?: Record<string, string>,
+) {
+  const project = options.project ?? metadata?.project ??
+    Env.get("GOOGLE_VERTEX_PROJECT") ?? Env.get("GOOGLE_CLOUD_PROJECT") ?? Env.get("GCP_PROJECT") ?? Env.get("GCLOUD_PROJECT")
+  const location = options.location ?? metadata?.location ??
+    Env.get("GOOGLE_VERTEX_LOCATION") ?? Env.get("GOOGLE_CLOUD_LOCATION") ?? Env.get("VERTEX_LOCATION") ?? defaultLocation
+  return { project, location }
+}
+
 function googleVertexAnthropicBaseURL(project: string | undefined, location: string | undefined) {
   if (!project || (location !== "eu" && location !== "us")) return
   return `https://aiplatform.${location}.rep.googleapis.com/v1/projects/${project}/locations/${location}/publishers/anthropic/models`
@@ -285,21 +297,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const expressApiKey =
       (auth?.type === "api" ? auth.key : undefined) ?? Env.get("GOOGLE_VERTEX_API_KEY")
 
-    const project =
-      provider.options?.project ??
-      authMeta?.project ??
-      Env.get("GOOGLE_VERTEX_PROJECT") ??
-      Env.get("GOOGLE_CLOUD_PROJECT") ??
-      Env.get("GCP_PROJECT") ??
-      Env.get("GCLOUD_PROJECT")
-
-    const location =
-      provider.options?.location ??
-      authMeta?.location ??
-      Env.get("GOOGLE_VERTEX_LOCATION") ??
-      Env.get("GOOGLE_CLOUD_LOCATION") ??
-      Env.get("VERTEX_LOCATION") ??
-      "global"
+    const { project, location } = resolveGoogleVertex(provider.options, "global", authMeta)
 
     if (expressApiKey) {
       return {
@@ -343,20 +341,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
   "google-vertex-anthropic": async (provider) => {
     const auth = (await Auth.get(provider.id)) ?? (await Auth.get("google-vertex"))
     const authMeta = auth?.type === "external" ? auth.metadata : undefined
-    const project =
-      provider.options?.project ??
-      authMeta?.project ??
-      Env.get("GOOGLE_VERTEX_PROJECT") ??
-      Env.get("GOOGLE_CLOUD_PROJECT") ??
-      Env.get("GCP_PROJECT") ??
-      Env.get("GCLOUD_PROJECT")
-    const location =
-      provider.options?.location ??
-      authMeta?.location ??
-      Env.get("GOOGLE_VERTEX_LOCATION") ??
-      Env.get("GOOGLE_CLOUD_LOCATION") ??
-      Env.get("VERTEX_LOCATION") ??
-      "global"
+    const { project, location } = resolveGoogleVertex(provider.options, "global", authMeta)
     const autoload = Boolean(project)
     if (!autoload) return { autoload: false }
     return {

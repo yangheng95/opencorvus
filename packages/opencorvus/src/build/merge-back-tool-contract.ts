@@ -1,10 +1,5 @@
 import z from "zod"
-
-// SHA means Secure Hash Algorithm. Git repositories use either SHA-1 or SHA-256 object identifiers.
-export const GitObjectIDSchema = z.union([
-  z.string().regex(/^[0-9a-f]{40}$/),
-  z.string().regex(/^[0-9a-f]{64}$/),
-])
+import { GitObjectIDSchema } from "@/util/git-object-id"
 
 export const MergeBackToolOutputSchema = z.discriminatedUnion("status", [
   z
@@ -12,7 +7,6 @@ export const MergeBackToolOutputSchema = z.discriminatedUnion("status", [
       status: z.literal("merged"),
       primary_head: GitObjectIDSchema,
       primary_branch: z.string().min(1),
-      primary_recovery_commit: GitObjectIDSchema.optional(),
     })
     .strict(),
   z
@@ -20,7 +14,7 @@ export const MergeBackToolOutputSchema = z.discriminatedUnion("status", [
       status: z.literal("conflict"),
       primary_branch: z.string().min(1),
       primary_tip: GitObjectIDSchema,
-      conflict_paths: z.array(z.string().min(1)),
+      conflict_paths: z.array(z.string().min(1)).min(1),
       hint: z.string().min(1),
     })
     .strict(),
@@ -30,6 +24,8 @@ export const MergeBackToolOutputSchema = z.discriminatedUnion("status", [
       reason: z.string().min(1),
       branch: z.string().min(1),
       worktree_dir: z.string().min(1),
+      primary_dir: z.string().min(1).optional(),
+      primary_branch: z.string().min(1).optional(),
       dirty_paths: z.array(z.string().min(1)).optional(),
       merge_head: z.literal(true).optional(),
     })

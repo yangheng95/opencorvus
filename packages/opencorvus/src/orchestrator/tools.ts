@@ -1704,7 +1704,7 @@ export function createOrchestratorTools(input: {
               : undefined
             if (interaction && interaction.status !== "pending") {
               if (interaction.status === "answered") {
-                const answers = answersFromInteraction(interaction)
+                answersFromInteraction(interaction)
                 await completeAgentCoordinationAction({
                   taskID,
                   actionID: response.payload.action_id,

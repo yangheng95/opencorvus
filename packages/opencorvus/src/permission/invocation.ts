@@ -9,6 +9,7 @@ import { realpathSync } from "node:fs"
 import path from "node:path"
 import z from "zod"
 import { Shell } from "@/shell/shell"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import type { Config } from "@/config/config"
 import { canonicalShellScope } from "./shell-scope"
 
@@ -288,9 +289,13 @@ function filesystemScope(toolName: string, args: unknown, readTarget?: string): 
   }
 }
 
-async function shellScope(args: unknown, config?: Config.Info): Promise<Record<string, unknown>> {
+async function shellScope(args: unknown, config?: Config.Info, sessionID?: string): Promise<Record<string, unknown>> {
   const input = inputRecord(args)
-  const workingDirectory = canonicalPath(input.workdir ?? Instance.directory)
+  const { cwd } = PersistentShellRegistry.planWorkdir(Instance.directory, {
+    workdir: typeof input.workdir === "string" ? input.workdir : undefined,
+    shell_id: typeof input.shell_id === "string" ? input.shell_id : undefined,
+  }, sessionID)
+  const workingDirectory = canonicalPath(cwd)
   if (!workingDirectory) throw new Error("Permission shell working directory is required")
   const escalated = input.sandbox_permissions === "require_escalated"
   const justification = typeof input.justification === "string" ? input.justification.trim() : ""
@@ -360,8 +365,9 @@ async function canonicalResourceScope(
   effectClass: PermissionEffectClass,
   args: unknown,
   config?: Config.Info,
+  sessionID?: string,
 ): Promise<Record<string, unknown>> {
-  if (providerKind === "builtin" && toolName === "bash") return shellScope(args, config)
+  if (providerKind === "builtin" && toolName === "bash") return shellScope(args, config, sessionID)
   if (providerKind === "builtin" && toolName === "schedule") return scheduleScope(args)
   if (providerKind === "builtin" && toolName === "skill_market") return skillMarketScope(args)
   if (providerKind === "builtin" && toolName === "browser_session" && inputRecord(args).action === "open") {
@@ -700,7 +706,7 @@ export async function permissionDescriptor(input: {
   }
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
   const resource = externalRead ??
-    await canonicalResourceScope(input.providerKind, input.toolName, effectClass, input.args, config)
+    await canonicalResourceScope(input.providerKind, input.toolName, effectClass, input.args, config, input.sessionID)
   if (input.providerKind === "builtin" && input.toolName === "bash" && resource.safety_tier === "destructive") {
     effectClass = "destructive"
   }

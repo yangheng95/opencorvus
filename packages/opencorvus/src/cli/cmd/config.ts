@@ -32,6 +32,7 @@ export const ConfigCommand = cmd({
     const { Config } = await import("../../config/config")
     const { Instance } = await import("../../project/instance")
     const { ProviderError } = await import("../../provider/error")
+    const { configForDisplay } = await import("../config-display")
     const { resolve } = await import("node:path")
     const { sanitize } = await import("../terminal/markdown")
     const output = (value: unknown) => {
@@ -93,11 +94,7 @@ export const ConfigCommand = cmd({
           const data = args.project ? await Config.getProject() : config
           // Redact the complete tree before selecting a leaf so get cannot expose
           // a secret by discarding its parent key.
-          const safe = JSON.parse(
-            JSON.stringify(ProviderError.redactSensitiveProviderValue(data), (key, value) =>
-              /secret|token|password|key$|authorization|credential|cookie/i.test(key) ? "<redacted>" : value,
-            ),
-          )
+          const safe = configForDisplay(data)
           output(keys.reduce((value, key) => (value && Object.hasOwn(value, key) ? value[key] : null), safe))
         },
       })

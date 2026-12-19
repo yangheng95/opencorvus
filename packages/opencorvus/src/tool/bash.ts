@@ -192,9 +192,7 @@ function createBashSpawnDiagnostics(input: {
 }
 
 export function resolveShellWorkdir(rawCwd?: string): string {
-  if (!rawCwd) return Instance.directory
-  const nativeCwd = process.platform === "win32" ? Filesystem.windowsPath(rawCwd) : rawCwd
-  return path.isAbsolute(nativeCwd) ? nativeCwd : path.resolve(Instance.directory, nativeCwd)
+  return PersistentShellRegistry.planWorkdir(Instance.directory, { workdir: rawCwd }).cwd
 }
 
 // Compare the diagnostic, preserving business timestamps, measurements and
@@ -264,7 +262,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         .optional(),
       tty: z.boolean().describe(declared.supportsTty
         ? "Allocate PTY for REPLs/TUIs"
-        : "Use pipes (false) in Windows read-only mode").optional(),
+        : "Use pipes (false) for Windows restricted-token commands").optional(),
       cols: numericInput(z.number().int().min(20).max(500).describe("PTY cols (default 120)")).optional(),
       rows: numericInput(z.number().int().min(5).max(200).describe("PTY rows (default 40)")).optional(),
     }),
@@ -311,12 +309,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       await observeToolExecutionDeadline(ctx.extra, deadline)
       deadline.signal.throwIfAborted()
 
-      const scope = await writeScope(ctx)
-      const effectiveConfig = scope.config
-      const invocationDirectory = Instance.directory
-      const { shell } = Shell.forTool(invocationDirectory, effectiveConfig)
-      // Normalize Git Bash, Cygwin and WSL paths before checking or spawning on Windows.
-      const cwd = resolveShellWorkdir(params.workdir)
+      const { cwd, existing: existingPersistentShell } = PersistentShellRegistry.planWorkdir(
+        Instance.directory, params, ctx.sessionID,
+      )
+      // Derive policy from the same trusted configuration and environment as file tools.
+      // Child environment overrides cannot select the host enforcement mode.
+      const scope = await writeScope(ctx, cwd)
+      const { shell } = Shell.forPolicy(scope.policy.mode)
       await scope.checkDirectory(cwd)
       deadline.refresh().throwIfAborted()
       let shouldAppendForegroundLifecycleHint = false
@@ -406,12 +405,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const executionAuthority = Tool.requireExecutionAuthority(ctx)
       const executionCapsuleActive =
         executionAuthority.kind === "task" && Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
-      const baseSandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
-        config: effectiveConfig.sandbox,
-        securityPreset: effectiveConfig.security_preset,
-        env: childEnv,
-        cwd,
-      })
+      const baseSandboxPolicy = scope.policy
       const sandboxPolicy = sandboxEscalated
         ? Sandbox.SandboxPolicySchema.parse({
             ...baseSandboxPolicy,
@@ -442,10 +436,14 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         if (errors.length === 1) throw errors[0]
         if (errors.length > 1) throw new AggregateError(errors, "Failed to close sandbox network proxy resources")
       }
+      const closeAfterFailure = async (cause: unknown) => {
+        try {
+          await closeSandboxNetwork()
+        } catch (error) {
+          throw new AggregateError([cause, error], `${String(cause)}. Sandbox cleanup failed: ${String(error)}`, { cause })
+        }
+      }
       const sandboxFingerprint = Sandbox.policyFingerprint(sandboxPolicy, { executionCapsuleActive })
-      const existingPersistentShell = params.shell_id
-        ? PersistentShellRegistry.find(ctx.sessionID, `shell:${params.shell_id}`)
-        : undefined
       const sandboxPolicyDrifted = Boolean(
         existingPersistentShell && existingPersistentShell.sandboxFingerprint !== sandboxFingerprint,
       )
@@ -463,10 +461,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           : executionCapsuleActive
             ? "execution-capsule"
             : (detectedSandboxBackend?.backend ?? "none")
-      // The native PTY launch does not accept the supervisor's low-integrity token.
-      if (params.tty && sandboxPolicy.mode === "read-only" && detectedSandboxBackend?.backend === "windows-restricted-token") {
+      // The PTY backend cannot apply either Windows token profile. Reject before opening a proxy.
+      if (params.tty && detectedSandboxBackend?.backend === "windows-restricted-token") {
         throw new Sandbox.SandboxUnavailableError(sandboxPolicy.mode, detectedSandboxBackend,
-          "Windows read-only commands require supervised pipes. Use a foreground, background or persistent shell.")
+          "Windows restricted-token commands require supervised pipes. Use a foreground, background or persistent shell.")
       }
       const degradedShellOnHost =
         sandboxPolicy.mode !== "full-access" &&
@@ -499,7 +497,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               targetPort: sandboxProxy.port,
             })
           } catch (error) {
-            await closeSandboxNetwork().catch(() => undefined)
+            await closeAfterFailure(error)
             throw error
           }
         } else {
@@ -527,7 +525,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               : undefined,
           })
         } catch (error) {
-          await closeSandboxNetwork().catch(() => undefined)
+          await closeAfterFailure(error)
           throw error
         }
       }
@@ -539,7 +537,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           ? Sandbox.toPosixShellCommand(sandboxWrapped)
           : runnableCommand
       if (deadline.refresh().aborted) {
-        await closeSandboxNetwork()
+        await closeAfterFailure(deadline.signal.reason)
         throw deadline.signal.reason
       }
       log.info("spawning shell", {
@@ -704,7 +702,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             output: formattedOutput,
           }
         } catch (error) {
-          await closeSandboxNetwork().catch(() => undefined)
+          await closeAfterFailure(error)
           throw error
         }
       }
@@ -743,7 +741,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
         : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })).catch(async (error) => {
-        await closeSandboxNetwork().catch(() => undefined)
+        await closeAfterFailure(error)
         log.error("spawn shell failed", { ...spawnDiagnostics, error })
         throw error
       })

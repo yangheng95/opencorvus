@@ -155,7 +155,12 @@ test("managed worktree merge materializes an exact parseable PDF in the primary 
       const materialized = await fs.readFile(path.join(project.path, relativePath))
       expect(materialized).toEqual(expected)
       const pdfjsModule = path.resolve(import.meta.dir, "../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs")
-      const pdfjs = await import(pathToFileURL(pdfjsModule).href)
+      // pdfjs installs a navigator without hardwareConcurrency under Bun.
+      // Restore the test runtime before later imports query os.availableParallelism().
+      const navigator = globalThis.navigator
+      const pdfjs = await import(pathToFileURL(pdfjsModule).href).finally(() => {
+        Reflect.set(globalThis, "navigator", navigator)
+      })
       const document = await pdfjs.getDocument({ data: new Uint8Array(materialized) }).promise
       expect(document.numPages).toBe(1)
       await document.destroy()
@@ -163,7 +168,7 @@ test("managed worktree merge materializes an exact parseable PDF in the primary 
   })
 }, 120_000)
 
-test("bootstrapping a managed child worktree keeps it clean for merge_back when primary metadata is untracked", async () => {
+test("merge_back blocks publication when bootstrap leaves primary metadata untracked", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -184,8 +189,12 @@ test("bootstrapping a managed child worktree keeps it clean for merge_back when 
       })
 
       const merged = await Worktree.mergeSafely({ branch: worktree.branch, worktreeDir: worktree.directory })
-      expect(merged.status).toBe("merged")
-      expect((await fs.readFile(path.join(project.path, "src", "feature.ts"), "utf8")).trim()).toBe(
+      expect(merged).toMatchObject({
+        status: "blocked",
+        primaryBranch: await runGit(project.path, ["branch", "--show-current"]).then((result) => result.stdout.trim()),
+        dirtyPaths: expect.arrayContaining([".gitattributes", ".gitignore"]),
+      })
+      expect((await fs.readFile(path.join(worktree.directory, "src", "feature.ts"), "utf8")).trim()).toBe(
         "export const delivered = true",
       )
     },

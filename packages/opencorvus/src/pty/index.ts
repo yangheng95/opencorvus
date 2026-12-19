@@ -122,7 +122,7 @@ export namespace Pty {
         args: profile.args,
         cwd,
         directory: cwd,
-        env: profile.env,
+        env: TerminalProfile.environment(profile),
       }
       const info = await PtyHost.startPrepared({
         command,

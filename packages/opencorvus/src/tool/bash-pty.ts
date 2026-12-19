@@ -2,6 +2,7 @@ import path from "path"
 import { randomUUID } from "node:crypto"
 import { shellResultOutput, type ShellTermination } from "@opencorvus-ai/util/shell-result"
 import { Instance } from "@/project/instance"
+import { Log } from "@/util/log"
 import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -36,10 +37,29 @@ function shellArgsForCommand(shellPath: string, command: string): string[] {
   return ["-c", command]
 }
 
-function envRecordFromProcessEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-  )
+async function cleanupPty(input: {
+  id?: string
+  closeSandboxNetwork: () => Promise<void>
+  cause?: unknown
+  termination?: ShellTermination
+}) {
+  const failures: unknown[] = []
+  if (input.id) {
+    try {
+      await PtyHost.remove({ id: input.id })
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  try {
+    await input.closeSandboxNetwork()
+  } catch (error) {
+    failures.push(error)
+  }
+  if (!failures.length) return
+  const reason = [input.termination, input.cause].filter(Boolean).join(" ")
+  const message = `PTY cleanup failed${reason ? " after " + reason : ""}: ${failures.map(String).join(", ")}`
+  throw Object.assign(new AggregateError(failures, message, { cause: input.cause }), { termination: input.termination })
 }
 
 /**
@@ -103,12 +123,11 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       args: shellArgsForCommand(shell, effectiveCommand),
       cwd,
       directory: Instance.directory,
-      env: envRecordFromProcessEnv(childEnv),
+      env: childEnv,
     },
     cols: cols ?? 120,
     rows: rows ?? 40,
     title: description,
-    setPrimary: false,
     onData: (_id, chunk) => appendPty(chunk),
     onExit: (_id, event) => {
       ptyExited = true
@@ -117,14 +136,15 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       resolvePtyExited(event.exitCode)
     },
   }).catch(async (error) => {
-    await closeSandboxNetwork().catch(() => undefined)
+    await cleanupPty({ closeSandboxNetwork, cause: error })
     throw error
   })
 
   const ptyID = ptyInfo.id
   if (!ptyID) {
-    await closeSandboxNetwork().catch(() => undefined)
-    throw new Error("PTY session failed to allocate an identifier")
+    const cause = new Error("PTY session failed to allocate an identifier")
+    await cleanupPty({ closeSandboxNetwork, cause })
+    throw cause
   }
   if (ptyInfo.status === "exited" && !ptyExited) {
     ptyExited = true
@@ -133,11 +153,15 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   }
 
   let ptyCleanupPromise: Promise<number | null> | undefined
-  const disposePty = () => {
+  const disposePty = (reason?: string) => {
     if (!ptyCleanupPromise) {
       ptyCleanupPromise = (async () => {
-        await PtyHost.remove({ id: ptyID }).catch(() => undefined)
-        await closeSandboxNetwork().catch(() => undefined)
+        await cleanupPty({
+          id: ptyID,
+          closeSandboxNetwork,
+          termination: termination ?? ptyBackgroundHandle?.termination,
+          cause: deadline.signal.reason ?? reason,
+        })
         return ptyExitCode
       })()
     }
@@ -167,12 +191,14 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
           PtyHost.inputPty({ id: ptyID, data: "\u0004" })
         }
       },
-      stop: () => disposePty(),
+      stop: disposePty,
       onExited,
     })
     ptyBackgroundHandle = registration
     if (ptyExited) registration.markExited(ptyExitCode)
-    void ptyExitedPromise.then(disposePty)
+    void ptyExitedPromise.then(() => disposePty()).catch((error) => {
+      Log.Default.error("background PTY cleanup failed", { processID: targetID, error: String(error) })
+    })
     return registration
   }
 
@@ -181,8 +207,8 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     const registration = attachPtyToBackgroundRegistry(bgID)
     await waitForBackgroundReadiness(ptyExitedPromise, handoffMs!, deadline.signal)
     termination = registration.termination
-    if (ctx.abort.aborted && !ptyExited) {
-      termination ??= "cancelled"
+    if (deadline.signal.aborted && !ptyExited) {
+      termination ??= deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
       await registration.stop("abort")
     }
     if (ptyExited || termination) await disposePty()
@@ -233,7 +259,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   if (handoffMs !== undefined) {
     const yieldMs = handoffMs
     await waitForBackgroundReadiness(ptyExitedPromise, yieldMs, deadline.signal)
-    if (!ptyExited && !ctx.abort.aborted) {
+    if (!ptyExited && !deadline.signal.aborted) {
       const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
       handedOffToBackground = true
       attachPtyToBackgroundRegistry(bgID)
@@ -268,10 +294,11 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       }
     }
 
-    if (!ptyExited) termination = "cancelled"
+    if (!ptyExited) termination = deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
     await disposePty()
     liveOutput.end()
     const metaLines: string[] = ["tty: true (xterm-256color)"]
+    if (termination === "timeout") metaLines.push("PTY command exceeded its deadline before handoff")
     if (termination === "cancelled") metaLines.push("User aborted the command")
     const formatted = shellResultOutput(liveOutput.result, ptyExitCode, metaLines)
     return {
@@ -299,7 +326,6 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   try {
     fgAbortHandler = () => {
       if (!ptyExited) termination ??= deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
-      void disposePty()
       resolvePtyExited(ptyExitCode)
     }
     deadline.signal.addEventListener("abort", fgAbortHandler, { once: true })

@@ -216,17 +216,15 @@ export namespace SystemTerminal {
     }
   }
 
-  async function launch(spec: CommandSpec, cwd: string, env: Record<string, string>): Promise<OpenResponse> {
+  async function launch(spec: CommandSpec, cwd: string, profile?: TerminalProfile.Resolved): Promise<OpenResponse> {
+    const { env } = await Plugin.trigger("shell.env", { cwd }, { env: {} })
     let child: Awaited<ReturnType<typeof NodeProcess.spawn>>
     try {
       child = await NodeProcess.spawn({
         command: { executable: spec.command, args: spec.args },
         cwd,
         ownership: "detached",
-        env: {
-          ...process.env,
-          ...env,
-        },
+        env: TerminalProfile.environment(profile, env),
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
@@ -272,7 +270,6 @@ export namespace SystemTerminal {
   export async function open(input: OpenInput): Promise<OpenResponse> {
     const cwd = await validateCwd(input.cwd)
     const profile = input.profileID ? await resolveProfile(input.profileID) : undefined
-    const shellEnv = await Plugin.trigger("shell.env", { cwd }, { env: {} })
     const spec = buildCommand({
       platform: process.platform,
       cwd,
@@ -280,7 +277,7 @@ export namespace SystemTerminal {
       profile,
       defaultShell: process.env.SHELL,
     })
-    return await launch(spec, cwd, shellEnv.env as Record<string, string>)
+    return await launch(spec, cwd, profile)
   }
 
   export async function openCommand(input: {
@@ -291,7 +288,6 @@ export namespace SystemTerminal {
   }): Promise<OpenResponse> {
     const cwd = await validateCwd(input.cwd)
     const profile = await resolveProfile(input.terminalProfileID)
-    const shellEnv = await Plugin.trigger("shell.env", { cwd }, { env: {} })
     const spec = buildCommand({
       platform: process.platform,
       cwd,
@@ -302,6 +298,6 @@ export namespace SystemTerminal {
       keepOpen: true,
       defaultShell: process.env.SHELL,
     })
-    return await launch(spec, cwd, shellEnv.env as Record<string, string>)
+    return await launch(spec, cwd, profile)
   }
 }

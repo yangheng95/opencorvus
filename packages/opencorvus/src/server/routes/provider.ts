@@ -7,13 +7,12 @@ import { Auth } from "../../auth"
 import { Provider } from "../../provider/provider"
 import { ProviderDiscovery } from "../../provider/discovery"
 import { discoverProviderModels, ProviderConnectionTestResult, testProviderConnection } from "../../provider/operations"
-import { NativeAgentRegistryLifecycle } from "@/agent/native-agent-registry-lifecycle"
 import { ProviderAuth } from "../../provider/auth"
 import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { settleCanonicalProviderCatalogInvalidation, settleProviderRefreshInvalidation } from "../provider-refresh"
+import { settleCanonicalProviderCatalogInvalidation } from "../provider-refresh"
 import { ProviderAccountUsage } from "../../provider/account-usage"
 
 const ProviderAuthMutationResponse = z
@@ -510,10 +509,7 @@ export const ProviderRoutes = lazy(() =>
         const providerID = c.req.valid("param").providerID
         const { method, inputs } = c.req.valid("json")
         await ProviderAuth.execute({ providerID, method, inputs })
-        const issues = await settleProviderRefreshInvalidation([
-          { phase: "cache.provider", run: Provider.reset },
-          { phase: "cache.native-agents", run: NativeAgentRegistryLifecycle.reset },
-        ])
+        const issues = await settleCanonicalProviderCatalogInvalidation()
         return c.json({ ok: true as const, issues })
       },
     )
@@ -645,10 +641,7 @@ export const ProviderRoutes = lazy(() =>
           code,
           flowID,
         })
-        const issues = await settleProviderRefreshInvalidation([
-          { phase: "cache.provider", run: Provider.reset },
-          { phase: "cache.native-agents", run: NativeAgentRegistryLifecycle.reset },
-        ])
+        const issues = await settleCanonicalProviderCatalogInvalidation()
         return c.json({ ok: true as const, issues })
       },
     ),

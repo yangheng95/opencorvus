@@ -7,10 +7,11 @@ export const ConfigCommand = cmd({
   builder: (yargs) => yargs,
   async handler() {
     const { Config } = await import("../../../config/config")
+    const { configForDisplay } = await import("../../config-display")
     const { bootstrap } = await import("../../bootstrap")
     await bootstrap(process.cwd(), async () => {
       const config = await Config.get()
-      process.stdout.write(JSON.stringify(config, null, 2) + EOL)
+      process.stdout.write(JSON.stringify(configForDisplay(config), null, 2) + EOL)
     })
   },
 })

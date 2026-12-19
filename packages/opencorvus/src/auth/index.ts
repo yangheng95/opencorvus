@@ -231,6 +231,15 @@ export namespace Auth {
     }
   }
 
+  /** Cache identity for projections across all providers, including removed credentials. */
+  export async function generations() {
+    const entries = await readEntries()
+    return {
+      file: authFilePath(),
+      generations: Object.fromEntries(Object.entries(entries).map(([id, entry]) => [id, entry.generation])),
+    }
+  }
+
   export async function all(): Promise<Record<string, Info>> {
     const entries = await readEntries()
     return Object.fromEntries(

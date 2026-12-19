@@ -162,17 +162,4 @@ export namespace PromptCatalog {
 
     return entries
   }
-
-  /**
-   * Resolve the effective prompt for a system-scope slot.
-   * Returns the config override if present, otherwise the built-in default.
-   */
-  export async function resolve(key: string): Promise<string | undefined> {
-    const cfg = await Config.get()
-    const override = cfg.prompt?.[key]
-    if (override) return override
-    const meta = SYSTEM_PROMPT_META.find((s) => s.key === key)
-    if (!meta) return undefined
-    return meta.defaultPrompt
-  }
 }

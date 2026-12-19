@@ -134,6 +134,19 @@
 
 ## 4. 实施与验收记录
 
+### Wave 6 验收记录（2026-12-20）
+
+- **交付范围（40 个代码/脚本/测试文件 + 本方案记录，含新增 6 个、修改 34 个）**：
+  - **停止 `merge_back` 自动提交主工作树并准确区分合并冲突与 Git 故障（`R2B-P0-01` + `R2B-P1-10`）**：删除 `worktree/index.ts` 中静默暂存提交主工作树用户改动的 `commitPrimaryDirtyWorktree()` 及 `internal-git-commit-subject.ts` / `build/merge-back-tool*.ts` 对应恢复提交字段；主工作树存在未提交改动时返回显式阻塞结果（附主树目录、分支与脏路径清单），保留用户 HEAD、暂存区、工作区与未跟踪文件；仅在核实 `MERGE_HEAD^{commit}` 与未合并路径探测有效时返回 `conflict`，索引锁等 Git 故障归入 `infra_error`；清理死函数 `mergeFailureDetail()`。
+  - **命令、PTY、持久 Shell 与系统终端兑现一致（`R2B-P1-01`～`05` + `R2B-P2-01`）**：`tool/external-directory.ts` 返回已解析沙箱策略供 `tool/bash.ts` 单次复用，持久 Shell（`shell_id`）权限与执行计划共享真实观测目录；`pty/host.ts` 将 `PtyPreparedCommand.env` 作为完整最终子进程环境不再二次合并宿主 `process.env`；Windows 两种受限令牌模式在 PTY 启动前 fail-closed 返回 `SANDBOX_UNAVAILABLE`；`tool/bash-pty.ts` 取消与超时路径保留原始终止原因与 `PtyHost.remove()`/`closeSandboxNetwork()` 物理清理错误；`system-terminal/index.ts` 与 `pty/index.ts` 共用 `profile.env` 环境组装；删除 `pty/host.ts` 零调用旧单主终端兼容包装。
+  - **主代理独立复核捕获并根治 Windows MSYS2 `pwd` 路径缺陷**：在真实 Windows 环境下独立复跑 `shell-execution-contract.test.ts` 时发现 Git Bash（MSYS2）将 `%TEMP%` 挂载为 `/tmp`，导致 `persistent-shell.ts` 直接打印 `$PWD` 后经 `normalizeObservedPwd()` 变成非法盘符相对路径 `\tmp\...`。主代理在 `buildPersistentPosixWorkerScript()` 中对 MSYS/Cygwin 环境改为调用内建 `builtin pwd -W` 解析真实 Windows 盘符路径，并在 `normalizeObservedPwd()` 拒绝无盘符相对根路径。
+  - **Provider 能力继承、全局凭据代际失效、Vertex 单源与死导出清理（`R2B-P1-06` + `R2B-P1-07` + `R2B-P2-05`）**：`provider/provider.ts:485` 局部模型覆盖继承目录 `interleaved` 能力（保留 `kimi-k2-thinking` 交错推理字段）；`auth/index.ts`、`provider/provider.ts` 与 `server/routes/provider.ts` 引入持久凭据代际并执行跨项目与全局缓存同步失效；收敛 `provider/vendor.ts` 与 `provider/provider.ts` 的 Vertex 项目/区域解析；清理 `Config.Keybinds`、`PromptCatalog.resolve()`、`Provider.{database,databaseGlobal,closest}`、`ProviderAuth.api`、`Session.{tree,childrenInProject}` 及 `session/prompt/index.ts` 零调用转发。
+  - **官方安装器与原生升级识别修复 + CLI 配置语义脱敏（`R2A-P1-07` + `R2A-P2-17` + `R2B-P1-12`）**：`installation/index.ts` 按 `Global.Path.bin` 识别原生安装并兼容历史 `.opencorvus/bin`；根目录 `install` 移除不存在的 musl 产物推导并安全引用含空格/单引号的安装目录；抽出 `cli/config-display.ts` 基于凭据后缀词边界脱敏（保留 `max_context_tokens`/`preserve_recent_tokens`/`token_budget` 等预算数值），`cli/cmd/config.ts` 与 `cli/cmd/debug/config.ts` 共用单一投影。
+- **主代理独立复核与验证证据**：
+  - `packages/opencorvus` 5 组核心测试（`worktree-merge-safety`、`shell-execution-contract`、`provider-credential-generation`、`installation-upgrade-verification`、`cli/config-display`）：**22 pass, 0 fail**（83 断言；Astra 另验证全套 45 项定向单测、`bash -n install` 与 `check:control-lease-owners` 通过）。
+  - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
+  - 注：`check:module-topology` 当前仅报受保护并行提交 `d22d8ebfe` 在 `src/rsi/conversation.ts` ↔ `src/rsi/operation-store.ts` 引入的双模块环，Wave 6 改动 0 违规。
+
 ### Wave 9 验收记录（2026-12-20）
 
 - **交付范围（10 个代码/测试文件 + 本方案与索引）**：

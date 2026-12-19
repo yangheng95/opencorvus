@@ -1,5 +1,64 @@
 import { describe, expect, test } from "bun:test"
 import { Installation } from "@/installation"
+import { Global } from "@/global"
+import { resolveOpenCorvusRuntimePaths } from "@opencorvus-ai/util/runtime-paths"
+import path from "node:path"
+import fs from "node:fs/promises"
+import { Shell } from "@/shell/shell"
+import { memoryDirectory } from "./fixture/memory"
+import { currentTestChildEnvironment } from "./fixture/current-test-child-environment"
+
+test("native upgrades follow each runtime bin directory and recognize existing legacy installations", () => {
+  const windows = resolveOpenCorvusRuntimePaths({
+    platform: "win32", home: "C:\\Users\\dev", env: { LOCALAPPDATA: "D:\\User Data\\Local" },
+  })
+  const mac = resolveOpenCorvusRuntimePaths({ platform: "darwin", home: "/Users/dev", env: {} })
+  const linux = resolveOpenCorvusRuntimePaths({ platform: "linux", home: "/home/dev", env: { XDG_DATA_HOME: "/data" } })
+  expect(Installation.methodForExecutable("d:/user data/LOCAL/OpenCorvus/bin/opencorvus.exe", windows.bin)).toBe("native")
+  expect(Installation.methodForExecutable("/Users/dev/Library/Application Support/opencorvus/bin/opencorvus", mac.bin)).toBe("native")
+  expect(Installation.methodForExecutable("/data/opencorvus/bin/opencorvus", linux.bin)).toBe("native")
+  expect(Installation.methodForExecutable("/home/dev/.opencorvus/bin/opencorvus")).toBe("native")
+  expect(Installation.methodForExecutable("/home/dev/.opencorvus/binary/opencorvus")).toBe("unknown")
+  const root = path.join(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "custom runtime")
+  const previous = process.env.OPENCORVUS_HOME
+  try {
+    process.env.OPENCORVUS_HOME = root
+    expect(Global.Path.bin).toBe(path.join(root, "bin"))
+    expect(Installation.methodForExecutable(path.join(root, "bin", "opencorvus"))).toBe("native")
+  } finally {
+    if (previous === undefined) delete process.env.OPENCORVUS_HOME
+    else process.env.OPENCORVUS_HOME = previous
+  }
+})
+
+test("the local installer persists a usable PATH through spaces and single quotes", async () => {
+  await using directory = await memoryDirectory()
+  const bash = process.platform === "win32" ? Shell.acceptable() : "bash"
+  await fs.copyFile(path.resolve(import.meta.dir, "../../../install"), path.join(directory.path, "install"))
+  const child = Bun.spawn([bash, "--noprofile", "--norc", "-ec", `
+    export HOME="$PWD/test home" SHELL=/bin/bash GITHUB_ACTIONS=false
+    export OPENCORVUS_HOME="$HOME/Library/Application Support/dev's opencorvus"
+    mkdir -p "$HOME" bundle/{bin,browser-runtime-node/node_modules/playwright,node_modules,ui}
+    touch "$HOME/.bashrc" bundle/{package.json,ui/index.html,browser-runtime-node/{worker.mjs,node_modules/playwright/package.json}}
+    suffix=""
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) suffix=.exe ;; esac
+    touch "bundle/opencorvus$suffix" "bundle/bin/rg$suffix" "bundle/browser-runtime-node/node$suffix"
+    bash ./install --bundle ./bundle >/dev/null
+    source "$HOME/.bashrc"
+    command -v "opencorvus$suffix"
+  `], {
+    cwd: directory.path,
+    env: currentTestChildEnvironment(),
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const [exit, stdout, stderr] = await Promise.all([
+    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+  ])
+  expect(exit, stderr).toBe(0)
+  expect(stdout.trim()).toEndWith("/test home/Library/Application Support/dev's opencorvus/bin/opencorvus" +
+    (process.platform === "win32" ? ".exe" : ""))
+})
 
 type Runner = Parameters<typeof Installation.upgradeWithRunnerForTest>[2]
 

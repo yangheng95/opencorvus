@@ -16,14 +16,13 @@ import { Database, eq, NotFoundError } from "../storage/db"
 import { ProjectTable, ProjectDirectoryAdmissionTable } from "../project/project.sql"
 import { fn } from "@opencorvus-ai/util/fn"
 import { hostGit as runGit } from "../util/git"
-import { stageGitSourceEntries } from "../util/git-source-stage"
+import { GitObjectIDSchema } from "../util/git-object-id"
 import { gitSourceStatus } from "../util/git-source-links"
 import { Log } from "../util/log"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
 import { Shell } from "@/shell/shell"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { InternalGitCommitSubject } from "@/engine/internal-git-commit-subject"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionTable } from "@/session/session.sql"
 import { ProjectGitLock } from "@/worktree/git-lock"
@@ -174,25 +173,19 @@ export namespace Worktree {
       message: z.string(),
       branch: z.string(),
       stderr: z.string().optional(),
+      blocked: z.literal(true).optional(),
+      primaryDir: z.string().optional(),
+      primaryBranch: z.string().optional(),
+      dirtyPaths: z.array(z.string()).optional(),
+      mergeHead: z.boolean().optional(),
     }),
   )
-
-  export function mergeFailureDetail(err: unknown): { reason: string; branch: string; stderr?: string } | undefined {
-    if (!MergeFailedError.isInstance(err)) return undefined
-    const { message, branch, stderr } = err.data
-    return {
-      reason: message,
-      branch,
-      ...(stderr ? { stderr } : {}),
-    }
-  }
 
   export type MergeOutcome =
     | {
         status: "merged"
         primaryBranch: string
         primaryHead: string
-        primaryRecoveryCommit?: string
       }
     | {
         status: "conflict"
@@ -207,6 +200,8 @@ export namespace Worktree {
         branch: string
         reason: string
         worktreeDir: string
+        primaryDir?: string
+        primaryBranch?: string
         dirtyPaths?: string[]
         mergeHead?: boolean
       }
@@ -236,8 +231,8 @@ export namespace Worktree {
       message: z.string(),
       branch: z.string(),
       primaryBranch: z.string(),
-      primaryTip: z.string(),
-      conflictPaths: z.array(z.string()),
+      primaryTip: GitObjectIDSchema,
+      conflictPaths: z.array(z.string().min(1)).min(1),
     }),
   )
 
@@ -288,16 +283,14 @@ export namespace Worktree {
       if (!Project.isGitRepo(Instance.directory)) {
         throw new NotGitError({ message: "mergeWithMerge: not a git project" })
       }
-      const primary = await primaryWorktreeInfo().catch((err) => {
-        throw new MergeFailedError({
-          message: `mergeWithMerge(${input.branch}): ${err instanceof Error ? err.message : String(err)}`,
-          branch: input.branch,
-        })
-      })
       return withGitLock(async () => {
-        const primaryDir = primary.directory
-        const primaryBranch = primary.branch
-        let primaryRecoveryCommit: string | undefined
+        const { directory, branch: primaryBranch } = await primaryWorktreeInfo().catch((err) => {
+          throw new MergeFailedError({
+            message: `mergeWithMerge(${input.branch}): ${err instanceof Error ? err.message : String(err)}`,
+            branch: input.branch,
+          })
+        })
+        const primaryDir = path.normalize(directory)
         if (primaryDir !== input.worktreeDir) {
           const validity = await isValid(input.worktreeDir)
           if (!validity.valid) {
@@ -310,42 +303,33 @@ export namespace Worktree {
           }
         }
 
-        // Pre-flight: refuse to start a new merge if the worktree still has
-        // an unfinished one (MERGE_HEAD present) or uncommitted changes.
-        // Either is a contract violation — the caller must complete the
-        // previous merge (`git commit`) and commit ordinary edits before
-        // retrying, otherwise we silently subsume their state into a new
-        // merge commit and lose the signal.
-        const mergeHead = await runGit(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], {
-          cwd: input.worktreeDir,
-          timeoutProfile: "fast",
-        })
-        requireMergeHeadProbe(mergeHead, input.worktreeDir)
-        if (mergeHead.exitCode === 0) {
+        const checkPrimary = async () => {
+          const state = await inspectBlockedMergeWorktree(primaryDir)
+          if (!state.mergeHead && !state.dirtyPaths.length) return
           throw new MergeFailedError({
-            message:
-              `mergeWithMerge(${input.branch}): worktree is in an unfinished MERGING state ` +
-              `(MERGE_HEAD exists). Resolve conflicts and \`git commit\` to finalize, or ` +
-              `report the blocker before retrying.`,
+            message: `mergeWithMerge(${input.branch}): primary worktree ${primaryDir} on ${primaryBranch} ` +
+              (state.mergeHead ? "has an unfinished merge." : "has uncommitted changes.") +
+              " Leave the primary worktree untouched and report the blocker.",
             branch: input.branch,
+            blocked: true,
+            primaryDir,
+            primaryBranch,
+            ...state,
           })
         }
-        const status = await gitSourceStatus(
-          {
-            cwd: input.worktreeDir,
-            timeoutProfile: "default",
-          },
-          "lines",
-        )
-        requireStatusProbe(status, input.worktreeDir)
-        const dirty = statusLinesBlockingMerge(outputText(status.stdout))
-        if (dirty.length > 0) {
-          throw new MergeFailedError({
-            message:
-              `mergeWithMerge(${input.branch}): worktree is dirty. Commit or revert ` +
-              `before retrying merge_back.\n${dirty.join("\n")}`,
-            branch: input.branch,
-          })
+        await checkPrimary()
+        if (primaryDir !== input.worktreeDir) {
+          const state = await inspectBlockedMergeWorktree(input.worktreeDir)
+          if (state.mergeHead || state.dirtyPaths.length) {
+            throw new MergeFailedError({
+              message: `mergeWithMerge(${input.branch}): ` + (state.mergeHead
+                ? "worktree has an unfinished merge. Resolve conflicts and commit before retrying."
+                : "worktree is dirty. Commit or revert before retrying merge_back."),
+              branch: input.branch,
+              blocked: true,
+              ...state,
+            })
+          }
         }
         const internalRuntimeDiffs = await committedInternalRuntimeDiffs(input.worktreeDir, primaryBranch, input.branch)
         if (internalRuntimeDiffs.length > 0) {
@@ -355,25 +339,8 @@ export namespace Worktree {
               `.opencorvus/.r/ is host-owned task/session state and cannot be a durable build deliverable. ` +
               `Move the deliverable into a project source/docs path and retry merge_back:\n${internalRuntimeDiffs.join("\n")}`,
             branch: input.branch,
+            blocked: true,
           })
-        }
-        if (primaryDir !== input.worktreeDir) {
-          const primaryState = await inspectBlockedMergeWorktree(primaryDir)
-          if (primaryState.mergeHead) {
-            throw new MergeFailedError({
-              message:
-                `mergeWithMerge(${input.branch}): primary worktree ${primaryDir} is in an unfinished ` +
-                `MERGING state. Resolve that merge and commit it before retrying merge_back.`,
-              branch: input.branch,
-            })
-          }
-          if (primaryState.dirtyPaths.length > 0) {
-            primaryRecoveryCommit = await commitPrimaryDirtyWorktree({
-              branch: input.branch,
-              primaryDir,
-              dirtyPaths: primaryState.dirtyPaths,
-            })
-          }
         }
 
         // Step 1 — merge primary into the managed worktree. Fast-forward is
@@ -385,22 +352,36 @@ export namespace Worktree {
         const merged = await runGit(["merge", "--no-edit", primaryBranch], {
           cwd: input.worktreeDir,
           timeoutProfile: "default",
+        }).catch((error) => {
+          throw new MergeFailedError({
+            message: `mergeWithMerge(${input.branch}): failed to merge ${primaryBranch}: ${String(error)}`,
+            branch: input.branch,
+            stderr: String(error),
+          })
         })
         if (merged.exitCode !== 0) {
-          const conflictList = await runGit(["diff", "--name-only", "--diff-filter=U"], {
-            cwd: input.worktreeDir,
-            timeoutProfile: "default",
+          const failure = (detail: string) => {
+            const stderr = errorText(merged) || `git merge exited ${merged.exitCode}`
+            return new MergeFailedError({
+              message: `mergeWithMerge(${input.branch}): ${stderr}\n${detail}`,
+              branch: input.branch,
+              stderr,
+            })
+          }
+          // MERGE_HEAD identifies the actual integrated tip even if the branch moves during the merge.
+          const [mergeHead, conflictList] = await Promise.all([
+            runGit(["rev-parse", "--verify", "MERGE_HEAD^{commit}"], { cwd: input.worktreeDir, timeoutProfile: "fast" }),
+            runGit(["diff", "--name-only", "--diff-filter=U", "-z"], { cwd: input.worktreeDir, timeoutProfile: "default" }),
+          ]).catch((error) => {
+            throw failure(String(error))
           })
-          const conflictPaths = outputText(conflictList.stdout)
-            .split("\n")
-            .map((line) => line.trim())
-            .filter(Boolean)
-
-          const primaryTipProbe = await runGit(["rev-parse", `refs/heads/${primaryBranch}`], {
-            cwd: primaryDir,
-            timeoutProfile: "fast",
-          })
-          const primaryTip = outputText(primaryTipProbe.stdout)
+          const primaryTip = outputText(mergeHead.stdout)
+          if (mergeHead.exitCode !== 0 || !GitObjectIDSchema.safeParse(primaryTip).success) {
+            throw failure(`Cannot verify MERGE_HEAD: ${errorText(mergeHead)}`)
+          }
+          if (conflictList.exitCode !== 0) throw failure(`Cannot inspect unmerged paths: ${errorText(conflictList)}`)
+          const conflictPaths = conflictList.text().split("\0").filter(Boolean)
+          if (!conflictPaths.length) throw failure("Git reported no unmerged paths.")
 
           throw new MergeConflictError({
             message:
@@ -418,6 +399,7 @@ export namespace Worktree {
         // Step 2 — ff-merge into primary. Must succeed: the managed branch tip
         // now strictly descends primary's tip (either via ff or via merge
         // commit produced in step 1).
+        await checkPrimary()
         const ff = await runGit(["merge", "--ff-only", "--no-edit", input.branch], {
           cwd: primaryDir,
           timeoutProfile: "default",
@@ -436,7 +418,10 @@ export namespace Worktree {
           timeoutProfile: "fast",
         })
         const primaryHead = outputText(headProbe.stdout)
-        return { primaryBranch, primaryHead, primaryRecoveryCommit }
+        if (headProbe.exitCode !== 0 || !GitObjectIDSchema.safeParse(primaryHead).success) {
+          throw new MergeFailedError({ message: `Failed to read primary HEAD: ${errorText(headProbe)}`, branch: input.branch })
+        }
+        return { primaryBranch, primaryHead }
       })
     },
   )
@@ -455,7 +440,6 @@ export namespace Worktree {
         status: "merged",
         primaryBranch: result.primaryBranch,
         primaryHead: result.primaryHead,
-        ...(result.primaryRecoveryCommit ? { primaryRecoveryCommit: result.primaryRecoveryCommit } : {}),
       }
     } catch (err) {
       if (MergeConflictError.isInstance(err)) {
@@ -471,27 +455,15 @@ export namespace Worktree {
       }
 
       if (MergeFailedError.isInstance(err)) {
-        const { message, branch } = err.data
-        let details: Awaited<ReturnType<typeof inspectBlockedMergeWorktree>>
-        try {
-          details = await inspectBlockedMergeWorktree(input.worktreeDir)
-        } catch (inspectionError) {
-          return {
-            status: "infra_error",
-            branch,
-            reason:
-              `${message}\nFailed to inspect blocked worktree state: ` +
-              (inspectionError instanceof Error ? inspectionError.message : String(inspectionError)),
-            worktreeDir: input.worktreeDir,
-          }
-        }
+        const { message, branch, blocked, stderr, primaryDir, primaryBranch, dirtyPaths, mergeHead } = err.data
+        const details = { branch, reason: message, worktreeDir: input.worktreeDir }
+        if (!blocked) return { status: "infra_error", ...details, ...(stderr ? { stderr } : {}) }
         return {
           status: "blocked",
-          branch,
-          reason: message,
-          worktreeDir: input.worktreeDir,
-          ...(details.dirtyPaths.length > 0 ? { dirtyPaths: details.dirtyPaths } : {}),
-          ...(details.mergeHead ? { mergeHead: true } : {}),
+          ...details,
+          ...(primaryDir && primaryBranch ? { primaryDir, primaryBranch } : {}),
+          ...(dirtyPaths ? { dirtyPaths } : {}),
+          ...(mergeHead ? { mergeHead } : {}),
         }
       }
 
@@ -777,15 +749,17 @@ export namespace Worktree {
     })
     requireMergeHeadProbe(mergeHeadResult, directory)
     const mergeHead = mergeHeadResult.exitCode === 0
-    const dirtyResult = await gitSourceStatus(
-      {
-        cwd: directory,
-        timeoutProfile: "default",
-      },
-      "lines",
-    )
+    const dirtyResult = await gitSourceStatus({ cwd: directory, timeoutProfile: "default" })
     requireStatusProbe(dirtyResult, directory)
-    const dirtyPaths = statusLinesBlockingMerge(outputText(dirtyResult.stdout))
+    const records = dirtyResult.text().split("\0")
+    const dirtyPaths: string[] = []
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i]
+      if (!record) continue
+      dirtyPaths.push(record.slice(3))
+      // Porcelain v1 -z follows a rename/copy with its original, unprefixed pathname.
+      if (/[RC]/.test(record.slice(0, 2))) dirtyPaths.push(records[++i]!)
+    }
     return { mergeHead, dirtyPaths }
   }
 
@@ -807,51 +781,6 @@ export namespace Worktree {
     throw new Error(
       `Failed to inspect git status in ${directory}: ${errorText(result) || `git exited ${result.exitCode}`}`,
     )
-  }
-
-  async function commitPrimaryDirtyWorktree(input: { branch: string; primaryDir: string; dirtyPaths: string[] }) {
-    await stageGitSourceEntries({ cwd: input.primaryDir, timeoutProfile: "default" }).catch((error) => {
-      throw new MergeFailedError({
-        message: `mergeWithMerge(${input.branch}): primary worktree could not be staged for merge_back recovery: ${String(error)}`,
-        branch: input.branch,
-        stderr: String(error),
-      })
-    })
-    const commit = await runGit(
-      [
-        "-c",
-        "user.name=opencorvus",
-        "-c",
-        "user.email=opencorvus@local",
-        "commit",
-        "-m",
-        InternalGitCommitSubject.preservePrimaryWorktree,
-      ],
-      { cwd: input.primaryDir, timeoutProfile: "default" },
-    )
-    if (commit.exitCode !== 0) {
-      throw new MergeFailedError({
-        message:
-          `mergeWithMerge(${input.branch}): primary worktree is dirty but recovery commit failed ` +
-          `for ${input.dirtyPaths.length} path(s): ${errorText(commit)}`,
-        branch: input.branch,
-        stderr: errorText(commit),
-      })
-    }
-    const head = await runGit(["rev-parse", "HEAD"], {
-      cwd: input.primaryDir,
-      timeoutProfile: "fast",
-    })
-    if (head.exitCode !== 0) {
-      throw new MergeFailedError({
-        message:
-          `mergeWithMerge(${input.branch}): primary recovery commit succeeded but HEAD could not ` +
-          `be resolved: ${errorText(head)}`,
-        branch: input.branch,
-        stderr: errorText(head),
-      })
-    }
-    return outputText(head.stdout)
   }
 
   function uniqueStrings(input: string[]): string[] {

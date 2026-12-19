@@ -6,6 +6,7 @@ import { NodeProcess } from "@opencorvus-ai/util/process-node"
 import { valid as validSemver } from "semver"
 import { Log } from "../util/log"
 import { Flag } from "../flag/flag"
+import { Global } from "../global"
 import * as version from "./version"
 
 export namespace Installation {
@@ -51,8 +52,15 @@ export namespace Installation {
 
   export const isLocal = version.isLocal
 
-  export function methodForExecutable(execPath: string): Method {
-    return execPath.includes(path.join(".opencorvus", "bin")) ? "native" : "unknown"
+  export function methodForExecutable(execPath: string, bin = Global.Path.bin): Method {
+    const windows = /^[a-z]:[\\/]|^[\\/]{2}/i.test(execPath)
+    const paths = windows ? path.win32 : path.posix
+    const normalize = (value: string) => {
+      const normalized = paths.normalize(value).replaceAll("\\", "/")
+      return windows ? normalized.toLowerCase() : normalized
+    }
+    const directory = normalize(paths.dirname(execPath))
+    return directory === normalize(bin) || directory.endsWith("/.opencorvus/bin") ? "native" : "unknown"
   }
 
   export async function method(): Promise<Method> {
