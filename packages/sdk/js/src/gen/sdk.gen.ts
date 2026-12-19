@@ -3096,10 +3096,21 @@ export class Command extends HeyApiClient {
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      catalog?: "true" | "false"
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "catalog" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<CommandListResponses, CommandListErrors, ThrowOnError>({
       url: "/command",
       ...options,
@@ -15610,6 +15621,7 @@ export class Config3 extends HeyApiClient {
         } | null
       } | null
       model?: string | null
+      permission_mode?: "full_access" | "workspace_auto" | "ask" | null
       prompt?: {
         [key: string]: string | null
       } | null
@@ -15629,6 +15641,10 @@ export class Config3 extends HeyApiClient {
           variant?: string | null
         } | null
       } | null
+      sandbox?: {
+        mode?: "read-only" | "workspace-write" | "full-access" | null
+      } | null
+      security_preset?: "read-only" | "auto" | "full-access" | null
       skill_mounts?: {
         [key: string]: {
           [key: string]: {
@@ -15649,9 +15665,12 @@ export class Config3 extends HeyApiClient {
             { in: "body", key: "agent" },
             { in: "body", key: "expert_squads" },
             { in: "body", key: "model" },
+            { in: "body", key: "permission_mode" },
             { in: "body", key: "prompt" },
             { in: "body", key: "prompt_profile" },
             { in: "body", key: "runtime_templates" },
+            { in: "body", key: "sandbox" },
+            { in: "body", key: "security_preset" },
             { in: "body", key: "skill_mounts" },
           ],
         },
@@ -15798,6 +15817,7 @@ export class Inbox extends HeyApiClient {
       }
       parts: Array<TextPartInput | FilePartInput>
       requestID?: string
+      variant?: string
       wakeup?: boolean
     },
     options?: Options<never, ThrowOnError>,
@@ -15814,6 +15834,7 @@ export class Inbox extends HeyApiClient {
             { in: "body", key: "model" },
             { in: "body", key: "parts" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "variant" },
             { in: "body", key: "wakeup" },
           ],
         },
@@ -16230,6 +16251,7 @@ export class Session4 extends HeyApiClient {
     parameters: {
       sessionID: string
       directory?: string
+      clearInbox?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -16240,6 +16262,7 @@ export class Session4 extends HeyApiClient {
           args: [
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "clearInbox" },
           ],
         },
       ],
@@ -16248,6 +16271,11 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/abort",
       ...options,
       ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 

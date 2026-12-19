@@ -112,6 +112,18 @@ test("sandbox delegates its help and JSON policy inspection to the external comm
   })
 }, 60_000)
 
+test("CLI compilation preserves ESM and embeds the launcher and workers as bytecode", async () => {
+  const { artifactBundleOptions } = await import("../../script/build-artifact")
+  const bundle = artifactBundleOptions("cli")
+  expect(bundle).toMatchObject({ format: "esm", bytecode: true })
+  expect(bundle.entrypoints).toEqual([
+    "./src/launcher.ts",
+    "./src/tool/run-script-worker.ts",
+    "./src/util/which-worker.ts",
+    "./src/browser-preview/visual/compare-worker.ts",
+  ])
+})
+
 test("activation logs only the selected command and flag names", () => {
   const { run, root } = isolatedCli()
   const result = run(["--print-logs", "run", "private prompt", "--format=json", "--dir", path.join(root, "missing")])

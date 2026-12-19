@@ -109,7 +109,7 @@ export namespace SessionHarnessDriver {
             const input = {
               author: op.author ?? "user",
               ...(op.model ? { model: op.model } : {}),
-              ...(op.type === "user_turn" && op.variant ? { variant: op.variant } : {}),
+              ...(op.variant ? { variant: op.variant } : {}),
               parts: (op.parts?.length ? op.parts : [{ type: "text", text: op.text! }]) as SessionPrompt.PromptInput["parts"],
             }
             // A caller-provided key must select the same durable receipt across idle and restart.

@@ -36845,6 +36845,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
+            "in": "query",
+            "name": "catalog",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -36852,10 +36864,58 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Command"
-                  },
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/Command"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "items": {
+                        "properties": {
+                          "arguments": {
+                            "items": {
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "name"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "hints": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "hints"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  ]
                 }
               }
             },
@@ -89320,6 +89380,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "clearInbox": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -90960,6 +91036,21 @@
                       }
                     ]
                   },
+                  "permission_mode": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "full_access",
+                          "workspace_auto",
+                          "ask"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "prompt": {
                     "anyOf": [
                       {
@@ -91106,6 +91197,49 @@
                           "type": "string"
                         },
                         "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sandbox": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "mode": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "read-only",
+                                  "workspace-write",
+                                  "full-access"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "security_preset": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "read-only",
+                          "auto",
+                          "full-access"
+                        ],
+                        "type": "string"
                       },
                       {
                         "type": "null"
@@ -97859,6 +97993,10 @@
                   },
                   "requestID": {
                     "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "variant": {
                     "minLength": 1,
                     "type": "string"
                   },

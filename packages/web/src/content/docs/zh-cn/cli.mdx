@@ -35,31 +35,43 @@ opencorvus serve [flags]
 
 `OPENCORVUS_SERVER_PASSWORD` 通过环境变量设置，不是 CLI flag。
 
-### `opencorvus run`
+### `opencorvus run`、`exec` 与 `-p`
 
-从命令行运行任务。
+执行一次非交互对话。根命令 `-p` 或 `--print` 支持与 `run` 相同的参数。管道输入会换行追加到提示词后。
 
 ```bash
-opencorvus run "实现 src/foo.ts 的单元测试" [flags]
+opencorvus exec "解释模块" -f src/main.ts
+git diff | opencorvus -p "审查补丁" -q
+opencorvus run "生成摘要" --output-schema report.schema.json -o report.json
 ```
 
-| flag                    | 说明                                       |
-| ----------------------- | ------------------------------------------ | ------------------------------ |
-| `--command CMD`         | 执行 `CMD`，并把 message 参数作为命令参数  |
-| `--continue`, `-c`      | 续接最后一次 session                       |
-| `--session ID`, `-s ID` | 续接指定 session                           |
-| `--fork`                | 续接前先 fork session                      |
-| `--share`               | 产出 share 链接                            |
-| `--model MODEL`, `-m`   | 为 session 使用 `provider/model`           |
-| `--agent NAME`          | 使用指定 agent                             |
-| `--format <format>`（`default` 或 `json`）                 | 选择格式化输出或原始 JSON 事件 |
-| `--file PATH`, `-f`     | 向消息或已注册命令附加文件                 |
-| `--title TITLE`         | 设置 session 标题                          |
-| `--attach URL`          | 连接到正在运行的 OpenCorvus server         |
-| `--dir PATH`            | 指定运行目录；使用 `--attach` 时是远端路径 |
-| `--port PORT`           | 本地 server 端口                           |
-| `--variant VALUE`       | provider 特定的 reasoning variant          |
-| `--thinking`            | 显示 thinking blocks                       |
+| 参数 | 作用 |
+| --- | --- |
+| `-c`、`--continue`、`--last` 或 `-s ID`、`--session ID` | 选择最近的有效助手根会话或指定会话。 |
+| `--fork`、`--worktree`、`--title [文本]` | 派生会话，可创建独立 Git 工作树。省略标题值时自动生成。 |
+| `-m`、`--model provider/model`、`--agent`、`--variant` | 选择模型、主助手和推理变体。 |
+| `-f`、`--file`、`-i`、`--image` | 附加本地文件，连接远程服务时上传文件字节。 |
+| `--attach URL`、`--url URL`、`-C`、`--cd`、`--dir` | 连接运行中的服务并指定服务端工作目录，默认使用当前目录。 |
+| `--command NAME` | 将提示词作为具名命令的参数。 |
+| `--preset`、`--permission-mode`、`--sandbox` | 保存受托管策略约束的会话配置。预设支持 `read-only`、`auto`、`full-access`。显式权限模式（`ask`、`workspace_auto`、`full_access`）与沙箱模式（`read-only`、`workspace-write`、`full-access`）优先。 |
+| `--format default`、`--format json` | 标准输出写入最终答案或逐行输出 JSON 事件，以 `result` 或 `error` 结束。 |
+| `--output-schema FILE`、`-o`、`--output-last-message FILE` | 用 JSON Schema 校验结构化结果，或原子保存最终答案。结构化输出与 `--command` 互斥。 |
+| `--thinking`、`--show-usage`、`--no-stream`、`-q`、`--quiet` | 显示推理或用量，隐藏中间增量或关闭标准错误流中的进度。模型请求始终使用流式传输。 |
+| `--color auto\|always\|never` | 控制终端颜色。自动模式遵循 `NO_COLOR` 与 `FORCE_COLOR`。 |
+
+### 审查与会话
+
+- `opencorvus review [prompt..]` 调用审查命令。选择 `--uncommitted`（默认，未提交变动）、`--base BRANCH`（从合并基点至 HEAD）或 `--commit SHA`。
+- `opencorvus resume [sessionID] [prompt..]` 续聊有效的助手会话。可用终端选择器或 `--last`，用 `--all` 跨项目搜索，用 `-p` 输出非交互结果。
+- `opencorvus fork [sessionID] [prompt..]` 支持 `--last`、`--through ID`（含边界）、`--before ID`（不含边界）、`--title`、`--worktree`、`--settled-only` 和 `--json`。无提示词时，续聊与派生均返回会话标识。
+
+这些命令支持 `--model`、`--variant`、`--format`、`--attach`、`--dir`、`--thinking`、`--color` 和 `-o`。
+
+### 配置与诊断
+
+- `opencorvus config show|get KEY|set KEY VALUE|unset KEY|path|edit|validate` 支持点分键、`--project`、`--global` 和 `--json`。默认写入项目配置，保留注释，输出时隐藏凭据。编辑器由 `VISUAL` 或 `EDITOR` 指定。
+- `opencorvus status` 显示目录、分支、服务、已连接的提供商、模型、沙箱、集成和待处理交互。
+- `opencorvus doctor [--refresh] [--strict]` 检查终端、工作区、数据库、提供商与本地桌面能力。严格模式将警告视为失败。两个诊断命令均支持 `--json`、`--attach` 和 `-C`。
 
 ### `opencorvus auth`
 
@@ -116,11 +128,7 @@ opencorvus mcp debug <name>
 
 ## 退出码
 
-CLI 在 fatal runtime error 时设置退出码 `1`。成功运行退出码为 `0`；中断进程使用运行时的 signal 行为。
-
-:::note
-早期草案规划过专门的配置错误和任务失败退出码；当前 CLI 未实现这些专用退出码。
-:::
+成功为 `0`，运行失败为 `1`，需要人工交互为 `3`，结构化输出失败为 `4`，中断为 `130`。遇到待审批或提问时，请根据诊断中的会话和请求标识在交互客户端继续处理。
 
 ## Shell 补全
 

@@ -263,9 +263,10 @@ export namespace PermissionAuthority {
 
   async function policyForSession(
     input: InvocationIdentity,
-    config: Config.Info,
+    mode: Mode,
   ): Promise<{ mode: Mode; revision: string }> {
-    const mode = Mode.parse(config.permission_mode)
+    // Only the initial audit row is cached. Each invocation uses its owner's
+    // current effective session mode, including changes since the first call.
     const revision = policyRevision(input.projectID, input.sessionID, mode)
     const current = await state()
     const policyKey = `${Database.Path()}\0${input.sessionID}`
@@ -1261,7 +1262,7 @@ export namespace PermissionAuthority {
       }
       return run()
     }
-    const policy = await policyForSession(input, currentConfig)
+    const policy = await policyForSession(input, Mode.parse(currentConfig.permission_mode))
     const ruleOutcome = currentConfig.permission_rules
       ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {
           toolName: descriptor.toolName,

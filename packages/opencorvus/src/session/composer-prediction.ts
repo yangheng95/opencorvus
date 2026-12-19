@@ -4,7 +4,6 @@ import { isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conve
 import z from "zod"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
-import { isRightSidebarConversationSession } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
 import { inheritedContinuousGoal } from "@/continuous-goal/store"
 import { Identifier } from "@/id/id"
@@ -89,7 +88,7 @@ export function predictionEvidence(history: Message.WithParts[], budget: number)
 
 async function snapshot(session: Session.Info, request: Request) {
   const sessionID = session.id
-  if (!isRightSidebarConversationSession(session) || session.parentID || session.time.archived !== undefined) return
+  if (session.kind !== "assistant" || session.parentID || session.time.archived !== undefined) return
   const config = await EffectiveConfig.effective({ sessionID })
   if (!config.composer_predictions?.enabled) return
   const [questions, permissions] = await Promise.all([Question.list(), PermissionAuthority.list(session.projectID)])

@@ -43,6 +43,10 @@ for (const scenario of [
           if (scenario === "session-stall") await Bun.sleep(2500)
           return Response.json({ id: sessionID })
         }
+        if (url.pathname === "/question") return Response.json([])
+        if (url.pathname === `/session/${sessionID}`) {
+          return Response.json({ id: sessionID, kind: "assistant", directory:process.cwd(), time:{updated:1} })
+        }
         if (url.pathname === "/permission") {
           permissionReads.push(url.searchParams.get("directory") ?? request.headers.get("x-opencorvus-directory") ?? "")
           if (scenario === "permission-stall") await Bun.sleep(2500)
@@ -87,6 +91,8 @@ for (const scenario of [
         if (url.pathname === `/session/${sessionID}/message`) {
           order.push("submitted")
           const body = (await request.json()) as { messageID: string }
+          const assistant = { id: "msg_current", sessionID, role:"assistant", parentID:body.messageID, time:{created:1} }
+          emit("message.updated", { info:assistant })
           if (scenario === "permission-current") {
             currentPermission = { id: "per_current", projectID: "project-contract", sessionID, messageID: body.messageID,
               toolCallID: "call-current", mode: "ask", policyRevision: "captured-policy", providerKind: "builtin",
@@ -123,25 +129,25 @@ for (const scenario of [
             }
             for (let index = 0; index < (scenario === "tool-progress" ? 8 : 1); index++) {
               emit("message.part.updated", {
-                part: { id: "part_tool", sessionID, type: "tool", state: { status: "running" } },
+                part: { id: "part_tool", sessionID, messageID:assistant.id, type: "tool", tool:"bash", callID:"call_stream",
+                  state: { status: "running", input:{command:"build"},time:{start:1},metadata:{output_bytes:index+1} } },
               })
               await Bun.sleep(300)
             }
             emit("message.part.updated", {
-              part: { id: "part_text", sessionID, type: "text", text: "current reply", time: { start: 1, end: 2 } },
+              part: { id: "part_text", sessionID, messageID:assistant.id, type: "text", text: "current reply", time: { start: 1, end: 2 } },
             })
             emit("agent.execution.lifecycle", { sessionID, inputMessageID: body.messageID, status: { type: "idle" } })
             if (scenario === "reply-stall") await Bun.sleep(2500)
           }
           return Response.json({
             info: {
-              role: "assistant",
-              parentID: body.messageID,
+              ...assistant,
               ...(scenario === "human-error"
                 ? { error: { name: "APIError", data: { message: "Provider returned HTTP 401" } } }
                 : {}),
             },
-            parts: [],
+            parts: [{id:"part_text",sessionID,messageID:assistant.id,type:"text",text:"current reply",time:{start:1,end:2}}],
           })
         }
         return Response.json({ name: "UnexpectedRoute", data: { message: url.pathname } }, { status: 400 })
@@ -186,6 +192,13 @@ for (const scenario of [
         .split(/\r?\n/)
         .filter(Boolean)
         .map((line) => JSON.parse(line))
+      // Exercise the additive streaming protocol while retaining exact legacy terminal rows.
+      if (exit === 0) {
+        expect(events.at(-1)).toMatchObject({type:"result",messageID:"msg_current",result:"current reply"})
+        expect(events.find(e=>e.type==="tool_start").part).toMatchObject({id:"part_tool",tool:"bash"})
+        if (scenario === "tool-progress") expect(events.filter(e=>e.type==="tool_update")).toHaveLength(7)
+      }
+      const terminal = events.filter(e=>["permission_requested","text"].includes(e.type))
       if (scenario === "empty-input") {
         expect(exit).toBe(1)
         expect(events).toMatchObject([
@@ -209,19 +222,19 @@ for (const scenario of [
         expect(order).toEqual(scenario === "attach-approved"
           ? ["connected", "snapshot", "allowed", "settled", "submitted"]
           : ["connected", "snapshot", scenario === "attach-denied" ? "denied" : "cancelled", "submitted"])
-        expect(events).toMatchObject([
+        expect(terminal).toMatchObject([
           { type: "permission_requested", permission: { requestID: "per_old" } },
           { type: "text", part: { text: "current reply" } },
         ])
       } else if (scenario === "old-occurrence") {
         expect(exit, stderr).toBe(0)
-        expect(events).toMatchObject([
+        expect(events.filter(e=>["text_delta","text"].includes(e.type))).toMatchObject([
           { type: "text_delta", messageID: "msg_current", partType: "text", delta: "current reply" },
           { type: "text", part: { text: "current reply" } },
         ])
       } else if (scenario === "permission-current") {
         expect(exit, stderr).toBe(0)
-        expect(events.map(event => event.type === "permission_requested" ? { type: event.type, permission: event.permission }
+        expect(terminal.map(event => event.type === "permission_requested" ? { type: event.type, permission: event.permission }
           : { type: event.type, text: event.part.text })).toEqual([
           { type: "permission_requested", permission: { requestID: "per_current", toolName: "write", summary: "Canonical pending scope" } },
           { type: "text", text: "current reply" },
@@ -229,7 +242,7 @@ for (const scenario of [
         expect(permissionReads).toEqual([process.cwd(), process.cwd(), process.cwd()])
       } else {
         expect(exit, stderr).toBe(0)
-        expect(events.map((event) => ({ type: event.type, text: event.part.text }))).toEqual([
+        expect(terminal.map((event) => ({ type: event.type, text: event.part.text }))).toEqual([
           { type: "text", text: "current reply" },
         ])
       }

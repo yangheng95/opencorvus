@@ -24,6 +24,7 @@ import { createHash } from "node:crypto"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
 import { createInstanceState } from "../project/instance-state"
+import { Sandbox } from "../sandbox"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { BunProc } from "@/bun"
 import { Installation } from "@/installation"
@@ -207,10 +208,13 @@ export namespace Config {
 
   const managedDir = managedConfigDir()
 
-  // Configuration-owned extension lists are additive across precedence layers.
-  // A layer can remove only entries it owns; replacing a higher-layer list must
-  // never hide a Skill source declared by a lower owner.
-  export type SecurityPreset = "read-only" | "auto" | "full-access"
+  const SecurityPresetSchema = z.enum(["read-only", "auto", "full-access"])
+  const PermissionMode = z.enum(["full_access", "workspace_auto", "ask"])
+  const SandboxMode = z.enum(["read-only", "workspace-write", "full-access"])
+  export type SecurityPreset = z.infer<typeof SecurityPresetSchema>
+  // Preserve declared administrative limits alongside each cached project snapshot.
+  // They must never become writable, serializable configuration fields.
+  const managedSecurity = new WeakMap<Info, Pick<Source, "security_preset" | "permission_mode" | "sandbox">>()
 
   export function resolveSecurityPreset(preset: SecurityPreset): Readonly<{
     permission_mode: "full_access" | "workspace_auto" | "ask"
@@ -550,7 +554,8 @@ export namespace Config {
     // This way it only loads config file and not skills/plugins/commands
     const managedLoadOptions = { ...loadOptions, persistMigrations: false, base: result }
     const managedFile = await ConfigPaths.assertCanonicalDirectory(managedDir)
-    result = mergeConfigConcatArrays(result, await loadStateFile(managedFile, managedLoadOptions))
+    const managed = await loadStateFile(managedFile, managedLoadOptions)
+    result = mergeConfigConcatArrays(result, managed)
 
     if (!result.username) result.username = os.userInfo().username
     // Apply flag overrides for compaction settings
@@ -560,6 +565,7 @@ export namespace Config {
 
     result.plugin = deduplicatePlugins(result.plugin ?? [])
     result = parseEffectiveConfig(result, managedFile)
+    managedSecurity.set(result, { security_preset: managed.security_preset, permission_mode: managed.permission_mode, sandbox: managed.sandbox })
 
     // Credential settlement needs the file's definitions even when this runtime ignores the project layer.
     if (options.inspectProjectSource && !canonicalProjectFile) {
@@ -1058,9 +1064,8 @@ export namespace Config {
 
   // Session overlay: the EXACT subset of config a session may override
   // (decision §6-1, widest set). `.strict()` is the pinned-invariant guard
-  // (design principle 5): any key NOT listed here — permission, tools, mcp,
-  // provider creds, paths — is rejected at the schema boundary, so a session
-  // can never weaken project security/cost boundaries.
+  // Role grants, permission rules, provider credentials, MCP and filesystem
+  // exceptions stay outside this surface. Managed limits also apply on reads.
   // Every overlay value is `.nullable()`: a session overlay is an RFC 7396
   // merge-patch, so `null` is a first-class, schema-validated "delete this
   // override" signal (NOT an out-of-band `as never`). This keeps the gate
@@ -1086,6 +1091,9 @@ export namespace Config {
   // boundary, unlike the .strict()-excluded permission/tools/mcp/provider).
   export const Overlay = z
     .object({
+      security_preset: SecurityPresetSchema.nullable().optional(),
+      permission_mode: PermissionMode.nullable().optional(),
+      sandbox: z.object({ mode: SandboxMode.nullable().optional() }).strict().nullable().optional(),
       model: ModelId.nullable().optional(),
       prompt: z.record(z.string(), z.string().nullable()).nullable().optional(),
       prompt_profile: z
@@ -1691,14 +1699,12 @@ export namespace Config {
         "Project-owned Skill and MCP server assignments for fixed native primary assistants.",
       ),
       instructions: z.array(z.string()).optional().describe("Additional instruction files or patterns to include"),
-      security_preset: z
-        .enum(["read-only", "auto", "full-access"])
+      security_preset: SecurityPresetSchema
         .optional()
         .describe(
           "Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (workspace_auto + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset. Never alters skill or MCP capability grants.",
         ),
-      permission_mode: z
-        .enum(["full_access", "workspace_auto", "ask"])
+      permission_mode: PermissionMode
         .default("full_access")
         .describe(
           "Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.",
@@ -1723,7 +1729,7 @@ export namespace Config {
         .describe("Declarative tool and command permission rules evaluated with deny > ask > allow precedence."),
       sandbox: z
         .object({
-          mode: z.enum(["read-only", "workspace-write", "full-access"]).optional(),
+          mode: SandboxMode.optional(),
           require_kernel_isolation: z
             .boolean()
             .optional()
@@ -2581,7 +2587,7 @@ export namespace Config {
     const worktree = await SkillReadDiagnostics.phase("config.snapshot.worktree", () =>
       Project.worktreeBoundary(resolvedDirectory),
     )
-    return structuredClone((await readOnlyProjectSnapshot(resolvedDirectory, worktree, globalConfigOverride)).config)
+    return mergeOverlay((await readOnlyProjectSnapshot(resolvedDirectory, worktree, globalConfigOverride)).config, {})
   }
 
   async function readOnlyProjectSnapshot(directory: string, worktree: string, globalConfigOverride?: Source) {
@@ -2756,7 +2762,7 @@ export namespace Config {
     return updateProjectPatch(config as ProjectMergePatch)
   }
 
-  function globalConfigFile() {
+  export function globalConfigFile() {
     return path.join(Global.Path.config, ConfigPaths.CANONICAL_FILE_NAME)
   }
 
@@ -2877,6 +2883,35 @@ export namespace Config {
     return result
   }
 
+  export class SecurityConflict extends Error {}
+
+  export function hasSecurityOverlay(patch: Overlay) {
+    return patch.security_preset !== undefined || patch.permission_mode !== undefined || patch.sandbox !== undefined
+  }
+
+  function assertSecurityLimits(base: Info, result: Info, patch: Overlay) {
+    const managed = managedSecurity.get(base)
+    const limit = managed?.security_preset && resolveSecurityPreset(managed.security_preset)
+    const permission = managed?.permission_mode ?? limit?.permission_mode
+    const mode = managed?.sandbox?.mode ?? limit?.sandbox.mode
+    const network = managed?.sandbox?.allow_network ?? limit?.sandbox.allow_network
+    const root = ProjectInstanceContext.tryUse()?.directory ?? process.cwd()
+    const options = { config: result.sandbox, securityPreset: result.security_preset }
+    const policy = Sandbox.resolvePolicy(root, options)
+    if (patch.security_preset || patch.sandbox?.mode) {
+      const requested = Sandbox.resolvePolicy(root, { ...options, env: {} })
+      if (policy.mode !== requested.mode || policy.allowNetwork !== requested.allowNetwork) {
+        throw new SecurityConflict("Session sandbox conflicts with the server sandbox environment")
+      }
+    }
+    if ((permission && PermissionMode.options.indexOf(result.permission_mode) < PermissionMode.options.indexOf(permission)) ||
+        (mode && SandboxMode.options.indexOf(policy.mode) > SandboxMode.options.indexOf(mode)) ||
+        (managed?.sandbox?.require_kernel_isolation && !policy.requireKernelIsolation) ||
+        (policy.allowNetwork && (network === false || (managed?.sandbox?.allowed_domains?.length && network !== true)))) {
+      throw new SecurityConflict("Session security would exceed managed policy")
+    }
+  }
+
   // THE single API for applying a sparse session overlay onto a base config.
   // A session overlay is exactly an RFC 7396 merge-patch (sparse delta, null
   // deletes a key), so this reuses the existing mergeWithNullDelete primitive
@@ -2890,7 +2925,12 @@ export namespace Config {
   // (the exact §8.3 pollution this design exists to prevent). structuredClone
   // fully de-aliases the result from `base`.
   export function mergeOverlay(base: Info, patch: Overlay): Info {
-    return structuredClone(mergeWithNullDelete(base, patch)) as Info
+    const merged = mergeWithNullDelete(base, patch)
+    const result = structuredClone(applySecurityPresetOverlay(merged, patch)) as Info
+    if (hasSecurityOverlay(patch)) assertSecurityLimits(base, result, patch)
+    const limits = managedSecurity.get(base)
+    if (limits) managedSecurity.set(result, limits)
+    return result
   }
 
   /** Null belongs to an incoming merge patch. It cannot be a stored object member. */

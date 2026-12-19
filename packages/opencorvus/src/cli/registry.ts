@@ -8,16 +8,21 @@ function lazy(info: { command: string; describe: string }, load: () => Promise<C
 const groups = {
   Execution: [
     lazy(commands.run, async () => (await import("./cmd/run")).RunCommand),
+    lazy(commands.review, async () => (await import("./cmd/review")).ReviewCommand),
     lazy(commands.github, async () => (await import("./cmd/github")).GithubCommand),
     lazy(commands.pr, async () => (await import("./cmd/pr")).PrCommand),
   ],
   Sessions: [
+    lazy(commands.resume, async () => (await import("./cmd/resume")).ResumeCommand),
+    lazy(commands.fork, async () => (await import("./cmd/fork")).ForkCommand),
     lazy(commands.session, async () => (await import("./cmd/session")).SessionCommand),
     lazy(commands.export, async () => (await import("./cmd/export")).ExportCommand),
     lazy(commands.import, async () => (await import("./cmd/import")).ImportCommand),
     lazy(commands.stats, async () => (await import("./cmd/stats")).StatsCommand),
   ],
   "Configuration & Diagnostics": [
+    lazy(commands.config, async () => (await import("./cmd/config")).ConfigCommand),
+    lazy(commands.status, async () => (await import("./cmd/status")).StatusCommand),
     lazy(commands.auth, async () => (await import("./cmd/auth")).AuthCommand),
     lazy(commands.models, async () => (await import("./cmd/models")).ModelsCommand),
     lazy(commands.mcp, async () => (await import("./cmd/mcp")).McpCommand),
@@ -52,9 +57,9 @@ export function commandHelp() {
   const lines: string[] = []
   for (const [title, commands] of Object.entries(groups)) {
     lines.push("", title)
-    for (const { command, describe } of commands) lines.push("  " + String(command).padEnd(26) + describe)
+    for (const { command, describe } of commands) lines.push("  " + String(command).padEnd(33) + describe)
   }
-  lines.push("  " + completion.command.padEnd(26) + completion.describe)
+  lines.push("  " + completion.command.padEnd(33) + completion.describe)
   return lines.join("\n")
 }
 
@@ -67,6 +72,7 @@ export function registerCommands(
   for (const { command, describe, load } of Object.values(groups).flat()) {
     cli.command({
       command,
+      aliases: command === commands.run.command ? ["exec"] : [],
       describe: completing && describe,
       async builder(parser) {
         const descriptor = await load()

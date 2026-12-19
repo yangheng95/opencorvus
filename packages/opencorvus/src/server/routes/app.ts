@@ -5,6 +5,7 @@ import { toolProgressSuperseded } from "@/session/tool-part-facts"
 import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Global } from "@/global"
+import { HttpQueryBoolean } from "../query-schema"
 import { Vcs } from "@/project/vcs"
 import { streamCommitMessage } from "@/project/vcs-commit-message"
 import { Instance } from "@/project/instance"
@@ -770,7 +771,7 @@ export function AppRoutes() {
             description: "List of commands",
             content: {
               "application/json": {
-                schema: resolver(Command.Info.array()),
+                schema: resolver(z.union([Command.Info.array(), Command.CatalogEntry.array()])),
               },
             },
           },
@@ -778,9 +779,9 @@ export function AppRoutes() {
           500: namedErrorResponse("Command list failed", "UnknownError"),
         },
       }),
+      validator("query", z.object({ catalog: HttpQueryBoolean.optional() })),
       async (c) => {
-        const commands = await Command.list()
-        return c.json(commands)
+        return c.json(c.req.valid("query").catalog ? await Command.catalog() : await Command.list())
       },
     )
     .post(

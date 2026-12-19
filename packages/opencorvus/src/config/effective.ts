@@ -26,6 +26,9 @@ export namespace EffectiveConfig {
       throw new Error(`Configuration owner does not match expected project ${opts.expectedProjectID}`)
     }
     const overlay = parseOverlay(root?.metadata?.configOverlay)
+    if (overlay && Config.hasSecurityOverlay(overlay) && root?.kind !== "assistant") {
+      throw new Config.SecurityConflict("Session security requires a standalone assistant owner")
+    }
     const project = lazy(() => projectBase(root, local))
     const base = async () => (await project()).projectConfig
     return { root, project, overlay, base, effective: async () => Config.mergeOverlay(await base(), overlay ?? {}) }

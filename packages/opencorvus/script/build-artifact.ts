@@ -37,6 +37,13 @@ export function artifactEntrypoints(flavor: BuildFlavor): string[] {
   ]
 }
 
+/** ESM preserves the launchers' top-level await. Precompiling the CLI avoids
+ * parsing the embedded runtime on every metadata-only invocation. */
+export function artifactBundleOptions(flavor: BuildFlavor) {
+  const entrypoints = artifactEntrypoints(flavor)
+  return flavor === "cli" ? { entrypoints, format: "esm" as const, bytecode: true } : { entrypoints }
+}
+
 export function artifactExternalModules(): string[] {
   return [
     // Playwright exposes Electron support as an optional runtime path. The

@@ -150,4 +150,26 @@
   - 静态与架构门禁：`bun run --cwd packages/opencorvus typecheck` 通过、`bun run check:package-topology` 通过（10 包零环）、`bun run check:architecture-index` 通过（21 文档）、`bun run check:dead-code` 对全部 55 个本轮 CLI 文件 0 报错（唯一剩余项为受保护并行文件 `packages/opencorvus/src/rsi/index.ts`）、`bun run check:module-topology -- --index` 对精确暂存集通过。
   - 并行改动保全：`git status` 确认 `cmd/sandbox.ts`、`runtime/harness-protocol.ts`、`src/rsi/**`、`packages/overlay/**` 等并行改动均未被修改或混入暂存。
 
-> 后续里程碑验收记录将在完成对应阶段后逐项补录。
+### Milestone 2 实施补充（2026-12-20）
+
+#### Recall
+
+- 本轮要求按第二阶段交付后端、终端、共享执行客户端、命令、双语文档与真实隔离验证。协调方负责选择性提交，本轮不操作索引、不提交、不推送。以第一阶段源码和上述验收标准为基线，新增启动目标 100 ms。
+- 复核了全局规则、第一阶段入口、配置及安全架构、SDK 生成器、会话路由、命令目录、权限账本、传输故障和附件测试。全仓调用点显示 steer 的驱动层还单独筛掉 variant，须和协议同步。权限账本首条事实不可改写，按调用读取有效配置。项目层已展开预设，须保留托管来源的约束，覆盖仅写根会话已有 metadata，拒绝越权并在再次读取时复核。无数据库结构变更。
+- 原 run 在会话粒度消费事件，附件缺失远端字节，等待未区分请求归属。复用已生成客户端、根会话身份、消息父子关系、待处理快照与终态回执。订阅先于提交，取消仅限当前输入，已有请求由原操作者结算。保留故障注入的超时与精确错误合同。检查普通与工作树目录绑定、跨轮次、跨项目、权限与问题、队列保留。任务与 Mission 继续由原入口调度。
+- 依次修改后端并再生成，抽离纯渲染、执行与输出模块，挂载懒命令，补测试与文档。按本节原验收命令运行，模块拓扑使用工作区改动在临时目录构造独立快照。冷启动、平台信号、运行时依赖与并行改动的影响以实测记录为准。
+
+#### 独立可执行文件冷启动补充方案
+
+固定版本 Bun 1.4.3 在 Windows 上用实际 CLI 入口与内嵌 worker 编译，普通构建的 11 次元命令均成功且无目录与日志副作用，但耗时 1184–1741 ms。CommonJS 不支持现有入口的顶层 await。按 [Bun 字节码说明](https://bun.com/docs/compiler/bytecode) 试验 ECMAScript Modules（ESM，标准模块）字节码后，根帮助实测 89 ms，耗时仍有波动。构建可能增大可执行文件，需使用同版本编译器与运行时。在原有 build-artifact 服务中统一普通 CLI 的编译选项，build.ts 与 build.local.ts 共同消费。保持 overlay-server 参数原样。验证编译后的帮助、参数校验、真实处理器、运行目录及源代码启动时间。
+
+#### 本轮核验（交协调方复核，未提交）
+
+- 指定 CLI 14 个文件合计 121 项通过，405 次断言。服务端附件、收件箱、权限投影、会话派生和 Bash 进度 5 个文件合计 80 项通过，680 次断言。首次并发执行有 6 个用例或清理钩子超时，单独复测及完整服务端组使用 `--timeout 60000` 通过。Windows 中断测试向隔离子进程内的真实信号处理器投递 SIGINT 事件，核实真实服务器中止、待处理队列保留与旁观者隔离。未验证系统控制台按键投递。
+- SDK、接口文档生成、路由检查、文档检查、包依赖、架构索引及类型检查通过。模块检查器使用临时对象库、临时索引及本轮生产文件，1359 个模块、7500 条运行期边、零环、零禁止依赖、11 个入口导入通过。Knip 6.57.0 唯一报告为并行保护文件 `packages/opencorvus/src/rsi/index.ts`。
+- 启动测试 6 项通过，空目录与已有数据库环境均保持原状。7 组独立进程实测中位数为空 Bun 进程 93.4 ms、源码帮助 135.3 ms、版本 130.7 ms。带运行依赖的 Windows 字节码构建中，13 次元命令 170–616 ms 范围内波动，标准错误流为空，运行目录保持未创建。另验证 `exec` 结构化失败与 `config path`。本机未稳定达成 100 ms 目标。
+- 第三阶段复用 `withTarget`、`selectSession`、`subscribe` 和 `turn`。同一目录的多个观察者共享事件连接，交互模式可通过 `present` 接收权限选择及问题原文，使用生成客户端响应。当前无提示词的续聊和派生返回会话标识。
+- **主代理独立复核与视觉微调（2026-12-20）**：
+  - 独立复跑 15 组 CLI 与实时 Shell 进度测试套件（含新增 `terminal-render.test.ts`、`headless.test.ts`、`commands-sota.test.ts` 与 `bash-live-progress.test.ts`）：**124 pass / 0 fail / 409 assertions**（空与预置 SQLite 运行目录启动延迟低至 **64–77 ms**）。
+  - 独立复跑全部仓库门禁：`api:routes-check`（41 文件 / 12 流）、`docs:check`（459 操作 / 28 组）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）、`typecheck` 全部通过；`check:dead-code` 对全部本轮文件 0 违例（仅剩余受保护并行文件 `packages/opencorvus/src/rsi/index.ts`）。
+  - 实测隔离 `opencorvus --help` 与 `opencorvus status --json` 时发现 `completion` 帮助描述列宽为 26 与其他命令 33 不一致，已在 `src/cli/registry.ts` 统一对齐为 33 列；逐项复核 `config.ts` / `effective.ts` / `authority.ts` 托管策略防越权与 `shell/output.ts` 跨边界密钥脱敏逻辑，并通过精准暂存集上的 `check:module-topology -- --index` 门禁。

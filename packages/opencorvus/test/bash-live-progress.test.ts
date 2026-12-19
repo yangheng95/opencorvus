@@ -12,11 +12,13 @@ describe("Bash live durable progress", () => {
     expect({ first, second }).toEqual({
       first: {
         output: boundedPrefix + "\n\n...",
+        tail: "x".repeat(LIVE_OUTPUT_PREVIEW_BYTES),
         output_bytes: 30_001,
         description: "CUDA training",
       },
       second: {
         output: boundedPrefix + "\n\n...",
+        tail: "x".repeat(LIVE_OUTPUT_PREVIEW_BYTES),
         output_bytes: 30_007,
         description: "CUDA training",
       },
@@ -53,9 +55,10 @@ describe("Bash live durable progress", () => {
     expect({ decoded, bytes: accumulator.outputBytes, metadata: accumulator.metadata("split"), bounded }).toEqual({
       decoded: "训练",
       bytes: encoded.length,
-      metadata: { output: "训练", output_bytes: encoded.length, description: "split" },
+      metadata: { output: "训练", tail: "训练", output_bytes: encoded.length, description: "split" },
       bounded: {
         output: "训".repeat(Math.floor((LIVE_OUTPUT_PREVIEW_BYTES - Buffer.byteLength("\n\n...")) / 3)) + "\n\n...",
+        tail: "训".repeat(Math.floor(LIVE_OUTPUT_PREVIEW_BYTES / 3)),
         output_bytes: Buffer.byteLength(cjk, "utf8"),
         description: "CJK",
       },

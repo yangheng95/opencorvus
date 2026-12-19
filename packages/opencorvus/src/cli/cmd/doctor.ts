@@ -2,6 +2,7 @@ import { ExitCode } from "../exit"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { EOL } from "os"
+import { targetOptions } from "./run"
 import { cmd } from "./cmd"
 import type { Capability } from "../../platform/capability"
 
@@ -23,7 +24,7 @@ function show(report: Capability.Report) {
 export const DoctorCommand = cmd({
   ...commands.doctor,
   builder: (yargs: Argv) => {
-    return yargs
+    return yargs.options(targetOptions)
       .option("json", {
         describe: "print doctor report as JSON",
         type: "boolean",
@@ -38,8 +39,8 @@ export const DoctorCommand = cmd({
       })
   },
   handler: async (args) => {
-    const { Capability } = await import("../../platform/capability")
-    const report = await Capability.collect(Boolean(args.refresh))
+    const { diagnose } = await import("../execution/diagnostics")
+    const report = await diagnose(args)
     if (args.json) {
       process.stdout.write(JSON.stringify(report, null, 2) + EOL)
     } else {

@@ -23,9 +23,9 @@ test("root command groups give each workflow a stable home", () => {
     "Maintenance & Debug",
   ])
   expect(groups.map(([, ...rows]) => rows.map((row) => row.trim().split(" ")[0]))).toEqual([
-    ["run", "github", "pr"],
-    ["session", "export", "import", "stats"],
-    ["auth", "models", "mcp", "doctor", "sandbox"],
+    ["run", "review", "github", "pr"],
+    ["resume", "fork", "session", "export", "import", "stats"],
+    ["config", "status", "auth", "models", "mcp", "doctor", "sandbox"],
     ["serve", "acp", "mission", "task", "ledger", "permission", "question"],
     ["upgrade", "uninstall", "db", "debug", "generate", "completion"],
   ])

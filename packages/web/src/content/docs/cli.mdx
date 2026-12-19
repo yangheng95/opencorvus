@@ -35,31 +35,43 @@ opencorvus serve [flags]
 
 Set `OPENCORVUS_SERVER_PASSWORD` via environment variable, not a CLI flag.
 
-### `opencorvus run`
+### `opencorvus run`, `exec` and `-p`
 
-Runs a task from the command line.
+Run one headless turn. The root `-p` or `--print` shortcut accepts the same flags as `run`. Piped input follows the prompt on a new line.
 
 ```bash
-opencorvus run "Add unit tests for src/foo.ts" [flags]
+opencorvus exec "Explain this module" -f src/main.ts
+git diff | opencorvus -p "Review this patch" -q
+opencorvus run "Summarize" --output-schema report.schema.json -o report.json
 ```
 
-| flag                    | purpose                                               |
-| ----------------------- | ----------------------------------------------------- | ------------------------------------------ |
-| `--command CMD`         | Run `CMD` and use message arguments as command args   |
-| `--continue`, `-c`      | Continue the last session                             |
-| `--session ID`, `-s ID` | Continue a specific session                           |
-| `--fork`                | Fork before continuing a session                      |
-| `--share`               | Produce a share link                                  |
-| `--model MODEL`, `-m`   | Use `provider/model` for the session                  |
-| `--agent NAME`          | Use a named agent                                     |
-| `--format <format>` (`default` or `json`)                             | Select formatted output or raw JSON events |
-| `--file PATH`, `-f`     | Attach files to a message or a registered command     |
-| `--title TITLE`         | Set the session title                                 |
-| `--attach URL`          | Attach to a running OpenCorvus server                 |
-| `--dir PATH`            | Run in a directory; remote path when using `--attach` |
-| `--port PORT`           | Local server port                                     |
-| `--variant VALUE`       | Provider-specific reasoning variant                   |
-| `--thinking`            | Show thinking blocks                                  |
+| Options | Effect |
+| --- | --- |
+| `-c`, `--continue`, `--last` or `-s ID`, `--session ID` | Select the latest active assistant root or a specific session. |
+| `--fork`, `--worktree`, `--title [text]` | Fork the selected conversation, optionally in a new Git worktree. Omit the title value to derive it. |
+| `-m`, `--model provider/model`, `--agent`, `--variant` | Select a model, primary assistant and reasoning variant. |
+| `-f`, `--file`, `-i`, `--image` | Attach local paths. Remote runs upload the bytes to the server. |
+| `--attach URL`, `--url URL`, `-C`, `--cd`, `--dir` | Use a running server and select its workspace. The directory defaults to the current working directory. |
+| `--command NAME` | Run a named command with the prompt as arguments. |
+| `--preset`, `--permission-mode`, `--sandbox` | Save a session override subject to managed policy. Presets are `read-only`, `auto`, `full-access`. Explicit authorization (`ask`, `workspace_auto`, `full_access`) and sandbox (`read-only`, `workspace-write`, `full-access`) fields take precedence. |
+| `--format default`, `--format json` | Write the final answer to standard output or emit one JSON event per line, ending in `result` or `error`. |
+| `--output-schema FILE`, `-o`, `--output-last-message FILE` | Validate a structured result against a JSON Schema or atomically save the final result. Schema output cannot be combined with `--command`. |
+| `--thinking`, `--show-usage`, `--no-stream`, `-q`, `--quiet` | Include reasoning or usage, hide intermediate updates, or silence discretionary progress on standard error. Model requests still stream. |
+| `--color auto\|always\|never` | Control terminal color. Automatic mode honors `NO_COLOR` and `FORCE_COLOR`. |
+
+### Review, resume and fork
+
+- `opencorvus review [prompt..]` runs the review command. Choose one of `--uncommitted` (default), `--base BRANCH` (merge base through HEAD) or `--commit SHA`.
+- `opencorvus resume [sessionID] [prompt..]` selects an active assistant conversation. Use the terminal picker, `--last`, or `--all` to search across projects. Use `-p` for headless output.
+- `opencorvus fork [sessionID] [prompt..]` accepts `--last`, `--through ID` (inclusive) or `--before ID` (exclusive), `--title`, `--worktree`, `--settled-only` and `--json`. Without a prompt, resume and fork return the session identity.
+
+These commands accept `--model`, `--variant`, `--format`, `--attach`, `--dir`, `--thinking`, `--color` and `-o`.
+
+### Configuration and diagnostics
+
+- `opencorvus config show|get KEY|set KEY VALUE|unset KEY|path|edit|validate` supports dotted keys, `--project`, `--global` and `--json`. Writes default to the project and preserve comments. Output redacts credentials. Set `VISUAL` or `EDITOR` for editing.
+- `opencorvus status` reports workspace, branch, server, connected providers, model, sandbox, integrations and pending interactions.
+- `opencorvus doctor [--refresh] [--strict]` checks terminal, workspace, database, providers and local desktop capabilities. Strict mode treats warnings as failures. Both diagnostics accept `--json`, `--attach` and `-C`.
 
 ### `opencorvus auth`
 
@@ -116,11 +128,7 @@ Run any command with `--help` for its exact options.
 
 ## Exit codes
 
-The CLI sets exit code `1` for fatal runtime errors. Successful runs exit with `0`; interrupted processes use the runtime's signal handling.
-
-:::note
-Earlier drafts planned dedicated config and task-failure exit codes. They are not implemented in the current CLI.
-:::
+Success returns `0`, runtime failure `1`, interaction required `3`, structured output failure `4` and interruption `130`. Use the reported session and request IDs to investigate an approval or question in an interactive client.
 
 ## Shell completion
 

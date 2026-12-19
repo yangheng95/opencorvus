@@ -597,7 +597,7 @@ async function runAttached(directory: string, args: readonly string[], piped = "
   }
 }
 
-test("run streams only text as reply deltas and delivers requested reasoning with its stored identity", async () => {
+test("run streams reply deltas and delivers requested reasoning with its stored identity", async () => {
   await scope(async ({ session, directory }) => {
     const { exit, stdout, stderr } = await runAttached(directory, ["Review notes.", "--session", session.id, "--thinking"])
     expect(exit, stderr || stdout).toBe(0)
@@ -716,9 +716,8 @@ test.each([
     expect(request).toMatchObject({ model: model.modelID, stream: true })
     const content = request.messages.findLast(item => item.role === "user")?.content
     if (mode === "file only") {
-      const text = `Host-provided file context (not a model tool call): ${JSON.stringify({ filePath: path.join(directory, filename) })}`
-      expect(stored.saved.parts).toMatchObject([{ type: "text", kind: "context", text }, { type: "file", filename }])
-      expect(content).toBe(text)
+      expect(stored.saved.parts).toMatchObject([{ type: "file", filename, url:stored.file.url }])
+      expect(content).toBe(`[Attached audio/wav] "${filename}"; read/write: attachment:${stored.file.id}/file/0 (original reference only; this model does not support audio input)`)
     } else {
       expect(stored.saved.parts).toContainEqual(expect.objectContaining({ type: "text", text: expected }))
       expect(content).toContainEqual({ type: "text", text: expected })

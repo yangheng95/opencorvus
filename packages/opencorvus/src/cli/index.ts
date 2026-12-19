@@ -22,7 +22,7 @@ function usage() {
 }
 
 function rootHelp() {
-  const lines = [usage(), "", "Options"]
+  const lines = [usage(), "", "Options", "  -p, --print               run a headless turn (same flags as run)"]
   for (const [key, option] of Object.entries({ help, version, ...options })) {
     const alias = "alias" in option ? "-" + option.alias + ", " : "    "
     const value = "type" in option && option.type === "string" ? " <value>" : ""
@@ -36,6 +36,17 @@ export async function runCli(args = process.argv.slice(2)) {
   if (args.length === 1) {
     if (args[0] === "--version" || args[0] === "-" + version.alias) return console.log(VERSION)
     if (args[0] === "--help" || args[0] === "-" + help.alias) return console.log(rootHelp())
+  }
+  // Only a root print flag selects headless execution. Preserve subcommand
+  // options (including resume -p) and literal values following --.
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!
+    if (arg === "--" || !arg.startsWith("-")) break
+    if (arg === "-p" || arg === "--print") {
+      args = ["run", ...args.slice(0,index), ...args.slice(index+1)]
+      break
+    }
+    if (["--profile","--log-level","--format","--model","-m","-C","--dir","--cd","--attach","--url","--color","--agent","--variant"].includes(arg)) index++
   }
   const { default: yargs } = await import("yargs")
   let reportFailure: ((error: unknown) => Promise<string>) | undefined

@@ -2,6 +2,8 @@ import z from "zod"
 import { EOL } from "os"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { renderLogo } from "./logo"
+import { capabilities, type ColorPolicy } from "./terminal/capabilities"
+import { renderMarkdown } from "./terminal/markdown"
 
 export namespace UI {
   export const CancelledError = NamedError.create("UICancelledError", z.void())
@@ -64,7 +66,7 @@ export namespace UI {
     println(Style.TEXT_DANGER_BOLD + "Error: " + Style.TEXT_NORMAL + message)
   }
 
-  export function markdown(text: string): string {
-    return text
+  export function markdown(text: string, color: ColorPolicy = "auto"): string {
+    return renderMarkdown(text, capabilities(process.stderr, color))
   }
 }

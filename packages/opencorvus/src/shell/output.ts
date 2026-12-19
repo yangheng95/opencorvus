@@ -8,13 +8,20 @@ import {
   LIVE_PROGRESS_MIN_INTERVAL_MS,
   OUTPUT_TRUNCATION_MARKER,
   liveOutputPreview,
+  liveOutputTail,
 } from "@/tool/live-metadata-sink"
+
+import { ProviderError } from "@/provider/error"
+
+function redactProgress(text: string) {
+  return ProviderError.redactSensitiveProviderText(redactInlinePayloads(text))
+}
 
 const MAX_METADATA_LENGTH = 30_000
 export const SHELL_LIVE_PROGRESS_MIN_BYTES = 64 * 1_024
 
 export function shellMetadataOutput(output: string): string {
-  const safe = redactInlinePayloads(output)
+  const safe = redactProgress(output)
   if (safe.length <= MAX_METADATA_LENGTH) return safe
   let end = MAX_METADATA_LENGTH
   if (splitsSurrogatePair(safe, end)) end -= 1
@@ -28,12 +35,14 @@ export function shellLiveProgressMetadata(
   outputBytes: number,
   description?: string,
   knownPreviewBytes?: number,
+  tail = preview,
 ) {
-  const safe = redactInlinePayloads(preview)
+  const safe = redactProgress(preview)
   const previewBytes = knownPreviewBytes ?? Buffer.byteLength(preview, "utf8")
   const safeBytes = safe === preview ? previewBytes : Buffer.byteLength(safe, "utf8")
   return {
     output: liveOutputPreview(safe, outputBytes > previewBytes, safeBytes),
+    tail: liveOutputTail(tail === preview ? safe : redactProgress(tail)),
     output_bytes: outputBytes,
     description,
   }
@@ -64,13 +73,20 @@ export class ShellOutputAccumulator {
   private previewValue = ""
   private previewBytes = 0
   private previewFull = false
+  private tailWindow = ""
 
   constructor(maxRetainedChars = MAX_RETAINED_SHELL_OUTPUT_CHARS) {
     this.maxRetainedChars = Math.max(1024, maxRetainedChars)
   }
 
   private appendPreview(text: string): void {
-    if (!text || this.detached || this.previewFull) return
+    if (!text || this.detached) return
+    // Retain one extra preview of context so credentials crossing the visible
+    // cut are redacted before clipping. Never retain a partial leading token.
+    const window = this.tailWindow + text
+    const cut = window.length - 2 * LIVE_OUTPUT_PREVIEW_BYTES
+    this.tailWindow = cut <= 0 ? window : window.slice(cut).replace(/^\S+/, "")
+    if (this.previewFull) return
     const nextRaw = this.previewValue + text
     const nextBytes = this.previewBytes + Buffer.byteLength(text, "utf8")
     if (nextBytes <= LIVE_OUTPUT_PREVIEW_BYTES) {
@@ -85,7 +101,7 @@ export class ShellOutputAccumulator {
   }
 
   metadata(description?: string) {
-    return shellLiveProgressMetadata(this.previewValue, this.outputBytes, description, this.previewBytes)
+    return shellLiveProgressMetadata(this.previewValue, this.outputBytes, description, this.previewBytes, this.tailWindow)
   }
 
   /** A first decoded chunk, then real byte growth or elapsed time with new output. */
@@ -161,6 +177,7 @@ export class ShellOutputAccumulator {
   /** Release retained stream buffers after background handoff while keeping UTF-8 decoders alive. */
   detach(): void {
     this.detached = true
+    this.tailWindow = ""
     this.previewValue = ""
     this.previewBytes = 0
     for (const value of [this.streams.stdout, this.streams.stderr]) {

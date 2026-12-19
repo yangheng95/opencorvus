@@ -11094,6 +11094,10 @@ export type CommandListData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    /**
+     * Strict HTTP query boolean. Accepts only "true" or "false".
+     */
+    catalog?: "true" | "false"
   }
   url: "/command"
 }
@@ -11125,7 +11129,18 @@ export type CommandListResponses = {
   /**
    * List of commands
    */
-  200: Array<Command>
+  200:
+    | Array<Command>
+    | Array<{
+        arguments?: Array<{
+          description?: string
+          name: string
+          required?: boolean
+        }>
+        description?: string
+        hints: Array<string>
+        name: string
+      }>
 }
 
 export type CommandListResponse = CommandListResponses[keyof CommandListResponses]
@@ -28920,7 +28935,9 @@ export type SessionUpdateResponses = {
 export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateResponses]
 
 export type SessionAbortData = {
-  body?: never
+  body?: {
+    clearInbox?: boolean
+  }
   path: {
     sessionID: string
   }
@@ -29382,6 +29399,7 @@ export type SessionConfigUpdateData = {
       } | null
     } | null
     model?: string | null
+    permission_mode?: "full_access" | "workspace_auto" | "ask" | null
     prompt?: {
       [key: string]: string | null
     } | null
@@ -29401,6 +29419,10 @@ export type SessionConfigUpdateData = {
         variant?: string | null
       } | null
     } | null
+    sandbox?: {
+      mode?: "read-only" | "workspace-write" | "full-access" | null
+    } | null
+    security_preset?: "read-only" | "auto" | "full-access" | null
     skill_mounts?: {
       [key: string]: {
         [key: string]: {
@@ -31098,6 +31120,7 @@ export type SessionInboxEnqueueData = {
     }
     parts: Array<TextPartInput | FilePartInput>
     requestID?: string
+    variant?: string
     wakeup?: boolean
   }
   path: {

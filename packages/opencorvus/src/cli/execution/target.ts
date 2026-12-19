@@ -1,0 +1,42 @@
+import { createOpenCorvusClient, type OpenCorvusClient } from "@opencorvus-ai/sdk"
+import { stat } from "node:fs/promises"
+import { attach, attachDirectory } from "../cmd/attach"
+import { inProcessRunClientOptions } from "../cmd/run-client"
+
+export type Target = {
+  directory: string
+  remote: boolean
+  sdk: OpenCorvusClient
+  at(directory: string): Target
+}
+
+function bind(directory: string, remote: boolean, create: (directory: string) => OpenCorvusClient) {
+  const targets = new Map<string, Target>()
+  function at(directory: string): Target {
+    let target = targets.get(directory)
+    if (!target) {
+      target = { directory, remote, sdk: create(directory), at }
+      targets.set(directory, target)
+    }
+    return target
+  }
+  return at(directory)
+}
+
+export async function withTarget<T>(
+  args: { attach?: string; url?: string; dir?: string },
+  execute: (target: Target) => Promise<T>,
+) {
+  const directory = attachDirectory(args.dir)
+  const url = args.attach ?? args.url
+  if (url) return execute(bind(directory, true, (dir) => attach({ url, dir }).client))
+  if (!(await stat(directory).catch(() => undefined))?.isDirectory())
+    throw new Error("Failed to change directory to " + directory)
+  const { bootstrap } = await import("../bootstrap")
+  const { createInProcessFetch } = await import("@/server/in-process-client")
+  return bootstrap(directory, () =>
+    execute(
+      bind(directory, false, (dir) => createOpenCorvusClient(inProcessRunClientOptions(dir, createInProcessFetch()))),
+    ),
+  )
+}

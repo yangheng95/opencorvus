@@ -40,11 +40,15 @@ export function isJsonRun(args: string[]): boolean {
       command ??= arg
     }
   }
-  return format === "json" && (print || command === "run" || command === "exec")
+  return format === "json" && (print || ["run","exec","fork","resume","review"].includes(command ?? ""))
 }
 
 export function runErrorObject(cause: unknown): { name: string; data: Record<string, unknown> } {
   if (cause instanceof NamedError) return cause.toObject()
+  if (cause && typeof cause === "object" && "success" in cause && cause.success === false &&
+      "data" in cause && cause.data && typeof cause.data === "object" && "message" in cause.data) {
+    return {name:"BadRequestError",data:{message:cause.data.message}}
+  }
   if (
     cause &&
     typeof cause === "object" &&

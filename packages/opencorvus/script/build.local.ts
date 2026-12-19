@@ -19,7 +19,7 @@ import {
   artifactBrowserNodeRuntimeModules,
   artifactBrowserNodeExecutableName,
   artifactCompileDefines,
-  artifactEntrypoints,
+  artifactBundleOptions,
   artifactExecutableName,
   artifactExternalModules,
   artifactHostCanProvideNodeRuntime,
@@ -374,7 +374,7 @@ for (const item of targets) {
     sourcemap: artifactSourcemap(),
     external: artifactExternalModules(),
     compile: compile as any,
-    entrypoints: artifactEntrypoints(buildFlavor),
+    ...artifactBundleOptions(buildFlavor),
     plugins: embeddedOverlayUi ? [embeddedOverlayUi.plugin] : [],
     define: artifactCompileDefines({
       version: Script.version,

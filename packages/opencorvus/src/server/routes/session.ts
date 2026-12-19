@@ -800,9 +800,11 @@ async function validateSessionConfigBase(config: Config.Info) {
 function sessionConfig(config: Config.Info, overlay: Config.Overlay): z.output<typeof SessionConfigResponse> {
   return {
     config,
-    origin: originTree(config, overlay) as Record<string, unknown>,
+    origin: originTree(config, overlay.security_preset ? { ...overlay, permission_mode: config.permission_mode } : overlay) as Record<string, unknown>,
   }
 }
+
+const AbortBody = z.object({ clearInbox: z.boolean().optional() }).strict()
 
 export const SessionRoutes = lazy(() =>
   new Hono()
@@ -995,7 +997,10 @@ export const SessionRoutes = lazy(() =>
         const sessionID = c.req.valid("param").sessionID
         const patch = c.req.valid("json")
         const projectID = Instance.project.id
-        await Session.assertLineageInProject({ sessionID, projectID })
+        const owner = await Session.assertLineageInProject({ sessionID, projectID })
+        if (Config.hasSecurityOverlay(patch) && (owner.kind !== "assistant" || owner.time.archived !== undefined || owner.parentID)) {
+          return c.json(badRequestBody("Session security requires an active standalone assistant root"), 400)
+        }
         const { session, effective } = await withSessionConfigReferences(() =>
           Session.mergeConfigOverlayInProject({ sessionID, projectID, patch }, async (base, config) => {
             await validateSessionConfigBase(base)
@@ -1011,7 +1016,12 @@ export const SessionRoutes = lazy(() =>
               throw new HTTPException(400, { res: c.json(body, 400), cause: error })
             }
           }),
-        )
+        ).catch(error => {
+          if (error instanceof Config.SecurityConflict) {
+            throw new HTTPException(400, { res: c.json(badRequestBody(error.message), 400), cause: error })
+          }
+          throw error
+        })
         await Promise.all([Provider.reset(), NativeAgentRegistryLifecycle.reset()])
         return c.json(sessionConfig(effective, Config.parseStoredOverlay(session.metadata?.configOverlay)))
       },
@@ -1954,6 +1964,10 @@ export const SessionRoutes = lazy(() =>
         summary: "Abort session",
         description: "Abort an active session and stop any ongoing AI processing or command execution.",
         operationId: "session.abort",
+        requestBody: {
+          required: false,
+          content: { "application/json": { schema: z.toJSONSchema(AbortBody, { target: "openapi-3.0" }) as { type: "object" } } },
+        },
         responses: {
           200: {
             description: "Aborted session",
@@ -1975,11 +1989,14 @@ export const SessionRoutes = lazy(() =>
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
-        const rawBody = await c.req.json().catch(() => undefined)
-        const parsedAbortBody = z
-          .object({ clearInbox: z.boolean().optional() })
-          .strict()
-          .safeParse(rawBody === undefined ? {} : rawBody)
+        const rawBody = await c.req.text()
+        let payload: unknown = {}
+        try {
+          if (rawBody.trim()) payload = JSON.parse(rawBody)
+        } catch {
+          return c.json(badRequestBody("Invalid session abort payload"), 400)
+        }
+        const parsedAbortBody = AbortBody.safeParse(payload)
         if (!parsedAbortBody.success) {
           return c.json(badRequestBody("Invalid session abort payload"), 400)
         }
@@ -2712,6 +2729,7 @@ export const SessionRoutes = lazy(() =>
             wakeup: z.boolean().optional().default(true),
             agent: z.string().optional(),
             model: SessionInbox.ModelSelection.optional(),
+            variant: SessionInbox.EnqueueInput.shape.variant,
             parts: SessionInbox.EnqueueInput.shape.parts,
           })
           .strict(),
@@ -2742,6 +2760,7 @@ export const SessionRoutes = lazy(() =>
             author: "user",
             agent: "mission",
             model: body.model,
+            variant: body.variant,
             parts: body.parts,
             metadata: {
               ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
@@ -2788,6 +2807,7 @@ export const SessionRoutes = lazy(() =>
           sourceKind: "user",
           author: "user",
           agent: identity.agentID,
+          ...(body.variant ? { variant: body.variant } : {}),
           ...(body.model ? { model: body.model } : {}),
           parts: body.parts as unknown as Record<string, unknown>[],
           ...(overlaid.extra ? { metadata: overlaid.extra } : {}),

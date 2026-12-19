@@ -1,6 +1,11 @@
 // Shared by the root registry and commands also mounted by other entry points.
 export const commands = {
-  run: { command: "run [message..]", describe: "run opencorvus with a message" },
+  run: { command: "run [message..]", describe: "run a headless turn (alias: exec)" },
+  review: { command: "review [prompt..]", describe: "review uncommitted changes, a branch or a commit" },
+  resume: { command: "resume [sessionID] [prompt..]", describe: "resume an assistant session" },
+  fork: { command: "fork [sessionID] [prompt..]", describe: "fork an assistant session" },
+  config: { command: "config [action] [key] [value]", describe: "inspect or edit configuration" },
+  status: { command: "status", describe: "show workspace and server status" },
   github: { command: "github", describe: "manage GitHub agent" },
   pr: { command: "pr <number>", describe: "fetch and checkout a GitHub PR branch" },
   session: { command: "session", describe: "manage sessions" },
@@ -10,7 +15,7 @@ export const commands = {
   auth: { command: "auth", describe: "manage credentials" },
   models: { command: "models [provider]", describe: "list all available models" },
   mcp: { command: "mcp", describe: "manage MCP (Model Context Protocol) servers" },
-  doctor: { command: "doctor", describe: "check local desktop capability health" },
+  doctor: { command: "doctor", describe: "diagnose CLI, server and desktop capabilities" },
   serve: { command: "serve", describe: "starts a headless opencorvus server" },
   acp: { command: "acp", describe: "start ACP (Agent Client Protocol) server" },
   mission: { command: "mission", describe: "create, dispatch, and observe Missions on a running server" },

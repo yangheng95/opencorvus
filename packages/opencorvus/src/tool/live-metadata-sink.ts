@@ -13,6 +13,14 @@ export function liveOutputPreview(text: string, omitted = false, bytes = Buffer.
   return prefix + OUTPUT_TRUNCATION_MARKER
 }
 
+/** The tail is clipped after redaction. Skip continuation bytes at the cut. */
+export function liveOutputTail(text: string) {
+  const bytes = Buffer.from(text)
+  let start = Math.max(0, bytes.length - LIVE_OUTPUT_PREVIEW_BYTES)
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++
+  return bytes.toString("utf8", start)
+}
+
 export class ToolLiveMetadataSink<T> {
   private latest?: { value: T }
   private draining?: Promise<void>

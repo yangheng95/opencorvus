@@ -90,6 +90,7 @@ export const HarnessOpSchema = z
         author: z.string().min(1).optional(),
         agent: z.string().min(1).optional(),
         model: HarnessModelRefSchema.optional(),
+        variant: z.string().min(1).optional(),
         metadata: z.record(z.string(), z.unknown()).optional(),
         wakeup: z.boolean().optional(),
       })

@@ -48,6 +48,9 @@ export namespace Command {
     arguments: z.array(PromptArgument),
     template: z.string().optional().describe("Template text for a remote prompt that takes no arguments"),
   })
+  export const CatalogEntry = Metadata.pick({ name: true, description: true, hints: true }).extend({
+    arguments: McpInfo.shape.arguments.optional(),
+  })
   export const Info = z.union([LocalInfo, McpInfo]).meta({ ref: "Command" })
 
   export type Info = z.infer<typeof Info>
