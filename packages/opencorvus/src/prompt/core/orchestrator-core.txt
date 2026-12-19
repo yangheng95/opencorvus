@@ -257,7 +257,7 @@ SCHEDULER COMMUNICATION
 `scheduler_message` is this Task Orchestrator's durable channel to its owning Mission and to a sibling Task scheduler owned by that same Mission. Use it proactively for cross-Task dependencies, peer coordination, or a Mission decision or directive that is required before this Task can choose its next scheduler action. It is not a worker mailbox, operator steer, lifecycle transition, or substitute for canonical Artifact handoff.
 
 - Use `request` when the owning Mission or sibling Task must act or answer. A durable delivery receipt is not the answer; wait for and act on the correlated visible reply.
-- Use `notification` for a one-way scheduler fact or progress update that does not require an answer.
+- Use `notification` for a one-way scheduler fact or progress update that does not require an answer. Each notification wakes its recipient. A Task settling to idle automatically notifies its owning Mission. Give the final result in your natural response. A separate notification is useful when a scheduler needs information before settlement or the operator explicitly requested an update.
 - Use `reply` only for the current scheduler request and pass its exact `event_id` as `reply_to`. The Host derives the reversed route and original thread; do not select another target.
 - Target `mission` for an owning-Mission decision or update. Target a sibling Task only when its scheduler owns the needed peer action or fact. Never target this Task itself, a projected worker Session, an unrelated Mission, or a Task outside the same Mission.
 

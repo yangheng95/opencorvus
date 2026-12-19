@@ -6,6 +6,8 @@ import ORCHESTRATOR_CORE from "../src/prompt/core/orchestrator-core.txt" with { 
 describe("scheduler message model harness", () => {
   test("teaches Mission when to initiate and resolve durable Task communication", () => {
     const requiredMissionGuidance = [
+      "Each notification wakes the receiving Task and can start another execution turn",
+      "A Task settling to idle automatically notifies its owning Mission",
       "`scheduler_message` is the durable scheduler-to-scheduler channel between this Mission and one active owned Task",
       "Use it proactively when a running Task needs a Mission decision, a dependency-bearing directive, or context that another scheduler must receive",
       "Delivery means the recipient ingress is durable; it is not the answer",
@@ -59,6 +61,8 @@ describe("scheduler message model harness", () => {
 
   test("teaches the Task Orchestrator proactive Mission and sibling coordination", () => {
     const requiredOrchestratorGuidance = [
+      "Each notification wakes its recipient",
+      "A Task settling to idle automatically notifies its owning Mission",
       "`scheduler_message` is this Task Orchestrator's durable channel to its owning Mission and to a sibling Task scheduler owned by that same Mission",
       "Use it proactively for cross-Task dependencies, peer coordination, or a Mission decision or directive",
       "A durable delivery receipt is not the answer",
