@@ -4670,7 +4670,7 @@
   "rsi.policy.auto_evolve_label": "自动学习",
   "rsi.policy.auto_evolve_description": "使用已授权的开发样本提炼技能并评测变更。调用计入预算。人工审批前，目标模型至少要有 {{count}} 个开发家族和 {{count}} 个独立留出家族。",
   "rsi.policy.daily_budget_label": "每日自进化预算上限（USD）",
-  "rsi.policy.daily_budget_description": "今日已消耗 ${{spent}} USD；达到上限后自动暂停后台演化，不影响常规对话与任务。",
+  "rsi.policy.daily_budget_description": "今日已用 {{spent}}，已保存上限为 {{limit}}。系统会拦截预估费用超出余额的调用。报价为零的调用仍可运行。",
   "rsi.policy.invalid_budget": "请输入大于或等于 0 的有效预算数值。",
   "rsi.policy.saved": "自进化治理策略已保存。",
   "rsi.rollback.label": "恢复版本",

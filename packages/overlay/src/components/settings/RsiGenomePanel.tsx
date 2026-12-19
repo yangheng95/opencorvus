@@ -1,3 +1,4 @@
+import { createStore } from "solid-js/store"
 import { Key } from "@solid-primitives/keyed"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
@@ -457,8 +458,11 @@ export default function RsiGenomePanel() {
       detail: operationDetail(op),
     })
   }
-  let budgetEditing = false
-  const [budgetDraft, setBudgetDraft] = createSignal("")
+  const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
+  const budgetKey = () => draftKey(view(0), "dailyBudgetUsd")
+  const usd = createMemo(
+    () => new Intl.NumberFormat(localeTag(), { style: "currency", currency: "USD", maximumFractionDigits: 6 }),
+  )
   const [diffState, setDiffState] = createSignal<DiffLoadState>({ status: "idle" })
   const [assetFilter, setAssetFilter] = createSignal("")
   const [assetState, setAssetState] = createSignal<AssetEditorState>({ status: "idle" })
@@ -557,10 +561,7 @@ export default function RsiGenomePanel() {
         if (trackedOperation || data.operations.some(pending)) poll = setTimeout(refresh, 3000)
         const pointer = activeScope === "project" ? data.project : data.global
         if (!pointer) throw new Error(t("rsi.operation.refresh"))
-        batch(() => {
-          setOverviewState({ status: "ready", data })
-          if (!budgetEditing) setBudgetDraft(String(pointer.dailyBudgetUsd))
-        })
+        setOverviewState({ status: "ready", data })
       })
       .catch((error) => {
         if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
@@ -576,7 +577,6 @@ export default function RsiGenomePanel() {
     trackedOperation = undefined
     ++diffRequestSeq
     ++logsSequence
-    budgetEditing = false
     setBusyAction(null)
     setActionBanner(null)
     setDiffState({ status: "idle" })
@@ -596,6 +596,15 @@ export default function RsiGenomePanel() {
     const data = readyData()
     if (!data) return null
     return effectiveScope() === "project" ? data.project : data.global
+  })
+
+  const budgetValue = createMemo(() => {
+    const pointer = activePointer()
+    if (!pointer) return
+    const raw = (budgets[budgetKey()] ?? String(pointer.dailyBudgetUsd)).trim()
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return
+    const amount = Number(raw)
+    if (Number.isFinite(amount)) return amount
   })
 
   function view(requestSequence: number): RsiViewIdentity {
@@ -1051,20 +1060,10 @@ export default function RsiGenomePanel() {
               </Show>
               <SettingsSurface class="rsi-genome-card-list">
                 <span>
-                  {t("rsi.operation.reserved")}{" "}
-                  {new Intl.NumberFormat(localeTag(), {
-                    style: "currency",
-                    currency: "USD",
-                    maximumFractionDigits: 6,
-                  }).format(pointer().reservedBudgetUsd)}
+                  {t("rsi.operation.reserved")} {usd().format(pointer().reservedBudgetUsd)}
                 </span>
                 <strong>
-                  {t("rsi.operation.pending")}{" "}
-                  {new Intl.NumberFormat(localeTag(), {
-                    style: "currency",
-                    currency: "USD",
-                    maximumFractionDigits: 6,
-                  }).format(pointer().uncertainMicro / 1e6)}
+                  {t("rsi.operation.pending")} {usd().format(pointer().uncertainMicro / 1e6)}
                 </strong>
                 <For each={data().plans.slice(0, 4)}>
                   {(plan) => (
@@ -1097,13 +1096,7 @@ export default function RsiGenomePanel() {
                         </Badge>
                         <span title={operation().reasonCode}>{operationDetail(operation())}</span>
                         <code>{operation().operationID.slice(0, 8)}</code>
-                        <span>
-                          {new Intl.NumberFormat(localeTag(), {
-                            style: "currency",
-                            currency: "USD",
-                            maximumFractionDigits: 6,
-                          }).format(operation().costMicro / 1e6)}
-                        </span>
+                        <span>{usd().format(operation().costMicro / 1e6)}</span>
                         <Show when={operation().state === "running" || operation().state === "queued"}>
                           <Button
                             tone="neutral"
@@ -1239,7 +1232,7 @@ export default function RsiGenomePanel() {
                       <Switch
                         checked={pointer().autoEvolveEnabled}
                         disabled={Boolean(busyAction())}
-                        ariaLabel={t("rsi.policy.auto_evolve_label")}
+                        aria-label={t("rsi.policy.auto_evolve_label")}
                         onChange={(checked) =>
                           void runAction("toggle-auto", async () => {
                             await updateRsiPolicy({
@@ -1265,7 +1258,7 @@ export default function RsiGenomePanel() {
                         <Switch
                           checked={pointer().projectAutoActivation}
                           disabled={!!busyAction() || !pointer().autoEvolveEnabled}
-                          ariaLabel={t("rsi.policy.projectActivation")}
+                          aria-label={t("rsi.policy.projectActivation")}
                           onChange={(checked) =>
                             void runAction("project-activation", async () => {
                               await updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked })
@@ -1279,44 +1272,43 @@ export default function RsiGenomePanel() {
                   <SettingsRow
                     title={t("rsi.policy.daily_budget_label")}
                     desc={t("rsi.policy.daily_budget_description", {
-                      spent: pointer().spentTodayUsd.toLocaleString(localeTag(), {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 6,
-                      }),
+                      spent: usd().format(pointer().spentTodayUsd),
+                      limit: usd().format(pointer().dailyBudgetUsd),
                     })}
                     align="center"
                     actions={
                       <div class="rsi-genome-inline-control">
-                        <TextField.Root size="sm">
+                        <TextField.Root size="sm" invalid={budgetValue() === undefined}>
                           <TextField.Input
-                            onFocus={() => {
-                              budgetEditing = true
-                            }}
-                            onBlur={() => {
-                              budgetEditing = false
-                            }}
-                            value={budgetDraft()}
+                            inputMode="decimal"
+                            disabled={busyAction() === "save-budget"}
+                            value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
                             aria-label={t("rsi.policy.daily_budget_label")}
-                            onInput={(e) => setBudgetDraft(e.currentTarget.value)}
+                            onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
                           />
+                          <Show when={budgetValue() === undefined}>
+                            <TextField.ErrorMessage role="alert">
+                              {t("rsi.policy.invalid_budget")}
+                            </TextField.ErrorMessage>
+                          </Show>
                         </TextField.Root>
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           tone="neutral"
-                          disabled={Boolean(busyAction())}
+                          disabled={Boolean(busyAction()) || budgetValue() === undefined}
                           data-ui="rsi-save-budget"
                           onClick={() =>
                             void runAction("save-budget", async () => {
-                              const parsed = Number.parseFloat(budgetDraft())
-                              if (!Number.isFinite(parsed) || parsed < 0) {
-                                throw new Error(t("rsi.policy.invalid_budget"))
-                              }
+                              const key = budgetKey()
+                              const parsed = budgetValue()
+                              if (parsed === undefined) return
                               await updateRsiPolicy({
                                 ...identity(effectiveScope()),
                                 dailyBudgetUsd: parsed,
                               })
+                              setBudget(key, undefined)
                               return t("rsi.policy.saved")
                             })
                           }

@@ -4670,7 +4670,7 @@
   "rsi.policy.auto_evolve_label": "Automatic learning",
   "rsi.policy.auto_evolve_description": "Evaluate changes using authorized development samples. Requests count toward the budget. Before manual approval the target model needs at least {{count}} development families and {{count}} independent holdout families.",
   "rsi.policy.daily_budget_label": "Daily self-evolution budget ceiling (USD)",
-  "rsi.policy.daily_budget_description": "Spent today: ${{spent}} USD. Background evolution pauses automatically when the daily ceiling is reached.",
+  "rsi.policy.daily_budget_description": "Spent {{spent}} today against a saved limit of {{limit}}. Requests above the remaining budget are blocked. Requests quoted at zero can still run.",
   "rsi.policy.invalid_budget": "Enter a valid non-negative USD budget amount.",
   "rsi.policy.saved": "Self-evolution governance policy saved.",
   "rsi.rollback.label": "Restore a version",
