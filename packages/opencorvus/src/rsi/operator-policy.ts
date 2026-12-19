@@ -67,6 +67,10 @@ export function resolveTriggerPolicy(
   return policy
 }
 
+export function globalProjectMinimum(meta: GenomeMetaPolicy) {
+  return Math.max(evolutionLimits.minProjects, meta.min_cross_project_count_for_global)
+}
+
 export function evolutionPolicy(operator: OperatorPolicy, daily: number, meta: GenomeMetaPolicy) {
   return {
     maxCost: Math.min(
@@ -82,7 +86,7 @@ export function evolutionPolicy(operator: OperatorPolicy, daily: number, meta: G
         (!operator.allowedModules || operator.allowedModules.includes(k)) &&
         (!meta.allowed_modules || meta.allowed_modules.includes(k)),
     ),
-    minProjects: Math.max(evolutionLimits.minProjects, meta.min_cross_project_count_for_global),
+    minProjects: globalProjectMinimum(meta),
     allowBuiltinToolEvolution: operator.allowBuiltinToolEvolution === true,
   }
 }

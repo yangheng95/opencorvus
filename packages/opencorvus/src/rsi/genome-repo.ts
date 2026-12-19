@@ -9,7 +9,7 @@ import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
 import { RsiBudgetLedger } from "./budget-ledger"
 import { deployment, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
-import { assessAutoEvolutionTrigger, completedEvolutionCycle } from "./learning-queue"
+import { completedEvolutionCycle } from "./learning-queue"
 import { RsiOperationTable, RsiActivationTable } from "./rsi.sql"
 import { changedHookRisk, DeclarativeHooksFileSchema } from "@/hooks/matcher"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
@@ -28,7 +28,7 @@ import {
   GenomeMicroToolSpecSchema,
   GenomeRepositoryCorruptError,
   RsiGenerationItemSchema,
-  RsiPointerSummarySchema,
+  RsiPointerStateSchema,
   triggerLimits,
   classifyGenomeAssetPath,
   rsiScopeKey,
@@ -36,7 +36,7 @@ import {
   type GenomeMetaPolicy,
   type RsiAssetKind,
   type RsiGenerationItem,
-  type RsiPointerSummary,
+  type RsiPointerState,
   type RsiScope,
   type RsiTier,
 } from "./types"
@@ -601,7 +601,7 @@ export namespace GenomeRepository {
   export async function ensureInitialized(input: {
     scope: RsiScope
     projectID?: string | null
-  }): Promise<RsiPointerSummary> {
+  }): Promise<RsiPointerState> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
     const dir = repoPath(input.scope, projectID)
@@ -668,7 +668,7 @@ export namespace GenomeRepository {
     return GenomeTreeCache.readTreeSync(input)
   }
 
-  export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerSummary | undefined {
+  export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined {
     const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
     if (scope === "project" && !normalizedProjectID) return undefined
     if (!fsSync.existsSync(Database.Path())) {
@@ -690,7 +690,7 @@ export namespace GenomeRepository {
         sql`SELECT count(*) FILTER(WHERE ${completedEvolutionCycle}) n,max(updated_ms) t FROM rsi_operation WHERE scope_key=${scopeKey}`,
       )!
       const health = healthStats(db, current.activationID)
-      return RsiPointerSummarySchema.parse({
+      return RsiPointerStateSchema.parse({
         scopeKey,
         scope: row.project_id ? "project" : "global",
         projectID: row.project_id,
@@ -708,7 +708,6 @@ export namespace GenomeRepository {
         allowBuiltinToolEvolution: row.policy.allowBuiltinToolEvolution === true,
         triggerLimits,
         triggerPolicy: resolveTriggerPolicy(row.policy as unknown as OperatorPolicy),
-        triggerReadiness: assessAutoEvolutionTrigger(db, scopeKey),
         dailyBudgetUsd: row.daily_micro / 1e6,
         spentTodayUsd: budget.cost / 1e6,
         reservedBudgetUsd: budget.pending / 1e6,
@@ -726,7 +725,7 @@ export namespace GenomeRepository {
 
   export function toGenerationItem(
     row: typeof RsiGenomeGenerationTable.$inferSelect,
-    pointer?: RsiPointerSummary,
+    pointer?: RsiPointerState,
   ): RsiGenerationItem {
     return RsiGenerationItemSchema.parse({
       scopeKey: row.scope_key,

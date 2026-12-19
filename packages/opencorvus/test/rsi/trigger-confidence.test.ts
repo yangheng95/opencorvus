@@ -3,7 +3,7 @@ import { Database, sql } from "../../src/storage/db"
 import { Instance } from "../../src/project/instance"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
-import { assessAutoEvolutionTrigger, enqueueLearning } from "../../src/rsi/learning-queue"
+import { assessAutoEvolutionTrigger, enqueueLearning, scheduleAutomaticEvolution } from "../../src/rsi/learning-queue"
 import { RsiOperationStore } from "../../src/rsi/operation-store"
 import { RsiFrictionEventTable, RsiOperationTable } from "../../src/rsi/rsi.sql"
 import { ProjectTable } from "../../src/project/project.sql"
@@ -372,10 +372,33 @@ test("global automatic evolution ignores stale historical clusters and requires 
     recurringSignals: 3,
     freshSignals: 1,
   })
+
+  const triggerTime = freshAt + 6000
+  const cancelled = Database.immediateTransaction((db) => {
+    const { scheduled } = scheduleAutomaticEvolution(db, {
+      scope: "global",
+      projectID: null,
+      mode: "evolve",
+      now: triggerTime,
+    })
+    RsiOperationStore.cancel(db, scheduled!.id, "global")
+    return RsiOperationStore.row(db, scheduled!.id)
+  })
+  expect(cancelled.state).toBe("cancelled")
+  expect(GenomeRepository.getPointerSync("global")?.cycleCounter).toBe(1)
+  const cooling = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: triggerTime + HOUR_MS }))
+  expect(cooling).toMatchObject({
+    reason: "cooldown_active",
+    lastAutoEvolutionAt: triggerTime,
+    newOccurrences: 0,
+    freshSignals: 0,
+  })
+  const afterCancel = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: triggerTime + 7 * HOUR_MS }))
+  expect(afterCancel).toMatchObject({ reason: "insufficient_occurrences", newOccurrences: 0, freshSignals: 0 })
 })
 
 test("trigger policy enforces Kernel floors and persists valid operator cadence settings", async () => {
-  const initial = await GenomeRepository.ensureInitialized({ scope: "global" })
+  const initial = (await Daemon.overview({ scope: "global" })).global
   expect(initial.triggerLimits).toEqual({
     minimum: { minOccurrences: 3, minSignals: 2, cooldownHours: 1 },
     maximum: { minOccurrences: 200, minSignals: 100, cooldownHours: 168 },
@@ -416,7 +439,7 @@ test("trigger policy enforces Kernel floors and persists valid operator cadence 
     },
     true,
   )
-  const updated = GenomeRepository.getPointerSync("global")!
+  const updated = (await Daemon.overview({ scope: "global" })).global
   expect(updated.triggerPolicy).toEqual({ minOccurrences: 8, minSignals: 4, cooldownHours: 12 })
   expect(updated.triggerReadiness).toMatchObject({
     requiredOccurrences: 8,

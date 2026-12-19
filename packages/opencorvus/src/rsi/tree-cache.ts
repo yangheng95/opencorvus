@@ -5,7 +5,7 @@ import path from "node:path"
 import { Global } from "@/global"
 import { Context } from "@/util/context"
 import { FactoryGenomeAssets } from "./factory-assets"
-import { GenomeRepositoryCorruptError, rsiScopeKey, type RsiPointerSummary, type RsiScope } from "./types"
+import { GenomeRepositoryCorruptError, rsiScopeKey, type RsiPointerState, type RsiScope } from "./types"
 
 export const COMMIT_SHA_REGEX = /^[a-f0-9]{40}$/
 const MAX_CACHED_TREES = 64
@@ -39,7 +39,7 @@ export interface SessionGenomePinProvider {
 const activePinContext = Context.create<SessionGenomePin>("rsi-session-genome-pin")
 const treeMemoryCache = new Map<string, ReadonlyMap<string, string>>()
 interface DeploymentProvider {
-  read(scope: RsiScope, projectID?: string | null): RsiPointerSummary | undefined
+  read(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined
   integrityFault(scopeKey: string, activationID: string, commit: string): void
 }
 let deploymentProvider: DeploymentProvider | undefined
@@ -190,7 +190,7 @@ export namespace GenomeTreeCache {
     return sessionPinProvider
   }
 
-  export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerSummary | undefined {
+  export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerState | undefined {
     const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
     if (scope === "project" && !normalizedProjectID) return undefined
     return deploymentProvider?.read(scope, normalizedProjectID)

@@ -458,6 +458,11 @@ export const RsiPointerSummarySchema = z
   .strict()
 export type RsiPointerSummary = z.infer<typeof RsiPointerSummarySchema>
 
+// Trigger statistics belong to the operator overview. Resolving a deployment must
+// not scan every observation or recursively compile the policy of its own tree.
+export const RsiPointerStateSchema = RsiPointerSummarySchema.omit({ triggerReadiness: true })
+export type RsiPointerState = z.infer<typeof RsiPointerStateSchema>
+
 export const RsiAssetInventoryCountsSchema = z
   .object({
     prompts: z.number().int().nonnegative(),

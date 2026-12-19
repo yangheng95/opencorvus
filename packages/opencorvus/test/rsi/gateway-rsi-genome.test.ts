@@ -138,6 +138,28 @@ async function loadHistory(input: {
 }
 
 describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", () => {
+  test("overview uses the deployed global project minimum even in a project with its own meta policy", async () => {
+    await using project = await rsiProject("global-trigger-policy")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        for (const [scope, count] of [["global", 7], ["project", 9]] as const) {
+          await loadHistory({
+            scope,
+            projectID: scope === "project" ? Instance.project.id : undefined,
+            title: "Require more projects for global decisions",
+            mutate(draft) {
+              draft.set("meta/policy.json", JSON.stringify({ schema_version: 1, min_cross_project_count_for_global: count }))
+            },
+          })
+        }
+        const view = await GatewayRsiDaemon.overview({ scope: "project", projectID: Instance.project.id })
+        expect(view.global.triggerReadiness.requiredProjects).toBe(7)
+        expect(view.project?.triggerReadiness.requiredProjects).toBe(1)
+      },
+    })
+  }, 30000)
+
   test("resolves 4-layer Git Genome overlays, enforces full-surface session pin isolation, and inherits pins on Session.fork", async () => {
     await using project = await rsiProject("rsi-overlay-pinning")
     await Instance.provide({

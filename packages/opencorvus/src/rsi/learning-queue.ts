@@ -1,6 +1,7 @@
 import { Database, eq, sql } from "@/storage/db"
 import { RsiGenomePointerTable, RsiOperationTable } from "./rsi.sql"
-import { deployment, evolutionLimits, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
+import { deployment, globalProjectMinimum, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
+import { EffectiveGenome } from "./effective-genome"
 import { GenomeTreeCache } from "./tree-cache"
 import {
   RsiTriggerReadinessSchema,
@@ -20,15 +21,18 @@ export const completedEvolutionCycle = sql`${RsiOperationTable.kind}='evolve'
 export function assessAutoEvolutionTrigger(
   db: Database.TxOrDb,
   scopeKey: string,
-  options?: { now?: number; minProjects?: number },
+  options?: { now?: number },
 ): RsiTriggerReadiness {
   const now = options?.now ?? Date.now()
   const isGlobal = scopeKey === "global"
   const row = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()
   const policy = (row?.policy ?? { autoEvolveEnabled: false, revision: 1 }) as unknown as OperatorPolicy
   const trigger = resolveTriggerPolicy(policy)
-  const requiredProjects = isGlobal ? Math.max(evolutionLimits.minProjects, options?.minProjects ?? 0) : 1
+  const requiredProjects = isGlobal
+    ? globalProjectMinimum(EffectiveGenome.resolveMetaPolicy({ projectID: null, ignoreAmbientPin: true }))
+    : 1
 
+  // A cancellation ends an attempt. It does not return its observations to the queue.
   const lastAutoRow = db.get<{ lastAt: number | null }>(sql`
     SELECT max(created_ms) AS lastAt
     FROM rsi_operation
@@ -36,7 +40,6 @@ export function assessAutoEvolutionTrigger(
       AND kind = 'evolve'
       AND json_extract(request, '$.automatic') = 1
       AND json_extract(request, '$.mode') IN ('evolve', 'crystallize')
-      AND state != 'cancelled'
   `)
   const lastAutoEvolutionAt = lastAutoRow?.lastAt ?? null
   const sinceMs = lastAutoEvolutionAt ?? 0
@@ -131,13 +134,12 @@ export function scheduleAutomaticEvolution(
     projectID: string | null
     mode: "crystallize" | "evolve"
     now?: number
-    minProjects?: number
     correlationID?: string
   },
 ) {
   const scopeKey = rsiScopeKey(input.scope, input.projectID)
   const now = input.now ?? Date.now()
-  const readiness = assessAutoEvolutionTrigger(db, scopeKey, { now, minProjects: input.minProjects })
+  const readiness = assessAutoEvolutionTrigger(db, scopeKey, { now })
   if (!readiness.ready) return { scheduled: null, readiness }
   const expected = deployment(db, scopeKey)
   if (!expected) return { scheduled: null, readiness }

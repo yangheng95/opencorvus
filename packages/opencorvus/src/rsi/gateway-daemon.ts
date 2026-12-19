@@ -12,7 +12,7 @@ import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
-import { evolutionLimits, pointer } from "./operator-policy"
+import { pointer } from "./operator-policy"
 import { assessAutoEvolutionTrigger, completedEvolutionCycle, scheduleAutomaticEvolution } from "./learning-queue"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { revertEdits } from "./revert"
@@ -28,6 +28,7 @@ import {
   RsiOverviewResponseSchema,
   type RsiGenerationDiffResponse,
   type RsiOverviewResponse,
+  type RsiPointerState,
   type RsiPointerSummary,
   type RsiScope,
 } from "./types"
@@ -176,15 +177,12 @@ export namespace GatewayRsiDaemon {
       }
       const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
       if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
-      const policy = EffectiveGenome.resolveMetaPolicy({ ignoreAmbientPin: true })
-      const minProjects = Math.max(evolutionLimits.minProjects, policy.min_cross_project_count_for_global)
       const outcome = Database.immediateTransaction((db) => {
         assertControlLeaseInTransaction(db, fence)
         return scheduleAutomaticEvolution(db, {
           scope: "global",
           projectID: null,
           mode: "evolve",
-          minProjects,
         })
       })
       if (!outcome.scheduled) return { ran: false, reason: outcome.readiness.reason }
@@ -194,6 +192,13 @@ export namespace GatewayRsiDaemon {
       tick = undefined
     })
     return tick
+  }
+
+  function summarizePointer(state: RsiPointerState): RsiPointerSummary {
+    return Database.transaction((db) => ({
+      ...state,
+      triggerReadiness: assessAutoEvolutionTrigger(db, state.scopeKey),
+    }))
   }
 
   export async function overview(input?: {
@@ -213,7 +218,7 @@ export namespace GatewayRsiDaemon {
       commitSha: globalPtr.activeCommit,
     })
 
-    let projectPtr: RsiPointerSummary | null = null
+    let projectPtr: RsiPointerState | null = null
     let projectTree: ReadonlyMap<string, string> | null = null
     if (projectID) {
       projectPtr = await GenomeRepository.ensureInitialized({ scope: "project", projectID })
@@ -267,8 +272,8 @@ export namespace GatewayRsiDaemon {
           .map((p) => ({ ...p, verifiers: JSON.parse(p.verifiers) })),
       ),
       operations: Store.recent(activeViewScope === "project" ? projectPtr!.scopeKey : "global"),
-      global: globalPtr,
-      project: projectPtr,
+      global: summarizePointer(globalPtr),
+      project: projectPtr && summarizePointer(projectPtr),
       globalInventory: EffectiveGenome.computeInventory(globalTree),
       projectInventory: projectTree ? EffectiveGenome.computeInventory(projectTree) : null,
       frictionClusters: FrictionCollector.listFrictionClusters({
