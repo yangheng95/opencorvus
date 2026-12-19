@@ -432,6 +432,82 @@ test("an authorized revised delivery reaches learning without inflating the recu
   expect(developmentEvidence({ scope: "global", sessionID }).map((e) => e.turns)).toEqual([turns])
 }, 30000)
 
+test("project patrol counts a revised checked artifact once across distinct authorized inputs", async () => {
+  await using project = await rsiProject("revision-confidence")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const scope = { scope: "project" as const, projectID }
+      const ptr = await GenomeRepository.ensureInitialized(scope)
+      const now = Date.now()
+      const before = now - 25 * HOUR_MS
+      const seed = (id: string, options: { added?: boolean; copied?: boolean; holdout?: boolean; friction?: boolean } = {}) =>
+        Database.immediateTransaction((db) => {
+          const sessionID = "ses_" + id
+          const sourceOccurrenceIDs = [id + "-first", id + "-last"]
+          for (const [i, occurrenceID] of sourceOccurrenceIDs.entries()) {
+            const userID = "input-" + occurrenceID
+            const msg = "reply-" + occurrenceID
+            const createdAt = id === "early" ? before + i : now - 10 + i
+            seedObservation(db, {
+              projectID, sessionID, occurrenceID, kind: "session", createdAt,
+              friction: i && options.friction ? { kind: "repeat_execution", fingerprint: "repeat" } : undefined,
+            })
+            const seq = i * 2 + 1
+            db.run(sql`UPDATE rsi_operation SET request=json_set(request,'$.userMessageID',${userID}),
+              result=json_set(result,'$.from_seq',${seq},'$.through_seq',${seq + 1}) WHERE idem=${occurrenceID}`)
+            const info = { role: "assistant", parentID: userID, copySources: i && options.copied ? ["prior"] : undefined }
+            db.run(sql`INSERT INTO message(id,session_id,time_created,time_updated,data)
+              VALUES(${msg},${sessionID},${createdAt},${createdAt},${JSON.stringify(info)})`)
+            // The same assistant message can have both start and finish events.
+            for (const n of [seq, seq + 1]) {
+              db.run(sql`INSERT INTO session_event(session_id,seq,kind,ref_id,payload,time_created)
+                VALUES(${sessionID},${n},'assistant_turn',${msg},'{}',${createdAt})`)
+            }
+            const files = i === 0 && options.added ? ["notes"] : ["delivery", "notes"]
+            db.run(sql`INSERT INTO part(id,message_id,time_created,time_updated,data)
+              VALUES(${"patch-" + msg},${msg},${createdAt},${createdAt},${JSON.stringify({ type: "patch", files })})`)
+          }
+          const spec = {
+            sourceOccurrenceIDs, turns: [{ text: "First" }, { text: "Follow-up" }],
+            transition: { failure: { pass: false }, success: { pass: true, checks: [{ path: "delivery", pass: true }] } },
+          }
+          db.run(sql`INSERT INTO rsi_family VALUES(${id},${options.holdout ? "anchor_holdout" : "hot"})`)
+          db.run(sql`INSERT INTO rsi_capsule_revision VALUES(${id},${ptr.scopeKey},${id},1,${JSON.stringify(spec)},
+            '{"kind":"workspace","proof":"snapshot_transition"}','eligible',${now + HOUR_MS})`)
+        })
+      const readiness = () => Database.use((db) => assessAutoEvolutionTrigger(db, ptr.scopeKey, { now }))
+      seed("early")
+      expect(readiness()).toMatchObject({ ready: false, freshSignals: 1, recurringSignals: 1, signalSessions: 1 })
+      seed("new-delivery", { added: true })
+      seed("copied", { copied: true })
+      seed("sealed", { holdout: true })
+      seed("repeat", { friction: true })
+      seed("revised")
+      expect(readiness()).toMatchObject({ freshSignals: 3, recurringSignals: 3, signalSessions: 3 })
+      seed("another")
+      seed("new-output", { added: true })
+      const patrol = Database.immediateTransaction((db) => scheduleGatewayCuration(db, { ...scope, now }))
+      expect(patrol.readiness).toMatchObject({ reason: "ready", recurringSignals: 4, signalSpanHours: 24 })
+      expect(patrol.scheduled?.request).toMatchObject({ automatic: true, mode: "curate" })
+      const digest = RsiRuntimeCurator.buildWindowDigest({
+        ...scope, activeActivationID: ptr.deployment.activationID, allowBuiltinToolEvolution: false, now,
+        windowOperationID: patrol.scheduled!.id,
+      })
+      expect(digest.summary).toMatchObject({ qualifiedEvidenceCount: 7, freshSignalOccurrences: 4, clusterCount: 1 })
+      expect(digest.evidence.find((item) => item.id === "early")).toMatchObject({
+        kind: "verified_workspace_revision", fingerprint: null, occurrenceID: "early-last",
+      })
+      expect(digest.evidence.find((item) => item.id === "new-delivery")?.kind).toBe("verified_multi_turn_delivery")
+      Database.immediateTransaction((db) => {
+        db.run(sql`UPDATE rsi_capsule_revision SET state='quarantined' WHERE id='another'`)
+      })
+      expect(readiness()).toMatchObject({ reason: "operation_in_flight", recurringSignals: 3 })
+    },
+  })
+}, 30000)
+
 test("window totals cover independent evidence and clusters beyond the curator context", async () => {
   const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
   const now = Date.now()

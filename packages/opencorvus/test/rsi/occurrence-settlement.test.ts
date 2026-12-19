@@ -120,3 +120,56 @@ test("three low requests beyond thirty calibrated observations", () => {
     ),
   ).toMatchObject({ samples: 30, center: 0.85, mad: 0, robustSigma: 0, prefixDelta: 17.5 })
 })
+
+test("settlement compares warm requests in the same catalog through the last measured step", async () => {
+  await using project = await rsiProject("cache comparability")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const sessions = []
+      for (let i = 0; i < 4; i++) sessions.push(await Session.create({ kind: "root" }))
+      const projectID = Instance.project.id
+      const facts = Database.immediateTransaction((db) => {
+        let at = Date.now() - 1000
+        for (const [i, session] of sessions.entries()) {
+          let seq = 0
+          const step = (catalog: string, cacheRatio: number | null, totalPrefixTokens = 1500) => {
+            const event = {
+              control_kind: "rsi_prefix", epoch: 0, provider: "provider", apiModel: "model",
+              agent: "worker", family: "family", totalPrefixTokens, catalog, cacheRatio,
+            }
+            db.run(sql`INSERT INTO session_event(session_id,seq,kind,ref_id,payload,time_created)
+              VALUES(${session.id},${++seq},'session_control',${"prefix-" + seq},${JSON.stringify(event)},${at++})`)
+          }
+          const settle = (id: string) => settleOccurrence(db, {
+            projectID, sessionID: session.id, kind: "task", taskID: session.id,
+            ingressID: id, dispositionID: id, terminal: "resolved",
+          })
+          if (i === 0) {
+            step("main", 0)
+            for (let j = 0; j < 30; j++) step("main", 0.9)
+            settle("baseline")
+            continue
+          }
+          step("other", 0.95)
+          step("main", 0.2)
+          settle("switch")
+          if (i === 3) {
+            step("main", 0.2)
+            step("main", 0.1)
+            step("main", 0, 1520)
+            step("main", null)
+            settle("drop")
+            settle("drop")
+          }
+        }
+        return db.all(sql`SELECT json_extract(o.request,'$.dispositionID') disposition,
+          json_extract(e.evidence,'$.samples') samples, json_extract(e.evidence,'$.center') center,
+          json_extract(e.evidence,'$.actual') actual, json_extract(e.evidence,'$.prefixDelta') delta
+          FROM rsi_friction_event e JOIN rsi_operation o ON o.idem=e.occurrence_id AND o.kind='observe'
+          WHERE e.project_id=${projectID} AND e.kind='prefix_cache_regression'`)
+      })
+      expect(facts).toEqual([{ disposition: "drop", samples: 30, center: 0.9, actual: 0, delta: 20 }])
+    },
+  })
+}, 30000)

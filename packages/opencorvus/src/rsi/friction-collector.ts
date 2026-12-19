@@ -24,11 +24,13 @@ export interface CacheSample {
   catalog: string
 }
 export namespace FrictionCollector {
+  export const cacheWindowMs = 14 * 86_400_000
+
   export function cacheRegression(samples: CacheSample[]) {
     if (!samples.length) return
     const latest = samples.reduce((a, b) => (b.at >= a.at ? b : a))
     const group = samples
-      .filter((s) => s.key === latest.key && s.at <= latest.at && latest.at - s.at <= 14 * 86_400_000)
+      .filter((s) => s.key === latest.key && s.at <= latest.at && latest.at - s.at <= cacheWindowMs)
       .sort((a, b) => a.at - b.at)
     const stableRows = group.slice(0, -3)
     if (stableRows.length < 30) return

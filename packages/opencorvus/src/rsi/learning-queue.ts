@@ -84,10 +84,10 @@ export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: Tr
       (SELECT min(at_ms) FROM successful) AS firstObservedAt,
       (SELECT max(at_ms) FROM successful) AS latestObservedAt,
       ${activeDaysInWindow} AS activeDays,
-      (SELECT count(DISTINCT occurrence) FROM qualified_signals) AS recurringSignals,
-      (SELECT count(DISTINCT session_id) FROM qualified_signals) AS signalSessions,
-      (SELECT coalesce(max(at_ms) - min(at_ms), 0) FROM qualified_signals) AS signalSpanMs,
-      (SELECT count(DISTINCT occurrence) FROM signals) AS freshSignals,
+      count(DISTINCT occurrence) FILTER (WHERE qualified) AS recurringSignals,
+      count(DISTINCT session_id) FILTER (WHERE qualified) AS signalSessions,
+      coalesce(max(at_ms) FILTER (WHERE qualified) - min(at_ms) FILTER (WHERE qualified), 0) AS signalSpanMs,
+      count(DISTINCT occurrence) AS freshSignals,
       ${
         isGlobal
           ? sql`(SELECT coalesce(max(n), 0) FROM (
@@ -95,6 +95,7 @@ export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: Tr
             ))`
           : sql`EXISTS(SELECT 1 FROM successful)`
       } AS qualifyingProjects
+    FROM signal_occurrences
   `)!
 
   const firstObservedAt = stats.firstObservedAt

@@ -1,5 +1,6 @@
 import { Database, sql } from "@/storage/db"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
+import { assistantAcceptsInputSql } from "@/session/reply-boundary"
 import { RsiDomainError, rsiScopeKey, type RsiScope } from "./types"
 
 const settledWindow = sql`kind='evolve' AND json_extract(request,'$.automatic')=1
@@ -18,7 +19,7 @@ export type ObservationWindow = { sinceMs: number; throughMs: number; operationI
 function scopeObservations(scopeKey: string) {
   return sql`FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
     WHERE o.kind='observe' AND o.state='done' AND p.replay_run_id IS NULL
-      AND ${scopeKey === "global" ? sql`1` : sql`o.scope_key=${scopeKey}`}`
+      ${scopeKey === "global" ? sql.empty() : sql`AND o.scope_key=${scopeKey} AND p.id=${scopeKey.slice("project:".length)}`}`
 }
 
 // Store even an empty upper boundary. Only a window with this receipt can
@@ -45,6 +46,24 @@ export function parentWindow(parentID: string, scopeKey: string, correlationID: 
   return { ...row, operationID: parentID }
 }
 
+// A new requirement can introduce another file. Only repeated changes to the
+// same verified deliverable are a revision signal, never a verdict on intent.
+const revisedDelivery = sql`EXISTS (
+  SELECT 1 FROM json_each(r.spec_ref,'$.sourceOccurrenceIDs') src
+  JOIN successful turn ON turn.occurrence=src.value AND turn.session_id=last.session_id
+  JOIN session_event e ON e.session_id=turn.session_id AND e.kind='assistant_turn'
+    AND e.seq BETWEEN json_extract(turn.result,'$.from_seq') AND json_extract(turn.result,'$.through_seq')
+  JOIN message m ON m.id=e.ref_id AND m.session_id=e.session_id AND json_type(m.data,'$.copySources') IS NULL
+    AND ${assistantAcceptsInputSql({ data: sql`m.data`, userMessageID: sql`turn.user_message_id` })}
+  JOIN part p ON p.message_id=m.id AND json_extract(p.data,'$.type')='patch'
+  JOIN json_each(p.data,'$.files') file
+  JOIN json_each(r.spec_ref,'$.transition.success.checks') checked
+    ON json_extract(checked.value,'$.path')=file.value AND json_extract(checked.value,'$.pass')=1
+  GROUP BY file.value
+  HAVING count(DISTINCT turn.user_message_id)>1 AND count(DISTINCT m.id)>1
+    AND max(turn.occurrence=last.occurrence)=1
+)`
+
 // Prior windows without an admission receipt keep their original exclusive lower bound.
 export function observationWindow(scopeKey: string, sinceMs: number, throughMs: number, operationID?: string) {
   return sql`prior_window AS (
@@ -55,6 +74,7 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
   ), observations AS (
     SELECT o.idem occurrence, p.id project, o.created_ms at_ms, o.result,
       json_extract(o.request,'$.kind') kind, json_extract(o.request,'$.sessionID') session_id,
+      json_extract(o.request,'$.userMessageID') user_message_id,
       coalesce(json_extract(o.result,'$.terminal'),'unknown') terminal
     ${scopeObservations(scopeKey)}
       AND o.created_ms BETWEEN ${sinceMs} AND ${throughMs}
@@ -80,28 +100,37 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
     SELECT r.id revision,r.spec_ref,r.verifier_ref
     FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
     WHERE r.scope_key=${scopeKey} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${throughMs}
-  ), qualified_signals AS (
+  ), qualified_friction AS (
     SELECT s.*, r.revision FROM development r
     JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN signals s ON s.occurrence=j.value
   ), development_sources AS (
-    SELECT revision,project,session_id,occurrence,kind,fingerprint,id signal_id FROM qualified_signals
+    SELECT revision,project,session_id,occurrence,kind,fingerprint,id signal_id,at_ms FROM qualified_friction
     UNION ALL
     -- A verified conversation can contain procedural feedback even when all
     -- tools succeeded. A delivery is evidence, not a new friction event.
-    SELECT r.revision,last.project,last.session_id,last.occurrence,'verified_multi_turn_delivery',NULL,NULL
+    SELECT r.revision,last.project,last.session_id,last.occurrence,
+      CASE WHEN ${scopeKey === "global" ? sql`0` : revisedDelivery} THEN 'verified_workspace_revision'
+        ELSE 'verified_multi_turn_delivery' END,NULL,NULL,last.at_ms
     FROM development r JOIN successful last ON last.occurrence=json_extract(r.spec_ref,'$.sourceOccurrenceIDs[#-1]')
     WHERE last.kind='session' AND json_array_length(r.spec_ref,'$.sourceOccurrenceIDs')>1
       AND json_extract(r.verifier_ref,'$.kind')='workspace'
       AND json_extract(r.verifier_ref,'$.proof')='snapshot_transition'
       AND json_extract(r.spec_ref,'$.transition.failure.pass')=0
       AND json_extract(r.spec_ref,'$.transition.success.pass')=1
-      AND NOT EXISTS (SELECT 1 FROM qualified_signals s WHERE s.revision=r.revision)
+      AND NOT EXISTS (SELECT 1 FROM qualified_friction s WHERE s.revision=r.revision)
       AND NOT EXISTS (
         SELECT 1 FROM json_each(r.spec_ref,'$.sourceOccurrenceIDs') j
         LEFT JOIN successful turn ON turn.occurrence=j.value AND turn.project=last.project
           AND turn.session_id=last.session_id AND turn.kind='session'
         WHERE turn.occurrence IS NULL
       )
+  ), signal_occurrences AS (
+    -- Raw observations and qualified evidence overlap. Consumers count
+    -- distinct occurrences and measure persistence on qualified rows only.
+    SELECT occurrence,session_id,at_ms,0 qualified FROM signals
+    UNION ALL
+    SELECT occurrence,session_id,at_ms,1 FROM development_sources
+    WHERE signal_id IS NOT NULL OR kind='verified_workspace_revision'
   )`
 }
 

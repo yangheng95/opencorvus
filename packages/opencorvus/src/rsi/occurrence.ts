@@ -138,27 +138,39 @@ function taskReviews(db: Database.TxOrDb, taskID: string, scope: string) {
   }
 }
 
+const cacheProfile = sql`json_array(
+  json_extract(p.payload,'$.provider'),json_extract(p.payload,'$.apiModel'),json_extract(p.payload,'$.family'),
+  json_extract(p.payload,'$.agent'),s.kind,cast(json_extract(p.payload,'$.totalPrefixTokens')/1024 as integer),
+  json_extract(p.payload,'$.catalog'),json_extract(p.payload,'$.epoch'))`
+
 function cache(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number) {
-  const current = db.get<{
-    seq: number
-  }>(sql`SELECT seq FROM session_event WHERE session_id=${x.sessionID} AND seq BETWEEN ${from} AND ${through}
-  AND kind='session_control' AND json_extract(payload,'$.control_kind')='rsi_prefix' ORDER BY seq DESC LIMIT 1`)
+  const current = db.get<{ position: number; at: number; key: string }>(sql`
+    SELECT p.rowid position,p.time_created AS "at",${cacheProfile} AS key
+    FROM session_event p JOIN session s ON s.id=p.session_id
+    WHERE p.session_id=${x.sessionID} AND p.seq BETWEEN ${from} AND ${through}
+      AND p.kind='session_control' AND json_extract(p.payload,'$.control_kind')='rsi_prefix'
+      AND json_type(p.payload,'$.cacheRatio') IN ('integer','real')
+    ORDER BY p.seq DESC LIMIT 1`)
   if (!current) return
-  const rows = db.all<
-    CacheSample & { session: string; seq: number }
-  >(sql`SELECT p.session_id session,p.seq,p.time_created AS "at",json_extract(p.payload,'$.catalog') catalog,
- json_extract(p.payload,'$.totalPrefixTokens') prefix,
- json_array(json_extract(p.payload,'$.provider'),json_extract(p.payload,'$.apiModel'),json_extract(p.payload,'$.family'),
- json_extract(p.payload,'$.agent'),s.kind,cast(json_extract(p.payload,'$.totalPrefixTokens')/1024 as integer),json_extract(p.payload,'$.catalog'),json_extract(p.payload,'$.epoch')) key,
- json_extract(p.payload,'$.cacheRatio') ratio
- FROM session_event p JOIN session s ON s.id=p.session_id
- WHERE p.kind='session_control' AND json_extract(p.payload,'$.control_kind')='rsi_prefix'
- AND s.project_id=${x.projectID} AND json_extract(s.metadata,'$.rsiRunID') IS NULL
- AND p.time_created>=${Date.now() - 14 * 86400000} AND ratio IS NOT NULL
- AND EXISTS(SELECT 1 FROM session_event prior WHERE prior.session_id=p.session_id AND prior.kind='session_control' AND prior.seq<p.seq AND json_extract(prior.payload,'$.control_kind')='rsi_prefix' AND json_extract(prior.payload,'$.epoch')=json_extract(p.payload,'$.epoch'))
- ORDER BY p.time_created,p.rowid`)
-  const i = rows.findIndex((r) => r.session === x.sessionID && r.seq === current.seq)
-  if (i >= 0) return FrictionCollector.cacheRegression(rows.slice(0, i + 1))
+
+  // Warm-up is local to a Session and its exact comparison group. A request
+  // with unknown usage can prime the cache, but has no measurable hit rate.
+  const samples = db.all<CacheSample & { position: number }>(sql`
+    WITH comparable AS (
+      SELECT p.rowid position,p.time_created AS "at",json_extract(p.payload,'$.catalog') catalog,
+        json_extract(p.payload,'$.totalPrefixTokens') prefix,json_extract(p.payload,'$.cacheRatio') ratio,
+        row_number() OVER (PARTITION BY p.session_id ORDER BY p.seq) AS request_number
+      FROM session_event p JOIN session s ON s.id=p.session_id
+      WHERE p.kind='session_control' AND json_extract(p.payload,'$.control_kind')='rsi_prefix'
+        AND s.project_id=${x.projectID} AND json_extract(s.metadata,'$.rsiRunID') IS NULL
+        AND p.time_created>=${Date.now() - FrictionCollector.cacheWindowMs}
+        AND (p.time_created,p.rowid)<=(${current.at},${current.position})
+        AND ${cacheProfile}=${current.key}
+    )
+    SELECT position,"at",catalog,prefix,ratio,${current.key} AS key
+    FROM comparable WHERE request_number>1 AND typeof(ratio) IN ('integer','real')
+    ORDER BY "at",position`)
+  if (samples.at(-1)?.position === current.position) return FrictionCollector.cacheRegression(samples)
 }
 
 export function appendHealth(

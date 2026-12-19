@@ -192,7 +192,7 @@ export namespace RsiRuntimeCurator {
           count(DISTINCT CASE WHEN terminal IN ('failed', 'blocked') THEN occurrence END) AS failedOrBlockedOccurrences,
           (SELECT min(at_ms) FROM successful) AS firstAt,
           ${activeDaysInWindow} AS activeDays,
-          (SELECT count(DISTINCT occurrence) FROM signals) AS freshSignalOccurrences,
+          (SELECT count(DISTINCT occurrence) FROM signal_occurrences) AS freshSignalOccurrences,
           (SELECT count(DISTINCT revision) FROM development_sources) AS qualifiedEvidenceCount,
           (SELECT count(*) FROM (SELECT DISTINCT fingerprint, kind, severity FROM signals)) AS clusterCount
         FROM observations
