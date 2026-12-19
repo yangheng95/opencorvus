@@ -1,3 +1,4 @@
+import { RsiBudgetLedger } from "./budget-ledger"
 import { FactoryGenomeAssets } from "./factory-assets"
 import z from "zod"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -205,4 +206,24 @@ export function persistGenomePin(db: Database.TxOrDb, sessionID: string, pin: Se
       replay_run_id: pin.replayRunID,
     },
   })
+}
+
+// The durable project fences all entry paths, including scheduler-created children.
+export function bindReplaySession(
+  db: Database.TxOrDb,
+  session: { id: string; projectID: string; metadata?: Record<string, unknown> },
+) {
+  const replay = db.get<{ runID: string; planID: string; state: string }>(sql`
+    SELECT r.id runID,r.plan_id planID,r.state FROM project p
+    JOIN rsi_capsule_run r ON r.id=p.replay_run_id
+    WHERE p.id=${session.projectID}`)
+  if (!replay) return
+  const pin = GenomeTreeCache.currentPin()
+  const ctx = RsiBudgetLedger.current()
+  if (!ctx || ctx.runID !== replay.runID || pin?.replayRunID !== replay.runID || replay.state !== "running")
+    throw new RsiDomainError("evaluation_incomplete")
+  RsiBudgetLedger.assertRunning(db, ctx)
+  session.metadata = { ...session.metadata, rsiRunID: replay.runID, rsiPlanID: replay.planID, maxSteps: ctx.maxSteps }
+  db.run(sql`UPDATE rsi_capsule_run SET session_id=${session.id} WHERE id=${replay.runID} AND session_id IS NULL`)
+  return pin
 }

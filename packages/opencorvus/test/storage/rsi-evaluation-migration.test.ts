@@ -37,13 +37,13 @@ test("v17 archives are lossless, untrusted capsules reopen in development and ba
  VALUES('global','readme','global','manual','active','[]',7,1,2);
  INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms) VALUES('o','global','o','o','import','{}','done','done',1,1,1);
  INSERT INTO rsi_budget_reservation(call_id,op_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms) VALUES('bill','o','one',1,'2026-12-19',50000,'{}','opening',1,2); COMMIT`)
-    expect(upgrade(db, file)).toMatchObject({ from: 17, to: 18, action: "migrated", backupPath: expect.any(String) })
+    expect(upgrade(db, file)).toMatchObject({ from: 17, to: 19, action: "migrated", backupPath: expect.any(String) })
   } finally {
     db.close()
   }
   const reopened = new SQLite(file)
   try {
-    expect(upgrade(reopened, file)).toMatchObject({ from: 18, to: 18, action: "validated" })
+    expect(upgrade(reopened, file)).toMatchObject({ from: 19, to: 19, action: "validated" })
     expect(reopened.query("SELECT task_prompt,bucket,oracle FROM rsi_capsule_v16").get()).toEqual({
       task_prompt: "original",
       bucket: "anchor_holdout",
@@ -55,6 +55,49 @@ test("v17 archives are lossless, untrusted capsules reopen in development and ba
     expect(
       reopened.query("SELECT invocations,cap_micro FROM rsi_skill_v16 CROSS JOIN rsi_budget_reservation").get(),
     ).toEqual({ invocations: 7, cap_micro: 50000 })
+    expect(reopened.query("SELECT count(*) n FROM pragma_foreign_key_check").get()).toEqual({ n: 0 })
+  } finally {
+    reopened.close()
+  }
+})
+
+test("v18 identifies evidence-only replay projects while retaining real projects and receipts on reopen", async () => {
+  await using temp = await memoryDirectory()
+  const file = path.join(temp.path, "v18.sqlite")
+  const db = new SQLite(file)
+  try {
+    db.exec("PRAGMA journal_mode=WAL; BEGIN")
+    for (const m of DATABASE_MIGRATIONS.slice(0, 18)) db.exec(m.ddl ?? m.sql!)
+    db.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=18;
+      INSERT INTO project(id,generation,worktree,sandboxes,time_created,time_updated)
+        VALUES('user','${crypto.randomUUID()}','/work/oc-replay-user','[]',1,1),
+              ('trial','${crypto.randomUUID()}','/work/temporary','[]',1,1);
+      INSERT INTO session(id,project_id,slug,directory,title,version,kind,metadata,time_created,time_updated)
+        VALUES('s','trial','trial','/work/temporary','result','1','assistant','{"rsiPlanID":"plan","rsiRunID":"run"}',1,1);
+      INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+        VALUES('op','global','one','one','evolve','{}','done','done',1,1,1);
+      INSERT INTO rsi_family VALUES('family','hot');
+      INSERT INTO rsi_capsule_revision VALUES('revision','global','family',1,'{}','{}','eligible',999);
+      INSERT INTO rsi_evaluation_plan VALUES('plan','op','qualification','{}',100,0,'passed');
+      INSERT INTO rsi_plan_member VALUES('plan','family','revision','{}',1);
+      INSERT INTO rsi_capsule_run VALUES('run','plan','family','base',1,1,'s','pass','{"result":"pass"}',1,10);
+      COMMIT`)
+    expect(upgrade(db, file)).toMatchObject({ from: 18, to: 19, action: "migrated", backupPath: expect.any(String) })
+  } finally {
+    db.close()
+  }
+  const reopened = new SQLite(file)
+  try {
+    expect(upgrade(reopened, file)).toMatchObject({ from: 19, action: "validated" })
+    expect(reopened.query("SELECT id FROM project WHERE replay_run_id IS NULL").all()).toEqual([{ id: "user" }])
+    expect(
+      reopened
+        .query(
+          `SELECT s.title,r.state FROM project p JOIN rsi_capsule_run r ON r.id=p.replay_run_id
+       JOIN session s ON s.id=r.session_id`,
+        )
+        .all(),
+    ).toEqual([{ title: "result", state: "pass" }])
     expect(reopened.query("SELECT count(*) n FROM pragma_foreign_key_check").get()).toEqual({ n: 0 })
   } finally {
     reopened.close()

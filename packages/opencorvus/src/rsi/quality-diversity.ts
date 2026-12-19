@@ -1,3 +1,5 @@
+import { intervention } from "./skill-exposure"
+import { EvaluationPlan } from "./evaluation-plan"
 import { sql, type Database } from "@/storage/db"
 import { RsiDomainError, type RsiDomainSchema } from "./types"
 import type { FrozenPlan } from "./evaluation-plan"
@@ -76,6 +78,7 @@ export namespace QualityDiversity {
    ORDER BY p.rowid DESC`)
     for (const row of plans) {
       const f: FrozenPlan = JSON.parse(row.frozen)
+      if (!intervention(f, EvaluationPlan.results(db, f.id)).complete) continue
       const members = db.all<{ pair_id: string; revision_id: string; repeats: number; context_ref: string }>(
         sql`SELECT * FROM rsi_plan_member WHERE plan_id=${row.id} ORDER BY pair_id`,
       )

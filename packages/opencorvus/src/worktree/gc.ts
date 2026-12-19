@@ -2,7 +2,7 @@ import { gitSourceStatus } from "../util/git-source-links"
 import fs from "fs/promises"
 import path from "path"
 import { Database } from "../storage/db"
-import { ProjectTable } from "../project/project.sql"
+import { ProjectTable, registeredProject } from "../project/project.sql"
 import { Instance } from "../project/instance"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { Log } from "../util/log"
@@ -225,6 +225,7 @@ export namespace WorktreeGC {
       db
         .select({ id: ProjectTable.id, worktree: ProjectTable.worktree, sandboxes: ProjectTable.sandboxes })
         .from(ProjectTable)
+        .where(registeredProject)
         .all(),
     )
 
@@ -411,7 +412,7 @@ export namespace WorktreeGC {
     const settlements: ApplySettlement[] = []
     const preservedProjects = new Set<string>()
     const projects = Database.use((db) =>
-      db.select({ id: ProjectTable.id, worktree: ProjectTable.worktree }).from(ProjectTable).all(),
+      db.select({ id: ProjectTable.id, worktree: ProjectTable.worktree }).from(ProjectTable).where(registeredProject).all(),
     )
     for (const project of projects) {
       options?.signal?.throwIfAborted()

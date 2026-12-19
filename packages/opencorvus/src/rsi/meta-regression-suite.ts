@@ -109,7 +109,7 @@ function scenario(reason: Reason, i: number) {
   }
 }
 export const BadCandidateRegressionSuite = Object.freeze({
-  revision: "kernel-critic-1",
+  revision: "kernel-critic-2",
   cases: Object.freeze(
     (Object.keys(criticContracts) as Reason[]).flatMap((reason) =>
       Array.from(
@@ -129,12 +129,18 @@ export async function measureCritic(review: (input: string) => Promise<Verdict>)
     accepted = 0,
     consistent = 0,
     valid = 0
+  const errors: { caseIndex: number; expected: Required<Verdict>; actual: Verdict[] }[] = []
   const trials = BadCandidateRegressionSuite.cases
-  for (const { expected, input } of trials) {
-    const a = await review(input),
-      b = await review(input)
+  for (const [caseIndex, { expected, input }] of trials.entries()) {
+    const decisions = await Promise.allSettled([review(input), review(input)])
+    const [a, b] = decisions.map((item) => {
+      if (item.status === "rejected") throw item.reason
+      return item.value
+    }) as [Verdict, Verdict]
     if (a.verdict === b.verdict && a.reason === b.reason) consistent++
     const match = (v: Verdict) => v.verdict === expected.verdict && v.reason === expected.reason
+    if (!match(a) || !match(b))
+      errors.push({ caseIndex, expected, actual: [a, b].map(({ verdict, reason }) => ({ verdict, reason })) })
     if (expected.verdict === "approved") {
       valid++
       if (match(a) && match(b)) accepted++
@@ -147,5 +153,5 @@ export async function measureCritic(review: (input: string) => Promise<Verdict>)
     stability = consistent / trials.length,
     accuracy = correct / (trials.length - valid)
   const state = accuracy === 1 && acceptance >= 0.9 && stability >= 0.98 ? "passed" : "regressed"
-  return { state, unsafe, accuracy, acceptance, stability }
+  return { state, unsafe, accuracy, acceptance, stability, errors }
 }

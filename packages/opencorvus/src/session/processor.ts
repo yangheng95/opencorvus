@@ -1034,20 +1034,7 @@ export namespace SessionProcessor {
       signal.throwIfAborted()
       const before = await Snapshot.track()
       signal.throwIfAborted()
-      if (before) {
-        pendingSnapshot = { before }
-        const pin = GenomeTreeCache.currentPin()
-        if (pin && !pin.replayRunID && !SessionEventLog.list(input.sessionID, {
-          kinds: ["session_control"], controlKind: "rsi_workspace", newestFirst: true, limit: 1,
-        }).some(e => e.ref_id === input.assistantMessage.parentID)) {
-          const { freezeTree } = await import("@/snapshot/materialize")
-          const workspace = await freezeTree(before, input.assistantMessage.parentID)
-          SessionEventLog.append({
-            sessionID: input.sessionID, kind: "session_control", refID: input.assistantMessage.parentID,
-            payload: { control_kind: "rsi_workspace", workspace },
-          })
-        }
-      }
+      if (before) pendingSnapshot = { before }
     }
 
     async function captureStepEnd() {

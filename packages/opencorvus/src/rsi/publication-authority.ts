@@ -1,8 +1,9 @@
+import { SkillCrystallizer } from "./skill-crystallizer"
 import { evaluateMeta, metaQualified } from "./meta-evaluation"
 import { evolutionPolicy } from "./operator-policy"
 import { revertEdits } from "./revert"
-import { EvalBank } from "./eval-bank"
 import { EffectiveGenome } from "./effective-genome"
+import { EvalBank } from "./eval-bank"
 import { RsiQualificationSchema } from "./types"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
@@ -149,7 +150,8 @@ async function publish(ctx: OperationContext, fn: (db: Database.TxOrDb, request:
       Ledger.assertRunning(db, ctx)
       ctx.signal.throwIfAborted()
       assertDeployment(db, request.expected, ctx.op.kind === "rollback")
-      if (Ledger.totals(db, { operationID: ctx.operationID }).open)
+      const billing = Ledger.totals(db, { operationID: ctx.operationID })
+      if (billing.blocking || (billing.open && !["qualify", "ablate"].includes(String(request.mode))))
         throw new RsiDomainError("budget_ledger_inconsistent")
       if (Ledger.overrun(db, ctx.scopeKey) && Ledger.totals(db, { operationID: ctx.operationID }).cost)
         throw new RsiDomainError("quote_overrun")
@@ -201,6 +203,12 @@ async function proposalFor(
         promote ? { scope: "project", projectID: source.scopeKey.slice(8) } : scope,
         source.commitSha,
       )
+      if (promote) {
+        const skill = SkillCrystallizer.listSkills({ projectID: source.scopeKey.slice(8) }).find(
+          (s) => s.scopeKey === source.scopeKey && s.skillName === req.skillName,
+        )
+        if (skill?.lifecycle !== "candidate_global") throw new RsiDomainError("skill_promotion_evidence_required")
+      }
       const files = [...sourceTree].filter(([key]) => key.startsWith("skills/" + req.skillName + "/"))
       if (!files.length) throw new RsiDomainError("generation_not_found")
       return {
@@ -259,6 +267,7 @@ interface Evidence {
   candidateTreeOID: string
   baseline: string
   critic: string
+  review?: { reason?: string; notes?: string }
   reports: {
     total: number
     passed: number
@@ -396,6 +405,8 @@ export namespace RsiPublicationAuthority {
     })
     if (req.automatic && !policy.autoEvolveEnabled) throw new RsiDomainError("operator_policy_denied")
     const model = await modelContext(scope)
+    // Offline edits and inverse diffs remain reviewable even without a model.
+    if (!model.modelID && op.kind !== "edit" && op.kind !== "revert") throw new RsiDomainError("model_not_configured")
     const limits = evolutionPolicy(
       policy,
       daily_micro,
@@ -457,9 +468,7 @@ export namespace RsiPublicationAuthority {
         ? { purpose: "ablation" as const, bundleOID: ablation.bundleOID }
         : {
             purpose: "qualification" as const,
-            revisionID: Database.immediateTransaction((db) =>
-              EvalBank.fromOccurrence(db, scopeKey, RsiQualificationSchema.parse(req.qualification)),
-            ),
+            request: RsiQualificationSchema.parse(req.qualification),
           }
       const result = await RsiEvaluator.evaluateGeneration(
         ctx,
@@ -469,6 +478,8 @@ export namespace RsiPublicationAuthority {
       )
       return publish(ctx, (db) => {
         checkBasis(db, basis)
+        if (experiment.purpose === "qualification" && result.state === "passed")
+          EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!)
         Store.finish(db, op, result.state === "passed" ? "done" : "rejected", result.reason ?? result.state, {
           details: { ...result },
         })
@@ -611,6 +622,10 @@ export namespace RsiPublicationAuthority {
       candidateTreeOID: basis.candidateTreeOID,
       baseline: req.expected.activationID,
       critic: critic.verdict,
+      review:
+        critic.verdict === "skipped"
+          ? undefined
+          : { notes: critic.notes, reason: "reason" in critic ? critic.reason : undefined },
       reports,
     }
     Database.immediateTransaction((db) => {
@@ -675,7 +690,12 @@ export namespace RsiPublicationAuthority {
           ? "approval_required"
           : meta && meta.state !== "passed"
             ? "meta_" + meta.state
-            : (planReason ?? (planState === "passed" ? "insufficient_evidence" : "evaluation_incomplete")),
+            : (planReason ??
+              (planState === "passed"
+                ? critic.verdict === "approved"
+                  ? "insufficient_evidence"
+                  : "critic_" + critic.verdict
+                : "evaluation_incomplete")),
         {
           commit: sha,
           event: stage ? "stage" : "audit",

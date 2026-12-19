@@ -57,7 +57,7 @@ test("same-target failure, repair and verification give structural recovery", ()
   expect(
     FrictionCollector.signals([
       row,
-      { ...row, part: "2", seq: 2, ok: true, tool: "edit", change: "assistant" },
+      { ...row, part: "2", seq: 2, ok: true, tool: "edit", change: "assistant", files: ["result.json"] },
       { ...row, part: "3", seq: 3, ok: true, verification: "accepted" },
     ]),
   ).toContainEqual({ kind: "verified_error_recovery", parts: ["1", "2", "3"], target: "check" })

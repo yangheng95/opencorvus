@@ -15,7 +15,7 @@ import { EngineTaskTable } from "@/engine/engine.sql"
 import { findTask, listTaskRows, missionTaskBinding, pendingInteractionCounts, taskUpdatedTimeSql } from "@/engine/store"
 import { missionRecord, type MissionTaskProjectionValue } from "@/mission/projection"
 import { missionSessionFromInfo } from "@/mission/session"
-import { ProjectTable } from "@/project/project.sql"
+import { ProjectTable, registeredProject } from "@/project/project.sql"
 import { Project } from "@/project/project"
 import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
@@ -512,7 +512,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           ${ProjectTable.time_updated} AS updated
           ,CASE WHEN ${ProjectTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
         FROM ${ProjectTable}
-        WHERE ${archivedOnly ? 0 : 1} = 1
+        WHERE ${registeredProject} AND ${archivedOnly ? 0 : 1} = 1
           AND (${directory ?? null} IS NULL OR ${ProjectTable.worktree} = ${directory ?? null})
           AND (
             ${search ?? null} IS NULL

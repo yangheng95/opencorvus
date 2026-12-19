@@ -4,7 +4,7 @@ import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
 import { SessionTable } from "@/session/session.sql"
 import { SkillNameSchema } from "@/skill/name"
-import { Database, eq } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { EffectiveGenome } from "./effective-genome"
@@ -297,30 +297,52 @@ export namespace SkillCrystallizer {
           projectID = scope === "project" ? genome.identity.projectID : null
         const scopeKey = rsiScopeKey(scope, projectID)
         const m = SkillAttribution.metrics(db, scopeKey, skill)
+        const commit = scope === "project" ? genome.identity.projectCommit : genome.identity.globalCommit
+        const history = db.get<{ origin: string; time_created: number }>(sql`
+          WITH RECURSIVE lineage(sha,depth) AS (
+            SELECT ${commit},0
+            UNION ALL SELECT json_extract(g.parent_commits,'$[0]'),depth+1 FROM lineage l JOIN rsi_genome_generation g
+              ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha WHERE json_array_length(g.parent_commits)>0
+          )
+          SELECT g.origin,g.time_created FROM lineage l JOIN rsi_genome_generation g
+            ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha JOIN json_each(g.changed_assets) a
+          WHERE instr(json_extract(a.value,'$.key'),${"skills/" + skill.name + "/"})=1 ORDER BY l.depth LIMIT 1`)
+        const origin = history?.origin
+        const policy = genome.policy
+        const last = m.lastUsedAt ?? history?.time_created
+        const stale = last != null && Date.now() - last >= policy.skill_prune_unused_days * 86400000
+        const ready =
+          m.associations >= policy.skill_promotion_min_invocations &&
+          m.winRate !== null &&
+          m.winRate >= policy.skill_promotion_min_win_rate
         const lifecycle =
           m.contribution === null
             ? "experimental"
-            : m.contribution < 0
+            : m.contribution < 0 || (m.contribution === 0 && stale)
               ? "prune_candidate"
-              : m.contribution > 0
-                ? "active"
+              : m.contribution > 0 && ready
+                ? scope === "project"
+                  ? "candidate_global"
+                  : "active"
                 : "experimental"
-        const source = scope === "project" ? genome.projectTree : genome.globalTree
-        const manifest = source.get("genome.json")
-        const origin = manifest ? JSON.parse(manifest).origin : "manual"
+        const definition = ConfigMarkdown.parseText(skill.skillMarkdown, skill.name)
         return RsiSkillItemSchema.parse({
           ...m,
           scopeKey,
           scope,
           projectID,
           skillName: skill.name,
-          origin: origin === "fast_compile" ? "crystallized" : origin === "slow_evolve" ? "evolved" : "manual",
+          origin: !origin
+            ? "unknown"
+            : origin === "fast_compile"
+              ? "crystallized"
+              : origin === "slow_evolve"
+                ? "evolved"
+                : "manual",
           lifecycle,
-          triggerSignature: "",
-          verificationCheck: null,
-          revertedCount: 0,
-          avgTokenOverhead: 0,
-          timeUpdated: m.lastUsedAt ?? JSON.parse(manifest ?? "{}").created_at ?? 0,
+          description: definition.data.description,
+          requiredTools: skill.requiredTools,
+          timeUpdated: history?.time_created ?? null,
           contentPreview: sliceUtf16(skill.skillMarkdown, 0, 600),
         })
       }),

@@ -1,3 +1,4 @@
+import {dispatchMissionDraft} from "@/mission/dispatch"
 import { Hono, type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
@@ -594,46 +595,8 @@ export function MissionRoutes() {
         const input = c.req.valid("json")
         const session = await missionRouteSession(missionID)
         const requestID = input.requestID ?? resolveRequestID(c)
-        const configPatch = missionWakePatch(input.model)
-        let prompt: string
-        await openMissionExecutionWithWake({
-          missionID,
-          sessionID: session.id,
-          source: "mission.dispatch",
-          requestID,
-          acceptedInput: async (persisted) => {
-            const pending = persisted ?? missionPendingPrompt(session)
-            if (!pending) missionWakeBadRequest(c, new Error(`Mission ${missionID} has no pending operator prompt.`))
-            if (!persisted) await validateNewMissionWakeModel(c, session, configPatch)
-            prompt = pending.text
-            return {
-              text: prompt,
-              model: input.model ?? null,
-              attachments: [],
-              configPatch,
-              context: { surface: "mission.dispatch" },
-            }
-          },
-          wake: async (admission) => {
-            return SessionWake.wakeWithReceipt({
-              sessionID: session.id,
-              messageID: admission.messageID,
-              textPartID: admission.textPartID,
-              controlID: admission.controlID,
-              prompt,
-              author: "user",
-              agent: "mission",
-              model: input.model ? Provider.parseModel(input.model) : undefined,
-              surface: "panel",
-              userAuthored: true,
-              reason: missionOperatorWakeReason(admission, missionID),
-              commitBundle: admission.commitBundle,
-              preflightBundle: admission.preflightBundle,
-              ownerPreflight: admission.ownerPreflight,
-              ownerLifecycle: admission.ownerLifecycle,
-            })
-          },
-        })
+        await dispatchMissionDraft(session,requestID,input.model,
+          patch=>validateNewMissionWakeModel(c,session,patch),error=>missionWakeBadRequest(c,error))
         return c.json(
           MissionWakeResult.parse({
             missionID,

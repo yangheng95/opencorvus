@@ -1,3 +1,5 @@
+import { intervention } from "./skill-exposure"
+import { isDeepStrictEqual } from "node:util"
 import { globalEvidence } from "./generalization"
 import { Database, sql } from "@/storage/db"
 import { runtimeProfileID } from "@/snapshot/materialize"
@@ -12,6 +14,7 @@ import type { OperationContext } from "./operation-store"
 import { pointer } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
+const verifierRevision = "2"
 type Tree = ReadonlyMap<string, string>
 export namespace RsiEvaluator {
   export async function evaluateGeneration(
@@ -20,27 +23,46 @@ export namespace RsiEvaluator {
     trees: { base: Tree; candidate: Tree; global: Tree; baseTreeOID: string },
     experiment?:
       | { purpose: "ablation"; bundleOID: string }
-      | { purpose: "qualification"; revisionID: string }
+      | { purpose: "qualification"; request: Parameters<typeof EvalBank.fromOccurrence>[2] }
       | { purpose: "meta"; meta: MetaEvaluationPlan; generation: number; revisionIDs: string[] },
   ) {
     const key = basis.deploymentBase.scopeKey
     const purpose = experiment?.purpose ?? "publication"
-    const plan = Database.immediateTransaction((db) => {
+    const transition =
+      experiment?.purpose === "qualification" &&
+      !Database.use((db) =>
+        db.get(sql`SELECT 1 FROM rsi_evaluation_plan WHERE op_id=${ctx.operationID} AND purpose='qualification'`),
+      )
+        ? await EvalBank.checkTransition(key, experiment.request, ctx.signal)
+        : undefined
+    const { plan, completed } = Database.immediateTransaction((db) => {
       Ledger.assertRunning(db, ctx)
-      const existing = db.get<{ frozen: string }>(
-        sql`SELECT frozen FROM rsi_evaluation_plan WHERE op_id=${ctx.operationID} AND purpose=${purpose} AND (purpose!='meta' OR json_extract(frozen,'$.generation')=${experiment?.purpose === "meta" ? experiment.generation : 0})`,
+      const existing = db.get<{
+        frozen: string
+        state: import("./evaluation-plan").PlanOutcome | "running" | "sealed" | "draining"
+      }>(
+        sql`SELECT frozen,state FROM rsi_evaluation_plan WHERE op_id=${ctx.operationID} AND purpose=${purpose} AND (purpose!='meta' OR json_extract(frozen,'$.generation')=${experiment?.purpose === "meta" ? experiment.generation : 0})`,
       )
       if (existing) {
         const prior: FrozenPlan = JSON.parse(existing.frozen)
-        if (prior.candidateTreeOID !== basis.candidateTreeOID || prior.baseTreeOID !== trees.baseTreeOID)
+        if (
+          !isDeepStrictEqual(prior.basis, JSON.parse(JSON.stringify(basis))) ||
+          prior.baseTreeOID !== trees.baseTreeOID ||
+          prior.runtimeProfileID !== runtimeProfileID() ||
+          prior.verifierRevision !== verifierRevision
+        )
           throw new RsiDomainError("genome_conflict")
-        return prior
+        const state = existing.state
+        return {
+          plan: prior,
+          completed: state === "running" || state === "sealed" || state === "draining" ? undefined : state,
+        }
       }
       const capsules =
         experiment?.purpose === "meta"
           ? experiment.revisionIDs.map((id) => EvalBank.read(db, id))
           : experiment?.purpose === "qualification"
-            ? [EvalBank.read(db, experiment.revisionID)]
+            ? [EvalBank.read(db, EvalBank.fromOccurrence(db, key, experiment.request, transition))]
             : EvalBank.eligible(db, key, basis.modelFamily)
       const { policy, daily_micro } = pointer(db, key)
       const costCapMicroUsd = Math.min(
@@ -63,7 +85,7 @@ export namespace RsiEvaluator {
         modelID: basis.modelID,
         apiModelID: basis.apiModelID,
         runtimeProfileID: runtimeProfileID(),
-        verifierRevision: "1",
+        verifierRevision,
         priceRevision: basis.priceRevision,
         randomizationSeed: crypto.randomUUID(),
         costCapMicroUsd,
@@ -82,38 +104,39 @@ export namespace RsiEvaluator {
           ),
       }
       EvaluationPlan.seal(db, plan, capsules)
-      return plan
+      return { plan, completed: undefined }
     })
-    const state = await EvaluationPlan.execute(plan.id, ctx.signal, async (frozen, row, capsule, signal) => {
-      const project = basis.scope.scope === "project"
-      const genome = EffectiveGenome.compile(
-        project ? trees.global : trees[row.arm],
-        project ? trees[row.arm] : new Map(),
-        {
-          globalActivationID: basis.globalBase.activationID,
-          projectActivationID: basis.projectBase?.activationID,
-          globalCommit: basis.globalBase.commitSha,
-          projectCommit: basis.projectBase?.commitSha ?? "factory",
-          projectID: basis.scope.projectID,
-          factoryRevision: basis.factoryRevision,
-          configRevision: basis.configRevision,
-          modelFamily: basis.modelFamily,
-          modelID: basis.modelID,
-          apiModelID: basis.apiModelID,
-          replayRunID: row.id,
-        },
-      )
-      return Ledger.run(
-        {
-          ...ctx,
-          runID: row.id,
-          experiment: frozen.meta ? { arm: row.arm, cap: frozen.meta.perArmCostMicroUsd } : undefined,
-        },
-        () => ReplayHarness.run(frozen, row, capsule, signal, genome),
-      )
-    })
-    if (state === "passed" && experiment?.purpose === "qualification")
-      Database.immediateTransaction((db) => EvalBank.calibrate(db, experiment.revisionID))
+    const state =
+      completed ??
+      (await EvaluationPlan.execute(plan.id, ctx, async (frozen, row, capsule, signal) => {
+        const project = basis.scope.scope === "project"
+        const genome = EffectiveGenome.compile(
+          project ? trees.global : trees[row.arm],
+          project ? trees[row.arm] : new Map(),
+          {
+            globalActivationID: basis.globalBase.activationID,
+            projectActivationID: basis.projectBase?.activationID,
+            globalCommit: basis.globalBase.commitSha,
+            projectCommit: basis.projectBase?.commitSha ?? "factory",
+            projectID: basis.scope.projectID,
+            factoryRevision: basis.factoryRevision,
+            configRevision: basis.configRevision,
+            modelFamily: basis.modelFamily,
+            modelID: basis.modelID,
+            apiModelID: basis.apiModelID,
+            replayRunID: row.id,
+          },
+        )
+        return Ledger.run(
+          {
+            ...ctx,
+            runID: row.id,
+            maxSteps: capsule.long ? KernelLimits.longSteps : KernelLimits.steps,
+            experiment: frozen.meta ? { arm: row.arm, cap: frozen.meta.perArmCostMicroUsd } : undefined,
+          },
+          () => ReplayHarness.run(frozen, row, capsule, signal, genome),
+        )
+      }))
     const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
     const reports = [true, false].flatMap((development) =>
       (["base", "candidate"] as Arm[]).map((arm) => {
@@ -130,8 +153,11 @@ export namespace RsiEvaluator {
         }
       }),
     )
-    const reason = rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
-    return { reports, replayPlanID: plan.id, state, reason }
+    const reason =
+      state === "insufficient" && !intervention(plan, rows).complete
+        ? "skill_intervention_unproven"
+        : rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
+    return { reports, replayPlanID: plan.id, state, reason, capsuleRevisionIDs: plan.capsuleRevisionIDs }
   }
   export function qualified(db: Database.TxOrDb, operationID: string, planID: string, basis: GenerationBasis) {
     const plan = db.get<{ frozen: string }>(
@@ -194,6 +220,7 @@ export namespace RsiEvaluator {
     }
     const rows = EvaluationPlan.results(db, planID)
     return (
+      intervention(frozen, rows).complete &&
       rows.length > 0 &&
       rows.every((r) => {
         const evidence = JSON.parse(r.evidence_ref ?? "{}")

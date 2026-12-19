@@ -82,3 +82,8 @@ test("non-head rollback conflicts, disjoint inverse creates a candidate based on
   await Daemon.stop()
   await resetMemoryDatabase()
 })
+
+test("an activation with an unchanged tree reports no_changes before drafting", () => {
+  const empty = new Map<string, string>()
+  expect(() => threeWayApply(empty, { id: "unchanged", tree: empty }, [])).toThrow("no_changes")
+})

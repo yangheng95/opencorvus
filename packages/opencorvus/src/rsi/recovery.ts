@@ -8,6 +8,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiOperationStore as Store, withRsiLease, type Operation } from "./operation-store"
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
+import { EvaluationPlan, KernelLimits, type Run } from "./evaluation-plan"
 import { RsiDomainError } from "./types"
 import { pruneOrphanReferences } from "./genome-repo"
 export namespace RsiRecovery {
@@ -51,25 +52,34 @@ export namespace RsiRecovery {
                 continue
               }
               const bill = Ledger.reconcile(db, op.id)
-              const plan = db.get<{ id: string }>(
-                sql`SELECT id FROM rsi_evaluation_plan WHERE op_id=${op.id} AND purpose='publication' AND state IN ('sealed','running','draining')`,
+              const purpose =
+                op.request.mode === "qualify"
+                  ? "qualification"
+                  : op.request.mode === "ablate"
+                    ? "ablation"
+                    : "publication"
+              const plan = db.get<{ id: string; state: string }>(
+                sql`SELECT id,state FROM rsi_evaluation_plan WHERE op_id=${op.id} AND purpose=${purpose}`,
               )
-              if (plan) {
-                const interrupted = db.all<{ id: string; pair_id: string; arm: string; rep: number; attempt: number }>(
+              const active = plan && ["sealed", "running", "draining"].includes(plan.state)
+              if (
+                op.state === "running" &&
+                plan &&
+                (active || purpose !== "publication") &&
+                (purpose !== "publication" || (op.commit_sha && op.basis && op.result?.proposal))
+              ) {
+                const interrupted = db.all<Run>(
                   sql`SELECT * FROM rsi_capsule_run WHERE plan_id=${plan.id} AND state='running'`,
                 )
-                const cancelled = op.state === "cancelling"
-                const resumeAllowed = !cancelled && !bill.open && op.commit_sha && op.basis && op.result?.proposal
+                const exhausted = interrupted.some((row) => row.attempt >= KernelLimits.maxAttempts)
                 for (const row of interrupted) {
-                  db.run(
-                    sql`UPDATE rsi_capsule_run SET state=${cancelled ? "cancelled" : "infra"}, ended_ms=${Date.now()},evidence_ref='{"reason":"interrupted"}' WHERE id=${row.id}`,
-                  )
-                  if (resumeAllowed && row.attempt === 1)
-                    db.run(
-                      sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state) VALUES(${crypto.randomUUID()},${plan.id},${row.pair_id},${row.arm},${row.rep},2,'queued')`,
-                    )
+                  const costMicro = Ledger.totals(db, { runID: row.id }).cost
+                  db.run(sql`UPDATE rsi_capsule_run SET state='infra',ended_ms=${Date.now()},
+                    evidence_ref=${JSON.stringify({ result: "infra", reason: "operation_interrupted", costMicro })} WHERE id=${row.id}`)
+                  db.run(sql`INSERT INTO rsi_evidence_edge VALUES(${op.id},${plan.id},'run',${row.id})`)
+                  if (!exhausted && !bill.blocking) EvaluationPlan.retry(db, plan.id, row)
                 }
-                if (resumeAllowed) {
+                if (!exhausted && !bill.blocking) {
                   pending.push(
                     db
                       .update(Ops)
@@ -80,19 +90,16 @@ export namespace RsiRecovery {
                   )
                   continue
                 }
-                const terminal = cancelled ? "cancelled" : "infra"
-                db.run(
-                  sql`UPDATE rsi_capsule_run SET state=${terminal},ended_ms=${Date.now()} WHERE plan_id=${plan.id} AND state='queued'`,
-                )
-                db.run(sql`UPDATE rsi_evaluation_plan SET state=${terminal} WHERE id=${plan.id}`)
+                Store.interrupt(db, op, new RsiDomainError("operation_interrupted"))
+                continue
               }
               if (op.state === "reconciling") {
-                if (!bill.open)
+                if (!bill.blocking)
                   Store.finish(db, op, op.phase === "cancelled" ? "cancelled" : "failed", String(op.result?.reasonCode))
               } else if (
                 op.state === "running" &&
                 op.phase === "preparing" &&
-                !bill.open &&
+                !bill.blocking &&
                 !db.get(sql`SELECT 1 FROM rsi_budget_reservation WHERE op_id=${op.id} AND state!='released'`)
               ) {
                 pending.push(
@@ -103,7 +110,7 @@ export namespace RsiRecovery {
                     .returning()
                     .get(),
                 )
-              } else Store.interrupt(db, op, new RsiDomainError("provider_unavailable"))
+              } else Store.interrupt(db, op, new RsiDomainError("operation_interrupted"))
             }
             pruneOrphanReferences(db, key, repo_path)
             assertControlLeaseInTransaction(db, fence)

@@ -1,3 +1,4 @@
+import path from "node:path"
 import { reviewJudgment } from "@/workbench/review-judgment"
 import { createHash } from "node:crypto"
 import { Database, sql } from "@/storage/db"
@@ -8,8 +9,22 @@ import { deployment } from "./operator-policy"
 
 export type RuntimeOccurrence = { projectID: string; sessionID: string } & (
   | { kind: "session"; userMessageID: string; terminalAssistantMessageID: string }
-  | { kind: "task"; taskID: string; ingressID: string; dispositionID: string }
-  | { kind: "mission"; missionID: string; closureOperationID: string }
+  | {
+      kind: "task"
+      taskID: string
+      ingressID: string
+      dispositionID: string
+      rootSessionID?: string
+      terminalAssistantMessageID?: string
+      terminal?: "resolved" | "failed" | "cancelled"
+    }
+  | {
+      kind: "mission"
+      missionID: string
+      closureOperationID: string
+      terminalAssistantMessageID?: string
+      terminal?: "accepted" | "blocked" | "cancelled"
+    }
 )
 
 export function occurrenceID(x: RuntimeOccurrence) {
@@ -28,26 +43,44 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
     part: string
     tool: string
     input: string
+    directory: string
+    files: string | null
     result: string
     status: string
     exit: number | null
     verdict: string | null
   }>(sql`
  SELECT e.seq,e.ref_id part,json_extract(q.data,'$.tool') tool,json_extract(q.data,'$.input') input,
+ s.directory,json_extract(o.data,'$.metadata.files') files,
  json_extract(o.data,'$.output') result,json_extract(o.data,'$.outcome') status,json_extract(o.data,'$.metadata.exit') exit,
  json_extract(o.data,'$.metadata.verdict') verdict
  FROM session_event e JOIN tool_part_request q ON q.id=e.ref_id JOIN tool_part_outcome o ON o.request_part_id=q.id
- JOIN message m ON m.id=q.message_id AND m.session_id=e.session_id
+ JOIN message m ON m.id=q.message_id AND m.session_id=e.session_id JOIN session s ON s.id=e.session_id
  WHERE e.session_id=${x.sessionID} AND e.kind='tool_result' AND e.seq BETWEEN ${from} AND ${through}
  AND (${x.kind}!='session' OR json_extract(m.data,'$.parentID')=${x.kind === "session" ? x.userMessageID : null})
  ORDER BY e.seq`)
   return rows.map((r): Outcome => {
+    const input = r.input ? JSON.parse(r.input) : {}
+    const target =
+      r.tool === "bash"
+        ? JSON.stringify([path.relative(r.directory, path.resolve(r.directory, input.workdir ?? ".")), input.command])
+        : (r.input ?? "")
+    const affected: unknown[] =
+      r.tool === "apply_patch"
+        ? JSON.parse(r.files ?? "[]").map((file: { filePath: string }) => file.filePath)
+        : r.tool === "edit" || r.tool === "write"
+          ? [input.filePath]
+          : []
+    const files = affected
+      .filter((f): f is string => typeof f === "string")
+      .map((file) => path.relative(r.directory, path.resolve(r.directory, file)).split(path.sep).join("/"))
     const ok = r.status === "completed" && (r.exit === null || r.exit === 0)
     return {
       seq: r.seq,
       part: r.part,
       tool: r.tool,
-      target: r.input ?? "",
+      target,
+      files,
       ok,
       result: r.result ? createHash("sha256").update(r.result).digest("hex") : "",
       change: ok && ["write", "edit", "apply_patch"].includes(r.tool) ? "assistant" : undefined,
@@ -142,11 +175,32 @@ export function appendHealth(
   }>(sql`INSERT INTO rsi_runtime_health_event(activation_id,occurrence_id,scope_key,class,evidence_ref,time_ms)
  VALUES(${activationID},${occurrenceID},${scopeKey},${classification},${evidence},${Date.now()}) ON CONFLICT DO NOTHING RETURNING seq,class`)
 }
+export function settleTaskOccurrence(
+  db: Database.TxOrDb,
+  input: Omit<Extract<RuntimeOccurrence, { kind: "task" }>, "kind" | "projectID" | "sessionID" | "rootSessionID">,
+) {
+  // The root carries lifecycle events. A decision's exact parent control
+  // binds this ingress to the session which actually ran the tools.
+  const task = db.get<{ projectID: string; rootSessionID: string; sessionID: string | null }>(sql`
+    SELECT t.project_id projectID,t.session_id rootSessionID,
+      (SELECT c.session_id FROM message c JOIN session s ON s.id=c.session_id
+         WHERE s.project_id=t.project_id AND json_extract(c.data,'$.author')='orchestrator'
+           AND json_extract(c.data,'$.extra.orchestrator_control_ingress.ingress_id')=i.id
+           AND (${input.terminalAssistantMessageID ?? null} IS NULL OR EXISTS(
+             SELECT 1 FROM message a WHERE a.session_id=c.session_id AND a.id=${input.terminalAssistantMessageID ?? null}
+               AND json_extract(a.data,'$.parentID')=c.id))
+         ORDER BY c.time_created DESC,c.id DESC LIMIT 1) sessionID
+    FROM engine_task t JOIN engine_task_root_ingress i ON i.task_id=t.id AND i.project_id=t.project_id
+    WHERE t.id=${input.taskID} AND i.id=${input.ingressID} AND t.session_id IS NOT NULL`)
+  if (!task) return
+  return settleOccurrence(db, { kind: "task", ...input, ...task, sessionID: task.sessionID ?? task.rootSessionID })
+}
+
 export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   const id = occurrenceID(x),
     scope = "project:" + x.projectID
   const session = db.get<{ kind: string; run: string | null }>(
-    sql`SELECT kind,json_extract(metadata,'$.rsiRunID') run FROM session WHERE id=${x.sessionID} AND project_id=${x.projectID}`,
+    sql`SELECT s.kind,coalesce(json_extract(s.metadata,'$.rsiRunID'),p.replay_run_id) run FROM session s JOIN project p ON p.id=s.project_id WHERE s.id=${x.sessionID} AND s.project_id=${x.projectID}`,
   )
   if (!session || session.run || (x.kind === "session" && ["root", "mission"].includes(session.kind))) return
   const prior = db.get<{ id: string }>(sql`SELECT id FROM rsi_operation WHERE scope_key=${scope} AND idem=${id}`)
@@ -166,7 +220,16 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   }>(sql`SELECT coalesce(max(json_extract(result,'$.through_seq')),0) n FROM rsi_operation
  WHERE kind='observe' AND scope_key=${scope} AND json_extract(request,'$.sessionID')=${x.sessionID}
  AND json_extract(request,'$.kind')=${x.kind} AND json_extract(request,'$.userMessageID') IS ${x.kind === "session" ? x.userMessageID : null}`)!.n
+  if (
+    x.kind === "mission" &&
+    x.terminal === "cancelled" &&
+    last &&
+    !db.get(sql`
+    SELECT 1 FROM session_event WHERE session_id=${x.sessionID} AND seq>${last} AND kind='user_input'`)
+  )
+    return
   const from = Math.max(last + 1, start)
+  const observed = through >= from
   const runtime = db.get<{
     pin: string
     error: string | null
@@ -175,7 +238,16 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
  WHERE e.session_id=${x.sessionID} AND e.kind='assistant_turn' AND e.seq BETWEEN ${from} AND ${through}
  AND json_extract(e.payload,'$.completed_at') IS NOT NULL AND json_extract(e.payload,'$.finish') IS NOT NULL
  AND (${x.kind}!='session' OR e.ref_id=${x.kind === "session" ? x.terminalAssistantMessageID : null}) ORDER BY e.seq DESC LIMIT 1`)
-  if (runtime && !runtime.error) {
+  const terminal =
+    x.kind === "session"
+      ? runtime?.error === "MessageAbortedError"
+        ? "cancelled"
+        : runtime?.error
+          ? "failed"
+          : "completed"
+      : x.terminal
+  const successful = terminal === "completed" || terminal === "resolved" || terminal === "accepted"
+  if (successful && runtime && !runtime.error) {
     const pin = JSON.parse(runtime.pin)
     for (const [key, activation] of [
       ["global", pin.global_activation_id],
@@ -198,7 +270,10 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   const signals = [...FrictionCollector.signals(rows), ...(review?.signals ?? [])]
   const identity = { ...x, occurrenceID: id }
   for (const signal of signals)
-    FrictionCollector.append(db, identity, signal.kind, signal.target, { parts: signal.parts })
+    FrictionCollector.append(db, identity, signal.kind, signal.target, {
+      parts: signal.parts,
+      files: rows.filter((r) => signal.parts.includes(r.part)).flatMap((r) => r.files ?? []),
+    })
   const regression = cache(db, x, from, through)
   if (regression) FrictionCollector.append(db, identity, "prefix_cache_regression", regression.catalog, regression)
   const opID = crypto.randomUUID(),
@@ -214,8 +289,10 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
       state: "done",
       phase: "observed",
       result: {
-        from_seq: from,
-        through_seq: through,
+        from_seq: observed ? from : null,
+        through_seq: observed ? through : null,
+        terminal,
+        evidenceAvailable: observed,
         artifactRevision: review?.artifactRevision,
         verified: rows.filter((r) => r.verification === "accepted").map((r) => r.part),
         links,
@@ -225,7 +302,7 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
       updated_ms: at,
     })
     .run()
-  if (signals.length) enqueueLearning(db, id)
+  if (successful && signals.length) enqueueLearning(db, id)
   return opID
 }
 
@@ -246,7 +323,8 @@ export function enqueueLearning(db: Database.TxOrDb, id: string) {
   const expected = deployment(db, scope)
   if (expected) {
     const idem = "crystallize:" + opID
-    db.insert(RsiOperationTable)
+    const scheduled = db
+      .insert(RsiOperationTable)
       .values({
         id: crypto.randomUUID(),
         scope_key: scope,
@@ -271,6 +349,12 @@ export function enqueueLearning(db: Database.TxOrDb, id: string) {
         updated_ms: at,
       })
       .onConflictDoNothing()
-      .run()
+      .returning()
+      .get()
+    if (scheduled)
+      Database.effect(async () => {
+        const { GatewayRsiDaemon } = await import("./gateway-daemon")
+        GatewayRsiDaemon.wake(scheduled)
+      })
   }
 }

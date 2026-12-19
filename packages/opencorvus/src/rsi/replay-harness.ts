@@ -1,8 +1,9 @@
+import { skillExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { Sandbox } from "@/sandbox"
 import { EffectiveGenome } from "./effective-genome"
-import { persistGenomePin } from "./session-pin"
-import { KernelLimits, type ReplayReceipt, type FrozenPlan, type Run } from "./evaluation-plan"
+import { coordinate } from "./replay-coordination"
+import { type ReplayReceipt, type FrozenPlan, type Run } from "./evaluation-plan"
 import type { CapsuleRevision } from "./eval-bank"
 import { RsiDomainError } from "./types"
 import { verifyWorkspace } from "./verifiers/workspace"
@@ -11,6 +12,37 @@ import { verifyRubric } from "./verifiers/rubric"
 import type { Message } from "@/session/message"
 import { CapabilityRules } from "@/capability/rules"
 import type { PrefixMeasurement } from "./invariant-verifier"
+
+// A durable reply can be delivered while its physical loop is still on
+// standby. Release every owner of the isolated project before removing it.
+async function settleReplaySessions(runID: string) {
+  const [{ terminateSessionPromptInScope }, { createExecutionCancellationOrigin }] = await Promise.all([
+    import("@/engine/cancellation-scope"),
+    import("@/session/prompt/cancellation"),
+  ])
+  const sessions = Database.use((db) =>
+    db.all<{ id: string; directory: string }>(sql`
+    SELECT s.id,s.directory FROM session s JOIN project p ON p.id=s.project_id
+    WHERE p.replay_run_id=${runID}`),
+  )
+  const settled = await Promise.allSettled(
+    sessions.map((session) =>
+      terminateSessionPromptInScope({
+        session,
+        origin: createExecutionCancellationOrigin({
+          actor: "runtime",
+          source: "runtime.prompt_owner",
+          surface: "runtime",
+          requestID: runID,
+          targetSessionID: session.id,
+          reason: "Replay workspace closing",
+        }),
+      }),
+    ),
+  )
+  const failures = settled.flatMap((item) => (item.status === "rejected" ? [item.reason] : []))
+  if (failures.length) throw new AggregateError(failures, "Replay sessions failed to settle")
+}
 
 export namespace ReplayHarness {
   export function assertIsolation(root: string) {
@@ -47,54 +79,58 @@ export namespace ReplayHarness {
     })
     const root = workspace.root
     try {
+      const init = capsule.execution ? (await import("@/project/bootstrap")).InstanceBootstrap : undefined
       return await Sandbox.withReplayIsolation(root, () =>
         EffectiveGenome.provide(genome, () =>
           Instance.provide({
             directory: root,
+            replayRunID: row.id,
+            init,
+            signal,
             fn: async (): Promise<ReplayReceipt> => {
               try {
-                const session = Session.prepareRootNext({
-                  directory: root,
-                  kind: "assistant",
-                  metadata: {
-                    rsiRunID: row.id,
-                    rsiPlanID: plan.id,
-                    maxSteps: capsule.long ? KernelLimits.longSteps : KernelLimits.steps,
-                  },
-                  permission: CapabilityRules.fromConfig({
-                    external_directory: "deny",
-                    webfetch: "deny",
-                    websearch: "deny",
-                  }),
-                })
-                Database.immediateTransaction((db) => {
-                  Session.persistPreparedNextInTransaction(db, session, signal)
-                  persistGenomePin(db, session.id, genome.identity)
-                  if (
-                    !db.get(
-                      sql`UPDATE rsi_capsule_run SET session_id=${session.id} WHERE id=${row.id} AND plan_id=${plan.id} AND state='running' AND session_id IS NULL RETURNING id`,
+                const coordination = capsule.execution
+                  ? await coordinate(capsule.execution, capsule.turns[0]!.text, plan, signal)
+                  : undefined
+                const replies = new Map<string, string>()
+                let sessionID: string
+                if (coordination) sessionID = coordination.sessionID
+                else {
+                  const session = Session.prepareRootNext({
+                    directory: root,
+                    kind: "assistant",
+                    permission: CapabilityRules.fromConfig({
+                      external_directory: "deny",
+                      webfetch: "deny",
+                      websearch: "deny",
+                    }),
+                  })
+                  Database.immediateTransaction((db) => Session.persistPreparedNextInTransaction(db, session, signal))
+                  sessionID = session.id
+                  const driver = SessionHarnessDriver.open(session.id)
+                  for (const turn of capsule.turns) {
+                    signal.throwIfAborted()
+                    const submitted = await driver.submit(
+                      {
+                        type: "user_turn",
+                        agent: capsule.agentID,
+                        model: { providerID: plan.modelProviderID, modelID: plan.modelID },
+                        text: turn.text,
+                        wait: true,
+                      },
+                      { signal },
                     )
-                  )
-                    throw new RsiDomainError("evaluation_incomplete")
-                })
-                const driver = SessionHarnessDriver.open(session.id)
-                for (const turn of capsule.turns) {
-                  signal.throwIfAborted()
-                  const submitted = await driver.submit(
-                    {
-                      type: "user_turn",
-                      agent: capsule.agentID,
-                      model: { providerID: plan.modelProviderID, modelID: plan.modelID },
-                      text: turn.text,
-                      wait: true,
-                    },
-                    { signal },
-                  )
-                  const detail = submitted.detail as { reply?: Message.WithParts }
-                  if (detail?.reply?.info.role !== "assistant" || detail.reply.info.error)
-                    throw new RsiDomainError("provider_unavailable")
+                    const detail = submitted.detail as { reply?: Message.WithParts }
+                    if (detail?.reply?.info.role !== "assistant" || detail.reply.info.error)
+                      throw new RsiDomainError("provider_unavailable")
+                    if (turn.requiredReplyRef) {
+                      const part = detail.reply.parts.findLast((p) => p.type === "text" && p.kind !== "control")
+                      if (!part) throw new RsiDomainError("rubric_unbound_evidence")
+                      replies.set(turn.requiredReplyRef, part.id)
+                    }
+                  }
                 }
-                const transcript = await Session.messages({ sessionID: session.id })
+                const transcript = await Session.messages({ sessionID: sessionID })
                 const tools = transcript.flatMap((m) => m.parts.filter((p): p is Message.ToolPart => p.type === "tool"))
                 const final = await workspace.finish()
                 const spec = capsule.verifier
@@ -102,28 +138,42 @@ export namespace ReplayHarness {
                   spec.kind === "workspace"
                     ? await verifyWorkspace(root, spec)
                     : spec.kind === "micro_tool"
-                      ? verifyMicroTool(spec, tools, final.diff.split("\n"))
-                      : await verifyRubric(spec, plan, session.id, transcript, signal)
+                      ? verifyMicroTool(spec, tools, final.diff.split("\n"), root)
+                      : await verifyRubric(
+                          spec,
+                          plan,
+                          sessionID,
+                          transcript,
+                          replies,
+                          await workspace.artifactDiff(final.finalWorkspaceTreeOID),
+                          signal,
+                        )
                 const prefixes = Database.use((db) =>
                   db
                     .all<{
                       payload: string
                     }>(
-                      sql`SELECT payload FROM session_event WHERE session_id=${session.id} AND kind='session_control' AND json_extract(payload,'$.control_kind')='rsi_prefix' ORDER BY seq`,
+                      sql`SELECT payload FROM session_event WHERE session_id=${sessionID} AND kind='session_control' AND json_extract(payload,'$.control_kind')='rsi_prefix' ORDER BY seq`,
                     )
                     .map((r) => JSON.parse(r.payload) as PrefixMeasurement),
                 )
                 return {
-                  executionSessionID: session.id,
-                  transcriptRef: session.id,
+                  skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionID, tools)),
+                  coordination,
+                  executionSessionID: sessionID,
+                  transcriptRef: sessionID,
                   toolOutcomeRefs: tools.map((t) => t.id),
                   verificationRef: verification,
                   prefixes,
                   ...final,
-                  result: verification.pass ? "pass" : "fail",
+                  result: verification.pass && (!coordination || coordination.accepted) ? "pass" : "fail",
                 }
               } finally {
-                await Instance.dispose()
+                try {
+                  await settleReplaySessions(row.id)
+                } finally {
+                  await Instance.dispose()
+                }
               }
             },
           }),

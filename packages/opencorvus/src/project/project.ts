@@ -3,7 +3,7 @@ import { Filesystem } from "../util/filesystem"
 import path from "path"
 import { randomUUID } from "crypto"
 import { and, Database, eq, notExists, NotFoundError } from "../storage/db"
-import { ProjectMaintenanceFenceTable, ProjectTable } from "./project.sql"
+import { ProjectMaintenanceFenceTable, ProjectTable, registeredProject } from "./project.sql"
 import { Log } from "../util/log"
 import { Flag } from "@/flag/flag"
 import { fn } from "@opencorvus-ai/util/fn"
@@ -140,7 +140,7 @@ export namespace Project {
   }
 
   async function capturePhysicalRegistrationAuthority(projectID: string, directories: readonly string[]) {
-    const rows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).all()))
+    const rows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all()))
     const candidates = await Promise.all(
       directories.map(async (directory) => ({ directory, key: await ProjectDirectoryAdmission.key(directory) })),
     )
@@ -200,7 +200,7 @@ export namespace Project {
         // registry and resolve only the ownership relation that can affect this
         // candidate. Disjoint Project commits are irrelevant, while a peer
         // that won the queue through another alias is rejected before commit.
-        const currentRows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).all()))
+        const currentRows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all()))
         assertNoPhysicalOwner(currentCandidates, await resolveRegistered(currentRows))
       },
     }
@@ -469,7 +469,7 @@ export namespace Project {
   }
 
   async function scanExactWorktreeRows(worktree: string) {
-    const rows = Database.use((db) => db.select().from(ProjectTable).all())
+    const rows = Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all())
     const matches: Row[] = []
     const target = filesystemObservation(worktree)
     for (const row of rows) {
@@ -650,6 +650,7 @@ export namespace Project {
     directory: string,
     options: {
       blockedProjectIDs?: ReadonlySet<string>
+      replayRunID?: string
       commitInTransaction?: (
         db: Database.TxOrDb,
         project: { id: string; generation: string; worktree: string; timeCreated: number },
@@ -839,6 +840,9 @@ export namespace Project {
         ProjectDirectoryAdmission.settleMany(registrations, (db) => {
           assertRegistryAdmissionOpen(db, data.id)
           const currentRow = db.select().from(ProjectTable).where(eq(ProjectTable.id, data.id)).get()
+          if (currentRow && options.replayRunID && currentRow.replay_run_id !== options.replayRunID) {
+            throw new Error("A replay requires its own isolated project generation")
+          }
           const resolvedAt = Date.now()
           const current: Info = currentRow
             ? fromRow(currentRow)
@@ -873,6 +877,7 @@ export namespace Project {
           const projects = db
             .select()
             .from(ProjectTable)
+            .where(registeredProject)
             .all()
             .map((candidate) => fromRow(candidate))
           for (const directory of [result.worktree, ...result.sandboxes]) {
@@ -889,6 +894,7 @@ export namespace Project {
                 id: result.id,
                 generation,
                 worktree: result.worktree,
+                replay_run_id: options.replayRunID,
                 name: result.name,
                 icon_url: result.icon?.url,
                 icon_color: result.icon?.color,
@@ -911,6 +917,7 @@ export namespace Project {
         })
         settled = true
         const result = committed.result
+        if (options.replayRunID) return { project: result, sandbox: data.sandbox, generation: committed.generation }
         if (Flag.OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY) discover(result)
         if (!committed.changed) return { project: result, sandbox: data.sandbox, generation: committed.generation }
         GlobalBus.emit("event", {
@@ -962,12 +969,19 @@ export namespace Project {
     )
   }
 
+  export function isReplay(id: string): boolean {
+    return Database.use((db) =>
+      Boolean(db.select({ run: ProjectTable.replay_run_id }).from(ProjectTable).where(eq(ProjectTable.id, id)).get()?.run),
+    )
+  }
+
   export function list() {
     return Database.use((db) =>
       db
         .select()
         .from(ProjectTable)
-        .where(
+        .where(and(
+          registeredProject,
           notExists(
             db
               .select({ projectID: ProjectMaintenanceFenceTable.project_id })
@@ -979,7 +993,7 @@ export namespace Project {
                 ),
               ),
           ),
-        )
+        ))
         .all()
         .map((row) => fromRow(row)),
     )
@@ -1006,6 +1020,7 @@ export namespace Project {
     const projects = db
       .select()
       .from(ProjectTable)
+      .where(registeredProject)
       .all()
       .map((candidate) => fromRow(candidate))
     for (const directory of [input.worktree, ...input.sandboxes]) {
@@ -1055,6 +1070,7 @@ export namespace Project {
     const projects = db
       .select()
       .from(ProjectTable)
+      .where(registeredProject)
       .all()
       .map((candidate) => fromRow(candidate))
     for (const directory of [input.worktree, ...input.sandboxes]) {
@@ -1428,7 +1444,7 @@ export namespace Project {
 
   function addSandboxRow(db: Database.TxOrDb, id: string, target: string) {
     assertRegistryAdmissionOpen(db, id)
-    const rows = db.select().from(ProjectTable).all()
+    const rows = db.select().from(ProjectTable).where(registeredProject).all()
     const row = rows.find((candidate) => candidate.id === id)
     if (!row) throw new Error(`Project not found: ${id}`)
     const projects = rows.map((candidate) => fromRow(candidate))

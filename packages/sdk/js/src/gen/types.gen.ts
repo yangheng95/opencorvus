@@ -5817,6 +5817,8 @@ export type RsiDomainError = {
       | "insufficient_evidence"
       | "idempotency_conflict"
       | "lease_busy"
+      | "operation_cancelled"
+      | "operation_interrupted"
       | "event_cursor_expired"
       | "invalid_genome"
       | "invalid_meta_policy"
@@ -5838,6 +5840,12 @@ export type RsiDomainError = {
       | "generation_not_promotable"
       | "generation_never_activated"
       | "evaluation_incomplete"
+      | "rubric_invalid_response"
+      | "rubric_unbound_evidence"
+      | "rubric_inconclusive"
+      | "model_not_configured"
+      | "no_changes"
+      | "skill_promotion_evidence_required"
       | "invalid_oracle"
       | "deployment_precondition_required"
       | "genome_budget_exhausted"
@@ -16313,6 +16321,7 @@ export type GatewayRsiEvolveData = {
             expectedArtifactRefs: Array<string>
             failureRef: string
             kind: "workspace"
+            proof?: "snapshot_transition"
             successRef: string
           }
         | {
@@ -17073,25 +17082,23 @@ export type GatewayRsiOverviewResponses = {
     }>
     skills: Array<{
       associations: number
-      avgTokenOverhead: number
       bundleOID: string
       contentPreview: string
       contribution: number | null
+      description: string
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual" | "unknown"
       pairedSamples: number
       projectID: string | null
-      revertedCount: number
+      requiredTools: Array<string>
       scope: "global" | "project"
       scopeKey: string
       skillName: string
-      timeUpdated: number
-      triggerSignature: string
-      verificationCheck: string | null
+      timeUpdated: number | null
       winRate: number | null
     }>
   }
@@ -17418,25 +17425,23 @@ export type GatewayRsiSkillsResponses = {
   200: {
     skills: Array<{
       associations: number
-      avgTokenOverhead: number
       bundleOID: string
       contentPreview: string
       contribution: number | null
+      description: string
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual" | "unknown"
       pairedSamples: number
       projectID: string | null
-      revertedCount: number
+      requiredTools: Array<string>
       scope: "global" | "project"
       scopeKey: string
       skillName: string
-      timeUpdated: number
-      triggerSignature: string
-      verificationCheck: string | null
+      timeUpdated: number | null
       winRate: number | null
     }>
   }
@@ -19637,6 +19642,7 @@ export type GlobalRsiEvolveData = {
             expectedArtifactRefs: Array<string>
             failureRef: string
             kind: "workspace"
+            proof?: "snapshot_transition"
             successRef: string
           }
         | {
@@ -20396,25 +20402,23 @@ export type GlobalRsiOverviewResponses = {
     }>
     skills: Array<{
       associations: number
-      avgTokenOverhead: number
       bundleOID: string
       contentPreview: string
       contribution: number | null
+      description: string
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual" | "unknown"
       pairedSamples: number
       projectID: string | null
-      revertedCount: number
+      requiredTools: Array<string>
       scope: "global" | "project"
       scopeKey: string
       skillName: string
-      timeUpdated: number
-      triggerSignature: string
-      verificationCheck: string | null
+      timeUpdated: number | null
       winRate: number | null
     }>
   }
@@ -20741,25 +20745,23 @@ export type GlobalRsiSkillsResponses = {
   200: {
     skills: Array<{
       associations: number
-      avgTokenOverhead: number
       bundleOID: string
       contentPreview: string
       contribution: number | null
+      description: string
       failedCount: number
       helpedCount: number
       invocations: number
       lastUsedAt: number | null
       lifecycle: "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-      origin: "crystallized" | "evolved" | "builtin_override" | "manual"
+      origin: "crystallized" | "evolved" | "builtin_override" | "manual" | "unknown"
       pairedSamples: number
       projectID: string | null
-      revertedCount: number
+      requiredTools: Array<string>
       scope: "global" | "project"
       scopeKey: string
       skillName: string
-      timeUpdated: number
-      triggerSignature: string
-      verificationCheck: string | null
+      timeUpdated: number | null
       winRate: number | null
     }>
   }

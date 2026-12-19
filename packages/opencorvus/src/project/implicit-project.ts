@@ -15,7 +15,7 @@ import { Log } from "@/util/log"
 import { ImplicitProjectCreation } from "./implicit-project-creation"
 import { PromotionDatabaseSnapshot, PromotionJournal } from "./promotion-journal"
 import { Project } from "./project"
-import { ProjectMaintenanceFenceTable, ProjectTable } from "./project.sql"
+import { ProjectMaintenanceFenceTable, ProjectTable, registeredProject } from "./project.sql"
 import {
   ensureProjectPromotionFenceInTransaction,
   releaseProjectMaintenanceFencesInTransaction,
@@ -1009,7 +1009,7 @@ export namespace ImplicitProject {
    * undecidable rather than allowing a stale negative answer.
    */
   async function captureProjectOwningInfo(directory: string) {
-    const rows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).all()))
+    const rows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all()))
     const expected = Project.ownershipProjection(rows)
     const registered = rows
       .flatMap((row) => [
@@ -1051,7 +1051,7 @@ export namespace ImplicitProject {
     )
     return {
       findOwner(db: Database.TxOrDb): { project: Project.Info; relation: "worktree_exact" | "overlap" } | undefined {
-        const currentRows = db.select().from(ProjectTable).all()
+        const currentRows = db.select().from(ProjectTable).where(registeredProject).all()
         if (!sameJson(Project.ownershipProjection(currentRows), expected)) {
           throw new Error(`Project directory ownership changed while admission was being prepared: ${directory}`)
         }

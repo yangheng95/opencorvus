@@ -1,4 +1,4 @@
-import { settleOccurrence } from "@/rsi/occurrence"
+import { settleTaskOccurrence } from "@/rsi/occurrence"
 import {
   readTaskWorkerTerminalOccurrence,
   readSettledTaskWorkerLifecycleInTransaction,
@@ -1312,8 +1312,8 @@ function notifyMissionOnTaskIdleSettlementInTransaction(
     },
     { source: "task-control", emittedAt: input.now },
   )
-  if (taskRow.session_id) settleOccurrence(db, {
-    kind: "task", projectID: taskRow.project_id, sessionID: taskRow.session_id,
+  if (taskRow.session_id) settleTaskOccurrence(db, {
+    terminal: input.assistantMessageID ? "resolved" : "failed", terminalAssistantMessageID: input.assistantMessageID,
     taskID: input.taskID, ingressID: input.ingressID, dispositionID: input.dispositionID,
   })
   Bus.publishOwnedInTransaction(Event.TaskSettled, {

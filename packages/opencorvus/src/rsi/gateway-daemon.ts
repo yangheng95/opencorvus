@@ -1,3 +1,4 @@
+import { runOutsideInstanceContext } from "@/project/instance"
 import { sql as querySQL } from "@/storage/db"
 import { EvalBank } from "./eval-bank"
 import { RsiOperationStore as Store, withRsiLease, type Command, type Operation } from "./operation-store"
@@ -52,21 +53,6 @@ function resolveRegisteredProject(input: { directory?: string; projectID?: strin
   const found = Project.findByRegisteredDirectory(input.directory.trim())
   if (found) return { id: found.project.id, directory: found.project.worktree }
   return null
-}
-
-async function runInProjectContextIfNeeded<R>(
-  targetProjectID: string,
-  projectDirectory: string,
-  fn: () => Promise<R>,
-): Promise<R> {
-  const active = ProjectInstanceContext.tryUse()
-  if ((active && active.project.id === targetProjectID) || !projectDirectory) {
-    return await fn()
-  }
-  return await runWithInitializedIndependentProject({
-    directory: projectDirectory,
-    fn,
-  })
 }
 
 export namespace GatewayRsiDaemon {
@@ -124,6 +110,47 @@ export namespace GatewayRsiDaemon {
     await Promise.allSettled([startup, tick])
   }
 
+  async function schedulePruning() {
+    const scopes = Database.use((db) =>
+      db.all<{ key: string; projectID: string | null; cycles: number }>(querySQL`
+      SELECT p.scope_key key,p.project_id projectID,count(*) cycles FROM rsi_genome_pointer p
+      JOIN rsi_operation o ON o.scope_key=p.scope_key
+      LEFT JOIN project pr ON pr.id=p.project_id
+      WHERE json_extract(p.policy,'$.autoEvolveEnabled')=1 AND pr.replay_run_id IS NULL
+      AND o.kind='evolve' AND json_extract(o.request,'$.mode') IN ('evolve','crystallize')
+      AND o.state IN ('activated','promoted','noop','rejected') GROUP BY p.scope_key`),
+    )
+    for (const { key, projectID, cycles } of scopes) {
+      const scope = projectID ? "project" : "global"
+      const pointer = GenomeRepository.getPointerSync(scope, projectID)
+      if (!pointer || pointer.stagedOperationID) continue
+      const policy = EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true })
+      const period = Math.floor(cycles / policy.prune_every_n_cycles)
+      if (period < 1) continue
+      const idempotencyKey = "prune:" + policy.prune_every_n_cycles + ":" + period
+      if (
+        Database.use((db) =>
+          db.get(querySQL`SELECT 1 FROM rsi_operation WHERE scope_key=${key} AND idem=${idempotencyKey}`),
+        )
+      )
+        continue
+      if (
+        !SkillCrystallizer.listSkills({ projectID }).some(
+          (s) => s.scopeKey === key && s.lifecycle === "prune_candidate",
+        )
+      )
+        continue
+      await submit("evolve", {
+        scope,
+        projectID,
+        expected: pointer.deployment,
+        idempotencyKey,
+        automatic: true,
+        mode: "prune",
+        maxTier: 2,
+      })
+    }
+  }
   export async function runScheduledMaintenance(): Promise<{ ran: boolean; reason?: string }> {
     if (tick) return { ran: false, reason: "already_running_in_process" }
     tick = withRsiLease("daemon", "global", async (fence) => {
@@ -131,6 +158,7 @@ export namespace GatewayRsiDaemon {
       applyRsiRetention()
       const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
       if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
+      await schedulePruning()
       const clusters = FrictionCollector.listFrictionClusters({ limit: 5 })
       const policy = EffectiveGenome.resolveMetaPolicy({ ignoreAmbientPin: true })
       if (
@@ -281,17 +309,30 @@ export namespace GatewayRsiDaemon {
     })
   }
 
-  function resume(op: Operation) {
-    return Store.launch(op, async (ctx) => {
-      const request = op.request as Command
-      const execute = async () => {
-        await RsiPublicationAuthority.execute(ctx)
-      }
-      const target = request.projectID ? resolveRegisteredProject({ projectID: request.projectID }) : null
-      if (target && ["edit", "evolve", "skill", "revert", "approve"].includes(op.kind))
-        return runInProjectContextIfNeeded(target.id, target.directory, execute)
-      return execute()
+  export function wake(op: Operation) {
+    if (!daemonTimer || shutdown) return
+    void resume(op).catch((error) => {
+      if (!(error instanceof RsiDomainError && error.code === "lease_busy"))
+        log.error("RSI execution failed", { operationID: op.id, error })
     })
+  }
+  function resume(op: Operation) {
+    return Database.runOutsideContext(() =>
+      runOutsideInstanceContext(() =>
+        Store.launch(op, async (ctx) => {
+          const request = op.request as Command
+          const execute = () => RsiPublicationAuthority.execute(ctx)
+          const target = request.projectID ? resolveRegisteredProject({ projectID: request.projectID }) : null
+          if (target && ["edit", "evolve", "skill", "revert", "approve"].includes(op.kind))
+            return runWithInitializedIndependentProject({
+              directory: target.directory,
+              signal: ctx.signal,
+              fn: execute,
+            })
+          return execute()
+        }),
+      ),
+    )
   }
   export async function submit(kind: string, request: Command, wait = false) {
     if (request.scope === "project" && !request.projectID) throw new RsiDomainError("project_identity_required")
@@ -314,9 +355,8 @@ export namespace GatewayRsiDaemon {
         : undefined,
     )
     if (created) {
-      const running = resume(op)
-      if (wait) await running
-      else void running.catch((error) => log.error("RSI execution failed", { operationID: op.id, error }))
+      if (wait) await resume(op)
+      else wake(op)
     }
     const result = Store.get(op.id)
     if (

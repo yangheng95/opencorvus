@@ -3052,7 +3052,7 @@ export namespace Config {
     const directories = [...Project.registeredDirectories()]
     await Instance.forEachActive({
       fn() {
-        directories.push(Instance.directory)
+        if (!Project.isReplay(Instance.project.id)) directories.push(Instance.directory)
       },
     })
     return [...new Set(directories.map((directory) => Filesystem.resolve(directory)))]

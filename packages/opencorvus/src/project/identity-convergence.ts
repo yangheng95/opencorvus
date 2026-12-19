@@ -24,7 +24,7 @@ import { SessionPromptOwnerTable, SessionTable, WorkerTurnDescriptorTable } from
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { WorkspaceLifecycleAdmissionTable, WorkspaceTable } from "@/workspace/workspace.sql"
 import { ProjectRuntimePaths } from "./runtime-paths"
-import { ProjectTable } from "./project.sql"
+import { ProjectTable, registeredProject } from "./project.sql"
 import { Project } from "./project"
 import {
   acquireProjectMaintenanceFencesInTransaction,
@@ -260,13 +260,13 @@ export namespace ProjectIdentityConvergence {
       })
     }
 
-    const observedRows = Database.use((db) => db.select().from(ProjectTable).all())
+    const observedRows = Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all())
     const observedMatches = await physicalMatches(observedRows, worktree)
     const observedProjectIDs = observedMatches.map((row) => row.id).sort()
 
     try {
       return Database.immediateTransaction((db) => {
-        const all = db.select().from(ProjectTable).all()
+        const all = db.select().from(ProjectTable).where(registeredProject).all()
         const matches = all.filter((row) => observedProjectIDs.includes(row.id))
         const unchanged =
           matches.length === observedMatches.length &&

@@ -1140,7 +1140,7 @@ async function settleMissionClosing(
       })
       settleOccurrence(db, {
         kind: "mission", projectID, sessionID: closing.sessionID,
-        missionID: closing.missionID, closureOperationID: closing.operationID,
+        missionID: closing.missionID, closureOperationID: closing.operationID, terminal:"cancelled",
       })
       commitMissionRetentionGateInTransaction(db, { closure: current, settledAt })
       // The closure fact is terminal, so this owner is finished. Contenders

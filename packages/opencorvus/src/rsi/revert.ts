@@ -61,6 +61,7 @@ export function threeWayApply(before: Tree, base: Snapshot, later: Snapshot[], p
       affectedAssets: [...affectedAssets],
       subsequentActivations,
     })
+  if (!inverse.length) throw new RsiDomainError("no_changes")
   const edits = inverse.map(({ key }) => ({ path: key, content: before.get(key) ?? null }))
   return edits
 }

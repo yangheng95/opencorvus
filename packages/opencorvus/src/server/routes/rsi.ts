@@ -55,7 +55,14 @@ function resolveContextualProjectID(input?: { directory?: string; projectID?: st
 
 function handleRsiDomainError(c: Context, err: unknown) {
   const failure = err instanceof NotFoundError ? new RsiDomainError("project_not_found") : domainError(err)
-  return c.json(failure.response(), failure.status)
+  const body=failure.response()
+  if(failure.code==="genome_corrupt" && failure.context.scopeKey) {
+    const key=failure.context.scopeKey
+    const actual=key==="global"?GenomeRepository.getPointerSync("global")?.deployment:
+      GenomeRepository.getPointerSync("project",key.slice("project:".length))?.deployment
+    if(actual) return c.json({error:{...body.error,actual}},failure.status)
+  }
+  return c.json(body, failure.status)
 }
 const ErrorSchema = z
   .strictObject({

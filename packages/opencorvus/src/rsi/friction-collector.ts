@@ -14,6 +14,7 @@ export interface Outcome {
   verification?: "accepted" | "rejected"
   change?: "assistant" | "user" | "unknown"
   bundle?: string
+  files?: string[]
 }
 export interface CacheSample {
   key: string
@@ -51,7 +52,7 @@ export namespace FrictionCollector {
     const repeats = new Map<string, Outcome[]>(),
       failures = new Map<string, Outcome[]>()
     const rejected = new Map<string, Outcome>()
-    let lastEdit: Outcome | undefined
+    const edits: Outcome[] = []
     for (const row of rows) {
       const emit = (kind: RsiFrictionKind, prior: Outcome[]) =>
         signals.push({ kind, target: row.target, parts: [...prior.map((x) => x.part), row.part] })
@@ -59,15 +60,17 @@ export namespace FrictionCollector {
       if (row.change) {
         repeats.clear()
         if (row.change === "unknown") emit("unattributed_edit", [])
-        lastEdit = row
+        edits.push(row)
       }
       if (row.verification === "accepted") {
         const prior = rejected.get(key)
         if (prior) {
-          if (lastEdit && lastEdit.seq > prior.seq) emit("verified_error_recovery", [prior, lastEdit])
+          const changes = edits.filter((e) => e.seq > prior.seq && e.change === "assistant" && e.files?.length)
+          if (changes.length) emit("verified_error_recovery", [prior, ...changes])
           if (prior.verification === "rejected") emit("verifier_rejection_recovery", [prior])
           rejected.delete(key)
         }
+        const lastEdit = edits.at(-1)
         if (lastEdit?.change === "user") emit("post_edit_correction", [lastEdit])
       }
       if (!row.ok || row.verification === "rejected") {

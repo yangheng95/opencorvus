@@ -1,3 +1,4 @@
+import { currentMissionOutcome } from "@/mission/board"
 import { settleOccurrence } from "@/rsi/occurrence"
 import z from "zod"
 import { Message } from "./message"
@@ -376,9 +377,24 @@ export function settleCompletedReply(db: Database.TxOrDb, info: Message.Assistan
   const predicate = settledRecoveryReplyPredicateSql({
     data: sql`m.data`, messageID: sql`m.id`, userMessageID: sql`${info.parentID}`,
   })
+  const mission = db.get<{id:string;projectID:string;missionID:string}>(sql`
+    SELECT s.id,s.project_id projectID,json_extract(s.metadata,'$.mission.id') missionID
+    FROM session s WHERE s.id=${info.sessionID} AND s.kind='mission'
+    AND EXISTS(SELECT 1 FROM tool_part_request r WHERE r.message_id=${info.id}
+      AND json_extract(r.data,'$.tool') IN ('panel_complete_mission','panel_block_mission'))`)
+  if(mission){
+    const outcome=currentMissionOutcome(mission)
+    if(outcome?.messageID===info.id) settleOccurrence(db,{
+      kind:"mission",missionID:mission.missionID,projectID:mission.projectID,sessionID:mission.id,
+      closureOperationID:outcome.toolPartID,terminal:outcome.kind,terminalAssistantMessageID:info.id,
+    })
+    return
+  }
   const row = db.get<{ projectID: string }>(sql`
     SELECT s.project_id projectID FROM session s JOIN message m ON m.session_id=s.id
     WHERE s.id=${info.sessionID} AND m.id=${info.id} AND ${predicate}
+      AND NOT EXISTS (SELECT 1 FROM message control WHERE control.id=${info.parentID}
+        AND json_extract(control.data,'$.extra.orchestrator_control_ingress.ingress_id') IS NOT NULL)
   `)
   if (row) settleOccurrence(db, {
     kind: "session", projectID: row.projectID, sessionID: info.sessionID,

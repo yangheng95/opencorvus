@@ -1952,6 +1952,21 @@ export namespace SessionLoop {
                 // Keep the contract claim through streaming and tool execution.
                 return await GenomeTreeCache.providePin(genomePin, async () => {
                   try {
+                    if (!genomePin.replayRunID && config.snapshot===true && !SessionEventLog.list(sessionID,{
+                      kinds:["session_control"],controlKind:"rsi_workspace",refID:stepInput.lastUser.id,limit:1
+                    }).length) {
+                      const {Snapshot}=await import("@/snapshot")
+                      const tree=await Snapshot.track()
+                      if(tree) {
+                        const {freezeTree}=await import("@/snapshot/materialize")
+                        const workspace=await freezeTree(tree,stepInput.lastUser.id)
+                        stepInput.abort.throwIfAborted()
+                        SessionEventLog.append({
+                          sessionID,kind:"session_control",refID:stepInput.lastUser.id,
+                          payload:{control_kind:"rsi_workspace",workspace},
+                        })
+                      }
+                    }
                     const health: { receipt:"verified" | "provider" | "task" | "unattributed" }={receipt:"unattributed"}
                     const outcome = await processTurn({
                       onReceipt: (result) => { health.receipt = result },

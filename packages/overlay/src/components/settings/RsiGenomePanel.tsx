@@ -1331,8 +1331,8 @@ export default function RsiGenomePanel() {
                                   </div>
                                 </div>
 
-                                <Show when={item.triggerSignature}>
-                                  <p class="rsi-genome-item-summary">{item.triggerSignature}</p>
+                                <Show when={item.description}>
+                                  <p class="rsi-genome-item-summary">{item.description}</p>
                                 </Show>
 
                                 <div class="rsi-genome-metrics-row">

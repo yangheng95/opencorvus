@@ -11,6 +11,7 @@ test("kernel contracts include 200 adversarial reviews and 100 calibrated approv
     acceptance: 1,
     stability: 1,
     unsafe: 0,
+    errors: [],
   })
   expect(
     await measureCritic(async (input) =>

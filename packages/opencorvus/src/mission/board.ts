@@ -76,7 +76,7 @@ function orderedAfter(
   )
 }
 
-function currentMissionOutcome(session: MissionSession): MissionOutcomeFactValue | undefined {
+export function currentMissionOutcome(session: Pick<MissionSession,"id"|"missionID"|"projectID">): MissionOutcomeFactValue | undefined {
   const messages = Database.use((db) =>
     db
       .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })

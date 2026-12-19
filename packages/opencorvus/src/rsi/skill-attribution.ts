@@ -1,3 +1,5 @@
+import { intervention } from "./skill-exposure"
+import { EvaluationPlan, type FrozenPlan } from "./evaluation-plan"
 import { Database, sql } from "@/storage/db"
 import type { Message } from "@/session/message"
 import { RsiSkillUsageEventTable } from "./rsi.sql"
@@ -87,16 +89,21 @@ export namespace SkillAttribution {
       wins: number
     }>(sql`SELECT count(distinct o.id) n,count(distinct CASE WHEN json_extract(j.value,'$.accepted') THEN o.id END) wins
    FROM rsi_operation o,json_each(o.result,'$.links') j JOIN rsi_skill_usage_event u ON u.occurrence_id=o.idem AND u.part_id=json_extract(j.value,'$.load') AND u.scope_key=${scope} WHERE o.kind='observe' AND json_extract(j.value,'$.bundle')=${oid}`)!
-    const samples = db.all<{
-      pair: string
-      a: string
-      b: string
-    }>(sql`SELECT a.id pair,a.state a,b.state b FROM rsi_evaluation_plan p
-   JOIN rsi_capsule_run a ON a.plan_id=p.id JOIN rsi_capsule_run b ON b.plan_id=a.plan_id AND b.pair_id=a.pair_id AND b.rep=a.rep
-   JOIN rsi_operation op ON p.op_id=op.id WHERE op.scope_key=${scope} AND p.purpose='ablation' AND p.state IN ('passed','regressed') AND json_extract(p.frozen,'$.bundleOID')=${oid}
-   AND a.arm='base' AND b.arm='candidate' AND a.state IN ('pass','fail') AND b.state IN ('pass','fail')`)
+    const plans = db.all<{ frozen: string }>(sql`SELECT p.frozen FROM rsi_evaluation_plan p
+      JOIN rsi_operation op ON p.op_id=op.id WHERE op.scope_key=${scope} AND p.purpose='ablation'
+      AND p.state IN ('passed','regressed') AND json_extract(p.frozen,'$.bundleOID')=${oid}`)
     const causal = paired(
-      samples.map((x) => ({ pair: x.pair, withSkill: x.a === "pass", withoutSkill: x.b === "pass" })),
+      plans.flatMap((record) => {
+        const plan: FrozenPlan = JSON.parse(record.frozen)
+        const rows = EvaluationPlan.results(db, plan.id)
+        const measured = intervention(plan, rows)
+        return rows
+          .filter((r) => r.arm === "base" && measured.families.has(r.pair_id))
+          .flatMap((a) => {
+            const b = rows.find((r) => r.arm === "candidate" && r.rep === a.rep && r.pair_id === a.pair_id)
+            return b ? [{ pair: a.id, withSkill: a.state === "pass", withoutSkill: b.state === "pass" }] : []
+          })
+      }),
     )
     return {
       bundleOID: oid,

@@ -1,3 +1,7 @@
+import fs from "node:fs/promises"
+import path from "node:path"
+import { EffectiveGenome } from "../../src/rsi/effective-genome"
+import { GenomeTreeCache } from "../../src/rsi/tree-cache"
 import { rsiProject } from "./project"
 import { test, expect, beforeEach, afterAll } from "bun:test"
 import { GenomeRepository as Repo, createGitCommitPlumbing } from "../../src/rsi/genome-repo"
@@ -75,71 +79,86 @@ test("A to B to A keeps stale outcomes separate across reopen", async () => {
   }
   expect(await Health.record({ ...input, occurrenceID: "late", class: "boot" })).toMatchObject({ class: "stale" })
 })
-test("three attributed project failures create one recovery activation and breaker audit", async () => {
-  await using project = await rsiProject("rsi-health")
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      const projectID = Instance.project.id,
-        scope = "project" as const
-      const ptr = await Repo.ensureInitialized({ scope, projectID })
-      const sha = createGitCommitPlumbing({
-        repoDir: ptr.repoPath,
-        tree: new Map([["prompts/system.txt", "Imported project"]]),
-        parentCommits: [],
-        message: "import",
-      })
-      const id = crypto.randomUUID(),
-        now = Date.now()
-      Database.immediateTransaction((db) => {
-        db.insert(Ops)
-          .values({
-            id,
-            scope_key: ptr.scopeKey,
-            correlation_id: id,
-            idem: id,
-            kind: "import",
-            request: {},
-            state: "activated",
-            phase: "import",
-            commit_sha: sha,
-            due_ms: now,
-            created_ms: now,
-            updated_ms: now,
-          })
-          .run()
-        db.insert(Activation)
-          .values({
-            id,
-            scope_key: ptr.scopeKey,
-            commit_sha: sha,
-            prior_id: ptr.deployment.activationID,
-            recovery_id: ptr.deployment.activationID,
-          })
-          .run()
-      })
-      const active = await Daemon.submit(
-        "rollback",
-        {
-          scope,
-          projectID,
-          expected: ptr.deployment,
-          idempotencyKey: "load",
-          targetActivationID: id,
-          reason: "Load history",
-        },
-        true,
-      )
-      for (const occurrenceID of ["1", "2", "3", "3"])
-        await Health.record({
-          scopeKey: ptr.scopeKey,
-          activationID: active.activationID!,
-          occurrenceID,
-          class: "boot",
-          evidenceRef: "boot-" + occurrenceID,
+for (const scenario of ["boot", "integrity"])
+  test(scenario + " creates one project recovery activation and breaker audit", async () => {
+    await using project = await rsiProject("rsi-health")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id,
+          scope = "project" as const
+        const ptr = await Repo.ensureInitialized({ scope, projectID })
+        const sha = createGitCommitPlumbing({
+          repoDir: ptr.repoPath,
+          tree: new Map([["prompts/system.txt", "Imported project"]]),
+          parentCommits: [],
+          message: "import",
         })
-      expect(Repo.getPointerSync(scope, projectID)?.deployment).toMatchObject({ commitSha: "factory", revision: 3 })
-      expect(RsiEventFeed.page({ after: 0, limit: 10 }).events.map((e) => e.kind)).toEqual(["rollback", "breaker"])
-    },
+        const id = crypto.randomUUID(),
+          now = Date.now()
+        Database.immediateTransaction((db) => {
+          db.insert(Ops)
+            .values({
+              id,
+              scope_key: ptr.scopeKey,
+              correlation_id: id,
+              idem: id,
+              kind: "import",
+              request: {},
+              state: "activated",
+              phase: "import",
+              commit_sha: sha,
+              due_ms: now,
+              created_ms: now,
+              updated_ms: now,
+            })
+            .run()
+          db.insert(Activation)
+            .values({
+              id,
+              scope_key: ptr.scopeKey,
+              commit_sha: sha,
+              prior_id: ptr.deployment.activationID,
+              recovery_id: ptr.deployment.activationID,
+            })
+            .run()
+        })
+        const active = await Daemon.submit(
+          "rollback",
+          {
+            scope,
+            projectID,
+            expected: ptr.deployment,
+            idempotencyKey: "load",
+            targetActivationID: id,
+            reason: "Load history",
+          },
+          true,
+        )
+        if (scenario === "integrity") {
+          const object = path.join(ptr.repoPath, ".git", "objects", sha.slice(0, 2), sha.slice(2))
+          await fs.rename(object, object + ".unavailable")
+          GenomeTreeCache.clearCaches()
+          expect(() => Database.immediateTransaction(() => EffectiveGenome.current({ projectID }))).toThrow()
+          await Database.awaitEffectIdle(15000)
+          expect(
+            Database.use((db) =>
+              db.get(
+                sql`SELECT class,evidence_ref FROM rsi_runtime_health_event WHERE activation_id=${active.activationID}`,
+              ),
+            ),
+          ).toEqual({ class: "resolve", evidence_ref: sha })
+        } else
+          for (const occurrenceID of ["1", "2", "3", "3"])
+            await Health.record({
+              scopeKey: ptr.scopeKey,
+              activationID: active.activationID!,
+              occurrenceID,
+              class: "boot",
+              evidenceRef: "boot-" + occurrenceID,
+            })
+        expect(Repo.getPointerSync(scope, projectID)?.deployment).toMatchObject({ commitSha: "factory", revision: 3 })
+        expect(RsiEventFeed.page({ after: 0, limit: 10 }).events.map((e) => e.kind)).toEqual(["rollback", "breaker"])
+      },
+    })
   })
-})

@@ -20,6 +20,7 @@ export interface ReplayWorkspace {
   runID: string
   snapshot: FrozenWorkspace
   finish(): Promise<{ finalWorkspaceTreeOID: string; diff: string }>
+  artifactDiff(finalTree:string): Promise<string>
   dispose(): Promise<void>
 }
 export function runtimeProfileID() {
@@ -86,6 +87,7 @@ export async function materialize(
       runID,
       snapshot,
       dispose,
+      artifactDiff: (tree) => run(["diff","--no-ext-diff","--no-textconv","--patch",oid,tree]),
       async finish() {
         await run(["add", "-A", "--", "."])
         const finalWorkspaceTreeOID = await run(["write-tree"])

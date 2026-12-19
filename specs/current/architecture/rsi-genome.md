@@ -36,7 +36,7 @@ resolveGenomeAsset(assetKey, { projectID, modelFamily, pin })
 - **Project- and Generation-Isolated Caches**: `NativeAgentRegistryCache` and `Skill.catalogSources` mix `GenomeTreeCache.cacheIdentity(projectID)` into their cache digests, guaranteeing projects with identical config and distinct Project Genomes — or concurrent sessions pinned to different generations — never share cached agent or skill state.
 - **Persistent Factory Escape Hatch**: Setting `OPENCORVUS_GENOME_MODE=factory` or rolling back the deployment to `"factory"` preserves `"factory"` as an explicit persistent state across `ensureInitialized()` without reseeding.
 
-## Publication under OpenCorvus database epoch OCV2 version 18
+## Publication under OpenCorvus database epoch OCV2 version 19
 
 `RsiPublicationAuthority` processes proposals from slow evolution, skill crystallization, pruning, manual edits and skill governance. `GenerationBasis` distinguishes the search parent from the deployed parent. The latter determines the physical Git parent, comparison baseline, change list and version notes. A factory baseline has no Git parent. Both the deployed and proposed behavior contribute to risk. The prior policy bounds changed logical assets and byte growth. A micro-tool implementation and descriptor count together.
 
@@ -88,3 +88,11 @@ Each run records its own attempt, verification evidence, final workspace identit
 ## Execution feedback
 
 Session reply completion, Task ingress disposition and Mission closure write observation operations under their terminal transactions. Stable event sequences delimit observations. Repeated observers share the same receipt. Replay sessions are excluded from production learning. The skill loader returns bundle identity and requirements. The completed tool writer records the load and its activation, and settlement associates later dependency use and verification separately. The `ablate` evolution mode compares the same task with and without the named skill, removing its exclusive tools and corresponding hooks from the experimental arm. The settings panel distinguishes loads, linked acceptance and paired contribution. Cache regressions require thirty comparable observations over fourteen days and three subsequent drops of at least fifteen percentage points exceeding three median absolute deviations.
+
+## Replay ownership, attribution and recovery
+
+Version 19 distinguishes a registered user project from an isolated replay checkout by its durable run reference. All replay sessions share the run fence, frozen genome and accounting scope. The temporary checkout can be removed after settlement while its transcript remains available. A cancellation fences claims, new sessions, retries and final writes across gateways. Uncertain calls retain their individual records. Only a quote and reservation both explicitly priced at zero can be nonblocking while uncertain.
+
+A task observation follows the disposition to its executing control session. A mission outcome identifies the actual completion or block receipt. An administrative close must not duplicate an accepted outcome. Inputs for replay come from user-authored turns. The orchestrator supplies control messages during execution. With snapshot capture enabled the first model step freezes the source tree even for read-only work.
+
+A workspace proof uses a verified recovery on a matching artifact, or explicit `snapshot_transition` with the initial snapshot tree as failure reference and the final assistant message as success reference. The latter runs the same checker on both trees. A rubric binds each required final text reference to its original turn and resolves it to the new answer from that turn. The judge receives the actual file patch. Micro-tool cases compare typed values and distinct invocation receipts. Skill comparison requires a demonstrated change in the loaded bundle with evidence of declared tool use.

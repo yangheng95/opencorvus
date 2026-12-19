@@ -1,3 +1,4 @@
+import {bindReplaySession,persistGenomePin} from "@/rsi/session-pin"
 import { SkillAttribution } from "@/rsi/skill-attribution"
 import { Slug } from "@opencorvus-ai/util/slug"
 import { BusEvent } from "@/bus/bus-event"
@@ -1160,8 +1161,10 @@ export namespace Session {
     Project.assertDirectoryOwnerAdmissionOpen(db, result.projectID, result.directory)
     assertSessionDeletionAdmissionInTransaction(db, result.id)
     if (result.parentID) assertSessionDeletionAdmissionInTransaction(db, result.parentID)
+    const replayPin=bindReplaySession(db,result)
     db.insert(SessionTable).values(toRow(result)).run()
-    if (result.parentID) {
+    if(replayPin) persistGenomePin(db,result.id,replayPin)
+    else if (result.parentID) {
       const inherited = db.select({ payload: SessionEventTable.payload }).from(SessionEventTable)
         .where(and(
           eq(SessionEventTable.session_id, result.parentID),
@@ -1728,7 +1731,10 @@ export namespace Session {
     limit?: number
     archived?: boolean
   }) {
-    const conditions: SQL[] = [sessionNotDeletedSql(SessionTable.id)]
+    const conditions: SQL[] = [
+      sessionNotDeletedSql(SessionTable.id),
+      sql`NOT EXISTS (SELECT 1 FROM ${ProjectTable} WHERE ${ProjectTable.id} = ${SessionTable.project_id} AND ${ProjectTable.replay_run_id} IS NOT NULL)`,
+    ]
 
     if (input?.roots) {
       conditions.push(isNull(SessionTable.parent_id))

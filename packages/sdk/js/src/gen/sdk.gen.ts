@@ -6517,6 +6517,7 @@ export class Rsi extends HeyApiClient {
               expectedArtifactRefs: Array<string>
               failureRef: string
               kind: "workspace"
+              proof?: "snapshot_transition"
               successRef: string
             }
           | {
@@ -8401,6 +8402,7 @@ export class Rsi2 extends HeyApiClient {
               expectedArtifactRefs: Array<string>
               failureRef: string
               kind: "workspace"
+              proof?: "snapshot_transition"
               successRef: string
             }
           | {

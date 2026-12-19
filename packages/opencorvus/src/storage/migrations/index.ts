@@ -1,3 +1,4 @@
+import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./rsi-replay-ownership-v19"
 import { RSI_EVALUATION_V18_DDL } from "./rsi-evaluation-v18"
 import { prepareRsiDevV15, migrateRsiAuthorityV17, RSI_AUTHORITY_V17_DDL } from "./rsi-authority-v17"
 import {
@@ -109,4 +110,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Frozen evaluation plans, occurrences and attributed Skill loads",
     sql: RSI_EVALUATION_V18_DDL,
   },
+  { version: 19, name: "Bind isolated replay projects to their durable run", sql: RSI_REPLAY_OWNERSHIP_V19_DDL },
 ]

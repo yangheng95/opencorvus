@@ -1,3 +1,4 @@
+import { Database } from "@/storage/db"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
 import { PackageDefinition } from "@/skill/definition"
@@ -16,6 +17,7 @@ import { FactoryGenomeAssets } from "./factory-assets"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import {
   GenomeRuntimeFault,
+  GenomeRepositoryCorruptError,
   GenomeMetaPolicySchema,
   GenomePolicyPatchSchema,
   RsiDomainError,
@@ -250,6 +252,38 @@ export namespace EffectiveGenome {
     for (const { event, entry } of entries) (hooks[event] ??= []).push(entry)
     return { hooks }
   }
+  function resolvePin(pin: SessionGenomePin) {
+    try {
+      return compile(
+        GenomeTreeCache.readTreeSync({ scope: "global", commitSha: pin.globalCommit }),
+        GenomeTreeCache.readTreeSync({ scope: "project", projectID: pin.projectID, commitSha: pin.projectCommit }),
+        pin,
+      )
+    } catch (error) {
+      if (error instanceof GenomeRepositoryCorruptError) {
+        const global = error.scopeKey === "global"
+        const activationID = global ? pin.globalActivationID : pin.projectActivationID
+        const commit = global ? pin.globalCommit : pin.projectCommit
+        // Admission may roll back before the session loop starts. Record only
+        // the failed pinned deployment, outside the admitting transaction.
+        if (activationID)
+          Database.runOutsideContext(() =>
+            Database.effect(async () => {
+              const { RsiRuntimeHealth } = await import("./runtime-health")
+              await RsiRuntimeHealth.record({
+                activationID,
+                scopeKey: error.scopeKey,
+                occurrenceID: "integrity:" + activationID,
+                class: "resolve",
+                integrityFault: true,
+                evidenceRef: commit,
+              })
+            }),
+          )
+      }
+      throw error
+    }
+  }
   export function current(options: Options = {}): Compiled {
     const replay = ephemeral.getStore()
     if (replay && !options.ignoreAmbientPin) return replay
@@ -279,11 +313,7 @@ export namespace EffectiveGenome {
     if (pin.replayRunID) throw new RsiDomainError("evaluation_incomplete")
     const cached = pinned.get(pin)
     if (cached) return cached
-    const result = compile(
-      GenomeTreeCache.readTreeSync({ scope: "global", commitSha: pin.globalCommit }),
-      GenomeTreeCache.readTreeSync({ scope: "project", projectID: pin.projectID, commitSha: pin.projectCommit }),
-      pin,
-    )
+    const result = resolvePin(pin)
     pinned.set(pin, result)
     return result
   }

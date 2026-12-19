@@ -16,15 +16,25 @@ export interface CapsuleRevision {
   sourceOccurrenceIDs: string[]
   sourceEvidenceRefs: string[]
   workspace: FrozenWorkspace
+  transition?: ArtifactTransition
   modelFamily: string
   agentID: string
-  turns: { text: string }[]
+  turns: { text: string; requiredReplyRef?: string }[]
+  execution?:
+    | { kind: "task"; productPillar: "code" | "work"; title: string; promptProfile: string; packageDigest: string }
+    | { kind: "mission"; productPillar: "code" | "work"; title: string; expertSquadIDs: string[] }
   verifier: VerifierSpec
   long?: boolean
   state: "draft" | "eligible" | "quarantined" | "retired"
   expiresAt: number
 }
 
+export interface ArtifactTransition {
+  before: string
+  after: FrozenWorkspace
+  failure: Awaited<ReturnType<typeof import("./verifiers/workspace").verifyWorkspace>>
+  success: Awaited<ReturnType<typeof import("./verifiers/workspace").verifyWorkspace>>
+}
 export namespace EvalBank {
   export function assign(db: Database.TxOrDb, id: string, bucket: RsiEvalBucket) {
     db.run(sql`INSERT INTO rsi_family(id,bucket) VALUES(${id},${bucket}) ON CONFLICT DO NOTHING`)
@@ -54,27 +64,90 @@ export namespace EvalBank {
             spec.cases.every((c) => c.expectedOutput !== undefined)
     if (!valid) throw new RsiDomainError("invalid_oracle")
   }
-  export function fromOccurrence(db: Database.TxOrDb, key: string, request: z.infer<typeof RsiQualificationSchema>) {
-    const turns: { text: string }[] = []
+  export async function checkTransition(
+    key: string,
+    request: z.infer<typeof RsiQualificationSchema>,
+    signal: AbortSignal,
+  ): Promise<ArtifactTransition | undefined> {
+    const spec = request.verifier
+    if (spec.kind !== "workspace" || spec.proof !== "snapshot_transition") return
+    const first = request.sourceOccurrenceIDs[0]!,
+      last = request.sourceOccurrenceIDs.at(-1)!
+    const source = Database.use((db) =>
+      db.get<{ workspace: string; directory: string }>(sql`
+      SELECT json_extract(w.payload,'$.workspace') workspace,p.worktree directory FROM rsi_operation a
+      JOIN rsi_operation b ON b.scope_key=a.scope_key AND json_extract(a.request,'$.sessionID')=json_extract(b.request,'$.sessionID')
+      JOIN project p ON a.scope_key='project:'||p.id
+      JOIN session_event w ON w.session_id=json_extract(a.request,'$.sessionID')
+        AND w.seq BETWEEN json_extract(a.result,'$.from_seq') AND json_extract(a.result,'$.through_seq')
+        AND json_extract(w.payload,'$.control_kind')='rsi_workspace'
+      WHERE a.kind='observe' AND b.kind='observe' AND a.idem=${first} AND b.idem=${last}
+        AND (${key}='global' OR a.scope_key=${key}) AND p.replay_run_id IS NULL
+        AND json_extract(w.payload,'$.workspace.snapshotTreeOID')=${spec.failureRef}
+        AND json_extract(b.request,'$.terminalAssistantMessageID')=${spec.successRef}
+        AND json_extract(b.result,'$.terminal') IN ('completed','accepted','resolved')
+      ORDER BY w.seq LIMIT 1`),
+    )
+    if (!source) throw new RsiDomainError("invalid_oracle")
+    const [{ Snapshot }, { runWithIndependentProjectIdentity }, { verifyWorkspace }] = await Promise.all([
+      import("@/snapshot"),
+      import("@/project/independent-project-owner"),
+      import("./verifiers/workspace"),
+    ])
+    return runWithIndependentProjectIdentity({
+      directory: source.directory,
+      fn: async () => {
+        const after = await Snapshot.captureRequired(last)
+        const check = async (snapshot: FrozenWorkspace) => {
+          const workspace = await Snapshot.materialize(snapshot, crypto.randomUUID(), signal)
+          try {
+            return await verifyWorkspace(workspace.root, spec)
+          } finally {
+            await workspace.dispose()
+          }
+        }
+        const failure = await check(JSON.parse(source.workspace))
+        const success = await check(after)
+        if (failure.pass || !success.pass) throw new RsiDomainError("invalid_oracle")
+        return { before: spec.failureRef, after, failure, success }
+      },
+    })
+  }
+
+  export function fromOccurrence(
+    db: Database.TxOrDb,
+    key: string,
+    request: z.infer<typeof RsiQualificationSchema>,
+    transition?: ArtifactTransition,
+  ) {
+    const turns: CapsuleRevision["turns"] = []
+    const spec = request.verifier
+    let checkedRecovery = false
     const sourceEvidenceRefs: string[] = []
     let workspace: FrozenWorkspace | undefined,
       agentID: string | undefined,
       modelFamily: string | undefined,
       sessionID: string | undefined
     let previous = 0
+    let execution: CapsuleRevision["execution"]
     for (const id of request.sourceOccurrenceIDs) {
       const receipt = db.get<{
         session: string
         input: string
+        terminal: string | null
+        kind: string
+        taskID: string | null
         agent: string
         family: string
         start: number
         end: number
         workspace: string | null
       }>(sql`
-    SELECT s.id session,u.id input,json_extract(u.data,'$.agent') agent,json_extract(p.payload,'$.model_family') family,
+    SELECT s.id session,u.id input,json_extract(o.request,'$.kind') kind,json_extract(o.request,'$.taskID') taskID,json_extract(o.request,'$.terminalAssistantMessageID') terminal,json_extract(u.data,'$.agent') agent,json_extract(p.payload,'$.model_family') family,
       json_extract(o.result,'$.from_seq') start,json_extract(o.result,'$.through_seq') end,
-      (SELECT json_extract(w.payload,'$.workspace') FROM session_event w WHERE w.session_id=s.id AND w.kind='session_control' AND w.ref_id=u.id
+      (SELECT json_extract(w.payload,'$.workspace') FROM session_event w WHERE w.session_id=s.id AND w.kind='session_control' AND (w.ref_id=u.id OR (json_extract(o.request,'$.kind')='task' AND EXISTS
+        (SELECT 1 FROM message control WHERE control.session_id=s.id AND control.id=w.ref_id AND
+        json_extract(control.data,'$.extra.orchestrator_control_ingress.ingress_id')=json_extract(o.request,'$.ingressID'))))
         AND json_extract(w.payload,'$.control_kind')='rsi_workspace' AND w.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq') ORDER BY w.seq LIMIT 1) workspace
     FROM rsi_operation o JOIN session s ON s.id=json_extract(o.request,'$.sessionID')
     JOIN session_event user_event ON user_event.session_id=s.id AND user_event.kind='user_input'
@@ -83,6 +156,7 @@ export namespace EvalBank {
     JOIN message u ON u.session_id=s.id AND u.id=user_event.ref_id
     JOIN session_event p ON p.session_id=s.id AND p.kind='session_control' AND json_extract(p.payload,'$.control_kind')='genome_pin'
     WHERE o.idem=${id} AND o.kind='observe' AND (${key}='global' OR o.scope_key=${key}) AND o.scope_key='project:'||s.project_id AND s.project_id=json_extract(o.request,'$.projectID')
+     AND coalesce(json_extract(o.result,'$.terminal'),'completed') IN ('resolved','accepted','completed')
      AND json_extract(u.data,'$.author')='user' AND json_extract(s.metadata,'$.rsiRunID') IS NULL ORDER BY user_event.seq LIMIT 1`)
       if (
         !receipt ||
@@ -92,6 +166,32 @@ export namespace EvalBank {
         (agentID && agentID !== receipt.agent)
       )
         throw new RsiDomainError("invalid_request")
+      if (receipt.kind === "task") {
+        const task = db.get<{
+          title: string
+          productPillar: "code" | "work"
+          promptProfile: string
+          packageDigest: string
+        }>(sql`
+          SELECT t.title,t.product_pillar productPillar,json_extract(a.payload,'$.package_revision.id') promptProfile,
+          json_extract(a.payload,'$.package_revision.package_digest') packageDigest FROM engine_task t
+          JOIN engine_artifact a ON a.task_id=t.id AND a.kind='task_package_revision_binding'
+          WHERE t.id=${receipt.taskID} AND (t.attachments IS NULL OR json_array_length(t.attachments)=0)`)
+        if (!task || request.sourceOccurrenceIDs.length !== 1) throw new RsiDomainError("workspace_unreproducible")
+        execution = { kind: "task", ...task }
+      }
+      if (receipt.kind === "mission") {
+        const mission = db.get<{ title: string; productPillar: "code" | "work"; squads: string }>(sql`
+          SELECT title,json_extract(metadata,'$.mission.productPillar') productPillar,
+          json_extract(metadata,'$.mission.visibleExpertSquadIDs') squads FROM session WHERE id=${receipt.session}`)
+        if (!mission || request.sourceOccurrenceIDs.length !== 1) throw new RsiDomainError("workspace_unreproducible")
+        execution = {
+          kind: "mission",
+          title: mission.title,
+          productPillar: mission.productPillar,
+          expertSquadIDs: JSON.parse(mission.squads),
+        }
+      }
       sessionID = receipt.session
       agentID = receipt.agent
       modelFamily = receipt.family
@@ -103,25 +203,62 @@ export namespace EvalBank {
       const parts = db.all<{ id: string; text: string }>(
         sql`SELECT id,json_extract(data,'$.text') text FROM part WHERE message_id=${receipt.input} AND json_extract(data,'$.type')='text' AND coalesce(json_extract(data,'$.synthetic'),0)=0 ORDER BY time_created,id`,
       )
-      turns.push({ text: parts.map((p) => p.text).join("\n") })
+      const turn: CapsuleRevision["turns"][number] = { text: parts.map((p) => p.text).join("\n") }
+      if (spec.kind === "multi_turn_rubric" && receipt.terminal) {
+        const final = db.get<{ id: string }>(sql`SELECT p.id FROM part p JOIN message m ON m.id=p.message_id
+          WHERE m.session_id=${receipt.session} AND m.id=${receipt.terminal} AND json_extract(m.data,'$.role')='assistant'
+            AND json_extract(p.data,'$.type')='text' AND coalesce(json_extract(p.data,'$.synthetic'),0)=0
+          ORDER BY p.time_created DESC,p.id DESC LIMIT 1`)
+        if (final && spec.requiredEvidence.includes(final.id)) {
+          turn.requiredReplyRef = final.id
+          sourceEvidenceRefs.push(final.id)
+        }
+      }
+      turns.push(turn)
       sourceEvidenceRefs.push(...parts.map((p) => p.id))
-      const spec = request.verifier
       if (
         spec.kind === "workspace" &&
+        !spec.proof &&
         db.get(sql`SELECT 1 FROM rsi_friction_event e WHERE e.occurrence_id=${id} AND e.kind='verified_error_recovery'
-     AND json_extract(e.evidence,'$.parts[0]')=${spec.failureRef} AND json_extract(e.evidence,'$.parts[#-1]')=${spec.successRef}`)
-      )
+     AND json_extract(e.evidence,'$.parts[0]')=${spec.failureRef} AND json_extract(e.evidence,'$.parts[#-1]')=${spec.successRef}
+     AND EXISTS (SELECT 1 FROM json_each(e.evidence,'$.files') f JOIN json_each(${JSON.stringify(spec.expectedArtifactRefs)}) a
+       ON f.value=json_extract(a.value,'$.path'))`)
+      ) {
+        checkedRecovery = true
         sourceEvidenceRefs.push(spec.failureRef, spec.successRef)
+      }
     }
     if (!workspace || !agentID || !modelFamily || !request.authorized) throw new RsiDomainError("invalid_request")
-    if (request.verifier.kind === "workspace" && !sourceEvidenceRefs.includes(request.verifier.successRef))
+    if (
+      spec.kind === "multi_turn_rubric" &&
+      (turns.length < 2 ||
+        !spec.requiredEvidence.every((ref) => turns.some((t) => t.requiredReplyRef === ref)) ||
+        new Set(spec.requiredEvidence).size !== spec.requiredEvidence.length ||
+        new Set(spec.dimensions).size !== spec.dimensions.length)
+    )
       throw new RsiDomainError("invalid_oracle")
+    if (spec.kind === "workspace") {
+      if (spec.proof === "snapshot_transition") {
+        if (
+          !transition ||
+          transition.before !== workspace.snapshotTreeOID ||
+          transition.after.projectID !== workspace.projectID ||
+          transition.failure.pass ||
+          !transition.success.pass
+        )
+          throw new RsiDomainError("invalid_oracle")
+        sourceEvidenceRefs.push(spec.failureRef, spec.successRef)
+      } else if (!checkedRecovery) throw new RsiDomainError("invalid_oracle")
+    }
     return draft(db, {
       scopeKey: key,
       workspace,
       agentID,
       modelFamily,
       turns,
+      execution,
+      transition,
+      long: !!execution,
       sourceEvidenceRefs,
       sourceOccurrenceIDs: request.sourceOccurrenceIDs,
       familyID: request.familyID,
@@ -148,25 +285,43 @@ export namespace EvalBank {
       )
         throw new RsiDomainError("holdout_family_exposed")
     }
-    const normalized = (turns: { text: string }[]) =>
-      new Set(
-        turns
-          .flatMap((t) =>
-            t.text
-              .normalize("NFKC")
-              .toLowerCase()
-              .split(/[^\p{L}\p{N}]+/u),
-          )
-          .filter(Boolean),
+    // Same registered oracle or same normalized task with substituted numbers
+    // must stay within one family, independent of the input writing system.
+    const normalized = (turns: CapsuleRevision["turns"]) =>
+      JSON.stringify(
+        turns.map(({ text }) =>
+          text
+            .normalize("NFKC")
+            .toLowerCase()
+            .replace(/\p{N}+/gu, "#")
+            .replace(/[\p{P}\p{Z}\s]+/gu, " ")
+            .trim(),
+        ),
       )
-    const terms = normalized(input.turns)
-    for (const previous of db.all<{ spec_ref: string; bucket: string; family_id: string }>(
-      sql`SELECT r.spec_ref,f.bucket,r.family_id FROM rsi_capsule_revision r JOIN rsi_family f ON r.family_id=f.id WHERE r.family_id!=${input.familyID} AND json_type(r.spec_ref,'$.turns')='array'`,
+    const goal = (spec: VerifierSpec) => {
+      if (spec.kind === "micro_tool") return [spec.kind, spec.toolID]
+      if (spec.kind === "multi_turn_rubric") return [spec.kind, spec.rubricID]
+      return [
+        spec.kind,
+        spec.checkerID,
+        ...spec.expectedArtifactRefs
+          .map((ref) => {
+            try {
+              return JSON.parse(ref).path
+            } catch {
+              return ref
+            }
+          })
+          .sort(),
+      ]
+    }
+    const intent = normalized(input.turns)
+    const target = JSON.stringify(goal(input.verifier))
+    for (const previous of db.all<{ spec_ref: string; verifier_ref: string; bucket: string; family_id: string }>(
+      sql`SELECT r.spec_ref,r.verifier_ref,f.bucket,r.family_id FROM rsi_capsule_revision r JOIN rsi_family f ON r.family_id=f.id WHERE r.family_id!=${input.familyID} AND json_type(r.spec_ref,'$.turns')='array'`,
     )) {
       const old = JSON.parse(previous.spec_ref)
-      const other = normalized(old.turns)
-      const common = [...terms].filter((w) => other.has(w)).length
-      if (common > 0 && common / (terms.size + other.size - common) > 0.85)
+      if (normalized(old.turns) === intent || JSON.stringify(goal(JSON.parse(previous.verifier_ref))) === target)
         throw new RsiDomainError("holdout_family_exposed")
       if (
         input.scopeKey === "global" &&
@@ -210,7 +365,10 @@ export namespace EvalBank {
     const samples = db.all<{
       state: string
     }>(sql`SELECT r.state FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id) JOIN rsi_evaluation_plan p ON p.id=m.plan_id
-   WHERE m.revision_id=${id} AND r.arm='base' AND p.purpose='qualification' AND r.ended_ms IS NOT NULL ORDER BY r.ended_ms DESC,r.rowid DESC LIMIT ${required}`)
+   WHERE m.revision_id=${id} AND r.arm='base' AND p.purpose='qualification' AND r.ended_ms IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM rsi_capsule_run next WHERE next.plan_id=r.plan_id AND next.pair_id=r.pair_id
+      AND next.arm=r.arm AND next.rep=r.rep AND next.attempt>r.attempt)
+    ORDER BY r.ended_ms DESC,r.rowid DESC LIMIT ${required}`)
     if (
       capsule.state === "retired" ||
       capsule.expiresAt <= Date.now() ||

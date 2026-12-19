@@ -341,7 +341,7 @@ async function invokeBridgedTool(
   }
 }
 
-export const RunScriptTool = Tool.define("run_script", {
+export const RunScriptTool = Tool.define("run_script", async (init) => ({
   description: [
     "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()`, `tools.schema(name)`, or `tools.describe(name)` for mounted `tools.<name>` bindings; `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa` are built in).",
     "Read-only by default. Set allow_mutations: true for mounted file editors, todo/memory writes, browser/computer actions, work artifacts, and non-readonly MCP/extension tools under the same permissions.",
@@ -349,7 +349,7 @@ export const RunScriptTool = Tool.define("run_script", {
     "When read is mounted, use (await tools.read({filePath})).textPages[0] for plain page text. Batch textPages[i] follows input order, null for non-text. metadata.nextPages[i] is null if done, otherwise spread it into the same file's next read. A column continues the same line. Join other text pages with a newline.",
   ].join("\n"),
   parameters: RunScriptParams,
-  async execute(params, ctx) {
+  async execute(params:z.infer<typeof RunScriptParams>, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     using deadline = createToolExecutionDeadline({ timeoutMs, settlementMs: PROCESS_SETTLEMENT_TIMEOUT_MS, signal: ctx.abort })
     await observeToolExecutionDeadline(ctx.extra, deadline)
@@ -580,9 +580,12 @@ export const RunScriptTool = Tool.define("run_script", {
     }
 
     const sections: string[] = []
+    let structuredResult: unknown
     if (stdoutSection) sections.push(stdoutSection)
     if (outcome.kind === "json") {
-      const parsedValue: unknown = JSON.parse(outcome.raw)
+      const parsedValue: unknown = JSON.parse(outcome.raw, (_, value) =>
+        typeof value === "string" ? redactInlinePayloads(value) : value)
+      if (init?.resultConsumer === "script") structuredResult = parsedValue
       const rendered = typeof parsedValue === "string" ? parsedValue : JSON.stringify(parsedValue, null, 2)
       sections.push(`Result:\n${redactInlinePayloads(rendered)}`)
     }
@@ -634,6 +637,7 @@ export const RunScriptTool = Tool.define("run_script", {
         availableToolCount: availableTools.length,
         allowMutations,
         hasResult: true,
+        ...(structuredResult !== undefined ? {structuredResult} : {}),
         ...(readPages.length ? { readPages } : {}),
         ...(snapshots.length ? { snapshots } : {}),
         ...(visionAttachmentIndexes.length ? { visionAttachmentIndexes } : {}),
@@ -641,4 +645,4 @@ export const RunScriptTool = Tool.define("run_script", {
       },
     }
   },
-})
+}))

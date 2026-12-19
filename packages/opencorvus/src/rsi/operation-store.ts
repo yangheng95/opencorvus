@@ -54,8 +54,6 @@ export async function withRsiLease<T>(
   const timer = setInterval(() => {
     try {
       renewControlLease(fence)
-      if (kind === "operation" && Database.use((db) => RsiOperationStore.row(db, key).state) === "cancelling")
-        abort.abort()
     } catch (e) {
       abort.abort(e)
     }
@@ -210,7 +208,7 @@ export namespace RsiOperationStore {
       .set({
         state,
         phase: state,
-        result: { ...op.result, reasonCode },
+        result: { ...row(db, op.id).result, reasonCode },
         commit_sha: commit,
         updated_ms: now,
         lease_id: null,
@@ -289,7 +287,7 @@ export namespace RsiOperationStore {
         : cancelled
           ? "cancelled"
           : domainError(error).code
-    if (bill.open) {
+    if (bill.blocking) {
       db.update(Ops)
         .set({
           state: "reconciling",
@@ -372,6 +370,15 @@ export namespace RsiOperationStore {
           operationFence,
           signal: abort.signal,
         }
+        // Other gateways share the durable operation, never this AbortController.
+        // Match the engine cancellation poll ceiling. Admission is still fenced transactionally.
+        const monitor = setInterval(() => {
+          try {
+            if (Database.use((db) => RsiBudgetLedger.executionState(db, ctx)) === "cancelling") abort.abort()
+          } catch (error) {
+            abort.abort(error)
+          }
+        }, 250)
         // Publish the in-process cancellation handle before any user callback can run.
         await Promise.resolve()
         try {
@@ -389,6 +396,8 @@ export namespace RsiOperationStore {
             const actual = row(db, op.id)
             if (actual.lease_id === operationFence.leaseID) interrupt(db, actual, error)
           })
+        } finally {
+          clearInterval(monitor)
         }
       },
       abort,

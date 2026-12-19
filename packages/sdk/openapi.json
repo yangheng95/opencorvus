@@ -20331,6 +20331,8 @@
                   "insufficient_evidence",
                   "idempotency_conflict",
                   "lease_busy",
+                  "operation_cancelled",
+                  "operation_interrupted",
                   "event_cursor_expired",
                   "invalid_genome",
                   "invalid_meta_policy",
@@ -20352,6 +20354,12 @@
                   "generation_not_promotable",
                   "generation_never_activated",
                   "evaluation_incomplete",
+                  "rubric_invalid_response",
+                  "rubric_unbound_evidence",
+                  "rubric_inconclusive",
+                  "model_not_configured",
+                  "no_changes",
+                  "skill_promotion_evidence_required",
                   "invalid_oracle",
                   "deployment_precondition_required",
                   "genome_budget_exhausted",
@@ -52039,6 +52047,10 @@
                                 "const": "workspace",
                                 "type": "string"
                               },
+                              "proof": {
+                                "const": "snapshot_transition",
+                                "type": "string"
+                              },
                               "successRef": {
                                 "minLength": 1,
                                 "type": "string"
@@ -54808,11 +54820,6 @@
                           "associations": {
                             "type": "number"
                           },
-                          "avgTokenOverhead": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "bundleOID": {
                             "type": "string"
                           },
@@ -54824,6 +54831,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "description": {
+                            "type": "string"
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -54867,7 +54877,8 @@
                               "crystallized",
                               "evolved",
                               "builtin_override",
-                              "manual"
+                              "manual",
+                              "unknown"
                             ],
                             "type": "string"
                           },
@@ -54880,10 +54891,11 @@
                               "null"
                             ]
                           },
-                          "revertedCount": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
+                          "requiredTools": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "scope": {
                             "enum": [
@@ -54899,17 +54911,15 @@
                             "type": "string"
                           },
                           "timeUpdated": {
-                            "maximum": 9007199254740991,
-                            "minimum": -9007199254740991,
-                            "type": "integer"
-                          },
-                          "triggerSignature": {
-                            "type": "string"
-                          },
-                          "verificationCheck": {
-                            "type": [
-                              "string",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "winRate": {
@@ -54932,8 +54942,8 @@
                           "skillName",
                           "origin",
                           "lifecycle",
-                          "triggerSignature",
-                          "verificationCheck",
+                          "description",
+                          "requiredTools",
                           "bundleOID",
                           "associations",
                           "contribution",
@@ -54941,9 +54951,7 @@
                           "invocations",
                           "helpedCount",
                           "failedCount",
-                          "revertedCount",
                           "winRate",
-                          "avgTokenOverhead",
                           "lastUsedAt",
                           "timeUpdated",
                           "contentPreview"
@@ -55842,11 +55850,6 @@
                           "associations": {
                             "type": "number"
                           },
-                          "avgTokenOverhead": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "bundleOID": {
                             "type": "string"
                           },
@@ -55858,6 +55861,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "description": {
+                            "type": "string"
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -55901,7 +55907,8 @@
                               "crystallized",
                               "evolved",
                               "builtin_override",
-                              "manual"
+                              "manual",
+                              "unknown"
                             ],
                             "type": "string"
                           },
@@ -55914,10 +55921,11 @@
                               "null"
                             ]
                           },
-                          "revertedCount": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
+                          "requiredTools": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "scope": {
                             "enum": [
@@ -55933,17 +55941,15 @@
                             "type": "string"
                           },
                           "timeUpdated": {
-                            "maximum": 9007199254740991,
-                            "minimum": -9007199254740991,
-                            "type": "integer"
-                          },
-                          "triggerSignature": {
-                            "type": "string"
-                          },
-                          "verificationCheck": {
-                            "type": [
-                              "string",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "winRate": {
@@ -55966,8 +55972,8 @@
                           "skillName",
                           "origin",
                           "lifecycle",
-                          "triggerSignature",
-                          "verificationCheck",
+                          "description",
+                          "requiredTools",
                           "bundleOID",
                           "associations",
                           "contribution",
@@ -55975,9 +55981,7 @@
                           "invocations",
                           "helpedCount",
                           "failedCount",
-                          "revertedCount",
                           "winRate",
-                          "avgTokenOverhead",
                           "lastUsedAt",
                           "timeUpdated",
                           "contentPreview"
@@ -62377,6 +62381,10 @@
                                 "const": "workspace",
                                 "type": "string"
                               },
+                              "proof": {
+                                "const": "snapshot_transition",
+                                "type": "string"
+                              },
                               "successRef": {
                                 "minLength": 1,
                                 "type": "string"
@@ -65146,11 +65154,6 @@
                           "associations": {
                             "type": "number"
                           },
-                          "avgTokenOverhead": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "bundleOID": {
                             "type": "string"
                           },
@@ -65162,6 +65165,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "description": {
+                            "type": "string"
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -65205,7 +65211,8 @@
                               "crystallized",
                               "evolved",
                               "builtin_override",
-                              "manual"
+                              "manual",
+                              "unknown"
                             ],
                             "type": "string"
                           },
@@ -65218,10 +65225,11 @@
                               "null"
                             ]
                           },
-                          "revertedCount": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
+                          "requiredTools": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "scope": {
                             "enum": [
@@ -65237,17 +65245,15 @@
                             "type": "string"
                           },
                           "timeUpdated": {
-                            "maximum": 9007199254740991,
-                            "minimum": -9007199254740991,
-                            "type": "integer"
-                          },
-                          "triggerSignature": {
-                            "type": "string"
-                          },
-                          "verificationCheck": {
-                            "type": [
-                              "string",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "winRate": {
@@ -65270,8 +65276,8 @@
                           "skillName",
                           "origin",
                           "lifecycle",
-                          "triggerSignature",
-                          "verificationCheck",
+                          "description",
+                          "requiredTools",
                           "bundleOID",
                           "associations",
                           "contribution",
@@ -65279,9 +65285,7 @@
                           "invocations",
                           "helpedCount",
                           "failedCount",
-                          "revertedCount",
                           "winRate",
-                          "avgTokenOverhead",
                           "lastUsedAt",
                           "timeUpdated",
                           "contentPreview"
@@ -66180,11 +66184,6 @@
                           "associations": {
                             "type": "number"
                           },
-                          "avgTokenOverhead": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "bundleOID": {
                             "type": "string"
                           },
@@ -66196,6 +66195,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "description": {
+                            "type": "string"
                           },
                           "failedCount": {
                             "maximum": 9007199254740991,
@@ -66239,7 +66241,8 @@
                               "crystallized",
                               "evolved",
                               "builtin_override",
-                              "manual"
+                              "manual",
+                              "unknown"
                             ],
                             "type": "string"
                           },
@@ -66252,10 +66255,11 @@
                               "null"
                             ]
                           },
-                          "revertedCount": {
-                            "maximum": 9007199254740991,
-                            "minimum": 0,
-                            "type": "integer"
+                          "requiredTools": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "scope": {
                             "enum": [
@@ -66271,17 +66275,15 @@
                             "type": "string"
                           },
                           "timeUpdated": {
-                            "maximum": 9007199254740991,
-                            "minimum": -9007199254740991,
-                            "type": "integer"
-                          },
-                          "triggerSignature": {
-                            "type": "string"
-                          },
-                          "verificationCheck": {
-                            "type": [
-                              "string",
-                              "null"
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "winRate": {
@@ -66304,8 +66306,8 @@
                           "skillName",
                           "origin",
                           "lifecycle",
-                          "triggerSignature",
-                          "verificationCheck",
+                          "description",
+                          "requiredTools",
                           "bundleOID",
                           "associations",
                           "contribution",
@@ -66313,9 +66315,7 @@
                           "invocations",
                           "helpedCount",
                           "failedCount",
-                          "revertedCount",
                           "winRate",
-                          "avgTokenOverhead",
                           "lastUsedAt",
                           "timeUpdated",
                           "contentPreview"

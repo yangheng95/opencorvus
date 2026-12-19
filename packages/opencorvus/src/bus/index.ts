@@ -681,13 +681,18 @@ export namespace Bus {
       .where(eq(BusPublicationOwnerTable.occurrence_id, row.occurrence_id))
       .get()
     const project = db
-      .select({ generation: ProjectTable.generation, directory: ProjectTable.worktree })
+      .select({ generation: ProjectTable.generation, directory: ProjectTable.worktree, runID: ProjectTable.replay_run_id })
       .from(ProjectTable)
       .where(eq(ProjectTable.id, row.project_id))
       .get()
     if (!owner) throw new Error(`Durable Bus occurrence ${row.occurrence_id} has no immutable owner fact`)
     if (!owner.project_generation) return { kind: "owner_unresolved" as const }
     if (!project || project.generation !== owner.project_generation) return { kind: "owner_retired" as const }
+    // A replay checkout dies with its execution. Its archived transcript is
+    // evidence, not a directory that a delayed publication can open again.
+    if (project.runID && !db.get(sql`SELECT 1 FROM rsi_capsule_run WHERE id=${project.runID} AND state='running'`)) {
+      return { kind: "owner_retired" as const }
+    }
     return { kind: "bound" as const, generation: owner.project_generation, directory: project.directory }
   }
 

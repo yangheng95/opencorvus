@@ -1,7 +1,7 @@
 import fs from "fs/promises"
 import path from "path"
 import { Database } from "../storage/db"
-import { ProjectTable } from "./project.sql"
+import { ProjectTable, registeredProject } from "./project.sql"
 import { Log } from "../util/log"
 import { Scheduler } from "../scheduler"
 import { ProjectRuntimePaths } from "./runtime-paths"
@@ -60,6 +60,7 @@ export namespace ProjectGC {
           worktree: ProjectTable.worktree,
         })
         .from(ProjectTable)
+        .where(registeredProject)
         .all(),
     )
     const activeIds = new Set(rows.map((r) => r.id))

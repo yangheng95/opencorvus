@@ -1,5 +1,5 @@
 import { sqliteTable, text, integer, uniqueIndex, index, check } from "drizzle-orm/sqlite-core"
-import { sql } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import { Timestamps } from "@/storage/schema.sql"
 import { randomUUID } from "node:crypto"
 
@@ -8,6 +8,7 @@ export const ProjectTable = sqliteTable(
   {
     id: text().primaryKey(),
     worktree: text().notNull(),
+    replay_run_id: text(),
     // No cached `vcs` column — the single source of truth for "is this a git
     // repo" is `Project.isGitRepo(directory)` which probes `.git` on disk. The
     // old cache went out of sync the moment `.git` was deleted (cleanup,
@@ -30,6 +31,9 @@ export const ProjectTable = sqliteTable(
   },
   (table) => [uniqueIndex("project_generation_idx").on(table.generation)],
 )
+
+// Only durable user projects participate in directory enumeration and discovery.
+export const registeredProject = isNull(ProjectTable.replay_run_id)
 
 export const ProjectMaintenanceFenceTable = sqliteTable(
   "project_maintenance_fence",

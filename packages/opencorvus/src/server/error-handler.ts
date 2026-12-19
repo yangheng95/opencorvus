@@ -1,3 +1,4 @@
+import { GenomeRepositoryCorruptError, domainError } from "@/rsi/types"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { HTTPException } from "hono/http-exception"
 import type { Context } from "hono"
@@ -178,6 +179,10 @@ export function namedErrorStatus(err: { name: string }): ContentfulStatusCode {
 export function serverErrorResponse(err: Error | unknown, c: Context): Response | Promise<Response> {
   const id = requestID(c)
   c.header("x-opencorvus-request-id", id)
+  if (err instanceof GenomeRepositoryCorruptError) {
+    const fault=domainError(err)
+    return c.json(fault.response(),fault.status)
+  }
   const normalized = Database.normalizeError(err, `HTTP ${c.req.method} ${c.req.path}`)
   const namedError = isNamedErrorLike(normalized)
   const status = namedError

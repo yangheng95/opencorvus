@@ -1,6 +1,8 @@
+import { intervention, type SkillExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { EvalBank, type CapsuleRevision } from "./eval-bank"
-import { RsiBudgetLedger } from "./budget-ledger"
+import { sleepAbortable } from "@/util/abort"
+import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { RsiDomainError } from "./types"
 import type { GenerationBasis } from "./generation-basis"
 import { InvariantVerifier, type PrefixMeasurement } from "./invariant-verifier"
@@ -53,6 +55,8 @@ export interface ReplayReceipt {
   result: RunResult
   reason?: string
   retryable?: boolean
+  skills?: SkillExposure[]
+  coordination?: import("./replay-coordination").Coordination
   executionSessionID?: string
   finalWorkspaceTreeOID?: string
   diff?: string
@@ -169,6 +173,7 @@ export namespace EvaluationPlan {
         }
       }
     }
+    if (!intervention(plan, rows).complete) return "insufficient"
     if (flaky) return "flaky"
     if (
       plan.purpose === "publication" &&
@@ -178,87 +183,115 @@ export namespace EvaluationPlan {
       return "insufficient"
     return regression ? "regressed" : "passed"
   }
+  export function retry(db: Database.TxOrDb, id: string, row: Run) {
+    if (row.attempt >= KernelLimits.maxAttempts) return false
+    db.run(sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state)
+      VALUES(${crypto.randomUUID()},${id},${row.pair_id},${row.arm},${row.rep},${row.attempt + 1},'queued')`)
+    return true
+  }
   export async function execute(
     id: string,
-    signal: AbortSignal,
+    ctx: RsiAccountingContext & { signal: AbortSignal },
     run: (plan: FrozenPlan, row: Run, capsule: CapsuleRevision, signal: AbortSignal) => Promise<ReplayReceipt>,
   ) {
-    const plan: FrozenPlan = Database.immediateTransaction((db) => {
-      const record = db.get<{ frozen: string; state: string }>(sql`SELECT * FROM rsi_evaluation_plan WHERE id=${id}`)
-      if (!record || !["sealed", "running", "draining"].includes(record.state))
-        throw new RsiDomainError("evaluation_incomplete")
-      if (
-        record.state === "sealed" &&
-        db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_evaluation_plan WHERE state IN ('running','draining')`)!
-          .n >= KernelLimits.parallelPlans
+    const { signal } = ctx
+    const plan: FrozenPlan = Database.use((db) => {
+      const record = db.get<{ frozen: string }>(
+        sql`SELECT frozen FROM rsi_evaluation_plan WHERE id=${id} AND op_id=${ctx.operationID}`,
       )
-        throw new RsiDomainError("lease_busy")
-      db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${id}`)
+      if (!record) throw new RsiDomainError("evaluation_incomplete")
       return JSON.parse(record.frozen)
     })
-    let stop: PlanOutcome | undefined
-    while (!stop) {
-      if (signal.aborted) {
-        stop = "cancelled"
-        break
-      }
-      if (Date.now() >= plan.deadlineMs) {
-        stop = "timeout"
-        break
-      }
-      const row = Database.immediateTransaction((db) =>
-        db.get<Run>(
-          sql`UPDATE rsi_capsule_run SET state='running',started_ms=${Date.now()} WHERE rowid=(SELECT rowid FROM rsi_capsule_run WHERE plan_id=${id} AND state='queued' ORDER BY rowid LIMIT 1) RETURNING *`,
-        ),
-      )
-      if (!row) break
-      const capsule: CapsuleRevision = Database.use((db) =>
-        JSON.parse(
-          db.get<{ context_ref: string }>(
-            sql`SELECT context_ref FROM rsi_plan_member WHERE plan_id=${id} AND pair_id=${row.pair_id}`,
-          )!.context_ref,
-        ),
-      )
-      const timeout = AbortSignal.timeout(
-        Math.max(
-          1,
-          Math.min(plan.deadlineMs - Date.now(), capsule.long ? KernelLimits.longTimeout : KernelLimits.timeout),
-        ),
-      )
-      const abort = AbortSignal.any([timeout, signal])
-      let receipt: ReplayReceipt
-      try {
-        receipt = await run(plan, row, capsule, abort)
-      } catch (e) {
-        const reason = e instanceof RsiDomainError ? e.code : "execution_error"
-        receipt = {
-          result: ["genome_budget_exhausted", "operation_cost_cap_exceeded"].includes(reason) ? "budget" : "infra",
-          reason,
-          retryable: reason === "provider_unavailable",
-        }
-      }
-      if (signal.aborted) receipt.result = "cancelled"
-      else if (timeout.aborted || Date.now() >= plan.deadlineMs) receipt.result = "timeout"
-      Database.immediateTransaction((db) => {
-        const bill = RsiBudgetLedger.totals(db, { runID: row.id })
-        if (bill.open && ["pass", "fail"].includes(receipt.result))
-          receipt = { ...receipt, result: "infra", reason: "unsettled_usage" }
-        db.run(
-          sql`UPDATE rsi_capsule_run SET state=${receipt.result},ended_ms=${Date.now()},evidence_ref=${JSON.stringify({ ...receipt, costMicro: bill.cost })} WHERE id=${row.id}`,
-        )
-        db.run(sql`INSERT INTO rsi_evidence_edge VALUES(${plan.operationID},${id},'run',${row.id})`)
-        if (receipt.result === "infra" && receipt.retryable && row.attempt < KernelLimits.maxAttempts) {
-          db.run(
-            sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state) VALUES(${crypto.randomUUID()},${id},${row.pair_id},${row.arm},${row.rep},2,'queued')`,
-          )
-        } else if (receipt.result !== "pass" && receipt.result !== "fail") stop = receipt.result
-        if (receipt.reason === "workspace_unreproducible") EvalBank.quarantine(db, capsule.id)
-      })
+    function stopped(db: Database.TxOrDb) {
+      const state = RsiBudgetLedger.executionState(db, ctx)
+      if (state === "cancelling" || signal.aborted) return "cancelled"
+      if (Date.now() >= plan.deadlineMs) return "timeout"
     }
-    Database.immediateTransaction((db) => db.run(sql`UPDATE rsi_evaluation_plan SET state='draining' WHERE id=${id}`))
+    let stop: Exclude<RunResult, "pass" | "fail"> | undefined
+    while (true) {
+      const acquired = Database.immediateTransaction((db) => {
+        stop = stopped(db)
+        if (stop) return true
+        const record = db.get<{ state: string }>(sql`SELECT state FROM rsi_evaluation_plan WHERE id=${id}`)
+        if (!record || !["sealed", "running", "draining"].includes(record.state))
+          throw new RsiDomainError("evaluation_incomplete")
+        if (
+          record.state === "sealed" &&
+          db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_evaluation_plan p JOIN rsi_operation o ON o.id=p.op_id
+             WHERE p.state IN ('running','draining') OR
+               (p.state='sealed' AND o.state='running' AND p.rowid<(SELECT rowid FROM rsi_evaluation_plan WHERE id=${id}))`)!
+            .n >= KernelLimits.parallelPlans
+        )
+          return false
+        db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${id}`)
+        return true
+      })
+      if (acquired) break
+      await sleepAbortable(1000, signal)
+    }
+    async function worker() {
+      while (!stop) {
+        const row = Database.immediateTransaction((db) => {
+          stop = stopped(db)
+          if (stop) return
+          return db.get<Run>(
+            sql`UPDATE rsi_capsule_run SET state='running',started_ms=${Date.now()} WHERE rowid=(SELECT rowid FROM rsi_capsule_run WHERE plan_id=${id} AND state='queued' ORDER BY rowid LIMIT 1) RETURNING *`,
+          )
+        })
+        if (!row) return
+        const capsule: CapsuleRevision = Database.use((db) =>
+          JSON.parse(
+            db.get<{ context_ref: string }>(
+              sql`SELECT context_ref FROM rsi_plan_member WHERE plan_id=${id} AND pair_id=${row.pair_id}`,
+            )!.context_ref,
+          ),
+        )
+        const timeout = AbortSignal.timeout(
+          Math.max(
+            1,
+            Math.min(plan.deadlineMs - Date.now(), capsule.long ? KernelLimits.longTimeout : KernelLimits.timeout),
+          ),
+        )
+        let receipt: ReplayReceipt
+        try {
+          receipt = await run(plan, row, capsule, AbortSignal.any([timeout, signal]))
+        } catch (e) {
+          const reason = e instanceof RsiDomainError ? e.code : "execution_error"
+          receipt = {
+            result: ["genome_budget_exhausted", "operation_cost_cap_exceeded"].includes(reason) ? "budget" : "infra",
+            reason,
+            retryable: reason === "provider_unavailable",
+          }
+        }
+        Database.immediateTransaction((db) => {
+          const terminal = stopped(db) ?? (timeout.aborted ? "timeout" : undefined)
+          if (terminal) receipt = { ...receipt, result: terminal, reason: terminal, retryable: false }
+          const bill = RsiBudgetLedger.reconcile(db, plan.operationID, row.id)
+          if (bill.blocking && ["pass", "fail"].includes(receipt.result))
+            receipt = { ...receipt, result: "infra", reason: "unsettled_usage" }
+          db.run(
+            sql`UPDATE rsi_capsule_run SET state=${receipt.result},ended_ms=${Date.now()},evidence_ref=${JSON.stringify({ ...receipt, costMicro: bill.cost })} WHERE id=${row.id}`,
+          )
+          db.run(sql`INSERT INTO rsi_evidence_edge VALUES(${plan.operationID},${id},'run',${row.id})`)
+          if (receipt.reason === "workspace_unreproducible") EvalBank.quarantine(db, capsule.id)
+          if (receipt.result === "infra" && receipt.retryable && !stop && !bill.blocking && retry(db, id, row)) return
+          if (receipt.result !== "pass" && receipt.result !== "fail") stop = receipt.result
+        })
+      }
+    }
+    const workers = await Promise.allSettled(
+      Array.from({ length: KernelLimits.parallelRuns }, () =>
+        worker().catch((error) => {
+          stop = "infra"
+          throw error
+        }),
+      ),
+    )
+    for (const worker of workers) if (worker.status === "rejected") throw worker.reason
     return Database.immediateTransaction((db) => {
-      const state = outcome(db, plan, signal.aborted ? "cancelled" : stop)
-      if (stop)
+      const terminal = stopped(db) ?? stop
+      const state = outcome(db, plan, terminal)
+      if (terminal)
         db.run(
           sql`UPDATE rsi_capsule_run SET state=${state},ended_ms=${Date.now()} WHERE plan_id=${id} AND state='queued'`,
         )

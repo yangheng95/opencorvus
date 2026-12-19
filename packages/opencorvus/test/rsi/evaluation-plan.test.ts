@@ -2,8 +2,23 @@ import { test, expect } from "bun:test"
 import { Database, sql } from "../../src/storage/db"
 import { EvalBank } from "../../src/rsi/eval-bank"
 import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
+import { RsiRecovery } from "../../src/rsi/recovery"
+import { withRsiLease } from "../../src/rsi/operation-store"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 
+function execute(plan: FrozenPlan, signal: AbortSignal, run: Parameters<typeof EvaluationPlan.execute>[2]) {
+  const operationID = plan.operationID
+  return withRsiLease("operation", operationID, async (operationFence) => {
+    Database.immediateTransaction((db) =>
+      db.run(sql`UPDATE rsi_operation SET lease_id=${operationFence.leaseID} WHERE id=${operationID}`),
+    )
+    return EvaluationPlan.execute(
+      plan.id,
+      { operationID, scopeKey: "global", correlationID: operationID, operationFence, signal },
+      run,
+    )
+  })
+}
 async function seal() {
   const deployment = (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment
   const familyID = crypto.randomUUID()
@@ -30,14 +45,14 @@ async function seal() {
         kind: "workspace",
         checkerID: "artifact-content",
         checkerRevision: "1",
-        expectedArtifactRefs: ["result"],
+        expectedArtifactRefs: [JSON.stringify({ path: familyID + ".json", format: "json", content: { count: 1 } })],
         failureRef: "failure",
         successRef: "success",
       },
     })
     const op = crypto.randomUUID()
     db.run(
-      sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms) VALUES(${op},'global',${op},${op},'evolve','{}','running','evaluating',1,1,1)`,
+      sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms) VALUES(${op},'global',${op},${op},'evolve','{"mode":"qualify"}','running','evaluating',1,1,1)`,
     )
     const plan: FrozenPlan = {
       id: crypto.randomUUID(),
@@ -64,7 +79,7 @@ async function seal() {
 test("both arms read one frozen revision and workspace across three repetitions", async () => {
   const plan = await seal()
   const seen: string[] = []
-  const state = await EvaluationPlan.execute(plan.id, new AbortController().signal, async (_, row, c) => {
+  const state = await execute(plan, new AbortController().signal, async (_, row, c) => {
     seen.push([row.arm, c.id, c.workspace.snapshotTreeOID].join("/"))
     return { result: "pass" }
   })
@@ -77,7 +92,7 @@ test("both arms read one frozen revision and workspace across three repetitions"
 test("cancellation retains the billed run", async () => {
   const plan = await seal(),
     controller = new AbortController()
-  const state = await EvaluationPlan.execute(plan.id, controller.signal, async (_, row) => {
+  const state = await execute(plan, controller.signal, async (_, row) => {
     Database.immediateTransaction((db) =>
       db.run(sql`INSERT INTO rsi_budget_reservation(call_id,op_id,run_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
     VALUES(${row.id},${plan.operationID},${row.id},'start',1,'2026-12-19',17,'{}','opening',1,1)`),
@@ -91,7 +106,7 @@ test("cancellation retains the billed run", async () => {
 for (const result of ["infra", "timeout", "budget"] as const)
   test("terminal plan " + result, async () => {
     const plan = await seal()
-    expect(await EvaluationPlan.execute(plan.id, new AbortController().signal, async () => ({ result }))).toBe(result)
+    expect(await execute(plan, new AbortController().signal, async () => ({ result }))).toBe(result)
   })
 test("unstable production calibration quarantines the revision", async () => {
   const plan = await seal()
@@ -99,9 +114,80 @@ test("unstable production calibration quarantines the revision", async () => {
     db.run(sql`UPDATE rsi_capsule_revision SET state='eligible' WHERE id=${plan.capsuleRevisionIDs[0]}`),
   )
   expect(
-    await EvaluationPlan.execute(plan.id, new AbortController().signal, async (_, row) => ({
+    await execute(plan, new AbortController().signal, async (_, row) => ({
       result: row.arm === "base" && row.rep === 2 ? "fail" : "pass",
     })),
   ).toBe("flaky")
   expect(Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state)).toBe("quarantined")
+})
+
+test("a durable cancellation fences other workers and retry attempts", async () => {
+  const plan = await seal()
+  const state = await execute(plan, new AbortController().signal, async () => {
+    Database.immediateTransaction((db) =>
+      db.run(sql`UPDATE rsi_operation SET state='cancelling' WHERE id=${plan.operationID}`),
+    )
+    return { result: "infra", reason: "provider_unavailable", retryable: true }
+  })
+  expect(state).toBe("cancelled")
+  const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  expect(rows.filter((row) => row.evidence_ref)).toHaveLength(1)
+  expect(rows.map((row) => [row.attempt, row.state])).toEqual(Array(6).fill([1, "cancelled"]))
+})
+test("paired runs overlap within the frozen plan limit", async () => {
+  const plan = await seal()
+  let active = 0,
+    peak = 0
+  const state = await execute(plan, new AbortController().signal, async () => {
+    peak = Math.max(peak, ++active)
+    await Promise.resolve()
+    active--
+    return { result: "pass" }
+  })
+  expect([state, peak]).toEqual(["passed", 2])
+})
+
+test("qualification recovery retains the frozen revision and charges and retries only the interrupted slot", async () => {
+  const plan = await seal()
+  const interrupted = Database.immediateTransaction((db) => {
+    db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${plan.id}`)
+    const row = EvaluationPlan.results(db, plan.id)[0]!
+    db.run(sql`UPDATE rsi_capsule_run SET state='running',started_ms=1 WHERE id=${row.id}`)
+    db.run(sql`INSERT INTO rsi_budget_reservation(call_id,op_id,run_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
+      VALUES(${row.id},${plan.operationID},${row.id},'start',1,'2026-12-19',17,'{}','opening',1,1)`)
+    return row
+  })
+  const queued: string[] = []
+  await RsiRecovery.scan(async (op) => {
+    queued.push(op.id)
+  })
+  expect(queued).toContain(plan.operationID)
+  const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  expect(rows).toHaveLength(6)
+  expect(rows.filter((r) => r.attempt === 2)).toMatchObject([
+    { state: "queued", arm: interrupted.arm, rep: interrupted.rep },
+  ])
+  const receipt = Database.use((db) =>
+    db.get<{ evidence_ref: string }>(sql`SELECT evidence_ref FROM rsi_capsule_run WHERE id=${interrupted.id}`),
+  )
+  expect(JSON.parse(receipt!.evidence_ref)).toMatchObject({ reason: "operation_interrupted", costMicro: 17 })
+})
+
+test("a completed run reconciles zero-quoted disconnects without consuming its sibling's calls", async () => {
+  const plan = await seal()
+  const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  const { RsiBudgetLedger } = await import("../../src/rsi/budget-ledger")
+  const charges = Database.immediateTransaction((db) => {
+    for (const row of rows.slice(0, 2)) {
+      db.run(sql`INSERT INTO rsi_budget_reservation(call_id,op_id,run_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
+       VALUES(${row.id},${plan.operationID},${row.id},${row.id},1,'2026-12-19',0,'{"maxMicroUsd":0}','sent',1,1)`)
+    }
+    const bill = RsiBudgetLedger.reconcile(db, plan.operationID, rows[0]!.id)
+    const states = db.all<{ state: string }>(
+      sql`SELECT state FROM rsi_budget_reservation WHERE op_id=${plan.operationID} ORDER BY rowid`,
+    )
+    return { states, bill }
+  })
+  expect(charges.states).toEqual([{ state: "uncertain" }, { state: "sent" }])
+  expect(charges.bill).toMatchObject({ open: 1, blocking: 0, pending: 0 })
 })

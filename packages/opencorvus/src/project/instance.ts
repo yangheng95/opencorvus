@@ -131,7 +131,7 @@ type ActiveInstanceInput<R> = {
 type InstanceApi = {
   /** signal cancels waits for lease admission; an admitted callback and its
    * owned preparation/settlement still finish before the lease closes. */
-  provide<R>(input: { directory: string; init?: InstanceInit; signal?: AbortSignal; fn: () => R }): Promise<R>
+  provide<R>(input: { directory: string; replayRunID?: string; init?: InstanceInit; signal?: AbortSignal; fn: () => R }): Promise<R>
   provideProjectIdentity<R>(input: { directory: string; fn: () => R }): Promise<R>
   /** Retain each encountered identity until this multi-stage operation settles. */
   withRetainedProjectIdentities<R>(input: { directories: readonly string[]; fn: () => Promise<R> }): Promise<R>
@@ -168,7 +168,7 @@ export interface InstanceCacheConvergence {
   failures?: Array<{ directory: string; message: string }>
 }
 
-async function getOrCreateCacheEntry(directory: string, key: string): Promise<CacheEntry> {
+async function getOrCreateCacheEntry(directory: string, key: string, replayRunID?: string): Promise<CacheEntry> {
   const existing = cache.get(key)
   if (existing) {
     retainProjectIdentity(key, existing)
@@ -177,7 +177,7 @@ async function getOrCreateCacheEntry(directory: string, key: string): Promise<Ca
   const create = () => {
     assertNotDisposing(directory)
     assertInheritedLeaseOpen(leaseContext.tryUse(), "create an instance")
-    const entry = createDiscoveredCacheEntry(directory, key)
+    const entry = createDiscoveredCacheEntry(directory, key, replayRunID)
     retainProjectIdentity(key, entry)
     return entry
   }
@@ -203,7 +203,7 @@ async function getOrCreateCacheEntry(directory: string, key: string): Promise<Ca
   return outcome!.value
 }
 
-function createDiscoveredCacheEntry(directory: string, key: string): CacheEntry {
+function createDiscoveredCacheEntry(directory: string, key: string, replayRunID?: string): CacheEntry {
   const existing = cache.get(key)
   if (existing) return existing
   Log.Default.info("creating instance", { directory })
@@ -217,7 +217,7 @@ function createDiscoveredCacheEntry(directory: string, key: string): CacheEntry 
     const { project, sandbox, generation } = await ProjectOpenLifecycle.stage(
       "project.from-directory",
       { directory },
-      () => Project.fromDirectory(directory, { blockedProjectIDs }),
+      () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID }),
     )
     created.projectID = project.id
     settleIdentity()
@@ -1458,7 +1458,7 @@ export const Instance: InstanceApi = {
       },
     }
   },
-  async provide<R>(input: { directory: string; init?: InstanceInit; signal?: AbortSignal; fn: () => R }): Promise<R> {
+  async provide<R>(input: { directory: string; replayRunID?: string; init?: InstanceInit; signal?: AbortSignal; fn: () => R }): Promise<R> {
     input.signal?.throwIfAborted()
     // Normalize project directories once so cache keys and boundary checks stay stable.
     const directory = Filesystem.resolve(input.directory)
@@ -1503,7 +1503,7 @@ export const Instance: InstanceApi = {
     for (;;) {
       input.signal?.throwIfAborted()
       assertNotDisposing(directory)
-      const entry = await awaitWithAbort(getOrCreateCacheEntry(directory, key), input.signal)
+      const entry = await awaitWithAbort(getOrCreateCacheEntry(directory, key, input.replayRunID), input.signal)
       entry.lastAccess = ++accessSequence
       // Project discovery is the authority for this exact entry. Await it
       // before capability preflight so a deterministic discovery failure is

@@ -84,7 +84,7 @@ export function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): To
     parameters: paramsSchema,
     async execute(args: Record<string, unknown>, ctx) {
       const { RunScriptTool } = await import("@/tool/run-script")
-      const scriptDef = await RunScriptTool.init({ agentID: ctx.agent })
+      const scriptDef = await RunScriptTool.init({ agentID: ctx.agent, resultConsumer: "script" })
       const wrappedCode = [`const args = Object.freeze(${JSON.stringify(args ?? {})});`, code].join("\n")
 
       const result = await scriptDef.execute(
@@ -96,11 +96,12 @@ export function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): To
         },
         ctx,
       )
+      const { truncated: _innerPreview, ...metadata }: Record<string, unknown> = result.metadata
       return {
         ...result,
         title: `${spec.id} (${source} genome micro-tool)`,
         metadata: {
-          ...result.metadata,
+          ...metadata,
           genomeMicroTool: {
             id: spec.id,
             source,

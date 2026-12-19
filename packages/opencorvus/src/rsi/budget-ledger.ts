@@ -12,6 +12,7 @@ export interface RsiAccountingContext {
   correlationID: string
   scopeKey: string
   runID?: string
+  maxSteps?: number
   maxCost?: number
   experiment?: { arm: string; cap: number }
   model?: { modelProviderID: string; modelID: string; apiModelID: string; priceRevision: string }
@@ -68,12 +69,21 @@ export namespace RsiBudgetLedger {
     db: Database.TxOrDb,
     filter: { scopeKey?: string; day?: string; operationID?: string; runID?: string; planID?: string },
   ) {
-    const row = db.get<{ cost: number; pending: number; uncertain: number; invalid: number; open: number }>(sql`
+    const row = db.get<{
+      cost: number
+      pending: number
+      uncertain: number
+      invalid: number
+      open: number
+      blocking: number
+    }>(sql`
  SELECT coalesce(sum(CASE WHEN r.state='opening' THEN r.cap_micro WHEN r.state='settled' THEN u.micro ELSE 0 END),0) cost,
  coalesce(sum(CASE WHEN r.state IN ('held','sent','uncertain') THEN r.cap_micro ELSE 0 END),0) pending,
  coalesce(sum(CASE WHEN r.state='uncertain' THEN r.cap_micro ELSE 0 END),0) uncertain,
  count(*) FILTER(WHERE r.state='settled' AND u.micro IS NULL) invalid,
- count(*) FILTER(WHERE r.state IN ('held','sent','uncertain')) open
+ count(*) FILTER(WHERE r.state IN ('held','sent','uncertain')) open,
+ count(*) FILTER(WHERE r.state IN ('held','sent') OR
+    (r.state='uncertain' AND (r.cap_micro>0 OR json_extract(r.quote,'$.maxMicroUsd') IS NOT 0))) blocking
  FROM rsi_budget_reservation r JOIN rsi_operation o ON o.id=r.op_id LEFT JOIN rsi_usage_link u ON r.call_id=u.call_id
  WHERE (${filter.scopeKey ?? null} IS NULL OR o.scope_key=${filter.scopeKey ?? null})
  AND (${filter.day ?? null} IS NULL OR r.day=${filter.day ?? null})
@@ -83,14 +93,17 @@ export namespace RsiBudgetLedger {
     if (row.invalid) throw new RsiDomainError("budget_ledger_inconsistent")
     return { ...row, committed: row.cost + row.pending }
   }
-  export function assertRunning(db: Database.TxOrDb, ctx: RsiAccountingContext) {
+  export function executionState(db: Database.TxOrDb, ctx: RsiAccountingContext) {
     assertControlLeaseInTransaction(db, { ...ctx.operationFence, now: Date.now() })
-    if (
-      !db.get(
-        sql`SELECT id FROM rsi_operation WHERE id=${ctx.operationID} AND scope_key=${ctx.scopeKey} AND state='running' AND lease_id=${ctx.operationFence.leaseID}`,
-      )
+    const op = db.get<{ state: "running" | "cancelling" }>(
+      sql`SELECT state FROM rsi_operation WHERE id=${ctx.operationID} AND scope_key=${ctx.scopeKey}
+          AND state IN ('running','cancelling') AND lease_id=${ctx.operationFence.leaseID}`,
     )
-      throw new RsiDomainError("lease_busy")
+    if (!op) throw new RsiDomainError("lease_busy")
+    return op.state
+  }
+  export function assertRunning(db: Database.TxOrDb, ctx: RsiAccountingContext) {
+    if (executionState(db, ctx) === "cancelling") throw new RsiDomainError("operation_cancelled")
   }
   export function overrun(db: Database.TxOrDb, scopeKey: string) {
     return !!db.get(
@@ -186,11 +199,11 @@ export namespace RsiBudgetLedger {
         throw new RsiDomainError("budget_ledger_inconsistent")
     })
   }
-  export function reconcile(db: Database.TxOrDb, operationID: string) {
+  export function reconcile(db: Database.TxOrDb, operationID: string, runID?: string) {
     db.run(
-      sql`UPDATE rsi_budget_reservation SET state=CASE state WHEN 'held' THEN 'released' ELSE 'uncertain' END,updated_ms=${Date.now()} WHERE op_id=${operationID} AND state IN ('held','sent')`,
+      sql`UPDATE rsi_budget_reservation SET state=CASE state WHEN 'held' THEN 'released' ELSE 'uncertain' END,updated_ms=${Date.now()} WHERE op_id=${operationID} AND (${runID ?? null} IS NULL OR run_id=${runID ?? null}) AND state IN ('held','sent')`,
     )
-    return totals(db, { operationID })
+    return totals(db, { operationID, runID })
   }
   export function receipt(db: Database.TxOrDb, callID: string) {
     return db.select().from(Link).where(eq(Link.call_id, callID)).get()
