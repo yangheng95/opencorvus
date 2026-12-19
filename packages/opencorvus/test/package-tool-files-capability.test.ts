@@ -31,9 +31,9 @@ describe("Package tool filesystem capability", () => {
       await nativeFiles.mkdir(path.dirname(sourcePath), { recursive: true })
       await nativeFiles.writeFile(
         sourcePath,
-        `import { tool } from "@opencorvus-ai/plugin"
+        `import { tool, TaskArtifactPortableSegmentSchema } from "@opencorvus-ai/plugin"
 export default tool({ description: "Read a source-compiled value", args: { value: tool.schema.string() },
-  async execute(args) { return args.value } })`,
+  async execute(args) { return TaskArtifactPortableSegmentSchema.parse(args.value) } })`,
       )
       // Delegate every build to the real compiler. Only relocate its real plugin
       // entry bytes so developer dist artifacts cannot satisfy package exports.
@@ -48,7 +48,7 @@ export default tool({ description: "Read a source-compiled value", args: { value
             {
               name: "observe-source-dependency",
               setup(build) {
-                build.onLoad({ filter: /capability-ref\.(ts|js)$/ }, (args) => {
+                build.onLoad({ filter: /entry-basename\.(ts|js)$/ }, (args) => {
                   loadedUtilFiles.push(args.path)
                   return undefined
                 })
@@ -65,7 +65,7 @@ export default tool({ description: "Read a source-compiled value", args: { value
         sourcePath,
       })
       expect(await Promise.all(loadedUtilFiles.map((file) => nativeFiles.realpath(file)))).toEqual([
-        await nativeFiles.realpath(path.join(isolatedModules, "util", "src", "capability-ref.ts")),
+        await nativeFiles.realpath(path.join(isolatedModules, "util", "src", "entry-basename.ts")),
       ])
       const child = Bun.spawn(
         [
