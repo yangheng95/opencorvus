@@ -179,6 +179,24 @@ function measure(db: Database.TxOrDb, source: FrozenPlan, rows: ReturnType<typeo
   return { plan, outcome }
 }
 
+test("crystallization advertises authorized decisions and optional exact tool dependencies", () => {
+  const skills = SkillCrystallizer.decisionContract(["skill"])
+  expect(skills.oneOf).toMatchObject([
+    { properties: { action: { const: "noop" } } },
+    {
+      properties: {
+        action: { enum: ["create", "refine"] },
+        requiredTools: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 8 },
+      },
+      required: ["action", "skillName", "description", "triggerSignature", "markdownBody", "hypothesis"],
+    },
+  ])
+  expect(SkillCrystallizer.decisionContract(["micro_tool"]).oneOf).toMatchObject([
+    { properties: { action: { const: "noop" } } },
+    { properties: { action: { const: "crystallize_micro_tool" } } },
+  ])
+})
+
 test("A1 six holdout fixes qualify with four unsolved families, one lost family regresses", async () => {
   const rows = members().map((m, i) => ({ ...m, base: i < 60 ? 3 : 0, candidate: i < 66 ? 3 : 0 }))
   const source = await publication(rows)

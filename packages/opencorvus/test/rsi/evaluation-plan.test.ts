@@ -203,6 +203,11 @@ test("an unanswered offline clarification stops qualification as insufficient an
     })
     expect(() => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!)).toThrow("evaluation_incomplete")
   })
+  expect(RsiOperationStore.details(plan.operationID).runs.map((r) => r.state)).toEqual([
+    "replay_input_unavailable",
+    "replay_input_unavailable",
+    ...Array(4).fill("not_started"),
+  ])
 })
 
 test("a reproducible failed check with a proven transition retains all six failures", async () => {
@@ -356,10 +361,12 @@ test("an isolated project reports unavailable user input for ordinary and durabl
         questions: [{ header: "Import", question: "Which format?", options: [], custom: true }],
         signal: AbortSignal.timeout(5000),
       }
-      await expect(Question.askAndFormat(input)).rejects.toMatchObject({ name: "QuestionUnavailableError" })
-      await expect(Question.ask({ ...input, requestID: "que_import", expireOnDeadline: false })).rejects.toMatchObject({
+      const unavailable = {
         name: "QuestionUnavailableError",
-      })
+        message: expect.stringContaining("leave dependent decisions and deliverables pending"),
+      }
+      await expect(Question.askAndFormat(input)).rejects.toMatchObject(unavailable)
+      await expect(Question.ask({ ...input, requestID: "que_import", expireOnDeadline: false })).rejects.toMatchObject(unavailable)
       const stopped = new Error("replay stopped")
       await expect(Question.ask({ ...input, signal: AbortSignal.abort(stopped) })).rejects.toBe(stopped)
     },

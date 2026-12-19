@@ -193,7 +193,7 @@ export namespace RsiRuntimeCurator {
           (SELECT min(at_ms) FROM successful) AS firstAt,
           ${activeDaysInWindow} AS activeDays,
           (SELECT count(DISTINCT occurrence) FROM signals) AS freshSignalOccurrences,
-          (SELECT count(DISTINCT revision) FROM qualified_signals) AS qualifiedEvidenceCount,
+          (SELECT count(DISTINCT revision) FROM development_sources) AS qualifiedEvidenceCount,
           (SELECT count(*) FROM (SELECT DISTINCT fingerprint, kind, severity FROM signals)) AS clusterCount
         FROM observations
       `)!

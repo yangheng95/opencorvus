@@ -54,7 +54,7 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
     ORDER BY rowid DESC LIMIT 1
   ), observations AS (
     SELECT o.idem occurrence, p.id project, o.created_ms at_ms, o.result,
-      json_extract(o.request,'$.kind') kind,
+      json_extract(o.request,'$.kind') kind, json_extract(o.request,'$.sessionID') session_id,
       coalesce(json_extract(o.result,'$.terminal'),'unknown') terminal
     ${scopeObservations(scopeKey)}
       AND o.created_ms BETWEEN ${sinceMs} AND ${throughMs}
@@ -76,11 +76,32 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
       ON e.occurrence_id=o.occurrence AND e.project_id=o.project
     WHERE e.kind IN ('verified_error_recovery','verifier_rejection_recovery',
       'repeat_execution','post_edit_correction','skill_contract_failure','prefix_cache_regression')
-  ), qualified_signals AS (
-    SELECT s.*, r.id revision
+  ), development AS (
+    SELECT r.id revision,r.spec_ref,r.verifier_ref
     FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
-    JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN signals s ON s.occurrence=j.value
     WHERE r.scope_key=${scopeKey} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${throughMs}
+  ), qualified_signals AS (
+    SELECT s.*, r.revision FROM development r
+    JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN signals s ON s.occurrence=j.value
+  ), development_sources AS (
+    SELECT revision,project,session_id,occurrence,kind,fingerprint,id signal_id FROM qualified_signals
+    UNION ALL
+    -- A verified conversation can contain procedural feedback even when all
+    -- tools succeeded. A delivery is evidence, not a new friction event.
+    SELECT r.revision,last.project,last.session_id,last.occurrence,'verified_multi_turn_delivery',NULL,NULL
+    FROM development r JOIN successful last ON last.occurrence=json_extract(r.spec_ref,'$.sourceOccurrenceIDs[#-1]')
+    WHERE last.kind='session' AND json_array_length(r.spec_ref,'$.sourceOccurrenceIDs')>1
+      AND json_extract(r.verifier_ref,'$.kind')='workspace'
+      AND json_extract(r.verifier_ref,'$.proof')='snapshot_transition'
+      AND json_extract(r.spec_ref,'$.transition.failure.pass')=0
+      AND json_extract(r.spec_ref,'$.transition.success.pass')=1
+      AND NOT EXISTS (SELECT 1 FROM qualified_signals s WHERE s.revision=r.revision)
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(r.spec_ref,'$.sourceOccurrenceIDs') j
+        LEFT JOIN successful turn ON turn.occurrence=j.value AND turn.project=last.project
+          AND turn.session_id=last.session_id AND turn.kind='session'
+        WHERE turn.occurrence IS NULL
+      )
   )`
 }
 
@@ -89,7 +110,7 @@ export interface PublicDevelopmentEvidence {
   projectID: string
   turns: { text: string }[]
   kind: string
-  fingerprint: string
+  fingerprint: string | null
   sessionID: string
   occurrenceID: string
   parts: { tool: string; outcome: string; exit: number | null }[]
@@ -106,39 +127,31 @@ export function developmentEvidence(input: {
   focusFingerprints?: readonly string[]
 }): PublicDevelopmentEvidence[] {
   const key = rsiScopeKey(input.scope, input.projectID)
-  const window = input.window
+  const window = input.window ?? { sinceMs: 0, throughMs: Date.now() }
   return Database.use((db) =>
     db
-      .all<{
-        id: string
-        projectID: string
+      .all<Omit<PublicDevelopmentEvidence, "turns" | "parts"> & {
         turns: string
-        kind: string
-        fingerprint: string
-        sessionID: string
-        occurrenceID: string
         parts: string
       }>(
         sql`
- ${window ? sql`WITH ${observationWindow(key, window.sinceMs, window.throughMs, window.operationID)}` : sql.empty()}
- SELECT DISTINCT r.id,e.project_id projectID,
+ WITH ${observationWindow(key, window.sinceMs, window.throughMs, window.operationID)}
+ SELECT DISTINCT r.revision id,e.project projectID,
  (SELECT json_group_array(json_object('text',json_extract(t.value,'$.text')) ORDER BY t.key)
   FROM json_each(r.spec_ref,'$.turns') t
   JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') source ON source.key=t.key
-  ${window ? sql`JOIN successful turn ON turn.occurrence=source.value AND turn.project=e.project_id` : sql.empty()}
+  JOIN successful turn ON turn.occurrence=source.value AND turn.project=e.project
   WHERE (${input.occurrenceID ?? null} IS NULL OR source.value=${input.occurrenceID ?? null})) turns,
- e.kind,e.fingerprint,e.session_id sessionID,e.occurrence_id occurrenceID,
+ e.kind,e.fingerprint,e.session_id sessionID,e.occurrence occurrenceID,
  (SELECT json_group_array(json_object('tool',json_extract(q.data,'$.tool'),'outcome',json_extract(o.data,'$.outcome'),'exit',json_extract(o.data,'$.metadata.exit')) ORDER BY part.key)
-  FROM json_each(e.evidence,'$.parts') part JOIN tool_part_request q ON q.id=part.value JOIN tool_part_outcome o ON o.request_part_id=q.id) parts
- FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
- JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN rsi_friction_event e ON e.occurrence_id=j.value
- ${window ? sql`JOIN qualified_signals s ON s.id=e.id AND s.revision=r.id` : sql.empty()}
- WHERE r.scope_key=${key} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${window?.throughMs ?? Date.now()}
- AND (${input.sessionID ?? null} IS NULL OR e.session_id=${input.sessionID ?? null})
- AND (${input.occurrenceID ?? null} IS NULL OR e.occurrence_id=${input.occurrenceID ?? null})
- AND (${input.projectID ?? null} IS NULL OR e.project_id=${input.projectID ?? null})
+  FROM json_each(event.evidence,'$.parts') part JOIN tool_part_request q ON q.id=part.value JOIN tool_part_outcome o ON o.request_part_id=q.id) parts
+ FROM development_sources e JOIN development r USING(revision)
+ LEFT JOIN rsi_friction_event event ON event.id=e.signal_id
+ WHERE (${input.sessionID ?? null} IS NULL OR e.session_id=${input.sessionID ?? null})
+ AND (${input.occurrenceID ?? null} IS NULL OR e.occurrence=${input.occurrenceID ?? null})
+ AND (${input.projectID ?? null} IS NULL OR e.project=${input.projectID ?? null})
  ORDER BY e.fingerprint IN (SELECT value FROM json_each(${JSON.stringify(input.focusFingerprints ?? [])})) DESC,
-   r.id,e.occurrence_id,e.id LIMIT 20`,
+   r.revision,e.occurrence,e.signal_id LIMIT 20`,
       )
       .map(({ turns, parts, ...row }) => ({
         ...row,

@@ -13,6 +13,7 @@ import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { daemonLimits } from "./kernel-limits"
+import { EvaluationPlan } from "./evaluation-plan"
 import { admitWindow } from "./trace-projection"
 import { assertDeployment } from "./operator-policy"
 import {
@@ -122,7 +123,10 @@ export namespace RsiOperationStore {
           sql`SELECT id,purpose,state,json_extract(frozen,'$.modelID') modelID,json_extract(frozen,'$.apiModelID') apiModelID FROM rsi_evaluation_plan WHERE op_id IN (${chain}) ORDER BY rowid`,
         ),
         runs: db.all(sql`SELECT r.id,r.plan_id planID,r.pair_id pairID,r.arm,r.rep,r.attempt,
-          CASE WHEN r.started_ms IS NULL AND r.ended_ms IS NOT NULL THEN 'not_started' ELSE r.state END state,
+          CASE WHEN r.started_ms IS NULL AND r.ended_ms IS NOT NULL THEN 'not_started'
+            WHEN r.state='infra' AND json_extract(r.evidence_ref,'$.reason')=${EvaluationPlan.inputUnavailable}
+              THEN ${EvaluationPlan.inputUnavailable}
+            ELSE r.state END state,
           m.revision_id revisionID FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
           JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE p.op_id IN (${chain}) ORDER BY r.rowid`),
         charges: db.all(

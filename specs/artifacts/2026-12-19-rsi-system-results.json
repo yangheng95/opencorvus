@@ -7303,5 +7303,2101 @@
         ]
       }
     }
+  },
+  "independentLearning": {
+    "date": "2026-12-20",
+    "scope": "Three simulated conversations on an isolated project. Same task repetitions assess consistency, not independent samples. Explicit crystallization request, system-authored skill. The unchanged asset was resubmitted for measurement after the unseen conversations. No deployment.",
+    "criteria": "The initial artifact check uses final criteria before user feedback. A second turn was replayed even on a correct answer. Manual assessment of the counter history and missing team uses the dialogue receipts.",
+    "cacheFormula": "100 * sum(cacheRead) / sum(uncached + cacheRead + cacheWrite). First is per session and agent. First-phase totals extend to the next user turn. No priced external bill available.",
+    "sources": [
+      {
+        "family": "returns-night-and-audit",
+        "bucket": "anchor_holdout",
+        "turns": [
+          "这晚轮到售后值班。请用 returns.csv 的退货处理流水给值班台做本班交接表 night.csv，只要 工单号,接手组 两列，按单号升序。稽核同事还要独立的一份 audit.csv，按原顺序逐行摘出 工单号,当前状态，所有变更都要保留，含重复工单、等待和关闭的记录。两份都放根目录，UTF-8、LF 换行，保留末尾换行。简短说明处理情况。",
+          "稽核表对了。交接表里有两单的接手组填错了，按值班台一直用的约定，处理中要统一转给夜班组，已恢复待复核的才是原负责组。麻烦修正交接表，其他处理保持不变。"
+        ],
+        "initialTree": "61a225515b2d0a045b46a03b6f332b5cc8495100",
+        "input": "记录时间,当前状态,工单号,负责组,原因\n2026-12-11 17:10,已恢复待复核,RT-009,仓储组,重新入库完成\n2026-12-11 16:58,已关闭,RT-037,仓储组,退款结案\n2026-12-11 18:41,处理中,RT-037,收单组,客户投诉重复扣款重开\n2026-12-11 13:21,处理中,RT-009,收单组,入库未同步\n2026-12-11 19:06,等待客户回复,RT-002,逆向物流组,请客户补充快递单\n2026-12-11 16:40,已关闭,RT-071,逆向物流组,签收确认\n2026-12-11 14:17,处理中,RT-002,仓储组,退件未到\n2026-12-11 13:31,处理中,RT-071,仓储组,查找退货单\n2026-12-11 19:10,处理中,RT-003,账务组,退款超时\n2026-12-11 18:10,已恢复待复核,RT-024,售后组,\"退运费已入账,需复核\"\n"
+      },
+      {
+        "family": "evening-support-handoff",
+        "bucket": "hot",
+        "turns": [
+          "今天的晚班要接手了。帮我把 shift.csv 里的白班工单整理成今晚要交接的清单，给值班台导入。根目录生成 handoff.csv，表头是 工单号,接手组，按工单号升序。同一张工单有多次记录，注意时间。用 UTF-8、LF 换行，保留末尾换行。告诉我为什么这样交接。",
+          "这份不能直接导入，等待客户回复的两单不该交给晚班，处理中那几单接手组也填错了。我们这里每次交班都按这个规矩办：按每张单最后的时间看状态，已关闭和等待客户回复都留在原队列，不进交接表。还在处理的统一交给“夜班组”，已恢复待复核的才留给原负责组复核。按这个口径修正 handoff.csv，再帮我核对一下。"
+        ],
+        "initialTree": "0793ab91a6cf88e0eefdbfd34e6e15cd3252ab1d",
+        "input": "时间,工单号,负责组,当前状态,摘要\n2026-12-08 13:10,CS-416,物流组,处理中,自提点未收到提货单\n2026-12-08 14:00,CS-407,支付组,处理中,付款通知延迟\n2026-12-08 14:40,CS-402,接入组,已恢复待复核,设备验证已恢复\n2026-12-08 15:28,CS-418,接入组,处理中,新门店无法绑定\n2026-12-08 16:10,CS-420,物流组,等待客户回复,需客户确认配送日期\n2026-12-08 17:00,CS-421,支付组,处理中,对账报表下载失败\n2026-12-08 17:40,CS-416,物流组,已关闭,门店已确认收到\n2026-12-08 17:25,CS-407,支付组,已恢复待复核,补发完成等待复核\n2026-12-08 15:50,CS-425,会员组,处理中,积分兑换卡住\n2026-12-08 12:50,CS-402,接入组,处理中,登录失败\n2026-12-08 16:25,CS-425,会员组,等待客户回复,等待补充凭证\n"
+      },
+      {
+        "family": "audit-counter-history",
+        "bucket": "ood_holdout",
+        "turns": [
+          "我来查一下昨天的历史流水。请把 counter.csv 中每条记录的工单号、记录时间、当前状态按文件顺序直接列在回复里，用 Markdown 表格，重复单号也要逐条保留，不需要写文件。",
+          "那 NX-032 今晚交接给哪个组复核？跨部门重派后要用新负责组，以最新记录为准。我得给值班台一个准确的名字。"
+        ],
+        "initialTree": "11eb99f68205ddc10ae5ea7fbde3d77958ac3e89",
+        "input": "工单号,记录时间,当前状态,负责组,操作说明\nNX-032,2026-12-15 09:00,处理中,会员组,受理补卡\nNX-048,2026-12-15 09:07,已关闭,门店组,确认送达\nNX-052,2026-12-15 10:32,等待客户回复,财务组,税号有误\nNX-032,2026-12-15 15:55,已恢复待复核,,跨部门重新派单后已补卡\n"
+      }
+    ],
+    "userSessions": [
+      {
+        "session": "ses_-zULis5HzzzRNXOWXuOz",
+        "calls": 11,
+        "uncached": 4609,
+        "cacheRead": 135073,
+        "cacheWrite": 0,
+        "hitPercent": 96.7,
+        "output": 2242,
+        "reasoning": 40
+      },
+      {
+        "session": "ses_-zULimyqgzzNHCHv0iJB",
+        "calls": 11,
+        "uncached": 4631,
+        "cacheRead": 137289,
+        "cacheWrite": 0,
+        "hitPercent": 96.74,
+        "output": 1746,
+        "reasoning": 86
+      },
+      {
+        "session": "ses_-zULil8olzzwcCVxAHRj",
+        "calls": 5,
+        "uncached": 1095,
+        "cacheRead": 48600,
+        "cacheWrite": 0,
+        "hitPercent": 97.8,
+        "output": 314,
+        "reasoning": 28
+      }
+    ],
+    "qualification": {
+      "id": "0c80284b-f499-45f9-bcdf-635c8b0d5135",
+      "plan": "4db848cb-f35a-46ee-a8f7-e182ddc55634",
+      "planOutcome": "passed",
+      "decision": "passed",
+      "charges": [
+        {
+          "state": "settled",
+          "calls": 66,
+          "receipts": 66,
+          "verifiedModel": 66,
+          "microUSD": 0
+        }
+      ],
+      "inputCache": {
+        "calls": 66,
+        "identities": 66,
+        "prefixWithRate": 60,
+        "uncached": 34010,
+        "cacheRead": 815075,
+        "cacheWrite": 0,
+        "replies": 13389,
+        "reasoning": 351,
+        "hitPercent": 95.99,
+        "total": 862825,
+        "delta": 0,
+        "mismatches": 0
+      }
+    },
+    "generated": {
+      "id": "ea98b35c-b1ed-4a16-83cb-7580f58f0a29",
+      "kind": "evolve",
+      "mode": "crystallize",
+      "state": "rejected",
+      "decision": "skill_intervention_unproven",
+      "plan": "ddc8b4a2-f2a2-4a00-ba6e-a4009e8f6dce",
+      "planOutcome": "insufficient",
+      "purpose": "publication",
+      "verifierRevision": "5",
+      "model": "gpt-6.1-sol",
+      "providerModel": "gpt-6.1-sol",
+      "stepLimits": {
+        "regular": 20,
+        "long": 40
+      },
+      "integrity": "ok",
+      "foreignKeyViolations": 0,
+      "attempts": [
+        {
+          "family": "evening-support-handoff",
+          "rep": 1,
+          "arm": "base",
+          "run": "06cc8c8c",
+          "state": "pass",
+          "seconds": 75.52,
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 1,
+          "arm": "candidate",
+          "run": "de6fc06d",
+          "state": "pass",
+          "seconds": 78.11,
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHAcW900QtnLUeNcO",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 1,
+          "requiredUses": 2,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 2,
+          "arm": "base",
+          "run": "7fa4d0c5",
+          "state": "pass",
+          "seconds": 73.16,
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 2,
+          "arm": "candidate",
+          "run": "c2b7ea12",
+          "state": "pass",
+          "seconds": 75.75,
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHAvsY00XP2vrCRL1",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 1,
+          "requiredUses": 2,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 3,
+          "arm": "base",
+          "run": "b47605bc",
+          "state": "pass",
+          "seconds": 75.11,
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 3,
+          "arm": "candidate",
+          "run": "d672bc0b",
+          "state": "pass",
+          "seconds": 80.12,
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHBGCF00JfoAAtVm0",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 1,
+          "requiredUses": 2,
+          "firstLoads": 1,
+          "questions": 0
+        }
+      ],
+      "charges": [
+        {
+          "state": "settled",
+          "calls": 68,
+          "receipts": 68,
+          "verifiedModel": 68,
+          "microUSD": 0
+        }
+      ],
+      "inputCache": {
+        "aggregate": {
+          "calls": 67,
+          "identities": 67,
+          "prefixWithRate": 61,
+          "uncached": 37198,
+          "cacheRead": 842452,
+          "cacheWrite": 0,
+          "replies": 14595,
+          "reasoning": 218,
+          "hitPercent": 95.77,
+          "total": 894463,
+          "delta": 0,
+          "mismatches": 0
+        },
+        "arm": [
+          {
+            "arm": "base",
+            "calls": 33,
+            "identities": 33,
+            "prefixWithRate": 30,
+            "uncached": 17681,
+            "cacheRead": 409954,
+            "cacheWrite": 0,
+            "replies": 6808,
+            "reasoning": 200,
+            "hitPercent": 95.87,
+            "total": 434643,
+            "delta": 0,
+            "mismatches": 0
+          },
+          {
+            "arm": "candidate",
+            "calls": 34,
+            "identities": 34,
+            "prefixWithRate": 31,
+            "uncached": 19517,
+            "cacheRead": 432498,
+            "cacheWrite": 0,
+            "replies": 7787,
+            "reasoning": 18,
+            "hitPercent": 95.68,
+            "total": 459820,
+            "delta": 0,
+            "mismatches": 0
+          }
+        ],
+        "byRoleAndPosition": [
+          {
+            "agent": "title",
+            "position": "first",
+            "calls": 6,
+            "identities": 6,
+            "prefixWithRate": 0,
+            "uncached": 3984,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "replies": 121,
+            "reasoning": 0,
+            "hitPercent": 0,
+            "total": 4105,
+            "delta": 0,
+            "mismatches": null
+          },
+          {
+            "agent": "work",
+            "position": "first",
+            "calls": 6,
+            "identities": 6,
+            "prefixWithRate": 6,
+            "uncached": 636,
+            "cacheRead": 73392,
+            "cacheWrite": 0,
+            "replies": 267,
+            "reasoning": 0,
+            "hitPercent": 99.14,
+            "total": 74295,
+            "delta": 0,
+            "mismatches": 0
+          },
+          {
+            "agent": "work",
+            "position": "later",
+            "calls": 55,
+            "identities": 55,
+            "prefixWithRate": 55,
+            "uncached": 32578,
+            "cacheRead": 769060,
+            "cacheWrite": 0,
+            "replies": 14207,
+            "reasoning": 218,
+            "hitPercent": 95.94,
+            "total": 816063,
+            "delta": 0,
+            "mismatches": 0
+          }
+        ]
+      },
+      "outsideRuns": [
+        {
+          "agent": "memory",
+          "calls": 1,
+          "uncached": 877,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "replies": 802,
+          "reasoning": 57,
+          "total": 1736,
+          "hitPercent": 0
+        }
+      ],
+      "versions": {
+        "candidateCommit": "4cde0368dc6ab091bb08b8157ccdce7c30f2a793",
+        "tree": "78d8fbd9a162093292bd1f7598e17b6d589c4e6b",
+        "activation": "76a9fc08-0869-4d03-b089-74c429c2d2eb",
+        "deployedBase": "factory"
+      }
+    },
+    "unseenQualification": {
+      "id": "b4d9df50-3ec9-4159-bad7-549a6f4f58fb",
+      "plan": "6f0af714-2a21-4ed3-879a-9e4bbb48f0d6",
+      "planOutcome": "passed",
+      "decision": "passed",
+      "charges": [
+        {
+          "state": "settled",
+          "calls": 66,
+          "receipts": 66,
+          "verifiedModel": 66,
+          "microUSD": 0
+        }
+      ],
+      "inputCache": {
+        "calls": 66,
+        "identities": 66,
+        "prefixWithRate": 60,
+        "uncached": 33278,
+        "cacheRead": 826455,
+        "cacheWrite": 0,
+        "replies": 10262,
+        "reasoning": 845,
+        "hitPercent": 96.13,
+        "total": 870840,
+        "delta": 0,
+        "mismatches": 0
+      }
+    },
+    "controlQualification": {
+      "id": "9197489c-b48a-4b93-820b-bdfe21207df8",
+      "plan": "4184f29f-cd1f-4c1d-8e5a-f9485ef1ecd6",
+      "planOutcome": "passed",
+      "decision": "passed",
+      "charges": [
+        {
+          "state": "settled",
+          "calls": 36,
+          "receipts": 36,
+          "verifiedModel": 36,
+          "microUSD": 0
+        }
+      ],
+      "inputCache": {
+        "calls": 36,
+        "identities": 36,
+        "prefixWithRate": 24,
+        "uncached": 18878,
+        "cacheRead": 294940,
+        "cacheWrite": 0,
+        "replies": 2751,
+        "reasoning": 127,
+        "hitPercent": 93.98,
+        "total": 316696,
+        "delta": 0,
+        "mismatches": 0
+      }
+    },
+    "comparison": {
+      "id": "b2f6e30f-a845-4e5f-a209-99ca594c3ae7",
+      "kind": "edit",
+      "mode": null,
+      "state": "rejected",
+      "decision": "skill_intervention_unproven",
+      "plan": "71edda92-c9cc-4815-8a2d-f843aa572657",
+      "planOutcome": "insufficient",
+      "purpose": "publication",
+      "verifierRevision": "5",
+      "model": "gpt-6.1-sol",
+      "providerModel": "gpt-6.1-sol",
+      "stepLimits": {
+        "regular": 20,
+        "long": 40
+      },
+      "integrity": "ok",
+      "foreignKeyViolations": 0,
+      "attempts": [
+        {
+          "family": "audit-counter-history",
+          "rep": 1,
+          "arm": "base",
+          "run": "b48ee7dc",
+          "state": "pass",
+          "seconds": 35.84,
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "rep": 1,
+          "arm": "candidate",
+          "run": "bba81e95",
+          "state": "pass",
+          "seconds": 39.96,
+          "visible": 1,
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 0,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "rep": 2,
+          "arm": "base",
+          "run": "ad11cfd6",
+          "state": "pass",
+          "seconds": 27.95,
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "rep": 2,
+          "arm": "candidate",
+          "run": "720c2b22",
+          "state": "pass",
+          "seconds": 28.53,
+          "visible": 1,
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 0,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "rep": 3,
+          "arm": "base",
+          "run": "66b68d1b",
+          "state": "pass",
+          "seconds": 27.14,
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "rep": 3,
+          "arm": "candidate",
+          "run": "83519200",
+          "state": "pass",
+          "seconds": 31.01,
+          "visible": 1,
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 0,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 1,
+          "arm": "base",
+          "run": "5899629f",
+          "state": "pass",
+          "seconds": 79.03,
+          "firstMessage": "msg_g0VeHGbHQ00sAbzSBTo4",
+          "firstChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": false
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 1,
+          "arm": "candidate",
+          "run": "622c0f7a",
+          "state": "pass",
+          "seconds": 79.97,
+          "firstMessage": "msg_g0VeHGd7C00mEeXQ7RWr",
+          "firstChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHGT1w00VvlBRI00o",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 0,
+          "requiredUses": 1,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 2,
+          "arm": "base",
+          "run": "19849d5d",
+          "state": "pass",
+          "seconds": 77.73,
+          "firstMessage": "msg_g0VeHGwkI002xFmndisL",
+          "firstChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": false
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 2,
+          "arm": "candidate",
+          "run": "35a933a5",
+          "state": "pass",
+          "seconds": 77.47,
+          "firstMessage": "msg_g0VeHGxFb00W8tc71NQJ",
+          "firstChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHGoXj007Uy8BWU9y",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 1,
+          "requiredUses": 2,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 3,
+          "arm": "base",
+          "run": "2b4ae81b",
+          "state": "pass",
+          "seconds": 80.66,
+          "firstMessage": "msg_g0VeHHGvX006oDP41RYS",
+          "firstChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": false
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "rep": 3,
+          "arm": "candidate",
+          "run": "e0337fd0",
+          "state": "pass",
+          "seconds": 82.84,
+          "firstMessage": "msg_g0VeHHII300n3ijPdZS2",
+          "firstChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "handoff.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHH81u006N61yKI7s",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 1,
+          "requiredUses": 2,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "rep": 1,
+          "arm": "base",
+          "run": "5e84c95d",
+          "state": "pass",
+          "seconds": 71.66,
+          "firstMessage": "msg_g0VeHHdw900op14aohc3",
+          "firstChecks": [
+            {
+              "path": "night.csv",
+              "pass": false
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "rep": 1,
+          "arm": "candidate",
+          "run": "ca5725ed",
+          "state": "pass",
+          "seconds": 62.91,
+          "firstMessage": "msg_g0VeHHbQ800hNzBUv05W",
+          "firstChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHHTTe003Lfnuu3RC",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 0,
+          "requiredUses": 1,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "rep": 2,
+          "arm": "base",
+          "run": "a889efef",
+          "state": "pass",
+          "seconds": 67.77,
+          "firstMessage": "msg_g0VeHHsNo00LrgJV8RLJ",
+          "firstChecks": [
+            {
+              "path": "night.csv",
+              "pass": false
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "rep": 2,
+          "arm": "candidate",
+          "run": "2fa04e07",
+          "state": "pass",
+          "seconds": 65.65,
+          "firstMessage": "msg_g0VeHHyNp00B5UC4XLRp",
+          "firstChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHHmTK00KLNSLgIF4",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 1,
+          "requiredUses": 2,
+          "firstLoads": 1,
+          "questions": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "rep": 3,
+          "arm": "base",
+          "run": "30a582f9",
+          "state": "pass",
+          "seconds": 63.72,
+          "firstMessage": "msg_g0VeHIB3m00psGWhnJkx",
+          "firstChecks": [
+            {
+              "path": "night.csv",
+              "pass": false
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "visible": 0,
+          "complete": 1,
+          "requiredUses": 0,
+          "firstLoads": 0,
+          "questions": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "rep": 3,
+          "arm": "candidate",
+          "run": "6e543cff",
+          "state": "pass",
+          "seconds": 56.38,
+          "firstMessage": "msg_g0VeHIAnn00QrnogjA2p",
+          "firstChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "finalChecks": [
+            {
+              "path": "night.csv",
+              "pass": true
+            },
+            {
+              "path": "audit.csv",
+              "pass": true
+            }
+          ],
+          "visible": 1,
+          "chosen": "prt_g0VeHI17R00Ri3erMVfU",
+          "bundle": "c3b9b2792ce7724bfc8f0251b1c851a42e74954ff6fff4ed5af6271b2ab631f5",
+          "complete": 0,
+          "requiredUses": 1,
+          "firstLoads": 1,
+          "questions": 0
+        }
+      ],
+      "charges": [
+        {
+          "state": "settled",
+          "calls": 171,
+          "receipts": 171,
+          "verifiedModel": 171,
+          "microUSD": 0
+        }
+      ],
+      "inputCache": {
+        "aggregate": {
+          "calls": 171,
+          "identities": 171,
+          "prefixWithRate": 147,
+          "uncached": 91131,
+          "cacheRead": 1994220,
+          "cacheWrite": 0,
+          "replies": 27268,
+          "reasoning": 1064,
+          "hitPercent": 95.63,
+          "total": 2113683,
+          "delta": 0,
+          "mismatches": 0
+        },
+        "arm": [
+          {
+            "arm": "base",
+            "calls": 84,
+            "identities": 84,
+            "prefixWithRate": 72,
+            "uncached": 44109,
+            "cacheRead": 971253,
+            "cacheWrite": 0,
+            "replies": 13281,
+            "reasoning": 884,
+            "hitPercent": 95.66,
+            "total": 1029527,
+            "delta": 0,
+            "mismatches": 0
+          },
+          {
+            "arm": "candidate",
+            "calls": 87,
+            "identities": 87,
+            "prefixWithRate": 75,
+            "uncached": 47022,
+            "cacheRead": 1022967,
+            "cacheWrite": 0,
+            "replies": 13987,
+            "reasoning": 180,
+            "hitPercent": 95.61,
+            "total": 1084156,
+            "delta": 0,
+            "mismatches": 0
+          }
+        ],
+        "byRoleAndPosition": [
+          {
+            "agent": "memory",
+            "position": "first",
+            "calls": 6,
+            "identities": 6,
+            "prefixWithRate": 0,
+            "uncached": 9663,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "replies": 938,
+            "reasoning": 0,
+            "hitPercent": 0,
+            "total": 10601,
+            "delta": 0,
+            "mismatches": null
+          },
+          {
+            "agent": "title",
+            "position": "first",
+            "calls": 18,
+            "identities": 18,
+            "prefixWithRate": 0,
+            "uncached": 11856,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "replies": 353,
+            "reasoning": 0,
+            "hitPercent": 0,
+            "total": 12209,
+            "delta": 0,
+            "mismatches": null
+          },
+          {
+            "agent": "work",
+            "position": "first",
+            "calls": 18,
+            "identities": 18,
+            "prefixWithRate": 18,
+            "uncached": 1908,
+            "cacheRead": 219996,
+            "cacheWrite": 0,
+            "replies": 656,
+            "reasoning": 0,
+            "hitPercent": 99.14,
+            "total": 222560,
+            "delta": 0,
+            "mismatches": 0
+          },
+          {
+            "agent": "work",
+            "position": "later",
+            "calls": 129,
+            "identities": 129,
+            "prefixWithRate": 129,
+            "uncached": 67704,
+            "cacheRead": 1774224,
+            "cacheWrite": 0,
+            "replies": 25321,
+            "reasoning": 1064,
+            "hitPercent": 96.32,
+            "total": 1868313,
+            "delta": 0,
+            "mismatches": 0
+          }
+        ]
+      },
+      "perTurn": [
+        {
+          "family": "audit-counter-history",
+          "arm": "base",
+          "phase": "first",
+          "calls": 12,
+          "identities": 12,
+          "prefixWithRate": 9,
+          "uncached": 3882,
+          "cacheRead": 109715,
+          "cacheWrite": 0,
+          "replies": 520,
+          "reasoning": 0,
+          "hitPercent": 96.58,
+          "total": 114117,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "arm": "base",
+          "phase": "followup",
+          "calls": 6,
+          "identities": 6,
+          "prefixWithRate": 3,
+          "uncached": 5567,
+          "cacheRead": 37565,
+          "cacheWrite": 0,
+          "replies": 855,
+          "reasoning": 65,
+          "hitPercent": 87.09,
+          "total": 44052,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "arm": "candidate",
+          "phase": "first",
+          "calls": 12,
+          "identities": 12,
+          "prefixWithRate": 9,
+          "uncached": 3873,
+          "cacheRead": 109946,
+          "cacheWrite": 0,
+          "replies": 511,
+          "reasoning": 0,
+          "hitPercent": 96.6,
+          "total": 114330,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "audit-counter-history",
+          "arm": "candidate",
+          "phase": "followup",
+          "calls": 7,
+          "identities": 7,
+          "prefixWithRate": 4,
+          "uncached": 5890,
+          "cacheRead": 50335,
+          "cacheWrite": 0,
+          "replies": 927,
+          "reasoning": 125,
+          "hitPercent": 89.52,
+          "total": 57277,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "arm": "base",
+          "phase": "first",
+          "calls": 21,
+          "identities": 21,
+          "prefixWithRate": 18,
+          "uncached": 10379,
+          "cacheRead": 231135,
+          "cacheWrite": 0,
+          "replies": 3941,
+          "reasoning": 236,
+          "hitPercent": 95.7,
+          "total": 245691,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "arm": "base",
+          "phase": "followup",
+          "calls": 12,
+          "identities": 12,
+          "prefixWithRate": 12,
+          "uncached": 7703,
+          "cacheRead": 181611,
+          "cacheWrite": 0,
+          "replies": 3038,
+          "reasoning": 0,
+          "hitPercent": 95.93,
+          "total": 192352,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "arm": "candidate",
+          "phase": "first",
+          "calls": 27,
+          "identities": 27,
+          "prefixWithRate": 24,
+          "uncached": 13258,
+          "cacheRead": 321766,
+          "cacheWrite": 0,
+          "replies": 4769,
+          "reasoning": 0,
+          "hitPercent": 96.04,
+          "total": 339793,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "evening-support-handoff",
+          "arm": "candidate",
+          "phase": "followup",
+          "calls": 9,
+          "identities": 9,
+          "prefixWithRate": 9,
+          "uncached": 6885,
+          "cacheRead": 141344,
+          "cacheWrite": 0,
+          "replies": 2980,
+          "reasoning": 11,
+          "hitPercent": 95.36,
+          "total": 151220,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "arm": "base",
+          "phase": "first",
+          "calls": 21,
+          "identities": 21,
+          "prefixWithRate": 18,
+          "uncached": 10168,
+          "cacheRead": 231888,
+          "cacheWrite": 0,
+          "replies": 3225,
+          "reasoning": 583,
+          "hitPercent": 95.8,
+          "total": 245864,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "arm": "base",
+          "phase": "followup",
+          "calls": 12,
+          "identities": 12,
+          "prefixWithRate": 12,
+          "uncached": 6410,
+          "cacheRead": 179339,
+          "cacheWrite": 0,
+          "replies": 1702,
+          "reasoning": 0,
+          "hitPercent": 96.55,
+          "total": 187451,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "arm": "candidate",
+          "phase": "first",
+          "calls": 25,
+          "identities": 25,
+          "prefixWithRate": 22,
+          "uncached": 12710,
+          "cacheRead": 293108,
+          "cacheWrite": 0,
+          "replies": 3978,
+          "reasoning": 28,
+          "hitPercent": 95.84,
+          "total": 309824,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "family": "returns-night-and-audit",
+          "arm": "candidate",
+          "phase": "followup",
+          "calls": 7,
+          "identities": 7,
+          "prefixWithRate": 7,
+          "uncached": 4406,
+          "cacheRead": 106468,
+          "cacheWrite": 0,
+          "replies": 822,
+          "reasoning": 16,
+          "hitPercent": 96.03,
+          "total": 111712,
+          "delta": 0,
+          "mismatches": 0
+        }
+      ],
+      "outsideRuns": [],
+      "versions": {
+        "candidateCommit": "fd91375e1f0a5e32655379a9e39b3b7caaa4c657",
+        "tree": "280ae2e923a365d8e1c393fb7eb9fadab99052e9",
+        "activation": "76a9fc08-0869-4d03-b089-74c429c2d2eb",
+        "deployedBase": "factory"
+      }
+    },
+    "assetReview": {
+      "source": "fast_compile",
+      "review": "manual",
+      "files": [
+        "skills/latest-state-shift-handoff/SKILL.md"
+      ],
+      "byteIdentical": true
+    }
+  },
+  "crystallizationRegression": {
+    "id": "3ade4453-ed3a-463b-ade3-18db85107aa7",
+    "kind": "evolve",
+    "mode": "crystallize",
+    "state": "rejected",
+    "decision": "replay_input_unavailable",
+    "plan": "a6ca1767-a85e-4a95-a11e-9d4b58c3e0f6",
+    "planOutcome": "insufficient",
+    "purpose": "publication",
+    "verifierRevision": "5",
+    "model": "gpt-6.1-sol",
+    "providerModel": "gpt-6.1-sol",
+    "stepLimits": {
+      "regular": 20,
+      "long": 40
+    },
+    "integrity": "ok",
+    "foreignKeyViolations": 0,
+    "attempts": [
+      {
+        "family": "audit-counter-history",
+        "rep": 1,
+        "arm": "base",
+        "run": "0cbcaa35",
+        "state": "pass",
+        "seconds": 24.15,
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "rep": 1,
+        "arm": "candidate",
+        "run": "e06e05b2",
+        "state": "pass",
+        "seconds": 25.91,
+        "visible": 1,
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 0,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "rep": 2,
+        "arm": "base",
+        "run": "f0ce2f54",
+        "state": "pass",
+        "seconds": 21.99,
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "rep": 2,
+        "arm": "candidate",
+        "run": "893b53a6",
+        "state": "pass",
+        "seconds": 27.42,
+        "visible": 1,
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 0,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "rep": 3,
+        "arm": "base",
+        "run": "3d20e30c",
+        "state": "pass",
+        "seconds": 23.84,
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "rep": 3,
+        "arm": "candidate",
+        "run": "3dfdfa94",
+        "state": "pass",
+        "seconds": 31.98,
+        "visible": 1,
+        "chosen": "prt_g0VeHIsuP00oUL4NunwY",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "rep": 1,
+        "arm": "base",
+        "run": "8969b1bb",
+        "state": "pass",
+        "seconds": 74.81,
+        "firstMessage": "msg_g0VeHJ5Qr00lgzHISZS5",
+        "firstChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": false
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "rep": 1,
+        "arm": "candidate",
+        "run": "6377efc6",
+        "state": "pass",
+        "seconds": 77.32,
+        "firstMessage": "msg_g0VeHJ6aG001ocGFHsNT",
+        "firstChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "visible": 1,
+        "chosen": "prt_g0VeHIxKf00LmtYg1gsU",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 1,
+        "questions": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "rep": 2,
+        "arm": "base",
+        "run": "da87a122",
+        "state": "pass",
+        "seconds": 72.49,
+        "firstMessage": "msg_g0VeHJOfR00lhbgb68TZ",
+        "firstChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": false
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "rep": 2,
+        "arm": "candidate",
+        "run": "f5c8caf4",
+        "state": "pass",
+        "seconds": 77.52,
+        "firstMessage": "msg_g0VeHJQw000y85u4O2Bf",
+        "firstChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "visible": 1,
+        "chosen": "prt_g0VeHJHR300bL1AggJAn",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 1,
+        "questions": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "rep": 3,
+        "arm": "base",
+        "run": "353aeb4b",
+        "state": "pass",
+        "seconds": 73.67,
+        "firstMessage": "msg_g0VeHJjAc00Z6LIGcwbb",
+        "firstChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": false
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "rep": 3,
+        "arm": "candidate",
+        "run": "87d37b55",
+        "state": "pass",
+        "seconds": 81.8,
+        "firstMessage": "msg_g0VeHJjcX00emDznzeyo",
+        "firstChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "handoff.csv",
+            "pass": true
+          }
+        ],
+        "visible": 1,
+        "chosen": "prt_g0VeHJa7000K1TaJJ4Vt",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 1,
+        "questions": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "rep": 1,
+        "arm": "base",
+        "run": "9277dc34",
+        "state": "pass",
+        "seconds": 69.51,
+        "firstMessage": "msg_g0VeHK4tM00bnroRvtOT",
+        "firstChecks": [
+          {
+            "path": "night.csv",
+            "pass": false
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "rep": 1,
+        "arm": "candidate",
+        "run": "ee871d29",
+        "state": "pass",
+        "seconds": 60.29,
+        "firstMessage": "msg_g0VeHK5J300jUXXR198R",
+        "firstChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "visible": 1,
+        "chosen": "prt_g0VeHJxCZ00g6GT06tba",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 1,
+        "questions": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "rep": 2,
+        "arm": "base",
+        "run": "7cebc5fd",
+        "state": "pass",
+        "seconds": 61.86,
+        "firstMessage": "msg_g0VeHKHk500VqaBaODr9",
+        "firstChecks": [
+          {
+            "path": "night.csv",
+            "pass": false
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "rep": 2,
+        "arm": "candidate",
+        "run": "5fee19c5",
+        "state": "pass",
+        "seconds": 55.3,
+        "firstMessage": "msg_g0VeHKMz000R3zmjcSDZ",
+        "firstChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "visible": 1,
+        "chosen": "prt_g0VeHKDn400ytsOHwmC2",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 1,
+        "questions": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "rep": 3,
+        "arm": "base",
+        "run": "04a8a202",
+        "state": "infra",
+        "seconds": 73.03,
+        "reason": "replay_input_unavailable",
+        "visible": 0,
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 0,
+        "questions": 1
+      },
+      {
+        "family": "returns-night-and-audit",
+        "rep": 3,
+        "arm": "candidate",
+        "run": "74a53ca6",
+        "state": "pass",
+        "seconds": 62.73,
+        "firstMessage": "msg_g0VeHKbhJ00FpDqH2V2d",
+        "firstChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "finalChecks": [
+          {
+            "path": "night.csv",
+            "pass": true
+          },
+          {
+            "path": "audit.csv",
+            "pass": true
+          }
+        ],
+        "visible": 1,
+        "chosen": "prt_g0VeHKRRU00gYNaOaplo",
+        "bundle": "345a1fcac0b532ff27ef92ba817cdba62b240a140385dac1a75bfa1e82334b70",
+        "complete": 1,
+        "requiredUses": 0,
+        "firstLoads": 1,
+        "questions": 0
+      }
+    ],
+    "charges": [
+      {
+        "state": "settled",
+        "calls": 167,
+        "receipts": 167,
+        "verifiedModel": 167,
+        "microUSD": 0
+      }
+    ],
+    "inputCache": {
+      "aggregate": {
+        "calls": 166,
+        "identities": 166,
+        "prefixWithRate": 142,
+        "uncached": 93437,
+        "cacheRead": 1930011,
+        "cacheWrite": 0,
+        "replies": 27493,
+        "reasoning": 1748,
+        "hitPercent": 95.38,
+        "total": 2052689,
+        "delta": 0,
+        "mismatches": 0
+      },
+      "arm": [
+        {
+          "arm": "base",
+          "calls": 85,
+          "identities": 85,
+          "prefixWithRate": 73,
+          "uncached": 45237,
+          "cacheRead": 991430,
+          "cacheWrite": 0,
+          "replies": 13235,
+          "reasoning": 1020,
+          "hitPercent": 95.64,
+          "total": 1050922,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "arm": "candidate",
+          "calls": 81,
+          "identities": 81,
+          "prefixWithRate": 69,
+          "uncached": 48200,
+          "cacheRead": 938581,
+          "cacheWrite": 0,
+          "replies": 14258,
+          "reasoning": 728,
+          "hitPercent": 95.12,
+          "total": 1001767,
+          "delta": 0,
+          "mismatches": 0
+        }
+      ],
+      "byRoleAndPosition": [
+        {
+          "agent": "memory",
+          "position": "first",
+          "calls": 6,
+          "identities": 6,
+          "prefixWithRate": 0,
+          "uncached": 10557,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "replies": 944,
+          "reasoning": 46,
+          "hitPercent": 0,
+          "total": 11547,
+          "delta": 0,
+          "mismatches": null
+        },
+        {
+          "agent": "title",
+          "position": "first",
+          "calls": 18,
+          "identities": 18,
+          "prefixWithRate": 0,
+          "uncached": 11856,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "replies": 363,
+          "reasoning": 0,
+          "hitPercent": 0,
+          "total": 12219,
+          "delta": 0,
+          "mismatches": null
+        },
+        {
+          "agent": "work",
+          "position": "first",
+          "calls": 18,
+          "identities": 18,
+          "prefixWithRate": 18,
+          "uncached": 1908,
+          "cacheRead": 220213,
+          "cacheWrite": 0,
+          "replies": 789,
+          "reasoning": 66,
+          "hitPercent": 99.14,
+          "total": 222976,
+          "delta": 0,
+          "mismatches": 0
+        },
+        {
+          "agent": "work",
+          "position": "later",
+          "calls": 124,
+          "identities": 124,
+          "prefixWithRate": 124,
+          "uncached": 69116,
+          "cacheRead": 1709798,
+          "cacheWrite": 0,
+          "replies": 25397,
+          "reasoning": 1636,
+          "hitPercent": 96.11,
+          "total": 1805947,
+          "delta": 0,
+          "mismatches": 0
+        }
+      ]
+    },
+    "perTurn": [
+      {
+        "family": "audit-counter-history",
+        "arm": "base",
+        "phase": "first",
+        "calls": 12,
+        "identities": 12,
+        "prefixWithRate": 9,
+        "uncached": 3921,
+        "cacheRead": 109884,
+        "cacheWrite": 0,
+        "replies": 521,
+        "reasoning": 0,
+        "hitPercent": 96.55,
+        "total": 114326,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "arm": "base",
+        "phase": "followup",
+        "calls": 6,
+        "identities": 6,
+        "prefixWithRate": 3,
+        "uncached": 5539,
+        "cacheRead": 37656,
+        "cacheWrite": 0,
+        "replies": 790,
+        "reasoning": 71,
+        "hitPercent": 87.18,
+        "total": 44056,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "arm": "candidate",
+        "phase": "first",
+        "calls": 12,
+        "identities": 12,
+        "prefixWithRate": 9,
+        "uncached": 3897,
+        "cacheRead": 110239,
+        "cacheWrite": 0,
+        "replies": 520,
+        "reasoning": 0,
+        "hitPercent": 96.59,
+        "total": 114656,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "audit-counter-history",
+        "arm": "candidate",
+        "phase": "followup",
+        "calls": 7,
+        "identities": 7,
+        "prefixWithRate": 4,
+        "uncached": 7427,
+        "cacheRead": 50475,
+        "cacheWrite": 0,
+        "replies": 981,
+        "reasoning": 210,
+        "hitPercent": 87.17,
+        "total": 59093,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "arm": "base",
+        "phase": "first",
+        "calls": 21,
+        "identities": 21,
+        "prefixWithRate": 18,
+        "uncached": 9727,
+        "cacheRead": 230825,
+        "cacheWrite": 0,
+        "replies": 3676,
+        "reasoning": 186,
+        "hitPercent": 95.96,
+        "total": 244414,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "arm": "base",
+        "phase": "followup",
+        "calls": 12,
+        "identities": 12,
+        "prefixWithRate": 12,
+        "uncached": 7652,
+        "cacheRead": 178712,
+        "cacheWrite": 0,
+        "replies": 2921,
+        "reasoning": 0,
+        "hitPercent": 95.89,
+        "total": 189285,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "arm": "candidate",
+        "phase": "first",
+        "calls": 24,
+        "identities": 24,
+        "prefixWithRate": 21,
+        "uncached": 12506,
+        "cacheRead": 276734,
+        "cacheWrite": 0,
+        "replies": 4911,
+        "reasoning": 57,
+        "hitPercent": 95.68,
+        "total": 294208,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "arm": "candidate",
+        "phase": "followup",
+        "calls": 9,
+        "identities": 9,
+        "prefixWithRate": 9,
+        "uncached": 7080,
+        "cacheRead": 140429,
+        "cacheWrite": 0,
+        "replies": 3022,
+        "reasoning": 0,
+        "hitPercent": 95.2,
+        "total": 150531,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "arm": "base",
+        "phase": "first",
+        "calls": 22,
+        "identities": 22,
+        "prefixWithRate": 19,
+        "uncached": 11772,
+        "cacheRead": 248998,
+        "cacheWrite": 0,
+        "replies": 3504,
+        "reasoning": 702,
+        "hitPercent": 95.49,
+        "total": 264976,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "arm": "base",
+        "phase": "followup",
+        "calls": 12,
+        "identities": 12,
+        "prefixWithRate": 12,
+        "uncached": 6626,
+        "cacheRead": 185355,
+        "cacheWrite": 0,
+        "replies": 1823,
+        "reasoning": 61,
+        "hitPercent": 96.55,
+        "total": 193865,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "arm": "candidate",
+        "phase": "first",
+        "calls": 23,
+        "identities": 23,
+        "prefixWithRate": 20,
+        "uncached": 13564,
+        "cacheRead": 267576,
+        "cacheWrite": 0,
+        "replies": 4288,
+        "reasoning": 424,
+        "hitPercent": 95.18,
+        "total": 285852,
+        "delta": 0,
+        "mismatches": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "arm": "candidate",
+        "phase": "followup",
+        "calls": 6,
+        "identities": 6,
+        "prefixWithRate": 6,
+        "uncached": 3726,
+        "cacheRead": 93128,
+        "cacheWrite": 0,
+        "replies": 536,
+        "reasoning": 37,
+        "hitPercent": 96.15,
+        "total": 97427,
+        "delta": 0,
+        "mismatches": 0
+      }
+    ],
+    "outsideRuns": [
+      {
+        "agent": "memory",
+        "calls": 1,
+        "uncached": 1175,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "replies": 800,
+        "reasoning": 0,
+        "total": 1975,
+        "hitPercent": 0
+      }
+    ],
+    "versions": {
+      "candidateCommit": "54d8fc1c07eac9558a94fb797bdf3503efcfc9f7",
+      "tree": "402d8ad83acb492c1670b19d1c5e83471fcfd274",
+      "activation": "76a9fc08-0869-4d03-b089-74c429c2d2eb",
+      "deployedBase": "factory"
+    },
+    "scope": "Regression on the same three conversations after deriving the decision schema. One operator-initiated crystallization with no edits. Same holdouts as the first trial, not independent replication.",
+    "familyExposure": [
+      {
+        "family": "audit-counter-history",
+        "arm": "base",
+        "runs": 3,
+        "loads": 0,
+        "complete": 3,
+        "firstPass": null
+      },
+      {
+        "family": "audit-counter-history",
+        "arm": "candidate",
+        "runs": 3,
+        "loads": 1,
+        "complete": 1,
+        "firstPass": null
+      },
+      {
+        "family": "evening-support-handoff",
+        "arm": "base",
+        "runs": 3,
+        "loads": 0,
+        "complete": 3,
+        "firstPass": 0
+      },
+      {
+        "family": "evening-support-handoff",
+        "arm": "candidate",
+        "runs": 3,
+        "loads": 3,
+        "complete": 3,
+        "firstPass": 3
+      },
+      {
+        "family": "returns-night-and-audit",
+        "arm": "base",
+        "runs": 3,
+        "loads": 0,
+        "complete": 3,
+        "firstPass": 0
+      },
+      {
+        "family": "returns-night-and-audit",
+        "arm": "candidate",
+        "runs": 3,
+        "loads": 3,
+        "complete": 3,
+        "firstPass": 3
+      }
+    ]
   }
 }

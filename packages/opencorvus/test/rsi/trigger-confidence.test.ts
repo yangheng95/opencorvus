@@ -394,6 +394,44 @@ test("runtime settlements are strictly observe-only and the 24-hour preset windo
   expect(whileStaged).toMatchObject({ ready: false, reason: "staged_approval_pending" })
 }, 30000)
 
+test("an authorized revised delivery reaches learning without inflating the recurring signal count", async () => {
+  const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
+  const now = Date.now()
+  const projectID = "prj_shifts"
+  const sessionID = "ses_day"
+  const turns = [{ text: "Prepare today's handoff" }, { text: "Leave waiting cases with the original team" }]
+  Database.immediateTransaction((db) => {
+    db.insert(ProjectTable).values({ id: projectID, worktree: "/tmp/shifts", sandboxes: [] }).run()
+    seedObservation(db, { projectID, sessionID, kind: "session", occurrenceID: "draft", createdAt: now - 20 })
+    seedObservation(db, { projectID, sessionID, kind: "session", occurrenceID: "revision", createdAt: now - 10 })
+    seedObservation(db, {
+      projectID, kind: "task", occurrenceID: "repair", createdAt: now - 5,
+      friction: { fingerprint: "repair", kind: "verified_error_recovery" },
+      hotCapsule: { scopeKey: "global", familyID: "repair", expiresAt: now + HOUR_MS },
+    })
+    const facts = {
+      sourceOccurrenceIDs: ["draft", "revision"],
+      turns,
+      transition: { failure: { pass: false }, success: { pass: true } },
+    }
+    db.run(sql`INSERT INTO rsi_family VALUES('shift','hot')`)
+    db.run(sql`INSERT INTO rsi_capsule_revision VALUES('shift','global','shift',1,${JSON.stringify(facts)},
+      '{"kind":"workspace","proof":"snapshot_transition"}','eligible',${now + HOUR_MS})`)
+  })
+  const digest = RsiRuntimeCurator.buildWindowDigest({
+    scope: "global", projectID: null, activeActivationID: ptr.deployment.activationID,
+    allowBuiltinToolEvolution: false, now,
+  })
+  expect(digest.summary).toMatchObject({ qualifiedEvidenceCount: 2, freshSignalOccurrences: 1, clusterCount: 1 })
+  expect(digest.evidence.find((row) => row.id === "shift")).toEqual({
+    id: "shift", projectID, sessionID, occurrenceID: "revision", kind: "verified_multi_turn_delivery",
+    fingerprint: null, turns, parts: [],
+  })
+  const recent = developmentEvidence({ scope: "global", window: { sinceMs: now - 15, throughMs: now } })
+  expect(recent.map((e) => e.occurrenceID)).toEqual(["repair"])
+  expect(developmentEvidence({ scope: "global", sessionID }).map((e) => e.turns)).toEqual([turns])
+}, 30000)
+
 test("window totals cover independent evidence and clusters beyond the curator context", async () => {
   const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
   const now = Date.now()

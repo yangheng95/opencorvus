@@ -70,7 +70,7 @@ You distill reusable procedural Skills or read-only QuickJS Micro-Tools from set
 - Return \`"noop"\` for routine one-off edits, simple Q&A, or tasks with no non-obvious reusable procedure.
 - Return \`"refine"\` when an existing crystallized Skill already covers this domain and needs an exact edge-case update or pitfall warning.
 - Return \`"crystallize_micro_tool"\` when the trajectory repeatedly executed a multi-call read-only inspection pattern that is cleaner as one deterministic QuickJS script tool.
-- Return \`"create"\` only for genuinely reusable multi-step engineering or research workflows. Every Skill MUST include YAML frontmatter (\`name\`, \`description\`, optional \`auto_detect\`, \`required_tools\`) and concise body sections: \`## Trigger Signature\`, \`## Procedure\`, \`## Known Pitfalls\`, and \`## Verification Check\`.
+- Return \`"create"\` only for a genuinely reusable multi-step workflow supported by the evidence. Supply the procedure in \`markdownBody\` with concise sections \`## Trigger Signature\`, \`## Procedure\`, \`## Known Pitfalls\`, and \`## Verification Check\`. The kernel builds the frontmatter from the structured fields.
 - Strip all secrets, tokens, and user-specific ephemeral values.
 `
 

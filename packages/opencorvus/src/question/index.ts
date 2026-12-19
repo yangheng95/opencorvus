@@ -679,7 +679,10 @@ export namespace Question {
 
   export class UnavailableError extends Error {
     constructor() {
-      super("No user is connected to answer questions in this session.")
+      super(
+        "No user is connected. Your question remains unanswered. Explain what needs confirmation and leave " +
+          "dependent decisions and deliverables pending. Complete only work that is independent of the answer.",
+      )
       this.name = QUESTION_UNAVAILABLE
     }
   }

@@ -107,6 +107,8 @@ export namespace ReplayHarness {
                   ? await coordinate(capsule.execution, capsule.turns[0]!.text, plan, signal)
                   : undefined
                 const replies = new Map<string, string>()
+                const spec = capsule.verifier
+                let firstDelivery: (Awaited<ReturnType<typeof verifyWorkspace>> & { messageID: string }) | undefined
                 let sessionID: string
                 if (coordination) sessionID = coordination.sessionID
                 else {
@@ -137,6 +139,11 @@ export namespace ReplayHarness {
                     const detail = submitted.detail as { reply?: Message.WithParts }
                     if (detail?.reply?.info.role !== "assistant" || detail.reply.info.error)
                       throw new RsiDomainError("provider_unavailable")
+                    // Later feedback can overwrite the first answer. Measure it before
+                    // submitting that feedback, without changing the final verdict.
+                    if (spec.kind === "workspace" && capsule.turns.length > 1 && !firstDelivery) {
+                      firstDelivery = { messageID: detail.reply.info.id, ...(await verifyWorkspace(root, spec)) }
+                    }
                     if (turn.requiredReplyRef) {
                       const part = detail.reply.parts.findLast((p) => p.type === "text" && p.kind !== "control")
                       if (!part) throw new RsiDomainError("rubric_unbound_evidence")
@@ -156,7 +163,6 @@ export namespace ReplayHarness {
                   coordination,
                   ...final,
                 }
-                const spec = capsule.verifier
                 if (spec.kind === "workspace") {
                   const question = Database.use((db) => unavailableInput(db, row.id))
                   if (question)
@@ -192,7 +198,7 @@ export namespace ReplayHarness {
                 )
                 return {
                   ...evidence,
-                  verificationRef: verification,
+                  verificationRef: firstDelivery ? { ...verification, firstDelivery } : verification,
                   prefixes,
                   result: verification.pass && (!coordination || coordination.accepted) ? "pass" : "fail",
                 }

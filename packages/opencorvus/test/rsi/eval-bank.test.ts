@@ -72,6 +72,31 @@ test("workspace replay compares text exactly and checks structured data independ
   ])
 })
 
+test("first delivery preserves the per-file verdict before feedback corrects the workspace", async () => {
+  await using project = await memoryDirectory()
+  const spec: VerifierSpec = {
+    kind: "workspace", checkerID: "artifact-content", checkerRevision: "1",
+    failureRef: "before", successRef: "after",
+    expectedArtifactRefs: [
+      JSON.stringify({ path: "handoff", content: "night" }),
+      JSON.stringify({ path: "audit", content: "all" }),
+    ],
+  }
+  await fs.writeFile(path.join(project.path, "handoff"), "day")
+  await fs.writeFile(path.join(project.path, "audit"), "all")
+  const first = await verifyWorkspace(project.path, spec)
+  await fs.writeFile(path.join(project.path, "handoff"), "night")
+  const final = await verifyWorkspace(project.path, spec)
+  expect(first).toEqual({
+    checker: "artifact-content", pass: false,
+    checks: [{ path: "handoff", pass: false }, { path: "audit", pass: true }],
+  })
+  expect(final).toEqual({
+    checker: "artifact-content", pass: true,
+    checks: [{ path: "handoff", pass: true }, { path: "audit", pass: true }],
+  })
+})
+
 test("rubric citations resolve against the particular replay and its registered criteria", () => {
   const spec = {
     kind: "multi_turn_rubric" as const,

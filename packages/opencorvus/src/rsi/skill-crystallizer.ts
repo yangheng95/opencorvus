@@ -25,42 +25,37 @@ import {
 
 const log = Log.create({ service: "rsi.skill-crystallizer" })
 
-const CrystallizeDecisionSchema = z.discriminatedUnion("action", [
-  z.strictObject({
-    action: z.literal("noop"),
-    reason: z.string().optional(),
-  }),
-  z.strictObject({
-    action: z.literal("create"),
-    skillName: SkillNameSchema,
-    description: z.string().trim().min(8).max(400),
-    triggerSignature: z.string().trim().min(5).max(500),
-    verificationCheck: z.string().trim().min(3).max(500).optional(),
-    requiredTools: z.array(z.string().min(1)).max(8).optional(),
-    requestTextAny: z.array(z.string().min(2)).max(6).optional(),
-    markdownBody: z.string().trim().min(40).max(8000),
-    hypothesis: z.string().trim().min(10).max(1000),
-  }),
-  z.strictObject({
-    action: z.literal("refine"),
-    skillName: SkillNameSchema,
-    description: z.string().trim().min(8).max(400),
-    triggerSignature: z.string().trim().min(5).max(500),
-    verificationCheck: z.string().trim().min(3).max(500).optional(),
-    requiredTools: z.array(z.string().min(1)).max(8).optional(),
-    requestTextAny: z.array(z.string().min(2)).max(6).optional(),
-    markdownBody: z.string().trim().min(40).max(8000),
-    hypothesis: z.string().trim().min(10).max(1000),
-  }),
-  z.strictObject({
-    action: z.literal("crystallize_micro_tool"),
-    toolId: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/),
-    description: z.string().trim().min(8).max(600),
-    parameters: z.record(z.string(), z.unknown()).optional(),
-    typescriptCode: z.string().trim().min(10).max(6000),
-    hypothesis: z.string().trim().min(10).max(1000),
-  }),
-])
+const NoopDecision = z.strictObject({
+  action: z.literal("noop"),
+  reason: z.string().optional(),
+})
+const SkillDecision = z.strictObject({
+  action: z.enum(["create", "refine"]),
+  skillName: SkillNameSchema,
+  description: z.string().trim().min(8).max(400),
+  triggerSignature: z.string().trim().min(5).max(500),
+  verificationCheck: z.string().trim().min(3).max(500).optional(),
+  requiredTools: z
+    .array(z.string().trim().min(1))
+    .max(8)
+    .optional()
+    .describe(
+      "Exact tool IDs indispensable on every use. Each requires a successful call after selection. Omit for procedural guidance when equivalent methods work. On refinement, omission retains existing dependencies.",
+    ),
+  requestTextAny: z.array(z.string().min(2)).max(6).optional(),
+  markdownBody: z.string().trim().min(40).max(8000),
+  hypothesis: z.string().trim().min(10).max(1000),
+})
+const MicroToolDecision = z.strictObject({
+  action: z.literal("crystallize_micro_tool"),
+  toolId: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/),
+  description: z.string().trim().min(8).max(600),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  typescriptCode: z.string().trim().min(10).max(6000),
+  hypothesis: z.string().trim().min(10).max(1000),
+})
+
+const CrystallizeDecisionSchema = z.discriminatedUnion("action", [NoopDecision, SkillDecision, MicroToolDecision])
 
 export type CrystallizeDecision = z.infer<typeof CrystallizeDecisionSchema>
 
@@ -128,6 +123,15 @@ function buildStructuredSkillMarkdown(input: {
 
 // Evidence is limited to authorized development occurrences, including in meta research.
 export namespace SkillCrystallizer {
+  export function decisionContract(allowed: readonly RsiAssetKind[]) {
+    const options = [
+      NoopDecision,
+      ...(allowed.includes("skill") ? [SkillDecision] : []),
+      ...(allowed.includes("micro_tool") ? [MicroToolDecision] : []),
+    ] as const
+    return z.toJSONSchema(z.discriminatedUnion("action", options), { io: "input" })
+  }
+
   export async function propose(input: {
     allowedModules: readonly RsiAssetKind[]
     research?: { genome: EffectiveGenome.Compiled; training: readonly PublicDevelopmentEvidence[]; global: boolean }
@@ -168,19 +172,8 @@ export namespace SkillCrystallizer {
 
     const userPrompt = [
       "Use only the authorized actions below, even if the general guidance describes other actions.",
-      "Return a single JSON object matching one of these shapes.",
-      '{"action":"noop","reason":"..."}',
-      ...(skillsAllowed
-        ? [
-            '{"action":"create","skillName":"kebab-case-name","description":"...","triggerSignature":"...","verificationCheck":"...","requiredTools":["read"],"requestTextAny":["keyword"],"markdownBody":"## Trigger Signature\\n...\\n## Procedure\\n...\\n## Known Pitfalls\\n...\\n## Verification Check\\n...","hypothesis":"..."}',
-            '{"action":"refine","skillName":"existing-skill-name","description":"...","triggerSignature":"...","verificationCheck":"...","markdownBody":"...","hypothesis":"..."}',
-          ]
-        : []),
-      ...(toolsAllowed
-        ? [
-            '{"action":"crystallize_micro_tool","toolId":"inspect_xyz","description":"...","parameters":{"type":"object","properties":{}},"typescriptCode":"const res = await tools.glob({ pattern: \\"**/*.ts\\" }); return res.output;","hypothesis":"..."}',
-          ]
-        : []),
+      "Return a single JSON object matching this schema.",
+      JSON.stringify(decisionContract(input.allowedModules)),
       ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "",
       "Use the authorized development evidence and existing skill inventory below.",
