@@ -448,32 +448,6 @@ body {
   display: block;
 }
 
-.card__round {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--ui-font-caption);
-  color: var(--text-soft);
-  flex: none;
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  letter-spacing: var(--ui-letter-spacing-normal);
-  /* --border carries enough contrast across all themes (≥10% in dark, ≥12%
-     in light, satisfies WCAG AA over the canonical surface). The previous
-     light theme override is gone — palette token differs by
-     theme on its own. */
-  background: var(--border);
-  border-radius: var(--oc-radius-soft);
-}
-/* Goal index badge — pushed to the LEFT of the title so #G1V1 reads
- * before the goal name. Slightly stronger contrast than the normal
- * round chip because it acts as the goal's primary identifier. */
-.card__round--lead {
-  margin-right: var(--ui-gap-xs);
-  font-weight: var(--ui-font-weight-strong);
-  letter-spacing: var(--ui-letter-spacing-loose);
-  color: var(--text-strong);
-  background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--border);
-}
-
 .card__subtitle {
   /* Now lives INLINE in the title row (not on its own meta row). Use a
    * flexible width so a long subtitle doesn't shove the activity stats

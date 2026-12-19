@@ -21,7 +21,10 @@ import {
   quoteDirectoryForShell,
   removePtySession,
   renamePtySession,
-  resolvePtyProcessExitCode,
+  ownsTerminalInput,
+  terminalStreamOutcome,
+  type TerminalLaunch,
+  type TerminalTabRuntimeState,
   resizePtySession,
   setTerminalTabState,
   terminalTabState,
@@ -469,7 +472,7 @@ function TerminalPane(props: TerminalPaneProps) {
   let disposed = false
   let consumedExistingPtyID = false
   let sentInitialDirectory = false
-  let activeSessionRef: { ptyID: string; directory: string; authority: ApiAuthority; exited?: boolean } | undefined
+  let activeSessionRef: TerminalLaunch | undefined
   let pendingInputBuffer = ""
   let pendingInputScheduled = false
   let inputWriteTail = Promise.resolve()
@@ -480,7 +483,7 @@ function TerminalPane(props: TerminalPaneProps) {
   const [renaming, setRenaming] = createSignal(false)
   const [renameDraft, setRenameDraft] = createSignal("")
   const [session, setSession] = createSignal<PtySessionInfo | null>(null)
-  const [status, setStatus] = createSignal<"idle" | "starting" | "running" | "exited" | "error">("idle")
+  const [status, setStatus] = createSignal<"idle" | TerminalTabRuntimeState["status"]>("idle")
   const [exitCode, setExitCode] = createSignal<number | null>(null)
   const [errorDetails, setErrorDetails] = createSignal<string>("")
   const [errorSummary, setErrorSummary] = createSignal<string>("")
@@ -504,14 +507,16 @@ function TerminalPane(props: TerminalPaneProps) {
   }
 
   function runCommandInTerminal(command: string) {
-    const submit = () => {
-      if (disposed || status() !== "running") return
+    const submit = (target?: TerminalLaunch) => {
+      if (disposed || status() !== "running" || !ownsTerminalInput(target, activeSessionRef, sessionGeneration)) return
       capture?.onCommand(command)
       enqueueInput(`${command}\r`)
       terminal?.focus()
     }
-    if (status() === "running") submit()
-    else if (status() !== "starting") void startSession(selectedProfileID() || undefined).then(submit)
+    if (status() === "running") submit(activeSessionRef)
+    else if (status() !== "starting" && status() !== "disconnected") {
+      void startSession(selectedProfileID() || undefined).then(submit)
+    }
   }
 
   createEffect(() => {
@@ -553,7 +558,7 @@ function TerminalPane(props: TerminalPaneProps) {
       : t("artifact.terminal.highlighted_matches", { count })
   })
 
-  function publishTabState(nextStatus: "starting" | "running" | "exited" | "error", nextExitCode?: number | null) {
+  function publishTabState(nextStatus: TerminalTabRuntimeState["status"], nextExitCode?: number | null) {
     if (!primary) return
     const profile = activeProfile()
     const current = session()
@@ -564,6 +569,8 @@ function TerminalPane(props: TerminalPaneProps) {
       profileID: profile?.id || selectedProfileID() || undefined,
       profileIcon: terminalProfileIconName(profile?.icon),
       ptyID: current?.id,
+      directory: activeSessionRef?.directory,
+      authority: activeSessionRef?.authority,
       exitCode: nextExitCode ?? null,
     })
   }
@@ -770,7 +777,7 @@ function TerminalPane(props: TerminalPaneProps) {
       .catch(() => undefined)
   }
 
-  async function startSession(requestedProfileID?: string, options?: { tryReattachPtyID?: string }): Promise<void> {
+  async function startSession(requestedProfileID?: string, options?: { tryReattachPtyID?: string; reconnect?: TerminalLaunch }): Promise<TerminalLaunch | undefined> {
     const directory = currentDirectory()
     if (!directory) {
       teardownActiveSession(true)
@@ -783,16 +790,23 @@ function TerminalPane(props: TerminalPaneProps) {
       return
     }
 
+    const reconnect = options?.reconnect
+    if (reconnect && (reconnect !== activeSessionRef || reconnect.exited || reconnect.directory !== directory ||
+      !isApiAuthorityCurrent(reconnect.authority))) return
     const generation = ++sessionGeneration
     const authority = captureApiAuthority()
-    const owns = () => !disposed && generation === sessionGeneration && isApiAuthorityCurrent(authority)
-
-    teardownActiveSession(true)
+    const owns = () => !disposed && generation === sessionGeneration && isApiAuthorityCurrent(authority) &&
+      currentDirectory() === directory
+    if (reconnect) {
+      outputStream?.close("consumer-dispose")
+      outputStream = undefined
+      pendingInputBuffer = ""
+    } else teardownActiveSession(true)
     setStatus("starting")
     setExitCode(null)
     setErrorSummary("")
     setErrorDetails("")
-    setSession(null)
+    if (!reconnect) setSession(null)
     publishTabState("starting")
 
     try {
@@ -818,7 +832,18 @@ function TerminalPane(props: TerminalPaneProps) {
       }
 
       let boundSession: PtySessionInfo | undefined
-      if (options?.tryReattachPtyID) {
+      if (reconnect) {
+        const existing = await listPtySessions(directory, { authority })
+        if (!owns()) return
+        boundSession = existing.find(item => item.id === reconnect.ptyID)
+        if (!boundSession) throw new Error(t("terminal.stream_error"))
+        if (boundSession.status === "exited") {
+          reconnect.exited = true
+          setStatus("exited")
+          publishTabState("exited")
+          return
+        }
+      } else if (options?.tryReattachPtyID) {
         const existingList = await listPtySessions(directory, { authority }).catch(() => [])
         if (!owns()) return
         boundSession = existingList.find(
@@ -840,7 +865,8 @@ function TerminalPane(props: TerminalPaneProps) {
         }
       }
 
-      const sessionRef: { ptyID: string; directory: string; authority: ApiAuthority; exited?: boolean } = {
+      const sessionRef: TerminalLaunch = {
+        launchEpoch: generation,
         ptyID: boundSession.id,
         directory,
         authority,
@@ -869,6 +895,27 @@ function TerminalPane(props: TerminalPaneProps) {
       const endCapture = () => {
         clearPorts()
         terminal?.write("", () => { if (owns()) capture?.finish() })
+      }
+      const settleStream = (event?: { code: number; reason: string }, remoteStatus?: PtySessionInfo["status"]) => {
+        if (!owns() || sessionRef.exited || sessionRef !== activeSessionRef) return
+        const outcome = terminalStreamOutcome(event, remoteStatus)
+        if (outcome.status === "exited") {
+          sessionRef.exited = true
+          endCapture()
+          setErrorSummary("")
+          setErrorDetails("")
+          setExitCode(outcome.exitCode)
+          if (event?.reason) terminal?.writeln(`\r\n\x1b[90m[${event.reason}]\x1b[0m`)
+        } else {
+          if (status() === "disconnected") return
+          setErrorSummary(t("terminal.stream_error"))
+          void listPtySessions(directory, { authority }).then(rows => {
+            const remote = rows.find(row => row.id === sessionRef.ptyID)
+            if (remote?.status === "exited") settleStream(undefined, remote.status)
+          }).catch(() => undefined)
+        }
+        setStatus(outcome.status)
+        publishTabState(outcome.status, outcome.exitCode)
       }
       outputStream = openPtyOutputStream({
         directory,
@@ -907,38 +954,23 @@ function TerminalPane(props: TerminalPaneProps) {
             })
             return
           }
-          if (event.type === "exit") {
-            endCapture()
-            sessionRef.exited = true
-            const resolvedCode = resolvePtyProcessExitCode(event)
-            setExitCode(resolvedCode)
-            setStatus("exited")
-            publishTabState("exited", resolvedCode)
-            if (event.reason) {
-              terminal?.writeln(`\r\n\x1b[90m[${event.reason}]\x1b[0m`)
-            }
-          }
+          if (event.type === "exit") settleStream(event)
         },
         onError: (error) => {
-          if (!owns() || status() === "exited") return
-          setErrorSummary(t("terminal.stream_error"))
+          if (!owns() || sessionRef.exited) return
           setErrorDetails(formatErrorDetails(error))
+          settleStream()
         },
-        onClose: () => {
-          if (!owns()) return
-          if (status() === "running") {
-            endCapture()
-            setStatus("exited")
-            publishTabState("exited", exitCode())
-          }
-        },
+        onClose: () => settleStream(),
       })
+      return sessionRef
     } catch (error) {
       if (!owns() || error instanceof ApiAuthorityChangedError) return
-      setStatus("error")
-      setErrorSummary(t("terminal.start_failed"))
+      const next = activeSessionRef ? "disconnected" : "error"
+      setStatus(next)
+      setErrorSummary(t(next === "disconnected" ? "terminal.stream_error" : "terminal.start_failed"))
       setErrorDetails(formatErrorDetails(error))
-      publishTabState("error")
+      publishTabState(next)
     }
   }
 
@@ -1091,13 +1123,17 @@ function TerminalPane(props: TerminalPaneProps) {
       // Paste clipboard text with Ctrl/Cmd+Shift+V (or Cmd+V on macOS) without leaking \x16.
       if (mod && !event.altKey && key === "v" && event.shiftKey) {
         event.preventDefault()
+        const target = activeSessionRef
+        if (!target || status() !== "running") return false
         const transport = getHostTransport()
         const readPromise = transport.capabilities.nativeCommands["clipboard.readText"]
           ? (transport.native({ kind: "clipboard.readText" }) as Promise<string>)
           : navigator.clipboard?.readText?.()
         void readPromise
           ?.then((text) => {
-            if (!disposed && text) terminal?.paste(text)
+            if (!disposed && text && status() === "running" && ownsTerminalInput(target, activeSessionRef, sessionGeneration)) {
+              terminal?.paste(text)
+            }
           })
           .catch(() => undefined)
         return false
@@ -1177,6 +1213,7 @@ function TerminalPane(props: TerminalPaneProps) {
       ([directory]) => {
         setProfiles([])
         if (!directory) {
+          ++sessionGeneration
           teardownActiveSession(true)
           setSession(null)
           setStatus("idle")
@@ -1230,6 +1267,7 @@ function TerminalPane(props: TerminalPaneProps) {
       const code = exitCode()
       return code === null ? t("terminal.status.exited") : t("terminal.status.exited_code", { code })
     }
+    if (current === "disconnected") return t("terminal.status.disconnected")
     if (current === "error") return t("terminal.status.error")
     return t("terminal.status.idle")
   })
@@ -1754,13 +1792,16 @@ function TerminalPane(props: TerminalPaneProps) {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  onClick={() => void startSession(selectedProfileID() || undefined)}
+                  disabled={status() === "starting"}
+                  onClick={() => void startSession(selectedProfileID() || undefined, {
+                    reconnect: status() === "disconnected" ? activeSessionRef : undefined,
+                  })}
                 >
-                  {t("common.retry")}
+                  {t(status() === "disconnected" ? "terminal.reconnect" : "common.retry")}
                 </Button>
               }
             >
-              {errorSummary()}
+              {status() === "disconnected" ? t("terminal.stream_error") : errorSummary()}
             </Feedback>
           </div>
         </Show>

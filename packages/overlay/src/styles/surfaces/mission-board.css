@@ -990,7 +990,6 @@ body {
 }
 
 .mission-create-form__context-status,
-.mission-create-form__required-status,
 .mission-create-form__model-note {
   margin: 0;
   color: var(--text-muted);

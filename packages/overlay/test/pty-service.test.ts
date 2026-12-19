@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
@@ -9,6 +10,8 @@ import {
   quoteDirectoryForShell,
   removePtySession,
   resolvePtyProcessExitCode,
+  ownsTerminalInput,
+  terminalStreamOutcome,
   resizePtySession,
   runningTerminalTabCount,
   setTerminalTabState,
@@ -45,8 +48,22 @@ describe("pty service", () => {
   test("extracts real shell exit codes from PTY exit events rather than WebSocket close codes", () => {
     expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 0" })).toBe(0)
     expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 127" })).toBe(127)
-    expect(resolvePtyProcessExitCode({ code: 1000, reason: "PTY stream closed" })).toBe(0)
-    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited" })).toBeNull()
+    expect(terminalStreamOutcome({ code: 1000, reason: "PTY stream closed" })).toEqual({ status: "disconnected", exitCode: null })
+    expect(terminalStreamOutcome(undefined, "running")).toEqual({ status: "disconnected", exitCode: null })
+    expect(terminalStreamOutcome(undefined, "exited")).toEqual({ status: "exited", exitCode: null })
+    expect(terminalStreamOutcome({ code: 4405, reason: "PTY host exited with code 127" })).toEqual({
+      status: "exited", exitCode: 127,
+    })
+  })
+
+  test("delayed terminal input is delivered only to its original live launch", () => {
+    const target = { ptyID: "original", directory: "/p", authority: captureApiAuthority(), launchEpoch: 1, exited: false }
+    const next = { ...target, ptyID: "next", launchEpoch: 2 }
+    const route = (active: typeof target, epoch: number) =>
+      ownsTerminalInput(target, active, epoch) ? active.ptyID : "retired"
+    expect([route(target, 1), route(next, 2), route(target, 2)]).toEqual(["original", "retired", "retired"])
+    renewApiAuthority()
+    expect(route(target, 1)).toBe("retired")
   })
 
   test("maps terminal profile icons and tracks running terminal tab counts", () => {

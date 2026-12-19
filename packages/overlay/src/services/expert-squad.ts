@@ -37,9 +37,9 @@ export type ExpertSquadConfigurationUpdates = NonNullable<ExpertSquadConfigurati
 export type ExpertSquadOption = ExpertSquadCatalogPage["entries"][number]
 export type ExpertSquadCatalogScope = ExpertSquadCatalog["scope"] & { authority?: ApiAuthority }
 
-export type ExpertSquadImportFolderInput = ExpertSquadImportFolderData["body"] & { directory: string; authority?: ApiAuthority }
+export type ExpertSquadImportFolderInput = ExpertSquadImportFolderData["body"] & { directory: string; authority: ApiAuthority }
 
-export type ExpertSquadImportFileInput = ExpertSquadImportFileData["body"] & { directory: string; authority?: ApiAuthority }
+export type ExpertSquadImportFileInput = ExpertSquadImportFileData["body"] & { directory: string; authority: ApiAuthority }
 
 export type ExpertSquadImportResult = ExpertSquadImportFolderResponse | ExpertSquadImportFileResponse
 
@@ -55,7 +55,7 @@ export type ExpertSquadMarketInstallOutcome =
 export type ExpertSquadUpdateSource = NonNullable<ExpertSquadUpdateData["body"]>["source"]
 export type ExpertSquadUpdateResult = ExpertSquadUpdateResponse
 
-export async function repairObsoleteBundledExpertSquads(directory: string, authority = captureApiAuthority()): Promise<ExpertSquadRepairBundledResponse> {
+export async function repairObsoleteBundledExpertSquads(directory: string, authority: ApiAuthority): Promise<ExpertSquadRepairBundledResponse> {
   return apiJson<ExpertSquadRepairBundledResponse>(
     directoryScopedPath("expert-squad/repair-bundled", directory, "repairObsoleteBundledExpertSquads"),
     serverSettledRequest({ method: "POST", body: JSON.stringify({}), authority }),
@@ -154,7 +154,7 @@ export async function loadExpertSquadCatalog(scope: ExpertSquadCatalogScope): Pr
     throw new Error("Cannot load expert squads while disconnected")
   }
   const path = expertSquadCatalogPath(scope)
-  const key = path
+  const key = `${authority.revision}:${path}`
   if (pendingExpertSquadCatalogLoad?.key === key && isApiAuthorityCurrent(pendingExpertSquadCatalogLoad.authority)) return await pendingExpertSquadCatalogLoad.promise
   const promise = apiJson<ExpertSquadCatalog>(path, { authority })
   pendingExpertSquadCatalogLoad = { key, promise, authority }
@@ -310,7 +310,7 @@ export async function clearSessionExpertSquadOverride(
 }
 
 export async function importExpertSquadFolder(input: ExpertSquadImportFolderInput): Promise<ExpertSquadImportResult> {
-  const authority = input.authority ?? captureApiAuthority()
+  const { authority } = input
   const sourceDirectory = input.sourceDirectory.trim()
   if (!sourceDirectory) throw new Error("importExpertSquadFolder: sourceDirectory is required")
   const result = (await apiJson(
@@ -331,7 +331,7 @@ export async function importExpertSquadFolder(input: ExpertSquadImportFolderInpu
 }
 
 export async function importExpertSquadArchive(input: ExpertSquadImportFileInput): Promise<ExpertSquadImportResult> {
-  const authority = input.authority ?? captureApiAuthority()
+  const { authority } = input
   const archiveBase64 = input.archiveBase64.trim()
   if (!archiveBase64) throw new Error("importExpertSquadArchive: archiveBase64 is required")
   const result = (await apiJson(

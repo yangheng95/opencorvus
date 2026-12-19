@@ -1079,9 +1079,9 @@ function fileQueryPath(path: string, params: Record<string, string>, scope: File
   return `${path}?${query.toString()}`
 }
 
-export async function loadFileDirectory(path: string, scope: FileOperationScope): Promise<FileListingNode[]> {
+export async function loadFileDirectory(path: string, scope: FileOperationScope, signal?: AbortSignal): Promise<FileListingNode[]> {
   const authority = scope.authority ?? captureApiAuthority()
-  return apiJson<FileListResponse>(fileQueryPath("file", { path }, scope), { authority })
+  return apiJson<FileListResponse>(fileQueryPath("file", { path }, scope), { authority, signal })
 }
 
 export async function uploadDroppedFiles(

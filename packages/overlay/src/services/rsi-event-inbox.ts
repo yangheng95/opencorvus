@@ -15,6 +15,8 @@ const [inbox, setInbox] = createSignal(empty())
 const [revision, setRevision] = createSignal(0)
 export const rsiInbox = inbox
 export const rsiRevision = revision
+const [gatewayInstance, setGatewayInstance] = createSignal<string>()
+export const rsiGatewayInstance = gatewayInstance
 export const [rsiSyncError, setSyncError] = createSignal(false)
 export const pinned = (e: RsiEvent) =>
   e.kind === "breaker" || e.kind === "stage" || e.kind === "supersede" || e.reasonCode === "quote_overrun"
@@ -100,6 +102,7 @@ function connect(authority: ApiAuthority) {
         return
       }
       instance = identity
+      setGatewayInstance(identity)
       record = opened
     }
     const prior = await record!.read()
@@ -128,6 +131,8 @@ function connect(authority: ApiAuthority) {
         record = undefined
         serial++
         instance = ""
+        setGatewayInstance(page.gatewayInstanceID)
+        setRevision((n) => n + 1)
         setInbox(empty())
         dirty = true
         return
@@ -177,11 +182,13 @@ function connect(authority: ApiAuthority) {
 }
 export function bindInbox(authority: ApiAuthority) {
   active?.close()
+  setGatewayInstance(undefined)
   active = connect(authority)
   void active.wake()
 }
 export function closeInbox() {
   active?.close()
+  setGatewayInstance(undefined)
   active = undefined
   setInbox(empty())
   setSyncError(false)

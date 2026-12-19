@@ -257,9 +257,10 @@
 
   /* Theme swatch previews: the titlebar theme-picker shows a 12x12 chip
      for each available monochrome theme (Light, Dark, System). */
+  --oc-white: #ffffff;
   --oc-theme-swatch-dark: #131315;
-  --oc-theme-swatch-light: #ffffff;
-  --oc-theme-swatch-system: linear-gradient(135deg, #131315 50%, #ffffff 50%);
+  --oc-theme-swatch-light: var(--oc-white);
+  --oc-theme-swatch-system: linear-gradient(135deg, var(--oc-theme-swatch-dark) 50%, var(--oc-white) 50%);
 
   /* The --oc-stage-* palette (default / goal / architect / planner /
    * executor) was retired 2026-08-24. It was the last survivor of the
@@ -298,6 +299,9 @@ body {
   --oc-control-bg-hover: var(--surface-hover);
   --oc-control-border: var(--border);
   --oc-control-border-hover: var(--border-hover);
+  --oc-switch-thumb-bg: color-mix(in srgb, var(--surface) 24%, var(--oc-white));
+  --oc-control-focus-width: calc(3px * var(--ui-scale, 1));
+  --oc-control-focus-shadow: 0 0 0 var(--oc-control-focus-width) var(--oc-control-focus-ring);
   --oc-control-focus-ring: color-mix(in srgb, var(--accent) 18%, transparent);
   --surface-elevated: var(--surface-strong);
   --oc-header-bg: transparent;

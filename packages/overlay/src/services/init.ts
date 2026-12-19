@@ -44,7 +44,8 @@ import { selectTask } from "./task"
 import { workspaceLocationFromSearch, WorkspaceLocationError, type ClientWorkspaceLocation, type WorkspaceLocation } from "./workspace-location"
 import { reportError, formatErrorDetails } from "./diagnostics"
 import { CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS, loadConfigInfo } from "./config-load"
-import { setAppStore, type ProjectLoadIssue } from "../store/app"
+import { collectProjectLoadIssues } from "./project-load-issues"
+import { setAppStore } from "../store/app"
 import { AppLog } from "../utils/log"
 import { refreshProjectMemory } from "./project-memory"
 import { restoreDraftComposerModel } from "./composer-model"
@@ -187,17 +188,7 @@ async function loadInitialData(
     if (owns()) AppLog.warn("project-memory", "Project MEMORY.MD status refresh failed", { error: String(error) })
   })
   if (settingsStore.directory.trim() !== directory) return { loaded: false }
-  const issues: ProjectLoadIssue[] = []
-  const appendFailure = (resource: ProjectLoadIssue["resource"], result: PromiseSettledResult<unknown>) => {
-    if (result.status === "rejected") {
-      issues.push({
-        resource,
-        message: result.reason instanceof Error ? result.reason.message : String(result.reason),
-      })
-    }
-  }
-  appendFailure("tasks", tasksResult)
-  appendFailure("meta", metaResult)
+  const issues = collectProjectLoadIssues({ tasks: tasksResult, meta: metaResult })
   setAppStore("projectLoadIssues", issues)
   for (const issue of issues) {
     AppLog.error("project-load", `${issue.resource} load failed`, { directory, error: issue.message })
@@ -224,32 +215,7 @@ async function loadInitialData(
       loadConfigInfo(CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS, loadOptions),
     ])
     if (!ownsCapabilities()) return
-    const capabilityIssues: ProjectLoadIssue[] = []
-    const appendCapabilityFailure = (resource: ProjectLoadIssue["resource"], result: PromiseSettledResult<unknown>) => {
-      if (result.status !== "rejected") return
-      capabilityIssues.push({
-        resource,
-        message: result.reason instanceof Error ? result.reason.message : String(result.reason),
-      })
-    }
-    appendCapabilityFailure("extensions", extensionsResult)
-    appendCapabilityFailure("config", configResult)
-    if (extensionsResult.status === "fulfilled") {
-      capabilityIssues.push(
-        ...extensionsResult.value.issues.map((issue) => ({
-          resource: "extensions" as const,
-          message: `${issue.resource}: ${issue.message}`,
-        })),
-      )
-    }
-    if (configResult.status === "fulfilled") {
-      capabilityIssues.push(
-        ...configResult.value.map((issue) => ({
-          resource: "config" as const,
-          message: `${issue.resource}: ${issue.message}`,
-        })),
-      )
-    }
+    const capabilityIssues = collectProjectLoadIssues({ extensions: extensionsResult, config: configResult })
     const reconciled = [...(owns() ? issues : []), ...capabilityIssues]
     setAppStore("projectLoadIssues", reconciled)
     for (const issue of capabilityIssues) {

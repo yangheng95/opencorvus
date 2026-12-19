@@ -145,7 +145,7 @@
 
 ## 4. 实施与验收记录
 
-### Wave 11 验收记录（2026-12-20）
+### Wave 11 验收记录（2026-12-20，提交 `5839952dc`）
 
 - **交付范围（70 个代码/测试文件 + 本方案与索引，含修改 67 个、新增 3 个：`permission/mode.ts`、`tool/file-mutations.ts`、`test/wave11-runtime-contracts.test.ts`）**：
   - **P0 产物恢复数据库身份与并发发布保护（`R3E-P0-01`）**：`task-artifact/store.ts` 与 `task-artifact/recovery.ts` 复用 `Database.Identity()` 持久化产物根与快照归属；发布互斥锁覆盖数据库提交；回收前在锁内二次核验数据库任务行与当前/历史产物引用，对异库或历史无标记目录保持原件不误删。
@@ -155,3 +155,17 @@
 - **主代理独立复核与验证证据**：
   - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
   - `packages/opencorvus` 9 组核心测试（含 `wave11-runtime-contracts`、`task-artifact-bootstrap-recovery`、`project-runtime-task-isolation`、`compaction-integrity` 30/30、`processor-producer-boundary`、`exa-mcp-response`、`question-answer-format`、`text-change`、`write-attachment`）：**119 pass, 0 fail**（574+ 断言；Astra 另验证全套 115 项聚焦单测 673 断言通过）。
+
+### Wave 14 验收记录（2026-12-20）
+
+- **交付范围（79 个 `packages/overlay` 文件：修改 76 个、新增 3 个 `src/services/discovery-state.ts`、`src/services/project-load-issues.ts`、`test/overlay-projections.test.ts` + 本方案，净删 1,018 行）**：
+  - **跨项目/跨连接状态隔离与操作归属冻结（`R3G-P1-01`～`08`, `R3G-P1-12`～`15`）**：RSI 展示投影（`store/rsi-dock.ts`、`rsi-proactive-bubbles.ts`、`RsiEvolutionBubbleHost.tsx`、`RsiGenomePanel.tsx`、`RsiRightDock.tsx`）全链路绑定连接/网关/项目作用域并在切换时立即失效，部署版本变化时收敛过时资产 `loading` 态；`MemoryContextPanel.tsx` 切项目即清空旧 `rollouts` 并按真实 `deleted` 回执收敛，全局个人记忆草稿/版本/忙状态绑定 `authorityRevision`；`BrowserComputerPanel.tsx` 冻结编辑起始作用域并与 `NetworkPanel.tsx` 共用 `projectConfigWriteEvidence()` 区分 409 协调警告与失败；`SkillMarketPanel.tsx` 与 `expert-squad-scope.ts` / `ExpertSquadPanel.tsx` / `ExpertSquadMarketPanel.tsx` / `expert-squad-install-handoff.ts` 在确认前冻结 `authorityRevision` 不可变操作身份；`provider-discovery.ts` 与新增 `discovery-state.ts` 作用域化回执/错误/忙状态并收敛单次激活扫描与忽略失败回滚；`store/app.ts` 分离 MCP `project` 与 `effective` 槽位；`work-ledger.ts` 与 `FloatingStatusHud.tsx` 12 秒用量缓存绑定 `authorityRevision`。
+  - **终端/输入/文件树/共享服务/双语本地化（`R3G-P1-09`～`11`, `R3G-P2-01`～`10`）**：`TerminalPanel.tsx` 区分流中断与真实 PTY 退出并把延迟剪贴板粘贴/命令绑定至会话与启动代次；`ChatComposer.tsx` 在全部提前返回前清理 `pendingSubmitLane`；`FileExplorerPanel.tsx` 将 15 秒轮询并入事件合并调度并支持 `AbortController`；`RsiGenomePanel.tsx` 保持日志分页不被概览轮询重置；新增 `project-load-issues.ts` 共享 `init.ts`/`config.ts` 问题归集；统一 `formatErrorSummary`；`DesktopUpdatePanel.tsx` 分离带时间戳失败态与“最新”态；`utils/tool.ts` 与 `InlineToolPart.tsx` 完整本地化 `merge_back` 4 态回执（`merged`/`conflict`/`blocked`/`infra_error`）并将长寿命反馈改为按翻译键动态渲染。
+  - **Corvus Satin 设计系统收敛与死资产大扫除（`R3G-P2-11`～`15`）**：修复 `ConversationCapabilityPanel.tsx` 5 处内联间距与 `composer.css` 3 处复合计算绕行，统一表单与按钮颜色/焦点环令牌并加固 `check-css-token-usage.ts`；删除 3 个死函数（`liveStageFromMessageInfo`、`windowTiming`、`triggerReadinessLabel`）、86 个无消费 CSS 类、21 个未用 CSS 变量与 174 个死国际化键（净保留 5,207 顶层键，完整保留 12 族动态键）。
+  - **主代理实页视觉复核捕获并修复的回归缺陷**：第一轮有头 Chromium 实页巡检在 `GeneralPanel.tsx` 发现两处误用 `<Show when={t("settings.save_failed", { error: ... })}>` 导致无错误时常驻空红框错误横幅（`gitPreferenceError` / `predictionError`）；主代理立即改为 `<Show when={...Error()}>{(error) => ...}</Show>`，核查全 `packages/overlay/src` 零其余同类误用，重编译并通过第二轮有头 Chromium 复核确认红框彻底消除。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/overlay check:css-tokens`：通过（14,057 refs、270 无环全局令牌、60 样式表、581 TS/TSX 文件）。
+  - `bun run --cwd packages/overlay check:i18n`：通过（2 语言、5,207 顶层键完全对齐）。
+  - `bun run --cwd packages/overlay typecheck` & `bun run --cwd packages/overlay build`（含 `check:renderer-surface`）：退出码 0，零诊断。
+  - `packages/overlay` 8 组聚焦非 UI 单测全部通过（Astra 另跑全套 15 组共 120 pass, 0 fail）。
+  - **真实页面有头视觉验收**（Node.js Playwright `headless: false`，1480×920@2x，隔离服务 `/ui/`，覆盖 `en-US` Light 与 `zh-CN` Dark 全部受影响面板：`Explorer`、`Terminal`、`Evolution`、`General`、`Memory & Context`、`Browser & Desktop`、`MCP Connections`）：11 张截图全部由主代理 `read_file` 人工视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。

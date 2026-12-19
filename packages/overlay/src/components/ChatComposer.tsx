@@ -1298,6 +1298,8 @@ export function ChatComposer(props: ChatComposerProps) {
   }
 
   async function handleSubmit(e: SubmitEvent) {
+    const requestedLane = pendingSubmitLane
+    pendingSubmitLane = undefined
     e.preventDefault()
     if (fileEditorReserved()) return
     if (submitting()) return
@@ -1340,8 +1342,7 @@ export function ChatComposer(props: ChatComposerProps) {
         return
       }
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
-      const requestedLane = pendingSubmitLane
-      pendingSubmitLane = undefined
+
       const queueLane: SessionInboxLane | undefined =
         props.sessionInbox && (busy() || stopping() || sessionInboxHasPending(props.sessionInbox.sessionID))
           ? requestedLane ?? (busy() ? activeBusyLane() : "next_turn")
@@ -1484,7 +1485,11 @@ export function ChatComposer(props: ChatComposerProps) {
       } else {
         pendingSubmitLane = undefined
       }
-      formRef?.requestSubmit()
+      try {
+        formRef?.requestSubmit()
+      } finally {
+        pendingSubmitLane = undefined
+      }
     }
   }
 

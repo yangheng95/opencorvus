@@ -124,7 +124,7 @@
   width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--surface) 24%, #ffffff);
+  background: var(--oc-switch-thumb-bg);
   box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
   transition:
     background var(--ui-duration-fast) var(--ui-timing-standard),
@@ -138,7 +138,7 @@
 }
 
 :is(.oc-checkbox, .oc-switch, .oc-radio):focus-within :is(.oc-checkbox-control, .oc-switch-control, .oc-radio-control) {
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: var(--oc-control-focus-shadow);
 }
 
 /* [data-disabled] is only emitted when the component takes a `disabled` prop.

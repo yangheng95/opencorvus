@@ -9,6 +9,7 @@ import {
   groupedEvents,
   pinned,
   rsiInbox,
+  rsiGatewayInstance,
   rsiRevision,
   rsiSyncError,
   wakeInbox,
@@ -24,7 +25,7 @@ import {
 } from "../services/rsi-genome"
 import {
   activeProactiveOpportunity,
-  detectProactiveOpportunities,
+  scopedOpportunities,
   dismissProactiveOpportunity,
   proactiveScenarioSpec,
   syncLiveProactiveOverview,
@@ -33,7 +34,7 @@ import {
 } from "../services/rsi-proactive-bubbles"
 import { appStore } from "../store/app"
 import { messageStore } from "../store/messages"
-import { rsiDockExpanded, rsiDockOpen } from "../store/rsi-dock"
+import { rsiDockExpanded, rsiDockOpen, setRsiDockProjection } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { localeTag, t } from "../utils/i18n"
 import { RsiGatewayConversationModal } from "./RsiGatewayConversationModal"
@@ -117,9 +118,10 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
         authority,
       })
       const pointer = opp.scope === "project" ? overview.project : overview.global
-      if (!isApiAuthorityCurrent(authority) || activeProjectDirectory().trim() !== opp.projectDirectory) return
-      const current = detectProactiveOpportunities(overview, opp.scope, opp.projectDirectory)
-      if (!pointer || !current.some((candidate) => candidate.signature === opp.signature)) {
+      const owns = () => isApiAuthorityCurrent(authority) && activeProactiveOpportunity()?.signature === opp.signature
+      if (!owns()) return
+      const current = scopedOpportunities(overview, opp.scope, opp.projectDirectory, authority.revision)
+      if (!pointer || !current.some(candidate => candidate.signature === opp.signature)) {
         openInDock()
         return
       }
@@ -130,7 +132,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
         authority,
         ...proactiveScenarioSpec(opp.id).request,
       })
-      if (!isApiAuthorityCurrent(authority) || activeProjectDirectory().trim() !== opp.projectDirectory) return
+      if (!owns()) return
       dismissProactiveOpportunity(opp)
       wakeInbox()
       openRsiGatewayConversation({
@@ -537,13 +539,20 @@ export function RsiEvolutionBubbleHost() {
 
   // Single lightweight background observer keeping sidebar/header badges and
   // work-time proactive suggestion bubbles synced to real Gateway facts.
+  createEffect(() => {
+    captureApiAuthority()
+    activeProjectDirectory()
+    rsiGatewayInstance()
+    setRsiDockProjection(undefined)
+  })
   let observerSequence = 0
   createEffect(() => {
     if (!online()) {
-      syncLiveProactiveOverview(null, "global", "")
+      setRsiDockProjection(undefined)
       return
     }
     if (rsiDockOpen()) return
+    rsiGatewayInstance()
     const dir = activeProjectDirectory().trim()
     const preferredScope = dir ? "project" : "global"
     rsiRevision()
@@ -559,18 +568,14 @@ export function RsiEvolutionBubbleHost() {
     })
       .then((overview) => {
         if (seq !== observerSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-        syncLiveProactiveOverview(overview, preferredScope, dir)
+        syncLiveProactiveOverview(overview, preferredScope, dir, authority.revision)
       })
       .catch(() => {})
   })
 
   const critical = createMemo(() => rsiInbox().items.filter(pinned))
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
-  const proactive = createMemo(() => {
-    const opportunity = activeProactiveOpportunity()
-    if (opportunity && opportunity.projectDirectory === activeProjectDirectory().trim()) return opportunity
-    return null
-  })
+  const proactive = createMemo(activeProactiveOpportunity)
 
   return (
     <>

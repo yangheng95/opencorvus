@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 import { openConfigDialog } from "./config-dialog-control"
-import { apiJson } from "./api"
+import { apiJson, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import {
   markExpertSquadCatalogStale,
   type ExpertSquadImportResult,
@@ -25,6 +25,7 @@ export const EXPERT_SQUAD_INSTALL_HANDOFF_EVENT = "opencorvus:expert-squad-insta
 
 export async function importExactExpertSquadHandoff(input: {
   handoff: ExpertSquadInstallHandoff
+  authority: ApiAuthority
   directory: string
   archiveBase64: string
   filename: string
@@ -33,6 +34,7 @@ export async function importExactExpertSquadHandoff(input: {
   const params = new URLSearchParams({ directory: input.directory.trim() })
   if (!params.get("directory")) throw new Error("Exact Expert Squad install requires a project directory")
   const result = (await apiJson(`expert-squad/import-exact-file?${params.toString()}`, {
+    authority: input.authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -45,7 +47,7 @@ export async function importExactExpertSquadHandoff(input: {
       expectedPackageDigest: input.handoff.packageDigest,
     }),
   })) as ExpertSquadImportResult
-  markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(input.authority)) markExpertSquadCatalogStale()
   return result
 }
 

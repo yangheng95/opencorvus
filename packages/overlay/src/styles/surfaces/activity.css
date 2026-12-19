@@ -92,19 +92,6 @@
   overflow: hidden;
 }
 
-.sidebar-memory-activity-body[data-active="true"] {
-  display: flex;
-}
-
-.sidebar-memory-panel {
-  display: flex;
-  flex: 1 1 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
-}
-
 .sidebar-explorer-panel,
 .sidebar-file-changes-panel,
 .chat-browser-preview-activity,

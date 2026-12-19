@@ -289,7 +289,15 @@ function formatCategoryMeta(
 export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const [openPill, setOpenPill] = createSignal<OpenPill>(null)
   const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
-  const [globalToday, setGlobalToday] = createSignal<UsageStatistics | null>(null)
+  const [usageReading, setUsageReading] = createSignal<{
+    authorityRevision: number
+    loadedAt: number
+    stats: UsageStatistics
+  }>()
+  const globalToday = () => {
+    const reading = usageReading()
+    return reading?.authorityRevision === captureApiAuthority().revision ? reading : undefined
+  }
   const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
   const [sessionContextFetchedAt, setSessionContextFetchedAt] = createSignal(0)
   const [liveClockMs, setLiveClockMs] = createSignal(0)
@@ -299,7 +307,6 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   let contextController: AbortController | undefined
   let globalDebounceTimer: number | undefined
   let contextLiveDebounceTimer: number | undefined
-  let lastGlobalLoadedAt = 0
   let lastContextLoadedKey = ""
   let lastContextLoadedAt = 0
 
@@ -353,7 +360,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const contextRefreshTarget = createMemo(
     () => {
       const target = sessionTarget()
-      const targetKey = appStore.connected && target ? JSON.stringify([target.sessionID, target.directory]) : ""
+      const targetKey = appStore.connected && target ? JSON.stringify([captureApiAuthority().revision, target.sessionID, target.directory]) : ""
       const settledPartID = target ? (targetThroughputState().latestSettled?.partID ?? "") : ""
       const usageRev = targetKey
         ? `${cardTreeStore.usageAggregate.tokens}:${cardTreeStore.usageAggregate.latestPrompt?.orderKey ?? ""}:${settledPartID}`
@@ -395,7 +402,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       liveThroughput: rtThroughput.live,
       settledThroughput: rtThroughput.latestSettled,
       liveNowMs: rtThroughput.live?.active && rtThroughput.live.firstDeltaAt !== null ? liveClockMs() : undefined,
-      globalToday: globalToday()?.current.summary ?? null,
+      globalToday: globalToday()?.stats.current.summary ?? null,
       composerModel: appStore.composerModel,
       providerCatalog: appStore.providerCatalog,
       activeAgentCount: agentInfo().active,
@@ -425,7 +432,8 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
 
   async function refreshGlobalToday(force = false): Promise<void> {
     if (!appStore.connected) return
-    if (!force && Date.now() - lastGlobalLoadedAt < GLOBAL_USAGE_SOFT_DEBOUNCE_MS && globalToday()) return
+    const cached = globalToday()
+    if (!force && cached && Date.now() - cached.loadedAt < GLOBAL_USAGE_SOFT_DEBOUNCE_MS) return
     cancelGlobalRefresh()
     const controller = new AbortController()
     globalController = controller
@@ -437,8 +445,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
         authority,
       })
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setGlobalToday(stats)
-      lastGlobalLoadedAt = Date.now()
+      setUsageReading({ authorityRevision: authority.revision, loadedAt: Date.now(), stats })
     } catch {
       // Keep previous reading quietly if unavailable.
     } finally {

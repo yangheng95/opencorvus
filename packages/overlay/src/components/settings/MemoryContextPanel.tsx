@@ -7,6 +7,8 @@ import {
   deleteGlobalUserMemoryNote,
   deleteProjectRollout,
   fetchGlobalUserMemory,
+  latestGlobalMemory,
+  rolloutScope,
   listProjectRollouts,
   organizeGlobalUserMemory,
   organizeProjectMemory,
@@ -158,7 +160,10 @@ export function MemoryContextPanel() {
   })
 
   // Project Session Rollout Summaries state
-  const [rollouts, setRollouts] = createSignal<ProjectRolloutListItem[]>([])
+  const [acceptedRollouts, setAcceptedRollouts] = createSignal<{
+    owner: ReturnType<typeof rolloutScope>
+    items: ProjectRolloutListItem[]
+  }>()
   const [rolloutSearchInput, setRolloutSearchInput] = createSignal("")
   const [submittedRolloutQuery, setSubmittedRolloutQuery] = createSignal("")
   const [loadingRollouts, setLoadingRollouts] = createSignal(false)
@@ -167,6 +172,19 @@ export function MemoryContextPanel() {
   const [expandedRolloutID, setExpandedRolloutID] = createSignal<string | null>(null)
   const [rolloutDetails, setRolloutDetails] = createSignal<Record<string, RolloutDetailState>>({})
   const [deletingRollouts, setDeletingRollouts] = createSignal<ReadonlySet<string>>(new Set())
+
+  const rolloutOwner = createMemo(() => rolloutScope(captureApiAuthority(), selectedDirectory(), submittedRolloutQuery()))
+  const rollouts = createMemo(() => {
+    const accepted = acceptedRollouts()
+    return accepted?.owner === rolloutOwner() ? accepted.items : []
+  })
+  createEffect(() => {
+    rolloutOwner()
+    setAcceptedRollouts(undefined)
+    setExpandedRolloutID(null)
+    setRolloutDetails({})
+    setDeletingRollouts(new Set<string>())
+  })
 
   let loadedProjectsAuthority: ApiAuthority | undefined
   let projectGroup: HTMLElement | undefined
@@ -186,6 +204,29 @@ export function MemoryContextPanel() {
     }),
   )
 
+  createEffect(() => {
+    captureApiAuthority()
+    setGlobalState({ status: "loading" })
+    setGlobalEditDraft("")
+    setGlobalEditBaseRevision(0)
+    setGlobalNoteDraft("")
+    setEditingGlobal(false)
+    setSavingGlobalEdit(false)
+    setAddingGlobalNote(false)
+    setOrganizingGlobal(false)
+    setDeletingGlobalNotes(new Set<string>())
+    setGlobalEditError(undefined)
+    setGlobalNoteError(undefined)
+    setGlobalOrganizeError(undefined)
+  })
+
+  function publishGlobal(document: GlobalUserMemoryDocument) {
+    setGlobalState(previous => ({
+      status: "ready",
+      value: latestGlobalMemory(previous.status === "ready" ? previous.value : undefined, document),
+    }))
+  }
+
   // Load Global USER_MEMORY.MD
   createEffect(() => {
     globalRefreshToken()
@@ -198,10 +239,10 @@ export function MemoryContextPanel() {
       try {
         const doc = await fetchGlobalUserMemory({ authority, signal: controller.signal })
         if (!owns()) return
-        setGlobalState({ status: "ready", value: doc })
+        publishGlobal(doc)
       } catch (cause) {
         if (!owns()) return
-        setGlobalState({ status: "error", cause })
+        setGlobalState(previous => previous.status === "ready" ? previous : { status: "error", cause })
       }
     })()
   })
@@ -214,11 +255,7 @@ export function MemoryContextPanel() {
     try {
       const response = await organizeGlobalUserMemory({ authority })
       if (!isApiAuthorityCurrent(authority)) return
-      setGlobalState({ status: "ready", value: response.document })
-      if (editingGlobal()) {
-        setGlobalEditDraft(response.document.content)
-        setGlobalEditBaseRevision(response.document.revision)
-      }
+      publishGlobal(response.document)
     } catch (cause) {
       if (isApiAuthorityCurrent(authority)) setGlobalOrganizeError(cause)
     } finally {
@@ -250,7 +287,7 @@ export function MemoryContextPanel() {
     try {
       const response = await updateGlobalUserMemory(globalEditDraft(), globalEditBaseRevision(), { authority })
       if (!isApiAuthorityCurrent(authority)) return
-      setGlobalState({ status: "ready", value: response.document })
+      publishGlobal(response.document)
       setEditingGlobal(false)
     } catch (cause) {
       if (isApiAuthorityCurrent(authority)) setGlobalEditError(cause)
@@ -269,8 +306,8 @@ export function MemoryContextPanel() {
     try {
       const response = await addGlobalUserMemoryNote(content, { authority })
       if (!isApiAuthorityCurrent(authority)) return
-      setGlobalNoteDraft("")
-      setGlobalState({ status: "ready", value: response.document })
+      if (globalNoteDraft().trim() === content) setGlobalNoteDraft("")
+      publishGlobal(response.document)
     } catch (cause) {
       if (isApiAuthorityCurrent(authority)) setGlobalNoteError(cause)
     } finally {
@@ -285,11 +322,11 @@ export function MemoryContextPanel() {
     try {
       const response = await deleteGlobalUserMemoryNote(noteID, { authority })
       if (!isApiAuthorityCurrent(authority)) return
-      setGlobalState({ status: "ready", value: response.document })
+      publishGlobal(response.document)
     } catch (cause) {
       if (isApiAuthorityCurrent(authority)) setGlobalNoteError(cause)
     } finally {
-      setDeletingGlobalNotes((prev) => {
+      if (isApiAuthorityCurrent(authority)) setDeletingGlobalNotes((prev) => {
         const next = new Set(prev)
         next.delete(noteID)
         return next
@@ -362,6 +399,8 @@ export function MemoryContextPanel() {
   // Reset rollout UI filters when switching project directory
   createEffect(() => {
     selectedDirectory()
+    captureApiAuthority()
+    setOrganizingProject(false)
     batch(() => {
       setRolloutSearchInput("")
       setSubmittedRolloutQuery("")
@@ -425,6 +464,7 @@ export function MemoryContextPanel() {
   // Load Project Session Rollout Summaries
   createEffect(() => {
     rolloutRefreshToken()
+    const owner = rolloutOwner()
     const directory = selectedDirectory()
     const query = submittedRolloutQuery()
     const authority = captureApiAuthority()
@@ -438,7 +478,7 @@ export function MemoryContextPanel() {
 
     if (!directory) {
       batch(() => {
-        setRollouts([])
+        setAcceptedRollouts(undefined)
         setLoadingRollouts(false)
         setRolloutListError(undefined)
       })
@@ -456,7 +496,7 @@ export function MemoryContextPanel() {
           limit: 100,
         })
         if (!ownsLoad()) return
-        setRollouts(response.items)
+        setAcceptedRollouts({ owner, items: response.items })
       } catch (cause) {
         if (!ownsLoad()) return
         setRolloutListError(cause)
@@ -490,16 +530,18 @@ export function MemoryContextPanel() {
   }
 
   async function loadRolloutDetail(sessionID: string) {
-    const directory = selectedDirectory()
+    const owner = rolloutOwner()
+    if (!rollouts().some(item => item.sessionID === sessionID)) return
+    const { directory } = owner
     if (!directory) return
     const authority = captureApiAuthority()
     setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "loading" } }))
     try {
       const detail = await readProjectRollout(sessionID, { authority, directory })
-      if (!isApiAuthorityCurrent(authority) || selectedDirectory() !== directory) return
+      if (!isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "ready", detail } }))
     } catch (cause) {
-      if (!isApiAuthorityCurrent(authority) || selectedDirectory() !== directory) return
+      if (!isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "error", cause } }))
     }
   }
@@ -517,25 +559,28 @@ export function MemoryContextPanel() {
   }
 
   async function handleDeleteRollout(sessionID: string) {
-    const directory = selectedDirectory()
-    if (!directory || deletingRollouts().has(sessionID)) return
+    const owner = rolloutOwner()
+    const { directory } = owner
+    if (!directory || deletingRollouts().has(sessionID) || !rollouts().some(item => item.sessionID === sessionID)) return
     const authority = captureApiAuthority()
     setDeletingRollouts((prev) => new Set([...prev, sessionID]))
     try {
-      await deleteProjectRollout(sessionID, { authority, directory })
-      if (!isApiAuthorityCurrent(authority) || selectedDirectory() !== directory) return
+      const receipt = await deleteProjectRollout(sessionID, { authority, directory })
+      if (!isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      setRolloutRefreshToken(v => v + 1)
+      if (!receipt.deleted || receipt.sessionID !== sessionID) return
       batch(() => {
-        setRollouts((prev) => prev.filter((item) => item.sessionID !== sessionID))
+        setAcceptedRollouts({ owner, items: rollouts().filter(item => item.sessionID !== sessionID) })
         if (expandedRolloutID() === sessionID) setExpandedRolloutID(null)
         setProjectDocRefreshToken((v) => v + 1)
         setGlobalRefreshToken((v) => v + 1)
       })
     } catch (cause) {
-      if (isApiAuthorityCurrent(authority) && selectedDirectory() === directory) {
+      if (isApiAuthorityCurrent(authority) && rolloutOwner() === owner) {
         setRolloutListError(cause)
       }
     } finally {
-      setDeletingRollouts((prev) => {
+      if (rolloutOwner() === owner) setDeletingRollouts((prev) => {
         const next = new Set(prev)
         next.delete(sessionID)
         return next

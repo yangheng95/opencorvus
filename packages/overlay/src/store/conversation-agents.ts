@@ -1246,11 +1246,6 @@ function liveRawStageFromMessageInfo(info: any): string | null {
   return normalizeAgentRole(channel) === "user" ? null : channel
 }
 
-function liveStageFromMessageInfo(info: any): string | null {
-  const rawStage = liveRawStageFromMessageInfo(info)
-  return rawStage ? normalizeAgentRole(rawStage) : null
-}
-
 function liveEventProperties(event: any): any {
   return event?.properties && typeof event.properties === "object" ? event.properties : event?.payload
 }

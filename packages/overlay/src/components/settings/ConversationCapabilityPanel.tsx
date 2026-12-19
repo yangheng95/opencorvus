@@ -337,7 +337,7 @@ export default function ConversationCapabilityPanel(props: {
                       </>
                     }
                     actions={
-                      <div class="conversation-capability-header-actions" style={{ display: "flex", "align-items": "center", gap: "8px", "flex-wrap": "wrap" }}>
+                      <div class="conversation-capability-header-actions" style={{ display: "flex", "align-items": "center", gap: "var(--ui-gap-md)", "flex-wrap": "wrap" }}>
                         <SegmentedControl
                           size="sm"
                           value={current().skills.policy}
@@ -382,7 +382,7 @@ export default function ConversationCapabilityPanel(props: {
                             return (
                               <SettingsRow
                                 title={
-                                  <span style={{ display: "inline-flex", "align-items": "center", gap: "6px", "flex-wrap": "wrap" }}>
+                                  <span style={{ display: "inline-flex", "align-items": "center", gap: "var(--ui-gap-sm)", "flex-wrap": "wrap" }}>
                                     <span>{skill().name}</span>
                                     <Badge size="sm" tone={badge().tone}>{badge().label}</Badge>
                                   </span>
@@ -416,7 +416,7 @@ export default function ConversationCapabilityPanel(props: {
                                   </Disclosure.Root>
                                 }
                                 actions={
-                                  <div style={{ display: "inline-flex", "align-items": "center", gap: "8px" }}>
+                                  <div style={{ display: "inline-flex", "align-items": "center", gap: "var(--ui-gap-md)" }}>
                                     <Show when={override() !== "inherit"}>
                                       <Button
                                         type="button"
@@ -497,7 +497,7 @@ export default function ConversationCapabilityPanel(props: {
                             return (
                               <SettingsRow
                                 title={
-                                  <span style={{ display: "inline-flex", "align-items": "center", gap: "6px", "flex-wrap": "wrap" }}>
+                                  <span style={{ display: "inline-flex", "align-items": "center", gap: "var(--ui-gap-sm)", "flex-wrap": "wrap" }}>
                                     <span class="mcp-connection-name">{name}</span>
                                     <Badge size="sm" tone={badge().tone}>{badge().label}</Badge>
                                   </span>
@@ -508,7 +508,7 @@ export default function ConversationCapabilityPanel(props: {
                                       : t("settings.product.mcp_unassigned", { product: productLabel() })
                                 }
                                 actions={assignable && (
-                                  <div style={{ display: "inline-flex", "align-items": "center", gap: "8px" }}>
+                                  <div style={{ display: "inline-flex", "align-items": "center", gap: "var(--ui-gap-md)" }}>
                                     <Show when={override() !== "inherit"}>
                                       <Button
                                         type="button"

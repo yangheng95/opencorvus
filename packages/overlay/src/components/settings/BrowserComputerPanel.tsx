@@ -1,11 +1,12 @@
 import { createEffect, createMemo, createResource, createSignal, Show } from "solid-js"
 import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
 import { appStore } from "../../store/app"
-import { currentProjectConfigRequestOptions, patchConfig } from "../../services/config"
+import { currentProjectConfigRequestOptions, patchConfig, projectConfigWriteEvidence } from "../../services/config"
+import { captureApiAuthority } from "../../services/api"
 import { getComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
-import { formatErrorDetails } from "../../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 import { BrowserExtensionCard, createBrowserExtensionMonitor } from "../BrowserExtensionCard"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
@@ -61,9 +62,6 @@ function parseComputerConfig(config: Record<string, any> | null | undefined) {
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 export default function BrowserComputerPanel() {
   const directory = createMemo(() => activeProjectDirectory().trim())
@@ -89,12 +87,33 @@ export default function BrowserComputerPanel() {
 
   const [saving, setSaving] = createSignal(false)
   const [saveNotice, setSaveNotice] = createSignal("")
-  const [saveError, setSaveError] = createSignal<{ message: string; details?: string } | null>(null)
+  const [saveError, setSaveError] = createSignal<{ key: string; error?: string; details?: string; warning?: boolean } | null>(null)
   const [otherEdits, setDirty] = createSignal(false)
+  const scope = createMemo(() => {
+    return directory() ? Object.freeze(currentProjectConfigRequestOptions()) : undefined
+  })
+  let draftOwner: ReturnType<typeof scope>
+  let editRevision = 0
+  function edited() {
+    draftOwner = scope()
+    editRevision++
+    setSaveError(null)
+    setSaveNotice("")
+  }
+  createEffect(() => {
+    scope()
+    draftOwner = undefined
+    editRevision++
+    setSaving(false)
+    setModeDraft(undefined)
+    setDirty(false)
+    setSaveError(null)
+    setSaveNotice("")
+  })
   const dirty = () => otherEdits() || browserMode() !== savedMode()
 
   const [health, { refetch: refetchHealth }] = createResource(
-    () => appStore.connected,
+    () => appStore.connected ? captureApiAuthority() : undefined,
     async (connected) => {
       if (!connected) return null
       return await getComputerHealth()
@@ -102,6 +121,7 @@ export default function BrowserComputerPanel() {
   )
 
   createEffect(() => {
+    scope()
     const cfg = appStore.config as Record<string, any> | null | undefined
     if (dirty()) return
     const browser = parseBrowserConfig(cfg)
@@ -130,10 +150,17 @@ export default function BrowserComputerPanel() {
     { value: "desktop", label: t("automation.computer.scope.desktop"), tone: "warn" },
   ]
 
-  const ready = () => Boolean(directory()) && appStore.connected && !projectPicker.choosing()
+  const ready = () => Boolean(scope()) && appStore.config != null && appStore.connected && !projectPicker.choosing()
 
   async function saveChanges() {
-    if (!ready() || saving() || extension()?.busy()) return
+    const owner = draftOwner
+    if (!owner || scope() !== owner || !ready() || saving() || extension()?.busy()) return
+    const revision = editRevision
+    const accepted = () => {
+      if (revision !== editRevision) return
+      setModeDraft(undefined)
+      setDirty(false)
+    }
     setSaving(true)
     setSaveNotice("")
     setSaveError(null)
@@ -143,7 +170,7 @@ export default function BrowserComputerPanel() {
       try {
         new URL(trimmedEndpoint)
       } catch {
-        setSaveError({ message: t("automation.browser.cdp_endpoint_invalid") })
+        setSaveError({ key: "automation.browser.cdp_endpoint_invalid" })
         setSaving(false)
         return
       }
@@ -171,22 +198,29 @@ export default function BrowserComputerPanel() {
             app_denylist: parsedDenylist,
           },
         },
-        currentProjectConfigRequestOptions(),
+        owner,
       )
-      setModeDraft(undefined)
-      setDirty(false)
-      setSaveNotice(t("automation.saved"))
+      if (scope() !== owner) return
+      accepted()
+      setSaveNotice(revision === editRevision ? "automation.saved" : "settings.earlier_saved")
     } catch (error) {
+      if (scope() !== owner) return
+      const warning = projectConfigWriteEvidence(error).kind === "committed"
+      if (warning) accepted()
       setSaveError({
-        message: t("automation.save_failed", { error: errorMessage(error) }),
+        warning,
+        key: warning ? revision === editRevision ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning" : "automation.save_failed",
+        error: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     } finally {
-      setSaving(false)
+      if (scope() === owner) setSaving(false)
     }
   }
 
   function resetDraft() {
+    draftOwner = undefined
+    editRevision++
     const cfg = appStore.config as Record<string, any> | null | undefined
     const browser = parseBrowserConfig(cfg)
     setBrowserEnabled(browser.enabled)
@@ -239,7 +273,7 @@ export default function BrowserComputerPanel() {
               onChange={(checked) => {
                 setBrowserEnabled(checked)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           }
@@ -251,13 +285,13 @@ export default function BrowserComputerPanel() {
         >
           <SegmentedControl
             class="browser-extension-modes"
-            options={browserModeOptions().map((option) => ({ ...option, disabled: saving() || extension()?.busy() }))}
+            options={browserModeOptions().map((option) => ({ ...option, disabled: !ready() || saving() || extension()?.busy() }))}
             value={browserMode()}
             ariaLabel={t("automation.browser.mode.label")}
             size="sm"
             onChange={(next) => {
               setModeDraft(next === savedMode() ? undefined : next)
-              setSaveNotice("")
+              edited()
             }}
           />
         </SettingsRow>
@@ -284,7 +318,7 @@ export default function BrowserComputerPanel() {
                 onInput={(e) => {
                   setCdpEndpoint(e.currentTarget.value)
                   setDirty(true)
-                  setSaveNotice("")
+                  edited()
                 }}
               />
             </TextField.Root>
@@ -305,7 +339,7 @@ export default function BrowserComputerPanel() {
               onChange={(checked) => {
                 setAllowPrivateNetwork(checked)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           }
@@ -325,7 +359,7 @@ export default function BrowserComputerPanel() {
               onChange={(checked) => {
                 setBrowserHeadless(checked)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           }
@@ -350,7 +384,7 @@ export default function BrowserComputerPanel() {
               onChange={(checked) => {
                 setComputerEnabled(checked)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           }
@@ -369,7 +403,7 @@ export default function BrowserComputerPanel() {
               onChange={(next) => {
                 setCaptureScope(next)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           }
@@ -389,7 +423,7 @@ export default function BrowserComputerPanel() {
               onChange={(checked) => {
                 setAgentCursor(checked)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           }
@@ -413,7 +447,7 @@ export default function BrowserComputerPanel() {
               onInput={(e) => {
                 setAppDenylist(e.currentTarget.value)
                 setDirty(true)
-                setSaveNotice("")
+                edited()
               }}
             />
           </TextField.Root>
@@ -425,7 +459,7 @@ export default function BrowserComputerPanel() {
             health.loading
               ? t("automation.computer.driver_health_checking")
               : health.error
-                ? t("automation.computer.driver_health_error", { error: errorMessage(health.error) })
+                ? t("automation.computer.driver_health_error", { error: formatErrorSummary(health.error) })
                 : health()
                   ? t("automation.computer.driver_health_ready", {
                       version: String(health()?.driver_version ?? "0.12.2"),
@@ -460,13 +494,13 @@ export default function BrowserComputerPanel() {
 
       <Show when={saveError()}>
         {(err) => (
-          <Feedback tone="error" details={err().details}>
-            {err().message}
+          <Feedback tone={err().warning ? "warning" : "error"} details={err().details}>
+            {t(err().key, { error: err().error ?? "" })}
           </Feedback>
         )}
       </Show>
       <Show when={saveNotice()}>
-        {(notice) => <Feedback tone="success">{notice()}</Feedback>}
+        {(notice) => <Feedback tone="success">{t(notice())}</Feedback>}
       </Show>
 
       <div class="automation-settings-panel__footer">

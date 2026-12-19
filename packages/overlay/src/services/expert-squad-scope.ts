@@ -2,12 +2,12 @@ import { appStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
 import { expertSquadCatalogRefreshToken, type ExpertSquadCatalogScope } from "./expert-squad"
 import { activeProjectDirectory } from "./project-directory"
-import { captureApiAuthority } from "./api"
+import { captureApiAuthority, type ApiAuthority } from "./api"
 
 export type ExpertSquadCatalogScopeState =
-  | ({ kind: "project"; directory: string } & ExpertSquadCatalogScope)
-  | ({ kind: "session"; directory: string; taskID?: string } & ExpertSquadCatalogScope)
-  | { kind: "pending"; taskID: string; directory: string }
+  | ({ kind: "project"; directory: string } & ExpertSquadCatalogScope & { authority: ApiAuthority })
+  | ({ kind: "session"; directory: string; taskID?: string } & ExpertSquadCatalogScope & { authority: ApiAuthority })
+  | { kind: "pending"; taskID: string; directory: string; authority: ApiAuthority }
   | { kind: "unavailable" }
 
 export function expertSquadCatalogDirectory(): string {
@@ -19,15 +19,16 @@ export function expertSquadCatalogScope(): ExpertSquadCatalogScopeState {
   if (!appStore.connected) return { kind: "unavailable" }
   const directory = expertSquadCatalogDirectory()
   if (!directory) return { kind: "unavailable" }
+  const authority = captureApiAuthority()
   const taskID = activeTaskID()
   if (taskID) {
-    if (boardStore.taskSwitching) return { kind: "pending", taskID, directory }
+    if (boardStore.taskSwitching) return { kind: "pending", authority, taskID, directory }
     const sessionID = rootTaskSessionID().trim()
-    return sessionID ? { kind: "session", sessionID, directory, taskID } : { kind: "pending", taskID, directory }
+    return sessionID ? { kind: "session", authority, sessionID, directory, taskID } : { kind: "pending", authority, taskID, directory }
   }
   const sessionID = activeSessionID().trim()
-  if (sessionID) return { kind: "session", sessionID, directory }
-  return { kind: "project", directory }
+  if (sessionID) return { kind: "session", authority, sessionID, directory }
+  return { kind: "project", directory, authority }
 }
 
 /** Settings capability pages are project-owned and never inherit a Task/session runtime overlay. */
@@ -35,15 +36,19 @@ export function expertSquadSettingsScope():
   | Extract<ExpertSquadCatalogScopeState, { kind: "project" }>
   | { kind: "unavailable" } {
   const directory = expertSquadCatalogDirectory()
-  return directory ? { kind: "project", directory } : { kind: "unavailable" }
+  return directory ? { kind: "project", directory, authority: captureApiAuthority() } : { kind: "unavailable" }
 }
 
 export function expertSquadCatalogScopeIdentity(scope: ExpertSquadCatalogScopeState): string {
+  if (scope.kind === "unavailable") return scope.kind
+  return `api:${scope.authority.revision}:${catalogTarget(scope)}`
+}
+
+function catalogTarget(scope: Exclude<ExpertSquadCatalogScopeState, { kind: "unavailable" }>): string {
   if (scope.kind === "project") return `project:${scope.directory}`
   if (scope.kind === "session")
     return `session:${scope.directory}:${scope.sessionID}${scope.taskID ? `:task:${scope.taskID}` : ""}`
-  if (scope.kind === "pending") return `pending:${scope.directory}:${scope.taskID}`
-  return scope.kind
+  return `pending:${scope.directory}:${scope.taskID}`
 }
 
 export function expertSquadCatalogRequestKeyForScope(
@@ -61,7 +66,7 @@ function expertSquadCatalogScopeKeyForRequest(
 export function expertSquadCatalogRequestKey(): string {
   const scope = expertSquadCatalogScope()
   if (scope.kind === "unavailable") return ""
-  if (scope.kind === "pending") return `expert-squad:pending-task:${scope.taskID}:${scope.directory}`
+  if (scope.kind === "pending") return `expert-squad:${expertSquadCatalogScopeIdentity(scope)}`
   return expertSquadCatalogRequestKeyForScope(scope)
 }
 
@@ -81,7 +86,7 @@ function composerReferenceCatalogContext(productPillar: "code" | "work") {
   if (scope.kind === "pending") {
     return { key: `${prefix}composer-reference:pending-task:${scope.taskID}:${scope.directory}`, refreshes: false }
   }
-  return { key: `${prefix}${expertSquadCatalogScopeKeyForRequest(scope)}`, refreshes: true }
+  return { key: `${prefix}expert-squad:catalog:${catalogTarget(scope)}`, refreshes: true }
 }
 
 export function composerReferenceCatalogScopeKey(productPillar: "code" | "work"): string {

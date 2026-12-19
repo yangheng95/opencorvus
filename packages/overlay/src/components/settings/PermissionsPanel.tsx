@@ -1,3 +1,4 @@
+import { formatErrorSummary } from "../../utils/error-details"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import { localeTag, t, tc } from "../../utils/i18n"
@@ -106,9 +107,7 @@ function scopeLabel(scope: string | null): string {
 function formatTime(time: number): string {
   return new Date(time).toLocaleString(localeTag(), { dateStyle: "medium", timeStyle: "short" })
 }
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+
 
 function PermissionScope(props: { scope: Record<string, unknown> | null | undefined }) {
   const resource = () => props.scope?.resource as Record<string, unknown> | undefined
@@ -223,7 +222,7 @@ export function PermissionsSettingsGroup() {
         reportError({
           id: "permissions:reload",
           title: t("permissions.title"),
-          message: errorMessage(error),
+          message: formatErrorSummary(error),
           details: formatErrorDetails(error),
         })
       }
@@ -313,7 +312,7 @@ export function PermissionsSettingsGroup() {
       })
       if (recordsScope() === scope) await refreshRecords(scope, true)
     } catch (error) {
-      if (recordsScope() === scope) setRevokeError(errorMessage(error))
+      if (recordsScope() === scope) setRevokeError(formatErrorSummary(error))
     } finally {
       setRevoking("")
     }

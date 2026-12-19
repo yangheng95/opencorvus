@@ -23,6 +23,7 @@ import {
   loadWorkLedger,
   setWorkLedgerItemPinned,
   setWorkLedgerRuntimeRows,
+  retireWorkLedgerProjection,
   setWorkLedgerProjectPinned,
   workLedgerActionFailureText,
   workLedgerArchiveLabel,
@@ -1475,6 +1476,7 @@ export function WorkLedger(props: WorkLedgerProps) {
     const key = `${authority.revision}:${connectionStatus}:${props.refreshToken ?? 0}`
     if (key === previousKey) return key
     if (!previousKey?.startsWith(`${authority.revision}:`)) {
+      if (previousKey) retireWorkLedgerProjection()
       resetReloadLifecycle()
       loadedRows = []
       renderGroups()

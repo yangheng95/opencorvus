@@ -123,7 +123,7 @@
   outline: none;
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
   background: var(--surface-strong);
-  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+  box-shadow: var(--oc-control-focus-shadow);
 }
 
 .oc-text-field[data-disabled] .oc-text-field__input,
@@ -173,7 +173,7 @@
 .oc-text-field[data-variant="search"]:focus-within {
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
   background: var(--surface-strong);
-  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
+  box-shadow: var(--oc-control-focus-shadow);
 }
 
 .search-field-icon {

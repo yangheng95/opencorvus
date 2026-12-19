@@ -538,6 +538,30 @@ const applicationScriptFiles = [
   ...filesRecursively(SOURCE_ROOT, ".tsx"),
 ].filter((file) => !isArtifactSource(file))
 
+const SPACING_PROPERTIES = new Set([
+  "gap",
+  "row-gap",
+  "column-gap",
+  ...["padding", "margin"].flatMap((property) => [
+    property,
+    `${property}-top`,
+    `${property}-right`,
+    `${property}-bottom`,
+    `${property}-left`,
+    `${property}-block`,
+    `${property}-block-start`,
+    `${property}-block-end`,
+    `${property}-inline`,
+    `${property}-inline-start`,
+    `${property}-inline-end`,
+  ]),
+])
+
+function inlineSpacingLiteral(name: string, value: string) {
+  const property = name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase())
+  return SPACING_PROPERTIES.has(property) && /(?:^|[ (])(?:[1-9]|[12]\d|3[0-2])(?:\.\d+)?px\b/.test(value)
+}
+
 const INLINE_TYPOGRAPHY_PROPERTIES = new Set([
   "font",
   "fontSize",
@@ -585,6 +609,10 @@ const scriptTypographyViolations = applicationScriptFiles.flatMap((file) => {
     for (const property of object.properties) {
       if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue
       const name = syntaxPropertyName(property.name)
+      if (name && ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer) &&
+        inlineSpacingLiteral(name, property.initializer.text)) {
+        report(property, `inline ${name} must use the spacing scale`)
+      }
       if (name && INLINE_TYPOGRAPHY_PROPERTIES.has(name)) {
         report(property, `inline style property ${name} must be expressed by a CSS class`)
       }
@@ -606,6 +634,10 @@ const scriptTypographyViolations = applicationScriptFiles.flatMap((file) => {
     }
     if (ts.isJsxAttribute(node) && node.name.text === "style" && node.initializer) {
       if (ts.isStringLiteral(node.initializer)) {
+        for (const declaration of node.initializer.text.split(";")) {
+          const [name, value] = declaration.split(":")
+          if (name && value && inlineSpacingLiteral(name.trim(), value.trim())) report(node, "inline spacing must use the spacing scale")
+        }
         if (/(?:^|;)\s*(?:font|font-size|font-family|line-height)\s*:/.test(node.initializer.text)) {
           report(node, "inline JSX typography must be expressed by a CSS class")
         }
@@ -716,31 +748,30 @@ if (motionViolations.length > 0) {
   throw new Error(`Overlay motion escapes the canonical duration scale:\n${motionViolations.join("\n")}`)
 }
 
-const SPACING_PROPERTIES = new Set([
-  "gap",
-  "row-gap",
-  "column-gap",
-  ...["padding", "margin"].flatMap((property) => [
-    property,
-    `${property}-top`,
-    `${property}-right`,
-    `${property}-bottom`,
-    `${property}-left`,
-    `${property}-block`,
-    `${property}-block-start`,
-    `${property}-block-end`,
-    `${property}-inline`,
-    `${property}-inline-start`,
-    `${property}-inline-end`,
-  ]),
-])
+for (const name of ["selection-control", "button", "text-field", "slider"]) {
+  const file = path.join(SOURCE_ROOT, "styles", "primitives", name + ".css")
+  const source = cssSource(file)
+  if (/color-mix\([^;]*(?:#fff(?:fff)?\b|\bwhite\b|rgb\(255 255 255)/i.test(source)) {
+    throw new Error(`${sourceLabel(file)}: use a named palette token for white tinting`)
+  }
+  for (const rule of source.matchAll(/([^{}]*:focus-(?:within|visible)[^{}]*)\{([^{}]*)\}/g)) {
+    const shadow = /(?:^|;)\s*box-shadow:\s*([^;]+)/.exec(rule[2]!)
+    // The composer owns the focus indication around its embedded textarea.
+    if (rule[1]!.trim() === '.oc-text-field__textarea[data-surface="composer"]:focus-visible' &&
+      shadow?.[1]?.trim() === "none") continue
+    if (shadow && shadow[1]!.trim() !== "var(--oc-control-focus-shadow)") {
+      throw new Error(`${sourceLabel(file)}:${lineNumberAt(source, rule.index)}: use the shared control focus shadow`)
+    }
+  }
+}
+
 const spacingViolations = designLanguageCssFiles.flatMap((file) => {
   const source = cssSource(file)
   const violations: string[] = []
   for (const declaration of source.matchAll(/(?:^|[;{])\s*([a-z][-a-z]*)\s*:\s*([^;{}]*)/g)) {
     const property = declaration[1]!
     if (!SPACING_PROPERTIES.has(property)) continue
-    for (const literal of declaration[2]!.matchAll(/calc\((\d+(?:\.\d+)?)px \* var\(--ui-scale(?:, 1)?\)\)/g)) {
+    for (const literal of declaration[2]!.matchAll(/calc\(\s*(\d+(?:\.\d+)?)px\s*\*\s*var\(--ui-scale(?:,\s*1)?\)(?=\s*[)*/])/g)) {
       if (Number(literal[1]) > 32) continue
       violations.push(`${sourceLabel(file)}:${lineNumberAt(source, declaration.index)}: ${property} ${literal[1]}px`)
     }

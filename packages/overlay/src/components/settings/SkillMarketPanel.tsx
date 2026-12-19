@@ -206,14 +206,14 @@ function readFileEntry(entry: WebkitFileSystemFileEntry): Promise<File> {
   })
 }
 
-async function readDirectoryEntries(entry: WebkitFileSystemDirectoryEntry): Promise<WebkitFileSystemEntry[]> {
+async function readDirectoryEntries(entry: WebkitFileSystemDirectoryEntry, owns: () => boolean): Promise<WebkitFileSystemEntry[]> {
   const reader = entry.createReader()
   const entries: WebkitFileSystemEntry[] = []
   while (true) {
     const batch = await new Promise<WebkitFileSystemEntry[]>((resolve, reject) => {
       reader.readEntries(resolve, reject)
     })
-    if (batch.length === 0) return entries
+    if (!owns() || batch.length === 0) return entries
     entries.push(...batch)
   }
 }
@@ -231,15 +231,17 @@ async function fileToBase64(file: Blob): Promise<string> {
   })
 }
 
-async function readEntryFiles(entry: WebkitFileSystemEntry, prefix = ""): Promise<SkillImportPackageFile[]> {
+async function readEntryFiles(entry: WebkitFileSystemEntry, owns: () => boolean, prefix = ""): Promise<SkillImportPackageFile[]> {
   const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name
   if (entry.isFile) {
     const file = await readFileEntry(entry as WebkitFileSystemFileEntry)
+    if (!owns()) return []
     return [{ path: relativePath, contentBase64: await fileToBase64(file) }]
   }
   if (!entry.isDirectory) return []
-  const children = await readDirectoryEntries(entry as WebkitFileSystemDirectoryEntry)
-  const nested = await Promise.all(children.map((child) => readEntryFiles(child, relativePath)))
+  const children = await readDirectoryEntries(entry as WebkitFileSystemDirectoryEntry, owns)
+  if (!owns()) return []
+  const nested = await Promise.all(children.map((child) => readEntryFiles(child, owns, relativePath)))
   return nested.flat()
 }
 
@@ -262,7 +264,7 @@ function fileListPayload(dataTransfer: DataTransfer | null): SkillDropPayload | 
   }
 }
 
-async function droppedSkillPayload(event: DragEvent): Promise<SkillDropPayload | undefined> {
+async function droppedSkillPayload(event: DragEvent, owns: () => boolean): Promise<SkillDropPayload | undefined> {
   const entries = dataTransferEntries(event.dataTransfer)
   if (entries.length > 0) {
     if (entries.length === 1 && entries[0]!.isFile) {
@@ -271,7 +273,7 @@ async function droppedSkillPayload(event: DragEvent): Promise<SkillDropPayload |
         ? { sourceName: file.name, archive: file }
         : { sourceName: file.name, file }
     }
-    const files = (await Promise.all(entries.map((entry) => readEntryFiles(entry)))).flat()
+    const files = (await Promise.all(entries.map((entry) => readEntryFiles(entry, owns)))).flat()
     const sourceName = entries.length === 1 ? entries[0]!.name : "dropped-skills"
     return { sourceName, files }
   }
@@ -436,7 +438,7 @@ function SharedResourceManagementPanel(props: {
   }
 
   function sourceMatchesDirectory(directory: string): boolean {
-    return currentDirectory() === directory
+    return selectedDirectory() === directory
   }
 
   const panelActive = createMemo(() => props.active === true)
@@ -486,7 +488,7 @@ function SharedResourceManagementPanel(props: {
     pageViewport: (action) => action.closest<HTMLElement>(".config-content"),
   })
   const mcp = createMemo(
-    (): McpProjectStatusResponse => (mcpPanelActive() ? { ...appStore.mcp } : {}),
+    (): McpProjectStatusResponse => (mcpPanelActive() ? { ...appStore.mcp.project?.servers } : {}),
   )
 
   function ownsMcpScope(owner: McpReadScope): boolean {
@@ -495,7 +497,7 @@ function SharedResourceManagementPanel(props: {
 
   const mcpStatusCurrent = () => {
     const owner = mcpStatusRead()
-    const scope = appStore.mcpReadScope
+    const scope = appStore.mcp.project?.scope
     return owner?.status === "ready" && ownsMcpScope(owner) && scope?.kind === "project" &&
       scope.directory === owner.directory && isApiAuthorityCurrent(scope.authority)
   }
@@ -626,16 +628,18 @@ function SharedResourceManagementPanel(props: {
   }
 
   async function handleMountSkillToActiveSquad(item: SkillItem) {
-    const directory = currentDirectory()
+    const owner = skillScope()
+    if (!owner) return
+    const { directory } = owner
     if (!directory || mountingSkillNames().has(item.name)) return
     setMountingSkillNames((prev) => new Set(prev).add(item.name))
     setNotice(undefined)
     try {
       const matrix = await batchMountSkillToSquad(
         { skillName: item.name, override: true },
-        { directory, isCurrentDirectory: sourceMatchesDirectory },
+        { ...owner, isCurrentDirectory: () => skillScope() === owner },
       )
-      if (sourceMatchesDirectory(directory)) {
+      if (skillScope() === owner) {
         setPanelNotice("skill.mount_to_squad_success", {
           tone: "success",
           vars: () => ({ name: item.name, squad: matrix.active_profile }),
@@ -643,9 +647,9 @@ function SharedResourceManagementPanel(props: {
         notifyResourceChange()
       }
     } catch (error) {
-      if (sourceMatchesDirectory(directory)) setPanelError(error)
+      if (skillScope() === owner) setPanelError(error)
     } finally {
-      setMountingSkillNames((prev) => {
+      if (skillScope() === owner) setMountingSkillNames((prev) => {
         const next = new Set(prev)
         next.delete(item.name)
         return next
@@ -656,17 +660,17 @@ function SharedResourceManagementPanel(props: {
   async function handleImportDiscoveredMcp(items: readonly ExternalMcpDiscoveryItem[]) {
     if (items.length === 0) return
     const directory = currentDirectory()
+    const owner = { directory, authority: captureApiAuthority() }
     setNotice(undefined)
     const result = await importDiscoveredExternalMcp({
-      directory,
+      ...owner,
       targetScope: directory ? "project" : "global",
       items: items.map((item) => ({
         targetID: item.id,
         ...(item.status === "name_conflict" ? { targetName: item.suggestedTargetName } : {}),
       })),
     })
-    if (result && result.imported.length > 0 && sourceMatchesDirectory(directory)) {
-      await refreshMcpStatus({ directory })
+    if (result && result.imported.length > 0 && ownsMcpScope(owner)) {
       setPanelNotice("mcp.discovery.import_success", {
         tone: "success",
         vars: () => ({
@@ -702,24 +706,38 @@ function SharedResourceManagementPanel(props: {
     }
   }
 
+  let disposed = false
+  onCleanup(() => { disposed = true })
+  const skillOwner = createMemo(() => skillPanelActive()
+    ? Object.freeze({ directory: selectedDirectory(), authority: captureApiAuthority() })
+    : undefined)
+
+  const skillScope = () => disposed ? undefined : skillOwner()
+
   async function handleRemoveSkill(source: string, kind: string, name: string) {
-    const directory = currentDirectory()
+    const owner = skillScope()
+    if (!owner) return
+    const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
       return
     }
     if (!(await nativeConfirm(t("skill.delete_confirm", { name }), { okTone: "danger" }))) return
+    if (skillScope() !== owner) return
     try {
-      await deleteSkill(source, kind, { directory, isCurrentDirectory: sourceMatchesDirectory })
+      await deleteSkill(source, kind, owner)
+      if (skillScope() !== owner) return
       await reloadCurrentPanel({ directory })
-      notifyResourceChange()
+      if (skillScope() === owner) notifyResourceChange()
     } catch (e) {
-      if (sourceMatchesDirectory(directory)) setPanelError(e)
+      if (skillScope() === owner) setPanelError(e)
     }
   }
 
   async function handleUpdateSkill(item: SkillItem, source: SkillUpdateSource) {
-    const directory = currentDirectory()
+    const owner = skillScope()
+    if (!owner) return
+    const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
       return
@@ -727,22 +745,20 @@ function SharedResourceManagementPanel(props: {
     setLoading(true)
     setNotice(undefined)
     try {
-      const result = await updateSkill(item.name, source, {
-        directory,
-        isCurrentDirectory: sourceMatchesDirectory,
-      })
+      const result = await updateSkill(item.name, source, owner)
+      if (skillScope() !== owner) return
       await reloadCurrentPanel({ directory })
-      notifyResourceChange()
-      if (sourceMatchesDirectory(directory)) {
+      if (skillScope() === owner) {
+        notifyResourceChange()
         setPanelNotice("skill.update_success", {
           vars: () => ({ name: result.name, version: result.version || t("skill.builtin") }),
           tone: "success",
         })
       }
     } catch (e) {
-      if (sourceMatchesDirectory(directory)) setPanelError(e)
+      if (skillScope() === owner) setPanelError(e)
     } finally {
-      if (sourceMatchesDirectory(directory)) setLoading(false)
+      if (skillScope() === owner) setLoading(false)
     }
   }
 
@@ -968,6 +984,15 @@ function SharedResourceManagementPanel(props: {
   const [marketDetail, setMarketDetail] = createSignal<SkillMarketDetail>()
   const [marketPolicy, setMarketPolicy] = createSignal<"allow" | "deny">("deny")
   const [marketLoading, setMarketLoading] = createSignal(false)
+  let searchSequence = 0
+  let detailSequence = 0
+  function resetMarket() {
+    ++searchSequence
+    ++detailSequence
+    setMarketLoading(false)
+    setMarketSearchResult(undefined)
+    setMarketDetail(undefined)
+  }
 
   function clearSkillInstallNotice() {
     setNotice((current) => current?.origin === "skill-install" ? undefined : current)
@@ -989,63 +1014,86 @@ function SharedResourceManagementPanel(props: {
   createEffect(on(
     () => skillPanelActive() ? [selectedDirectory(), captureApiAuthority().revision] : undefined,
     () => {
+      resetMarket()
+      setMountingSkillNames(new Set<string>())
+      setLoading(false)
       setSkillInstallRequest(undefined)
       closeSkillInstallForm(false)
       setSkillDragActive(false)
     },
     { defer: true },
   ))
-  onCleanup(() => setSkillInstallRequest(undefined))
+  onCleanup(() => {
+    ++searchSequence
+    ++detailSequence
+    setSkillInstallRequest(undefined)
+  })
 
   async function handleMarketSearch() {
+    const owner = skillScope()
     const query = marketQuery().trim()
-    if (query.length < 2) return
+    if (!owner || query.length < 2) return
+    resetMarket()
+    const sequence = searchSequence
+    const owns = () => sequence === searchSequence && skillScope() === owner
     setMarketLoading(true)
     setNotice(undefined)
-    setMarketSearchResult(undefined)
-    setMarketDetail(undefined)
     try {
-      setMarketSearchResult({ query, items: await searchSkillMarket(query) })
+      const items = await searchSkillMarket(query, owner.authority)
+      if (owns()) setMarketSearchResult({ query, items })
     } catch (error) {
-      setPanelError(error)
+      if (owns()) setPanelError(error)
     } finally {
-      setMarketLoading(false)
+      if (owns()) setMarketLoading(false)
     }
   }
 
   async function handleMarketInspect(candidate: SkillMarketCandidate) {
+    const owner = skillScope()
+    if (!owner) return
+    const sequence = ++detailSequence
+    const owns = () => sequence === detailSequence && skillScope() === owner
     setMarketLoading(true)
     setNotice(undefined)
     setMarketDetail(undefined)
     try {
-      const detail = await inspectSkillMarket(candidate.id)
+      const detail = await inspectSkillMarket(candidate.id, owner.authority)
+      if (!owns()) return
       setMarketDetail(detail)
       setMarketPolicy(detail.recommended_policy)
     } catch (error) {
-      setPanelError(error)
+      if (owns()) setPanelError(error)
     } finally {
-      setMarketLoading(false)
+      if (owns()) setMarketLoading(false)
     }
   }
 
   async function handleMarketInstall(detail: SkillMarketDetail) {
+    const owner = skillScope()
+    if (!owner || marketDetail() !== detail) return
+    const { directory, authority } = owner
+    const { id, hash } = detail
+    const policy = marketPolicy()
+    const sequence = ++detailSequence
+    const owns = () => sequence === detailSequence && skillScope() === owner
     const approved = await nativeConfirm(
       t("skill.market_install_confirm", {
         name: detail.name,
         source: detail.repository,
-        hash: detail.hash,
+        hash,
         risk: marketRiskLabel(detail.risk.level),
-        policy: t(`skill.policy.${marketPolicy()}`),
+        policy: t(`skill.policy.${policy}`),
       }),
     )
-    if (!approved) return
+    if (!approved || !owns() || marketDetail() !== detail) return
     setMarketLoading(true)
     setNotice(undefined)
     try {
-      const installed = await installSkillMarket(detail.id, detail.hash, marketPolicy())
-      setPanelNotice("skill.market_install_success", { vars: () => ({ name: installed.name }), tone: "success" })
-      const directory = currentDirectory()
+      const installed = await installSkillMarket(id, hash, policy, authority)
+      if (!owns()) return
       if (directory) await reloadCurrentPanel({ directory })
+      if (!owns()) return
+      setPanelNotice("skill.market_install_success", { vars: () => ({ name: installed.name }), tone: "success" })
       setMarketDetail({ ...detail, installed: true })
       setMarketSearchResult((result) => {
         if (!result) return
@@ -1056,9 +1104,9 @@ function SharedResourceManagementPanel(props: {
       })
       notifyResourceChange()
     } catch (error) {
-      setPanelError(error)
+      if (owns()) setPanelError(error)
     } finally {
-      setMarketLoading(false)
+      if (owns()) setMarketLoading(false)
     }
   }
 
@@ -1094,44 +1142,47 @@ function SharedResourceManagementPanel(props: {
   }
 
   async function handleDroppedSkillDrop(event: DragEvent) {
-    const directory = currentDirectory()
+    const owner = skillScope()
+    if (!owner) return
+    const { directory } = owner
+    const policy = skillForm.policy
+    const owns = () => skillScope() === owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
       return
     }
     try {
-      const payload = await droppedSkillPayload(event)
-      if (!payload) return
-      if (!(await nativeConfirm(t("skill.drop_confirm", { name: payload.sourceName })))) return
+      const payload = await droppedSkillPayload(event, owns)
+      if (!payload || !owns()) return
+      const approved = await nativeConfirm(t("skill.drop_confirm", {
+        name: payload.sourceName, policy: t(`skill.policy.${policy}`),
+      }))
+      if (!approved || !owns()) return
       setLoading(true)
       setNotice(undefined)
-      const imported = payload.archive
-        ? await importSkillArchive(payload.archive.name, await fileToBase64(payload.archive), skillForm.policy, {
-            directory,
-            isCurrentDirectory: sourceMatchesDirectory,
-          })
+      const archive = payload.archive && await fileToBase64(payload.archive)
+      if (!owns()) return
+      const content = payload.file && await payload.file.text()
+      if (!owns()) return
+      const imported = payload.archive && archive !== undefined
+        ? await importSkillArchive(payload.archive.name, archive, policy, owner)
         : payload.files
-          ? await importSkillPackage(payload.sourceName, payload.files, skillForm.policy, {
-              directory,
-              isCurrentDirectory: sourceMatchesDirectory,
-            })
-          : payload.file
-            ? await importSkillFile(payload.file.name, await payload.file.text(), skillForm.policy, {
-                directory,
-                isCurrentDirectory: sourceMatchesDirectory,
-              })
+          ? await importSkillPackage(payload.sourceName, payload.files, policy, owner)
+          : payload.file && content !== undefined
+            ? await importSkillFile(payload.file.name, content, policy, owner)
             : undefined
-      if (!imported) return
+      if (!imported || !owns()) return
       const installedNames = imported.names?.length ? imported.names.join(", ") : imported.name
-      if (!sourceMatchesDirectory(directory)) return
       setPanelNotice("skill.drop_success", { vars: () => ({ name: installedNames }), tone: "success" })
       await reloadCurrentPanel({ directory })
-      notifyResourceChange()
+      if (owns()) notifyResourceChange()
     } catch (e) {
-      if (sourceMatchesDirectory(directory)) setPanelError(e)
+      if (owns()) setPanelError(e)
     } finally {
-      setSkillDragActive(false)
-      if (sourceMatchesDirectory(directory)) setLoading(false)
+      if (owns()) {
+        setSkillDragActive(false)
+        setLoading(false)
+      }
     }
   }
 
@@ -1458,7 +1509,7 @@ function SharedResourceManagementPanel(props: {
                   type="search"
                   value={marketQuery()}
                   placeholder={t("skill.market_query_placeholder")}
-                  onInput={(event) => setMarketQuery(event.currentTarget.value)}
+                  onInput={(event) => { resetMarket(); setMarketQuery(event.currentTarget.value) }}
                 />
               </TextField.Root>
               <div class="dialog-actions compact">
@@ -1532,7 +1583,7 @@ function SharedResourceManagementPanel(props: {
                       size="md"
                       tone="neutral"
                       disabled={marketLoading()}
-                      onClick={() => setMarketDetail(null)}
+                      onClick={() => setMarketDetail(undefined)}
                     >
                       {t("common.close")}
                     </Button>

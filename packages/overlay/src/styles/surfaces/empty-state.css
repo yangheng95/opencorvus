@@ -18,7 +18,6 @@
   padding: var(--ui-gap-3xs) 0;
 }
 
-.sidebar-list-cluster > .empty-hint,
 .diff-preview-empty .empty-hint,
 .empty-hint--card {
   position: relative;
@@ -35,7 +34,6 @@
   color: var(--text-soft);
 }
 
-.sidebar-list-cluster > .empty-hint::before,
 .diff-preview-empty .empty-hint::before,
 .empty-hint--card::before {
   content: "";

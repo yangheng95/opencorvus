@@ -1,10 +1,10 @@
+import { discoveryScope, discoverySignal, updateDismissal } from "./discovery-state"
 import { batch, createSignal } from "solid-js"
 import { appStore } from "../store/app"
 import { settingsStore } from "../store/settings"
 import {
   apiJson,
   captureApiAuthority,
-  isApiAuthorityCurrent,
   type ApiAuthority,
 } from "./api"
 import { loadMcpStatus, loadProjectMcpStatus } from "./extensions"
@@ -67,10 +67,10 @@ interface ExternalMcpSnapshot {
 }
 
 const [mcpDiscoverySnapshot, setMcpDiscoverySnapshot] = createSignal<ExternalMcpSnapshot | null>(null)
-const [scanningExternalMcp, setScanningExternalMcp] = createSignal(false)
-const [busyExternalMcpIDs, setBusyExternalMcpIDs] = createSignal<Set<string>>(new Set())
-const [importingAllExternalMcp, setImportingAllExternalMcp] = createSignal(false)
-const [externalMcpError, setExternalMcpError] = createSignal<string | null>(null)
+const [scanningExternalMcp, setScanningExternalMcp] = discoverySignal(false)
+const [busyExternalMcpIDs, setBusyExternalMcpIDs] = discoverySignal<Set<string>>(new Set())
+const [importingAllExternalMcp, setImportingAllExternalMcp] = discoverySignal(false)
+const [externalMcpError, setExternalMcpError] = discoverySignal<string | null>(null)
 
 let mcpScanSequence = 0
 
@@ -102,7 +102,7 @@ export function currentExternalMcpDiscoveryReport(directoryOverride?: string): E
   if (!snap || !appStore.connected) return null
   const authority = captureApiAuthority()
   const expectedDir = (directoryOverride ?? activeDirectory()).trim()
-  if (snap.authorityRevision !== authority.revision || snap.directory !== expectedDir) {
+  if (snap.authorityRevision !== authority.revision || snap.directoryEpoch !== settingsStore.directoryEpoch || snap.directory !== expectedDir) {
     return null
   }
   return snap.report
@@ -160,14 +160,10 @@ export async function scanExternalMcp(options?: {
   authority?: ApiAuthority
 }): Promise<ExternalMcpDiscoveryReport | null> {
   if (!appStore.connected) return null
-  const authority = options?.authority ?? captureApiAuthority()
-  const directory = (options?.directory ?? activeDirectory()).trim()
-  const directoryEpoch = settingsStore.directoryEpoch
+  const { directory, authority, directoryEpoch, owns: ownsScope } = discoveryScope(options)
+  if (!ownsScope()) return null
   const sequence = ++mcpScanSequence
-  const owns = () =>
-    sequence === mcpScanSequence &&
-    isApiAuthorityCurrent(authority) &&
-    (options?.directory !== undefined ? options.directory.trim() === directory : activeDirectory().trim() === directory)
+  const owns = () => sequence === mcpScanSequence && ownsScope()
 
   setScanningExternalMcp(true)
   try {
@@ -195,7 +191,7 @@ export async function scanExternalMcp(options?: {
     }
     return null
   } finally {
-    if (sequence === mcpScanSequence) setScanningExternalMcp(false)
+    if (owns()) setScanningExternalMcp(false)
   }
 }
 
@@ -204,39 +200,31 @@ export async function dismissExternalMcpFingerprints(
   options?: { restore?: boolean; directory?: string; authority?: ApiAuthority },
 ): Promise<void> {
   const clean = Array.from(new Set(fingerprints.map((fp) => fp.trim()).filter(Boolean)))
-  if (clean.length === 0) return
-
-  const authority = options?.authority ?? captureApiAuthority()
-  const directory = (options?.directory ?? activeDirectory()).trim()
-
-  setMcpDiscoverySnapshot((prev) => {
-    if (!prev) return prev
-    const fpSet = new Set(clean)
-    return {
-      ...prev,
-      report: {
-        ...prev.report,
-        items: prev.report.items.map((item) =>
-          fpSet.has(item.fingerprint) ? { ...item, dismissed: !options?.restore } : item,
-        ),
-      },
-    }
-  })
-
+  const { authority, directory, owns } = discoveryScope(options)
+  if (!owns()) return
   try {
-    await apiJson(mcpDiscoveryScopedPath("discovery/dismiss", directory), {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        fingerprints: clean,
-        ...(options?.restore ? { restore: true } : {}),
-      }),
+    const accepted = await updateDismissal({
+      read: mcpDiscoverySnapshot,
+      publish: setMcpDiscoverySnapshot,
+      authorityRevision: authority.revision,
+      directory,
+      owns,
+      fingerprints: clean,
+      restore: options?.restore,
+      submit: async () => {
+        if (clean.length === 0) return
+        await apiJson(mcpDiscoveryScopedPath("discovery/dismiss", directory), {
+          authority,
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fingerprints: clean, ...(options?.restore ? { restore: true } : {}) }),
+        })
+      },
     })
+    if (!accepted || !owns()) return
+    setExternalMcpError(null)
   } catch (error) {
-    if (isApiAuthorityCurrent(authority)) {
-      setExternalMcpError(formatErrorDetails(error))
-    }
+    if (owns()) setExternalMcpError(formatErrorDetails(error))
   }
 }
 
@@ -251,8 +239,8 @@ export async function importDiscoveredExternalMcp(input: {
   const singleID = input.items[0]!.targetID
   if (isExternalMcpTargetBusy(isBatch ? undefined : singleID)) return null
 
-  const authority = input.authority ?? captureApiAuthority()
-  const directory = (input.directory ?? activeDirectory()).trim()
+  const { authority, directory, owns } = discoveryScope(input)
+  if (!owns()) return null
 
   setExternalMcpError(null)
   if (isBatch) {
@@ -272,23 +260,25 @@ export async function importDiscoveredExternalMcp(input: {
       }),
     })) as ExternalMcpImportResult
 
+    if (!owns()) return null
+    const owner = { directory, authority, isCurrentDirectory: owns }
     await Promise.allSettled([
       ...(directory
-        ? [loadProjectMcpStatus({ directory, authority }), loadMcpStatus({ directory, authority })]
+        ? [loadProjectMcpStatus(owner), loadMcpStatus(owner)]
         : []),
       scanExternalMcp({ refresh: true, directory, authority }),
     ])
 
     return result
   } catch (error) {
-    if (isApiAuthorityCurrent(authority)) {
+    if (owns()) {
       setExternalMcpError(formatErrorDetails(error))
     }
     return null
   } finally {
-    if (isBatch) {
+    if (owns() && isBatch) {
       setImportingAllExternalMcp(false)
-    } else {
+    } else if (owns()) {
       setBusyExternalMcpIDs((prev) => {
         const next = new Set(prev)
         next.delete(singleID)

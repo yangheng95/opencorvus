@@ -199,7 +199,9 @@ export async function loadExtensions(
   assertApiAuthorityCurrent(options.authority)
   const issues: ExtensionLoadIssue[] = []
   let skills = appStore.skillMounts?.skills ?? []
-  let mcp = appStore.mcp
+  const effective = appStore.mcp.effective
+  let mcp = effective && effective.scope.directory === (options.directory?.trim() ?? "") &&
+    isApiAuthorityCurrent(effective.scope.authority) ? effective.servers : {}
   if (matrixResult.status === "fulfilled") {
     skills = matrixResult.value.skills
   } else {
@@ -311,8 +313,8 @@ export async function removeSkillSource(
 export async function installSkill(
   kind: string,
   value: string,
-  policy?: "allow" | "deny",
-  options: DirectoryOwnedRequestOptions = {},
+  policy: "allow" | "deny",
+  options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<void> {
   const directory = String(options.directory || "").trim()
   if (!directory && kind === "path") throw new Error("Project directory is required for a path Skill source")
@@ -324,22 +326,24 @@ export async function installSkill(
   })
 }
 
-export async function searchSkillMarket(query: string, limit = 10): Promise<SkillMarketCandidate[]> {
+export async function searchSkillMarket(query: string, authority: ApiAuthority, limit = 10): Promise<SkillMarketCandidate[]> {
   const params = new URLSearchParams({ query: query.trim(), limit: String(limit) })
-  return await apiJson<SkillMarketCandidate[]>(`global/skill/market/search?${params.toString()}`)
+  return await apiJson<SkillMarketCandidate[]>(`global/skill/market/search?${params.toString()}`, { authority })
 }
 
-export async function inspectSkillMarket(id: string): Promise<SkillMarketDetail> {
+export async function inspectSkillMarket(id: string, authority: ApiAuthority): Promise<SkillMarketDetail> {
   const params = new URLSearchParams({ id })
-  return await apiJson<SkillMarketDetail>(`global/skill/market/detail?${params.toString()}`)
+  return await apiJson<SkillMarketDetail>(`global/skill/market/detail?${params.toString()}`, { authority })
 }
 
 export async function installSkillMarket(
   id: string,
   expectedHash: string,
   policy: "allow" | "deny",
+  authority: ApiAuthority,
 ): Promise<SkillMarketInstallResult> {
   return await apiJson<SkillMarketInstallResult>("global/skill/market/install", {
+    authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id, expected_hash: expectedHash, policy }),
@@ -351,7 +355,7 @@ export type SkillUpdateSource = NonNullable<SkillUpdateData["body"]>["source"]
 export async function updateSkill(
   name: string,
   source: SkillUpdateSource,
-  options: DirectoryOwnedRequestOptions = {},
+  options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<SkillUpdateResponse> {
   const identity = name.trim()
   if (!identity) throw new Error("Skill name is required for update")
@@ -366,8 +370,8 @@ export async function updateSkill(
 export async function importSkillFile(
   filename: string,
   content: string,
-  policy?: "allow" | "deny",
-  options: DirectoryOwnedRequestOptions = {},
+  policy: "allow" | "deny",
+  options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<{ name: string; source: string; kind: "path"; names?: string[]; sources?: string[] }> {
   return await apiJson(directoryOwnedPath("skill/import-file", options), {
     authority: options.authority,
@@ -385,8 +389,8 @@ export interface SkillImportPackageFile {
 export async function importSkillPackage(
   sourceName: string,
   files: SkillImportPackageFile[],
-  policy?: "allow" | "deny",
-  options: DirectoryOwnedRequestOptions = {},
+  policy: "allow" | "deny",
+  options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<{ name: string; source: string; kind: "path"; names?: string[]; sources?: string[] }> {
   return await apiJson(directoryOwnedPath("skill/import-file", options), {
     authority: options.authority,
@@ -399,8 +403,8 @@ export async function importSkillPackage(
 export async function importSkillArchive(
   filename: string,
   archiveBase64: string,
-  policy?: "allow" | "deny",
-  options: DirectoryOwnedRequestOptions = {},
+  policy: "allow" | "deny",
+  options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<{ name: string; source: string; kind: "path"; names?: string[]; sources?: string[] }> {
   return await apiJson(directoryOwnedPath("skill/import-file", options), {
     authority: options.authority,
@@ -419,7 +423,7 @@ export async function importSkillArchive(
 export async function deleteSkill(
   source: string,
   kind: string,
-  options: DirectoryOwnedRequestOptions = {},
+  options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<void> {
   if (!source || !kind) return
   await removeSkillSource(source, kind, options)

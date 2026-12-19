@@ -801,14 +801,25 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     disposed = true
     cancelGitStatusRefresh()
   })
-  let directoryLoadSequence = 0
   let uploadOperationSequence = 0
   let mutationOperationSequence = 0
   let uploadInputRef: HTMLInputElement | undefined
   let uploadInputTargetDir = ""
   let uploadInputScope: ExplorerOperationScope | null = null
-  const directoryLoadTokens = new Map<string, number>()
-  const requiredDirectoryLoadTokens = new Map<string, number>()
+  const directoryLoadTokens = new Map<string, AbortController>()
+  const requiredDirectoryLoadTokens = new Map<string, AbortController>()
+
+  function cancelDirectoryRead(reads: Map<string, AbortController>, path: string) {
+    reads.get(path)?.abort()
+    reads.delete(path)
+  }
+  function cancelDirectoryReads() {
+    for (const reads of [directoryLoadTokens, requiredDirectoryLoadTokens]) {
+      for (const controller of reads.values()) controller.abort()
+      reads.clear()
+    }
+  }
+  onCleanup(cancelDirectoryReads)
 
   createEffect(() => {
     directory()
@@ -858,14 +869,15 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     if (!opts?.required && !opts?.force && (childrenByPath().has(normalizedPath) || loadingPaths().has(normalizedPath)))
       return
     if (!opts?.required && requiredDirectoryLoadTokens.has(normalizedPath)) return
-    const token = ++directoryLoadSequence
+    const token = new AbortController()
     const tokenMap = opts?.required ? requiredDirectoryLoadTokens : directoryLoadTokens
-    if (opts?.required) directoryLoadTokens.delete(normalizedPath)
+    if (opts?.required) cancelDirectoryRead(directoryLoadTokens, normalizedPath)
+    cancelDirectoryRead(tokenMap, normalizedPath)
     tokenMap.set(normalizedPath, token)
     const ownsLoad = () => tokenMap.get(normalizedPath) === token
     setLoadingPaths((prev) => new Set(prev).add(normalizedPath))
     try {
-      const nodes = await loadFileDirectory(normalizedPath, scope)
+      const nodes = await loadFileDirectory(normalizedPath, scope, token.signal)
       if (!ownsExplorerOperation(scope)) return { status: "retired", reason: "scope" }
       if (!ownsLoad()) return { status: "retired", reason: "superseded" }
       const normalizedNodes = nodes.map((node) => ({ ...node, path: normalizeExplorerPath(node.path) }))
@@ -968,9 +980,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     uploadInputScope = null
     setUploadOperation(null)
     setUploadFeedback(null)
-    directoryLoadSequence += 1
-    directoryLoadTokens.clear()
-    requiredDirectoryLoadTokens.clear()
+    cancelDirectoryReads()
     if (!enabled || !currentDirectory) return
     const scope = { directory: currentDirectory, authority, selectionEpoch }
     const timer = window.setTimeout(() => {
@@ -988,6 +998,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
   async function refreshActiveDirectoryListings(
     scope: ExplorerOperationScope,
     target?: ExplorerRefreshTarget,
+    poll = false,
   ): Promise<void> {
     if (!ownsExplorerOperation(scope)) return
     const changedParents = typeof target === "object" ? target : undefined
@@ -998,14 +1009,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       (childrenByPath().has(path) || directoryLoadTokens.has(path)),
     ))
     if (expired?.size) {
-      for (const path of expired) directoryLoadTokens.delete(path)
+      for (const path of expired) cancelDirectoryRead(directoryLoadTokens, path)
       batch(() => {
         setChildrenByPath((current) => new Map([...current].filter(([path]) => !expired.has(path))))
         setLoadingPaths((current) => new Set([...current].filter((path) => !expired.has(path))))
       })
     }
     const visiblePaths = [...expanded].filter((path) =>
-      (!changedParents || changedParents.has(path)) &&
+      (poll || !changedParents || changedParents.has(path)) &&
       (path === "" || childrenByPath().has(path) || directoryErrors().has(path) ||
         (target !== undefined && directoryLoadTokens.has(path))),
     )
@@ -1029,6 +1040,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     const directoryKey = projectDirectoryKey(scope.directory)
     const [pendingRefresh, setPendingRefresh] = createSignal<ExplorerRefreshTarget>()
     const [refreshing, setRefreshing] = createSignal(false)
+    const [pollDue, setPollDue] = createSignal(false)
     onCleanup(subscribeWorkLedgerChanges((event) => {
       if (!ownsExplorerOperation(scope)) return
       const projectChanged = event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated" &&
@@ -1047,15 +1059,17 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     }))
     createEffect(() => {
       const target = pendingRefresh()
-      if (!target || refreshing() || commandBusy() || uploading() || searchResults.loading) return
+      const poll = pollDue()
+      if ((!target && !poll) || refreshing() || commandBusy() || uploading() || searchResults.loading) return
       batch(() => {
         setRefreshing(true)
         setPendingRefresh(undefined)
+        setPollDue(false)
       })
-      untrack(() => void refreshActiveDirectoryListings(scope, target).finally(() => setRefreshing(false)))
+      untrack(() => void refreshActiveDirectoryListings(scope, target, poll).finally(() => setRefreshing(false)))
     })
     const interval = window.setInterval(() => {
-      if (!refreshing()) void refreshActiveDirectoryListings(scope)
+      setPollDue(true)
     }, ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS)
     onCleanup(() => window.clearInterval(interval))
   })
@@ -1448,9 +1462,9 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     setChildrenByPath((prev) => new Map([...prev].filter(([path]) => !retired(path))))
     setDirectoryErrors((prev) => new Map([...prev].filter(([path]) => !retiredFailure(path))))
     setLoadingPaths((prev) => new Set([...prev].filter((path) => !retired(path) || isRequiredRevealRead(path))))
-    for (const path of directoryLoadTokens.keys()) if (retired(path)) directoryLoadTokens.delete(path)
+    for (const path of directoryLoadTokens.keys()) if (retired(path)) cancelDirectoryRead(directoryLoadTokens, path)
     for (const path of requiredDirectoryLoadTokens.keys()) {
-      if (retired(path) && !isRequiredRevealRead(path)) requiredDirectoryLoadTokens.delete(path)
+      if (retired(path) && !isRequiredRevealRead(path)) cancelDirectoryRead(requiredDirectoryLoadTokens, path)
     }
   }
 

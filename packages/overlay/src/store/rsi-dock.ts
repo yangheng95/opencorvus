@@ -1,4 +1,5 @@
 import { batch, createSignal } from "solid-js"
+import type { RsiProactiveOpportunity } from "../services/rsi-proactive-bubbles"
 
 export type RsiDockSubTab =
   | "skills"
@@ -35,12 +36,16 @@ const [rsiDockExpanded, setRsiDockExpandedSignal] = createSignal(false)
 const [rsiDockWidth, setRsiDockWidthSignal] = createSignal<number>(RSI_DOCK_DEFAULT_WIDTH)
 const [rsiDockNavigation, setRsiDockNavigationSignal] = createSignal<RsiDockNavigationRequest | null>(null)
 const [rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabledSignal] = createSignal(true)
-const [rsiDockLiveStatus, setRsiDockLiveStatusSignal] = createSignal<RsiDockLiveStatus>({
-  hasRunningOperation: false,
-  hasStagedApproval: false,
-  activeOpportunityCount: 0,
-  updatedAt: 0,
-})
+export interface RsiDockProjection {
+  authorityRevision: number
+  gatewayInstanceID: string
+  directoryKey: string
+  scopeKey: string
+  status: Omit<RsiDockLiveStatus, "activeOpportunityCount">
+  opportunities: RsiProactiveOpportunity[]
+}
+
+export const [rsiDockProjection, setRsiDockProjection] = createSignal<RsiDockProjection>()
 
 let navigationNonce = 0
 
@@ -50,7 +55,6 @@ export {
   rsiDockWidth,
   rsiDockNavigation,
   rsiProactiveBubblesEnabled,
-  rsiDockLiveStatus,
 }
 
 export function clampRsiDockWidth(width: number, scale = 1): number {
@@ -63,6 +67,7 @@ export function clampRsiDockWidth(width: number, scale = 1): number {
 
 export function setRsiDockOpenState(open: boolean): void {
   batch(() => {
+    if (rsiDockOpen() !== open) setRsiDockProjection(undefined)
     setRsiDockOpenSignal(open)
     if (!open) setRsiDockExpandedSignal(false)
   })
@@ -87,8 +92,4 @@ export function setRsiDockNavigation(request: Omit<RsiDockNavigationRequest, "no
 
 export function setRsiProactiveBubblesEnabled(enabled: boolean): void {
   setRsiProactiveBubblesEnabledSignal(enabled)
-}
-
-export function setRsiDockLiveStatus(status: RsiDockLiveStatus): void {
-  setRsiDockLiveStatusSignal(status)
 }

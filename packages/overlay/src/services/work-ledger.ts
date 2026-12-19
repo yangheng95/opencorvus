@@ -111,24 +111,30 @@ export type {
   WorkLedgerTaskRow,
 }
 
-const [runtimeRowsRevision, setRuntimeRowsRevision] = createSignal(0)
-const runtimeRows = new Map<string, WorkLedgerRow>()
+const [runtimeProjection, setRuntimeProjection] = createSignal<{
+  authorityRevision: number
+  rows: Map<string, WorkLedgerRow>
+}>()
+const emptyRows = new Map<string, WorkLedgerRow>()
+function currentRows() {
+  const projection = runtimeProjection()
+  return projection?.authorityRevision === captureApiAuthority().revision ? projection.rows : emptyRows
+}
 
 export function setWorkLedgerRuntimeRows(rows: readonly WorkLedgerRow[], authority = captureApiAuthority()): void {
   if (!isApiAuthorityCurrent(authority)) return
-  runtimeRows.clear()
+  const runtimeRows = new Map<string, WorkLedgerRow>()
   for (const row of rows) {
     runtimeRows.set(`${row.kind}:${row.id}`, row)
     if (row.kind === "mission") {
       for (const task of row.tasks) runtimeRows.set(`task:${task.id}`, task)
     }
   }
-  setRuntimeRowsRevision((revision) => revision + 1)
+  setRuntimeProjection({ authorityRevision: authority.revision, rows: runtimeRows })
 }
 
 export function workLedgerProjects(): WorkLedgerProjectRow[] {
-  runtimeRowsRevision()
-  return [...runtimeRows.values()].filter((row): row is WorkLedgerProjectRow => row.kind === "project")
+  return [...currentRows().values()].filter((row): row is WorkLedgerProjectRow => row.kind === "project")
 }
 
 export function workLedgerProjectDirectories(): string[] {
@@ -136,19 +142,17 @@ export function workLedgerProjectDirectories(): string[] {
 }
 
 export function workLedgerProject(directory: string): WorkLedgerProjectRow | undefined {
-  runtimeRowsRevision()
   const key = projectDirectoryKey(directory)
-  return [...runtimeRows.values()].find(
+  return [...currentRows().values()].find(
     (row): row is WorkLedgerProjectRow => row.kind === "project" && projectDirectoryKey(row.directory) === key,
   )
 }
 
 export function workLedgerSessionExecution(sessionID: string): WorkLedgerMissionRow | WorkLedgerChatRow | null {
-  runtimeRowsRevision()
   const id = sessionID.trim()
   if (!id) return null
   return (
-    [...runtimeRows.values()].find(
+    [...currentRows().values()].find(
       (row): row is WorkLedgerMissionRow | WorkLedgerChatRow =>
         (row.kind === "mission" || row.kind === "chat") && row.sessionID === id,
     ) ?? null
@@ -156,10 +160,9 @@ export function workLedgerSessionExecution(sessionID: string): WorkLedgerMission
 }
 
 export function workLedgerTaskExecution(taskID: string): WorkLedgerTaskRow | null {
-  runtimeRowsRevision()
   const id = taskID.trim()
   if (!id) return null
-  return (runtimeRows.get(`task:${id}`) as WorkLedgerTaskRow | undefined) ?? null
+  return (currentRows().get(`task:${id}`) as WorkLedgerTaskRow | undefined) ?? null
 }
 
 export function workLedgerActiveItem(input: { taskID?: string; sessionID?: string }): WorkLedgerItemRow | null {
@@ -210,8 +213,7 @@ export function workLedgerPresentationLabel(row: WorkLedgerItemRow): string {
 }
 
 export function retireWorkLedgerProjection(): void {
-  runtimeRows.clear()
-  setRuntimeRowsRevision((revision) => revision + 1)
+  setRuntimeProjection(undefined)
 }
 
 type WorkLedgerPageInput = {

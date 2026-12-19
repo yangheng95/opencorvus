@@ -8,7 +8,6 @@ import {
   describeToolCall,
   type ToolDisplayStatus,
   normalizeToolStatus,
-  displayToolDetail,
   TODO_TOOLS,
   readToolResultSummary,
   requestedReadWindow,
@@ -518,7 +517,7 @@ function ToolContents(props: InlineToolProps) {
           </span>
           <span class="tool-name">{display().label}</span>
           <Show when={detail()}>
-            <span class="tool-detail">
+            <span class="tool-detail" title={key() === "mergeback" ? detail() : undefined}>
               {detail()}
             </span>
           </Show>

@@ -179,10 +179,6 @@ function shortValue(value: unknown): string {
   return text
 }
 
-function shortSha(value: unknown): string {
-  const text = typeof value === "string" ? value.trim() : ""
-  return text
-}
 
 function displayToolResultDetail(name: string, state: Record<string, unknown>): string {
   const n = toolNameKey(name)
@@ -204,21 +200,23 @@ function displayToolResultDetail(name: string, state: Record<string, unknown>): 
     return reason ? `${label}${t("card.meta_separator")}${shortValue(reason)}` : label
   }
   if (n === "mergeback") {
-    const primaryBranch = firstNonEmptyString(output.primary_branch, output.primaryBranch)
-    if (status === "merged") {
-      const head = shortSha(output.primary_head ?? output.primaryHead)
-      return `merged ${primaryBranch || "primary"}${head ? `@${head}` : ""}`
-    }
-    if (status === "conflict") {
-      const paths = Array.isArray(output.conflict_paths)
-        ? output.conflict_paths.filter((item) => typeof item === "string")
-        : []
-      const count = paths.length
-      const suffix = count > 0 ? ` (${count} file${count === 1 ? "" : "s"})` : ""
-      return `conflict ${primaryBranch || "primary"}${suffix}`
-    }
-    if (status === "error") {
-      return `error: ${shortValue(output.reason ?? output.error ?? output.message)}`
+    const primary = firstNonEmptyString(output.primary_branch)
+    const branch = firstNonEmptyString(output.branch)
+    const reason = firstNonEmptyString(output.reason)
+    const count = (paths: unknown) => Array.isArray(paths)
+      ? tc("tool.changed_file_count", paths.filter(path => typeof path === "string").length) : ""
+    const join = (...parts: string[]) => parts.filter(Boolean).join(t("card.meta_separator"))
+    switch (status) {
+      case "merged":
+        return t("tool.merge_back.merged", { branch: primary, head: firstNonEmptyString(output.primary_head) })
+      case "conflict":
+        return join(t("tool.merge_back.conflict", {
+          branch: [primary, firstNonEmptyString(output.primary_tip)].filter(Boolean).join("@"),
+        }), count(output.conflict_paths))
+      case "blocked":
+        return join(t("tool.merge_back.blocked", { branch }), primary, count(output.dirty_paths), reason)
+      case "infra_error":
+        return join(t("tool.merge_back.infra_error", { branch }), reason, firstNonEmptyString(output.stderr))
     }
   }
 
@@ -773,6 +771,10 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     (safeInput as any).path ||
     (safeInput as any).filename ||
     ""
+  if (toolNameKey(name) === "mergeback") {
+    const receipt = displayToolResultDetail(name, safeState)
+    if (receipt) return receipt
+  }
   const failure = toolFailurePresentation((safeState as any).failure)
   if (failure.headline) {
     return typeof path === "string" && path.trim()

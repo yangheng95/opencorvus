@@ -5,6 +5,7 @@ import { boardStore, activeTaskID } from "../../store/board"
 import {
   currentProjectConfigRequestOptions,
   patchConfig,
+  projectConfigWriteEvidence,
   testNetworkProxy,
   type NetworkProxyDraft,
   type NetworkProxyTestResult,
@@ -12,7 +13,7 @@ import {
 import { loadConfigInfo } from "../../services/config-load"
 import { reportError } from "../../services/diagnostics"
 import { t } from "../../utils/i18n"
-import { formatErrorDetails } from "../../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { workLedgerProject } from "../../services/work-ledger"
 import { Icon } from "../ui/Icon"
@@ -69,16 +70,13 @@ interface NetworkOperationOwner {
 }
 
 interface NetworkFeedback {
+  warning?: boolean
   key: string
   details?: string
 }
 
 type ProxyCommit = "saved" | "deleted" | "inherited" | "newer-draft"
 
-function describeFailure(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return String(error)
-}
 
 export default function NetworkPanel() {
   const [llmProvider, setLlmProvider] = createSignal(false)
@@ -178,7 +176,7 @@ export default function NetworkPanel() {
         reportError({
           id: "network-proxy-reload",
           title: t("network.proxy.configuration_failed"),
-          message: describeFailure(error),
+          message: formatErrorSummary(error),
           details: formatErrorDetails(error),
         })
       }
@@ -210,6 +208,20 @@ export default function NetworkPanel() {
     if (feedbackTimer) clearTimeout(feedbackTimer)
     feedbackTimer = undefined
   })
+
+  function settleWriteError(owner: NetworkOperationOwner, error: unknown, failedKey: string, removing: boolean) {
+    if (!ownsScope(owner)) return
+    const evidence = projectConfigWriteEvidence(error)
+    const details = formatErrorDetails(error)
+    if (evidence.kind !== "committed") {
+      setError({ key: failedKey, details })
+      return
+    }
+    const proxy = (evidence.config.network as { proxy?: unknown } | undefined)?.proxy
+    recordProxyCommit(owner, removing ? proxy ? "inherited" : "deleted" : "saved")
+    setError({ warning: true, details, key: ownsCurrentDraft(owner)
+      ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning" })
+  }
 
   function clearFeedback() {
     setError(null)
@@ -299,7 +311,7 @@ export default function NetworkPanel() {
       if (!ownsScope(owner)) return
       recordProxyCommit(owner, nextProxy === null && savedConfig.network?.proxy ? "inherited" : "saved")
     } catch (err) {
-      if (ownsScope(owner)) setError({ key: "network.proxy.save_failed", details: formatErrorDetails(err) })
+      settleWriteError(owner, err, "network.proxy.save_failed", !input.proxyUrl)
     } finally {
       if (ownsScope(owner)) setWrite(undefined)
     }
@@ -320,7 +332,7 @@ export default function NetworkPanel() {
       if (!ownsScope(owner)) return
       recordProxyCommit(owner, savedConfig.network?.proxy ? "inherited" : "deleted")
     } catch (err) {
-      if (ownsScope(owner)) setError({ key: "network.proxy.delete_failed", details: formatErrorDetails(err) })
+      settleWriteError(owner, err, "network.proxy.delete_failed", true)
     } finally {
       if (ownsScope(owner)) setWrite(undefined)
     }
@@ -344,7 +356,7 @@ export default function NetworkPanel() {
           status: "error",
           targetUrl: "",
           durationMs: 0,
-          message: describeFailure(err),
+          message: formatErrorSummary(err),
         })
       }
     } finally {
@@ -486,7 +498,7 @@ export default function NetworkPanel() {
             </TextField.Root>
           </SettingsRow>
 
-          {error() ? <Feedback tone="error" details={error()?.details}>{t(error()!.key)}</Feedback> : null}
+          {error() ? <Feedback tone={error()?.warning ? "warning" : "error"} details={error()?.details}>{t(error()!.key)}</Feedback> : null}
 
           <Show when={commit() === "deleted" || commit() === "inherited" || commit() === "newer-draft"}>
             <Feedback tone={commit() === "deleted" ? "success" : "info"}>

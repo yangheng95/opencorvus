@@ -1,3 +1,4 @@
+import { formatErrorSummary } from "../utils/error-details"
 // Authorization-mode read/write shared by the settings Permissions group and
 // the composer's permission icon control. The write path is serialized through
 // a single tail so two surfaces racing on the same config key cannot land out
@@ -19,9 +20,6 @@ export function currentPermissionMode(): PermissionMode | undefined {
   return mode === "ask" || mode === "workspace_auto" || mode === "full_access" ? mode : undefined
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 let permissionWriteTail = Promise.resolve()
 let permissionWriteGeneration = 0
@@ -55,7 +53,7 @@ export function setPermissionMode(mode: PermissionMode): void {
       reportError({
         id: "permissions:mode",
         title: t("permissions.title"),
-        message: errorMessage(error),
+        message: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     }

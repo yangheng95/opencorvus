@@ -129,9 +129,8 @@ export interface AppState {
   skillInventoryScope: SkillInventoryScope | null
   /** Agent skill mount matrix returned by /skill/mounts */
   skillMounts: SkillMountsResponse | null
-  /** MCP (Model Context Protocol) config/status map keyed by name */
-  mcp: Record<string, any>
-  mcpReadScope: McpReadScope | null
+  /** MCP (Model Context Protocol) configuration and runtime are independently published. */
+  mcp: Record<McpReadScope["kind"], { scope: McpReadScope; servers: Record<string, any> } | null>
   // ── Memory / Knowledge (mirrors state.memoryFiles / state.memorySearchMode) ──
   /** Memory file entries loaded from the server */
   memoryFiles: any[]
@@ -170,8 +169,7 @@ const DEFAULT_APP_STATE: AppState = {
   skills: [],
   skillInventoryScope: null,
   skillMounts: null,
-  mcp: {},
-  mcpReadScope: null,
+  mcp: { project: null, effective: null },
   memoryFiles: [],
   memorySearchMode: false,
   projectMemory: null,
@@ -275,9 +273,6 @@ export function setSkillMounts(value: SkillMountsResponse | null): void {
   setAppStore("skillMounts", reconcile(value, { merge: false }))
 }
 
-export function setMcp(map: Record<string, any>, scope?: McpReadScope): void {
-  batch(() => {
-    setAppStore("mcp", reconcile(map && typeof map === "object" && !Array.isArray(map) ? map : {}, { merge: false }))
-    setAppStore("mcpReadScope", scope ?? null)
-  })
+export function setMcp(servers: Record<string, any>, scope: McpReadScope): void {
+  setAppStore("mcp", scope.kind, reconcile({ scope, servers }, { merge: false }))
 }

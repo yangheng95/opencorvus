@@ -283,8 +283,7 @@
   white-space: nowrap;
 }
 
-.work-row-title,
-.work-row-child-title {
+.work-row-title {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -419,19 +418,6 @@
 
 .work-row .work-row-body {
   padding-inline-end: max(0px, calc(var(--task-row-actions-width) - (var(--work-row-action-size) / 2)));
-}
-
-.work-row:hover .work-row-status-mark:not([data-status="active"]),
-.work-row[data-actions-keyboard-open="true"] .work-row-status-mark:not([data-status="active"]) {
-  width: 0;
-  min-width: 0;
-  flex: 0 0 0;
-  max-width: 0;
-  margin: 0;
-  padding-right: 0;
-  padding-left: 0;
-  opacity: var(--ui-opacity-hidden);
-  pointer-events: none;
 }
 
 .work-row-loading-icon {

@@ -411,7 +411,6 @@
 @container file-review (width < 800px) {
   .changes-review-workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .changes-review-content {

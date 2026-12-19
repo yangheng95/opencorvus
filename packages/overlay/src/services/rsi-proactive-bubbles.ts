@@ -1,10 +1,15 @@
 import { createSignal } from "solid-js"
+import { captureApiAuthority } from "./api-state"
+import { activeProjectDirectory } from "./project-directory"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { rsiGatewayInstance } from "./rsi-event-inbox"
 import { isManualWindowReady, pending, summarizeRsiReadiness } from "../components/settings/rsi-presentation"
 import {
-  rsiDockLiveStatus,
+  rsiDockProjection,
+  type RsiDockLiveStatus,
   rsiDockOpen,
   rsiProactiveBubblesEnabled,
-  setRsiDockLiveStatus,
+  setRsiDockProjection,
   type RsiDockSubTab,
 } from "../store/rsi-dock"
 import type { RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "./rsi-genome"
@@ -190,68 +195,84 @@ export function detectProactiveOpportunities(
   return detected
 }
 
-const [liveOpportunities, setLiveOpportunities] = createSignal<RsiProactiveOpportunity[]>([])
-const [dismissedSignatures, setDismissedSignatures] = createSignal<Set<string>>(new Set())
+const [dismissed, setDismissed] = createSignal<ReadonlySet<string>>(new Set())
+const emptyStatus: RsiDockLiveStatus = {
+  hasRunningOperation: false, hasStagedApproval: false, activeOpportunityCount: 0, updatedAt: 0,
+}
+
+function currentProjection() {
+  const projection = rsiDockProjection()
+  const gateway = rsiGatewayInstance()
+  if (!projection || projection.authorityRevision !== captureApiAuthority().revision ||
+    projection.directoryKey !== projectDirectoryKey(activeProjectDirectory()) ||
+    (gateway && projection.gatewayInstanceID !== gateway)) return
+  return projection
+}
+
+export function rsiDockLiveStatus(): RsiDockLiveStatus {
+  const projection = currentProjection()
+  if (!projection) return emptyStatus
+  const hidden = dismissed()
+  return {
+    ...projection.status,
+    activeOpportunityCount: projection.opportunities.filter(item => !hidden.has(item.signature)).length,
+  }
+}
 
 export function activeProactiveOpportunity(): RsiProactiveOpportunity | null {
   if (!rsiProactiveBubblesEnabled() || rsiDockOpen()) return null
-  const dismissed = dismissedSignatures()
-  return liveOpportunities().find((item) => !dismissed.has(item.signature)) ?? null
+  return liveProactiveOpportunities().find(item => !dismissed().has(item.signature)) ?? null
 }
 
 export function liveProactiveOpportunities(): RsiProactiveOpportunity[] {
-  return liveOpportunities()
+  return currentProjection()?.opportunities ?? []
+}
+
+export function scopedOpportunities(
+  overview: RsiOverviewResponse,
+  scope: RsiScope,
+  directory: string,
+  authorityRevision: number,
+) {
+  const directoryKey = projectDirectoryKey(directory)
+  return detectProactiveOpportunities(overview, scope, directory).map(item => ({
+    ...item,
+    signature: JSON.stringify([
+      authorityRevision, overview.gatewayInstanceID, directoryKey, scope, item.scopeKey, item.projectID, item.signature,
+    ]),
+  }))
 }
 
 export function syncLiveProactiveOverview(
-  overview: RsiOverviewResponse | null,
-  preferredScope: RsiScope,
-  projectDirectory: string,
+  overview: RsiOverviewResponse,
+  scope: RsiScope,
+  directory: string,
+  authorityRevision: number,
 ): void {
-  if (!overview) {
-    setLiveOpportunities([])
-    setRsiDockLiveStatus({
-      hasRunningOperation: false,
-      hasStagedApproval: false,
-      activeOpportunityCount: 0,
-      updatedAt: Date.now(),
-    })
-    return
-  }
-  const scope: RsiScope = preferredScope === "project" && overview.project ? "project" : "global"
   const pointer = scope === "project" ? overview.project : overview.global
-  const opportunities = detectProactiveOpportunities(overview, scope, projectDirectory)
-  setLiveOpportunities(opportunities)
-  const dismissed = dismissedSignatures()
-  const visibleCount = opportunities.filter((item) => !dismissed.has(item.signature)).length
-  const summary = pointer && summarizeRsiReadiness({ overview, pointer, scope, opportunities })
-  setRsiDockLiveStatus({
-    scope,
-    reason: summary?.state === "ready" ? "ready" : pointer?.triggerReadiness.reason,
-    hasRunningOperation: summary?.state === "running",
-    hasStagedApproval: summary?.state === "staged",
-    activeOpportunityCount: visibleCount,
-    updatedAt: Date.now(),
+  const directoryKey = projectDirectoryKey(directory)
+  const gateway = rsiGatewayInstance()
+  if (!pointer || authorityRevision !== captureApiAuthority().revision ||
+    directoryKey !== projectDirectoryKey(activeProjectDirectory()) ||
+    (gateway && gateway !== overview.gatewayInstanceID)) return
+
+  const opportunities = scopedOpportunities(overview, scope, directory, authorityRevision)
+  const summary = summarizeRsiReadiness({ overview, pointer, scope, opportunities })
+  setRsiDockProjection({
+    authorityRevision, gatewayInstanceID: overview.gatewayInstanceID, directoryKey, scopeKey: pointer.scopeKey,
+    opportunities,
+    status: {
+      scope,
+      reason: summary.state === "ready" ? "ready" : pointer.triggerReadiness.reason,
+      hasRunningOperation: summary.state === "running",
+      hasStagedApproval: summary.state === "staged",
+      updatedAt: Date.now(),
+    },
   })
 }
 
 export function dismissProactiveOpportunity(opportunity: RsiProactiveOpportunity): void {
-  const currentBatch = liveOpportunities()
-  setDismissedSignatures((current) => {
-    const next = new Set(current)
-    next.add(opportunity.signature)
-    // Snooze other currently queued live suggestions in the same scope batch so
-    // dismissing one cue never immediately spams a second suggestion back-to-back.
-    for (const item of currentBatch) {
-      if (item.scopeKey === opportunity.scopeKey) next.add(item.signature)
-    }
-    return next
-  })
-  const dismissed = dismissedSignatures()
-  const remaining = liveOpportunities().filter((item) => !dismissed.has(item.signature)).length
-  setRsiDockLiveStatus({
-    ...rsiDockLiveStatus(),
-    activeOpportunityCount: remaining,
-    updatedAt: Date.now(),
-  })
+  const items = liveProactiveOpportunities()
+  if (!items.some(item => item.signature === opportunity.signature)) return
+  setDismissed(previous => new Set([...previous, ...items.map(item => item.signature)]))
 }

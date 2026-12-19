@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
-import { rsiRevision } from "../../services/rsi-event-inbox"
+import { rsiGatewayInstance, rsiRevision } from "../../services/rsi-event-inbox"
 import {
   fetchRsiOperation,
   fetchRsiOverview,
@@ -11,7 +11,6 @@ import {
   type RsiEvolveOutcome,
   type RsiEvolveResponse,
   type RsiOverviewResponse,
-  type RsiPointerSummary,
   type RsiScope,
   type RsiTier,
 } from "../../services/rsi-genome"
@@ -23,7 +22,7 @@ export { pending }
 type OverviewLoadState =
   | { status: "loading" }
   | { status: "error"; error: unknown }
-  | { status: "ready"; data: RsiOverviewResponse }
+  | { status: "ready"; data: RsiOverviewResponse; scope: RsiScope; directory: string; authorityRevision: number }
 
 export function formatTimestamp(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "-"
@@ -162,17 +161,6 @@ export function reasonLabel(reason: string) {
   }
 }
 
-export function windowTiming(status: RsiPointerSummary["triggerReadiness"]) {
-  if (!status.nextEligibleAt || !["cooldown_active", "window_accumulating"].includes(status.reason)) return ""
-  return t(status.newOccurrences === 0 ? "rsi.trigger.cooldown_ends" : "rsi.trigger.next_eligible", {
-    when: formatTimestamp(status.nextEligibleAt),
-  })
-}
-
-export function triggerReadinessLabel(reason: string): string {
-  return t(`rsi.trigger.status.${reason}`)
-}
-
 export function createRsiControl(projectDirectory: () => string, enabled: () => boolean = () => true) {
   const [scope, setScope] = createSignal<RsiScope>("global")
   let overviewSequence = 0
@@ -182,8 +170,8 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   const [busyAction, setBusyAction] = createSignal<string | null>(null)
   const [lastAction, setActionBanner] = createSignal<{
     tone: "info" | "warning" | "error"
-    title: string
-    message?: string
+    titleKey?: string
+    operation?: RsiEvolveResponse
     detail?: string
     operationID?: string
     reasonCode?: string
@@ -196,11 +184,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     trackedOperation = pending(op) ? op : undefined
     setActionBanner({
       tone: outcomeTone(op),
-      title:
-        op.reasonCode === "rolled_back" && op.candidateCommit
-          ? restoredVersionTitle(op.candidateCommit)
-          : outcomeTitle(op.state),
-      message: operationDetail(op),
+      operation: op,
       operationID: op.operationID,
       reasonCode: op.reasonCode,
       state: op.state,
@@ -222,6 +206,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   })
   createEffect(() => {
     enabled()
+    rsiGatewayInstance()
     projectDirectory()
     effectiveScope()
     captureApiAuthority()
@@ -236,6 +221,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     const activeScope = effectiveScope()
     const directory = projectDirectory()
     const sequence = ++overviewSequence
+    rsiGatewayInstance()
     rsiRevision()
     refreshToken()
     const authority = captureApiAuthority()
@@ -266,7 +252,10 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
         if (trackedOperation || data.operations.some(pending)) poll = setTimeout(refresh, 3000)
         const pointer = activeScope === "project" ? data.project : data.global
         if (!pointer) throw new Error(t("rsi.operation.refresh"))
-        setOverviewState({ status: "ready", data })
+        if (rsiGatewayInstance() && rsiGatewayInstance() !== data.gatewayInstanceID) {
+          throw new Error(t("rsi.operation.refresh"))
+        }
+        setOverviewState({ status: "ready", data, scope: activeScope, directory, authorityRevision: authority.revision })
       })
       .catch((error) => {
         if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
@@ -276,7 +265,9 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
 
   const readyData = createMemo(() => {
     const current = overviewState()
-    return current.status === "ready" ? current.data : null
+    return current.status === "ready" && enabled() && current.scope === effectiveScope() &&
+      current.directory === projectDirectory() && current.authorityRevision === captureApiAuthority().revision &&
+      (!rsiGatewayInstance() || current.data.gatewayInstanceID === rsiGatewayInstance()) ? current.data : null
   })
 
   const activePointer = createMemo(() => {
@@ -289,7 +280,14 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     const result = lastAction()
     if (result?.activationID && result.activationID !== activePointer()?.deployment.activationID) return null
     if (result?.state === "staged" && result.operationID !== activePointer()?.stagedOperationID) return null
-    return result
+    if (!result) return null
+    const op = result.operation
+    return {
+      ...result,
+      title: op ? op.reasonCode === "rolled_back" && op.candidateCommit
+        ? restoredVersionTitle(op.candidateCommit) : outcomeTitle(op.state) : t(result.titleKey!),
+      message: op && operationDetail(op),
+    }
   })
 
   function identity(requested: RsiScope = effectiveScope()) {
@@ -319,7 +317,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
       if (error instanceof ApiError && error.status === 409) refresh()
       setActionBanner({
         tone: "error",
-        title: error instanceof ApiError && error.status === 409 ? t("rsi.operation.refresh") : t("rsi.action_failed"),
+        titleKey: error instanceof ApiError && error.status === 409 ? "rsi.operation.refresh" : "rsi.action_failed",
         detail: formatErrorDetails(error),
       })
     } finally {

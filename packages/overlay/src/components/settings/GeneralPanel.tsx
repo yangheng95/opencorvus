@@ -15,7 +15,7 @@ import { busyEnterBehavior, setBusyEnterBehavior, type BusyEnterBehavior } from 
 import { PermissionsSettingsGroup } from "./PermissionsPanel"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { inSecureContext } from "../../utils/secure-context"
-import { formatErrorDetails } from "../../utils/error-details"
+import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 
 const projectReadSummaries = [
   { resource: "tasks", message: () => t("settings.project_read_issue.tasks") },
@@ -43,7 +43,7 @@ export default function GeneralPanel() {
       else await patchGlobalConfig(patch, { authority })
     } catch (error) {
       if (directory === activeProjectDirectory() && isApiAuthorityCurrent(authority))
-        setPredictionError(t("settings.save_failed", { error: describeError(error) }))
+        setPredictionError(formatErrorSummary(error))
     } finally {
       setSavingPrediction(false)
     }
@@ -56,7 +56,7 @@ export default function GeneralPanel() {
       ? { tone: "success" as const, message: t("settings.log_export_complete"), details: undefined }
       : {
           tone: "error" as const,
-          message: t("settings.log_export_failed", { error: describeError(notice.error) }),
+          message: t("settings.log_export_failed", { error: formatErrorSummary(notice.error) }),
           details: formatErrorDetails(notice.error),
         }
   })
@@ -65,10 +65,6 @@ export default function GeneralPanel() {
   onCleanup(() => desktopNotificationErrorSubscribers.delete(receiveDesktopNotificationError))
 
   // ── Handlers ──
-
-  function describeError(e: unknown): string {
-    return e instanceof Error ? e.message : String(e)
-  }
 
   function writeDesktopNotificationError(value: string): void {
     persistedDesktopNotificationError = value
@@ -85,7 +81,7 @@ export default function GeneralPanel() {
         onFailure({ error, confirmed }) {
           if (!ownsAction()) return
           setSettingsStore("desktopNotifications", confirmed.desktopNotifications)
-          writeDesktopNotificationError(t("settings.save_failed", { error: describeError(error) }))
+          writeDesktopNotificationError(formatErrorSummary(error))
         },
       })
     } catch {
@@ -100,7 +96,7 @@ export default function GeneralPanel() {
       writeDesktopNotificationError(t("settings.desktop_notifications_permission_unavailable", { permission }))
     } catch (permissionError) {
       if (!ownsAction()) return
-      writeDesktopNotificationError(describeError(permissionError))
+      writeDesktopNotificationError(formatErrorSummary(permissionError))
     }
   }
 
@@ -144,7 +140,7 @@ export default function GeneralPanel() {
         />
         {desktopNotificationError() ? (
           <Feedback tone="error" data-ui="settings-desktop-notification-status">
-            {desktopNotificationError()}
+            {t("settings.save_failed", { error: desktopNotificationError() })}
           </Feedback>
         ) : null}
         <SettingsRow
@@ -164,7 +160,7 @@ export default function GeneralPanel() {
                     overrides: { initGit: enabled },
                     onFailure({ error, confirmed }) {
                       setSettingsStore("initGit", confirmed.initGit)
-                      setGitPreferenceError(t("settings.save_failed", { error: describeError(error) }))
+                      setGitPreferenceError(formatErrorSummary(error))
                     },
                   })
                 } catch {
@@ -175,7 +171,7 @@ export default function GeneralPanel() {
           }
         />
         <Show when={gitPreferenceError()}>
-          <Feedback tone="error">{gitPreferenceError()}</Feedback>
+          {(error) => <Feedback tone="error">{t("settings.save_failed", { error: error() })}</Feedback>}
         </Show>
         <SettingsRow
           title={<label for="settings-predictions">{t("settings.predictions")}</label>}
@@ -192,7 +188,7 @@ export default function GeneralPanel() {
           }
         />
         <Show when={predictionError()}>
-          <Feedback tone="error">{predictionError()}</Feedback>
+          {(error) => <Feedback tone="error">{t("settings.save_failed", { error: error() })}</Feedback>}
         </Show>
         <SettingsRow
           title={t("settings.busy_enter_behavior")}

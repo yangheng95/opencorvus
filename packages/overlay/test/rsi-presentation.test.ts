@@ -1,3 +1,9 @@
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
+import { settingsStore, setSettingsStore } from "../src/store/settings"
+import { setRsiDockProjection } from "../src/store/rsi-dock"
+import {
+  syncLiveProactiveOverview, rsiDockLiveStatus, liveProactiveOpportunities, dismissProactiveOpportunity,
+} from "../src/services/rsi-proactive-bubbles"
 import { describe, expect, test } from "bun:test"
 import type { RsiConversationSummary, RsiOverviewResponse, RsiPointerSummary } from "../src/services/rsi-genome"
 import { detectProactiveOpportunities, type RsiProactiveOpportunity } from "../src/services/rsi-proactive-bubbles"
@@ -324,6 +330,33 @@ describe("rsi-presentation", () => {
       },
     })
   }
+
+  test("projects badges, opportunities and dismissals for the accepted gateway and project", () => {
+    const original = settingsStore.directory
+    const pointer = { ...manual({ qualifyingProjects: 1 }), scope: "project" as const, scopeKey: "project:p", projectID: "p" }
+    const publish = (gatewayInstanceID: string) => syncLiveProactiveOverview(
+      baseOverview(pointer, { gatewayInstanceID }), "project", "D:/P", captureApiAuthority().revision,
+    )
+    try {
+      setSettingsStore("directory", "d:/p")
+      publish("gateway-1")
+      expect(rsiDockLiveStatus().activeOpportunityCount).toBe(1)
+      dismissProactiveOpportunity(liveProactiveOpportunities()[0]!)
+      expect(rsiDockLiveStatus().activeOpportunityCount).toBe(0)
+      publish("gateway-2")
+      expect(rsiDockLiveStatus().activeOpportunityCount).toBe(1)
+      setSettingsStore("directory", "D:/B")
+      expect([rsiDockLiveStatus().updatedAt, liveProactiveOpportunities()]).toEqual([0, []])
+      setSettingsStore("directory", "D:/P")
+      renewApiAuthority()
+      expect(rsiDockLiveStatus().updatedAt).toBe(0)
+      publish("gateway-1")
+      expect(rsiDockLiveStatus().activeOpportunityCount).toBe(1)
+    } finally {
+      setRsiDockProjection(undefined)
+      setSettingsStore("directory", original)
+    }
+  })
 
   test("offers manual confirmation from the measured window and project opportunities", () => {
     const pointer = {

@@ -9,7 +9,6 @@
 
 :root[data-theme="light"] {
   --workspace-glass-bg: #f6f6f7;
-  --workspace-glass-edge: rgb(0 0 0 / 0.06);
   color-scheme: light;
   --text-on-accent: #ffffff;
   --text-on-strong: #ffffff;
@@ -23,7 +22,6 @@
   --surface-pill-active: color-mix(in srgb, var(--text-strong) 6.5%, transparent);
   --rail-surface: #f6f6f7;
   --chat-canvas: #ffffff;
-  --workspace-ambient-fill: transparent;
   --body-bg: var(--bg);
   --chrome: #f6f6f7;
   --border: rgb(0 0 0 / 0.065);
@@ -66,7 +64,6 @@
   --subtle-2: color-mix(in srgb, var(--text-strong) 4.5%, transparent);
   --subtle-3: color-mix(in srgb, var(--text-strong) 6.5%, transparent);
   --subtle-4: color-mix(in srgb, var(--text-strong) 8.5%, transparent);
-  --subtle-5: color-mix(in srgb, var(--text-strong) 11%, transparent);
 
   /* Markdown / hljs (highlight.js) syntax palette. */
   --oc-syntax-keyword: #cf222e;
@@ -82,9 +79,7 @@
   --oc-syntax-deletion-bg: color-mix(in srgb, #cf222e 10%, transparent);
 
   --dialog-bg: #ffffff;
-  --dialog-backdrop: rgb(0 0 0 / 0.22);
   --ui-scrim: rgb(0 0 0 / 0.22);
-  --ui-shadow-tone: rgb(0 0 0 / 0.08);
   --ui-highlight-tone: rgb(255 255 255 / 0);
   --ui-glass-tint: #f6f6f7;
   --task-bar-bg: var(--ui-glass-tint);

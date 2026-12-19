@@ -366,13 +366,6 @@ body .sidebar-header.oc-surface-header {
   padding: var(--ui-gap-xs);
 }
 
-.task-list-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-sm);
-  min-height: 100%;
-}
-
 .sidebar-list.session-list-panel {
   flex: 1;
   min-height: 0;
@@ -381,18 +374,6 @@ body .sidebar-header.oc-surface-header {
   padding: 0;
   border: 0 solid transparent;
   background: transparent;
-}
-
-.sidebar-list-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-sm);
-}
-
-.sidebar-list-cluster {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-3xs);
 }
 
 /* Task row mini: a single task entry in the sidebar list. Flat shell —
@@ -477,21 +458,6 @@ body .sidebar-header.oc-surface-header {
   white-space: nowrap;
 }
 
-.task-row-stamp {
-  display: block;
-  margin-left: auto;
-  flex-shrink: 0;
-  font-size: var(--ui-font-caption);
-  line-height: var(--ui-line-height-flat);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--ui-letter-spacing-loose);
-  transition: opacity var(--ui-duration-base) var(--ui-timing-standard);
-}
-
 .task-row-mini::before {
   content: "";
   position: absolute;
@@ -540,13 +506,6 @@ body .sidebar-header.oc-surface-header {
   z-index: var(--ui-z-decoration);
   pointer-events: none;
 }
-.task-row-right .task-row-stamp {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: calc(54px * var(--ui-scale));
-  margin: 0;
-  pointer-events: none;
-}
 
 /* Tree lineage children toggle — sits at the start of .task-row-right
    and shows the direct-child count plus a chevron the user clicks to
@@ -565,10 +524,6 @@ body .sidebar-header.oc-surface-header {
 
   flex: 0 0 auto;
   pointer-events: auto;
-}
-
-.task-row-children-count {
-  font-variant-numeric: tabular-nums;
 }
 
 .oc-button[data-ui="task-row-children-toggle"][data-has-active="true"] {
@@ -616,63 +571,6 @@ body .sidebar-header.oc-surface-header {
    from another project rather than queued in this group. */
 .task-row-mini[data-cross-directory="true"] {
   opacity: var(--ui-opacity-subtle);
-}
-
-.task-list-error {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--ui-gap-lg);
-  padding: var(--ui-gap-lg) var(--ui-gap-xl);
-  margin: var(--ui-gap-md) 0 var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-medium);
-  background: var(--surface-inset);
-  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
-  font-size: var(--ui-font-body);
-  color: var(--text-soft);
-}
-.task-list-error-msg {
-  flex: 1 1 calc(220px * var(--ui-scale));
-  display: grid;
-  gap: var(--ui-gap-md);
-  word-break: break-word;
-}
-
-.task-list-error-msg::before {
-  content: "";
-  width: calc(8px * var(--ui-scale));
-  height: calc(8px * var(--ui-scale));
-  border-radius: var(--oc-radius-pill);
-  background: var(--bad);
-}
-
-.task-list-error .oc-button[data-ui="task-list-error-retry"] {
-  --oc-button-padding-x: calc(12px * var(--ui-scale));
-  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
-  --oc-button-bg: var(--surface);
-  --oc-button-color: var(--text-strong);
-
-  flex: 0 0 auto;
-  align-self: flex-start;
-  min-height: calc(30px * var(--ui-scale));
-  transition:
-    border-color var(--ui-duration-base),
-    background var(--ui-duration-base),
-    color var(--ui-duration-base);
-}
-.task-list-error .oc-button[data-ui="task-list-error-retry"]:hover:enabled,
-.task-list-error .oc-button[data-ui="task-list-error-retry"]:focus-visible:enabled {
-  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
-  --oc-button-bg: var(--surface-hover);
-}
-.task-list-error .oc-button[data-ui="task-list-error-retry"]:disabled {
-  cursor: progress;
-}
-
-.task-list-search {
-  margin: var(--ui-gap-sm) var(--ui-gap-md) var(--ui-gap-md);
 }
 
 .ledger-skeleton {
@@ -982,11 +880,6 @@ body .sidebar-header.oc-surface-header {
 
 .project-group[data-collapsed="true"] .oc-button[data-ui="project-group-toggle"] {
   --oc-button-color: var(--text-muted);
-}
-
-.project-group-show-more {
-  justify-self: center;
-  margin-top: var(--ui-gap-3xs);
 }
 
 @keyframes project-group-body-reveal {

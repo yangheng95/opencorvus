@@ -31,6 +31,14 @@ export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "
 export type GlobalUserMemoryDocument = GlobalUserMemoryGetResponse & {
   tokenLimit?: number
 }
+export function latestGlobalMemory<T extends Pick<GlobalUserMemoryDocument, "revision">>(current: T | undefined, incoming: T): T {
+  return current && current.revision > incoming.revision ? current : incoming
+}
+
+export function rolloutScope(authority: ApiAuthority, directory: string | undefined, query: string) {
+  return { authorityRevision: authority.revision, directory, query }
+}
+
 export type GlobalUserMemoryNote = GlobalUserMemoryGetResponse["notes"][number]
 export type ProjectRolloutListItem = ExperimentalProjectMemoryRolloutListResponse["items"][number]
 export type ProjectRolloutDetail = ExperimentalProjectMemoryRolloutGetResponse

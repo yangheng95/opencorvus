@@ -305,7 +305,7 @@ function catalogFilterLabel(filter: CatalogFilter): string {
 function captureCatalogActionScope(): CapturedCatalogActionScope | null {
   const scope = expertSquadCatalogScope()
   if (scope.kind !== "project" && scope.kind !== "session") return null
-  return { scope, identity: catalogScopeIdentity(scope) }
+  return Object.freeze({ scope: Object.freeze(scope), identity: catalogScopeIdentity(scope) })
 }
 
 async function saveBase64Archive(filename: string, archiveBase64: string): Promise<boolean> {
@@ -659,6 +659,7 @@ export default function ExpertSquadPanel() {
     scope = expertSquadCatalogScope(),
     expectedScopeIdentity = catalogScopeIdentity(scope),
   ): Promise<void> {
+    if (currentScopeIdentity() !== expectedScopeIdentity) return
     setInstallationContinuation(undefined)
     if (scope.kind === "unavailable" || scope.kind === "pending") {
       loadSequence++
@@ -679,7 +680,9 @@ export default function ExpertSquadPanel() {
     if (currentScopeIdentity() === expectedScopeIdentity) setCatalogError(null)
     const sequence = ++loadSequence
     try {
-      const repair = await repairObsoleteBundledExpertSquads(scope.directory)
+      const repair = await repairObsoleteBundledExpertSquads(scope.directory, scope.authority)
+      if (sequence !== loadSequence || currentScopeIdentity() !== expectedScopeIdentity ||
+        selectedSquadID() !== selectionAtEntry) return
       if (repair.repaired.length || repair.failures.length) {
         const packages = repair.repaired
           .map(
@@ -710,9 +713,9 @@ export default function ExpertSquadPanel() {
         return
       const [next, entries, status, diagnostics] = await Promise.all([
         loadExpertSquadCatalog(scope),
-        searchExpertSquads({ directory: scope.directory, view: "installations", limit: 20 }),
-        loadExpertSquadInventoryStatus(scope.directory),
-        loadExpertSquadDiagnostics(scope.directory, { limit: 20 }),
+        searchExpertSquads({ directory: scope.directory, authority: scope.authority, view: "installations", limit: 20 }),
+        loadExpertSquadInventoryStatus(scope.directory, scope.authority),
+        loadExpertSquadDiagnostics(scope.directory, { authority: scope.authority, limit: 20 }),
       ])
       if (
         sequence !== loadSequence ||
@@ -733,7 +736,7 @@ export default function ExpertSquadPanel() {
       for (const request of exactRequests) {
         const present = installations.some((entry) => squadSelectionKey(entry) === squadInstallationKey(request))
         if (present) continue
-        const exact = await inspectExpertSquad({ directory: scope.directory, ...request })
+        const exact = await inspectExpertSquad({ directory: scope.directory, ...request, authority: scope.authority })
         installations.unshift(exact)
       }
       if (
@@ -774,6 +777,7 @@ export default function ExpertSquadPanel() {
     scope = expertSquadCatalogScope(),
     expectedScopeIdentity = catalogScopeIdentity(scope),
   ): Promise<void> {
+    if (currentScopeIdentity() !== expectedScopeIdentity) return
     marketDetailLoadSequence++
     if (scope.kind === "unavailable" || scope.kind === "pending") {
       marketLoadSequence++
@@ -787,7 +791,8 @@ export default function ExpertSquadPanel() {
     setMarketLoading(true)
     const sequence = ++marketLoadSequence
     try {
-      const next = await loadExpertSquadMarket(scope.directory, { availability: "all", limit: 20 })
+      const next = await loadExpertSquadMarket(scope.directory, { authority: scope.authority, availability: "all", limit: 20 })
+      if (sequence !== marketLoadSequence || currentScopeIdentity() !== expectedScopeIdentity) return
       const marketIndexIDs = new Set(next.entries.map((item) => item.id))
       const indexComplete = next.next_cursor === null
       const exactIDs = expertSquadMarketDetailCandidateIDs({
@@ -799,7 +804,7 @@ export default function ExpertSquadPanel() {
         marketIndexComplete: indexComplete,
       })
       const exactResults = await Promise.allSettled(
-        exactIDs.map((id) => loadExpertSquadMarketDetail(scope.directory, id)),
+        exactIDs.map((id) => loadExpertSquadMarketDetail(scope.directory, id, scope.authority)),
       )
       if (sequence !== marketLoadSequence || currentScopeIdentity() !== expectedScopeIdentity) return
       const items = new Map(next.entries.map((item) => [item.id, marketIndexView(item)]))
@@ -1007,7 +1012,7 @@ export default function ExpertSquadPanel() {
     })
     const sequence = ++marketDetailLoadSequence
     if (ids.length === 0) return
-    void Promise.allSettled(ids.map((id) => loadExpertSquadMarketDetail(scope.directory, id))).then((results) => {
+    void Promise.allSettled(ids.map((id) => loadExpertSquadMarketDetail(scope.directory, id, scope.authority))).then((results) => {
       if (sequence !== marketDetailLoadSequence || currentScopeIdentity() !== identity) return
       const details = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []))
       if (details.length === 0) return
@@ -1115,6 +1120,7 @@ export default function ExpertSquadPanel() {
       "activate-project",
       async () => {
         await setProjectExpertSquadActive(squad.id, directory, {
+          authority: actionScope.authority,
           isCurrentDirectory: () => currentScopeIdentity() === actionScopeIdentity,
         })
         if (currentScopeIdentity() !== actionScopeIdentity) return
@@ -1138,7 +1144,7 @@ export default function ExpertSquadPanel() {
     await runBusy(
       "activate-session",
       async () => {
-        await setSessionExpertSquadActive(sessionID, squad.id, directory)
+        await setSessionExpertSquadActive(sessionID, squad.id, directory, actionScope.authority)
         if (currentScopeIdentity() !== actionScopeIdentity) return
         await refreshCatalog({ kind: "installation", key: squadSelectionKey(squad) }, actionScope, actionScopeIdentity)
         showNotice(t("expert_squad.activated_session"), "active")
@@ -1159,7 +1165,7 @@ export default function ExpertSquadPanel() {
     await runBusy(
       "clear-session-override",
       async () => {
-        await clearSessionExpertSquadOverride(sessionID, directory)
+        await clearSessionExpertSquadOverride(sessionID, directory, actionScope.authority)
         if (currentScopeIdentity() !== actionScopeIdentity) return
         await refreshCatalog({ kind: "effective" }, actionScope, actionScopeIdentity)
         showNotice(t("expert_squad.cleared_session_override"), "active")
@@ -1183,6 +1189,7 @@ export default function ExpertSquadPanel() {
           installedScope,
           "builtin",
           installation.installed_package_digest,
+          captured.scope.authority,
         )
         if (currentScopeIdentity() !== captured.identity) return
         await refreshMarket(item.id, captured.scope, captured.identity)
@@ -1211,7 +1218,7 @@ export default function ExpertSquadPanel() {
     await runBusy(
       `export:${installationScope}:${squad.id}`,
       async () => {
-        const result = await exportExpertSquadArchive(captured.scope.directory, squad.id, installationScope)
+        const result = await exportExpertSquadArchive(captured.scope.directory, squad.id, installationScope, captured.scope.authority)
         if (currentScopeIdentity() !== captured.identity) return
         const saved = await saveBase64Archive(result.filename, result.archiveBase64)
         if (saved && currentScopeIdentity() === captured.identity) {
@@ -1237,6 +1244,7 @@ export default function ExpertSquadPanel() {
           installationScope,
           source,
           expectedCurrentPackageDigest,
+          captured.scope.authority,
         )
         if (currentScopeIdentity() !== captured.identity) return
         await Promise.all([
@@ -1275,7 +1283,7 @@ export default function ExpertSquadPanel() {
     })
     if (!dialog.confirmed || currentScopeIdentity() !== captured.identity) return
     const action = async () => {
-      await uninstallExpertSquadPackage(captured.scope.directory, id, installedScope)
+      await uninstallExpertSquadPackage(captured.scope.directory, id, installedScope, captured.scope.authority)
       if (currentScopeIdentity() !== captured.identity) return
       await Promise.all([
         refreshCatalog(undefined, captured.scope, captured.identity),
@@ -1326,6 +1334,7 @@ export default function ExpertSquadPanel() {
         captured.scope.directory,
         squad.id,
         squad.source.installation_scope,
+        captured.scope.authority,
       )
       if (owns()) acceptConfiguration(next)
     } catch (error) {
@@ -1405,7 +1414,7 @@ export default function ExpertSquadPanel() {
     setConfigurationSaving(true)
     setConfigurationFeedback(undefined)
     try {
-      const next = await updateExpertSquadConfiguration(scope.scope.directory, current.id, current.installationScope, updates)
+      const next = await updateExpertSquadConfiguration(scope.scope.directory, current.id, current.installationScope, updates, scope.scope.authority)
       if (!owns()) return
       acceptConfiguration(next)
       setConfigurationFeedback({ kind: "saved" })

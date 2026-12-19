@@ -186,7 +186,7 @@ export function clearProjectScopeData(): void {
     skills: [],
     skillInventoryScope: null,
     skillMounts: null,
-    mcp: {},
+    mcp: { project: null, effective: null },
     memoryFiles: [],
     memorySearchMode: false,
     projectMemory: null,

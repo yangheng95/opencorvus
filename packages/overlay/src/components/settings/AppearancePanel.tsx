@@ -1,3 +1,4 @@
+import { formatErrorSummary } from "../../utils/error-details"
 import { Feedback } from "../ui/Feedback"
 import { For, createMemo, createSignal, createUniqueId } from "solid-js"
 import type { PersistedOverlaySettings } from "../../services/persisted-overlay-settings"
@@ -14,9 +15,6 @@ import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 
 type ScalePresetValue = "0.9" | "1" | "1.1"
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function zoomPresetValue(zoom: number): ScalePresetValue | "" {
   if (Math.abs(zoom - 0.9) < 0.015) return "0.9"
@@ -43,7 +41,7 @@ export default function AppearancePanel() {
       if (await applyThemePreference(value)) setError("")
     } catch (nextError) {
       if (generation !== operationGeneration) return
-      setError(t("settings.save_failed", { error: errorMessage(nextError) }))
+      setError(formatErrorSummary(nextError))
       focusPreference("settings-appearance-theme")
     } finally {
       if (generation === operationGeneration) setPendingPreference("")
@@ -57,7 +55,7 @@ export default function AppearancePanel() {
       if (await applyLocalePreference(value)) setError("")
     } catch (nextError) {
       if (generation !== operationGeneration) return
-      setError(t("settings.save_failed", { error: errorMessage(nextError) }))
+      setError(formatErrorSummary(nextError))
       focusPreference("settings-appearance-locale")
     } finally {
       if (generation === operationGeneration) setPendingPreference("")
@@ -85,7 +83,7 @@ export default function AppearancePanel() {
         setSettingsStore("zoom", confirmed.zoom)
         applyZoom(confirmed.zoom)
       }
-      setError(t("settings.save_failed", { error: errorMessage(nextError) }))
+      setError(formatErrorSummary(nextError))
       requestAnimationFrame(() =>
         document
           .querySelector<HTMLElement>('.appearance-scale-control input[type="radio"]:checked, .appearance-scale-control input[type="radio"]')
@@ -210,7 +208,7 @@ export default function AppearancePanel() {
         />
         {error() ? (
           <Feedback tone="error" data-ui="settings-appearance-status">
-            {error()}
+            {t("settings.save_failed", { error: error() })}
           </Feedback>
         ) : null}
       </SettingsGroup>

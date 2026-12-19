@@ -1,6 +1,7 @@
+import { discoveryScope, discoverySignal, updateDismissal } from "./discovery-state"
 import { batch, createSignal } from "solid-js"
 import { appStore, dismissProviderAuth } from "../store/app"
-import { boardStore } from "../store/board"
+import { boardStore, activeSessionID, rootTaskSessionID } from "../store/board"
 import { settingsStore } from "../store/settings"
 import {
   apiJson,
@@ -20,7 +21,7 @@ import {
   runProviderAuthMethod,
   type AuthDialogCallbacks,
 } from "./llm"
-import { onProviderMutation, publishProviderMutation } from "./provider-mutation"
+import { onProviderMutation, publishProviderMutation, type ProviderMutation } from "./provider-mutation"
 import { activeDirectory } from "./workspace"
 import { formatErrorDetails } from "../utils/error-details"
 import { t } from "../utils/i18n"
@@ -199,10 +200,10 @@ interface DiscoveryStoreSnapshot {
 }
 
 const [discoverySnapshot, setDiscoverySnapshot] = createSignal<DiscoveryStoreSnapshot | null>(null)
-const [scanningDiscovery, setScanningDiscovery] = createSignal(false)
-const [busyProviderIDs, setBusyProviderIDs] = createSignal<Set<string>>(new Set())
-const [discoveryError, setDiscoveryError] = createSignal<string | null>(null)
-const [activationReceipts, setActivationReceipts] = createSignal<Map<string, ProviderActivationReceipt>>(new Map())
+const [scanningDiscovery, setScanningDiscovery] = discoverySignal(false)
+const [busyProviderIDs, setBusyProviderIDs] = discoverySignal<Set<string>>(new Set())
+const [discoveryError, setDiscoveryError] = discoverySignal<string | null>(null)
+const [activationReceipts, setActivationReceipts] = discoverySignal<Map<string, ProviderActivationReceipt>>(new Map())
 
 let scanSequence = 0
 let mutationSubscriptionInstalled = false
@@ -232,7 +233,7 @@ export function currentDiscoveryReport(): ProviderDiscoveryReport | null {
   if (!snap || !appStore.connected) return null
   const authority = captureApiAuthority()
   if (
-    snap.authorityRevision !== authority.revision ||
+    snap.authorityRevision !== authority.revision || snap.directoryEpoch !== settingsStore.directoryEpoch ||
     snap.directory !== activeDirectory().trim()
   ) {
     return null
@@ -260,12 +261,22 @@ export function currentActivationReceipts(): ReadonlyMap<string, ProviderActivat
   return activationReceipts()
 }
 
+const mutationScans = new WeakMap<ProviderMutation, Promise<ProviderDiscoveryReport | null>>()
+
+function refreshAfterActivation(providerID: string, authority: ApiAuthority, directory: string) {
+  ensureMutationSubscription()
+  const mutation: ProviderMutation = { authority, scope: { kind: "global" }, providerIDs: [providerID] }
+  publishProviderMutation(mutation)
+  return Promise.all([loadProviderInfo(undefined, { authority, directory }), mutationScans.get(mutation)])
+}
+
 function ensureMutationSubscription(): void {
   if (mutationSubscriptionInstalled) return
   mutationSubscriptionInstalled = true
   onProviderMutation((event) => {
     if (!appStore.connected || !isApiAuthorityCurrent(event.authority)) return
-    void scanLocalProviders({ refresh: true })
+    if (event.scope.kind === "project" && activeDirectory().trim() !== event.scope.directory) return
+    mutationScans.set(event, scanLocalProviders({ refresh: true, authority: event.authority }))
   })
 }
 
@@ -276,14 +287,10 @@ export async function scanLocalProviders(options?: {
 }): Promise<ProviderDiscoveryReport | null> {
   ensureMutationSubscription()
   if (!appStore.connected) return null
-  const authority = options?.authority ?? captureApiAuthority()
-  const directory = (options?.directory ?? activeDirectory()).trim()
-  const directoryEpoch = settingsStore.directoryEpoch
+  const { directory, authority, directoryEpoch, owns: ownsScope } = discoveryScope(options)
+  if (!ownsScope()) return null
   const sequence = ++scanSequence
-  const owns = () =>
-    sequence === scanSequence &&
-    isApiAuthorityCurrent(authority) &&
-    activeDirectory().trim() === directory
+  const owns = () => sequence === scanSequence && ownsScope()
 
   setScanningDiscovery(true)
   try {
@@ -321,7 +328,7 @@ export async function scanLocalProviders(options?: {
     }
     return null
   } finally {
-    if (sequence === scanSequence) setScanningDiscovery(false)
+    if (owns()) setScanningDiscovery(false)
   }
 }
 
@@ -330,47 +337,41 @@ export async function dismissDiscoveryFingerprints(
   options?: { restore?: boolean; clearReceiptProviders?: readonly string[] },
 ): Promise<void> {
   const clean = Array.from(new Set(fingerprints.map((fp) => fp.trim()).filter(Boolean)))
-  if (options?.clearReceiptProviders?.length) {
-    setActivationReceipts((prev) => {
-      const next = new Map(prev)
-      for (const id of options.clearReceiptProviders!) next.delete(id)
-      return next
-    })
-  }
-  if (clean.length === 0) return
-
-  const authority = captureApiAuthority()
-  const directory = activeDirectory().trim()
-
-  // Optimistically update current snapshot so inline banner dismiss feels instantaneous.
-  setDiscoverySnapshot((prev) => {
-    if (!prev) return prev
-    const fpSet = new Set(clean)
-    return {
-      ...prev,
-      report: {
-        ...prev.report,
-        items: prev.report.items.map((item) =>
-          fpSet.has(item.fingerprint) ? { ...item, dismissed: !options?.restore } : item,
-        ),
-      },
-    }
-  })
-
+  const { authority, directory, owns } = discoveryScope()
+  if (!owns()) return
+  const receipts = currentActivationReceipts()
   try {
-    await apiJson(discoveryScopedPath("discovery/dismiss", directory), {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        fingerprints: clean,
-        ...(options?.restore ? { restore: true } : {}),
-      }),
+    const accepted = await updateDismissal({
+      read: discoverySnapshot,
+      publish: setDiscoverySnapshot,
+      authorityRevision: authority.revision,
+      directory,
+      owns,
+      fingerprints: clean,
+      restore: options?.restore,
+      submit: async () => {
+        if (clean.length === 0) return
+        await apiJson(discoveryScopedPath("discovery/dismiss", directory), {
+          authority,
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fingerprints: clean, ...(options?.restore ? { restore: true } : {}) }),
+        })
+      },
     })
-  } catch (error) {
-    if (isApiAuthorityCurrent(authority)) {
-      setDiscoveryError(formatErrorDetails(error))
+    if (!accepted || !owns()) return
+    if (options?.clearReceiptProviders?.length) {
+      setActivationReceipts(previous => {
+        const next = new Map(previous)
+        for (const id of options.clearReceiptProviders!) {
+          if (next.get(id) === receipts.get(id)) next.delete(id)
+        }
+        return next
+      })
     }
+    setDiscoveryError(null)
+  } catch (error) {
+    if (owns()) setDiscoveryError(formatErrorDetails(error))
   }
 }
 
@@ -378,9 +379,7 @@ export async function activateDiscoveredProvider(
   item: ProviderDiscoveryItem,
 ): Promise<ProviderDiscoveryActivationResult | null> {
   if (item.action.kind !== "activate" || busyProviderIDs().has(item.providerID)) return null
-  const authority = captureApiAuthority()
-  const directory = activeDirectory().trim()
-  const owns = () => isApiAuthorityCurrent(authority) && activeDirectory().trim() === directory
+  const { directory, authority, owns } = discoveryScope()
 
   setDiscoveryError(null)
   addBusyProvider(item.providerID)
@@ -392,16 +391,8 @@ export async function activateDiscoveredProvider(
       body: JSON.stringify({ targetID: item.action.targetID }),
     })) as ProviderDiscoveryActivationResult
 
-    publishProviderMutation({
-      authority,
-      scope: { kind: "global" },
-      providerIDs: [item.providerID],
-    })
-
-    const [, refreshedReport] = await Promise.all([
-      loadProviderInfo(undefined, { authority, directory }),
-      scanLocalProviders({ refresh: true, directory, authority }),
-    ])
+    if (!owns()) return null
+    const [, refreshedReport] = await refreshAfterActivation(item.providerID, authority, directory)
 
     if (owns() && result.connected && result.defaultModelID) {
       const readyItem = refreshedReport?.items.find(
@@ -430,7 +421,7 @@ export async function activateDiscoveredProvider(
     }
     return null
   } finally {
-    removeBusyProvider(item.providerID)
+    if (owns()) removeBusyProvider(item.providerID)
   }
 }
 
@@ -462,13 +453,9 @@ function buildDiscoveryAuthCallbacks(owns: () => boolean): AuthDialogCallbacks {
 
 export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem): Promise<boolean> {
   if (busyProviderIDs().has(item.providerID)) return false
-  const authority = captureApiAuthority()
-  const directory = activeDirectory().trim()
+  const { authority, directory, owns: ownsScope } = discoveryScope()
   const selectionEpoch = boardStore.selectEpoch
-  const owns = () =>
-    isApiAuthorityCurrent(authority) &&
-    activeDirectory().trim() === directory &&
-    boardStore.selectEpoch === selectionEpoch
+  const owns = () => ownsScope() && boardStore.selectEpoch === selectionEpoch
 
   setDiscoveryError(null)
   addBusyProvider(item.providerID)
@@ -478,6 +465,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
       assertApiAuthorityCurrent(authority)
     }
 
+    if (!owns()) return false
     const methods = providerAuthMethods(item.providerID)
     let authenticated = false
 
@@ -517,6 +505,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
         cancelLabel: t("common.cancel"),
       })
       assertApiAuthorityCurrent(authority)
+      if (!owns()) return false
       if (enteredKey && enteredKey.trim()) {
         await apiJson(`auth/${encodeURIComponent(item.providerID)}`, {
           authority,
@@ -528,18 +517,8 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
       }
     }
 
-    if (!authenticated) return false
-
-    publishProviderMutation({
-      authority,
-      scope: { kind: "global" },
-      providerIDs: [item.providerID],
-    })
-
-    const [, refreshedReport] = await Promise.all([
-      loadProviderInfo(undefined, { authority, directory }),
-      scanLocalProviders({ refresh: true, directory, authority }),
-    ])
+    if (!authenticated || !owns()) return false
+    const [, refreshedReport] = await refreshAfterActivation(item.providerID, authority, directory)
 
     if (owns()) {
       const readyItem = refreshedReport?.items.find(
@@ -586,7 +565,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
     }
     return false
   } finally {
-    removeBusyProvider(item.providerID)
+    if (ownsScope()) removeBusyProvider(item.providerID)
   }
 }
 
@@ -599,8 +578,11 @@ export async function useDiscoveredModel(input: {
   const modelID = input.modelID.trim()
   if (!providerID || !modelID || busyProviderIDs().has(providerID)) return false
 
-  const authority = captureApiAuthority()
-  const directory = activeDirectory().trim()
+  const { authority, directory, owns: ownsScope } = discoveryScope()
+  const selectedSession = () => activeSessionID() || rootTaskSessionID()
+  const sessionID = selectedSession()
+  const selectionEpoch = boardStore.selectEpoch
+  const owns = () => ownsScope() && selectedSession() === sessionID && boardStore.selectEpoch === selectionEpoch
   setDiscoveryError(null)
   addBusyProvider(providerID)
   try {
@@ -608,17 +590,19 @@ export async function useDiscoveredModel(input: {
       await loadProviderInfo(undefined, { authority, directory })
       assertApiAuthorityCurrent(authority)
     }
+    if (!owns()) return false
     await selectComposerModel(`${providerID}/${modelID}`)
+    if (!owns()) return false
     await dismissDiscoveryFingerprints(input.fingerprint ? [input.fingerprint] : [], {
       clearReceiptProviders: [providerID],
     })
     return true
   } catch (error) {
-    if (isApiAuthorityCurrent(authority)) {
+    if (owns()) {
       setDiscoveryError(formatErrorDetails(error))
     }
     return false
   } finally {
-    removeBusyProvider(providerID)
+    if (ownsScope()) removeBusyProvider(providerID)
   }
 }

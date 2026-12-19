@@ -43,7 +43,7 @@
 
 .oc-slider-thumb:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring);
+  box-shadow: var(--oc-control-focus-shadow);
 }
 
 .oc-slider[data-disabled] :is(.oc-slider-track, .oc-slider-thumb) {

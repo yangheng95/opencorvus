@@ -35,27 +35,27 @@ test("canonical selected Task association owns resolved scope and request identi
     tasks: [],
   })
   const first = expertSquadCatalogScope()
-  expect(first).toEqual({ kind: "session", sessionID: "ses_scope", directory: "D:/owned/scope", taskID: "tsk_scope_a" })
+  expect(first).toEqual({ kind: "session", authority: captureApiAuthority(), sessionID: "ses_scope", directory: "D:/owned/scope", taskID: "tsk_scope_a" })
   if (first.kind !== "session") throw new Error("Expected actual Task root scope")
-  expect(expertSquadCatalogScopeIdentity(first)).toBe("session:D:/owned/scope:ses_scope:task:tsk_scope_a")
+  expect(expertSquadCatalogScopeIdentity(first)).toBe(`api:${captureApiAuthority().revision}:session:D:/owned/scope:ses_scope:task:tsk_scope_a`)
   expect(expertSquadCatalogPath(first)).toBe("expert-squad/catalog?directory=D%3A%2Fowned%2Fscope&sessionID=ses_scope")
   const second = { ...first, taskID: "tsk_scope_b" }
   expect(expertSquadCatalogRequestKeyForScope(second)).toBe(
     expertSquadCatalogRequestKeyForScope(first).replace("task:tsk_scope_a", "task:tsk_scope_b"),
   )
   setBoardStore("taskSwitching", true)
-  expect(expertSquadCatalogScope()).toEqual({ kind: "pending", taskID: "tsk_scope_a", directory: "D:/owned/scope" })
+  expect(expertSquadCatalogScope()).toEqual({ kind: "pending", authority: captureApiAuthority(), taskID: "tsk_scope_a", directory: "D:/owned/scope" })
 })
 
 test("ordinary selected Session and Project retain their own canonical scope", () => {
   setAppStore("connected", true)
   setSettingsStore("directory", "D:/owned/project")
   setBoardStore({ selectedSource: { kind: "session", id: "ses_ordinary", directory: "D:/owned/session" }, board: null, tasks: [], taskSwitching: false })
-  expect(expertSquadCatalogScope()).toEqual({ kind: "session", sessionID: "ses_ordinary", directory: "D:/owned/session" })
-  expect(expertSquadCatalogScopeIdentity(expertSquadCatalogScope())).toBe("session:D:/owned/session:ses_ordinary")
+  expect(expertSquadCatalogScope()).toEqual({ kind: "session", authority: captureApiAuthority(), sessionID: "ses_ordinary", directory: "D:/owned/session" })
+  expect(expertSquadCatalogScopeIdentity(expertSquadCatalogScope())).toBe(`api:${captureApiAuthority().revision}:session:D:/owned/session:ses_ordinary`)
   setBoardStore("selectedSource", null)
-  expect(expertSquadCatalogScope()).toEqual({ kind: "project", directory: "D:/owned/project" })
-  expect(expertSquadCatalogScopeIdentity(expertSquadCatalogScope())).toBe("project:D:/owned/project")
+  expect(expertSquadCatalogScope()).toEqual({ kind: "project", authority: captureApiAuthority(), directory: "D:/owned/project" })
+  expect(expertSquadCatalogScopeIdentity(expertSquadCatalogScope())).toBe(`api:${captureApiAuthority().revision}:project:D:/owned/project`)
 })
 
 test("Composer refresh advances the request while the project and pillar own the interaction context", () => {

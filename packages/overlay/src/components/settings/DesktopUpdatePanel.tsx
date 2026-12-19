@@ -4,6 +4,7 @@ import { Button } from "../ui/Button"
 import {
   checkDesktopUpdate,
   confirmAndInstallDesktopUpdate,
+  desktopUpdateCheck,
   desktopUpdateChecking,
   desktopUpdateDownloading,
   desktopUpdateError,
@@ -13,7 +14,7 @@ import {
   downloadDesktopUpdate,
   formatDesktopUpdateBytes,
 } from "../../services/desktop-update"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { SettingsGroup, SettingsRow, SettingsSurface } from "./layout"
 
@@ -22,7 +23,7 @@ export default function DesktopUpdatePanel() {
   const progressDescription = createMemo(() => desktopUpdateProgressLabel())
 
   onMount(() => {
-    if (desktopUpdateSupported() && desktopUpdateInfo() === null) void checkDesktopUpdate()
+    if (desktopUpdateSupported() && desktopUpdateCheck().status === "idle") void checkDesktopUpdate()
   })
 
   return (
@@ -30,6 +31,9 @@ export default function DesktopUpdatePanel() {
       <Show when={desktopUpdateSupported()} fallback={<Feedback>{t("about.update_desktop_only")}</Feedback>}>
         <SettingsSurface>
           <SettingsRow
+            desc={desktopUpdateCheck().checkedAt ? t("about.update_checked_at", {
+              time: new Date(desktopUpdateCheck().checkedAt!).toLocaleString(localeTag()),
+            }) : undefined}
             align="center"
             title={t("about.update_current_version")}
             actions={
@@ -58,7 +62,9 @@ export default function DesktopUpdatePanel() {
 
         <Show when={!desktopUpdateChecking() && !desktopUpdateDownloading() && desktopUpdateInfo()}>
           {(info) => (
-            <Show when={info().available} fallback={<Feedback tone="success">{t("about.update_latest")}</Feedback>}>
+            <Show when={info().available} fallback={<Show when={desktopUpdateCheck().status === "latest" && !desktopUpdateError()}>
+              <Feedback tone="success">{t("about.update_latest")}</Feedback>
+            </Show>}>
               <Feedback
                 tone="info"
                 title={t("about.update_available", { version: info().version || "" })}

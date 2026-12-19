@@ -6,6 +6,7 @@ import type {
 } from "@opencorvus-ai/sdk"
 
 import { ApiError, apiJson, configure as configureApi, serverSettledRequest } from "./api"
+import { collectProjectLoadIssues } from "./project-load-issues"
 import { readConfigMutationReceipt } from "./config-mutation-receipt"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { appStore, currentConfigObservationRevision, recordConfigCommit, setAppStore, setConfigSnapshot, type ProjectLoadIssue } from "../store/app"
@@ -352,8 +353,7 @@ async function writeConfigPatch(
 
 /**
  * Reset and then reload project-scope data (tasks, meta, extensions, config,
- * provider/config state). Delegates to the during the Solid migration; direct
- * port available for post-migration use.
+ * provider/config state).
  */
 export async function reloadProjectScope(options: { restoreWorkspace?: boolean; authority?: ApiAuthority } = {}): Promise<ProjectLoadIssue[]> {
   const authority = options.authority ?? captureApiAuthority()
@@ -369,7 +369,7 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
       isCurrentDirectory: (candidate) => candidate === directory && owns(),
     })
     if (!owns()) return []
-    const issues: ProjectLoadIssue[] = configIssues.map((issue) => ({ resource: "config", message: `${issue.resource}: ${issue.message}` }))
+    const issues = collectProjectLoadIssues({ config: { status: "fulfilled", value: configIssues } })
     setAppStore("projectLoadIssues", issues)
     return issues
   }
@@ -389,35 +389,9 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
     loadTasks({ authority }),
   ])
   if (!owns()) return []
-  const issues: ProjectLoadIssue[] = []
-  const appendFailure = (resource: ProjectLoadIssue["resource"], result: PromiseSettledResult<unknown>) => {
-    if (result.status === "rejected") {
-      issues.push({
-        resource,
-        message: result.reason instanceof Error ? result.reason.message : String(result.reason),
-      })
-    }
-  }
-  appendFailure("config", configResult)
-  appendFailure("extensions", extensionsResult)
-  appendFailure("meta", metaResult)
-  appendFailure("tasks", tasksResult)
-  if (configResult.status === "fulfilled") {
-    issues.push(
-      ...configResult.value.map((issue) => ({
-        resource: "config" as const,
-        message: `${issue.resource}: ${issue.message}`,
-      })),
-    )
-  }
-  if (extensionsResult.status === "fulfilled") {
-    issues.push(
-      ...extensionsResult.value.issues.map((issue) => ({
-        resource: "extensions" as const,
-        message: `${issue.resource}: ${issue.message}`,
-      })),
-    )
-  }
+  const issues = collectProjectLoadIssues({
+    config: configResult, extensions: extensionsResult, meta: metaResult, tasks: tasksResult,
+  })
   setAppStore("projectLoadIssues", issues)
   for (const issue of issues) {
     AppLog.error("project-load", `${issue.resource} reload failed`, { directory, error: issue.message })

@@ -1,3 +1,4 @@
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { expect, test } from "bun:test"
 import {
   retireWorkLedgerProjection,
@@ -43,6 +44,12 @@ test("the accepted project projection preserves names and exact directories for 
     expect(workLedgerProjects()).toEqual([south, north])
     expect(workLedgerProjectDirectories()).toEqual([north.directory, south.directory])
     expect(workLedgerProject("c:/review/south/site-notes")).toEqual(south)
+    const previous = captureApiAuthority()
+    renewApiAuthority()
+    expect(workLedgerProjects()).toEqual([])
+    setWorkLedgerRuntimeRows([north])
+    setWorkLedgerRuntimeRows([south], previous)
+    expect(workLedgerProjectDirectories()).toEqual([north.directory])
   } finally {
     retireWorkLedgerProjection()
   }

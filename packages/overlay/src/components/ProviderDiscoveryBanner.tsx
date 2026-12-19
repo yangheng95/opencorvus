@@ -1,3 +1,5 @@
+import { captureApiAuthority } from "../services/api"
+import { activeProjectDirectory } from "../services/project-directory"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { appStore } from "../store/app"
 import { openConfigDialog } from "../services/config-dialog-control"
@@ -108,6 +110,11 @@ function describeDiscoveredSource(item: ProviderDiscoveryItem): string {
 
 export function ProviderDiscoveryBanner() {
   const [open, setOpen] = createSignal(false)
+  createEffect(() => {
+    captureApiAuthority()
+    activeProjectDirectory()
+    setOpen(false)
+  })
 
   const bannerView = createMemo(() => {
     const report = currentDiscoveryReport()

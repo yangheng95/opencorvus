@@ -617,7 +617,7 @@
 .chat-compose-meta-right .oc-button[data-mode] {
   --oc-button-height: var(--ui-chat-send-size);
   --oc-button-padding-x: 0;
-  --oc-button-gap: calc(6px * var(--ui-scale) * var(--chat-compose-scale));
+  --oc-button-gap: calc(var(--ui-gap-sm) * var(--chat-compose-scale));
   --oc-button-bg: var(--accent);
   --oc-button-border: 0 solid transparent;
   --oc-button-color: var(--text-on-accent);
@@ -729,7 +729,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: calc(4px * var(--ui-scale) * var(--chat-compose-scale));
+  gap: calc(var(--ui-gap-xs) * var(--chat-compose-scale));
   flex: 0 0 auto;
   min-width: 0;
 }
@@ -842,7 +842,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(8px * var(--ui-scale) * var(--chat-compose-scale));
+  gap: calc(var(--ui-gap-md) * var(--chat-compose-scale));
   flex-wrap: nowrap;
   min-width: 0;
   padding: 0;
@@ -853,7 +853,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: calc(5px * var(--ui-scale) * var(--chat-compose-scale));
+  gap: calc((var(--ui-gap-xs) + var(--ui-gap-sm)) / 2 * var(--chat-compose-scale));
   flex: 1 1 auto;
   min-width: 0;
 }

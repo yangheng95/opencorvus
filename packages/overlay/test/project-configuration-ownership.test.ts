@@ -481,11 +481,14 @@ test("retired project reload returns its existing empty outcome while current co
   const loading = reloadProjectScope({ restoreWorkspace: true })
   await projectABA()
   const currentIssue = { resource: "config" as const, message: "current A issue" }
-  setAppStore({ config: { marker: "current-new-A" }, mcp: { currentA: { status: "connected" } }, projectLoadIssues: [currentIssue] })
+  setAppStore({ config: { marker: "current-new-A" }, projectLoadIssues: [currentIssue] })
+  setAppStore("mcp", "effective", {
+    scope: { kind: "effective", directory, authority: captureApiAuthority() }, servers: { currentA: { status: "connected" } },
+  })
   setSettingsStore({ directory, savedDirectory: "/owned/other-saved-directory" })
   pending.resolve()
   expect(await loading).toEqual([])
-  expect({ config: appStore.config, mcp: appStore.mcp, issues: appStore.projectLoadIssues, directory: settingsStore.directory }).toEqual({
+  expect({ config: appStore.config, mcp: appStore.mcp.effective?.servers, issues: appStore.projectLoadIssues, directory: settingsStore.directory }).toEqual({
     config: { marker: "current-new-A" }, mcp: { currentA: { status: "connected" } }, issues: [currentIssue], directory,
   })
 })
@@ -503,7 +506,7 @@ test("current project reload publishes exact accepted configuration and extensio
   }
   const issues = await reloadProjectScope()
   expect(issues).toEqual([{ resource: "extensions", message: "skills: API 503 skill/mounts?directory=%2Fowned%2Fproject-a: owned current skills failure" }])
-  expect({ config: appStore.config, mcp: appStore.mcp, issues: appStore.projectLoadIssues }).toEqual({
+  expect({ config: appStore.config, mcp: appStore.mcp.effective?.servers, issues: appStore.projectLoadIssues }).toEqual({
     config: { marker: "accepted-current-A" }, mcp: { currentA: { status: "connected" } }, issues,
   })
 })

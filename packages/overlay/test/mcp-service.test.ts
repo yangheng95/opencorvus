@@ -17,7 +17,7 @@ import {
   removeMcpAuth,
   startMcpAuthorization,
 } from "../src/services/mcp"
-import { appStore, setMcp } from "../src/store/app"
+import { appStore, setAppStore } from "../src/store/app"
 import { loadMcpStatus, loadProjectMcpStatus } from "../src/services/extensions"
 
 const PROJECT_DIR = "C:/Users/example/project"
@@ -42,7 +42,7 @@ describe("MCP overlay service", () => {
   afterEach(() => {
     __setHostTransportForTest(undefined)
     configure({ directory: "" })
-    setMcp({})
+    setAppStore("mcp", { project: null, effective: null })
   })
 
   test("publishes each MCP status map with its actual read scope", async () => {
@@ -59,16 +59,36 @@ describe("MCP overlay service", () => {
     })
     const authority = captureApiAuthority()
     const project = await loadProjectMcpStatus({ directory: PROJECT_DIR, authority })
-    expect(appStore.mcp).toEqual(project)
-    expect(appStore.mcpReadScope).toEqual({ kind: "project", directory: PROJECT_DIR, authority })
+    expect(appStore.mcp.project?.servers).toEqual(project)
 
     const effective = await loadMcpStatus({ directory: PROJECT_DIR, authority })
-    expect(appStore.mcp).toEqual(effective)
-    expect(appStore.mcpReadScope).toEqual({ kind: "effective", directory: PROJECT_DIR, authority })
+    expect(appStore.mcp).toEqual({
+      project: { scope: { kind: "project", directory: PROJECT_DIR, authority }, servers: project },
+      effective: { scope: { kind: "effective", directory: PROJECT_DIR, authority }, servers: effective },
+    })
     expect(requests.map((request) => [request.path, request.query?.directory, request.authority])).toEqual([
       ["mcp/project", PROJECT_DIR, authority],
       ["mcp", PROJECT_DIR, authority],
     ])
+  })
+
+  test("concurrent import refreshes keep runtime and project facts when the project response arrives last", async () => {
+    const project = Promise.withResolvers<void>()
+    const owner = { directory: PROJECT_DIR, authority: captureApiAuthority() }
+    __setHostTransportForTest({
+      ...fakeTransport(() => {}),
+      async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
+        if (request.path === "mcp/project") await project.promise
+        const body = request.path === "mcp/project" ? { docs: { status: "disabled" } } : { docs: { status: "connected" } }
+        return { status: 200, ok: true, headers: {}, body: body as T }
+      },
+    })
+    const pending = loadProjectMcpStatus(owner)
+    await loadMcpStatus(owner)
+    project.resolve()
+    await pending
+    expect([appStore.mcp.project?.servers.docs.status, appStore.mcp.effective?.servers.docs.status])
+      .toEqual(["disabled", "connected"])
   })
 
   test("publishes project statuses with their actual diagnostics", async () => {
@@ -88,8 +108,7 @@ describe("MCP overlay service", () => {
     const authority = captureApiAuthority()
 
     expect(await loadProjectMcpStatus({ directory: PROJECT_DIR, authority })).toEqual(body)
-    expect(appStore.mcp).toEqual(body)
-    expect(appStore.mcpReadScope).toEqual({ kind: "project", directory: PROJECT_DIR, authority })
+    expect(appStore.mcp.project).toEqual({ scope: { kind: "project", directory: PROJECT_DIR, authority }, servers: body })
   })
 
   test("reports the exact project entry with an invalid status receipt", async () => {
@@ -291,7 +310,7 @@ describe("MCP overlay service", () => {
         return { status: 200, ok: true, headers: {}, body: body as T }
       },
     })
-    setMcp({ docs: { status: "connected" }, filesystem: { status: "connected" } })
+
     const authority = captureApiAuthority()
 
     expect(await connectMcp("", { directory: PROJECT_DIR, authority })).toBe("connected")

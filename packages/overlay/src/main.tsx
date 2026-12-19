@@ -2294,9 +2294,14 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
   }
   const termState = tab.panel === "terminal" ? terminalTabState(tabID) : undefined
   const terminalPtyToTerminate =
-    tab.panel === "terminal" && termState?.status !== "exited"
-      ? { ptyID: termState?.ptyID || tab.ptyID, directory: activeDirectory().trim() }
-      : undefined
+      tab.panel === "terminal" && termState?.status !== "exited" &&
+        (!termState?.authority || isApiAuthorityCurrent(termState.authority))
+        ? {
+            ptyID: termState ? termState.ptyID : tab.ptyID,
+            directory: termState?.directory ?? activeDirectory().trim(),
+            authority: termState?.authority ?? captureApiAuthority(),
+          }
+        : undefined
   removeRightDockTabs((item) => item.id === tabID)
   if (tab.panel === "artifact") {
     removeRightDockArtifactTab(tabID)
@@ -2315,6 +2320,7 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
       void removePtySession({
         directory: terminalPtyToTerminate.directory,
         ptyID: terminalPtyToTerminate.ptyID,
+        authority: terminalPtyToTerminate.authority,
       }).catch(() => undefined)
     }
   }
@@ -4236,7 +4242,8 @@ function OverlayRoot() {
               if (!state) return undefined
               if (state.status === "running") return { dot: "good", title: t("terminal.status.running") }
               if (state.status === "starting") return { dot: "accent", title: t("terminal.status.starting") }
-              if (state.status === "error") return { dot: "bad", title: t("terminal.status.error") }
+              if (state.status === "disconnected") return { dot: "bad", title: t("terminal.status.disconnected") }
+            if (state.status === "error") return { dot: "bad", title: t("terminal.status.error") }
               return { dot: "muted", title: t("terminal.status.exited") }
             }
             if (tab.panel === "diff") {

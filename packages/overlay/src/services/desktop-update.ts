@@ -21,11 +21,29 @@ export interface DesktopUpdateProgress {
   finished: boolean
 }
 
-const [desktopUpdateInfo, setDesktopUpdateInfo] = createSignal<DesktopUpdateInfo | null>(null)
-const [desktopUpdateChecking, setDesktopUpdateChecking] = createSignal(false)
+type UpdateCheck =
+  | { status: "idle" | "checking"; checkedAt?: never; info?: never }
+  | { status: "failed"; checkedAt: number; error: unknown; info?: never }
+  | { status: "available" | "latest"; checkedAt: number; info: DesktopUpdateInfo }
+
+const [desktopUpdateCheck, setDesktopUpdateCheck] = createSignal<UpdateCheck>({ status: "idle" })
+export { desktopUpdateCheck }
+const desktopUpdateChecking = () => desktopUpdateCheck().status === "checking"
+const desktopUpdateInfo = () => desktopUpdateCheck().info ?? null
+function publishUpdateInfo(info: DesktopUpdateInfo, checkedAt: number) {
+  setDesktopUpdateCheck({ status: info.available ? "available" : "latest", checkedAt, info })
+}
 const [desktopUpdateDownloading, setDesktopUpdateDownloading] = createSignal(false)
 const [desktopUpdateProgress, setDesktopUpdateProgress] = createSignal<DesktopUpdateProgress | null>(null)
-const [desktopUpdateError, setDesktopUpdateError] = createSignal("")
+const [operationError, setOperationError] = createSignal<unknown>()
+function desktopUpdateError(): string {
+  const check = desktopUpdateCheck()
+  const error = check.status === "failed" ? check.error : operationError()
+  if (error instanceof DesktopUpdatePayloadError) return t("about.update_invalid_response", { field: error.message })
+  return error == null ? "" : errorMessage(error)
+}
+
+class DesktopUpdatePayloadError extends Error {}
 let progressListener: Promise<void> | undefined
 let updateMonitor: VisibilityInterval | undefined
 let lastAutomaticCheck = 0
@@ -33,7 +51,7 @@ let installing = false
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000
 
 function nonBlank(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`Desktop update ${label} is missing`)
+  if (typeof value !== "string" || !value.trim()) throw new DesktopUpdatePayloadError(label)
   return value.trim()
 }
 
@@ -44,53 +62,53 @@ function optionalString(value: unknown, label: string): string | undefined {
 
 function optionalText(value: unknown, label: string): string | undefined {
   if (value === undefined || value === null) return undefined
-  if (typeof value !== "string") throw new Error(`Desktop update ${label} must be text`)
+  if (typeof value !== "string") throw new DesktopUpdatePayloadError(label)
   return value.trim() || undefined
 }
 
 function optionalBytes(value: unknown, label: string): number | undefined {
   if (value === undefined || value === null) return undefined
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new Error(`Desktop update ${label} must be a non-negative byte count`)
+    throw new DesktopUpdatePayloadError(label)
   }
   return value
 }
 
 function requiredBytes(value: unknown, label: string): number {
   const bytes = optionalBytes(value, label)
-  if (bytes === undefined) throw new Error(`Desktop update ${label} is missing`)
+  if (bytes === undefined) throw new DesktopUpdatePayloadError(label)
   return bytes
 }
 
 function parseDesktopUpdateInfo(value: unknown): DesktopUpdateInfo {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Desktop update response must be an object")
+    throw new DesktopUpdatePayloadError("response")
   }
   const input = value as Record<string, unknown>
   const available = input.available
-  if (typeof available !== "boolean") throw new Error("Desktop update availability is missing")
+  if (typeof available !== "boolean") throw new DesktopUpdatePayloadError("available")
   const parsed: DesktopUpdateInfo = {
-    currentVersion: nonBlank(input.currentVersion, "current version"),
+    currentVersion: nonBlank(input.currentVersion, "currentVersion"),
     available,
     version: optionalString(input.version, "version"),
     notes: optionalText(input.notes, "notes"),
-    publicationDate: optionalString(input.publicationDate, "publication date"),
-    downloadedBytes: optionalBytes(input.downloadedBytes, "downloaded bytes"),
+    publicationDate: optionalString(input.publicationDate, "publicationDate"),
+    downloadedBytes: optionalBytes(input.downloadedBytes, "downloadedBytes"),
   }
-  if (available && !parsed.version) throw new Error("Available desktop update has no version")
+  if (available && !parsed.version) throw new DesktopUpdatePayloadError("version")
   return parsed
 }
 
 function parseDesktopUpdateProgress(value: unknown): DesktopUpdateProgress {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Desktop update progress must be an object")
+    throw new DesktopUpdatePayloadError("progress")
   }
   const input = value as Record<string, unknown>
-  if (typeof input.finished !== "boolean") throw new Error("Desktop update progress completion is missing")
+  if (typeof input.finished !== "boolean") throw new DesktopUpdatePayloadError("finished")
   return {
-    version: nonBlank(input.version, "progress version"),
-    downloadedBytes: requiredBytes(input.downloadedBytes, "progress bytes"),
-    totalBytes: optionalBytes(input.totalBytes, "total bytes"),
+    version: nonBlank(input.version, "version"),
+    downloadedBytes: requiredBytes(input.downloadedBytes, "downloadedBytes"),
+    totalBytes: optionalBytes(input.totalBytes, "totalBytes"),
     finished: input.finished,
   }
 }
@@ -113,7 +131,7 @@ async function ensureProgressListener(): Promise<void> {
     try {
       setDesktopUpdateProgress(parseDesktopUpdateProgress(event.payload))
     } catch (error) {
-      setDesktopUpdateError(errorMessage(error))
+      setOperationError(() => error)
     }
   })
     .then(() => undefined)
@@ -130,34 +148,31 @@ export function desktopUpdateSupported(): boolean {
 
 export async function checkDesktopUpdate(options: { background?: boolean; download?: boolean } = {}): Promise<void> {
   if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || installing) return
-  setDesktopUpdateChecking(true)
-  if (!options.background) setDesktopUpdateError("")
+  setDesktopUpdateCheck({ status: "checking" })
+  setOperationError(undefined)
   try {
     const response = await getHostTransport().native({ kind: "desktopUpdate.check" })
     const info = parseDesktopUpdateInfo(response)
-    setDesktopUpdateInfo(info)
-    setDesktopUpdateError("")
+    publishUpdateInfo(info, Date.now())
     if (options.download && info.available && info.downloadedBytes === undefined) await downloadDesktopUpdate()
   } catch (error) {
-    setDesktopUpdateError(errorMessage(error))
-  } finally {
-    setDesktopUpdateChecking(false)
+    setDesktopUpdateCheck({ status: "failed", checkedAt: Date.now(), error })
   }
 }
 
 export async function downloadDesktopUpdate(): Promise<void> {
   if (desktopUpdateDownloading() || installing) return
   const version = desktopUpdateInfo()?.version
-  if (!version) throw new Error("No desktop update is available to download")
+  if (!version) throw new DesktopUpdatePayloadError("version")
   setDesktopUpdateDownloading(true)
   setDesktopUpdateProgress({ version, downloadedBytes: 0, finished: false })
-  setDesktopUpdateError("")
+  setOperationError(undefined)
   try {
     await ensureProgressListener()
     const response = await getHostTransport().native({ kind: "desktopUpdate.download", expectedVersion: version })
-    setDesktopUpdateInfo(parseDesktopUpdateInfo(response))
+    publishUpdateInfo(parseDesktopUpdateInfo(response), desktopUpdateCheck().checkedAt!)
   } catch (error) {
-    setDesktopUpdateError(errorMessage(error))
+    setOperationError(() => error)
   } finally {
     setDesktopUpdateDownloading(false)
   }
@@ -206,17 +221,17 @@ export async function confirmAndInstallDesktopUpdate(): Promise<void> {
 async function installDesktopUpdate(expectedVersion: string): Promise<void> {
   const info = desktopUpdateInfo()
   if (info?.version !== expectedVersion || info.downloadedBytes === undefined) {
-    throw new Error("No verified desktop update is ready to install")
+    throw new DesktopUpdatePayloadError("downloadedBytes")
   }
-  setDesktopUpdateError("")
+  setOperationError(undefined)
   try {
     await getHostTransport().native({ kind: "desktopUpdate.install", expectedVersion: info.version })
   } catch (error) {
-    setDesktopUpdateError(errorMessage(error))
+    setOperationError(() => error)
     const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
     if (code !== "DESKTOP_UPDATE_SHUTDOWN_FAILED" && code !== "DESKTOP_UPDATE_INSTALL_FAILED") {
       const stale = desktopUpdateInfo()
-      if (stale) setDesktopUpdateInfo({ ...stale, downloadedBytes: undefined })
+      if (stale) publishUpdateInfo({ ...stale, downloadedBytes: undefined }, desktopUpdateCheck().checkedAt!)
       setDesktopUpdateProgress(null)
     }
   }

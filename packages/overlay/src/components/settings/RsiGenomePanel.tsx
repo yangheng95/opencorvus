@@ -1,6 +1,6 @@
 import { createStore } from "solid-js/store"
 import { Key } from "@solid-primitives/keyed"
-import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { createTwoFilesPatch } from "diff"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
@@ -10,6 +10,7 @@ import { openRsiGatewayConversation } from "../../services/rsi-gateway-conversat
 import { liveProactiveOpportunities, syncLiveProactiveOverview } from "../../services/rsi-proactive-bubbles"
 import {
   rsiDockNavigation,
+  setRsiDockProjection,
   rsiDockOpen,
   rsiProactiveBubblesEnabled,
   setRsiProactiveBubblesEnabled,
@@ -413,6 +414,7 @@ export default function RsiGenomePanel() {
   const [saving, setSaving] = createSignal<string>()
   let editorView: RsiViewIdentity | undefined
   let logsSequence = 0
+  let logsController: AbortController | undefined
   let lastHandledNavNonce = 0
   const [expandedLogIds, setExpandedLogIds] = createSignal<Record<string, boolean>>({})
   const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
@@ -451,10 +453,12 @@ export default function RsiGenomePanel() {
   }
   let diffRequestSeq = 0
   let assetRequestSeq = 0
+  let assetRead: AbortController | undefined
 
   function switchScope(next: RsiScope) {
     if (next === effectiveScope()) return
     diffRequestSeq++
+    assetRead?.abort()
     assetRequestSeq++
     batch(() => {
       setScope(next)
@@ -475,6 +479,7 @@ export default function RsiGenomePanel() {
   }
 
   onCleanup(() => {
+    assetRead?.abort()
     ++assetRequestSeq
     ++diffRequestSeq
     ++logsSequence
@@ -492,6 +497,7 @@ export default function RsiGenomePanel() {
     setSaving()
     setConflict()
     editorView = undefined
+    assetRead?.abort()
     assetRequestSeq++
     setAssetState({ status: "idle" })
   })
@@ -554,6 +560,8 @@ export default function RsiGenomePanel() {
     const pointer = activePointer()
     if (!pointer) return
     const filter = logActionFilter()
+    logsController?.abort()
+    const controller = logsController = new AbortController()
     const request = view(++logsSequence)
     setLogsBusy(true)
     setLogError(false)
@@ -561,6 +569,7 @@ export default function RsiGenomePanel() {
       const page = await fetchRsiLogs({
         scope: pointer.scope,
         projectID: request.projectID,
+        signal: controller.signal,
         beforeSeq: cursor,
         action: filter === "all" ? undefined : filter,
         limit: 50,
@@ -576,12 +585,20 @@ export default function RsiGenomePanel() {
     }
   }
 
+  const resourceKey = createMemo(() => activePointer() && JSON.stringify([projectDirectory(), view(0)]))
+  const logWindow = createMemo(() => settingsOpen() && devOpen() && logsOpen() && resourceKey()
+    ? JSON.stringify([resourceKey(), logActionFilter()]) : undefined)
   createEffect(() => {
-    if (!activePointer() || !settingsOpen() || !devOpen() || !logsOpen()) return
-    logActionFilter()
+    const key = logWindow()
+    onCleanup(() => {
+      ++logsSequence
+      logsController?.abort()
+    })
+    setLogsBusy(false)
     setFilteredLogs([])
     setBeforeSeq(null)
-    void loadLogs()
+    setExpandedLogIds({})
+    if (key) untrack(() => void loadLogs())
   })
 
   const activeInventory = createMemo(() => {
@@ -630,7 +647,20 @@ export default function RsiGenomePanel() {
       })
   }
 
+  createEffect(() => {
+    const key = resourceKey()
+    untrack(() => {
+      const state = assetState()
+      if (state.status === "idle") return
+      if (!key) return closeEditor()
+      if (state.status === "ready" && saving()) return
+      openAssetEditor(state.status === "ready" ? state.asset.path : state.path)
+    })
+  })
+
   function openAssetEditor(path: string) {
+    assetRead?.abort()
+    assetRead = new AbortController()
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
     const request = view(++assetRequestSeq)
@@ -642,6 +672,7 @@ export default function RsiGenomePanel() {
       path,
       projectID: request.projectID,
       authority,
+      signal: assetRead.signal,
     })
       .then((asset) => {
         if (!current(request, assetRequestSeq)) return
@@ -667,6 +698,7 @@ export default function RsiGenomePanel() {
   }
 
   function closeEditor() {
+    assetRead?.abort()
     assetRequestSeq++
     editorView = undefined
     setSaving()
@@ -682,8 +714,7 @@ export default function RsiGenomePanel() {
       path: asset.path,
       authority: { revision: request.authorityRevision },
     })
-    if (request.requestSequence !== assetRequestSeq || !isApiAuthorityCurrent({ revision: request.authorityRevision }))
-      return
+    if (!current(request, assetRequestSeq)) return
     setConflict(latest)
     setSaving()
     refresh()
@@ -754,7 +785,7 @@ export default function RsiGenomePanel() {
     if (state.status !== "ready" || !id || !op) return
     if (op.state === "conflict") {
       setSaving()
-      void reviewLatest(state.asset).catch(() => setActionBanner({ tone: "error", title: t("rsi.action_failed") }))
+      void reviewLatest(state.asset).catch(() => setActionBanner({ tone: "error", titleKey: "rsi.action_failed" }))
     } else if (["activated", "staged", "promoted"].includes(op.state)) {
       if (editorView) drafts.delete(draftKey(editorView, state.asset.path))
       closeEditor()
@@ -765,9 +796,13 @@ export default function RsiGenomePanel() {
   })
 
   createEffect(() => {
-    const data = readyData()
-    if (!data) return
-    syncLiveProactiveOverview(data, effectiveScope(), projectDirectory())
+    if (!rsiDockOpen()) return
+    const accepted = overviewState()
+    if (accepted.status !== "ready" || !readyData()) {
+      setRsiDockProjection(undefined)
+      return
+    }
+    syncLiveProactiveOverview(accepted.data, accepted.scope, accepted.directory, accepted.authorityRevision)
   })
 
   createEffect(() => {

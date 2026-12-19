@@ -14,7 +14,9 @@ export type { TerminalProfileInfo, TerminalProfileList, PtySessionInfo, PtyOutpu
 export type TerminalProfileIcon = TerminalProfileInfo["icon"]
 
 export interface TerminalTabRuntimeState {
-  status: "starting" | "running" | "exited" | "error"
+  status: "starting" | "running" | "disconnected" | "exited" | "error"
+  directory?: string
+  authority?: ApiAuthority
   title?: string
   profileID?: string
   profileIcon?: IconName
@@ -46,7 +48,7 @@ export function clearTerminalTabState(tabID: string): void {
 export function runningTerminalTabCount(): number {
   let count = 0
   for (const state of Object.values(terminalTabStates())) {
-    if (state.status === "running" || state.status === "starting") count += 1
+    if (state.status === "running" || state.status === "starting" || state.status === "disconnected") count += 1
   }
   return count
 }
@@ -88,21 +90,33 @@ export function parsePtyOutputEvent(raw: string): PtyOutputEvent | null {
   }
 }
 
-/**
- * Extract the real shell process exit code from a PTY SSE `exit` event.
- * Backend PTY streams carry WebSocket close codes in `event.code` (e.g. `1000`
- * or `4405`) while encoding the process exit status in `event.reason`
- * (`"PTY host exited with code 0"`).
- */
-export function resolvePtyProcessExitCode(event: { code: number; reason: string }): number | null {
-  const match = event.reason.match(/exited with code (-?\d+)/i)
-  if (match) {
-    const parsed = Number.parseInt(match[1]!, 10)
-    if (Number.isSafeInteger(parsed)) return parsed
+export interface TerminalLaunch {
+  ptyID: string
+  directory: string
+  authority: ApiAuthority
+  launchEpoch: number
+  exited: boolean
+}
+
+export function ownsTerminalInput(target: TerminalLaunch | undefined, active: TerminalLaunch | undefined, epoch: number) {
+  return !!target && target === active && !target.exited && target.launchEpoch === epoch &&
+    target.authority.revision === captureApiAuthority().revision
+}
+
+// The stream also emits an exit envelope on transport closure. Only the
+// host's process-exit close code is authoritative without a status read.
+export function terminalStreamOutcome(event?: { code: number; reason: string }, remoteStatus?: PtySessionInfo["status"]) {
+  if (event?.code === 4405 || remoteStatus === "exited") {
+    return { status: "exited" as const, exitCode: event ? resolvePtyProcessExitCode(event) : null }
   }
-  if (event.code === 1000 || event.code === 1001) return 0
-  if (event.code >= 4000 && event.code <= 4999) return null
-  return Number.isSafeInteger(event.code) ? event.code : null
+  return { status: "disconnected" as const, exitCode: null }
+}
+
+export function resolvePtyProcessExitCode(event: { code: number; reason: string }): number | null {
+  const match = event.reason.match(/^PTY host exited with code (-?\d+)$/)
+  if (event.code !== 4405 || !match) return null
+  const code = Number(match[1])
+  return Number.isSafeInteger(code) ? code : null
 }
 
 export async function loadTerminalProfiles(

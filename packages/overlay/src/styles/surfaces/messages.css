@@ -4226,23 +4226,6 @@ body > canvas.hiddenCanvasElement {
   color: var(--accent-fg);
 }
 
-.msg-transcript-disclosure__marker {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--transcript-activity-icon-size);
-  height: var(--transcript-activity-icon-size);
-  color: inherit;
-  opacity: 0.56;
-  transition: opacity var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.msg-work-details > .oc-button[data-ui="work-details-toggle"]:is(:hover, :focus-visible) .msg-transcript-disclosure__marker,
-.msg-work-details[data-expanded="true"] > .oc-button[data-ui="work-details-toggle"] .msg-transcript-disclosure__marker {
-  opacity: 1;
-}
-
 .msg-transcript-disclosure__label {
   min-width: 0;
   overflow: hidden;
@@ -4263,7 +4246,6 @@ body > canvas.hiddenCanvasElement {
   opacity: 0.78;
 }
 
-.msg-transcript-disclosure__marker .oc-icon,
 .msg-work-details__tool-icon .oc-icon {
   --oc-icon-render-size: var(--transcript-activity-icon-size);
 }
