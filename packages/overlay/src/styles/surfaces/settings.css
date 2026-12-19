@@ -2599,11 +2599,27 @@ button.release-notes-row:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.about-hero > p {
+.about-hero__statement {
+  display: grid;
+  gap: var(--ui-gap-xs);
   max-width: calc(700px * var(--ui-scale));
+}
+
+.about-hero__slogan,
+.about-hero__note {
   margin: 0;
-  color: var(--text-soft);
-  font-size: var(--ui-font-body);
+}
+
+.about-hero__slogan {
+  color: var(--text-strong);
+  font-size: var(--ui-font-reading);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-normal);
+}
+
+.about-hero__note {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
 }
 

@@ -605,7 +605,10 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
                   {t("about.rt_overlay")} · v{OVERLAY_VERSION}
                 </span>
               </div>
-              <p>{t("about.self_built")}</p>
+              <div class="about-hero__statement">
+                <p class="about-hero__slogan">{t("about.slogan")}</p>
+                <p class="about-hero__note">{t("about.self_built")}</p>
+              </div>
               <nav class="about-hero__links" aria-label={t("about.links")}>
                 <For each={ABOUT_LINKS}>
                   {(link) => (

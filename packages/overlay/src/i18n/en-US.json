@@ -137,6 +137,7 @@
   "about.runtime_browser": "Browser",
   "about.runtime_tauri": "Tauri Desktop",
   "about.runtime_type": "Runtime Type",
+  "about.slogan": "A native RSI long-horizon task harness that optimizes your AI workflow.",
   "about.self_built": "OpenCorvus is an independent harness built from the ground up without using another harness as its foundation.",
   "about.product_label": "Desktop workspace",
   "about.source_code": "Source code",
