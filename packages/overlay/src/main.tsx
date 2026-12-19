@@ -216,11 +216,9 @@ import {
   rsiDockExpanded,
   rsiDockOpen,
   rsiDockWidth,
-  setRsiDockExpanded,
   setRsiDockWidth,
-  toggleRsiDockExpanded,
 } from "./store/rsi-dock"
-import { toggleRsiDock } from "./services/rsi-dock-control"
+import { toggleRsiDock, toggleRsiDockExpanded } from "./services/rsi-dock-control"
 import { dialogStore } from "./store/dialog"
 import { selectTask, cancelTask, setTaskArchived, renameTask, downloadTaskProjectArchive } from "./services/task"
 import { canComposeChat, stopChatRequest } from "./services/chat"
@@ -5170,7 +5168,7 @@ window.addEventListener(
         (activeEl instanceof HTMLElement && activeEl.isContentEditable)
       if (!inSearchOrInput) {
         e.preventDefault()
-        if (rsiDockExpanded()) setRsiDockExpanded(false)
+        if (rsiDockExpanded()) toggleRsiDockExpanded()
         if (rightDockExpanded()) setRightDockExpanded(false)
         return
       }

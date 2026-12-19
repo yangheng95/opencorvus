@@ -32,6 +32,7 @@ import {
 } from "../services/rsi-proactive-bubbles"
 import { appStore } from "../store/app"
 import { messageStore } from "../store/messages"
+import { rsiDockExpanded, rsiDockOpen } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { localeTag, t } from "../utils/i18n"
 import RsiLineageView from "./settings/RsiLineageView"
@@ -91,17 +92,16 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
   function openInDock() {
     const opp = props.opportunity
     const s = spec()
+    dismissProactiveOpportunity(opp)
     void openRsiDock({
       scope: opp.scope,
       projectDirectory: opp.projectDirectory || activeProjectDirectory().trim() || undefined,
       subTab: s.targetSubTab,
     })
-    finishDismiss()
   }
 
   async function runPrimaryAction() {
     const opp = props.opportunity
-    const s = spec()
     if (opp.preview) {
       openInDock()
       return
@@ -118,7 +118,8 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
         authority,
       })
       const pointer = opp.scope === "project" ? overview.project : overview.global
-      if (!pointer) {
+      if (!isApiAuthorityCurrent(authority) || activeProjectDirectory().trim() !== opp.projectDirectory) return
+      if (!pointer || pointer.scopeKey !== opp.scopeKey) {
         openInDock()
         return
       }
@@ -138,12 +139,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
         await triggerRsiEvolution({ ...base, mode: "prune" })
       }
       wakeInbox()
-      void openRsiDock({
-        scope: pointer.scope,
-        projectDirectory: opp.projectDirectory || activeProjectDirectory().trim() || undefined,
-        subTab: s.targetSubTab,
-      })
-      finishDismiss()
+      if (isApiAuthorityCurrent(authority) && activeProjectDirectory().trim() === opp.projectDirectory) openInDock()
     } catch {
       setErrorText(t("rsi.action_failed"))
     } finally {
@@ -184,6 +180,9 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               <Badge tone={spec().tone} size="sm">
                 {t(spec().badgeKey)}
               </Badge>
+              <Badge tone="neutral" size="sm">
+                {props.opportunity.scope === "project" ? t("rsi.scope.project") : t("rsi.scope.global")}
+              </Badge>
               <Show when={props.opportunity.preview}>
                 <Badge tone="neutral" size="sm">
                   {t("rsi.proactive.preview_badge")}
@@ -211,17 +210,6 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
             <Button
               type="button"
               size="sm"
-              variant="solid"
-              tone="accent"
-              disabled={busy()}
-              data-ui="rsi-proactive-primary-action"
-              onClick={() => void runPrimaryAction()}
-            >
-              {t(spec().primaryActionKey)}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
               variant="ghost"
               tone="neutral"
               disabled={busy()}
@@ -229,6 +217,17 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               onClick={openInDock}
             >
               {t(spec().secondaryActionKey)}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="solid"
+              tone="accent"
+              disabled={busy()}
+              data-ui="rsi-proactive-primary-action"
+              onClick={() => void runPrimaryAction()}
+            >
+              {t(spec().primaryActionKey)}
             </Button>
           </div>
         </div>
@@ -494,6 +493,7 @@ export function RsiEvolutionBubbleHost() {
       syncLiveProactiveOverview(null, "global", "")
       return
     }
+    if (rsiDockOpen()) return
     const dir = activeProjectDirectory().trim()
     const preferredScope = dir ? "project" : "global"
     rsiRevision()
@@ -516,11 +516,19 @@ export function RsiEvolutionBubbleHost() {
 
   const critical = createMemo(() => rsiInbox().items.filter(pinned))
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
-  const proactive = createMemo(() => activeProactiveOpportunity())
+  const proactive = createMemo(() => {
+    const opportunity = activeProactiveOpportunity()
+    if (opportunity?.preview || opportunity?.projectDirectory === activeProjectDirectory().trim()) return opportunity
+    return null
+  })
 
   return (
     <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length || proactive()}>
-      <section class="rsi-evolution-bubble-stack" aria-label={t("rsi.bubble.region_label")}>
+      <section
+        class="rsi-evolution-bubble-stack"
+        aria-label={t("rsi.bubble.region_label")}
+        data-expanded={String(rsiDockExpanded())}
+      >
         <Show when={rsiSyncError()}>
           <div class="rsi-evolution-bubble">{t("rsi.event.retry")}</div>
         </Show>

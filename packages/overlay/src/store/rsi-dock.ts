@@ -75,10 +75,6 @@ export function setRsiDockExpanded(expanded: boolean): void {
   })
 }
 
-export function toggleRsiDockExpanded(): void {
-  setRsiDockExpanded(!rsiDockExpanded())
-}
-
 export function setRsiDockWidth(width: number): void {
   if (!Number.isFinite(width) || width <= 0) return
   setRsiDockWidthSignal(Math.round(width))

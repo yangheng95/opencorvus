@@ -1,16 +1,13 @@
 import { createComponent, createMemo, createResource, createSignal, ErrorBoundary, Show, Suspense } from "solid-js"
-import { closeRsiDock } from "../services/rsi-dock-control"
+import { closeRsiDock, toggleRsiDockExpanded } from "../services/rsi-dock-control"
 import { formatErrorDetails } from "../services/diagnostics"
+import { activeProjectDirectory } from "../services/project-directory"
 import { appStore } from "../store/app"
 import { messageStore } from "../store/messages"
-import {
-  rsiDockExpanded,
-  rsiDockLiveStatus,
-  rsiDockOpen,
-  toggleRsiDockExpanded,
-} from "../store/rsi-dock"
+import { rsiDockExpanded, rsiDockLiveStatus, rsiDockOpen } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { t } from "../utils/i18n"
+import { projectLedgerDisplayName } from "../utils/project-directory"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -55,6 +52,16 @@ export function RsiRightDock() {
   const connection = createMemo(() => connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status)
   const online = () => connection() === "online"
   const badge = createMemo(() => shortGatewayStatus(rsiDockLiveStatus().reason, online(), connection()))
+  const target = createMemo(() => {
+    const scope = rsiDockLiveStatus().scope
+    if (scope === "global") return t("rsi.scope.global")
+    if (scope !== "project") return ""
+    return projectLedgerDisplayName({
+      directory: activeProjectDirectory(),
+      unknownName: t("task.project.unknown"),
+      implicitProjectName: t("work_ledger.implicit_project_row"),
+    })
+  })
 
   return (
     <div class="rsi-dock-shell" data-ui="rsi-right-dock" data-expanded={String(rsiDockExpanded())}>
@@ -67,7 +74,13 @@ export function RsiRightDock() {
           >
             <Icon name="git-fork" size="medium" />
           </span>
-          <strong class="rsi-dock-header__label oc-surface-header__title">{t("rsi.title")}</strong>
+          <strong
+            class="rsi-dock-header__label oc-surface-header__title"
+            title={rsiDockLiveStatus().scope === "project" ? activeProjectDirectory() : target()}
+          >
+            {t("rsi.title")}
+            <Show when={target()}>{(label) => <span class="rsi-dock-target">{label()}</span>}</Show>
+          </strong>
           <Badge tone={badge().tone} size="sm" data-ui="rsi-dock-status-badge">
             {badge().label}
           </Badge>

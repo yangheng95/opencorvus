@@ -1,5 +1,7 @@
-import { createMemo, createSignal, Show } from "solid-js"
-import type { RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "../../services/rsi-genome"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { isWorkspaceRelativeFile } from "@opencorvus-ai/util/workspace-file"
+import type { RsiEvolveResponse, RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "../../services/rsi-genome"
+import { pending } from "./rsi-control"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
@@ -17,11 +19,22 @@ function sourceLabel(source: Source) {
 
 export default function RsiQualification(props: {
   sources: Source[]
+  operations: RsiOverviewResponse["operations"]
   scope: RsiScope
-  busy: boolean
-  submit: (input: Qualification) => Promise<void>
+  busyAction: string | null
+  submit: (input: Qualification) => Promise<RsiEvolveResponse | void>
 }) {
   const [selected, select] = createSignal("")
+  const [submitted, setSubmitted] = createSignal<{ id: string; source: string }>()
+  // A queued qualification can still fail the asynchronous snapshot check.
+  createEffect(() => {
+    const draft = submitted()
+    if (!draft) return
+    const op = props.operations.find((op) => op.operationID === draft.id)
+    if (!op || pending(op)) return
+    if (op.state === "failed" || op.state === "rejected" || op.state === "conflict") select(draft.source)
+    setSubmitted()
+  })
   const source = createMemo(() => props.sources.find((s) => s.occurrenceID === selected()))
   const [family, setFamily] = createSignal("")
   const [file, setFile] = createSignal("")
@@ -35,26 +48,21 @@ export default function RsiQualification(props: {
       { value: "ood_holdout", label: t("rsi.qualify.ood") },
       { value: "meta_holdout", label: t("rsi.qualify.meta") },
     ] as const
-  const validRelativePath = createMemo(() => {
-    const raw = file().trim()
-    if (!raw || raw.includes("\0")) return false
-    if (raw.startsWith("/") || raw.startsWith("\\") || /^[A-Za-z]:/.test(raw)) return false
-    const segments = raw.split(/[\\/]+/)
-    return segments.every((seg) => seg !== "" && seg !== "." && seg !== "..")
-  })
-  const artifact = createMemo(() => {
-    if (!validRelativePath() || !expected().length) return
+  const path = createMemo(() => file().trim().replaceAll("\\", "/"))
+  const invalidPath = () => file().length > 0 && !isWorkspaceRelativeFile(path())
+  const content = createMemo<unknown>(() => {
+    if (format() === "text") return expected()
     try {
-      const content: unknown = format() === "json" ? JSON.parse(expected()) : expected()
-      return JSON.stringify({ path: file().trim().replaceAll("\\", "/"), format: format(), content })
+      return JSON.parse(expected())
     } catch {
-      return
+      return undefined
     }
   })
+  const invalidContent = () => expected().length > 0 && content() === undefined
   const request = createMemo((): Qualification | undefined => {
     const item = source()
-    const ref = artifact()
-    if (!item?.initialTree || !family().trim() || !validRelativePath() || !ref) return
+    if (!item?.initialTree || !family().trim() || !path() || invalidPath() || !expected() || invalidContent()) return
+    const ref = JSON.stringify({ path: path(), format: format(), content: content() })
     return {
       sourceOccurrenceIDs: [item.occurrenceID],
       authorized: true,
@@ -80,7 +88,7 @@ export default function RsiQualification(props: {
           <span>{t("rsi.qualify.title")}</span>
         </span>
       </Disclosure.Trigger>
-      <Disclosure.Content class="rsi-qualification-body">
+      <Disclosure.Content class="rsi-qualification-body" inert={props.busyAction === "qualify"}>
         <p class="rsi-genome-item-summary">{t("rsi.reason.sourceHelp")}</p>
         <Show when={props.sources.length} fallback={<p class="rsi-genome-item-summary">{t("rsi.qualify.empty")}</p>}>
           <SelectField
@@ -89,6 +97,7 @@ export default function RsiQualification(props: {
             ariaLabel={t("rsi.qualify.source")}
             placeholder={t("rsi.qualify.source")}
             onChange={(value) => {
+              setSubmitted()
               select(value)
               setFile("")
               setExpected("")
@@ -115,9 +124,12 @@ export default function RsiQualification(props: {
                       }}
                     />
                   </div>
-                  <TextField.Root size="sm" invalid={Boolean(file().trim()) && !validRelativePath()}>
+                  <TextField.Root size="sm" invalid={invalidPath()}>
                     <TextField.Label>{t("rsi.qualify.path")}</TextField.Label>
                     <TextField.Input value={file()} onInput={(e) => setFile(e.currentTarget.value)} />
+                    <Show when={invalidPath()}>
+                      <TextField.ErrorMessage role="alert">{t("rsi.qualify.invalid_path")}</TextField.ErrorMessage>
+                    </Show>
                   </TextField.Root>
                   <div class="rsi-qualify-field">
                     <span class="rsi-genome-stat-label">{t("rsi.qualify.format")}</span>
@@ -132,15 +144,13 @@ export default function RsiQualification(props: {
                     />
                   </div>
                 </div>
-                <TextField.Root size="sm">
+                <TextField.Root size="sm" invalid={invalidContent()}>
                   <TextField.Label>{t("rsi.qualify.content")}</TextField.Label>
                   <TextField.TextArea rows={4} value={expected()} onInput={(e) => setExpected(e.currentTarget.value)} />
+                  <Show when={invalidContent()}>
+                    <TextField.ErrorMessage role="alert">{t("rsi.qualify.invalid")}</TextField.ErrorMessage>
+                  </Show>
                 </TextField.Root>
-                <Show when={expected() && !artifact()}>
-                  <p class="rsi-qualify-error" role="alert">
-                    {t("rsi.qualify.invalid")}
-                  </p>
-                </Show>
                 <p class="rsi-genome-item-summary">{t("rsi.qualify.consent")}</p>
                 <div class="rsi-genome-item-actions">
                   <Button
@@ -148,10 +158,14 @@ export default function RsiQualification(props: {
                     size="sm"
                     variant="solid"
                     tone="accent"
-                    disabled={props.busy || !request()}
-                    onClick={() => {
+                    disabled={!!props.busyAction || !request()}
+                    onClick={async () => {
                       const input = request()
-                      if (input) void props.submit(input)
+                      if (!input) return
+                      const op = await props.submit(input)
+                      if (!op) return
+                      if (pending(op)) setSubmitted({ id: op.operationID, source: selected() })
+                      if (pending(op) || op.state === "done") select("")
                     }}
                   >
                     {props.scope === "global" ? t("rsi.qualify.global") : t("rsi.qualify.project")}

@@ -61,7 +61,12 @@ export function reasonLabel(reason: string) {
     case "rubric_inconclusive":
       return t("rsi.reason.review")
     case "activated":
+    case "promoted":
       return t("rsi.operation.activated")
+    case "approval_rejected":
+      return t("rsi.reason.declined")
+    case "budget_ledger_inconsistent":
+      return t("rsi.reason.ledger")
     case "approval_required":
       return t("rsi.operation.staged")
     case "policy_updated":
@@ -167,6 +172,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   const [actionBanner, setActionBanner] = createSignal<{
     tone: "info" | "warning" | "error"
     title: string
+    message?: string
     detail?: string
   } | null>(null)
 
@@ -176,7 +182,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     setActionBanner({
       tone: outcomeTone(op),
       title: outcomeTitle(op.state) + " · " + op.operationID.slice(0, 8),
-      detail: operationDetail(op),
+      message: operationDetail(op),
     })
   }
   const effectiveScope = createMemo<RsiScope>(() => {
@@ -264,12 +270,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     return { scope: requested, projectID: ptr.projectID, expected: ptr.deployment }
   }
 
-  async function runAction(
-    label: string,
-    task: () => Promise<
-      RsiEvolveResponse | string | { tone: "info" | "warning" | "error"; title: string; detail?: string } | void
-    >,
-  ) {
+  async function runAction(label: string, task: () => Promise<RsiEvolveResponse | void>) {
     if (busyAction()) return
     const action = ++actionSequence
     trackedOperation = undefined
@@ -278,13 +279,9 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     try {
       const outcome = await task()
       if (action !== actionSequence) return
-      if (typeof outcome === "string" && outcome) {
-        setActionBanner({ tone: "info", title: outcome })
-      } else if (outcome && typeof outcome === "object") {
-        if ("operationID" in outcome) showOperation(outcome)
-        else setActionBanner(outcome)
-      }
+      if (outcome) showOperation(outcome)
       refresh()
+      return outcome
     } catch (error) {
       if (action !== actionSequence) return
       if (error instanceof ApiError && error.status === 409) refresh()

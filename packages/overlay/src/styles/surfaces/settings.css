@@ -5862,6 +5862,7 @@ button.release-notes-row:focus-visible {
 
 .rsi-qualification-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-md);
   padding: 0 var(--ui-gap-xl) var(--ui-gap-xl);
   border-top: var(--oc-border-width) solid var(--divider-soft);
@@ -5870,12 +5871,14 @@ button.release-notes-row:focus-visible {
 
 .rsi-qualify-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(calc(240px * var(--ui-scale)), 1fr));
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(240px * var(--ui-scale))), 1fr));
   gap: var(--ui-gap-md);
 }
 
 .rsi-qualify-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: end;
   gap: var(--ui-gap-xs);
 }
@@ -6181,9 +6184,15 @@ button.release-notes-row:focus-visible {
   padding-inline: var(--ui-gap-md);
 }
 
+.rsi-dock-body .rsi-explorer-group {
+  min-block-size: 100cqh;
+  align-content: start;
+}
+
 .rsi-dock-body .rsi-explorer-group .oc-tabs {
-  overflow-x: auto;
-  scrollbar-width: thin;
+  display: flex;
+  flex-wrap: wrap;
+  height: auto;
 }
 
 .rsi-proactive-cues-head {
@@ -6302,6 +6311,7 @@ button.release-notes-row:focus-visible {
   bottom: var(--ui-gap-xl);
   z-index: var(--ui-z-toast);
   display: grid;
+  grid-auto-rows: max-content;
   gap: var(--ui-gap-sm);
   width: min(calc(420px * var(--ui-scale)), calc(100vw - var(--ui-gap-xl) * 2));
   max-height: calc(74vh);
@@ -6309,6 +6319,10 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-3xs);
   pointer-events: none;
   transition: right var(--ui-duration-slow) var(--ui-timing-spring);
+}
+
+.rsi-evolution-bubble-stack[data-expanded="true"] > :not(.rsi-proactive-bubble) {
+  display: none;
 }
 
 .rsi-evolution-bubble {
@@ -6606,7 +6620,11 @@ button.release-notes-row:focus-visible {
   }
 }
 
-.rsi-pinned,
+.rsi-pinned {
+  display: grid;
+  gap: var(--ui-gap-sm);
+}
+
 .rsi-lineage-list,
 .rsi-operation-details details {
   display: grid;

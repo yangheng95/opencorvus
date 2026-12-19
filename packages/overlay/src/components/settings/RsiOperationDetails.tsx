@@ -1,12 +1,16 @@
 import { Key } from "@solid-primitives/keyed"
 import { For, Show, createResource, createSignal } from "solid-js"
-import { fetchRsiOperation, type RsiEvolveResponse } from "../../services/rsi-genome"
+import { fetchRsiOperation, type RsiEvolveResponse, type RsiOverviewResponse } from "../../services/rsi-genome"
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
 
-export default function RsiOperationDetails(props: { id: string; revision?: RsiEvolveResponse }) {
+export default function RsiOperationDetails(props: {
+  id: string
+  revision?: RsiEvolveResponse | RsiOverviewResponse["plans"][number]
+  planID?: string
+}) {
   const [open, setOpen] = createSignal(false)
   const [data] = createResource(
     () => (open() ? { id: props.id, authority: captureApiAuthority(), revision: props.revision } : null),
@@ -53,15 +57,21 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
               </Show>
               <div class="rsi-trace-billing-row">
                 <strong>
-                  {op().pendingMicro > 0
-                    ? t("rsi.operation.pending")
-                    : op().costMicro
-                      ? t("rsi.trace.settled")
-                      : op().charges.some((c) => c.micro === 0)
-                        ? t("rsi.trace.free")
-                        : t("rsi.trace.unbilled")}{" "}
-                  · {micro(op().costMicro)} {op().pendingMicro ? "+ " + micro(op().pendingMicro) : ""}
+                  {t("rsi.trace.recordedCost", { amount: micro(op().costMicro) })}
                 </strong>
+                <Show when={op().pendingMicro > 0}>
+                  <span>{t("rsi.operation.pending")} · {micro(op().pendingMicro)}</span>
+                </Show>
+                <Show when={op().charges.length > 0}>
+                  <span>{t("rsi.trace.related")}</span>
+                  <For each={Array.from(Map.groupBy(op().charges, (call) => call.state))}>
+                    {([state, calls]) => (
+                      <span>
+                        {t(`rsi.trace.${state}`)} · {calls.length.toLocaleString(localeTag())}
+                      </span>
+                    )}
+                  </For>
+                </Show>
                 <Show
                   when={
                     op().evaluation?.meta as { state: string; changes?: { base: number; candidate: number } } | undefined
@@ -100,7 +110,7 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
               </details>
               <Key each={op().plans} by="id">
                 {(plan) => (
-                  <details class="rsi-trace-disclosure">
+                  <details class="rsi-trace-disclosure" open={plan().id === props.planID}>
                     <summary>
                       {t("rsi.trace.plan")} · {t(`rsi.trace.${plan().purpose}`)} · {t(`rsi.plan.${plan().state}`)} ·{" "}
                       {plan().id}

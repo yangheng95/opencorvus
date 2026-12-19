@@ -16,6 +16,7 @@ import {
   rsiDockOpen,
   rsiProactiveBubblesEnabled,
   setRsiProactiveBubblesEnabled,
+  type RsiDockSubTab,
 } from "../../store/rsi-dock"
 import {
   applyRsiSkillAction,
@@ -59,7 +60,7 @@ import RsiQualification from "./RsiQualification"
 import RsiLineageView from "./RsiLineageView"
 import RsiOperationDetails from "./RsiOperationDetails"
 import { matchesSearchTerms } from "../../services/text-search"
-import { localeTag, t } from "../../utils/i18n"
+import { localeTag, t, tc } from "../../utils/i18n"
 import { Badge, type BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
@@ -83,7 +84,6 @@ type AssetEditorState =
   | { status: "error"; path: string; error: unknown }
   | { status: "ready"; asset: RsiAssetContentResponse }
 
-type SubTab = "skills" | "expert_squads" | "generations" | "assets" | "operations" | "friction" | "logs"
 
 const ALL_MODULES: readonly RsiAssetKind[] = ["prompt", "skill", "expert_squad", "micro_tool", "hook", "meta"]
 
@@ -360,6 +360,12 @@ function operationBadgeTone(state: RsiEvolveOutcome): BadgeTone {
   }
 }
 
+function revealSection(heading: HTMLDivElement) {
+  queueMicrotask(() => {
+    if (heading.isConnected) heading.scrollIntoView({ block: "start" })
+  })
+}
+
 function frictionSeverityLabel(severity: RsiFrictionCluster["severity"]): string {
   switch (severity) {
     case "high":
@@ -377,7 +383,8 @@ export default function RsiGenomePanel() {
     overviewState, readyData, activePointer, effectiveScope, setScope, refresh,
     busyAction, actionBanner, setActionBanner, runAction, identity, setLearning, curate,
   } = createRsiControl(projectDirectory, rsiDockOpen)
-  const [subTab, setSubTab] = createSignal<SubTab>("skills")
+  const [subTab, setSubTab] = createSignal<RsiDockSubTab>("skills")
+  const [explorer, setExplorer] = createSignal<HTMLDivElement>()
   const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
   const [selectedModules, setSelectedModules] = createSignal<RsiAssetKind[]>([...ALL_MODULES])
   const [logActionFilter, setLogActionFilter] = createSignal<RsiAuditAction | "all">("all")
@@ -729,18 +736,23 @@ export default function RsiGenomePanel() {
   createEffect(() => {
     const nav = rsiDockNavigation()
     if (!nav || nav.nonce === lastHandledNavNonce) return
-    lastHandledNavNonce = nav.nonce
     const currentDir = projectDirectory()
-    if (nav.scope === "project" && currentDir && (!nav.projectDirectory || nav.projectDirectory === currentDir)) {
-      switchScope("project")
-    } else if (nav.scope === "global") {
-      switchScope("global")
+    if (nav.scope === "project" && (!currentDir || (nav.projectDirectory && nav.projectDirectory !== currentDir))) return
+    if (nav.scope && nav.scope !== effectiveScope()) {
+      switchScope(nav.scope)
+      return
     }
-    if (nav.subTab) setSubTab(nav.subTab)
-    if (nav.assetPath) {
-      setSubTab("assets")
-      openAssetEditor(nav.assetPath)
-    }
+    const tabs = explorer()
+    if (!activePointer() || !tabs) return
+    lastHandledNavNonce = nav.nonce
+    const target = nav.assetPath ? "assets" : nav.subTab
+    if (!target) return
+    queueMicrotask(() => {
+      if (!tabs.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
+      setSubTab(target)
+      revealSection(tabs)
+      if (nav.assetPath) openAssetEditor(nav.assetPath)
+    })
   })
 
   const liveScenarioIDs = createMemo(() => new Set(liveProactiveOpportunities().map((item) => item.id)))
@@ -928,8 +940,15 @@ export default function RsiGenomePanel() {
 
         <Show when={actionBanner()}>
           {(banner) => (
-            <Feedback tone={banner().tone} details={banner().detail}>
-              {banner().title}
+            <Feedback
+              ref={(node) => {
+                if (busyAction() === "qualify" || busyAction() === "reject") revealSection(node)
+              }}
+              tone={banner().tone}
+              title={banner().message ? banner().title : undefined}
+              details={banner().detail}
+            >
+              {banner().message || banner().title}
             </Feedback>
           )}
         </Show>
@@ -975,6 +994,11 @@ export default function RsiGenomePanel() {
           const inventory = () => activeInventory()!
           const data = () => readyData()!
           const activeOperations = createMemo(() => data().operations.filter(pending))
+          function approveStaged(candidateCommit: string) {
+            const stagedOperationID = pointer().stagedOperationID
+            if (stagedOperationID)
+              void runAction("promote", () => promoteRsiCommit({ ...identity(), stagedOperationID, candidateCommit }))
+          }
 
           return (
             <>
@@ -1042,20 +1066,24 @@ export default function RsiGenomePanel() {
                       <Button
                         type="button"
                         size="sm"
+                        variant="outline"
+                        tone="neutral"
+                        disabled={Boolean(busyAction())}
+                        onClick={() => {
+                          const id = pointer().stagedOperationID
+                          if (id) void runAction("reject", () => cancelRsiOperation(id, identity()))
+                        }}
+                      >
+                        {t("rsi.event.reject")}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
                         variant="solid"
                         tone="accent"
                         disabled={Boolean(busyAction())}
                         data-ui="rsi-promote-staged"
-                        onClick={() =>
-                          void runAction("promote", async () => {
-                            await promoteRsiCommit({
-                              ...identity(effectiveScope()),
-                              stagedOperationID: pointer().stagedOperationID!,
-                              candidateCommit: stagedSha(),
-                            })
-                            return t("rsi.staged.promoted")
-                          })
-                        }
+                        onClick={() => approveStaged(stagedSha())}
                       >
                         {t("rsi.staged.approve_promote")}
                       </Button>
@@ -1236,14 +1264,14 @@ export default function RsiGenomePanel() {
                                 const key = triggerKey()
                                 const parsed = triggerValues()
                                 if (!parsed) return
-                                await updateRsiPolicy({
+                                const op = await updateRsiPolicy({
                                   ...identity(effectiveScope()),
                                   minTriggerOccurrences: parsed.minOccurrences,
                                   minTriggerSignals: parsed.minSignals,
                                   cooldownHours: parsed.cooldownHours,
                                 })
-                                setTriggerDrafts(key, undefined)
-                                return t("rsi.policy.saved")
+                                if (op.state === "done") setTriggerDrafts(key, undefined)
+                                return op
                               })
                             }
                           >
@@ -1281,10 +1309,9 @@ export default function RsiGenomePanel() {
                           disabled={!!busyAction() || !pointer().autoEvolveEnabled}
                           aria-label={t("rsi.policy.projectActivation")}
                           onChange={(checked) =>
-                            void runAction("project-activation", async () => {
-                              await updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked })
-                              return t("rsi.policy.saved")
-                            })
+                            void runAction("project-activation", () =>
+                              updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked }),
+                            )
                           }
                         />
                       }
@@ -1309,13 +1336,9 @@ export default function RsiGenomePanel() {
                         data-ui="rsi-toggle-builtin-tools"
                         aria-label={t("rsi.policy.builtin_tools_label")}
                         onChange={(checked) =>
-                          void runAction("toggle-builtin-tools", async () => {
-                            await updateRsiPolicy({
-                              ...identity(effectiveScope()),
-                              allowBuiltinToolEvolution: checked,
-                            })
-                            return t("rsi.policy.saved")
-                          })
+                          void runAction("toggle-builtin-tools", () =>
+                            updateRsiPolicy({ ...identity(), allowBuiltinToolEvolution: checked }),
+                          )
                         }
                       />
                     }
@@ -1356,12 +1379,12 @@ export default function RsiGenomePanel() {
                                 const key = budgetKey()
                                 const parsed = budgetValue()
                                 if (parsed === undefined) return
-                                await updateRsiPolicy({
+                                const op = await updateRsiPolicy({
                                   ...identity(effectiveScope()),
                                   dailyBudgetUsd: parsed,
                                 })
-                                setBudget(key, undefined)
-                                return t("rsi.policy.saved")
+                                if (op.state === "done") setBudget(key, undefined)
+                                return op
                               })
                             }
                           >
@@ -1391,14 +1414,13 @@ export default function RsiGenomePanel() {
                           disabled={Boolean(busyAction()) || pointer().activeCommit === pointer().lastKnownGoodCommit}
                           data-ui="rsi-rollback-lkg"
                           onClick={() =>
-                            void runAction("rollback-lkg", async () => {
-                              await rollbackRsiGenome({
-                                ...identity(effectiveScope()),
-                                reason: t("rsi.rollback.done_lkg"),
+                            void runAction("rollback-lkg", () =>
+                              rollbackRsiGenome({
+                                ...identity(),
+                                reason: t("rsi.rollback.to_lkg"),
                                 targetActivationID: "last_known_good",
-                              })
-                              return t("rsi.rollback.done_lkg")
-                            })
+                              }),
+                            )
                           }
                         >
                           <Icon name="rotate-left" size="compact" />
@@ -1413,14 +1435,13 @@ export default function RsiGenomePanel() {
                           disabled={Boolean(busyAction())}
                           data-ui="rsi-rollback-factory"
                           onClick={() =>
-                            void runAction("rollback-factory", async () => {
-                              await rollbackRsiGenome({
-                                ...identity(effectiveScope()),
-                                reason: t("rsi.rollback.done_factory"),
+                            void runAction("rollback-factory", () =>
+                              rollbackRsiGenome({
+                                ...identity(),
+                                reason: t("rsi.rollback.to_factory"),
                                 targetActivationID: "factory",
-                              })
-                              return t("rsi.rollback.done_factory")
-                            })
+                              }),
+                            )
                           }
                         >
                           <Icon name="permission-workspace-auto" size="compact" />
@@ -1513,8 +1534,9 @@ export default function RsiGenomePanel() {
               <Show when={data().project}>
                 <RsiQualification
                   sources={data().replaySources}
+                  operations={data().operations}
                   scope={effectiveScope()}
-                  busy={!!busyAction()}
+                  busyAction={busyAction()}
                   submit={(qualification) =>
                     runAction("qualify", () => triggerRsiEvolution({ ...identity(), mode: "qualify", qualification }))
                   }
@@ -1527,8 +1549,8 @@ export default function RsiGenomePanel() {
                 description={t("rsi.explorer.description")}
               >
                 <SettingsSurface>
-                  <Tabs value={subTab()} onValueChange={(next) => setSubTab(next as SubTab)}>
-                    <TabList size="md" tone="neutral" data-ui="rsi-explorer-tabs">
+                  <Tabs value={subTab()} onValueChange={(next) => setSubTab(next as RsiDockSubTab)}>
+                    <TabList ref={setExplorer} size="md" tone="neutral" data-ui="rsi-explorer-tabs">
                       <Tab value="skills" size="md" tone="neutral" data-ui="rsi-tab-skills">
                         {t("rsi.tabs.skills")} ({data().skills.length.toLocaleString(localeTag())})
                       </Tab>
@@ -1900,16 +1922,7 @@ export default function RsiGenomePanel() {
                                         variant="solid"
                                         tone="accent"
                                         disabled={Boolean(busyAction())}
-                                        onClick={() =>
-                                          void runAction(`promote-${gen.commitSha}`, async () => {
-                                            await promoteRsiCommit({
-                                              ...identity(effectiveScope()),
-                                              stagedOperationID: pointer().stagedOperationID!,
-                                              candidateCommit: gen.commitSha,
-                                            })
-                                            return t("rsi.staged.promoted")
-                                          })
-                                        }
+                                        onClick={() => approveStaged(gen.commitSha)}
                                       >
                                         {t("rsi.staged.approve_promote")}
                                       </Button>
@@ -1924,14 +1937,13 @@ export default function RsiGenomePanel() {
                                         disabled={Boolean(busyAction())}
                                         data-ui={`rsi-rollback-commit-${gen.commitSha.slice(0, 8)}`}
                                         onClick={() =>
-                                          void runAction(`switch-${gen.commitSha}`, async () => {
-                                            await rollbackRsiGenome({
-                                              ...identity(effectiveScope()),
+                                          void runAction(`switch-${gen.commitSha}`, () =>
+                                            rollbackRsiGenome({
+                                              ...identity(),
                                               targetActivationID: gen.activationID!,
-                                              reason: `Rolled back to ${gen.title} (${shortSha(gen.commitSha)}) from version notes`,
-                                            })
-                                            return t("rsi.generation.switched")
-                                          })
+                                              reason: t("rsi.generation.restore", { version: shortSha(gen.commitSha) }),
+                                            }),
+                                          )
                                         }
                                       >
                                         <Icon name="rotate-left" size="compact" />
@@ -1998,7 +2010,7 @@ export default function RsiGenomePanel() {
                             >
                               {(diff) => (
                                 <>
-                                  <div class="rsi-genome-drawer-head">
+                                  <div ref={revealSection} class="rsi-genome-drawer-head">
                                     <strong>
                                       {t("rsi.generation.diff_heading", {
                                         base: shortSha(diff().baseCommitSha),
@@ -2107,7 +2119,7 @@ export default function RsiGenomePanel() {
                                 /(?:^|\/)prompts\/tools\/[^/]+\.txt$/.test(asset().path)
                               return (
                                 <>
-                                  <div class="rsi-genome-drawer-head">
+                                  <div ref={revealSection} class="rsi-genome-drawer-head">
                                     <div class="rsi-genome-item-title">
                                       <code>{asset().path}</code>
                                       <Badge tone={tierTone(asset().tier)}>{tierLabel(asset().tier)}</Badge>
@@ -2249,40 +2261,41 @@ export default function RsiGenomePanel() {
                               <strong>{t("rsi.operations.plans_heading")}</strong>
                             </div>
                             <div class="rsi-genome-card-list" data-ui="rsi-plans-list">
-                              <For each={data().plans}>
+                              <Key each={data().plans} by="id">
                                 {(plan) => (
                                   <article class="rsi-genome-item-card">
                                     <div class="rsi-genome-item-head">
                                       <div class="rsi-genome-item-title">
                                         <strong>{t("rsi.plan.label")}</strong>
-                                        <code class="rsi-mono-pill" title={plan.id}>
-                                          {plan.id.slice(0, 8)}
+                                        <code class="rsi-mono-pill" title={plan().id}>
+                                          {plan().id.slice(0, 8)}
                                         </code>
-                                        <Badge tone={plan.state === "passed" ? "ok" : "neutral"}>
-                                          {t(`rsi.plan.${plan.state}`)}
+                                        <Badge tone={plan().state === "passed" ? "ok" : "neutral"}>
+                                          {t(`rsi.plan.${plan().state}`)}
                                         </Badge>
                                       </div>
                                       <span class="rsi-genome-stat-meta">
                                         {t("rsi.plan.pairs", {
-                                          base: plan.base.toLocaleString(localeTag()),
-                                          candidate: plan.candidate.toLocaleString(localeTag()),
-                                          total: plan.total.toLocaleString(localeTag()),
+                                          base: plan().base.toLocaleString(localeTag()),
+                                          candidate: plan().candidate.toLocaleString(localeTag()),
+                                          total: plan().total.toLocaleString(localeTag()),
                                         })}
                                       </span>
                                     </div>
                                     <div class="rsi-genome-metrics-row">
-                                      <For each={plan.verifiers}>
+                                      <For each={plan().verifiers}>
                                         {(kind) => <Badge tone="neutral">{t(`rsi.verifier.${kind}`)}</Badge>}
                                       </For>
-                                      <Show when={plan.reason && plan.reason !== plan.state}>
-                                        <span title={plan.reason ?? undefined}>
-                                          {reasonLabel(plan.reason!) ?? t("rsi.reason.details")}
+                                      <Show when={plan().reason && plan().reason !== plan().state}>
+                                        <span title={plan().reason ?? undefined}>
+                                          {reasonLabel(plan().reason!) ?? t("rsi.reason.details")}
                                         </span>
                                       </Show>
                                     </div>
+                                    <RsiOperationDetails id={plan().operationID} planID={plan().id} revision={plan()} />
                                   </article>
                                 )}
-                              </For>
+                              </Key>
                             </div>
                           </section>
                         </Show>
@@ -2364,8 +2377,16 @@ export default function RsiGenomePanel() {
                                 </div>
                                 <p class="rsi-genome-item-summary">{cluster.summary}</p>
                                 <div class="rsi-genome-metrics-row">
-                                  <span>{t("rsi.friction.occurrences", { count: cluster.occurrences })}</span>
-                                  <span>{t("rsi.friction.projects", { count: cluster.projectCount })}</span>
+                                  <span>
+                                    {tc("rsi.friction.occurrences", cluster.occurrences, {
+                                      count: cluster.occurrences.toLocaleString(localeTag()),
+                                    })}
+                                  </span>
+                                  <span>
+                                    {tc("rsi.friction.projects", cluster.projectCount, {
+                                      count: cluster.projectCount.toLocaleString(localeTag()),
+                                    })}
+                                  </span>
                                   <code>{cluster.fingerprint.slice(0, 12)}</code>
                                 </div>
                               </article>
