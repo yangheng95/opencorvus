@@ -321,7 +321,10 @@ test("the frozen step ceiling is shared by workers of a task even for a free mod
       maxCacheWriteTokens: 0,
       maxMicroUsd: 0,
     }
+    expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual({ used: 0, limit: 1 })
     const held = RsiBudgetLedger.reserve(ctx, "orchestrator", 1, price)
+    expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual({ used: 1, limit: 1 })
+    expect(RsiBudgetLedger.replayStepBudget({ ...ctx, stepRoot: "mission" })).toEqual({ used: 0, limit: 1 })
     expect(() => RsiBudgetLedger.reserve(ctx, "late", 1, price, plan.deadlineMs)).toThrow("Replay deadline exceeded")
     const start = Date.now()
     Database.immediateTransaction((db) =>

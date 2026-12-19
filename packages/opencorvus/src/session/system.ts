@@ -16,6 +16,7 @@ import { Shell } from "@/shell/shell"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { EffectiveGenome } from "@/rsi/effective-genome"
+import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import type { ResolvedSkillSurface } from "@/skill/surface"
 
@@ -300,6 +301,9 @@ export namespace SystemPrompt {
     const arch = process.arch
     const hostname = os.hostname()
     const display = displayServer()
+    const replay = ProjectReplayContext.current()
+    const accounting = replay && opts?.sessionID ? RsiBudgetLedger.forSession(opts.sessionID) : undefined
+    const budget = accounting && RsiBudgetLedger.replayStepBudget(accounting)
 
     const rendered = [
       `You are powered by the model named ${model.api.id}. The exact model ID is ${model.providerID}/${model.api.id}`,
@@ -307,8 +311,11 @@ export namespace SystemPrompt {
       `<env>`,
       `  Working directory: ${Instance.directory}`,
       `  Workspace root folder: ${Instance.worktree}`,
-      ...(ProjectReplayContext.current() ? [
+      ...(replay ? [
         "  Isolated workspace: edits are collected directly from the working tree. Git metadata is read-only. Network access and host escalation are unavailable, including for retries.",
+      ] : []),
+      ...(budget ? [
+        `  Model call budget at session initialization: ${budget.used} of ${budget.limit} calls used. The root session, its delegated workers, retries and subsequent wakes share this limit. Multiple tool calls in one response count as one model call.`,
       ] : []),
       `  Is directory a git repo: ${Project.isGitRepo(Instance.directory) ? "yes" : "no"}`,
       `  Platform: ${platform} (${arch})`,

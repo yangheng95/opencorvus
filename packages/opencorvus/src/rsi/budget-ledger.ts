@@ -149,6 +149,24 @@ export namespace RsiBudgetLedger {
       sql`SELECT 1 FROM rsi_usage_link u JOIN rsi_budget_reservation r USING(call_id) JOIN rsi_operation o ON o.id=r.op_id WHERE o.scope_key=${scopeKey} AND u.micro>r.cap_micro LIMIT 1`,
     )
   }
+  // One task includes its orchestrator, every delegated worker and later wakes.
+  function steps(db: Database.TxOrDb, ctx: RsiAccountingContext, plan: NonNullable<ReturnType<typeof assertRunning>>) {
+    const frozen = JSON.parse(plan.frozen) as import("./evaluation-plan").FrozenPlan
+    const limit = plan.long ? frozen.stepLimits.long : frozen.stepLimits.regular
+    if (!ctx.runID || !ctx.stepRoot || !Number.isSafeInteger(limit) || limit < 1)
+      throw new RsiDomainError("evaluation_incomplete")
+    const used = db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_budget_reservation
+      WHERE run_id=${ctx.runID} AND json_extract(quote,'$.stepRoot')=${ctx.stepRoot} AND state!='released'`)!.n
+    return { frozen, limit, used }
+  }
+  export function replayStepBudget(ctx: RsiAccountingContext) {
+    return Database.transaction((db) => {
+      const plan = assertRunning(db, ctx)
+      if (!plan) throw new RsiDomainError("evaluation_incomplete")
+      const { limit, used } = steps(db, ctx, plan)
+      return { limit, used }
+    })
+  }
   export function reserve(
     ctx: RsiAccountingContext,
     stepKey: string,
@@ -182,13 +200,7 @@ export namespace RsiBudgetLedger {
       )
         throw new RsiDomainError("model_identity_mismatch")
       if (plan) {
-        const f = JSON.parse(plan.frozen) as import("./evaluation-plan").FrozenPlan
-        const limit = plan.long ? f.stepLimits.long : f.stepLimits.regular
-        if (!ctx.stepRoot || !Number.isSafeInteger(limit) || limit < 1)
-          throw new RsiDomainError("evaluation_incomplete")
-        // One task includes its orchestrator, every delegated worker and subsequent wake-ups.
-        const used = db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_budget_reservation
-          WHERE run_id=${runID} AND json_extract(quote,'$.stepRoot')=${ctx.stepRoot} AND state!='released'`)!.n
+        const { frozen: f, limit, used } = steps(db, ctx, plan)
         if (used >= limit) return
         if (quote.providerID !== f.modelProviderID || quote.modelID !== f.modelID || quote.apiModelID !== f.apiModelID)
           throw new RsiDomainError("model_identity_mismatch")
