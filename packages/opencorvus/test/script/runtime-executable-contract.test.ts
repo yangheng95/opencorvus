@@ -31,7 +31,7 @@ test("artifact builds project one shared compiled execution identity", async () 
     OPENCORVUS_LIBC: "'glibc'",
     OPENCORVUS_EMBEDDED_ENV: "undefined",
   })
-  for (const buildScript of ["build.ts", "build.local.ts"]) {
+  for (const buildScript of ["build.ts"]) {
     const source = await fs.readFile(path.resolve(import.meta.dir, "../../script", buildScript), "utf8")
     expect(source).toContain("define: artifactCompileDefines({")
   }

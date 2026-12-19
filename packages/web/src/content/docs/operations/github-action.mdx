@@ -5,7 +5,7 @@ description: Trigger the OpenCorvus AI coding agent from GitHub comments, issue 
 
 The OpenCorvus GitHub Action triggers the AI coding agent from supported GitHub events, including comments, issue or PR lifecycle events, schedules, and manual workflows.
 
-Source: `github/action.yml` (Action definition), `packages/opencorvus/src/cli/cmd/github.ts` (runtime).
+Source: `github/action.yml` (Action definition), `packages/opencorvus/src/cli/cmd/github-impl.ts` (runtime).
 
 ## What it does
 
@@ -14,9 +14,9 @@ Published as a **composite action**. Runtime sequence:
 1. Sets up Bun for the runner.
 2. Runs the repository source entrypoint: `bun "$GITHUB_ACTION_PATH/../packages/opencorvus/src/index.ts" github run`.
 3. Parses the GitHub event payload, opens the target project, creates a session, and calls `SessionPrompt.prompt` in-process.
-4. Writes the reply back via Octokit; on dirty working tree, commits, pushes, and opens a PR.
+4. Depending on the event, posts a reply, pushes changes to the existing branch or opens a pull request.
 
-Supported triggers (`packages/opencorvus/src/cli/cmd/github.ts`):
+Supported triggers (`packages/opencorvus/src/cli/cmd/github-impl.ts`):
 
 - `issue_comment` — Issue & PR comments (distinguished by `issue.pull_request`)
 - `pull_request_review_comment` — line-level review comments
@@ -32,11 +32,10 @@ Comment triggers read `/opencorvus` or `/oc` from the GitHub comment. `issues`, 
 | Parameter          | Required | Default                     | Description                                               |
 | ------------------ | -------- | --------------------------- | --------------------------------------------------------- |
 | `model`            | ✓        | —                           | `provider/model`, e.g. `alibaba-coding-plan-cn/qwen3.5-plus` |
-| `share`            | —        | `true` (public repos)       | Share at `opencorvus.ai/s/<id>`                           |
 | `prompt`           | —        | —                           | Custom prompt overriding default                          |
 | `mentions`         | —        | `/opencorvus,/oc`           | Comma-separated trigger phrases                           |
 | `variant`          | —        | —                           | Provider reasoning variant (`high`, `max`, `minimal`)     |
-| `oidc_base_url`    | —        | `https://api.opencorvus.ai` | OIDC exchange URL for custom App installs                 |
+| `oidc_base_url`    | —        | `https://api.opencorvus.ai` | OpenID Connect (OIDC) exchange URL for custom App installs                 |
 
 (`github/action.yml`)
 
@@ -44,12 +43,11 @@ Comment triggers read `/opencorvus` or `/oc` from the GitHub comment. `issues`, 
 
 No declared `outputs:`. Runtime artifacts:
 
-- **Comment**: `[Working...](<run-url>)` placeholder immediately, replaced with the AI reply on completion
+- **Comment**: The action posts the result on the associated issue or pull request.
 - **Git commit**: auto-commit + push when the tree is dirty; author `opencorvus-agent[bot]`, co-author = triggering user
 - **PR**: on Issue triggers with code changes, new branch + PR; title = AI summary (≤40 chars); body includes `Closes #<issue>`
-- **Share link** (optional): `opencorvus.ai/s/<shareId>` appended
 
-(`packages/opencorvus/src/cli/cmd/github.ts`)
+(`packages/opencorvus/src/cli/cmd/github-impl.ts`)
 
 ## Secrets
 
@@ -74,7 +72,7 @@ permissions:
   issues: read
 ```
 
-This repo's own `.github/workflows/opencorvus.yml` declares read-only repository permissions because write capability is carried by the App token.
+Create `.github/workflows/opencorvus.yml` in the target repository using one of the templates below. This is the installation path for your workflow. The OpenCorvus source repository does not ship that workflow.
 
 ## Permission check
 
@@ -162,15 +160,7 @@ issue_comment / pull_request_review_comment / issues / pull_request / schedule /
   │  ├─ same-repo PR → checkoutLocalBranch → chat → pushToLocalBranch
   │  └─ fork PR     → checkoutForkBranch  → chat → pushToForkBranch
   ├─ Issue → checkoutNewBranch → chat → pushToNewBranch → createPR
-  └─ Repository automation → checkoutNewBranch → chat → pushToNewBranch
+  └─ Repository automation → checkoutNewBranch → chat → pushToNewBranch → createPR
 ```
 
-(`packages/opencorvus/src/cli/cmd/github.ts`)
-
-## Local testing
-
-```bash
-bun test packages/opencorvus/test/cli/github-action-run.test.ts
-```
-
-Repository tests mock event payloads and still exercise the same OIDC App-token exchange path as the published Action.
+(`packages/opencorvus/src/cli/cmd/github-impl.ts`)

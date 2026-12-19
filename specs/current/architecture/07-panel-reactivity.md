@@ -1199,11 +1199,23 @@ input cancels restoration immediately. A first visit still follows the bottom;
 returning to a paused conversation retains its reading position and pause.
 
 The Right Dock tab strip retains metadata independently of component lifetime.
-Except for the sub-agent outer UI owner described above, when the Dock is open,
-Kobalte mounts only the selected tab body; closing the
-Dock, changing selection, or closing a tab disposes the prior component through
-the normal Solid lifecycle. Panel-owned requests, observers, Server-Sent Events,
-native surfaces, and controllers cannot remain active behind an unselected tab.
+The sub-agent outer owner keeps the lifecycle described above. For other
+panels, distinguish the mounted component from the resources it owns.
+
+- Workspace tools such as Explorer, Search, Review and File Editor use
+  `forceMount` while their tabs are open. Switching tabs or hiding the Dock
+  preserves drafts, search criteria, review state, directory expansion and
+  necessary observation such as Explorer polling. Closing the tab disposes
+  its owner through the normal Solid lifecycle.
+- Selected Task or Session resources belong to the current connection
+  (`authorityRevision`), directory, selection (`selectEpoch`) and exact Task or
+  Session identity. On scope changes, cancel obsolete work, release old
+  subscriptions and reject late results even if the panel remains mounted.
+- Native surfaces and expensive resources have their own visibility and
+  disposal rules. Pause hidden embedded or native browser previews and cancel
+  obsolete media reads. Resume only within the current scope. Destroy native
+  surfaces and release their resources when their owner closes or is replaced.
+
 Closing the selected Dock tab moves the canonical selection to the adjacent
 remaining Dock tab, preferring the preceding tab, and returns to Conversation
 only when no Dock tab remains. A missing Dock selection uses a reserved metadata

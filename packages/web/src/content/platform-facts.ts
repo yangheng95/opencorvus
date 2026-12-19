@@ -54,8 +54,3 @@ export const platformFacts = {
   /** Global built-in tool IDs declared by the current catalog. */
   builtInTools: generated(generatedPlatformFacts.builtInTools),
 } as const satisfies Record<string, PlatformFact>
-
-/** True when a fact is safe to render as a headline figure. */
-export function isFeaturable(fact: PlatformFact): boolean {
-  return fact.source === "generated"
-}

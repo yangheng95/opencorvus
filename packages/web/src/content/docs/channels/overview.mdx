@@ -13,19 +13,19 @@ description: OpenCorvus channel ingress with native adapters and explicitly plan
 
 | Channel         | Documentation            | Transport                 |
 | --------------- | ------------------------ | ------------------------- |
-| Slack           | [Setup](./slack.md)      | Socket Mode               |
-| Telegram        | [Setup](./telegram.md)   | Long polling              |
-| Discord         | [Setup](./discord.md)    | Gateway WebSocket         |
-| Feishu / Lark   | [Setup](./feishu.md)     | Webhook                   |
-| WhatsApp        | [Setup](./whatsapp.md)   | WhatsApp Business webhook |
-| Google Chat     | [Setup](./googlechat.md) | Webhook                   |
-| Microsoft Teams | [Setup](./msteams.md)    | Webhook                   |
-| LINE            | [Setup](./line.md)       | Webhook                   |
-| Matrix          | [Setup](./matrix.md)     | Long polling              |
-| Mattermost      | [Setup](./mattermost.md) | Webhook                   |
-| Signal          | [Setup](./signal.md)     | Signal CLI service        |
-| WeCom           | [Setup](./wecom.md)      | Webhook                   |
-| DingTalk        | [Setup](./dingtalk.md)   | Webhook                   |
+| Slack           | [Setup](/channels/slack/)      | Socket Mode               |
+| Telegram        | [Setup](/channels/telegram/)   | Long polling              |
+| Discord         | [Setup](/channels/discord/)    | Gateway WebSocket         |
+| Feishu / Lark   | [Setup](/channels/feishu/)     | Webhook                   |
+| WhatsApp        | [Setup](/channels/whatsapp/)   | WhatsApp Business webhook |
+| Google Chat     | [Setup](/channels/googlechat/) | Webhook                   |
+| Microsoft Teams | [Setup](/channels/msteams/)    | Webhook                   |
+| LINE            | [Setup](/channels/line/)       | Webhook                   |
+| Matrix          | [Setup](/channels/matrix/)     | Long polling              |
+| Mattermost      | [Setup](/channels/mattermost/) | Webhook                   |
+| Signal          | [Setup](/channels/signal/)     | Signal CLI service        |
+| WeCom           | [Setup](/channels/wecom/)      | Webhook                   |
+| DingTalk        | [Setup](/channels/dingtalk/)   | Webhook                   |
 
 ### Planned provider integrations
 
@@ -38,7 +38,7 @@ The remaining 14 identities are not runtime-ready. Their current upstream packag
 | IRC            | [OpenClaw](https://docs.openclaw.ai/channels/irc)                                     | `@openclaw/irc`            |
 | Nextcloud Talk | [OpenClaw](https://docs.openclaw.ai/channels/nextcloud-talk)                          | `@openclaw/nextcloud-talk` |
 | Nostr          | [OpenClaw](https://docs.openclaw.ai/channels/nostr)                                   | `@openclaw/nostr`          |
-| QQ Bot         | [OpenCorvus fields](./qqbot.md) · [OpenClaw](https://docs.openclaw.ai/channels/qqbot) | `@openclaw/qqbot`          |
+| QQ Bot         | [OpenCorvus fields](/channels/qqbot/) · [OpenClaw](https://docs.openclaw.ai/channels/qqbot) | `@openclaw/qqbot`          |
 | Raft           | [OpenClaw](https://docs.openclaw.ai/channels/raft)                                    | `@openclaw/raft`           |
 | Reef           | [OpenClaw](https://docs.openclaw.ai/channels/reef)                                    | `openclaw` runtime         |
 | SMS            | [OpenClaw](https://docs.openclaw.ai/channels/sms)                                     | `@openclaw/sms`            |
@@ -81,4 +81,4 @@ OpenCorvus remains authoritative for sessions, channel links, permissions, attac
 - For an OpenCorvus-specific channel, add one native adapter and register its factory in the native factory projector.
 - Do not add a provider switch, a second channel list, or a large compatibility runtime.
 
-See [Environment reference](../reference/env.md) for shared controls.
+See [Environment reference](/reference/env/) for shared controls.

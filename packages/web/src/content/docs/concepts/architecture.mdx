@@ -5,7 +5,7 @@ description: OpenCorvus turns natural-language requests into verified code chang
 
 OpenCorvus's job is to turn a natural-language request into verified code changes. The current architecture is orchestrator-led: the orchestrator reads the task snapshot on every wake, resolves the active expert-squad capability, dispatches exact projected worker IDs, and records durable evidence as SQLite rows and artifacts.
 
-For a click-through source map of the current runtime, see [Enterprise architecture explorer](./enterprise-architecture.md).
+For a click-through source map of the current runtime, see [Enterprise architecture explorer](/concepts/enterprise-architecture/).
 
 ## HTTP API Runtime Layering
 
@@ -88,12 +88,12 @@ The user-facing Goal is a versioned Delivery Slice contract. Several independent
 
 ## Data Flow
 
-See [Task / Delivery Slice data model](./delivery-slice-task.md).
+See [Task / Delivery Slice data model](/concepts/delivery-slice-task/).
 
 ## What's Next
 
-- [Task / Delivery Slice data model](./delivery-slice-task.md)
-- [Enterprise architecture explorer](./enterprise-architecture.md)
-- [Agentic loop](./agent-loop.md)
+- [Task / Delivery Slice data model](/concepts/delivery-slice-task/)
+- [Enterprise architecture explorer](/concepts/enterprise-architecture/)
+- [Agentic loop](/concepts/agent-loop/)
 - [OpenCorvus configuration](../../config/)
 - [Integrity review reference](../../reference/evaluator/)

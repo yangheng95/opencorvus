@@ -9,7 +9,7 @@ Overlay is OpenCorvus's **Tauri 2 desktop workbench** (also served directly at `
 
 ## Visual themes
 
-OpenCorvus ships with neutral **Obsidian Carbon** dark surfaces (`dark`) and warm paper light surfaces (`light`), plus additional palette presets in **Settings → Appearance**:
+Choose one of three modes in **Settings → Appearance**. Dark (`dark`) and light (`light`) keep a fixed palette. System (`system`) follows the operating system's appearance.
 
 ![OpenCorvus warm paper light theme showing Q4 revenue reconciliation table and source provenance](/media/showcase/workbench-light-en.png)
 
@@ -18,10 +18,10 @@ OpenCorvus ships with neutral **Obsidian Carbon** dark surfaces (`dark`) and war
 | Layer         | Choice                                        |
 | ------------- | --------------------------------------------- |
 | Desktop shell | Tauri 2 (Rust + WebView2/WKWebView/WebKitGTK) |
-| Frontend      | Solid.js 1.9 + Vite 7                         |
+| Frontend      | Solid.js 1.9 + Vite 6                         |
 | State         | Solid signals (`src/store/*`)                 |
 | Build         | Bun + `tauri build`                           |
-| Backend comms | SSE (EventSource) + HTTP REST                 |
+| Backend comms | WebSocket streams and HTTP requests                 |
 
 Sources: `packages/overlay/package.json`, `src-tauri/Cargo.toml`.
 
@@ -68,23 +68,12 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 
 ## Comms
 
-### SSE event streams
+### WebSocket event streams
 
-1. **Task-detail stream** (per selected task)
+`src/services/sse.ts` opens event streams through `HostTransport.openStream`. On both desktop and web, `src/services/tauri-transport.ts` obtains a connection ticket and delivers events over WebSocket. The paths below identify the event sources.
 
-   ```
-   GET http://127.0.0.1:7878/task/{taskID}/events?after={sequence}
-   ```
-
-   The task-detail stream is a task-record read; it resolves the project from `taskID` and does not require `directory`.
-
-   Code: `src/services/sse.ts` `startSSE()`. Uses native `EventSource` to bypass WebView2's `fetch().body` buffering.
-
-2. **Work Ledger change stream** (app level)
-   ```
-   GET http://127.0.0.1:7878/work-ledger/events
-   ```
-   Code: `src/services/sse.ts` `startWorkLedgerSSE()`. The stream delivers project, task and conversation changes so the sidebar can refresh affected entries.
+- **Selected Task or Session.** `startSSE()` subscribes to `task/{taskID}/events` or `session/{sessionID}/events`. A Task can resume after the last received sequence using `after`.
+- **Work Ledger.** `startWorkLedgerSSE()` subscribes to the application-wide `work-ledger/events` stream. Project, Task and conversation changes refresh affected sidebar entries.
 
 ### Event routing
 
@@ -100,12 +89,12 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 
 ## Rust-side native capabilities
 
-`src-tauri/src/main.rs` is the sole Rust source, registering all Tauri commands:
+The Rust entry point `src-tauri/src/main.rs` manages the application lifecycle and registers Tauri commands. A separate module, `src-tauri/src/macos_webview_keyboard.rs`, handles arrow keys in the macOS webview.
 
 | Command                                           | Role                                                                                                                                                       |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `overlay_server_info` / `overlay_server_restart`  | Embedded opencorvus process management                                                                                                                     |
-| `overlay_settings_load` / `overlay_settings_save` | Persists to Tauri's app config directory as `overlay.jsonc`                                                                                                |
+| `overlay_settings_load` / `overlay_settings_save` | Reads and writes `<runtime-root>/config/overlay.jsonc`                                                                                                |
 | `overlay_pick_dir` / `overlay_pick_files`         | File/dir dialogs                                                                                                                                           |
 | `overlay_open_url` / `overlay_open_path`          | External open                                                                                                                                              |
 | `overlay_notification_send`                       | System notification plus native informational attention (Dock bounce, taskbar flash, or desktop-environment urgency hint), cleared when the window focuses |
@@ -118,8 +107,8 @@ Process cleanup: Windows uses a Job Object + `KILL_ON_JOB_CLOSE`; Unix uses SIGK
 1. **On startup** (`main.rs` `setup`): locate embedded `opencorvus[.exe]`, pick a free port, spawn `opencorvus serve --hostname 127.0.0.1 --port <port>`.
 2. **Handshake**: frontend `initApp()` → `overlay_server_info` → updated API base URL.
 3. **Health probe**: `GET /global/health`, up to 8 retries.
-4. **Reconnect**: 10-second poll; auto-resume SSE when online returns.
+4. **Reconnect**: When connectivity returns, `openStream` reopens the WebSocket subscriptions.
 
 ## Configuration
 
-Tauri's app config directory stores `overlay.jsonc` with UI preferences (theme, position, zoom, server URL override). The tray **Restart** menu restarts the backend process and reloads the frontend.
+The desktop app stores theme, window position, zoom and server address overrides under the runtime root in `<runtime-root>/config/overlay.jsonc`. The tray **Restart** menu restarts the backend process and reloads the frontend.

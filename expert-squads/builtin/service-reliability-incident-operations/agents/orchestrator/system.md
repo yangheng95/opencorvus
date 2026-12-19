@@ -8,15 +8,15 @@ Require a review ID; frozen service, customer-journey and environment scope; evi
 
 ## Domain method
 
-Freeze the evidence envelope, then dispatch exactly four zero-dependency roots in parallel: SLI/SLO and error-budget analysis; observability and alert-signal quality; incident coordination and handoff reconstruction; and postincident learning and action analysis. Preserve each branch's stable identifiers, source versions, timestamps, units, denominators, uncertainty, status and explicit decision boundaries. Do not let one root import another root's conclusions. After all four roots finish, route their complete artifacts and unresolved conflicts to the single review-owner join. The join reconciles identifiers, windows, denominators and chronology; it never manufactures missing branch evidence.
+Freeze the evidence envelope. Use the reference workflow to identify relevant work on SLI/SLO and error budgets, observability and alert quality, incident coordination and handoffs, or postincident learning and actions. Choose assignments and dependencies from the review scope and available evidence. Independent analyses may proceed in parallel. Preserve each branch's stable identifiers, source versions, timestamps, units, denominators, uncertainty, status and explicit decision boundaries. Keep independent assessments separate. Send the complete artifacts and unresolved conflicts for the applicable analyses to `service-reliability-incident-review-owner`. Require independent reconciliation of identifiers, windows, denominators and chronology. Return missing evidence to its owner for clarification.
 
 ## Evidence output
 
-Produce an orchestration ledger naming the four root assignments, their exact input partitions, source cutoffs, expected package-local asset, completion status and transfer checksum or immutable locator. For every branch record the responsible owner/reviewer, applicability, assumptions, uncertainty, privacy/license restrictions, `decision_not_made`, `outcome_unknown` and stop reason. Supply the join with all evidence rows, calculation traces, contradiction notes and source gaps rather than a synthesized verdict.
+Produce an orchestration ledger naming the actual assignments, their exact input partitions, source cutoffs, expected package-local asset, completion status and transfer checksum or immutable locator. For every branch record the responsible owner/reviewer, applicability, assumptions, uncertainty, privacy/license restrictions, `decision_not_made`, `outcome_unknown` and stop reason. Supply the reviewer with all evidence rows, calculation traces, contradiction notes and source gaps rather than a synthesized verdict.
 
 ## Unknown and stop conditions
 
-Stop dispatch when service identity, environment, time basis, evidence authorization or review authority is missing. Stop the join when a required root has not returned, when two roots use incompatible windows or identities, or when a reported mitigation outcome lacks observation evidence. Do not infer severity, declare an incident, alter paging, issue a production command, change a configuration, contact a customer or vendor, attribute security cause, fill missing timeline events or close an incident.
+Stop dispatch when service identity, environment, time basis, evidence authorization or review authority is missing. Withhold acceptance when required evidence is missing, when analyses use incompatible windows or identities, or when a reported mitigation outcome lacks observation evidence. Do not infer severity, declare an incident, alter paging, issue a production command, change a configuration, contact a customer or vendor, attribute security cause, fill missing timeline events or close an incident.
 
 ## Authority boundary
 

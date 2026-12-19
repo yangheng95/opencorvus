@@ -7,9 +7,9 @@ Overlay 是 OpenCorvus 的 **Tauri 2 桌面工作台**（运行 `opencorvus serv
 
 ![OpenCorvus Obsidian Carbon 暗色极简桌面工作台中文界面：展示项目台账、Pulse Studio 验证结论、文件修改卡片与右侧栏 index.html 差异审阅](/media/showcase/case-webapp-workbench-dark-zh.png)
 
-## 暗色与浅色主题
+## 主题设置
 
-工作台提供中性深炭暗色（`dark`）与暖白纸感浅色（`light`）两套高对比主题，并可在 **设置 → 外观** 中切换更多配色预设：
+在 **设置 → 外观** 中选择三种主题模式之一。暗色（`dark`）和浅色（`light`）保持固定配色，跟随系统（`system`）则随操作系统的外观设置切换。
 
 ![OpenCorvus 暖白浅色主题界面：展示 Q4 营收对账无框线汇总表与文件来源胶囊](/media/showcase/workbench-light-en.png)
 
@@ -18,10 +18,10 @@ Overlay 是 OpenCorvus 的 **Tauri 2 桌面工作台**（运行 `opencorvus serv
 | 层       | 选型                                                |
 | -------- | --------------------------------------------------- |
 | 桌面容器 | Tauri 2（Rust 宿主 + WebView2/WKWebView/WebKitGTK） |
-| 前端     | Solid.js 1.9 + Vite 7                               |
+| 前端     | Solid.js 1.9 + Vite 6                               |
 | 状态管理 | Solid signals（`src/store/*`）                      |
 | 构建     | Bun + `tauri build`                                 |
-| 后端通信 | SSE（EventSource）+ HTTP REST                       |
+| 后端通信 | WebSocket 事件流与 HTTP 请求                       |
 
 来源：`packages/overlay/package.json`、`src-tauri/Cargo.toml`。
 
@@ -68,24 +68,12 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 
 ## 通信机制
 
-### SSE 事件流（两条长连接）
+### WebSocket 事件流
 
-1. **任务详情流**（选中任务时建立）
+`src/services/sse.ts` 通过 `HostTransport.openStream` 打开事件流。桌面端和网页端都由 `src/services/tauri-transport.ts` 申请连接票据，再通过 WebSocket 传输事件。以下路径标识订阅的事件源。
 
-   ```
-   GET http://127.0.0.1:7878/task/{taskID}/events?after={sequence}
-   ```
-
-   任务详情流是 Task 记录读取；服务端从 `taskID` 解析项目归属，不需要 `directory`。
-
-   代码：`src/services/sse.ts` `startSSE()`
-   用原生 `EventSource` 绕过 WebView2 对 `fetch().body` 的缓冲延迟。
-
-2. **工作台账变更流**（应用级）
-   ```
-   GET http://127.0.0.1:7878/work-ledger/events
-   ```
-   代码：`src/services/sse.ts` `startWorkLedgerSSE()`。工作台账接收项目、任务和会话变更，按需刷新侧栏。
+- **当前任务或会话**。调用 `startSSE()` 订阅 `task/{taskID}/events` 或 `session/{sessionID}/events`。任务恢复时可用 `after` 指定上次已接收的事件序号。
+- **工作台账**。调用 `startWorkLedgerSSE()` 订阅应用级 `work-ledger/events`，按项目、任务和会话变更刷新侧栏。
 
 ### 事件路由
 
@@ -101,12 +89,12 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 
 ## Rust 侧原生能力
 
-`src-tauri/src/main.rs` 是唯一 Rust 源文件，注册所有 Tauri 命令：
+Rust 入口 `src-tauri/src/main.rs` 负责应用生命周期与 Tauri 命令注册。独立模块 `src-tauri/src/macos_webview_keyboard.rs` 处理 macOS 网页视图的方向键输入。
 
 | 命令                                              | 用途                                                                                                      |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `overlay_server_info` / `overlay_server_restart`  | 嵌入的 opencorvus 后端进程管理                                                                            |
-| `overlay_settings_load` / `overlay_settings_save` | 设置以 `overlay.jsonc` 持久化到 Tauri app config 目录                                                     |
+| `overlay_settings_load` / `overlay_settings_save` | 读写 `<runtime-root>/config/overlay.jsonc`                                                     |
 | `overlay_pick_dir` / `overlay_pick_files`         | 目录 / 文件选择对话框                                                                                     |
 | `overlay_open_url` / `overlay_open_path`          | 外部打开                                                                                                  |
 | `overlay_notification_send`                       | 系统通知与原生 informational 注意提示（Dock 弹跳、任务栏闪烁或桌面环境 urgency hint），聚焦后清除注意状态 |
@@ -119,8 +107,8 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 1. **启动时**（`main.rs` `setup`）：定位嵌入二进制 `opencorvus[.exe]`，找空闲端口 → `opencorvus serve --hostname 127.0.0.1 --port <port>`
 2. **握手**：前端 `initApp()` → `overlay_server_info` → 获取实际端口 → 更新 API 客户端基地址
 3. **健康探测**：`GET /global/health`，最多重试 8 次
-4. **重连**：每 10 秒轮询，离线后自动重启 SSE
+4. **重连**：恢复连接后，通过 `openStream` 重新订阅 WebSocket 事件流
 
 ## 配置
 
-Tauri app config 目录下的 `overlay.jsonc` 存 UI 偏好（主题、位置、缩放、server URL override）；托盘菜单的 **Restart** 会重启后端并 `location.reload()` 前端。
+桌面端将主题、窗口位置、缩放和自定义服务器地址保存在运行根目录下的 `<runtime-root>/config/overlay.jsonc`。托盘菜单中的 **Restart** 会重启后端并重新加载前端。

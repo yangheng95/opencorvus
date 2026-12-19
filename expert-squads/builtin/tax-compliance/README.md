@@ -4,7 +4,7 @@ Tax Compliance is a self-contained accounting and tax compliance package. It bin
 
 ## Artifact Application Binary Interface (ABI)
 
-Every stage publishes one package-owned, schema-versioned Artifact through `publish_tax_compliance_artifact`. The typed publisher completely reads, validates, and selects every declared predecessor before publication. The compliance plan is the fact checker's sole direct predecessor. The final writer rereads, verifies, commits, and merges `artifacts/tax-compliance/report.md` when working in a managed worktree, reads and snapshots the exact immutable returned `primary_head`, publishes `tax-compliance/report`, and publishes an identical `document@1`.
+Every stage publishes one package-owned, schema-versioned Artifact through the package's tax compliance artifact publication tool mounted for the publishing role. The typed publisher completely reads, validates, and selects every declared predecessor before publication. The compliance plan is the fact checker's sole direct predecessor. The final writer rereads, verifies, commits, and merges `artifacts/tax-compliance/report.md` when working in a managed worktree, reads and snapshots the exact immutable returned `primary_head`, publishes `tax-compliance/report`, and publishes an identical `document@1`.
 
 ## Boundary
 

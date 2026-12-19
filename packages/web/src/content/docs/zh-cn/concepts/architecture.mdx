@@ -5,7 +5,7 @@ description: OpenCorvus 通过 active 专家团投影与 artifact-backed 状态�
 
 OpenCorvus 的职责是把自然语言请求变成已验证的代码变更。当前架构由 Orchestrator 主导：每次唤醒都读取任务快照、解析 active 专家团能力、调度精确的动态 worker ID，并把证据持久化为 SQLite 行和 artifact。
 
-如果需要可点击的当前运行架构图，见[企业级动态架构图](./enterprise-architecture.md)。
+如果需要可点击的当前运行架构图，见[企业级动态架构图](/zh-cn/concepts/enterprise-architecture/)。
 
 ## HTTP API 运行时分层
 
@@ -87,12 +87,12 @@ LLM 发出 tool call → tool 执行 → tool result 写回 → 下一轮模型�
 
 ## 数据流
 
-详见 [Task / Delivery Slice 数据模型](./delivery-slice-task.md)。
+详见 [Task / Delivery Slice 数据模型](/zh-cn/concepts/delivery-slice-task/)。
 
 ## 你接下来要看的
 
-- [Task / Delivery Slice 数据模型](./delivery-slice-task.md)
-- [企业级动态架构图](./enterprise-architecture.md)
-- [Agentic Loop 内循环](./agent-loop.md)
+- [Task / Delivery Slice 数据模型](/zh-cn/concepts/delivery-slice-task/)
+- [企业级动态架构图](/zh-cn/concepts/enterprise-architecture/)
+- [Agentic Loop 内循环](/zh-cn/concepts/agent-loop/)
 - [OpenCorvus 配置](../../config/)
 - [Integrity review 参考](../../reference/evaluator/)

@@ -14,7 +14,7 @@
  *
  * Usage:
  *   bun run build:overlay                                # full pipeline (host triple)
- *   bun run build:overlay --target <triple>              # cross-compile to triple (e.g. aarch64-pc-windows-msvc)
+ *   bun run build:overlay --target <triple>              # explicit Rust triple matching the host OS and architecture
  *   bun run build:overlay --skip-tauri                   # UI only (step 1)
  *   bun run build:overlay --skip-dist-copy               # keep target/release only for an installer bundle
  *   bun run build:overlay --cargo-message-format-json    # locked Cargo artifact diagnostics for native checks
@@ -38,6 +38,7 @@ import { finalizeWorkArtifactPackage } from "../../opencorvus/script/finalize-wo
 import { preparePackageBuildEnvironment } from "../../../script/package-build-environment"
 
 import {
+  overlayArchFromNode,
   overlayArchFromTriple,
   overlayExecutableFileName,
   overlayPackageName,
@@ -52,8 +53,6 @@ const repo = path.resolve(dir, "../..")
 const opencorvus = path.resolve(repo, "packages/opencorvus")
 const sdk = path.resolve(repo, "packages/sdk/js")
 const tauri = path.resolve(dir, "src-tauri")
-
-Object.assign(process.env, await preparePackageBuildEnvironment(repo, process.env))
 
 // ── Args ──
 const argv = process.argv.slice(2)
@@ -77,14 +76,17 @@ const tripleIsWindows = triple.includes("windows")
 const tripleArch = overlayArchFromTriple(triple)
 const triplePlatform = overlayPlatformFromTriple(triple)
 
-// Host capability check: cross-OS Tauri builds don't work in this script.
+// The embedded server is compiled for the host, even with an explicit Cargo target.
 const hostPlatform = overlayPlatformFromNode()
-if (triplePlatform !== hostPlatform) {
+const hostArch = overlayArchFromNode()
+if (triplePlatform !== hostPlatform || tripleArch !== hostArch) {
   throw new Error(
-    `Cross-OS build not supported (host=${hostPlatform}, target=${triplePlatform}). ` +
+    `Overlay build requires a host target (host=${hostPlatform}-${hostArch}, target=${triplePlatform}-${tripleArch}). ` +
       `Use the GitHub Actions matrix in .github/workflows/build-overlays.yml instead.`,
   )
 }
+
+Object.assign(process.env, await preparePackageBuildEnvironment(repo, process.env))
 
 const isWindows = tripleIsWindows
 const overlayFile = overlayExecutableFileName(triplePlatform)
@@ -101,7 +103,7 @@ const packagedOverlay = path.join(distRoot, overlayFile)
 const configuredCargoTarget = process.env.CARGO_TARGET_DIR?.trim()
 const target = configuredCargoTarget ? path.resolve(configuredCargoTarget) : path.join(tauri, "target")
 // `--target` is only forwarded to cargo when the operator explicitly passed
-// it (cross-compile / matrix CI). For host builds we let cargo use its
+// it. Without an explicit target we let cargo use its
 // default host triple and write to `target/release` — this preserves the
 // pre-existing fingerprint cache the operator's incremental builds rely on
 // (cargo invalidates the cache when artifacts move between target/release
@@ -174,7 +176,7 @@ function tauriArgs() {
   return [
     "--config",
     JSON.stringify({
-      build: { frontendDist: "../dist-vite" },
+      build: { beforeBuildCommand: "", frontendDist: "../dist-vite" },
       bundle: { resources: [] },
     }),
   ]
@@ -282,9 +284,6 @@ for (const stale of lockedBuildBinaries()) {
   }
 }
 
-// Forward --target to cargo only when the operator explicitly requested
-// a cross-compile. Host builds skip the flag so cargo writes to
-// target/release and reuses the existing fingerprint cache.
 const tauriTargetArgs = useExplicitTarget ? ["--target", triple] : []
 const cargoDiagnosticArgs = cargoMessageFormatJson ? ["--", "--locked", "--message-format=json-render-diagnostics"] : []
 await $`tauri build --no-bundle ${tauriTargetArgs} ${tauriArgs()} ${cargoDiagnosticArgs}`.cwd(dir).env({

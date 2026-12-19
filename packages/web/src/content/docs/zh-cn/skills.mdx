@@ -30,13 +30,21 @@ Frontmatter 字段（`src/skill/skill.ts`）：
 
 ## 2. 内置 Skills
 
-随二进制打包（`src/skill/skill.ts` 的 `builtins` 数组），**只有一个**：
+OpenCorvus 随应用提供 11 个通用内置技能，源文件位于 `packages/opencorvus/src/skill/builtin/`。
 
-| Skill             | 用途                                                            |
-| ----------------- | --------------------------------------------------------------- |
-| `research-report` | 用 `websearch` 和按需 `webfetch` 产出带来源的 Markdown 调研报告 |
-
-其他 skill 需要通过 `skills.paths` / `skills.urls` 显式加载。
+| 技能 | 用途 |
+| --- | --- |
+| `archify` | 将代码库或设计方案整理成交互式架构图 |
+| `browser-use` | 浏览网页并操作页面控件 |
+| `computer-use` | 操作桌面应用 |
+| `design-taste-frontend` | 设计与改进网页界面 |
+| `grill-me` | 通过追问检验方案或决策的前提 |
+| `nuwa` | 从多种专家视角比较决策方案 |
+| `open-design` | 在画布上比较多种设计方向 |
+| `research-report` | 撰写附有可核对来源的研究报告 |
+| `vision-toolkit` | 测量图像中的位置、颜色与对比度 |
+| `web-artifacts-builder` | 构建交互式网页与应用 |
+| `work-artifacts` | 制作可编辑的文档、电子表格与演示文稿 |
 
 内置 Skill 默认权限为 `allow`（`src/skill/manager.ts`）。
 
@@ -74,10 +82,6 @@ Frontmatter 字段（`src/skill/skill.ts`）：
 2. 按 `files` 逐一下载到 `<runtime-root>/cache/skills/<name>/`
 3. 加载缓存下的 `SKILL.md`
 
-:::caution
-远程文件会缓存在本地；更新远程 skill 时需要手动清缓存或运行 `opencorvus skill remove --url <url>`。
-:::
-
 远程 URL index 是高级 source import 机制，与精确 Skill Market 链路彼此独立。
 
 ## 5. 从 Skill Market 搜索并安装
@@ -99,22 +103,13 @@ skills.sh 是当前唯一 Skill Market authority。设置页的 Skill 页面与�
 - `GET /skill/market/detail?id=...` 与 `GET /global/skill/market/detail?id=...`
 - `POST /skill/market/install` 与 `POST /global/skill/market/install`，请求体包含 `id`、`expected_hash` 和可选 `policy`
 
-## 6. 通过 Git 安装
-
-```bash
-opencorvus skill install --git https://github.com/owner/repo.git
-# 简写：opencorvus skill install owner/repo
-```
-
-Git 方式克隆到 `<runtime-root>/config/skills-market/<slug>/` 并自动追加到 `skills.paths`；`.opencorvus-skill-source.json` 记录来源（`src/skill/manager.ts`）。这是 whole-repository 高级直接来源导入，不是 Skill Market 精确安装器。runtime root 遵循[环境变量](../reference/env/)。
-
-## 7. Skill ↔ Agent 调用关系
+## 6. Skill ↔ Agent 调用关系
 
 Session 初始化时会提供 Skill Policy 与可用 skill 摘要。Agent 需要通过 `skill` 工具搜索或按精确名称加载 `SKILL.md`，然后执行其中的工作流。加载 skill 是会话历史中的可见工具调用。
 
 `auto_detect` 仅作为发现 / 排序 / 后续 UI 辅助的元数据。Skill 正文通过可见的 `skill` 工具加载；`required_tools` 是 skill 搜索结果中的描述性提示；真正的证据要求由加载后的 skill 文档说明。
 
-## 8. Permission 配置
+## 7. Permission 配置
 
 ```jsonc
 {
@@ -130,7 +125,7 @@ Session 初始化时会提供 Skill Policy 与可用 skill 摘要。Agent 需要
 
 推荐策略：内置 `allow`；社区来源 `ask`；含 `scripts/` 目录的视为高风险（`src/skill/manager.ts`）。
 
-## 9. 信任等级与风险
+## 8. 信任等级与风险
 
 | 等级        | 来源                               |
 | ----------- | ---------------------------------- |
@@ -143,7 +138,7 @@ Session 初始化时会提供 Skill Policy 与可用 skill 摘要。Agent 需要
 
 风险评估：目录含 `scripts/` → 高风险；含 `agents/` 或 `references/` → 中等（`src/skill/manager.ts`）。
 
-## 10. 禁用外部 Skills
+## 9. 禁用外部 Skills
 
 ```bash
 OPENCORVUS_DISABLE_EXTERNAL_SKILLS=1

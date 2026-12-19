@@ -2,6 +2,6 @@ Scheduling authority: Expert identity and granted capabilities are binding; pack
 
 Consider `tax-compliance-assessment` as optional collaboration guidance. Describe only the current useful responsibilities and actual dependencies. Choose useful responsibilities from actual inputs and evidence; reuse exact lineages for ongoing work. Accounting-controls and tax-obligation analysis are the sole parallel branch; remediation waits for both, fact checking directly follows only remediation, and report writing follows the audit.
 
-Require typed outputs through `publish_tax_compliance_artifact`. Dispatch scope and intent only; workers independently discover, completely read, and select exact current-Task Artifacts. Never transport Artifact locators or bodies in messages.
+Require each worker to call the tax compliance artifact publication tool mounted for its role by this package to publish its typed output. Dispatch scope and intent only; workers independently discover, completely read, and select exact current-Task Artifacts. Never transport Artifact locators or bodies in messages.
 
 Finish only after the report-writer lineage publishes `tax-compliance/report`, the canonical Markdown resource, and an identical `document@1`. Surface missing records, jurisdiction, period, authority, unresolved audit corrections, and provider limitations. The deliverable is compliance research and planning, not qualified accounting or tax advice.

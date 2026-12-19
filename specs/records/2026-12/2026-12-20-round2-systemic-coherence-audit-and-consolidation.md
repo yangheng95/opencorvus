@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **基线提交**：`d3f52ada0`（四路只读 Astra 二轮审计基于 `bec632951`，第一轮 Wave 1–5 均已合入 `origin/main`：`a6d42d710` / `cc047c114` / `e63e7916b` / `adef5d3ac` / `4099956a5` / `25c3234b9`）
-- **状态**：实施中（Wave 6–10 逐波次实施、独立复核验收与选择性提交推送）
+- **状态**：已完成（Wave 6–10 全部完成主代理独立复核与精准提交；延后项见第 3 节）
 
 ---
 
@@ -170,6 +170,20 @@
   - 共享包 `typecheck` 与定向测试全部通过：`util`（31/31）、`transport-protocol`（36/36）、`sdk/js`（17/17）、`plugin`（38/38）、`inspect-benchmark`（`.venv\Scripts\pytest.exe tests/test_mission_adapter.py` **7 passed**，Astra 另跑通全部 11 passed + Ruff）、`in-process-client` UTF-8 含中文/Emoji/尾随空格原值认证验证通过；
   - Overlay 静态与非 UI 验证：`check:css-tokens`（14,445 references，287 全局令牌无环）、`check:i18n`（2 locales，5,371 top-level keys）、`typecheck` 零诊断、10 组定向单测 **180 pass, 0 fail**（417 断言；Astra 另验证全量非 UI 单测 852/852 及 `build` + `check:renderer-surface` 通过）；
   - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x，隔离 `/ui/` 服务）双语浅/深色人工目检**：完整验证 `en-US` 浅色与 `zh-CN` 深色下的 201 行×2 处匹配（预览 400 → 确认框精确展示 **402** → 真实磁盘落盘 402/402、原词归 0）、`FileEditorPane` Markdown 预览与工具栏、`BrowserPreviewPanel` 渲染，9 张截图逐一人工审阅通过，控制台错误 0、页面异常 0、异常 HTTP 响应 0。
+  - 提交：`d781826f4`（84 files changed，净削减 1,192 行冗余与死代码）。
+
+### Wave 10 验收记录（2026-12-20）
+
+- **交付范围（116 个代码/文档/脚本/专家团资产文件 + 本方案记录，含修改 110 个、新增 2 个、删除 4 个）**：
+  - **官网与双语文档坏链及产品事实对齐（`R2A-P2-08`～`13` + `CLEAN-03`～`08`）**：修复 `packages/web/src/content/docs/` 中英文全部 **50 处**相对 Markdown 坏链及 2 处不存在的 `extensions/` 链接，移除已退役全屏工作台入口、死 `standalone` 分支（`EnterpriseArchitectureExplorer.astro`）与死 `isFeaturable()`（`platform-facts.ts`）；更新 `agents.mdx`（122 支专家团 / 5 内嵌包 / `dynamic` 默认）、`skills.mdx`（11 项内置技能、移除虚构 CLI 命令）、`overlay/overview.mdx`（3 主题 / Vite 6 / WebSocket / `<runtime-root>/config/overlay.jsonc` / Rust 模块结构）、`start/install.mdx`（Bun `1.4.3`）、`operations/github-action.mdx` & `github/README.md`（真实 5 项输入、移除虚构 `share` 与失效测试命令）及历史博客基线标注；统一 `packages/overlay/src/services/documentation.ts` 复用 `PROJECT_WEBSITE_URL`（`https://opencorvus.com`）并清理 3 处过时 `vscode-dark` 注释；顺带补齐官网构建暴露的 `dynamic-verifier` 中文市场与搜索本地化。
+  - **过期工程脚本退役、本地构建校验与 Nix 死目标清理（`R2A-P1-08` + `R2A-P1-09` + `R2A-P2-14`～`16`）**：删除零调用且格式过期的 `packages/opencorvus/script/publish.ts`、`packages/opencorvus/script/build-ci.sh`、`packages/opencorvus/script/build.local.ts`（同步更新 `runtime-executable-contract.test.ts` 仅检验唯一主构建器 `build.ts`）及指向不存在 `packages/desktop` 的 `nix/desktop.nix`（同步撤销 `flake.nix` 与 `nix/node_modules.nix` 死桌面目标）；修复 `packages/overlay/script/build-overlay.ts` 在入口校验宿主平台与架构一致并设置 `beforeBuildCommand: ""` 消除二次 Vite 构建。
+  - **专家团提示词一致性与载荷重生成（`R2C-P2-09` + `R2C-P2-10`）**：修复 7 支专家团（`commercial-legal`、`tax-compliance`、`data-analysis`、`hr-operations`、`marketing-growth`、`sales-strategy`、`seo-geo`）51 处角色提示词及 4 处包说明/技能中手写的错误发布工具短名；收敛 4 支编排器（`cloud-finops-cost-governance`、`service-reliability-incident-operations`、`product-management`、`data-analysis`）与 `expert-squad-scheduling.md` 冲突的刚性工作流要求；执行官方生成器递增 10 支受影响包修订版本至 `2026.12.19.1` 并重生成 `expert-squad-{revisions,payload,search-localization}.ts` 及 `expert-squad-distribution.generated.ts`。
+  - **架构文档右侧栏生命周期口径校准（Slice D §6.3）**：更新 `specs/current/architecture/07-panel-reactivity.md:1201–1218`，统一工作区工具保活（`forceMount`）、选中任务/会话资源代次约束与原生/高成本资源独立释放三类生命周期，消除与 `07-panel.md` 的口径冲突。
+- **主代理独立复核与验证证据**：
+  - `bun run check:architecture-index`：21 份现行架构文档全部索引，所有链接有效；
+  - `bun run check:expert-squad-capabilities`：122/122 通过，0 无效；`check:expert-squad-topology`：122 份清单、133 个工作流通过；`check:expert-squad-types`：退出码 0；
+  - `packages/overlay`：`check:css-tokens`（14,445 references，287 全局令牌无环）、`typecheck` 零诊断、`documentation.test.ts` + `build-overlay.test.ts` **5 pass, 0 fail**；
+  - `packages/opencorvus`：`runtime-executable-contract.test.ts` **11 pass, 0 fail**（1 项按 Windows 平台条件跳过）；`expert-squad-payload-sync.test.ts` 同步复核；Astra 另跑通 `packages/web build`（372 HTML，全站 132 份文档 341 处站内链接 0 坏链）与 122 份市场归档一致性校验。
 
 ### Wave 9 验收记录（2026-12-20）
 

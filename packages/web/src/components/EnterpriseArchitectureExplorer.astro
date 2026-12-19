@@ -1,14 +1,8 @@
 ---
 const locale = Astro.props.locale === "zh" ? "zh" : "en"
-const standalone = Astro.props.standalone === true
-const rootClass = standalone ? "oc-arch-explorer oc-arch-explorer--standalone" : "oc-arch-explorer"
-const publicBase = import.meta.env.BASE_URL.replace(/\/$/, "")
-const localeBase = locale === "zh" ? `${publicBase}/zh-cn` : publicBase
-const standaloneHref = `${localeBase}/architecture-explorer/`
-const docsHref = `${localeBase}/concepts/enterprise-architecture/`
 ---
 
-<section class={rootClass} data-oc-architecture-explorer data-locale={locale}>
+<section class="oc-arch-explorer" data-oc-architecture-explorer data-locale={locale}>
   <header class="oc-arch-header">
     <div class="oc-arch-title-block">
       <p class="oc-arch-kicker">{locale === "zh" ? "OpenCorvus current runtime map" : "OpenCorvus current runtime map"}</p>
@@ -20,15 +14,6 @@ const docsHref = `${localeBase}/concepts/enterprise-architecture/`
             : "A source-traceable map of the current runtime: artifact kinds, agent ownership, execution boundaries, and overlay projection."
         }
       </p>
-    </div>
-    <div class="oc-arch-header-actions">
-      {
-        standalone ? (
-          <a href={docsHref}>{locale === "zh" ? "返回文档入口" : "Back to docs entry"}</a>
-        ) : (
-          <a href={standaloneHref}>{locale === "zh" ? "打开全屏工作台" : "Open full-screen workbench"}</a>
-        )
-      }
     </div>
   </header>
 
@@ -103,7 +88,7 @@ const docsHref = `${localeBase}/concepts/enterprise-architecture/`
 
 <style is:global>
   .oc-arch-explorer {
-    --oc-bg: #f6f3ec;
+    max-width: 1180px;
     --oc-panel: #fffdf8;
     --oc-panel-strong: #ffffff;
     --oc-ink: #1c1d1f;
@@ -135,25 +120,7 @@ const docsHref = `${localeBase}/concepts/enterprise-architecture/`
     letter-spacing: 0;
   }
 
-  .oc-arch-explorer--standalone {
-    min-height: 100vh;
-    margin: 0;
-    padding: 1.25rem;
-    background:
-      linear-gradient(90deg, rgba(38, 50, 56, 0.05) 1px, transparent 1px),
-      linear-gradient(0deg, rgba(38, 50, 56, 0.04) 1px, transparent 1px), var(--oc-bg);
-    background-size: 44px 44px;
-  }
-
-  .oc-arch-explorer:not(.oc-arch-explorer--standalone) {
-    max-width: 1180px;
-  }
-
   .oc-arch-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 1rem;
-    align-items: start;
     margin-bottom: 1rem;
   }
 
@@ -196,27 +163,6 @@ const docsHref = `${localeBase}/concepts/enterprise-architecture/`
     max-width: 860px;
     font-size: 0.98rem;
     line-height: 1.55;
-  }
-
-  .oc-arch-header-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-  }
-
-  .oc-arch-header-actions a {
-    display: inline-flex;
-    min-height: 2.4rem;
-    align-items: center;
-    border: 1px solid var(--oc-control);
-    border-radius: 6px;
-    padding: 0.55rem 0.8rem;
-    background: var(--oc-control);
-    color: #fff !important;
-    font-size: 0.86rem;
-    font-weight: 720;
-    text-decoration: none;
-    white-space: nowrap;
   }
 
   .oc-arch-control-strip {
@@ -729,7 +675,7 @@ const docsHref = `${localeBase}/concepts/enterprise-architecture/`
   }
 
   @media (min-width: 78rem) {
-    .oc-arch-explorer:not(.oc-arch-explorer--standalone) {
+    .oc-arch-explorer {
       width: min(1180px, calc(100vw - 22rem));
       margin-left: -3rem;
     }
@@ -766,18 +712,9 @@ const docsHref = `${localeBase}/concepts/enterprise-architecture/`
   }
 
   @media (max-width: 820px) {
-    .oc-arch-explorer--standalone {
-      padding: 0.8rem;
-    }
-
-    .oc-arch-header,
     .oc-arch-control-strip,
     .oc-arch-shell {
       grid-template-columns: 1fr;
-    }
-
-    .oc-arch-header-actions {
-      justify-content: start;
     }
 
     .oc-arch-stats,

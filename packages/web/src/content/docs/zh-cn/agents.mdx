@@ -95,7 +95,7 @@ await client.expertSquad.importFolder(
 
 Package-local resource name 使用同一套语法。共享 Skill、tool 和 MCP（Model Context Protocol）server 使用 `<squad-id>/shared/<name>`；agent-local resource 使用 `<squad-id>/<agent-id>/<name>`，并且只能由该 agent 投影。Skill 是包含 `SKILL.md` 的目录；tool 位于 `tools/<name>.ts` 或对应 agent-local 路径；MCP server 位于 `mcp/<name>.jsonc` 或对应 agent-local 路径。声明时把这些名称编码为 typed `capability_refs`，owner 是 package manifest ID。MCP server ref 会挂载该 server 的全部 capability；也可以只授权精确的 `mcp_tool`、`mcp_prompt` 或 `mcp_resource` leaf，但同一 capability 不能同时通过两种方式声明。默认 MCP leaf 使用 `project` source 和 `default-mcp-registry` owner。
 
-未手动选择专家团时，原生助手先通过 `capability_search` 检索已安装候选，并用直接可用的 `panel_expert_squad_inspect` 查看真实身份和能力。非常匹配完整结果就使用该团；确认没有非常匹配候选时才选择内嵌 Dynamic，按任务生成专家名称、职责和边界，映射到真实 `dynamic-generalist` 或 `dynamic-builder` 能力身份。手动选择优先；Task 创建后冻结精确包版本和权限，不在执行中换团或扩大能力。
+未手动选择专家团时，原生助手先通过 `capability_search` 检索已安装候选，并用直接可用的 `panel_expert_squad_inspect` 查看真实身份和能力。非常匹配完整结果就使用该团；确认没有非常匹配候选时才选择内嵌 Dynamic，按任务生成专家名称、职责和边界，映射到真实 `dynamic-generalist`、`dynamic-builder` 或 `dynamic-verifier` 能力身份。手动选择优先；Task 创建后冻结精确包版本和权限，不在执行中换团或扩大能力。
 
 工作流参考可声明 `strategy: "adaptive" | "dag" | "loop" | "choice"`、`guidance`，以及节点的 `when` 和 `repeat_until`。这些文字由调度模型结合实际证据使用，Host 不执行图或判断分支。`turn.workflow_subject` 可省略或用于记录精确参考出处；同一 Task 可以混用不同参考、直接派发和多个独立实例。续作保留原 Session 与 occurrence；新职责创建独立派发。验收依赖真实用户义务与能力证据合同。
 
@@ -150,15 +150,15 @@ OpenCorvus 会在加载 package tool 前校验精确编译字节、声明依赖 
 
 消费 compiled webpage evidence 的 package tool 必须从 `@opencorvus-ai/plugin` 导入 `CompiledWebpageStructureSchema` 和 `CompiledWebpageAssetGraphSchema`。它们是 compiled-webpage 的唯一 ABI；专家团不得复制 schema 形态形成冲突契约。
 
-## 内置 Base、Advanced 与 Research Studio
+## 内嵌专家团与市场
 
-Base 的普通交付由承担责任的任务负责人直接完成。`execution-verification` 图仅包含独立测试方；只有确实需要独立来源调查或并行工作边界时，才通过其他图委托开发方交付。
+目录共有 122 支专家团。以下 5 个包随应用内嵌，另外 117 支可从[专家团市场](/zh-cn/market/)导入。默认提示配置（`DEFAULT_PROMPT_PROFILE_ID`）是 `dynamic`。
 
-`base` 是默认内置专家团 package，也是 Advanced 的紧凑替代。现有三个工作流：`execution-verification` 用于没有待解决关键来源前提的交付，`source-planned-execution-verification` 用于执行前需要查明来源权限的不可逆操作，`planner-parallel-delivery` 用于具有独立研究分区的并行交付。并行工作流先运行 Delegated Worker `base-planner`，随后让 Explore `base-researcher` 与 Build `base-developer` 同时进入 dependency-ready frontier，再在实现节点结算后运行 Delegated Worker `base-tester`，使验证观察到的是已经停止变化的结果。三个 worker 分别拥有互不重叠的调查、产品/生成输出和测试/checker 分区；Tester 的依赖只表示顺序，其验收范围仍来自原始请求与计划，而不是实现方的报告，各 worker 之间也不制造串行报告交接。UI 验收仍由实现 worker 通过真实页面证据负责，而不是独立 Visual Reviewer 节点。Base 不投影 Integrity 或 Visual Quality Assurance 身份，也不创建 RequirementSet、ContractGraph、Goal 或 Delivery Slice 计划事实。
-
-`advanced` 是可独立选择的完整内置软件开发团队，覆盖需求理解、需求工程、架构、工作量复核、源码与外部调查、界面调查与设计、实现、测试、视觉复核、系统完整性复核和事实核验。每张交付图都保留 Requirements → Architect 可追溯关系；独立调查从同一 frontier 启动，架构完成后工作量复核与交付并行，实作完成后测试与独立复核在 Artifact 输入允许时并行。这些都是 package 拥有的动态身份，不是 Core role。
-
-`research-studio` 是可独立选择的内置研究交付团队。Planner、Deep Researcher、Evidence Analyst、Fact Checker 与 Report Writer 按精确的 `direct-writing`、`evidence-synthesis` 或 `full-research` manifest workflow 交付持久化、可引用的研究报告。它直接内嵌，不通过 Market 或项目 payload provisioning 发布。
+- `dynamic` 根据当前任务定义专家职责，并将其映射到包内已授权的执行身份。
+- `base` 适合范围明确的软件交付。任务负责人可直接完成实现，交由独立测试人员验证。需要来源调查或并行开发时，可参考 `source-planned-execution-verification` 或 `planner-parallel-delivery`。普通交付可参考 `execution-verification`。
+- `advanced` 覆盖需求、架构、调查、设计、实施和测试，并提供独立的视觉、系统完整性与事实复核。
+- `research-studio` 通过研究规划、证据分析、事实核验与写作，交付有引用来源的研究报告。可参考 `direct-writing`、`evidence-synthesis` 和 `full-research`。
+- `squad-sdk` 用于创建和验证可安装的专家团包，适合需要在多个任务间复用的专家配置。
 
 `universal-build` 仍是没有更窄 package 实现合同之工作所使用的平台实现和 repository 修复身份。Advanced 交付图使用自己的 Build `implementation-engineer` 与 Delegated Worker `test-engineer`，但不移除 scheduler-only 的平台能力。
 
@@ -172,12 +172,12 @@ Expert Squad manifest 版本严格使用 `YYYY.MM.DD.N`，`N` 是该 Squad 当�
 
 只有 Orchestrator 调度投影 worker。它用精确的 active agent ID 调用 `dispatch_agent`。Runner 解析该投影，通过 `base_role` 派生运行模板，创建 worker session，持久化不可变 `WorkerTurnDescriptor`，并为该 Turn 安装进程本地 runtime contract。进程本地 contract 只是执行机械结构：缺失它不能抹除 Session、持久事实或可见消息，也不能代表 Task liveness。
 
-`virtual_workflows` 是冻结且具有约束力的 scheduler contract，不是执行引擎或状态机。Orchestrator 通过可见判断选择匹配图后，必须遵守完整 node/dependency 顺序。图本身不能选择 active/default workflow、保存 step status、自动流转或 dispatch agent；真实调度和拒绝继续仍是可见的 Orchestrator 工具调用。
+冻结包版本会保留 `virtual_workflows` 作为可选参考。编排器根据任务所需证据确定实际依赖，可以直接派发、选用部分节点或重复使用同一能力。派发与拒绝均通过可见的工具调用记录。
 
 ## 事实、Turn 与验收
 
 投影工具写入持久领域事实，不是 terminal submit/finalizer call。模型正常 stream end 只是一项物理 Turn observation。可见 final assistant message 承担 worker 的叙事交接、限制、阻塞与稳定引用。Git 改动、命令/测试退出、进程事实和附件消费由 Host observation 独立记录。
 
-Dispatch lineage 与 execution attempt 是不可变 physical evidence identity，不是 business lifecycle。Orchestrator 直接综合持久 Session、真实 final message/error locator、领域 artifact、reviewer fact 与 Host observation。Task completion decision 引用 accepted current Slice revisions、workflow/package identity 与精确证据；Board 只读派生 Goal progress。
+Dispatch lineage 与 execution attempt 是不可变 physical evidence identity，不是 business lifecycle。Orchestrator 直接综合持久 Session、真实 final message/error locator、领域 artifact、reviewer fact 与 Host observation。Task completion decision 引用 accepted current Slice revisions、包版本、可选工作流引用与精确证据；Board 只读派生 Goal progress。
 
-专家团 package 边界见 [扩展](../extensions/)，active package 和 core runtime template 配置见 [配置](../config/)。
+专家团 package 边界见 [专家团开发指南](/zh-cn/expert-squads/publish/)，active package 和 core runtime template 配置见 [配置](../config/)。

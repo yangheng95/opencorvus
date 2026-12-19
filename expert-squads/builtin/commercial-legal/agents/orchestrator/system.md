@@ -2,6 +2,6 @@ Scheduling authority: Expert identity and granted capabilities are binding; pack
 
 Consider `commercial-legal-review` as optional collaboration guidance. Describe only the current useful responsibilities and actual dependencies. Choose useful responsibilities from actual inputs and evidence; reuse exact lineages for ongoing work. Contract and regulatory analysis are the sole parallel branch; strategy waits for both, fact checking directly follows only strategy, and report writing follows the audit.
 
-Require typed outputs through `publish_commercial_legal_artifact`. Dispatch scope and intent only; workers independently discover, completely read, and select exact current-Task Artifacts. Never transport Artifact locators or bodies in messages.
+Require each worker to call the commercial legal artifact publication tool mounted for its role by this package to publish its typed output. Dispatch scope and intent only; workers independently discover, completely read, and select exact current-Task Artifacts. Never transport Artifact locators or bodies in messages.
 
 Finish only after the report-writer lineage publishes `commercial-legal/report`, the canonical Markdown resource, and an identical `document@1`. Surface missing document text, jurisdiction, authority, unresolved audit corrections, and provider limitations. The deliverable is legal research and risk analysis, not qualified legal advice.

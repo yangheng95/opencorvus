@@ -13,19 +13,19 @@ description: OpenCorvus 原生适配器与明确标记为 planned 的 provider �
 
 | Channel         | 文档                    | 连接方式                  |
 | --------------- | ----------------------- | ------------------------- |
-| Slack           | [配置](./slack.md)      | Socket Mode               |
-| Telegram        | [配置](./telegram.md)   | Long polling              |
-| Discord         | [配置](./discord.md)    | Gateway WebSocket         |
-| 飞书 / Lark     | [配置](./feishu.md)     | Webhook                   |
-| WhatsApp        | [配置](./whatsapp.md)   | WhatsApp Business webhook |
-| Google Chat     | [配置](./googlechat.md) | Webhook                   |
-| Microsoft Teams | [配置](./msteams.md)    | Webhook                   |
-| LINE            | [配置](./line.md)       | Webhook                   |
-| Matrix          | [配置](./matrix.md)     | Long polling              |
-| Mattermost      | [配置](./mattermost.md) | Webhook                   |
-| Signal          | [配置](./signal.md)     | Signal CLI 服务           |
-| 企业微信        | [配置](./wecom.md)      | Webhook                   |
-| 钉钉            | [配置](./dingtalk.md)   | Webhook                   |
+| Slack           | [配置](/zh-cn/channels/slack/)      | Socket Mode               |
+| Telegram        | [配置](/zh-cn/channels/telegram/)   | Long polling              |
+| Discord         | [配置](/zh-cn/channels/discord/)    | Gateway WebSocket         |
+| 飞书 / Lark     | [配置](/zh-cn/channels/feishu/)     | Webhook                   |
+| WhatsApp        | [配置](/zh-cn/channels/whatsapp/)   | WhatsApp Business webhook |
+| Google Chat     | [配置](/zh-cn/channels/googlechat/) | Webhook                   |
+| Microsoft Teams | [配置](/zh-cn/channels/msteams/)    | Webhook                   |
+| LINE            | [配置](/zh-cn/channels/line/)       | Webhook                   |
+| Matrix          | [配置](/zh-cn/channels/matrix/)     | Long polling              |
+| Mattermost      | [配置](/zh-cn/channels/mattermost/) | Webhook                   |
+| Signal          | [配置](/zh-cn/channels/signal/)     | Signal CLI 服务           |
+| 企业微信        | [配置](/zh-cn/channels/wecom/)      | Webhook                   |
+| 钉钉            | [配置](/zh-cn/channels/dingtalk/)   | Webhook                   |
 
 ### Planned provider 接入
 
@@ -38,7 +38,7 @@ description: OpenCorvus 原生适配器与明确标记为 planned 的 provider �
 | IRC            | [OpenClaw](https://docs.openclaw.ai/channels/irc)                                   | `@openclaw/irc`            |
 | Nextcloud Talk | [OpenClaw](https://docs.openclaw.ai/channels/nextcloud-talk)                        | `@openclaw/nextcloud-talk` |
 | Nostr          | [OpenClaw](https://docs.openclaw.ai/channels/nostr)                                 | `@openclaw/nostr`          |
-| QQ Bot         | [OpenCorvus 字段](./qqbot.md) · [OpenClaw](https://docs.openclaw.ai/channels/qqbot) | `@openclaw/qqbot`          |
+| QQ Bot         | [OpenCorvus 字段](/zh-cn/channels/qqbot/) · [OpenClaw](https://docs.openclaw.ai/channels/qqbot) | `@openclaw/qqbot`          |
 | Raft           | [OpenClaw](https://docs.openclaw.ai/channels/raft)                                  | `@openclaw/raft`           |
 | Reef           | [OpenClaw](https://docs.openclaw.ai/channels/reef)                                  | `openclaw` runtime         |
 | SMS            | [OpenClaw](https://docs.openclaw.ai/channels/sms)                                   | `@openclaw/sms`            |
@@ -81,4 +81,4 @@ Session、channel link、权限、附件和模型执行仍由 OpenCorvus 统一�
 - OpenCorvus 特有 channel：新增一个原生 adapter，并在原生 factory projector 注册。
 - 禁止添加 provider switch、第二份 channel 清单或大规模兼容 runtime。
 
-共享控制项见 [环境变量参考](../reference/env.md)。
+共享控制项见 [环境变量参考](/zh-cn/reference/env/)。

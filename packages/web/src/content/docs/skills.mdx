@@ -36,13 +36,21 @@ Sessions receive a Skill Policy block that lists available skills. Agents should
 
 ## Built-in skills
 
-Shipped with the binary (`src/skill/skill.ts`), exactly one:
+OpenCorvus ships with 11 general-purpose skills from `packages/opencorvus/src/skill/builtin/`.
 
-| Name              | Purpose                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------ |
-| `research-report` | Produce a sourced Markdown research report using `websearch` and targeted `webfetch` |
-
-Other skills must be loaded through configured skill paths or URLs if you need them.
+| Skill | Purpose |
+| --- | --- |
+| `archify` | Turn a codebase or design into an interactive architecture map |
+| `browser-use` | Navigate and operate web pages |
+| `computer-use` | Operate desktop applications |
+| `design-taste-frontend` | Design and refine web interfaces |
+| `grill-me` | Probe assumptions in a plan or decision |
+| `nuwa` | Compare decisions through different expert perspectives |
+| `open-design` | Explore design directions on a shared canvas |
+| `research-report` | Write a research report with verifiable sources |
+| `vision-toolkit` | Measure image geometry, colors and contrast |
+| `web-artifacts-builder` | Build interactive web pages and applications |
+| `work-artifacts` | Create editable documents, spreadsheets and presentations |
 
 Built-in skills get `allow` policy by default (`src/skill/manager.ts`).
 
@@ -86,15 +94,6 @@ The public routes are available in both project-qualified and global forms:
 - `GET /skill/market/search?query=...` and `GET /global/skill/market/search?query=...`
 - `GET /skill/market/detail?id=...` and `GET /global/skill/market/detail?id=...`
 - `POST /skill/market/install` and `POST /global/skill/market/install` with `id`, `expected_hash`, and optional `policy`
-
-## Installing from Git
-
-```bash
-opencorvus skill install --git https://github.com/owner/repo.git
-# shorthand: opencorvus skill install owner/repo
-```
-
-Clones into `<runtime-root>/config/skills-market/<slug>/`, appends to `skills.paths`, writes `.opencorvus-skill-source.json` (`src/skill/manager.ts`). This whole-repository import remains an advanced direct-source path and is not the Skill Market installer. The runtime root follows [Environment variables](../reference/env/).
 
 ## Permission config
 

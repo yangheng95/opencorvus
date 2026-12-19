@@ -1,6 +1,6 @@
 # opencorvus GitHub Action
 
-A GitHub Action that integrates [opencorvus](https://opencorvus.ai) directly into comments, issue or PR lifecycle events, scheduled workflows, and manual workflow dispatch events.
+A GitHub Action that integrates [opencorvus](https://opencorvus.com/) directly into comments, issue or PR lifecycle events, scheduled workflows, and manual workflow dispatch events.
 
 Comment triggers read `/opencorvus` or `/oc`, and repository events use the configured workflow prompt. OpenCorvus executes tasks within your GitHub Actions runner.
 
@@ -48,6 +48,18 @@ When commenting on specific lines, opencorvus receives:
 
 This allows for more targeted requests without needing to specify file paths or line numbers manually.
 
+## Inputs
+
+The action declares five inputs in [action.yml](./action.yml).
+
+| Input | Usage |
+| --- | --- |
+| `model` | Required provider and model in `provider/model` form. |
+| `prompt` | Overrides the prompt. Required for `issues`, `schedule` and `workflow_dispatch`. |
+| `mentions` | Comma-separated, case-insensitive triggers. Defaults to `/opencorvus,/oc`. |
+| `variant` | Optional provider-specific reasoning variant. |
+| `oidc_base_url` | OpenID Connect (OIDC) exchange endpoint for custom GitHub App installations. Defaults to `https://api.opencorvus.ai`. |
+
 ## Installation
 
 The action runs the repository source entrypoint directly with Bun:
@@ -66,7 +78,7 @@ Supported triggers:
 Comment triggers read the `/opencorvus` or `/oc` request from the GitHub comment. `issues`, `schedule`, and `workflow_dispatch` require the `prompt` input because their payloads do not include a comment body. The quickstart workflow below enables comment triggers only; use the repository event workflow when you want issue, PR, scheduled, or manual automation.
 
 1. Install the GitHub app https://github.com/apps/opencorvus-agent. Make sure it is installed on the target repository.
-2. Add the following workflow file to `.github/workflows/opencorvus.yml` in your repo. Set the appropriate `model` and required API keys in `env`.
+2. Create `.github/workflows/opencorvus.yml` in your repository using one of the templates below. This file is installed in the target repository and is absent from the OpenCorvus source workflows. Set `model` under `with` and supply provider credentials through `env`.
 
    ```yml
    name: opencorvus
@@ -151,13 +163,7 @@ This is an early release. If you encounter issues or have feedback, please creat
 
 ## Development
 
-To validate changes locally, use the repository test suite instead of a personal repository token:
-
-```bash
-bun test packages/opencorvus/test/cli/github-action-run.test.ts
-```
-
-The runtime also accepts `--event` for repository tests that mock the GitHub event payload. Token exchange remains the same OIDC App-token path used by the published Action.
+The `github run` command accepts `--event` to supply a GitHub event payload. This runs the action and can write to the target repository. Token exchange remains the same OIDC App-token path used by the published Action.
 
 ### Issue comment event
 

@@ -1,8 +1,7 @@
 import { nativeOpen } from "../utils/native"
+import { PROJECT_WEBSITE_URL } from "../utils/project-links"
 
 export type DocumentationEntryID = "quickstart" | "sdk"
-
-const DOCUMENTATION_BASE_URL = "https://opencorvus.ai/docs"
 
 const DOCUMENTATION_ENTRY_PATHS: Record<DocumentationEntryID, string> = {
   quickstart: "start/quickstart/",
@@ -15,7 +14,7 @@ function localePrefix(locale: string): string {
 
 export function documentationEntryUrl(id: DocumentationEntryID, locale: string): string {
   const path = DOCUMENTATION_ENTRY_PATHS[id]
-  return `${DOCUMENTATION_BASE_URL}/${localePrefix(locale)}${path}`
+  return `${PROJECT_WEBSITE_URL}/${localePrefix(locale)}${path}`
 }
 
 export async function openDocumentationEntry(id: DocumentationEntryID, locale: string): Promise<boolean> {

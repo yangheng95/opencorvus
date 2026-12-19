@@ -6,8 +6,8 @@
 // source file reads as an empty document — which is exactly how a citation jump
 // looked when it landed. The base theme's caret has the same problem
 // (`border-left: 1.2px solid black`; its dark variant only applies to themes
-// that declare `dark: true`, and we serve light, dark and vscode-dark from one
-// build).
+// that declare `dark: true`, and the same build supports light, dark and
+// system theme settings).
 //
 // Both are fixed by driving CodeMirror from the design tokens instead: the
 // `--oc-syntax-*` palette already themes highlight.js in rendered markdown, so

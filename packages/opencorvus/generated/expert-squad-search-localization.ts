@@ -158,7 +158,7 @@ export const expertSquadSearchLocalizations: Readonly<Record<string, ExpertSquad
   },
   "builtin/dynamic": {
     primary: ["Dynamic 动态团队", "根据当前任务组建临时专家团队，明确成员职责与能力范围，并依据执行证据推进工作。", "用于需要按本轮请求快速生成成员分工和工作流描述的调查、规划、实现、审查与综合任务。"],
-    detail: ["Dynamic 通用成员 以独立 Session 承担一个即时生成的规划、调查、分析、审查、验证或综合职责。", "Dynamic 交付成员 以 Build 运行时承担一个即时生成的实现或具体交付职责及其验证。"],
+    detail: ["Dynamic 通用成员 在独立会话中以只读方式开展规划、调查、代码分析、视觉检查或综合研判。", "Dynamic 交付成员 按构建环境的工作树和产物约定，承担实现、仓库修改或具体交付工作。", "Dynamic 独立验证成员 独立执行验证、测试、基准测试、计算、浏览器检查或视觉验收，不具备仓库文件编辑工具。"],
   },
   "builtin/ecommerce-merchandising": {
     primary: ["电商商品运营", "将商品目录、需求与定价以及体验与运营证据整合为可回退的商品运营测试计划。", "用于有证据支持的电商商品运营实验。"],

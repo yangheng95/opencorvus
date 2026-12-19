@@ -1560,11 +1560,15 @@ export const publicMarketZhTranslations01To35 = {
     agents: {
       "dynamic-generalist": {
         label: "Dynamic 通用成员",
-        description: "以独立 Session 承担一个即时生成的规划、调查、分析、审查、验证或综合职责。",
+        description: "在独立会话中以只读方式开展规划、调查、代码分析、视觉检查或综合研判。",
       },
       "dynamic-builder": {
         label: "Dynamic 交付成员",
-        description: "以 Build 运行时承担一个即时生成的实现或具体交付职责及其验证。",
+        description: "按构建环境的工作树和产物约定，承担实现、仓库修改或具体交付工作。",
+      },
+      "dynamic-verifier": {
+        label: "Dynamic 独立验证成员",
+        description: "独立执行验证、测试、基准测试、计算、浏览器检查或视觉验收，不具备仓库文件编辑工具。",
       },
     },
     workflows: {},

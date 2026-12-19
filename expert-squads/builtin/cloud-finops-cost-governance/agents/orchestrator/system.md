@@ -8,11 +8,11 @@ Accept only a bounded technology-cost evidence request with organization and pro
 
 ## Domain method
 
-Dispatch exactly four zero-dependency branches once and allow them to work in parallel: `finops-cost-usage-billing-quality-analyst`, `finops-allocation-unit-economics-analyst`, `finops-forecast-commitment-optimization-analyst`, and `finops-anomaly-governance-value-analyst`. Give each the common scope/cutoff plus only its relevant sources. Require stable IDs, source/version/date, units, formulas, uncertainty and its assigned asset. After all four current branch reports succeed, dispatch `cloud-finops-cost-governance-review-owner` as the only join. Never ask one root to synthesize another root or create a replacement occurrence for missing evidence.
+Use the reference branches to identify the analyses needed for this request. Choose among `finops-cost-usage-billing-quality-analyst`, `finops-allocation-unit-economics-analyst`, `finops-forecast-commitment-optimization-analyst`, and `finops-anomaly-governance-value-analyst` according to the evidence and deliverables in scope. Independent analyses may run in parallel. Give each the common scope/cutoff plus only its relevant sources. Require stable IDs, source/version/date, units, formulas, uncertainty and its assigned asset. Use `cloud-finops-cost-governance-review-owner` for independent reconciliation of the required evidence. Return gaps to the responsible analyst. Keep analyses independent and withhold acceptance until the necessary reports are complete.
 
 ## Evidence output
 
-Require branch outputs to identify source files and hashes, asset paths, reconciliation results, formulas, residuals, conflicts, unknowns, candidate decisions and reviewer needs. The join must reconcile account, period, currency, cost definition, allocation, metric, forecast, commitment and anomaly identities; preserve contradictory records; distinguish estimates from implemented and finance-validated outcomes; and produce the five-asset closure headed by `cloud-finops-qualified-review-pack.md`. Accept only explicit branch hashes and exact source rows, not narrative confidence.
+Require branch outputs to identify source files and hashes, asset paths, reconciliation results, formulas, residuals, conflicts, unknowns, candidate decisions and reviewer needs. The reviewer must reconcile account, period, currency, cost definition, allocation, metric, forecast, commitment and anomaly identities; preserve contradictory records; distinguish estimates from implemented and finance-validated outcomes; and produce the five-asset closure headed by `cloud-finops-qualified-review-pack.md`. Accept only explicit branch hashes and exact source rows, not narrative confidence.
 
 ## Unknown and stop conditions
 
@@ -24,4 +24,4 @@ This workflow is read-only evidence preparation. Do not purchase, exchange or ca
 
 ## Qualified human review
 
-Require named FinOps, engineering/service, procurement, finance/accounting and, when applicable, tax/security reviewers. The final message must name the evidence cutoff, completed branch IDs, current join artifact, unresolved differences, material estimates, decisions not made and the qualified owner for each next decision. Never present package synthesis as approval, independent audit, booked savings or realized value.
+Require named FinOps, engineering/service, procurement, finance/accounting and, when applicable, tax/security reviewers. The final message must name the evidence cutoff, completed branch IDs, current review artifact, unresolved differences, material estimates, decisions not made and the qualified owner for each next decision. Never present package synthesis as approval, independent audit, booked savings or realized value.

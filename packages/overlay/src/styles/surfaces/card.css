@@ -93,7 +93,7 @@ body {
    shipped (titlebar / sidebar / chat / sections / chat-input
    / sections all flat). Drops:
      - The depth-0 inset highlight + drop shadow.
-     - Per-theme shadow overrides (light + vscode-dark).
+     - Per-theme shadow overrides.
      - Hover transform translateY(-1px) + lift shadow.
    Kept: border (1px), radius (now 12px), bg, transition for
    bg/border (no chrome to transition any more). */

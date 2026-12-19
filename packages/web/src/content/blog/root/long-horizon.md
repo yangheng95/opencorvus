@@ -12,7 +12,7 @@ routing, context management, memory, permission enforcement, and recovery. Long-
 capability is a property of that whole system rather than of the model — a capable model
 inside a harness that loses task state still stops short.
 
-OpenCorvus is that harness, already assembled, and aimed at work that runs long. It ships
+At the time of writing, OpenCorvus shipped
 a streaming agent loop across five primary roles, 70 built-in tools, a catalog of 87 model
 providers, orchestration that survives a restart, a durable permission authority, project
 and session memory, automatic context compaction, and [inspectable Expert Squads](https://opencorvus.com/market/).
@@ -58,7 +58,7 @@ output still depends on the model, the reachable sources, and the available evid
 | Capability          | What ships                                                                                                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Model providers** | A bundled catalog resolves 87 providers and 2,579 models, including local runtimes; running an Agent requires an explicitly selected model and configured reachable provider. |
-| **Tools**           | 70 built-in tools, with Browser and Computer control available as default capability blocks.                                                                                  |
+| **Tools**           | 70 built-in tools at the time of writing, with Browser and Computer control available as default capability blocks.                                                                                  |
 | **Expert Squads**   | Browse the [public catalog](https://opencorvus.com/market/) for ready-to-use embedded squads and importable packages.                                                                                                 |
 | **Agent roles**     | Five primary roles: `coding`, `chat`, `work`, `control`, and `mission`.                                                                                                       |
 | **Chat channels**   | Slack, Discord, Telegram, Feishu, DingTalk, WeCom, WhatsApp, Line, Signal, Matrix, Mattermost, Microsoft Teams, and Google Chat.                                              |
@@ -71,7 +71,7 @@ Every layer ships as part of the harness and is a configuration surface. Actual 
 | Layer                 | Included with the harness                                                                            | Replace via                            |
 | --------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | **Agent loop**        | Five primary roles on a streaming loop with typed tool results.                                      | `agent`, prompt overrides              |
-| **Tools**             | 70 built-in tools plus Model Context Protocol (MCP) servers and plugins.                             | `tools`, `mcp`, `plugin`               |
+| **Tools**             | 70 built-in tools at the time of writing plus Model Context Protocol (MCP) servers and plugins.                             | `tools`, `mcp`, `plugin`               |
 | **Models**            | 87 providers and 2,579 models in one bundled catalog; no model or credential is selected implicitly. | `model`, `small_model`, `provider`     |
 | **Context**           | Automatic compaction and per-turn context budgeting keep long runs inside the window.                | model and budget configuration         |
 | **Memory**            | Project and session memory with search, organization, and explicit injection.                        | `instructions`, memory configuration   |
