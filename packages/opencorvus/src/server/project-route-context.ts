@@ -77,6 +77,7 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
 const PROJECT_PERSISTED_ROUTE_KEYS = new Set(["DELETE /project/current"])
 
 const PROJECT_PERSISTED_ROUTE_PATTERNS = [
+  /^DELETE \/coding\/(?:chat|work)\/session\/[^/]+$/,
   /^DELETE \/session\/[^/]+$/,
   /^DELETE \/session\/[^/]+\/message\/[^/]+$/,
   /^DELETE \/session\/[^/]+\/message\/[^/]+\/part\/[^/]+$/,

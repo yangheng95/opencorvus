@@ -36,9 +36,10 @@ import { materializeUserMessage, persistMaterializedUserMessage } from "@/sessio
 import { PermissionAuthority } from "@/permission/authority"
 import { Identifier } from "@/id/id"
 import { Config } from "@/config/config"
+import { ConfigPaths } from "@/config/paths"
 import { Bus } from "@/bus"
 import { SessionPromptState } from "@/session/prompt/state"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 async function pathStatus(target: string): Promise<"present" | "missing"> {
   return fs.stat(target).then(
@@ -59,7 +60,7 @@ afterEach(async () => {
 
 describe("standalone Session deletion cleanup", () => {
   test("retained tombstone is the serializable Prompt, Message, and Permission admission boundary", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -232,7 +233,7 @@ describe("standalone Session deletion cleanup", () => {
   })
 
   test("retained deletion settles Prompt and Permission admitted at the terminal boundary", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -328,7 +329,7 @@ describe("standalone Session deletion cleanup", () => {
   })
 
   test("retained Permission settlement observes its absolute deadline after a batch is selected", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -403,7 +404,7 @@ describe("standalone Session deletion cleanup", () => {
   })
 
   test("retained deletion observes an allowed Permission effect until its durable outcome commits", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -523,7 +524,7 @@ describe("standalone Session deletion cleanup", () => {
   })
 
   test("returns the physical cleanup disposition from the public Session route", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const session = await Instance.provide({
       directory: project.path,
       fn: () => Session.create({ kind: "root", title: "Public deletion disposition" }),
@@ -573,8 +574,43 @@ describe("standalone Session deletion cleanup", () => {
     })
   }, 60_000)
 
+  for (const experience of ["chat", "work"] as const) {
+    test(`deletes and replays a ${experience} session with a malformed project model configuration`, async () => {
+      await using project = await memoryDirectory()
+      const session = await Instance.provide({
+        directory: project.path,
+        fn: () => createRightSidebarConversationSession(experience),
+      })
+      await Instance.disposeAll()
+      const file = ConfigPaths.projectFile(project.path)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, '{"model":')
+      await expect(
+        Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.get() }),
+      ).rejects.toBeInstanceOf(ConfigPaths.JsonError)
+
+      const remove = (surface: string) =>
+        Server.App().request(`/coding/${surface}/session/${session.id}`, {
+          method: "DELETE",
+          headers: { "x-opencorvus-directory": project.path },
+        })
+      const wrong = await remove(experience === "work" ? "chat" : "work")
+      expect({ status: wrong.status, body: await wrong.json() }).toMatchObject({
+        status: 404, body: { name: "NotFoundError" },
+      })
+      const result = await remove(experience)
+      const receipt = await result.json()
+      expect({ status: result.status, receipt }).toMatchObject({
+        status: 200,
+        receipt: { ok: true, sessionID: session.id, status: "physically_deleted", cleanupOperationID: expect.any(String) },
+      })
+      const replay = await remove(experience)
+      expect({ status: replay.status, receipt: await replay.json() }).toEqual({ status: 200, receipt })
+    }, 60_000)
+  }
+
   test("replays a committed right-sidebar deletion through its exact public authority", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const session = await Instance.provide({
       directory: project.path,
       fn: () => createRightSidebarConversationSession("chat"),
@@ -607,7 +643,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("replays an audit-retained tombstone through the public Session route", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const session = await Instance.provide({
       directory: project.path,
       fn: () =>
@@ -658,7 +694,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("reports committed Panel deletion residue as pending runtime cleanup", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -716,7 +752,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("fences Prompt admission until the exact deletion owner rolls back", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -780,7 +816,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("releases the physical deletion owner when durable manifest reassertion fails", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -833,7 +869,7 @@ describe("standalone Session deletion cleanup", () => {
 
   for (const failureMode of ["read", "malformed", "immutable"] as const) {
     test(`releases the physical deletion owner when manifest reassertion is ${failureMode}`, async () => {
-      await using project = await memoryProject()
+      await using project = await memoryDirectory()
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -899,7 +935,7 @@ describe("standalone Session deletion cleanup", () => {
   }
 
   test("physically deletes the exact Session tree and its conversation runtime roots with one durable disposition", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -963,7 +999,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("replays a physical deletion whose Session tree spans fixed recovery query pages", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -996,7 +1032,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 120_000)
 
   test("restores quarantined runtime data when startup finds the canonical Session tree still committed", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -1050,7 +1086,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("recovers a rollback manifest left after the permanent Session fences were released", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -1083,7 +1119,7 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("finishes an exact committed deletion occurrence after the database crash boundary", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -1138,8 +1174,8 @@ describe("standalone Session deletion cleanup", () => {
   }, 60_000)
 
   test("authorizes pending cleanup before public replay claims its retained operation", async () => {
-    await using project = await memoryProject("cleanup-request-owner")
-    await using other = await memoryProject("cleanup-request-other")
+    await using project = await memoryDirectory()
+    await using other = await memoryDirectory()
     const pending = await Instance.provide({ directory: project.path, fn: async () => {
       const session = await createRightSidebarConversationSession("chat")
       const source = ProjectRuntimePaths.rootSessionRuntimeRoot(session.directory, session.id)
@@ -1176,8 +1212,8 @@ describe("standalone Session deletion cleanup", () => {
     })
   }, 30_000)
   test("retains committed cleanup authority until physical completion and then replays the result", async () => {
-    await using project = await memoryProject("cleanup-owner")
-    await using independentProject = await memoryProject("cleanup-independent")
+    await using project = await memoryDirectory()
+    await using independentProject = await memoryDirectory()
     await Instance.provide({ directory: project.path, fn: async () => {
       const session = await Session.create({ kind: "root", title: "Committed cleanup authority" })
       const source = ProjectRuntimePaths.rootSessionRuntimeRoot(session.directory, session.id)
@@ -1212,7 +1248,7 @@ describe("standalone Session deletion cleanup", () => {
     } })
   }, 30_000)
   test("returns one committed disposition to concurrent callers of the same physical deletion occurrence", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

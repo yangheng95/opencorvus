@@ -13,7 +13,7 @@ import { ChannelId } from "@/channel/catalog"
 import { ChannelRegistry } from "@/channel/registry"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelAttachment } from "@/channel/attachment"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
@@ -153,6 +153,7 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
       validator("json", ChannelIngressInput),

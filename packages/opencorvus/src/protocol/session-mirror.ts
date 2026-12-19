@@ -1,5 +1,5 @@
 import { Bus } from "@/bus"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { PermissionAuthority } from "@/permission/authority"
 import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { ProtocolStore } from "@/protocol/store"

@@ -153,7 +153,6 @@ const childEnvironment = runtime ? isolatedTestChildEnvironment(runtime) : {
 Object.assign(process.env, childEnvironment, {
   OPENCORVUS_HOME: runtime ? runtime.runtimeRoot : path.join(inputPolicy.runRoot!, "runtime"),
   OPENCORVUS_DISABLE_EXTERNAL_SKILLS: "1",
-  OPENCORVUS_DISABLE_AUTOUPDATE: "1",
 })
 if (!runtime) {
   const proxyAdmission = await NodeProcess.run({
@@ -443,7 +442,6 @@ async function occurrence(input: Awaited<ReturnType<typeof fixture>>, mode: "ser
         ...childEnvironment,
         OPENCORVUS_HOME: runtime ? input.root : path.join(input.root, "runtime"),
         OPENCORVUS_DISABLE_EXTERNAL_SKILLS: "1",
-        OPENCORVUS_DISABLE_AUTOUPDATE: "1",
       },
     })
     drained = Promise.all([drain(child.stdout), drain(child.stderr)])

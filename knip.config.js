@@ -1,12 +1,3 @@
-import { readFileSync } from "node:fs"
-
-const channelRuntimeManifest = JSON.parse(
-  readFileSync(new URL("./packages/channel-runtime/package.json", import.meta.url), "utf8"),
-)
-const catalogLoadedOpenClawPackages = Object.keys(channelRuntimeManifest.dependencies).filter((name) =>
-  name.startsWith("@openclaw/"),
-)
-
 export default {
   entry: ["nix/scripts/**/*.ts!", "script/**/*.ts!"],
   project: ["nix/scripts/**/*.ts!", "script/**/*.ts!"],
@@ -44,11 +35,8 @@ export default {
       project: ["src/**/*.ts!"],
     },
     "packages/channel-runtime": {
-      entry: ["src/index.ts!", "src/main.ts!", "src/openclaw-sidecar.ts!"],
+      entry: ["src/index.ts!", "src/main.ts!"],
       project: ["src/**/*.ts!"],
-      // The shared channel catalog chooses these official package entries at
-      // runtime, so static dependency analysis cannot observe their imports.
-      ignoreDependencies: catalogLoadedOpenClawPackages,
     },
     "packages/opencorvus": {
       entry: [

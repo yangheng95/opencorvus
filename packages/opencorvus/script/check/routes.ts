@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import path from "node:path"
+import ts from "typescript"
 import fs from "node:fs"
 import {
   bootstrapIsolatedTestRuntime,
@@ -16,55 +17,27 @@ const HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"])
 const OPENAPI_METHODS = new Set(["get", "post", "put", "patch", "delete"])
 const RAW_RUNTIME_ROUTES_WITHOUT_OPENAPI = new Set(["GET /doc", "GET /ui"])
 
-type Rule = {
-  name: string
-  description: string
-  match: (line: string, file: string) => boolean
+const RULES = {
+  "no-database-use": "Move database operations into a service",
+  "no-storage-db-import": "Only NotFoundError may be imported from storage/db",
+  "no-sql-import": "Move SQL access into a service",
+  "no-process-env": "Read configuration via Flag, Env.snapshot() or a service",
+  "no-z-any": "Use z.unknown() or a named schema",
+  "no-event-type-if-chain": "Register event handlers at the orchestrator layer",
+  "shared-sse": "Use the shared server/sse wrappers inside a documented route",
 }
 
-const RULES: Rule[] = [
-  {
-    name: "no-database-use",
-    description: "routes/ must not call Database.use(...) directly — use a service-layer function instead",
-    match: (line) => /\bDatabase\.use\s*\(/.test(line),
-  },
-  {
-    name: "no-storage-db-import",
-    description: "routes/ must not import from @/storage/db or ../storage/db except for the NotFoundError type",
-    match: (line) => {
-      if (!/from\s+["'](@\/storage\/db|\.\.\/+storage\/db)["']/.test(line)) return false
-      // Allow imports that only pull NotFoundError (a typed error class).
-      const importMatch = line.match(/import\s+\{\s*([^}]+)\s*\}\s+from/)
-      if (!importMatch) return true
-      const names = importMatch[1]
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-      return names.some((n) => n !== "NotFoundError" && n !== "type NotFoundError")
-    },
-  },
-  {
-    name: "no-sql-import",
-    description: "routes/ must not import from any */sql module — SQL belongs to the service layer",
-    match: (line) => /from\s+["'][^"']*\.sql["']/.test(line) || /from\s+["']@\/[^"']*\/[^"']*\.sql["']/.test(line),
-  },
-  {
-    name: "no-process-env",
-    description: "routes/ must not read or write process.env — use Flag, Env.snapshot(), or a service-layer helper",
-    match: (line) => /\bprocess\.env\b/.test(line),
-  },
-  {
-    name: "no-z-any",
-    description: "routes/ must not use z.any() — use z.unknown() for opaque payloads or a named schema",
-    match: (line) => /\bz\.any\s*\(/.test(line),
-  },
-  {
-    name: "no-event-type-if-chain",
-    description:
-      "routes/ must not branch on event-type strings via if-chains — register a handler map at the orchestrator layer",
-    match: (line) => /^\s*if\s*\(\s*\w+\s*===\s*\w+\.\w+\.\w+\.type\s*\)/.test(line),
-  },
-]
+const config = ts.readConfigFile(path.join(ROOT, "tsconfig.json"), ts.sys.readFile)
+if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"))
+const { options, errors } = ts.parseJsonConfigFileContent(config.config, ts.sys, ROOT)
+if (errors.length)
+  throw new Error(errors.map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("\n"))
+const canonical = (file: string) =>
+  ts.sys.useCaseSensitiveFileNames ? path.normalize(file) : path.normalize(file).toLowerCase()
+const resolutionCache = ts.createModuleResolutionCache(ROOT, canonical, options)
+const dbPath = canonical(path.join(ROOT, "src/storage/db.ts"))
+const ssePath = canonical(path.join(ROOT, "src/server/sse.ts"))
+const routeFiles = () => [...listFiles(ROUTES_DIR), path.join(ROOT, "src/quicknote/routes.ts")]
 
 type Violation = {
   file: string
@@ -92,22 +65,129 @@ function listFiles(dir: string): string[] {
   return out
 }
 
-function scan(): Violation[] {
-  const violations: Violation[] = []
-  for (const file of listFiles(ROUTES_DIR)) {
-    const content = fs.readFileSync(file, "utf8")
-    const lines = content.split(/\r?\n/)
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      if (line.trim().startsWith("//")) continue
-      for (const rule of RULES) {
-        if (rule.match(line, file)) {
-          violations.push({ file, line: i + 1, rule: rule.name, text: line.trim() })
-        }
+function streamOperation(call: ts.CallExpression) {
+  for (let node: ts.Node | undefined = call.parent; node; node = node.parent) {
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) continue
+    const method = node.expression.name.text
+    if (!OPENAPI_METHODS.has(method)) continue
+    for (const arg of node.arguments) {
+      if (!ts.isCallExpression(arg) || !ts.isIdentifier(arg.expression) || arg.expression.text !== "describeRoute")
+        continue
+      const description = arg.arguments[0]
+      if (!description || !ts.isObjectLiteralExpression(description)) continue
+      for (const prop of description.properties) {
+        if (
+          ts.isPropertyAssignment(prop) &&
+          prop.name.getText() === "operationId" &&
+          ts.isStringLiteralLike(prop.initializer)
+        )
+          return `${method.toUpperCase()} ${prop.initializer.text}`
       }
     }
   }
-  return violations
+}
+
+export function inspectRouteSource(file: string, content: string) {
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
+  const violations: Violation[] = []
+  const streams = new Set<string>()
+  const wrappers = new Set<string>()
+  const databases = new Set(["Database"])
+  function report(node: ts.Node, rule: keyof typeof RULES) {
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart())
+    violations.push({ file, line: line + 1, rule, text: node.getText().split("\n")[0].trim() })
+  }
+
+  function checkImport(node: ts.Node, specifier: ts.Expression) {
+    if (!ts.isStringLiteralLike(specifier)) return
+    const name = specifier.text
+    const clause = ts.isImportDeclaration(node) ? node.importClause : undefined
+    const bindings = clause?.namedBindings
+    const imports = bindings && ts.isNamedImports(bindings) ? bindings.elements : undefined
+    const importedName = (item: ts.ImportSpecifier) => (item.propertyName ?? item.name).text
+    if (name === "hono/streaming" && (!imports || imports.some((item) => importedName(item) === "streamSSE")))
+      report(node, "shared-sse")
+    const resolved = ts.resolveModuleName(name, file, options, ts.sys, resolutionCache).resolvedModule
+    if (!resolved) return
+    const target = canonical(resolved.resolvedFileName)
+    if (target.endsWith(".sql.ts")) report(node, "no-sql-import")
+    if (target === dbPath) {
+      if (clause?.name || !imports?.length || imports.some((item) => importedName(item) !== "NotFoundError"))
+        report(node, "no-storage-db-import")
+      for (const item of imports ?? []) {
+        if (importedName(item) === "Database") databases.add(item.name.text)
+      }
+    }
+    if (target === ssePath) {
+      if (bindings && ts.isNamespaceImport(bindings)) {
+        wrappers.add(`${bindings.name.text}.streamProjectSSE`)
+        wrappers.add(`${bindings.name.text}.streamGlobalSSE`)
+      }
+      for (const item of imports ?? []) {
+        if (["streamProjectSSE", "streamGlobalSSE"].includes(importedName(item))) wrappers.add(item.name.text)
+      }
+    }
+  }
+
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
+      if (statement.moduleSpecifier) checkImport(statement, statement.moduleSpecifier)
+    }
+    if (ts.isImportEqualsDeclaration(statement) && ts.isExternalModuleReference(statement.moduleReference))
+      checkImport(statement, statement.moduleReference.expression)
+  }
+
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (
+        (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === "require")) &&
+        node.arguments[0]
+      )
+        checkImport(node, node.arguments[0])
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+        const receiver = callee.expression.getText()
+        const member = ts.isPropertyAccessExpression(callee) ? callee.name : callee.argumentExpression
+        const name = ts.isIdentifier(member) || ts.isStringLiteralLike(member) ? member.text : undefined
+        if (databases.has(receiver) && name && ["use", "transaction", "immediateTransaction"].includes(name))
+          report(node, "no-database-use")
+        if (receiver === "z" && name === "any") report(node, "no-z-any")
+      }
+      if (wrappers.size && wrappers.has(callee.getText())) {
+        const operation = streamOperation(node)
+        if (operation) streams.add(operation)
+        else report(node, "shared-sse")
+      }
+    }
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "env" && node.expression.getText() === "process")
+      report(node, "no-process-env")
+    if (ts.isIfStatement(node) && ts.isBinaryExpression(node.expression)) {
+      const { left, operatorToken, right } = node.expression
+      if (
+        ts.isIdentifier(left) &&
+        operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+        ts.isPropertyAccessExpression(right) &&
+        right.name.text === "type" &&
+        ts.isPropertyAccessExpression(right.expression) &&
+        ts.isPropertyAccessExpression(right.expression.expression)
+      )
+        report(node, "no-event-type-if-chain")
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return { violations, streams }
+}
+
+function scan(files: string[]) {
+  const violations: Violation[] = []
+  const streams = new Set<string>()
+  for (const file of files) {
+    const result = inspectRouteSource(file, fs.readFileSync(file, "utf8"))
+    violations.push(...result.violations)
+    for (const operation of result.streams) streams.add(operation)
+  }
+  return { violations, streams }
 }
 
 function normalizeRuntimePath(input: string) {
@@ -228,22 +308,49 @@ export function collectInventoryViolations(input: {
   ].filter((violation) => violation.entries.length > 0)
 }
 
-async function scanInventory(): Promise<InventoryViolation[]> {
+export function streamViolations(spec: OpenApiSpec, handlers: Set<string>, sdk: Set<string>): InventoryViolation[] {
+  const operations = new Set<string>()
+  const routes = new Set<string>()
+  for (const [url, pathItem] of Object.entries(spec.paths ?? {})) {
+    for (const [method, value] of Object.entries(pathItem)) {
+      if (!OPENAPI_METHODS.has(method)) continue
+      const operation = value as {
+        operationId: string
+        responses?: Record<string, { content?: Record<string, unknown> }>
+      }
+      if (!operation.responses?.["200"]?.content?.["text/event-stream"]) continue
+      operations.add(`${method.toUpperCase()} ${operation.operationId}`)
+      routes.add(`${method.toUpperCase()} ${url}`)
+    }
+  }
+  return [
+    { rule: "stream-handler-missing-event-media", entries: difference(handlers, operations) },
+    { rule: "event-media-missing-stream-handler", entries: difference(operations, handlers) },
+    { rule: "event-media-missing-sdk-stream", entries: difference(routes, sdk) },
+    { rule: "sdk-stream-missing-event-media", entries: difference(sdk, routes) },
+  ].filter((violation) => violation.entries.length)
+}
+
+async function scanInventory(handlers: Set<string>): Promise<InventoryViolation[]> {
   const { generateOpenApiSpec, serializeOpenApiSpec } = await import("../../src/cli/cmd/generate")
   const generated = await generateOpenApiSpec()
   const tracked = readJsonFile(SDK_OPENAPI) as OpenApiSpec
   const runtime = await runtimeRoutes()
   const generatedSdk = sdkRoutes()
 
-  return collectInventoryViolations({ runtime, generated, tracked, sdk: generatedSdk, serializeOpenApiSpec })
+  return [
+    ...collectInventoryViolations({ runtime, generated, tracked, sdk: generatedSdk.routes, serializeOpenApiSpec }),
+    ...streamViolations(generated, handlers, generatedSdk.streams),
+  ]
 }
 
 async function main() {
-  const violations = scan()
-  const inventoryViolations = await scanInventory()
+  const files = routeFiles()
+  const { violations, streams } = scan(files)
+  const inventoryViolations = await scanInventory(streams)
   if (violations.length === 0 && inventoryViolations.length === 0) {
     console.log(
-      `api:routes-check ok — ${RULES.length} rules and route inventory clean across ${listFiles(ROUTES_DIR).length} files`,
+      `api:routes-check ok — ${Object.keys(RULES).length} rules and route inventory clean across ${files.length} files, ${streams.size} streams`,
     )
     return
   }
@@ -257,8 +364,8 @@ async function main() {
     }
     console.error("")
     console.error("Rules:")
-    for (const rule of RULES) {
-      console.error(`  - ${rule.name}: ${rule.description}`)
+    for (const [rule, description] of Object.entries(RULES)) {
+      console.error(`  - ${rule}: ${description}`)
     }
   }
 

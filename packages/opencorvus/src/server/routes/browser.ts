@@ -1,11 +1,11 @@
 import { Hono, type Context } from "hono"
 import { BrowserSessionPath, BrowserTabPath, nativeControlPeer, type BrowserCommand } from "../native-control-peer"
-import { streamSSE } from "hono/streaming"
+import { streamGlobalSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 import {
   BrowserModeSchema, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen, BrowserOperatorScreenshot,
-  BrowserOperatorViewport, BrowserUseError, BrowserOperatorAttachTab, type BrowserScreencastFrameEvent,
+  BrowserOperatorViewport, BrowserUseError, BrowserOperatorAttachTab, BrowserScreencastFrame, type BrowserScreencastFrameEvent,
   BrowserOperatorPage as PageResponse, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput,
   BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
 } from "@/browser-use/protocol"
@@ -77,6 +77,12 @@ const BrowserOwnershipResponse = z
     title: z.string().optional(),
   })
   .strict()
+
+// The event name travels in the SSE event field. The SDK yields the decoded data field.
+const BrowserStreamData = z.union([
+  BrowserOwnershipResponse.describe("ready"),
+  BrowserScreencastFrame.describe("frame"),
+])
 
 const BrowserSessionListResponse = z
   .object({
@@ -436,7 +442,8 @@ export function BrowserRoutes() {
         operationId: "browser.stream",
         responses: {
           200: {
-            description: "Server-Sent Events screencast frame stream",
+            description: "Server-Sent Events with ready (ownership) followed by frame (screencast image) events",
+            content: { "text/event-stream": { schema: resolver(BrowserStreamData) } },
           },
           ...errors(400, 500),
         },
@@ -451,7 +458,7 @@ export function BrowserRoutes() {
         if (!existing) {
           return c.json(badRequestBody(`Browser session ${browserSessionID} not found`), 400)
         }
-        return streamSSE(c, async (stream) => {
+        return streamGlobalSSE(c, async (stream, bind) => {
           const done = Promise.withResolvers<void>()
           let closed = false
           const finish = () => {
@@ -474,12 +481,12 @@ export function BrowserRoutes() {
           }
           const unsubscribe = await service.subscribeScreencast(
             browserSessionID,
-            (frame) => {
+            bind((frame) => {
               if (closed) return
               pending = frame
               if (!writing) void flush().catch(finish)
-            },
-            finish,
+            }),
+            bind(finish),
           )
           try {
             if (!closed) await stream.writeSSE({ event: "ready", data: JSON.stringify(existing) })

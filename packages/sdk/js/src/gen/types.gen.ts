@@ -522,7 +522,7 @@ export type Command =
       hints: Array<string>
       model?: string
       name: string
-      source?: "command" | "skill"
+      source?: "command"
       template: string
     }
   | {
@@ -3976,6 +3976,16 @@ export type LocalEnvironmentConfig = {
   variables?: {
     [key: string]: string
   }
+}
+
+export type LogFileNotFoundError = {
+  data: {
+    directory: string
+    file: string
+    message: string
+    path: string
+  }
+  name: "LogFileNotFoundError"
 }
 
 /**
@@ -7542,7 +7552,12 @@ export type ToolList = Array<ToolListItem>
 export type ToolListItem = {
   description: string
   id: string
-  parameters: unknown
+  /**
+   * JSON Schema for tool input
+   */
+  parameters: {
+    [key: string]: unknown
+  }
 }
 
 export type ToolPart = {
@@ -9368,10 +9383,32 @@ export type BrowserStreamError = BrowserStreamErrors[keyof BrowserStreamErrors]
 
 export type BrowserStreamResponses = {
   /**
-   * Server-Sent Events screencast frame stream
+   * Server-Sent Events with ready (ownership) followed by frame (screencast image) events
    */
-  200: unknown
+  200:
+    | {
+        freshObservationRequired?: boolean
+        mode?: string
+        ownerSessionID: string
+        ownership: "agent" | "human"
+        sessionId: string
+        title?: string
+        url?: string
+      }
+    | {
+        dataBase64: string
+        height: number
+        mimeType: "image/jpeg" | "image/webp" | "image/png"
+        sessionId: string
+        tabId: string
+        timestamp: number
+        title: string
+        url: string
+        width: number
+      }
 }
+
+export type BrowserStreamResponse = BrowserStreamResponses[keyof BrowserStreamResponses]
 
 export type BrowserTabsData = {
   body?: never
@@ -9872,19 +9909,12 @@ export type ChannelAttachmentGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ChannelAttachmentGetError = ChannelAttachmentGetErrors[keyof ChannelAttachmentGetErrors]
@@ -9955,6 +9985,15 @@ export type ChannelMessageData = {
   }
   url: "/channel/message"
 }
+
+export type ChannelMessageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ChannelMessageError = ChannelMessageErrors[keyof ChannelMessageErrors]
 
 export type ChannelMessageResponses = {
   /**
@@ -10056,19 +10095,12 @@ export type ChannelMessageInspectErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ChannelMessageInspectError = ChannelMessageInspectErrors[keyof ChannelMessageInspectErrors]
@@ -10249,6 +10281,10 @@ export type CodingChatSessionCreateData = {
 
 export type CodingChatSessionCreateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
   409: ProjectConversationCreationConflictError
@@ -10293,28 +10329,34 @@ export type CodingChatSessionDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
-  /**
-   * Session deletion is already in progress
-   */
-  409: {
+  404: {
     data: {
       [key: string]: unknown
     }
-    name: "SessionDeletionInProgressError"
+    name: "NotFoundError"
   }
+  /**
+   * Session deletion is in progress, bound to a task or awaiting cancellation
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionInProgressError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskBoundSessionDeletionError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
 }
 
 export type CodingChatSessionDeleteError = CodingChatSessionDeleteErrors[keyof CodingChatSessionDeleteErrors]
@@ -10346,19 +10388,12 @@ export type CodingChatSessionGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type CodingChatSessionGetError = CodingChatSessionGetErrors[keyof CodingChatSessionGetErrors]
@@ -10392,21 +10427,18 @@ export type CodingChatSessionUpdateData = {
 
 export type CodingChatSessionUpdateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type CodingChatSessionUpdateError = CodingChatSessionUpdateErrors[keyof CodingChatSessionUpdateErrors]
@@ -10440,21 +10472,14 @@ export type CodingChatSessionAbortErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -10493,23 +10518,20 @@ export type CodingChatSessionSetArchivedData = {
 
 export type CodingChatSessionSetArchivedErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -10552,21 +10574,18 @@ export type CodingChatSessionSelectionUpdateData = {
 
 export type CodingChatSessionSelectionUpdateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type CodingChatSessionSelectionUpdateError =
@@ -10705,6 +10724,10 @@ export type CodingWorkSessionCreateData = {
 
 export type CodingWorkSessionCreateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
   409: ProjectConversationCreationConflictError
@@ -10749,28 +10772,34 @@ export type CodingWorkSessionDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
-  /**
-   * Session deletion is already in progress
-   */
-  409: {
+  404: {
     data: {
       [key: string]: unknown
     }
-    name: "SessionDeletionInProgressError"
+    name: "NotFoundError"
   }
+  /**
+   * Session deletion is in progress, bound to a task or awaiting cancellation
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionInProgressError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskBoundSessionDeletionError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
 }
 
 export type CodingWorkSessionDeleteError = CodingWorkSessionDeleteErrors[keyof CodingWorkSessionDeleteErrors]
@@ -10802,19 +10831,12 @@ export type CodingWorkSessionGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type CodingWorkSessionGetError = CodingWorkSessionGetErrors[keyof CodingWorkSessionGetErrors]
@@ -10848,21 +10870,18 @@ export type CodingWorkSessionUpdateData = {
 
 export type CodingWorkSessionUpdateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type CodingWorkSessionUpdateError = CodingWorkSessionUpdateErrors[keyof CodingWorkSessionUpdateErrors]
@@ -10896,21 +10915,14 @@ export type CodingWorkSessionAbortErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -10949,23 +10961,20 @@ export type CodingWorkSessionSetArchivedData = {
 
 export type CodingWorkSessionSetArchivedErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -11008,21 +11017,18 @@ export type CodingWorkSessionSelectionUpdateData = {
 
 export type CodingWorkSessionSelectionUpdateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type CodingWorkSessionSelectionUpdateError =
@@ -11589,6 +11595,10 @@ export type ContinuousGoalUpdateData = {
 
 export type ContinuousGoalUpdateErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Goal owner, state or revision conflict.
    */
   409: {
@@ -11659,6 +11669,10 @@ export type ContinuousGoalCreateData = {
 }
 
 export type ContinuousGoalCreateErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Goal owner or request conflict.
    */
@@ -11802,19 +11816,12 @@ export type ExperimentalEventscheduleCreateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExperimentalEventscheduleCreateError =
@@ -11853,19 +11860,12 @@ export type ExperimentalEventscheduleDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExperimentalEventscheduleDeleteError =
@@ -11900,19 +11900,12 @@ export type ExperimentalMemoryGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExperimentalMemoryGetError = ExperimentalMemoryGetErrors[keyof ExperimentalMemoryGetErrors]
@@ -11991,6 +11984,16 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeData = {
   }
   url: "/experimental/project-memory/notice/acknowledge"
 }
+
+export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ExperimentalProjectMemoryAcknowledgeNoticeError =
+  ExperimentalProjectMemoryAcknowledgeNoticeErrors[keyof ExperimentalProjectMemoryAcknowledgeNoticeErrors]
 
 export type ExperimentalProjectMemoryAcknowledgeNoticeResponses = {
   /**
@@ -12124,19 +12127,12 @@ export type ExperimentalProjectMemoryRolloutGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExperimentalProjectMemoryRolloutGetError =
@@ -12230,19 +12226,12 @@ export type ExperimentalTaskplanListErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExperimentalTaskplanListError = ExperimentalTaskplanListErrors[keyof ExperimentalTaskplanListErrors]
@@ -12369,28 +12358,34 @@ export type ExperimentalWorkspaceRemoveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
-  /**
-   * Conflict
-   */
-  409: {
+  404: {
     data: {
       [key: string]: unknown
     }
-    name: "TaskCancellationIncompleteError"
+    name: "NotFoundError"
   }
+  /**
+   * Workspace identity or lifecycle conflict
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleAdmissionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecyclePendingError"
+      }
   /**
    * Required ownership authority could not be observed safely
    */
@@ -12432,14 +12427,27 @@ export type ExperimentalWorkspaceCreateErrors = {
    */
   400: BadRequestError
   /**
-   * Conflict
+   * Workspace identity or lifecycle conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleAdmissionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecyclePendingError"
+      }
   /**
    * Required ownership authority could not be observed safely
    */
@@ -12479,19 +12487,12 @@ export type WorktreeRemoveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Required ownership authority could not be observed safely
    */
@@ -12594,19 +12595,12 @@ export type WorktreeResetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Worktree startup outcome is unknown; existing files are preserved
    */
@@ -14054,19 +14048,12 @@ export type ExpertSquadMutationRecoveryErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExpertSquadMutationRecoveryError =
@@ -14984,19 +14971,12 @@ export type ExportSessionErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ExportSessionError = ExportSessionErrors[keyof ExportSessionErrors]
@@ -15742,7 +15722,15 @@ export type GatewayChannelMessageData = {
     bind?: boolean
     channel: string
     model?: string
-    platform?:
+    request_id: string
+    source?: string
+    task_id?: string
+    text: string
+    thread: string
+    user_id?: string
+  }
+  path: {
+    platform:
       | "slack"
       | "telegram"
       | "discord"
@@ -15770,15 +15758,6 @@ export type GatewayChannelMessageData = {
       | "twitch"
       | "zalo"
       | "zalouser"
-    request_id: string
-    source?: string
-    task_id?: string
-    text: string
-    thread: string
-    user_id?: string
-  }
-  path: {
-    platform: string
   }
   query?: {
     /**
@@ -15788,6 +15767,15 @@ export type GatewayChannelMessageData = {
   }
   url: "/gateway/channel/{platform}/message"
 }
+
+export type GatewayChannelMessageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GatewayChannelMessageError = GatewayChannelMessageErrors[keyof GatewayChannelMessageErrors]
 
 export type GatewayChannelMessageResponses = {
   /**
@@ -17049,6 +17037,10 @@ export type GatewayControlActionData = {
 
 export type GatewayControlActionErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
   409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
@@ -17099,6 +17091,15 @@ export type GatewayControlMessageData = {
   }
   url: "/gateway/control/message"
 }
+
+export type GatewayControlMessageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GatewayControlMessageError = GatewayControlMessageErrors[keyof GatewayControlMessageErrors]
 
 export type GatewayControlMessageResponses = {
   /**
@@ -18792,19 +18793,12 @@ export type GlobalAutomationsCreateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * The creation request is already bound to a different definition
    */
@@ -18851,19 +18845,12 @@ export type GlobalAutomationsDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Observed definition changed, its execution is running, or the deletion request belongs to another revision
    */
@@ -18926,19 +18913,12 @@ export type GlobalAutomationsUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Observed definition changed, its execution is running, or the update request is bound to different inputs
    */
@@ -19012,19 +18992,12 @@ export type GlobalAutomationsFiresErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type GlobalAutomationsFiresError = GlobalAutomationsFiresErrors[keyof GlobalAutomationsFiresErrors]
@@ -19082,19 +19055,12 @@ export type GlobalAutomationsRunErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * An execution conflicts, or the accepted Fire has pending or unavailable target receipts
    */
@@ -19149,19 +19115,12 @@ export type GlobalAutomationsRunsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type GlobalAutomationsRunsError = GlobalAutomationsRunsErrors[keyof GlobalAutomationsRunsErrors]
@@ -20653,19 +20612,12 @@ export type GlobalPublicationReadErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type GlobalPublicationReadError = GlobalPublicationReadErrors[keyof GlobalPublicationReadErrors]
@@ -22680,19 +22632,12 @@ export type TaskGlobalCreateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Global Task package revision conflict
    */
@@ -22808,10 +22753,22 @@ export type GlobalPrepareStreamErrors = {
    */
   401: unknown
   /**
+   * Too many pending stream tickets
+   */
+  429: {
+    data: {
+      code: "too-many-tickets"
+      message: string
+    }
+    name: "StreamTransportError"
+  }
+  /**
    * This host has no WebSocket listener
    */
   503: unknown
 }
+
+export type GlobalPrepareStreamError = GlobalPrepareStreamErrors[keyof GlobalPrepareStreamErrors]
 
 export type GlobalPrepareStreamResponses = {
   /**
@@ -23334,19 +23291,12 @@ export type GoalDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type GoalDeleteError = GoalDeleteErrors[keyof GoalDeleteErrors]
@@ -23387,21 +23337,18 @@ export type GoalUpdateTitleData = {
 
 export type GoalUpdateTitleErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type GoalUpdateTitleError = GoalUpdateTitleErrors[keyof GoalUpdateTitleErrors]
@@ -23483,19 +23430,12 @@ export type InteractionRejectErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type InteractionRejectError = InteractionRejectErrors[keyof InteractionRejectErrors]
@@ -23557,19 +23497,12 @@ export type InteractionReplyErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type InteractionReplyError = InteractionReplyErrors[keyof InteractionReplyErrors]
@@ -23650,21 +23583,9 @@ export type LogReadErrors = {
    */
   400: BadRequestError
   /**
-   * Not found
+   * The requested or current log file is unavailable
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: LogFileNotFoundError
 }
 
 export type LogReadError = LogReadErrors[keyof LogReadErrors]
@@ -23719,19 +23640,12 @@ export type AppLogErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type AppLogError = AppLogErrors[keyof AppLogErrors]
@@ -23798,21 +23712,13 @@ export type LogTailData = {
 
 export type LogTailErrors = {
   /**
-   * Not found
+   * Bad request
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  400: BadRequestError
+  /**
+   * The requested or current log file is unavailable
+   */
+  404: LogFileNotFoundError
 }
 
 export type LogTailError = LogTailErrors[keyof LogTailErrors]
@@ -24021,19 +23927,12 @@ export type MailboxDeleteManyErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type MailboxDeleteManyError = MailboxDeleteManyErrors[keyof MailboxDeleteManyErrors]
@@ -24200,19 +24099,12 @@ export type MailboxDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type MailboxDeleteError = MailboxDeleteErrors[keyof MailboxDeleteErrors]
@@ -24250,19 +24142,12 @@ export type MailboxAcknowledgeErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type MailboxAcknowledgeError = MailboxAcknowledgeErrors[keyof MailboxAcknowledgeErrors]
@@ -24301,19 +24186,12 @@ export type McpRemoveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -24418,19 +24296,12 @@ export type McpAuthRemoveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -24475,19 +24346,12 @@ export type McpAuthStartErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * MCP configuration changed during the operation
    */
@@ -24544,19 +24408,12 @@ export type McpAuthAuthenticateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * MCP configuration changed during the operation
    */
@@ -24623,19 +24480,12 @@ export type McpAuthCallbackErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * MCP OAuth completion failed
    */
@@ -24683,19 +24533,12 @@ export type McpConnectErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * MCP configuration changed, authorization is required, or execution owns the connection
    */
@@ -24747,19 +24590,12 @@ export type McpDisconnectErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * MCP configuration changed or execution owns the connection
    */
@@ -25019,19 +24855,12 @@ export type MissionSkillCatalogErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -25087,19 +24916,12 @@ export type MissionSkillDirectoryErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -25143,19 +24965,12 @@ export type MissionSkillSettingsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -25347,19 +25162,12 @@ export type MissionWakeErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission execution is still completing its durable close operation
    */
@@ -25442,21 +25250,14 @@ export type MissionDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -25509,21 +25310,14 @@ export type MissionAbortErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -25562,19 +25356,12 @@ export type MissionActivityCursorErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type MissionActivityCursorError = MissionActivityCursorErrors[keyof MissionActivityCursorErrors]
@@ -25638,21 +25425,14 @@ export type MissionSetArchivedErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -25754,19 +25534,12 @@ export type MissionDispatchErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission execution is still completing its durable close operation
    */
@@ -25842,19 +25615,12 @@ export type MissionEditDraftErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission draft changed, was consumed, or is archived
    */
@@ -25951,19 +25717,12 @@ export type MissionProjectArchiveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission project is not a Git worktree
    */
@@ -26001,19 +25760,12 @@ export type MissionStatusErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type MissionStatusError = MissionStatusErrors[keyof MissionStatusErrors]
@@ -26231,21 +25983,18 @@ export type MissionRenameData = {
 
 export type MissionRenameErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type MissionRenameError = MissionRenameErrors[keyof MissionRenameErrors]
@@ -26525,6 +26274,15 @@ export type PanelKnowledgeMemorySearchData = {
   url: "/panel/knowledge/memory/search"
 }
 
+export type PanelKnowledgeMemorySearchErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type PanelKnowledgeMemorySearchError = PanelKnowledgeMemorySearchErrors[keyof PanelKnowledgeMemorySearchErrors]
+
 export type PanelKnowledgeMemorySearchResponses = {
   /**
    * Search results
@@ -26569,19 +26327,12 @@ export type PanelKnowledgeMemoryDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PanelKnowledgeMemoryDeleteError = PanelKnowledgeMemoryDeleteErrors[keyof PanelKnowledgeMemoryDeleteErrors]
@@ -26616,19 +26367,12 @@ export type PanelKnowledgeMemoryGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PanelKnowledgeMemoryGetError = PanelKnowledgeMemoryGetErrors[keyof PanelKnowledgeMemoryGetErrors]
@@ -26715,6 +26459,10 @@ export type PanelMessageData = {
 }
 
 export type PanelMessageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Mission execution is owned by the canonical Mission API
    */
@@ -26828,6 +26576,10 @@ export type PanelMessageStreamData = {
 }
 
 export type PanelMessageStreamErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Mission execution is owned by the canonical Mission API
    */
@@ -27005,19 +26757,12 @@ export type PermissionRevokeErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PermissionRevokeError = PermissionRevokeErrors[keyof PermissionRevokeErrors]
@@ -27109,19 +26854,12 @@ export type PermissionReplyErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PermissionReplyError = PermissionReplyErrors[keyof PermissionReplyErrors]
@@ -27190,21 +26928,14 @@ export type ProjectCurrentDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -27241,19 +26972,12 @@ export type ProjectCurrentErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ProjectCurrentError = ProjectCurrentErrors[keyof ProjectCurrentErrors]
@@ -27289,19 +27013,12 @@ export type ProjectCurrentUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ProjectCurrentUpdateError = ProjectCurrentUpdateErrors[keyof ProjectCurrentUpdateErrors]
@@ -27335,19 +27052,12 @@ export type ProjectCurrentCleanupCandidatesErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Required ownership authority could not be observed safely
    */
@@ -27411,19 +27121,12 @@ export type ProjectCurrentInitGitErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Owned prompt controllers prevent this operation
    */
@@ -27469,19 +27172,12 @@ export type ProjectCurrentPromoteAnonymousErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Project conversion conflicts with current ownership or admission
    */
@@ -27525,19 +27221,12 @@ export type ProjectCurrentWorktreesDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Required ownership authority could not be observed safely
    */
@@ -27603,19 +27292,12 @@ export type ProjectCurrentWorktreesErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Worktrees require a Git project
    */
@@ -27677,19 +27359,12 @@ export type ProjectUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type ProjectUpdateError = ProjectUpdateErrors[keyof ProjectUpdateErrors]
@@ -28510,19 +28185,12 @@ export type PtyRemoveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PtyRemoveError = PtyRemoveErrors[keyof PtyRemoveErrors]
@@ -28554,19 +28222,12 @@ export type PtyGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PtyGetError = PtyGetErrors[keyof PtyGetErrors]
@@ -28608,19 +28269,12 @@ export type PtyUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PtyUpdateError = PtyUpdateErrors[keyof PtyUpdateErrors]
@@ -28652,21 +28306,18 @@ export type PtyInputData = {
 
 export type PtyInputErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PtyInputError = PtyInputErrors[keyof PtyInputErrors]
@@ -28699,19 +28350,12 @@ export type PtyOutputErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PtyOutputError = PtyOutputErrors[keyof PtyOutputErrors]
@@ -28781,19 +28425,12 @@ export type QuestionRejectErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type QuestionRejectError = QuestionRejectErrors[keyof QuestionRejectErrors]
@@ -28834,19 +28471,12 @@ export type QuestionReplyErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type QuestionReplyError = QuestionReplyErrors[keyof QuestionReplyErrors]
@@ -29130,19 +28760,12 @@ export type SessionDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Session execution has not settled or still owns a Task
    */
@@ -29222,19 +28845,12 @@ export type SessionGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionGetError = SessionGetErrors[keyof SessionGetErrors]
@@ -29275,19 +28891,12 @@ export type SessionUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission execution and lifecycle are owned by the canonical Mission API
    */
@@ -29332,19 +28941,12 @@ export type SessionAbortErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Session abort conflicts with Mission or Task lifecycle authority
    */
@@ -29396,19 +28998,12 @@ export type SessionChildrenErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionChildrenError = SessionChildrenErrors[keyof SessionChildrenErrors]
@@ -29458,19 +29053,12 @@ export type SessionCommandErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission authority conflict, public Session execution conflict, or the command changed during template lookup
    */
@@ -29621,19 +29209,12 @@ export type SessionComposerPredictionErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * The selected reply is no longer eligible
    */
@@ -29690,19 +29271,12 @@ export type SessionConfigGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -29863,19 +29437,12 @@ export type SessionConfigUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Task creation binding owns the root expert-squad profile
    */
@@ -29934,19 +29501,12 @@ export type SessionContextErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionContextError = SessionContextErrors[keyof SessionContextErrors]
@@ -30132,19 +29692,12 @@ export type SessionConversationErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionConversationError = SessionConversationErrors[keyof SessionConversationErrors]
@@ -30749,19 +30302,12 @@ export type SessionConversationHistoryErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionConversationHistoryError = SessionConversationHistoryErrors[keyof SessionConversationHistoryErrors]
@@ -31345,19 +30891,12 @@ export type SessionForkErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
@@ -31397,19 +30936,12 @@ export type SessionForksErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionForksError = SessionForksErrors[keyof SessionForksErrors]
@@ -31451,19 +30983,12 @@ export type SessionHarnessStreamErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionHarnessStreamError = SessionHarnessStreamErrors[keyof SessionHarnessStreamErrors]
@@ -31499,19 +31024,12 @@ export type SessionInboxClearErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionInboxClearError = SessionInboxClearErrors[keyof SessionInboxClearErrors]
@@ -31551,19 +31069,12 @@ export type SessionInboxGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionInboxGetError = SessionInboxGetErrors[keyof SessionInboxGetErrors]
@@ -31609,19 +31120,12 @@ export type SessionInboxEnqueueErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Request ID conflicts with a different inbox payload or Mission session is not currently open
    */
@@ -31683,19 +31187,12 @@ export type SessionInboxResumeErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * The runtime is temporarily closed to new executions
    */
@@ -31740,19 +31237,12 @@ export type SessionInboxRemoveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Queued item is no longer pending
    */
@@ -31817,19 +31307,12 @@ export type SessionInboxUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Queued item is no longer pending, its text or position changed, or steering is unavailable
    */
@@ -31907,19 +31390,12 @@ export type SessionInitErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission authority conflict, or the message identity is already bound to another public Session execution
    */
@@ -31972,19 +31448,12 @@ export type InteractiveArtifactReadSessionArtifactErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Interactive artifact payload is corrupt
    */
@@ -32032,19 +31501,12 @@ export type InteractiveArtifactEventsMcpAppErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type InteractiveArtifactEventsMcpAppError =
@@ -32092,19 +31554,12 @@ export type InteractiveArtifactRequestMcpAppErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -32147,19 +31602,12 @@ export type SessionMessagesErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionMessagesError = SessionMessagesErrors[keyof SessionMessagesErrors]
@@ -32211,19 +31659,12 @@ export type SessionPromptErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Session execution is busy, or the message identity is already bound to another public Session prompt
    */
@@ -32375,19 +31816,12 @@ export type SessionDeleteMessageErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionDeleteMessageError = SessionDeleteMessageErrors[keyof SessionDeleteMessageErrors]
@@ -32430,19 +31864,12 @@ export type SessionMessageErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionMessageError = SessionMessageErrors[keyof SessionMessageErrors]
@@ -32489,19 +31916,12 @@ export type PartDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PartDeleteError = PartDeleteErrors[keyof PartDeleteErrors]
@@ -32548,19 +31968,12 @@ export type SessionMessagePartErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionMessagePartError = SessionMessagePartErrors[keyof SessionMessagePartErrors]
@@ -32607,19 +32020,12 @@ export type PartUpdateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type PartUpdateError = PartUpdateErrors[keyof PartUpdateErrors]
@@ -32689,19 +32095,12 @@ export type SessionRewindErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
@@ -32769,19 +32168,12 @@ export type SessionShellErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission authority conflict, or the message identity is already bound to another public Session execution
    */
@@ -32838,19 +32230,12 @@ export type SessionSideChatsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionSideChatsError = SessionSideChatsErrors[keyof SessionSideChatsErrors]
@@ -32886,19 +32271,12 @@ export type SessionCreateSideChatErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionCreateSideChatError = SessionCreateSideChatErrors[keyof SessionCreateSideChatErrors]
@@ -32942,19 +32320,12 @@ export type SessionSummarizeErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission execution and lifecycle are owned by the canonical Mission API
    */
@@ -33002,19 +32373,12 @@ export type SessionTodoErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionTodoError = SessionTodoErrors[keyof SessionTodoErrors]
@@ -33088,19 +32452,12 @@ export type SessionTurnArtifactsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type SessionTurnArtifactsError = SessionTurnArtifactsErrors[keyof SessionTurnArtifactsErrors]
@@ -33282,6 +32639,15 @@ export type SkillImportFileData = {
   }
   url: "/skill/import-file"
 }
+
+export type SkillImportFileErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SkillImportFileError = SkillImportFileErrors[keyof SkillImportFileErrors]
 
 export type SkillImportFileResponses = {
   /**
@@ -33689,6 +33055,15 @@ export type SkillSetMountOverrideData = {
   }
   url: "/skill/mount"
 }
+
+export type SkillSetMountOverrideErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SkillSetMountOverrideError = SkillSetMountOverrideErrors[keyof SkillSetMountOverrideErrors]
 
 export type SkillSetMountOverrideResponses = {
   /**
@@ -34176,6 +33551,15 @@ export type SkillPolicyData = {
   url: "/skill/policy"
 }
 
+export type SkillPolicyErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SkillPolicyError = SkillPolicyErrors[keyof SkillPolicyErrors]
+
 export type SkillPolicyResponses = {
   /**
    * Updated skill policy
@@ -34232,6 +33616,15 @@ export type SkillUpdateData = {
   }
   url: "/skill/update"
 }
+
+export type SkillUpdateErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SkillUpdateError = SkillUpdateErrors[keyof SkillUpdateErrors]
 
 export type SkillUpdateResponses = {
   /**
@@ -34504,19 +33897,12 @@ export type TaskCreateErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Task package revision conflict
    */
@@ -34615,21 +34001,14 @@ export type TaskDeleteErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Task execution has not settled
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -34677,19 +34056,12 @@ export type TaskGetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskGetError = TaskGetErrors[keyof TaskGetErrors]
@@ -34910,21 +34282,14 @@ export type TaskSetArchivedErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Task execution has not settled
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -35011,19 +34376,12 @@ export type TaskReadConversationArtifactErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -35085,19 +34443,12 @@ export type TaskBoardErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskBoardError = TaskBoardErrors[keyof TaskBoardErrors]
@@ -35985,19 +35336,12 @@ export type TaskBriefErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskBriefError = TaskBriefErrors[keyof TaskBriefErrors]
@@ -36039,19 +35383,12 @@ export type BrowserPreviewTaskTargetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview target or evidence is corrupt
    */
@@ -36134,19 +35471,12 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview target is corrupt
    */
@@ -36313,19 +35643,12 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview target is corrupt
    */
@@ -36517,19 +35840,12 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview evidence capture is corrupt
    */
@@ -36589,19 +35905,12 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview evidence is corrupt
    */
@@ -36645,19 +35954,12 @@ export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview evidence artifact is corrupt
    */
@@ -36710,21 +36012,18 @@ export type BrowserPreviewSelectTaskTargetData = {
 
 export type BrowserPreviewSelectTaskTargetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Browser preview target is corrupt
    */
@@ -36796,21 +36095,18 @@ export type TaskUpdateBudgetData = {
 
 export type TaskUpdateBudgetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskUpdateBudgetError = TaskUpdateBudgetErrors[keyof TaskUpdateBudgetErrors]
@@ -36849,19 +36145,21 @@ export type TaskBuildObservationContentErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The selected side is absent or its Git blob cannot be read
+   */
+  422: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
 }
 
 export type TaskBuildObservationContentError =
@@ -36909,21 +36207,14 @@ export type TaskCancelErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -37085,19 +36376,12 @@ export type TaskConversationErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskConversationError = TaskConversationErrors[keyof TaskConversationErrors]
@@ -38470,19 +37754,12 @@ export type TaskConversationBoardErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskConversationBoardError = TaskConversationBoardErrors[keyof TaskConversationBoardErrors]
@@ -39373,19 +38650,12 @@ export type TaskConversationEventsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskConversationEventsError = TaskConversationEventsErrors[keyof TaskConversationEventsErrors]
@@ -39452,19 +38722,12 @@ export type TaskConversationHistoryErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskConversationHistoryError = TaskConversationHistoryErrors[keyof TaskConversationHistoryErrors]
@@ -39983,19 +39246,12 @@ export type TaskConversationSessionErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskConversationSessionError = TaskConversationSessionErrors[keyof TaskConversationSessionErrors]
@@ -40280,19 +39536,12 @@ export type TaskDebugTaskRootIngressesErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskDebugTaskRootIngressesError = TaskDebugTaskRootIngressesErrors[keyof TaskDebugTaskRootIngressesErrors]
@@ -40458,27 +39707,11 @@ export type TaskInjectErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
-  /**
-   * Conflict
-   */
-  409: {
+  404: {
     data: {
       [key: string]: unknown
     }
-    name: "TaskCancellationIncompleteError"
+    name: "NotFoundError"
   }
 }
 
@@ -40510,19 +39743,12 @@ export type TaskInteractionsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskInteractionsError = TaskInteractionsErrors[keyof TaskInteractionsErrors]
@@ -40603,21 +39829,14 @@ export type TaskMessageErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Task execution, request identity or immutable expert-squad profile conflict
+   * Request identity, immutable expert-squad profile or attachment conflict
    */
   409:
     | {
@@ -40625,12 +39844,6 @@ export type TaskMessageErrors = {
           [key: string]: unknown
         }
         name: "TaskOperatorMessageRequestConflictError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "TaskCancellationIncompleteError"
       }
     | {
         data: {
@@ -40682,27 +39895,11 @@ export type TaskOperatorModelContextErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
-  /**
-   * Conflict
-   */
-  409: {
+  404: {
     data: {
       [key: string]: unknown
     }
-    name: "TaskCancellationIncompleteError"
+    name: "NotFoundError"
   }
 }
 
@@ -40739,19 +39936,12 @@ export type TaskProgressErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskProgressError = TaskProgressErrors[keyof TaskProgressErrors]
@@ -41166,19 +40356,12 @@ export type TaskProjectArchiveErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Task project is not a Git worktree
    */
@@ -41228,21 +40411,18 @@ export type TaskRewindData = {
 
 export type TaskRewindErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskRewindError = TaskRewindErrors[keyof TaskRewindErrors]
@@ -41279,19 +40459,12 @@ export type TaskClearRewindCursorErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskClearRewindCursorError = TaskClearRewindCursorErrors[keyof TaskClearRewindCursorErrors]
@@ -41328,21 +40501,14 @@ export type TaskSessionCancelErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
-   * Conflict
+   * Execution cancellation did not complete
    */
   409: {
     data: {
@@ -41409,19 +40575,12 @@ export type TaskSessionOperatorSteerErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Operator steer request identity conflicts with an accepted occurrence
    */
@@ -41463,19 +40622,12 @@ export type TaskStatusErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskStatusError = TaskStatusErrors[keyof TaskStatusErrors]
@@ -41659,19 +40811,12 @@ export type TaskUpdateTitleErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskUpdateTitleError = TaskUpdateTitleErrors[keyof TaskUpdateTitleErrors]
@@ -41701,19 +40846,12 @@ export type TaskTraceErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskTraceError = TaskTraceErrors[keyof TaskTraceErrors]
@@ -41756,19 +40894,12 @@ export type TaskTranscriptErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskTranscriptError = TaskTranscriptErrors[keyof TaskTranscriptErrors]
@@ -41800,19 +40931,12 @@ export type TaskTurnArtifactsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskTurnArtifactsError = TaskTurnArtifactsErrors[keyof TaskTurnArtifactsErrors]
@@ -41857,19 +40981,12 @@ export type TaskTurnArtifactDetailsErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type TaskTurnArtifactDetailsError = TaskTurnArtifactDetailsErrors[keyof TaskTurnArtifactDetailsErrors]
@@ -42299,6 +41416,10 @@ export type VcsSwitchBranchData = {
 
 export type VcsSwitchBranchErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * VCS branch prerequisite is not satisfied
    */
   412: {
@@ -42436,6 +41557,10 @@ export type VcsCommitData = {
 
 export type VcsCommitErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * VCS commit prerequisite is not satisfied
    */
   412: {
@@ -42477,6 +41602,10 @@ export type VcsCommitMessageStreamData = {
 }
 
 export type VcsCommitMessageStreamErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Internal server error
    */
@@ -42658,6 +41787,10 @@ export type VcsPushData = {
 }
 
 export type VcsPushErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * VCS push prerequisite is not satisfied
    */
@@ -43408,19 +42541,12 @@ export type WorkLedgerSetItemPinnedErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type WorkLedgerSetItemPinnedError = WorkLedgerSetItemPinnedErrors[keyof WorkLedgerSetItemPinnedErrors]
@@ -43455,19 +42581,12 @@ export type WorkLedgerSetProjectPinnedErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type WorkLedgerSetProjectPinnedError = WorkLedgerSetProjectPinnedErrors[keyof WorkLedgerSetProjectPinnedErrors]
@@ -43502,19 +42621,12 @@ export type WorkLedgerSelectionErrors = {
   /**
    * Not found
    */
-  404:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "NotFoundError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "LogFileNotFoundError"
-      }
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
 }
 
 export type WorkLedgerSelectionError = WorkLedgerSelectionErrors[keyof WorkLedgerSelectionErrors]

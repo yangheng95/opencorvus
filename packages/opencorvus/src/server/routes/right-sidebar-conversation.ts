@@ -4,6 +4,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
+import { PersistedProjectContext } from "../persisted-project-context"
 import { Config } from "@/config/config"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
 import { EngineService, SessionDeleteResult } from "@/task-api"
@@ -23,7 +24,7 @@ import {
   setRightSidebarConversationSelectedTask,
   type ConversationExperience,
 } from "@/chat/session"
-import { AuthReadUnavailableResponse, errors, namedErrorResponse } from "../error"
+import { AuthReadUnavailableResponse, CancellationIncompleteResponse, errors, namedErrorResponse } from "../error"
 
 const ConversationSessionQuery = z
   .object({
@@ -75,12 +76,16 @@ function experienceLabel(experience: ConversationExperience): "Chat" | "Work" {
   return experience === "work" ? "Work" : "Chat"
 }
 
-async function assertRightSidebarConversationSession(sessionID: string, experience: ConversationExperience) {
+async function assertRightSidebarConversationSession(
+  sessionID: string,
+  experience: ConversationExperience,
+  owner: { project: { id: string }; directory: string } = Instance,
+) {
   const label = experienceLabel(experience)
-  const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
+  const session = await Session.assertLineageInProject({ sessionID, projectID: owner.project.id })
   if (
-    session.projectID !== Instance.project.id ||
-    session.directory !== Instance.directory ||
+    session.projectID !== owner.project.id ||
+    session.directory !== owner.directory ||
     !isRightSidebarConversationSession(session) ||
     rightSidebarConversationExperience(session) !== experience
   ) {
@@ -138,6 +143,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
             content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
           },
           503: AuthReadUnavailableResponse,
+          ...errors(400),
         },
       }),
       validator("json", ConversationSessionCreateInput.optional()),
@@ -222,7 +228,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),
@@ -256,19 +262,27 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
             },
           },
           ...errors(404),
-          409: namedErrorResponse("Session deletion is already in progress", "SessionDeletionInProgressError"),
+          409: namedErrorResponse(
+            "Session deletion is in progress, bound to a task or awaiting cancellation",
+            "SessionDeletionInProgressError",
+            "TaskBoundSessionDeletionError",
+            "TaskCancellationIncompleteError",
+          ),
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
+        const owner = PersistedProjectContext.use()
+        const projectID = owner.project.id
         const replay = await EngineService.replaySessionDeletion(sessionID, {
-          projectID: Instance.project.id,
+          projectID,
           authority: { surface: "right_sidebar", experience },
         })
         if (replay) return c.json(replay)
-        await assertRightSidebarConversationSession(sessionID, experience)
+        await assertRightSidebarConversationSession(sessionID, experience, owner)
         const result = await EngineService.deleteSession(sessionID, {
+          projectID,
           cancellationOrigin: {
             actor: "user",
             source: "session.delete",
@@ -291,7 +305,8 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
             description: `${label} archive state updated`,
             content: { "application/json": { schema: resolver(RightSidebarConversationSessionResponse) } },
           },
-          ...errors(404, 409),
+          ...errors(400, 404),
+          409: CancellationIncompleteResponse,
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),
@@ -332,7 +347,8 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
               },
             },
           },
-          ...errors(404, 409),
+          ...errors(404),
+          409: CancellationIncompleteResponse,
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),
@@ -367,7 +383,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),

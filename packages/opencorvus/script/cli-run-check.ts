@@ -76,7 +76,6 @@ const env = {
   OPENCORVUS_MODELS_PATH: models,
   OPENCORVUS_DISABLE_EXTERNAL_SKILLS: "1",
   OPENCORVUS_DISABLE_PROJECT_CONFIG: "1",
-  OPENCORVUS_DISABLE_AUTOUPDATE: "1",
   OPENCORVUS_RUN_STALL_TIMEOUT_MS: "15000",
 }
 const { controlledMemoryReply, controlledProviderRequestKind, writeControlledProviderCatalog } =

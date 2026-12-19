@@ -15,7 +15,7 @@ import { NotFoundError } from "@/storage/db"
 import { PanelActionSchema, PanelCapabilityResponse, panelCapabilities } from "@/panel/capability"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID } from "@/server/error-handler"
-import { namedErrorResponse, SessionForkConflict } from "../error"
+import { errors, namedErrorResponse, SessionForkConflict } from "../error"
 import { createRsiRoutes } from "./rsi"
 
 const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true }).extend({
@@ -68,26 +68,6 @@ const GatewayStats = z.object({
     detail: z.string().optional(),
   }),
 })
-
-// Lazy schema factory — defers `ChannelIngressInput.omit(...)` evaluation so
-// the construction does NOT run at module load. The eager top-level `const`
-// previously crashed when something imported `ChannelIngress` (or other
-// channel/ingress.ts members) before `gateway.ts` finished its own load: at
-// that moment `ChannelIngressInput` is still in TDZ inside channel/ingress.ts
-// and `.omit()` throws ReferenceError. The fix is structural — call the
-// factory inside the route registration, where the import cycle has settled.
-let _gatewayChannelMessageInputCache: ReturnType<typeof buildGatewayChannelMessageInput> | undefined
-function buildGatewayChannelMessageInput() {
-  return ChannelIngressInput.omit({ platform: true }).extend({
-    platform: ChannelId.optional(),
-  })
-}
-function getGatewayChannelMessageInput() {
-  if (!_gatewayChannelMessageInputCache) {
-    _gatewayChannelMessageInputCache = buildGatewayChannelMessageInput()
-  }
-  return _gatewayChannelMessageInputCache
-}
 
 function countByStatus(tasks: Array<{ task?: { status?: string } }>) {
   const result: Record<string, number> = {}
@@ -186,6 +166,7 @@ export function GatewayRoutes() {
             description: "Control message handled",
             content: { "application/json": { schema: resolver(ControlMessageResult) } },
           },
+          ...errors(400),
         },
       }),
       validator("json", GatewayControlMessageInput),
@@ -212,6 +193,7 @@ export function GatewayRoutes() {
             description: "Action result",
             content: { "application/json": { schema: resolver(GatewayActionResult) } },
           },
+          ...errors(400),
         },
       }),
       validator("json", PanelActionSchema),
@@ -251,11 +233,14 @@ export function GatewayRoutes() {
             description: "Channel message handled",
             content: { "application/json": { schema: resolver(ChannelIngressResult) } },
           },
+          ...errors(400),
         },
       }),
-      validator("json", getGatewayChannelMessageInput()),
+      validator("param", z.object({ platform: ChannelId })),
+      // Resolve the ingress schema at registration time, after the channel import cycle.
+      validator("json", ChannelIngressInput.omit({ platform: true })),
       async (c) => {
-        const platform = ChannelId.parse(c.req.param("platform"))
+        const { platform } = c.req.valid("param")
         const input = c.req.valid("json")
         return c.json(
           await ChannelIngress.message({

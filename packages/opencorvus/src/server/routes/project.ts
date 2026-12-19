@@ -16,9 +16,9 @@ import { WorktreeGC } from "../../worktree/gc"
 import { deleteProject, ProjectDeleteResult } from "../../project/delete"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import z from "zod"
-import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse, OwnedPromptControllersResponse } from "../error"
+import { BAD_REQUEST_SCHEMA, CancellationIncompleteResponse, errors, namedErrorResponse, OwnedPromptControllersResponse } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
 import { ImplicitProject } from "../../project/implicit-project"
 import {
@@ -130,7 +130,8 @@ export const ProjectRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 409),
+          ...errors(400, 404),
+          409: CancellationIncompleteResponse,
         },
       }),
       validator("json", TaskCancellationRequestBody),

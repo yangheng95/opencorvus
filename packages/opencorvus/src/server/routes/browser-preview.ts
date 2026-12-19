@@ -1,4 +1,4 @@
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { Instance } from "@/project/instance"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
@@ -237,7 +237,7 @@ export const BrowserPreviewRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           500: namedErrorResponse("Browser preview target is corrupt", "BrowserPreviewTargetCorruptionError"),
         },
       }),

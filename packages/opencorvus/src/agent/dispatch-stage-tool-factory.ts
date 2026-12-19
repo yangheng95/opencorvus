@@ -1,6 +1,6 @@
 import type { Tool as AITool } from "ai"
 import type { WorkerTurnDescriptor } from "./worker-turn-descriptor"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { DispatchAdapterContractRegistry } from "./dispatch-adapter-contract"
 import type { DispatchStageOccurrenceBindingV2 } from "@/capability/catalog-binding"
 import { durableToolkitInputRefs } from "@/capability/catalog-binding"

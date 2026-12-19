@@ -132,6 +132,11 @@ const VcsCommitMessageInput = z.object({
   taskID: z.string().trim().min(1).optional(),
   sessionID: z.string().trim().min(1).optional(),
 })
+const LogFileNotFoundResponse = {
+  description: "The requested or current log file is unavailable",
+  content: { "application/json": { schema: resolver(Log.FileNotFoundError.Schema) } },
+}
+
 const LogReadQuery = z.object({
   file: Log.FileName.optional(),
   n: z.coerce.number().int().min(1).max(5000).default(500),
@@ -604,7 +609,7 @@ export function AppRoutes() {
             },
           },
           412: namedErrorResponse("VCS branch prerequisite is not satisfied", "VcsPrerequisiteError"),
-          ...errors(500),
+          ...errors(400, 500),
         },
       }),
       validator(
@@ -635,7 +640,7 @@ export function AppRoutes() {
             },
           },
           412: namedErrorResponse("VCS commit prerequisite is not satisfied", "VcsPrerequisiteError"),
-          ...errors(500),
+          ...errors(400, 500),
         },
       }),
       validator("json", VcsCommitInput),
@@ -661,7 +666,7 @@ export function AppRoutes() {
             },
           },
           412: namedErrorResponse("VCS push prerequisite is not satisfied", "VcsPrerequisiteError"),
-          ...errors(500),
+          ...errors(400, 500),
         },
       }),
       validator("json", VcsBranchConfirmation),
@@ -685,7 +690,7 @@ export function AppRoutes() {
               },
             },
           },
-          ...errors(500),
+          ...errors(400, 500),
         },
       }),
       validator("json", VcsCommitMessageInput),
@@ -856,7 +861,8 @@ export function AppRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(400),
+          404: LogFileNotFoundResponse,
         },
       }),
       validator("query", LogReadQuery),
@@ -938,7 +944,8 @@ export function AppRoutes() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400),
+          404: LogFileNotFoundResponse,
         },
       }),
       validator(

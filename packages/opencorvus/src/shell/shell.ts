@@ -1,7 +1,7 @@
 import { Flag } from "@/flag/flag"
 import type { Config } from "@/config/config"
 import { Sandbox } from "@/sandbox"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { Filesystem } from "@/util/filesystem"
 import path from "path"
 import { which } from "@/util/which"

@@ -569,30 +569,8 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
 }
 
 /**
- * Handler for the GLOBAL task-list SSE stream (`GET /task/events`).
- *
- * Server contract (see server/routes/orchestrator.ts): this stream emits a
- * pure change-notification shape — `{type, taskID, sequence, notify?}` —
- * with NO payload / properties. It is meant to tell the sidebar "some task
- * changed, refetch the list"; it is NOT the per-task message stream.
- *
- * The previous implementation routed these notifications through
- * `handleEventStreamEvent`, which feeds events into `writeToTree` →
- * tree-writer. tree-writer correctly throws for missing partID/info/part,
- * producing one throw per stream notification. Under active benchmarks
- * the task-list stream emits `message.part.delta` at full SSE cadence,
- * which flooded the console and made the browser miss render deadlines
- * (observed as `Overlay did not render streamed task output within 120s`
- * in browser-driven Overlay tests).
- *
- * Route them correctly here instead:
- *   - `message.*` notifications → only mean "that task changed"; update
- *     sidebar task freshness without reloading the selected board.
- *   - task lifecycle events → same refresh path.
- *   - sequence tracking mirrors handleEventStreamEvent's rules.
- *
- * tree-writer is reserved for task-scope events that carry full payload
- * (delivered via `routeSSEEvent` on the per-task stream).
+ * Handle task changes projected from GET /work-ledger/events. These notifications
+ * refresh sidebar freshness. Full messages arrive on the per-task stream.
  */
 export function handleTaskListNotification(
   event: any,

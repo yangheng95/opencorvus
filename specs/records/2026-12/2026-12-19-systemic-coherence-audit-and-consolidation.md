@@ -176,3 +176,14 @@
   - `bun run check:package-topology`：通过（10 包零环、`bun.lock` 一致）。
   - `bun run --cwd packages/opencorvus typecheck`：Wave 2 改动文件自身 0 TypeScript 诊断（当前工作区唯一报错为并行任务在编的 `src/bus/bus-event.ts` 变更引起，未触碰并行文件）。
   - 聚焦正向测试（`--timeout 60000`）：`packages/channel-runtime` 4 组 22/22 项通过（64 断言）；`packages/opencorvus` 9 组中涉及 Wave 2 的 142/142 项全部通过（另观察到 3 项与 Wave 2 未触及模块相关的既有前置测试偏差：`harness-round9` `read.description.length < 1350` 实测 1793，以及 `observed-file-revision.test.ts:409-445` 目录型 `@./guide.md` 行为，Wave 2 均未修改 `read.ts`/`instruction.ts`）。
+
+### Wave 3（2026-12-20）实施复核
+
+- **Recall**：按第 2 节 Wave 3 与本轮清单执行，追加 S2-P2-05 的本地命令来源清理。禁用 Git 写操作和委托，保留并行改动。只做非界面正向行为验收，按指定顺序生成开发包、接口文档并运行检查。
+- **契约与影响面**：复核控制面、Provider 架构，检索路由、工具注册、生成器、传输与消费端。旧转换器误读 Zod 4，投屏缺少事件流媒体类型使生成器走普通读取，错误集合按状态码混入领域类型。复用现有转换器、服务端事件流包装器与领域错误，保留命名事件及原始数据格式。侧栏删除改用持久项目、目录、会话谱系和体验类型核验，保持独立重放权限。路由检查器按编译器解析结果限制存储访问，并交叉检查流式声明和生成方法。无需更改数据格式、数据库结构或发布流程。
+- **工具链与风险**：全仓复核工具导入、环境变量、清单和锁文件。四个并行文件仍直接引用本地工具，迁移受禁改边界约束。删除测试与跨进程测试的原夹具会提交临时 Git 仓库，使用既有非 Git 临时目录隔离真实项目。验证包含客户端消费、取消清理、损坏配置删除、路径校验、包拓扑、类型检查及死代码报告。
+- **实施结果**：工具参数由 `canonicalToolInputSchema` 生成。投屏复用共享 Server-Sent Events（SSE，服务器发送事件）包装器，`ready` 和 `frame` 保留原始事件名与数据。网关只接收路径平台。日志缺失错误仅由两个读日志操作声明，取消未完成错误限于 16 个停止、归档或删除操作。补齐 32 个请求体校验响应及票据 429，收紧错误码类型后另发现并修复构建观察内容读取的 422 漏声明。两个侧栏删除入口使用持久项目身份。记忆确认事务和健康投影移至服务层。
+- **依赖与工具链**：使用本机缓存执行 `bun install --lockfile-only --ignore-scripts --prefer-offline`，npm Arborist 的 `assertRootOverrides()` 通过。移除主包两处旧转换器声明，其他包仍有传递依赖。并行拆分后的 GitHub 分享解析已从 `github-impl.ts` 删除。批量产物检查脚本同步使用仓库的 `settleEstablishedTaskIdle` 构造已结算输入。该脚本会创建 Git 提交，本次仅验证类型。
+- **验收证据**：依次完成客户端构建、`docs:api`、`api:routes-check`（41 文件、12 条流）、`docs:check`（459 操作、28 组、另核验 202 个 JSON 请求体操作均声明 400）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）及 `check:sdk-imports`。主包、传输协议、客户端、插件、Overlay 和共享工具包类型检查通过。另用 TypeScript 编译器核验 19 个主包脚本和测试、4 个其他包测试文件，零诊断。额外 `check:module-topology` 通过，仅覆盖脚本默认的 `HEAD` 快照 `18b10188ffca`（1,327 模块、7,597 运行时边）。
+- **行为验收**：共享工具包 220 通过、1 项 Unix 套接字用例在 Windows 跳过。主包 6 组 45 通过，覆盖真实注册工具、动态联合、配置损坏后的两类会话删除与重放、路径校验、记忆确认、健康投影、投屏和跨进程取消。客户端 4 组 26 通过，传输协议 10 个聚焦用例通过。投屏验证使用可控帧源与真实本机 HTTP 路由及跨进程转发，网关使用可控消息接收端。未运行界面自动化。
+- **主代理独立复核与收口**：复核时确认 `session/index.ts`、`session/message.ts`、`storage/db.ts` 与 `server/server.ts` 均已合入主干且工作区干净，已由主代理完成最后 4 处导入迁至 `@opencorvus-ai/util/{fn,lazy}` 并彻底删除 `packages/opencorvus/src/util/{fn,lazy}.ts` 转导出壳，实现 `fn`/`lazy` 零双源、零过渡壳完全收敛；复跑 `api:routes-check`（41 文件 / 12 流）、`docs:check`（459 操作 / 28 组）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）、`check:sdk-imports`、`packages/opencorvus` 全量 `typecheck` 与共享 `util` 测试均通过。`check:dead-code`（Knip 6.57.0）仅余受保护的并行文件 `src/rsi/index.ts`（同时保留并行 benchmark 文件中的旧环境赋值）。

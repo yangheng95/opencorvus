@@ -10,7 +10,7 @@ import { routeRequiresProjectDirectory, STREAM_SOCKET_PATH } from "@opencorvus-a
 import { requireServerUrl, setServerUrl } from "./runtime-url"
 import { retainNativeControlPeer } from "./native-control-peer"
 import { Flag } from "../flag/flag"
-import { lazy } from "../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance, InstanceProcessAdmissionClosedError, runOutsideInstanceContext } from "../project/instance"
 import { Project } from "../project/project"

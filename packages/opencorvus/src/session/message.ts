@@ -21,7 +21,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { APICallError, convertToModelMessages, LoadAPIKeyError, type ModelMessage, type UIMessage } from "ai"
 import { RangeSchema } from "./range"
 import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
-import { fn } from "@/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { activityFailureCause, activityTimeout } from "@/llm/activity"
 import { ProviderError } from "@/provider/error"
 import {

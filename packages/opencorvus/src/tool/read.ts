@@ -1,5 +1,5 @@
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
 import { binaryReadBlock, regionReceipt, savedReceipt } from "../session/read-receipt"

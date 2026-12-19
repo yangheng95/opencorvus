@@ -1,5 +1,5 @@
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityKind, CapabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 

@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { createParser } from "eventsource-parser"
 import { Instance } from "@/project/instance"
 import { BrowserRoutes } from "@/server/routes/browser"
 import { ComputerRoutes } from "@/server/routes/computer"
@@ -75,15 +76,20 @@ try {
       body: JSON.stringify({ sessionID, computerID: "cs_expired" }),
     })
     const stream = await routes.request("/browser/bs_alpha/stream?" + scope)
-    const reader = stream.body!.getReader()
-    let frame = ""
-    const decoder = new TextDecoder()
-    while (!frame.includes("\n\n")) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      frame += decoder.decode(chunk.value, { stream: true })
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader()
+    const frames: { event?: string; data: unknown }[] = []
+    const parser = createParser({
+      onEvent({ event, data }) { frames.push({ event, data: JSON.parse(data) }) },
+    })
+    try {
+      while (frames.length < 2) {
+        const chunk = await reader.read()
+        if (chunk.done) throw new Error("Browser stream ended before the first image")
+        parser.feed(chunk.value)
+      }
+    } finally {
+      await reader.cancel()
     }
-    await reader.cancel()
     // Leave a real peer owner row behind when this process exits.
     const retiring = await Session.create({ kind: "assistant", title: "Retiring control owner" })
     const claim = SessionPromptOwner.acquire({ sessionID: retiring.id, projectID: retiring.projectID, directory })
@@ -93,7 +99,7 @@ try {
       devtools: await devtools.json(), inspect, cleared, evaluation, nativeViewport, attached: await attach.json(),
       mismatch: [mismatch.status, await mismatch.json()],
       computer: [computer.status, await computer.json()],
-      frame, initial, remoteChange, localChange, retiredSessionID: retiring.id,
+      frames, initial, remoteChange, localChange, retiredSessionID: retiring.id,
     }
   } })
   process.stdout.write(JSON.stringify(result) + "\n")

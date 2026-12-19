@@ -13,7 +13,7 @@ import { Instance } from "@/project/instance"
 import { mapValues } from "remeda"
 import { AuthReadUnavailableResponse, badRequestBody, errors, namedErrorResponse } from "../error"
 import { Log } from "../../util/log"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { testNetworkProxy } from "../../util/network-proxy-test"
 import { assertActiveProjectSession } from "../active-project-session"
 

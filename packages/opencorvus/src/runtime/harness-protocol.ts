@@ -1,5 +1,5 @@
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 
 /**
  * Pure, transport-agnostic and business-domain-agnostic bidirectional Harness

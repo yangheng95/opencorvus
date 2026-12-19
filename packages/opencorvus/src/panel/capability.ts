@@ -1,6 +1,6 @@
 import { PanelArtifactQuerySchema } from "./artifact-query"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 import { CheckConfig } from "@/engine/check-config"

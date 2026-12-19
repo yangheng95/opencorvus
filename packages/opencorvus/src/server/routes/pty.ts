@@ -7,7 +7,7 @@ import z from "zod"
 import { Pty } from "@/pty"
 import { NotFoundError } from "../../storage/db"
 import { errors } from "../error"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
 import { Log } from "../../util/log"
 import { PtyOutputStreamEvent } from "@opencorvus-ai/transport-protocol"
@@ -250,7 +250,7 @@ export const PtyRoutes = lazy(() =>
             description: "Input accepted",
             content: { "application/json": { schema: resolver(z.boolean()) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),

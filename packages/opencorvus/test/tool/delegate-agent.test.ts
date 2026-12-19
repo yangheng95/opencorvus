@@ -15,7 +15,7 @@ import {
   ensureTaskMessageProtocolBridge,
 } from "../../src/orchestrator/protocol/message-bridge"
 import { SessionLoop } from "../../src/session/loop"
-import { fn } from "../../src/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { SessionStatus } from "../../src/session/status"
 import { DelegateAgentTool } from "../../src/tool/delegate-agent"
 import { Tool } from "../../src/tool/tool"

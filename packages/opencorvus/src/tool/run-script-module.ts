@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 
 // The executable embeds this asset. Share only compiled instructions, never
 // an instance, memory, script input or tool declarations between calls.

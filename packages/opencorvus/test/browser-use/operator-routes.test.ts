@@ -1,5 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
-import { BrowserOperatorInputActionSchema, DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+import { Hono } from "hono"
+import { type BrowserOperatorInputAction, BrowserOperatorInputActionSchema, DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { Instance } from "@/project/instance"
 import { BrowserRoutes } from "@/server/routes/browser"
@@ -14,7 +16,7 @@ test("operator actions preserve mouse buttons, chords, wheel deltas, text and na
     { kind: "wheel", x: 0, y: 0, deltaX: 2, deltaY: -98 },
     { kind: "type", text: "你好" }, { kind: "key", key: "a", modifiers: ["Control", "Shift"] },
     { kind: "navigate", url: "about:blank" }, { kind: "back" }, { kind: "forward" }, { kind: "reload" },
-  ]) expect(BrowserOperatorInputActionSchema.parse(input)).toEqual(input)
+  ] satisfies BrowserOperatorInputAction[]) expect(BrowserOperatorInputActionSchema.parse(input)).toEqual(input)
   const invalid = BrowserOperatorInputActionSchema.safeParse({ kind: "reload", text: "extra" })
   expect(invalid.error?.issues[0]?.code).toBe("unrecognized_keys")
 })
@@ -92,6 +94,58 @@ test("operator routes bind the conversation, take over writes, manage tabs and p
       expect(await call("POST", "close")).toEqual({ sessionId: id, closed: true })
     } finally {
       worker.mockRestore()
+    }
+  } })
+}, 30_000)
+
+test("the generated screencast client receives ready, the latest frame and a clean abort", async () => {
+  await using project = await tmpdir()
+  await Instance.provide({ directory: project.path, async fn() {
+    const host = getBrowserUseService().host
+    const sessionID = "ses_cast"
+    const browserSessionID = "bs_cast"
+    host.registerSessionOwnership(browserSessionID, sessionID, "session:" + sessionID)
+    const image = {
+      sessionId: browserSessionID, tabId: "tab_docs", title: "文档", url: "about:blank",
+      mimeType: "image/png", width: 100, height: 80, dataBase64: "aW1hZ2U=", timestamp: 2,
+    } as const
+    const stopped = Promise.withResolvers<string>()
+    const subscription = spyOn(host, "subscribeScreencast").mockImplementation(async (id, emit) => {
+      emit({ ...image, timestamp: 1 })
+      emit(image)
+      return async () => stopped.resolve(id)
+    })
+    const routes = new Hono().route("/browser", BrowserRoutes())
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const response = await Instance.provide({ directory: project.path, fn: () => routes.fetch(request) })
+        expect(response.headers.get("vary")).toContain("Accept-Encoding")
+        expect(response.headers.get("content-type")).toContain("text/event-stream")
+        return response
+      },
+    })
+    const client = createOpenCorvusClient({ baseUrl: server.url.origin })
+    const controller = new AbortController()
+    const names: (string | undefined)[] = []
+    try {
+      const { stream } = await client.browser.stream({ browserSessionID, sessionID }, {
+        signal: controller.signal, sseMaxRetryAttempts: 1,
+        onSseEvent: ({ event }) => names.push(event),
+      })
+      expect((await stream.next()).value).toEqual({
+        sessionId: browserSessionID, ownerSessionID: sessionID, ownership: "agent",
+      })
+      expect((await stream.next()).value).toEqual(image)
+      expect(names).toEqual(["ready", "frame"])
+      controller.abort()
+      expect((await stream.next()).done).toBe(true)
+      expect(await stopped.promise).toBe(browserSessionID)
+    } finally {
+      controller.abort()
+      server.stop(true)
+      subscription.mockRestore()
     }
   } })
 }, 30_000)

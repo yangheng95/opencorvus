@@ -63,6 +63,7 @@ import type {
   BrowserSessionsErrors,
   BrowserSessionsResponses,
   BrowserStreamErrors,
+  BrowserStreamResponse,
   BrowserStreamResponses,
   BrowserTabsErrors,
   BrowserTabsResponses,
@@ -75,6 +76,7 @@ import type {
   ChannelAttachmentGetErrors,
   ChannelAttachmentGetResponses,
   ChannelListResponses,
+  ChannelMessageErrors,
   ChannelMessageInspectErrors,
   ChannelMessageInspectResponses,
   ChannelMessageResponses,
@@ -158,6 +160,7 @@ import type {
   ExperimentalEventscheduleListResponses,
   ExperimentalMemoryGetErrors,
   ExperimentalMemoryGetResponses,
+  ExperimentalProjectMemoryAcknowledgeNoticeErrors,
   ExperimentalProjectMemoryAcknowledgeNoticeResponses,
   ExperimentalProjectMemoryGetResponses,
   ExperimentalProjectMemoryOrganizeResponses,
@@ -251,9 +254,11 @@ import type {
   FindTextResponses,
   FormatterStatusResponses,
   GatewayCapabilitiesResponses,
+  GatewayChannelMessageErrors,
   GatewayChannelMessageResponses,
   GatewayControlActionErrors,
   GatewayControlActionResponses,
+  GatewayControlMessageErrors,
   GatewayControlMessageResponses,
   GatewayRsiAssetErrors,
   GatewayRsiAssetResponses,
@@ -544,6 +549,7 @@ import type {
   PanelKnowledgeMemoryGetErrors,
   PanelKnowledgeMemoryGetResponses,
   PanelKnowledgeMemoryListResponses,
+  PanelKnowledgeMemorySearchErrors,
   PanelKnowledgeMemorySearchResponses,
   PanelMessageErrors,
   PanelMessageResponses,
@@ -730,6 +736,7 @@ import type {
   SkillBatchMountOverrideErrors,
   SkillBatchMountOverrideResponses,
   SkillDirectoriesResponses,
+  SkillImportFileErrors,
   SkillImportFileResponses,
   SkillInstalledResponses,
   SkillInstallErrors,
@@ -743,10 +750,13 @@ import type {
   SkillMarketSearchErrors,
   SkillMarketSearchResponses,
   SkillMountsResponses,
+  SkillPolicyErrors,
   SkillPolicyResponses,
   SkillRemoveErrors,
   SkillRemoveResponses,
+  SkillSetMountOverrideErrors,
   SkillSetMountOverrideResponses,
+  SkillUpdateErrors,
   SkillUpdateResponses,
   TaskBindingsResponses,
   TaskBoardErrors,
@@ -1693,7 +1703,7 @@ export class Browser extends HeyApiClient {
       directory?: string
       sessionID?: string
     },
-    options?: Options<never, ThrowOnError>,
+    options?: Options<never, ThrowOnError, BrowserStreamResponse>,
   ) {
     const params = buildClientParams(
       [parameters],
@@ -1707,7 +1717,7 @@ export class Browser extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<BrowserStreamResponses, BrowserStreamErrors, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<BrowserStreamResponses, BrowserStreamErrors, ThrowOnError>({
       url: "/browser/{browserSessionID}/stream",
       ...options,
       ...params,
@@ -2160,7 +2170,7 @@ export class Channel extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<ChannelMessageResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<ChannelMessageResponses, ChannelMessageErrors, ThrowOnError>({
       url: "/channel/message",
       ...options,
       ...params,
@@ -3734,7 +3744,7 @@ export class ProjectMemory extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<
       ExperimentalProjectMemoryAcknowledgeNoticeResponses,
-      unknown,
+      ExperimentalProjectMemoryAcknowledgeNoticeErrors,
       ThrowOnError
     >({
       url: "/experimental/project-memory/notice/acknowledge",
@@ -4057,7 +4067,7 @@ export class Tool extends HeyApiClient {
   /**
    * List tools
    *
-   * Get built-in core registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.
+   * Get built-in and dynamic registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.
    */
   public list<ThrowOnError extends boolean = false>(
     parameters: {
@@ -4089,7 +4099,7 @@ export class Tool extends HeyApiClient {
   /**
    * List tool IDs
    *
-   * Get the built-in core registry tool IDs. This is not an active runtime capability projection.
+   * Get built-in and dynamic tool IDs registered in the current project.
    */
   public ids<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -5642,20 +5652,7 @@ export class Channel2 extends HeyApiClient {
    */
   public message<ThrowOnError extends boolean = false>(
     parameters: {
-      path_platform: string
-      directory?: string
-      allow_create?: boolean
-      allow_session_mutation?: boolean
-      attachments?: Array<{
-        data?: string
-        filename: string
-        mime: string
-        url?: string
-      }>
-      bind?: boolean
-      channel: string
-      model?: string
-      body_platform?:
+      platform:
         | "slack"
         | "telegram"
         | "discord"
@@ -5683,6 +5680,18 @@ export class Channel2 extends HeyApiClient {
         | "twitch"
         | "zalo"
         | "zalouser"
+      directory?: string
+      allow_create?: boolean
+      allow_session_mutation?: boolean
+      attachments?: Array<{
+        data?: string
+        filename: string
+        mime: string
+        url?: string
+      }>
+      bind?: boolean
+      channel: string
+      model?: string
       request_id: string
       source?: string
       task_id?: string
@@ -5697,11 +5706,7 @@ export class Channel2 extends HeyApiClient {
       [
         {
           args: [
-            {
-              in: "path",
-              key: "path_platform",
-              map: "platform",
-            },
+            { in: "path", key: "platform" },
             { in: "query", key: "directory" },
             { in: "body", key: "allow_create" },
             { in: "body", key: "allow_session_mutation" },
@@ -5709,11 +5714,6 @@ export class Channel2 extends HeyApiClient {
             { in: "body", key: "bind" },
             { in: "body", key: "channel" },
             { in: "body", key: "model" },
-            {
-              in: "body",
-              key: "body_platform",
-              map: "platform",
-            },
             { in: "body", key: "request_id" },
             { in: "body", key: "source" },
             { in: "body", key: "task_id" },
@@ -5724,7 +5724,11 @@ export class Channel2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<GatewayChannelMessageResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<
+      GatewayChannelMessageResponses,
+      GatewayChannelMessageErrors,
+      ThrowOnError
+    >({
       url: "/gateway/channel/{platform}/message",
       ...options,
       ...params,
@@ -7023,7 +7027,11 @@ export class Control extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<GatewayControlMessageResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<
+      GatewayControlMessageResponses,
+      GatewayControlMessageErrors,
+      ThrowOnError
+    >({
       url: "/gateway/control/message",
       ...options,
       ...params,
@@ -10219,7 +10227,7 @@ export class Global extends HeyApiClient {
   /**
    * Get health
    *
-   * Get health information about the OpenCorvus server, including its durable database availability, runtime-resolved on-disk paths, and optional evidence that this process backed up a stale database before creating a fresh database. This control-plane route does not open SQLite. The DB path is resolved by `Database.Path()` and is the current SQLite location for this server process — UIs should read this rather than rebuilding the path from a template.
+   * Read database availability, server version and the runtime-resolved database, data and home paths without opening SQLite.
    */
   public health<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
     return (options?.client ?? this.client).get<GlobalHealthResponses, unknown, ThrowOnError>({
@@ -13729,7 +13737,11 @@ export class Memory2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<PanelKnowledgeMemorySearchResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<
+      PanelKnowledgeMemorySearchResponses,
+      PanelKnowledgeMemorySearchErrors,
+      ThrowOnError
+    >({
       url: "/panel/knowledge/memory/search",
       ...options,
       ...params,
@@ -17501,7 +17513,7 @@ export class Skill2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<SkillImportFileResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<SkillImportFileResponses, SkillImportFileErrors, ThrowOnError>({
       url: "/skill/import-file",
       ...options,
       ...params,
@@ -17647,7 +17659,11 @@ export class Skill2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).patch<SkillSetMountOverrideResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).patch<
+      SkillSetMountOverrideResponses,
+      SkillSetMountOverrideErrors,
+      ThrowOnError
+    >({
       url: "/skill/mount",
       ...options,
       ...params,
@@ -17757,7 +17773,7 @@ export class Skill2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<SkillPolicyResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<SkillPolicyResponses, SkillPolicyErrors, ThrowOnError>({
       url: "/skill/policy",
       ...options,
       ...params,
@@ -17831,7 +17847,7 @@ export class Skill2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).post<SkillUpdateResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<SkillUpdateResponses, SkillUpdateErrors, ThrowOnError>({
       url: "/skill/update",
       ...options,
       ...params,

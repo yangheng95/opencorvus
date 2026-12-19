@@ -1,7 +1,7 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Identifier } from "@/id/id"
-import { fn } from "@/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { Database, NotFoundError, and, eq } from "@/storage/db"
 import { Project } from "@/project/project"
 import { ProjectTable } from "@/project/project.sql"

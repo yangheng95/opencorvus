@@ -426,20 +426,22 @@ export const BrowserEvalParamsSchema = z
   .strict()
 export type BrowserEvalParams = z.infer<typeof BrowserEvalParamsSchema>
 
+export const BrowserScreencastFrame = z.strictObject({
+  sessionId: z.string(),
+  tabId: z.string(),
+  mimeType: z.enum(["image/jpeg", "image/webp", "image/png"]),
+  dataBase64: z.string(),
+  width: z.number(),
+  height: z.number(),
+  url: z.string(),
+  title: z.string(),
+  timestamp: z.number(),
+})
+
 export interface BrowserScreencastFrameEvent {
   type: "event"
   event: "screencast.frame"
-  payload: {
-    sessionId: string
-    tabId: string
-    mimeType: "image/jpeg" | "image/webp" | "image/png"
-    dataBase64: string
-    width: number
-    height: number
-    url: string
-    title: string
-    timestamp: number
-  }
+  payload: z.infer<typeof BrowserScreencastFrame>
 }
 
 export interface BrowserSessionClosedEvent {

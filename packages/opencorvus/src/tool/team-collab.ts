@@ -16,7 +16,7 @@ import {
 } from "@/engine/team-collaboration"
 import { Session } from "@/session"
 import { validateSessionRuntimeContractForContinuation } from "@/session/runtime-contract-validation"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import z from "zod"
 import { Tool } from "./tool"
 

@@ -1,5 +1,5 @@
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { MIMEType } from "node:util"
 import sniffEncoding from "html-encoding-sniffer"
 import { labelToName, legacyHookDecode } from "@exodus/bytes/encoding.js"

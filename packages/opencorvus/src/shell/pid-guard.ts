@@ -7,7 +7,7 @@ import path from "path"
 import fs from "fs/promises"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 
 // POSIX-compatible kill() wrapper — works in both bash and zsh.
 // Skips signal flags (-9, -TERM), job specs (%1), and non-numeric args.

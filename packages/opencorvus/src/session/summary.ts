@@ -1,4 +1,4 @@
-import { fn } from "@/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import z from "zod"
 import { Log } from "@/util/log"
 import { Session } from "."

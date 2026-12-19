@@ -2,7 +2,7 @@ import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import type { Session } from "@/session"
 import { SessionContext } from "@/session/context"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { MissingModelConfigError } from "./model-resolution-error"
 
 export namespace EffectiveConfig {

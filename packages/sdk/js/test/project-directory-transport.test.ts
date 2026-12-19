@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { createOpenCorvusClient } from "../src/client"
 
+const health = { healthy: true, version: "owned", paths: { database: "/data/test.db", data: "/data", home: "/home" } }
 const directory = "C:\\owned project\\中文"
 
 function environment(options: { retryEventOnce?: boolean } = {}) {
@@ -14,7 +15,7 @@ function environment(options: { retryEventOnce?: boolean } = {}) {
         if (options.retryEventOnce && requests.length === 1) return new Response("Owned temporary event failure", { status: 503 })
         return new Response('data: {"type":"server.connected","properties":{}}\n\n', { headers: { "Content-Type": "text/event-stream" } })
       }
-      if (url.pathname.endsWith("/global/health")) return Response.json({ healthy: true, version: "owned" })
+      if (url.pathname.endsWith("/global/health")) return Response.json(health)
       if (request.method === "POST") return Response.json({ projectID: "owned-project", url: "/attachment/owned-project/original.bin", mime: "application/octet-stream", size: 4 })
       return Response.json({ id: "owned-project", worktree: url.searchParams.get("directory") })
     },
@@ -39,13 +40,23 @@ function scopedUrl(base: string, route: string, selected = directory) {
   return url.href
 }
 
+test("gateway channel messages bind one platform path and preserve the original body", async () => {
+  using env = environment()
+  const sdk = createOpenCorvusClient({ baseUrl: env.origin, directory })
+  const body = { channel: "general", thread: "thread1", text: "hello", request_id: "message1" }
+  await sdk.gateway.channel.message({ platform: "slack", ...body })
+  const [request] = env.requests
+  expect(request).toMatchObject({ method: "POST", url: scopedUrl(env.origin, "/gateway/channel/slack/message") })
+  expect(JSON.parse(new TextDecoder().decode(request!.body))).toEqual(body)
+})
+
 for (const prefix of ["", "/api/opencorvus", "/global/opencorvus"]) {
   test(`logical project and global endpoints retain their actual scope at ${prefix || "/"}`, async () => {
     using env = environment()
     const baseUrl = env.origin + prefix
     const sdk = createOpenCorvusClient({ baseUrl, directory })
     expect((await sdk.project.current()).data).toMatchObject({ id: "owned-project", worktree: directory })
-    expect((await sdk.global.health()).data).toEqual({ healthy: true, version: "owned" })
+    expect((await sdk.global.health()).data).toEqual(health)
     expect(env.requests.map(row => ({ url: row.url, method: row.method }))).toEqual([
       { url: scopedUrl(baseUrl, "/project/current"), method: "GET" },
       { url: baseUrl + "/global/health", method: "GET" },
@@ -65,7 +76,7 @@ test("a per-request fetch carries the same logical project scope", async () => {
   using env = environment()
   const selections: string[] = []
   const sdk = createOpenCorvusClient({ baseUrl: env.origin, directory })
-  const selectedFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const selectedFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     selections.push("selected-request-fetch")
     return fetch(input, init)
   }) as typeof fetch
@@ -79,7 +90,7 @@ test("an explicitly selected directory overrides the factory default", async () 
   const sdk = createOpenCorvusClient({ baseUrl: env.origin + "/global/selected", directory })
   const selected = "D:\\another selected project"
   expect((await sdk.project.current({ directory: selected })).data?.worktree).toBe(selected)
-  const observed = new URL(env.requests[0].url)
+  const observed = new URL(env.requests[0]!.url)
   expect({ origin: observed.origin, path: observed.pathname, directory: observed.searchParams.get("directory") })
     .toEqual({ origin: env.origin, path: "/global/selected/project/current", directory: selected })
 })
@@ -94,7 +105,7 @@ test("scoped uploads deliver their actual binary body and declared content type"
     .toMatchObject({ projectID: "owned-project", size: bytes.length })
   const url = new URL(scopedUrl(baseUrl, "/attachment"))
   url.searchParams.set("filename", "original.bin")
-  const observed = new URL(env.requests[0].url)
+  const observed = new URL(env.requests[0]!.url)
   expect({ pathname: observed.pathname, query: Object.fromEntries(observed.searchParams) })
     .toEqual({ pathname: url.pathname, query: Object.fromEntries(url.searchParams) })
   expect(env.requests[0]).toMatchObject({ method: "POST", body: bytes, mime: "application/octet-stream" })

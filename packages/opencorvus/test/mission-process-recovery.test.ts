@@ -3,7 +3,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { acquireControlLease, releaseControlLeaseOnErrorPath } from "@/engine/control-lease"
 import { MessageStore } from "@/session/message-store"
-import { fn } from "@/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { MissionProcessRecoveryTestHooks, recoverMissionProcessSession } from "@/mission/process-recovery"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import {

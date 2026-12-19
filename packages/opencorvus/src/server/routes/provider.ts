@@ -12,7 +12,7 @@ import { ProviderAuth } from "../../provider/auth"
 import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors } from "../error"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { settleCanonicalProviderCatalogInvalidation, settleProviderRefreshInvalidation } from "../provider-refresh"
 import { ProviderAccountUsage } from "../../provider/account-usage"
 

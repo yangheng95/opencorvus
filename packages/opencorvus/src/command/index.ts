@@ -37,7 +37,7 @@ export namespace Command {
     model: z.string().optional(),
     hints: z.array(z.string()),
   })
-  const LocalInfo = Metadata.extend({ source: z.enum(["command", "skill"]).optional(), template: z.string() })
+  const LocalInfo = Metadata.extend({ source: z.literal("command").optional(), template: z.string() })
   const PromptArgument = z.object({
     name: z.string(),
     description: z.string().optional(),

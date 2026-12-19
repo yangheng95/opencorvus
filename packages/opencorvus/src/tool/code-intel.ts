@@ -1,6 +1,6 @@
 import path from "node:path"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { LspManager } from "@/lsp/manager"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"

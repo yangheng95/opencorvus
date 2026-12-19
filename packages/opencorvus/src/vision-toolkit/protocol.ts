@@ -1,6 +1,6 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 
 export const VISION_TOOLKIT_TOOL_IDS = ["vision_inspect"] as const
 export type VisionToolkitToolID = (typeof VISION_TOOLKIT_TOOL_IDS)[number]

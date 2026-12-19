@@ -42,6 +42,17 @@ export function StreamTransportRoutes() {
         },
         400: { description: "Invalid stream target or method" },
         401: { description: "Server authentication required" },
+        429: {
+          description: "Too many pending stream tickets",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({
+                name: z.literal("StreamTransportError"),
+                data: z.object({ code: z.literal("too-many-tickets"), message: z.string() }),
+              })),
+            },
+          },
+        },
         503: { description: "This host has no WebSocket listener" },
       },
     }),

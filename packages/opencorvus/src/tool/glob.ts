@@ -1,5 +1,5 @@
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import path from "path"
 import { Tool } from "./tool"
 import { collectSearchFiles, searchPage } from "./search-page"

@@ -7,7 +7,7 @@ import { Auth } from "@/auth"
 import { Provider } from "@/provider/provider"
 import { ProviderAuth } from "@/provider/auth"
 import { AuthReadUnavailableResponse, errors } from "../error"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { settleProviderRefreshInvalidation } from "../provider-refresh"
 
 const AuthMutationResponse = z

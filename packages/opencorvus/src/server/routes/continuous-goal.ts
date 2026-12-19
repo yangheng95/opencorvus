@@ -9,7 +9,7 @@ import {
   updateContinuousGoal,
   resolveGoalOwner,
 } from "@/continuous-goal/store"
-import { namedErrorResponse } from "@/server/error"
+import { errors, namedErrorResponse } from "@/server/error"
 
 const OwnerParams = z.object({ kind: z.enum(["chat", "task", "mission"]), ownerID: z.string().min(1) })
 const response = {
@@ -43,7 +43,11 @@ export function ContinuousGoalRoutes() {
         operationId: "continuousGoal.create",
         description:
           "Explicitly authorize an ongoing goal on an existing owner. requestID is idempotent; one unresolved goal per execution scope.",
-        responses: { 200: response, 409: namedErrorResponse("Goal owner or request conflict.", "ContinuousGoalError") },
+        responses: {
+          200: response,
+          409: namedErrorResponse("Goal owner or request conflict.", "ContinuousGoalError"),
+          ...errors(400),
+        },
       }),
       validator("param", OwnerParams),
       validator("json", ContinuousGoalCreate),
@@ -62,6 +66,7 @@ export function ContinuousGoalRoutes() {
         responses: {
           200: response,
           409: namedErrorResponse("Goal owner, state or revision conflict.", "ContinuousGoalError"),
+          ...errors(400),
         },
       }),
       validator("param", OwnerParams),

@@ -17,7 +17,7 @@ import type { JSONSchema7 } from "@ai-sdk/provider"
 import { jsonSchema, tool } from "ai"
 import { createHash } from "node:crypto"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { Tool } from "./tool"
 import { resolveCoreProjectedTaskToolExecutionScope } from "./task-tool-execution-scope"
 

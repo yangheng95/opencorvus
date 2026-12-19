@@ -81,11 +81,11 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
    代码：`src/services/sse.ts` `startSSE()`
    用原生 `EventSource` 绕过 WebView2 对 `fetch().body` 的缓冲延迟。
 
-2. **全局任务列表流**（应用级）
+2. **工作台账变更流**（应用级）
    ```
-   GET http://127.0.0.1:7878/task/events
+   GET http://127.0.0.1:7878/work-ledger/events
    ```
-   代码：`src/services/sse.ts` `startTaskListSSE()`。这条流根据服务端盖章的 `notify` 元数据统一负责系统通知，并刷新任务列表徽标投影。
+   代码：`src/services/sse.ts` `startWorkLedgerSSE()`。工作台账接收项目、任务和会话变更，按需刷新侧栏。
 
 ### 事件路由
 
@@ -97,7 +97,7 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 | `agent.updated`                               | agentEvents                                            |
 | `config.changed`                              | 触发 `loadConfigInfo()`                                |
 | 任务详情流里的 `task.* / goal.* / plan.*`     | `handleEventStreamEvent`，debounce 刷新 Board          |
-| 全局任务列表流里带 `notify` 的事件            | `routeNotification()`；界面 toast / 系统通知的唯一入口 |
+| 带任务标识的 `work-ledger.changed` | `handleTaskListNotification()` 刷新对应任务的侧栏状态 |
 
 ## Rust 侧原生能力
 

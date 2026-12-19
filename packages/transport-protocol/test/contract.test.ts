@@ -29,6 +29,8 @@ import {
   routeRequiresProjectDirectory,
   renderToolFailureCause,
   uint8ToBase64,
+  type WorkLedgerMissionTaskRow,
+  type WorkLedgerRow,
   type NativeCommand,
   type OverlayPersistedSettings,
 } from "../src/index"
@@ -113,13 +115,13 @@ describe("canonical Server-Sent Events payload contracts", () => {
   })
 
   test("keeps Work Ledger producer and actionable consumer acceptance on one schema", () => {
-    const changed = {
+    const changed: WorkLedgerActionEvent = {
       type: "work-ledger.changed",
       sourceType: "task.updated",
       taskID: "task-1",
       sequence: 17,
     }
-    const conversationChange = {
+    const conversationChange: WorkLedgerActionEvent = {
       type: "work-ledger.changed",
       sourceType: "session.updated",
       sessionID: "session-chat",
@@ -127,7 +129,7 @@ describe("canonical Server-Sent Events payload contracts", () => {
       titleChanged: true,
       sequence: 18,
     }
-    const handoff = {
+    const handoff: WorkLedgerActionEvent = {
       type: "work-ledger.mission-handoff",
       sourceType: "mission.handoff",
       projectID: "project-1",
@@ -139,7 +141,7 @@ describe("canonical Server-Sent Events payload contracts", () => {
       callerMessageID: "message-caller",
       sequence: 18,
     }
-    const fileChange = {
+    const fileChange: WorkLedgerActionEvent = {
       type: "work-ledger.file-changed",
       sourceType: "file.edited",
       directory: "/repo",
@@ -147,15 +149,15 @@ describe("canonical Server-Sent Events payload contracts", () => {
       resourceID: "persisted-resource-id",
       sequence: 0,
     }
-    const watchedFileChange = {
+    const watchedFileChange: WorkLedgerActionEvent = {
       type: "work-ledger.file-changed",
       sourceType: "file.watcher.updated",
       directory: "/repo",
       path: "notes/checklist.txt",
       sequence: 0,
     }
-    const watchedMembership = { ...watchedFileChange, membershipChanged: true }
-    const conversationHandoff = {
+    const watchedMembership: WorkLedgerActionEvent = { ...watchedFileChange, membershipChanged: true }
+    const conversationHandoff: WorkLedgerActionEvent = {
       type: "work-ledger.conversation-handoff",
       sourceType: "conversation.handoff",
       projectID: "project-1",
@@ -198,7 +200,7 @@ describe("canonical Server-Sent Events payload contracts", () => {
 
 describe("canonical Work Ledger and Project Worktree response contracts", () => {
   test("parses Mission-owned and unowned Task Work Ledger hierarchy", () => {
-    const task = {
+    const task: WorkLedgerMissionTaskRow = {
       kind: "task",
       id: "task-1",
       title: "Task",
@@ -208,7 +210,6 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
       started: 1,
       updated: 2,
       pinned: false,
-      lifecycleStatus: "active",
       activityStatus: "running",
       cancellationStatus: "none",
       priority: "normal",
@@ -218,7 +219,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
       missionID: "mission-1",
       missionSessionID: "session-1",
     }
-    const mission = {
+    const mission: WorkLedgerRow = {
       kind: "mission",
       id: "mission-1",
       missionID: "mission-1",
@@ -236,7 +237,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
       pendingInteractions: 0,
       tasks: [task],
     }
-    const unownedTask = {
+    const unownedTask: WorkLedgerRow = {
       ...task,
       id: "task-unowned",
       title: "Unowned Task",
@@ -251,85 +252,36 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
     expect(WorkLedgerList.parse(value)).toEqual(value)
   })
 
-  test("preserves terminal Task timing in one Work Ledger snapshot", () => {
-    const task = {
+  test("preserves last settlement time in active and archived Work Ledger snapshots", () => {
+    const task: WorkLedgerRow = {
       kind: "task",
-      id: "task-terminal",
-      title: "Terminal Task",
-      description: "Completed Task timing",
+      id: "task-settled",
+      title: "Settled task",
+      description: "Latest settled execution",
       directory: "/repo",
       created: 1,
       started: 2,
-      completed: 2,
-      updated: 2,
+      lastSettledAt: 3,
+      updated: 4,
       pinned: false,
-      lifecycleStatus: "completed" as const,
       activityStatus: "inactive",
       cancellationStatus: "none",
       priority: "normal",
       source: "operator",
       productPillar: "code",
       pendingInteractions: 0,
-      missionID: "mission-1",
-      missionSessionID: "session-1",
     }
-    for (const lifecycleStatus of ["completed", "failed", "cancelled"] as const) {
-      const terminalTask = { ...task, lifecycleStatus }
-      const mission = {
-        kind: "mission",
-        id: "mission-1",
-        missionID: "mission-1",
-        sessionID: "session-1",
-        title: "Mission",
-        directory: "/repo",
-        created: 1,
-        started: 1,
-        updated: 2,
-        pinned: false,
-        interruptible: false,
-        outcome: null,
-        productPillar: "code",
-        taskStats: { total: 1, running: 0, inactive: 1 },
-        pendingInteractions: 0,
-        tasks: [terminalTask],
-      }
-      expect(WorkLedgerList.parse({ rows: [mission], nextCursor: null }).rows[0]).toMatchObject({
-        tasks: [{ id: "task-terminal", lifecycleStatus, started: 2, completed: 2 }],
-      })
-    }
-  })
-
-  test("maps malformed archived terminal Task timing to the canonical completed-field error", () => {
-    const parsed = WorkLedgerArchiveList.safeParse({
-      rows: [
-        {
-          kind: "task",
-          id: "task-archived-terminal",
-          title: "Archived terminal Task",
-          description: "Missing terminal completion time",
-          directory: "/repo",
-          created: 1,
-          started: 2,
-          updated: 3,
-          pinned: false,
-          archived: 3,
-          lifecycleStatus: "failed",
-          activityStatus: "inactive",
-          cancellationStatus: "none",
-          priority: "normal",
-          source: "operator",
-          productPillar: "code",
-          pendingInteractions: 0,
-        },
-      ],
-      nextCursor: null,
+    const current = { rows: [task], nextCursor: null }
+    const archived = { rows: [{ ...task, archived: 5 }], nextCursor: null }
+    expect(WorkLedgerList.parse(current)).toEqual(current)
+    expect(WorkLedgerArchiveList.parse(archived)).toEqual(archived)
+    const invalid = WorkLedgerArchiveList.safeParse({
+      ...archived,
+      rows: [{ ...task, archived: 5, lastSettledAt: "yesterday" }],
     })
-    expect(parsed.success).toBe(false)
-    if (parsed.success) throw new Error("Expected archived terminal timing validation error")
-    expect(parsed.error.issues[0]).toMatchObject({
-      code: "custom",
-      path: ["rows", 0, "completed"],
-      message: "Terminal Work Ledger Task lifecycle failed requires completed >= started",
+    expect(invalid.error?.issues[0]).toMatchObject({
+      code: "invalid_type",
+      path: ["rows", 0, "lastSettledAt"],
     })
   })
 
@@ -338,7 +290,7 @@ describe("canonical Work Ledger and Project Worktree response contracts", () => 
       name: "session-1",
       branch: "opencorvus/s/session-1",
       directory: "/repo/.opencorvus/.r/tasks/tsk_1/sessions/ses_1/worktree",
-      status: "managed",
+      status: "managed" as const,
       removable: true,
     }
     expect(ProjectWorktreeList.parse([worktree])).toEqual([worktree])
@@ -642,6 +594,16 @@ describe("route directory policy", () => {
       directoryReference: true,
       attachmentUpload: true,
     })
+  })
+
+  test("task record reads and mutations follow the method policy for every path identifier", () => {
+    for (const taskID of ["tsk_1", "events"]) {
+      expect({
+        read: routeRequiresProjectDirectory(`/task/${taskID}`, "GET"),
+        stream: routeRequiresProjectDirectory(`/task/${taskID}/events`, "GET"),
+        remove: routeRequiresProjectDirectory(`/task/${taskID}`, "DELETE"),
+      }).toEqual({ read: false, stream: false, remove: true })
+    }
   })
 
   test("keeps every global member of those routers free of a Project directory", () => {

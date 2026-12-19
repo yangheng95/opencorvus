@@ -19,13 +19,10 @@ export namespace Flag {
   export declare const OPENCORVUS_FILESYSTEM_RENAME_ATTEMPTS: number
   /** Base delay in milliseconds between atomic rename attempts after transient filesystem contention. */
   export declare const OPENCORVUS_FILESYSTEM_RENAME_DELAY_MS: number
-  export const OPENCORVUS_AUTO_SHARE = truthy("OPENCORVUS_AUTO_SHARE")
   export const OPENCORVUS_GIT_BASH_PATH = process.env["OPENCORVUS_GIT_BASH_PATH"]
   export const OPENCORVUS_CONFIG = process.env["OPENCORVUS_CONFIG"]
   export declare const OPENCORVUS_CONFIG_DIR: string | undefined
   export declare const OPENCORVUS_CONFIG_CONTENT: string | undefined
-  export const OPENCORVUS_DISABLE_AUTOUPDATE = truthy("OPENCORVUS_DISABLE_AUTOUPDATE")
-  export const OPENCORVUS_DISABLE_TERMINAL_TITLE = truthy("OPENCORVUS_DISABLE_TERMINAL_TITLE")
   export const OPENCORVUS_ENABLE_EXPERIMENTAL_MODELS = truthy("OPENCORVUS_ENABLE_EXPERIMENTAL_MODELS")
   export const OPENCORVUS_DISABLE_AUTOCOMPACT = truthy("OPENCORVUS_DISABLE_AUTOCOMPACT")
   export declare const OPENCORVUS_DISABLE_CLAUDE_CODE: boolean
@@ -45,17 +42,12 @@ export namespace Flag {
   export const OPENCORVUS_EXPERIMENTAL_DISABLE_FILEWATCHER = truthy("OPENCORVUS_EXPERIMENTAL_DISABLE_FILEWATCHER")
   export declare const OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY: boolean
 
-  const copy = process.env["OPENCORVUS_EXPERIMENTAL_DISABLE_COPY_ON_SELECT"]
-  export const OPENCORVUS_EXPERIMENTAL_DISABLE_COPY_ON_SELECT =
-    copy === undefined ? process.platform === "win32" : truthy("OPENCORVUS_EXPERIMENTAL_DISABLE_COPY_ON_SELECT")
-  export declare const OPENCORVUS_ENABLE_EXA: boolean
   export const OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS = positiveInteger(
     "OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS",
   )
   export const OPENCORVUS_EXPERIMENTAL_OUTPUT_TOKEN_MAX = positiveInteger("OPENCORVUS_EXPERIMENTAL_OUTPUT_TOKEN_MAX")
   export declare const OPENCORVUS_EXPERIMENTAL_OXFMT: boolean
   export const OPENCORVUS_DISABLE_FILETIME_CHECK = truthy("OPENCORVUS_DISABLE_FILETIME_CHECK")
-  export const OPENCORVUS_EXPERIMENTAL_MARKDOWN = truthy("OPENCORVUS_EXPERIMENTAL_MARKDOWN")
   export const OPENCORVUS_MODELS_URL = process.env["OPENCORVUS_MODELS_URL"]
   export const OPENCORVUS_MODELS_PATH = process.env["OPENCORVUS_MODELS_PATH"]
 }
@@ -168,14 +160,6 @@ Object.defineProperty(Flag, "OPENCORVUS_DISABLE_EXTERNAL_SKILLS", {
 Object.defineProperty(Flag, "OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY", {
   get() {
     return Flag.OPENCORVUS_EXPERIMENTAL || truthy("OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY")
-  },
-  enumerable: true,
-  configurable: false,
-})
-
-Object.defineProperty(Flag, "OPENCORVUS_ENABLE_EXA", {
-  get() {
-    return truthy("OPENCORVUS_ENABLE_EXA") || Flag.OPENCORVUS_EXPERIMENTAL || truthy("OPENCORVUS_EXPERIMENTAL_EXA")
   },
   enumerable: true,
   configurable: false,

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 
 export namespace SkillMarket {
   export const ID = "skills-sh" as const

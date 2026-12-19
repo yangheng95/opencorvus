@@ -1,6 +1,6 @@
 import path from "node:path"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { Tool } from "./tool"
 import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { Truncate } from "./truncation"

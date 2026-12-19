@@ -80,11 +80,11 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 
    Code: `src/services/sse.ts` `startSSE()`. Uses native `EventSource` to bypass WebView2's `fetch().body` buffering.
 
-2. **Global task-list stream** (app level)
+2. **Work Ledger change stream** (app level)
    ```
-   GET http://127.0.0.1:7878/task/events
+   GET http://127.0.0.1:7878/work-ledger/events
    ```
-   Code: `src/services/sse.ts` `startTaskListSSE()`. This stream owns OS notification routing from stamped `notify` metadata and refreshes the task-list badge projection.
+   Code: `src/services/sse.ts` `startWorkLedgerSSE()`. The stream delivers project, task and conversation changes so the sidebar can refresh affected entries.
 
 ### Event routing
 
@@ -96,7 +96,7 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 | `agent.updated`                               | agentEvents                                                         |
 | `config.changed`                              | reload config                                                       |
 | Per-task `task.* / goal.* / plan.*`           | `handleEventStreamEvent` + debounced Board refresh                  |
-| Global task-list events with `notify`         | `routeNotification()`; one owner for in-app toast / OS notification |
+| `work-ledger.changed` with a task ID | `handleTaskListNotification()` refreshes that task in the sidebar |
 
 ## Rust-side native capabilities
 

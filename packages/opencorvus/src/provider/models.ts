@@ -6,7 +6,7 @@ import fs from "fs/promises"
 import z from "zod"
 import { Installation } from "../installation"
 import { Flag } from "../flag/flag"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { Filesystem } from "../util/filesystem"
 import { withKeyedLock } from "../util/lock"
 import bootstrapCatalogText from "./models-bootstrap.json" with { type: "text" }

@@ -52,12 +52,10 @@
     "@types/turndown": "5.0.5",
     "@types/yargs": "17.0.33",
     "@typescript/native-preview": "catalog:",
-    "drizzle-orm": "1.0.0-beta.20",
     "pngjs": "^7.0.0",
     "ssim.js": "^3.5.0",
     "tree-sitter-bash": "^0.25.1",
-    "why-is-node-running": "3.2.2",
-    "zod-to-json-schema": "3.24.5"
+    "why-is-node-running": "3.2.2"
   },
   "dependencies": {
     "eventsource-parser": "3.1.0",
@@ -149,6 +147,7 @@
     "remeda": "catalog:",
     "rrule": "2.8.1",
     "sax": "1.6.1",
+    "semver": "7.8.6",
     "sucrase": "3.35.1",
     "turndown": "7.2.0",
     "typescript": "catalog:",
@@ -159,8 +158,7 @@
     "web-tree-sitter": "0.25.10",
     "which": "2.0.2",
     "yargs": "18.1.0",
-    "zod": "catalog:",
-    "zod-to-json-schema": "3.24.5"
+    "zod": "catalog:"
   },
   "overrides": {
     "drizzle-orm": "1.0.0-beta.20"

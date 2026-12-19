@@ -13,7 +13,7 @@ import { SessionRoutes } from "@/server/routes/session"
 import { Session, SessionStatus } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
@@ -34,7 +34,7 @@ async function runClient(directory: string, sessionID: string, action: "interrup
 }
 
 test("a live peer interrupt cancels the targeted input and rejects a stale input within the same prompt generation", async () => {
-  await using project = await memoryProject("peer-interrupt")
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const session = await createRightSidebarConversationSession("work")
     const sessionID = session.id
@@ -46,7 +46,7 @@ test("a live peer interrupt cancels the targeted input and rejects a stale input
     const signal = SessionPromptState.start(sessionID, project.path)
     if (!signal) throw new Error("Expected a new prompt")
     const app = new Hono().route("/session", SessionRoutes())
-    const release = retainNativeControlPeer((request) =>
+    const release = retainNativeControlPeer(async (request) =>
       Instance.provide({ directory: project.path, fn: async () => app.fetch(request) }))
     try {
       SessionStatus.beginExecutionOccurrence(sessionID, input.id, signal)
@@ -66,7 +66,7 @@ test("a live peer interrupt cancels the targeted input and rejects a stale input
       expect(SessionStatus.executionOccurrence(sessionID)).toMatchObject({ inputMessageID: input.id, status: { type: "streaming" } })
       const settled = Promise.withResolvers<void>()
       signal.addEventListener("abort", () => {
-        void SessionPromptState.finish(sessionID, signal, project.path, signal.reason).then(settled.resolve, settled.reject)
+        void SessionPromptState.finish(sessionID, signal, project.path, signal.reason).then(() => settled.resolve(), settled.reject)
       }, { once: true })
       const result = await runClient(project.path, sessionID, "interrupt")
       expect(result).toEqual({ activity: "active", input: input.id, status: 200, body: true })
@@ -80,7 +80,7 @@ test("a live peer interrupt cancels the targeted input and rejects a stale input
 }, 60_000)
 
 test("the exact peer handles scoped ownership, isolation and stream cancellation through a shared listener", async () => {
-  await using project = await memoryProject("native-control-owner")
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const session = await Session.create({ kind: "assistant", title: "Peer controls" })
     const scope = { sessionID: session.id, projectID: session.projectID, directory: session.directory }
@@ -125,16 +125,19 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       }
     })
     const cancelled = Promise.withResolvers<void>()
+    const image = {
+      sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", url: "http://localhost:5173/文档",
+      mimeType: "image/jpeg", dataBase64: "/9j/2Q==", width: 1300, height: 815, timestamp: 42,
+    } as const
+    const screencast = spyOn(host, "subscribeScreencast").mockImplementation(async (id, frame) => {
+      expect(id).toBe(image.sessionId)
+      frame(image)
+      return async () => cancelled.resolve()
+    })
     const routes = new Hono().route("/browser", BrowserRoutes()).route("/computer", ComputerRoutes())
-    const dispatch = (request: Request) => Instance.provide({ directory: project.path, fn: async () => {
+    const dispatch = async (request: Request) => Instance.provide({ directory: project.path, fn: async () => {
       if (new URL(request.url).pathname === "/browser/bs_alpha/tabs/attach") {
         return Response.json({ method: request.method, owner: new URL(request.url).searchParams.get("sessionID"), body: await request.json() })
-      }
-      if (new URL(request.url).pathname === "/browser/bs_alpha/stream") {
-        return new Response(new ReadableStream({
-          start(controller) { controller.enqueue(new TextEncoder().encode("event: ready\ndata: first\n\n")) },
-          cancel() { cancelled.resolve() },
-        }), { headers: { "Content-Type": "text/event-stream" } })
       }
       return routes.fetch(request)
     } })
@@ -154,7 +157,10 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
         input: { sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", ownership: "human", canGoBack: true },
         mismatch: [400, { data: { message: "Browser session not found in this conversation." } }],
         computer: [400, { error: [{ code: "COMPUTER_SESSION_NOT_FOUND" }] }],
-        frame: "event: ready\ndata: first\n\n",
+        frames: [
+          { event: "ready", data: { sessionId: "bs_alpha", ownerSessionID: session.id, ownership: "human" } },
+          { event: "frame", data: image },
+        ],
         initial: { browser: true, computer: true },
         remoteChange: { browser: true, computer: false },
         localChange: { browser: false, computer: true },
@@ -181,6 +187,7 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       })
       expect(await stale.json()).toMatchObject({ error: [{ code: "NATIVE_CONTROL_UNAVAILABLE" }] })
     } finally {
+      screencast.mockRestore()
       operator.mockRestore()
       second()
       SessionPromptOwner.release(acquired.authority)

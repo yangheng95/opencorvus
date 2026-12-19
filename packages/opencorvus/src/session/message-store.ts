@@ -3,7 +3,7 @@ import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, or, sql, type SQL } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
-import { fn } from "@/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { Bus } from "@/bus"
 import {
   compareTimelineText,

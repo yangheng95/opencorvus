@@ -45,7 +45,7 @@ import {
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
 } from "@/work/harness"
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "./live-metadata-sink"
 import { Tool } from "./tool"

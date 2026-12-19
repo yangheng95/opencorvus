@@ -110,15 +110,7 @@ const ERRORS = {
     description: "Not found",
     content: {
       "application/json": {
-        schema: namedErrorUnionSchema("NotFoundError", "LogFileNotFoundError"),
-      },
-    },
-  },
-  409: {
-    description: "Conflict",
-    content: {
-      "application/json": {
-        schema: namedErrorUnionSchema("TaskCancellationIncompleteError"),
+        schema: namedErrorUnionSchema("NotFoundError"),
       },
     },
   },
@@ -156,8 +148,8 @@ const ERRORS = {
   },
 } as const
 
-export function errors(...codes: number[]) {
-  return Object.fromEntries(codes.map((code) => [code, ERRORS[code as keyof typeof ERRORS]]))
+export function errors(...codes: (keyof typeof ERRORS)[]) {
+  return Object.fromEntries(codes.map((code) => [code, ERRORS[code]]))
 }
 
 type RequestIssue = {
@@ -195,6 +187,11 @@ export function namedErrorResponse(description: string, first: string, ...rest: 
     },
   }
 }
+
+export const CancellationIncompleteResponse = namedErrorResponse(
+  "Execution cancellation did not complete",
+  "TaskCancellationIncompleteError",
+)
 
 export const SessionForkConflict = {
   description: "The target reply is unfinished or the source is owned by a Task or Mission",
@@ -263,7 +260,7 @@ export const AuthReadUnavailableResponse = {
   },
 } as const
 
-export function operatorSteerRouteErrors(...codes: number[]) {
+export function operatorSteerRouteErrors(...codes: (keyof typeof ERRORS | 409)[]) {
   return Object.fromEntries(
     codes.map((code) => [
       code,
@@ -271,7 +268,7 @@ export function operatorSteerRouteErrors(...codes: number[]) {
         ? OPERATOR_STEER_400_RESPONSE
         : code === 409
           ? OPERATOR_STEER_409_RESPONSE
-          : ERRORS[code as keyof typeof ERRORS],
+          : ERRORS[code],
     ]),
   )
 }

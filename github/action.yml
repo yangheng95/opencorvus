@@ -9,10 +9,6 @@ inputs:
     description: "Model to use"
     required: true
 
-  share:
-    description: "Share the opencorvus session (defaults to true for public repos)"
-    required: false
-
   prompt:
     description: "Custom prompt to override the default prompt"
     required: false
@@ -47,7 +43,6 @@ runs:
       run: bun "$GITHUB_ACTION_PATH/../packages/opencorvus/src/index.ts" github run
       env:
         MODEL: ${{ inputs.model }}
-        SHARE: ${{ inputs.share }}
         PROMPT: ${{ inputs.prompt }}
         MENTIONS: ${{ inputs.mentions }}
         VARIANT: ${{ inputs.variant }}

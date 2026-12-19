@@ -60,7 +60,7 @@ import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
-import { fn } from "@/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { FileDiff as SnapshotFileDiff } from "@/snapshot/types"
 import { Filesystem } from "@/util/filesystem"
 

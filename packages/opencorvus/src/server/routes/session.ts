@@ -60,7 +60,7 @@ import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { completedReplyToUserMessage, isCompletedReplyToUserMessage, operatorInputStop, operatorStopForReply } from "@/session/completed-reply"
 import { ProjectMemory } from "@/memory/project-memory"
 import { NotFoundError } from "../../storage/db"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { appendConversationLiveEvent } from "@/protocol/conversation-live-buffer"
 import {

@@ -5,6 +5,7 @@ const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete"])
 // SDK means Software Development Kit; this extracts generated HTTP client routes from the typed SDK surface.
 export function extractSdkRoutesFromText(text: string) {
   const routes = new Set<string>()
+  const streams = new Set<string>()
   const source = ts.createSourceFile("sdk.gen.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   function visit(node: ts.Node) {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
@@ -17,7 +18,10 @@ export function extractSdkRoutesFromText(text: string) {
           if ((!ts.isIdentifier(name) && !ts.isStringLiteral(name)) || name.text !== "url") continue
           const url = property.initializer
           if (ts.isStringLiteral(url) || ts.isNoSubstitutionTemplateLiteral(url)) {
-            routes.add(`${method.toUpperCase()} ${url.text}`)
+            const route = `${method.toUpperCase()} ${url.text}`
+            routes.add(route)
+            const client = node.expression.expression
+            if (ts.isPropertyAccessExpression(client) && client.name.text === "sse") streams.add(route)
           }
         }
       }
@@ -25,5 +29,5 @@ export function extractSdkRoutesFromText(text: string) {
     ts.forEachChild(node, visit)
   }
   visit(source)
-  return routes
+  return { routes, streams }
 }

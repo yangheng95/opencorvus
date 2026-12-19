@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { stat } from "node:fs/promises"
 import { Project } from "../../src/project/project"
-import { fn } from "../../src/util/fn"
+import { fn } from "@opencorvus-ai/util/fn"
 import { Worktree } from "../../src/worktree"
 import { WorktreeOwnershipCriticalSection } from "../../src/worktree/ownership-critical-section"
 import { sql } from "drizzle-orm"

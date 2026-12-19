@@ -1491,7 +1491,6 @@ export const PROJECT_DIRECTORY_BYPASS_PATHS = [
   "/work-ledger",
   "/work-ledger/archive",
   "/work-ledger/events",
-  "/task/events",
 ] as const
 
 /**
@@ -1530,10 +1529,8 @@ const GLOBAL_MIXED_ROUTER_ROUTES = [
 export const REQUEST_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const
 export type RequestMethod = (typeof REQUEST_METHODS)[number]
 
-const TASK_ROUTE_ID_SEGMENT = "(?!events(?:/|$))[^/]+"
-const TASK_RECORD_READ_ROUTE = new RegExp(
-  `^/task/${TASK_ROUTE_ID_SEGMENT}(?:/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:/(?:board|history|events|session/${TASK_ROUTE_ID_SEGMENT}))?))?$`,
-)
+const TASK_RECORD_READ_ROUTE =
+  /^\/task\/[^/]+(?:\/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:\/(?:board|history|events|session\/[^/]+))?))?$/
 const CHANNEL_ATTACHMENT_PUBLIC_ROUTE = /^\/channel\/attachment\/[^/]+$/
 
 export function normalizedServerRoutePath(routePath: string): string {

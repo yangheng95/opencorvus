@@ -22,7 +22,6 @@ for (const args of [
 const supervisor = prepareTestProcessSupervisor()
 if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
 process.env.OPENCORVUS_DISABLE_EXTERNAL_SKILLS = "1"
-process.env.OPENCORVUS_DISABLE_AUTOUPDATE = "1"
 process.env.OPENCORVUS_TASK_PROCESS_MODE = "native"
 process.env.OPENCORVUS_TEST_HOME = path.join(runtime.processRoot, "home")
 await fs.mkdir(process.env.OPENCORVUS_TEST_HOME, { recursive: true })
@@ -140,11 +139,9 @@ try {
   const { ensureMissionSession } = await import("../src/mission/session")
   const { openMissionExecutionWithWake, missionOperatorWakeReason } = await import("../src/mission/execution-closure")
   const { SessionWake } = await import("../src/session/wake")
-  const { persistEstablishedTask } = await import("../test/fixture/engine-task")
+  const { persistEstablishedTask, settleEstablishedTaskIdle } = await import("../test/fixture/engine-task")
   const { prepareTaskProcessBinding } = await import("../src/engine/task-execution-capsule-binding")
   const { recordEngineArtifact } = await import("../src/engine/artifact")
-  const { requireTask } = await import("../src/engine/store")
-  const { terminalTask } = await import("../src/engine/state")
   await bootstrap(project, async () => {
     const mission = await ensureMissionSession({
       missionID: "artifact-batch-check",
@@ -190,11 +187,7 @@ try {
         label: `Batch evidence ${index}`,
         payload: { report: index, conclusion: "accepted" },
       })
-    await terminalTask(
-      requireTask(taskID),
-      { status: "completed", time_started: now, time_completed: Date.now() },
-      "Checker completed input dataset",
-    )
+    settleEstablishedTaskIdle(taskID)
     const text = `Inspect the two Batch evidence Artifacts of Task ${taskID} using batched queries and reads, then report ARTIFACT_BATCH_OK.`
     const receipt = await openMissionExecutionWithWake({
       missionID: mission.missionID,

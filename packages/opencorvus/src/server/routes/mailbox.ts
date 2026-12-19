@@ -15,7 +15,7 @@ import {
   deleteMailboxItems,
   listMailbox,
 } from "@/engine/mailbox"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
 
 const MailboxListQuery = z

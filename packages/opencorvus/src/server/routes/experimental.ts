@@ -15,13 +15,19 @@ import { CrossSessionMemoryCoordinator } from "../../memory/cross-session-coordi
 import { SessionRolloutMemory } from "../../memory/rollout-summary"
 import { EventService } from "../../scheduler/event-service"
 import { Session } from "../../session"
-import { zodToJsonSchema } from "zod-to-json-schema"
+import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { errors, namedErrorResponse } from "../error"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
 import { assertActiveProjectSession } from "../active-project-session"
-import { Database } from "../../storage/db"
 import { ProjectWorktreeDeleteReceipt } from "@opencorvus-ai/transport-protocol"
+
+const WorkspaceConflict = namedErrorResponse(
+  "Workspace identity or lifecycle conflict",
+  "WorkspaceLifecycleIdentityConflictError",
+  "WorkspaceLifecycleAdmissionConflictError",
+  "WorkspaceLifecyclePendingError",
+)
 
 // Workspace shape for the workspace sub-tree (mounted at /workspace)
 const WorkspaceRoutes = lazy(() =>
@@ -37,7 +43,8 @@ const WorkspaceRoutes = lazy(() =>
             description: "Workspace created",
             content: { "application/json": { schema: resolver(Workspace.Info) } },
           },
-          ...errors(400, 409, 503),
+          ...errors(400, 503),
+          409: WorkspaceConflict,
         },
       }),
       validator(
@@ -84,7 +91,8 @@ const WorkspaceRoutes = lazy(() =>
             description: "Workspace removed",
             content: { "application/json": { schema: resolver(Workspace.Info) } },
           },
-          ...errors(400, 404, 409, 503),
+          ...errors(400, 404, 503),
+          409: WorkspaceConflict,
         },
       }),
       validator(
@@ -138,7 +146,7 @@ export const ExperimentalRoutes = lazy(() =>
       "/tool/ids",
       describeRoute({
         summary: "List tool IDs",
-        description: "Get the built-in core registry tool IDs. This is not an active runtime capability projection.",
+        description: "Get built-in and dynamic tool IDs registered in the current project.",
         operationId: "tool.ids",
         responses: {
           200: {
@@ -161,7 +169,7 @@ export const ExperimentalRoutes = lazy(() =>
       describeRoute({
         summary: "List tools",
         description:
-          "Get built-in core registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.",
+          "Get built-in and dynamic registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.",
         operationId: "tool.list",
         responses: {
           200: {
@@ -175,7 +183,7 @@ export const ExperimentalRoutes = lazy(() =>
                         .object({
                           id: z.string(),
                           description: z.string(),
-                          parameters: z.unknown(),
+                          parameters: z.record(z.string(), z.unknown()).describe("JSON Schema for tool input"),
                         })
                         .meta({ ref: "ToolListItem" }),
                     )
@@ -201,8 +209,7 @@ export const ExperimentalRoutes = lazy(() =>
           tools.map((t) => ({
             id: t.id,
             description: t.description,
-            // Handle both Zod schemas and plain JSON schemas
-            parameters: (t.parameters as any)?._def ? zodToJsonSchema(t.parameters as any) : t.parameters,
+            parameters: canonicalToolInputSchema(t.parameters).jsonSchema,
           })),
         )
       },
@@ -694,14 +701,13 @@ export const ExperimentalRoutes = lazy(() =>
             description: "Notice acknowledgement",
             content: { "application/json": { schema: resolver(z.object({ acknowledged: z.boolean() })) } },
           },
+          ...errors(400),
         },
       }),
       validator("json", z.object({ generation: z.string().min(1) })),
       async (c) => {
         const { generation } = c.req.valid("json")
-        const acknowledged = Database.immediateTransaction((db) =>
-          ProjectMemory.acknowledgeNoticeInTransaction(db, { projectID: Instance.project.id, generation }),
-        )
+        const acknowledged = ProjectMemory.acknowledgeNotice({ projectID: Instance.project.id, generation })
         return c.json({ acknowledged })
       },
     )

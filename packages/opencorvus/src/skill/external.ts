@@ -20,7 +20,7 @@ import {
 } from "@/util/external-homes"
 import { Filesystem } from "@/util/filesystem"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
-import { lazy } from "@/util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { parseSafeCordisYaml } from "@/util/safe-cordis-yaml"
 import { sliceUtf16 } from "@/util/utf8"
 import { skillCatalogSummary } from "./catalog-summary"

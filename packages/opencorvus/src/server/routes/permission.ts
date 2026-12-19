@@ -5,7 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { errors } from "../error"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 
 export const PermissionRoutes = lazy(() =>
   new Hono()

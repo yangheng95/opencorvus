@@ -71,6 +71,7 @@ export function PanelRoutes() {
               description: "Panel message handled",
               content: { "application/json": { schema: resolver(ControlMessageResult) } },
             },
+            ...errors(400),
           },
         }),
         validator("json", ControlMessageInput),
@@ -90,6 +91,7 @@ export function PanelRoutes() {
               description: "Streaming panel message events",
               content: { "text/event-stream": { schema: resolver(PanelMessageStreamEvent) } },
             },
+            ...errors(400),
           },
         }),
         validator("json", ControlMessageInput),
@@ -198,6 +200,7 @@ export function PanelRoutes() {
                 },
               },
             },
+            ...errors(400),
           },
         }),
         validator(

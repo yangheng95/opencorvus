@@ -994,6 +994,10 @@ export namespace ProjectMemory {
     return next.availabilityGeneration
   }
 
+  export function acknowledgeNotice(input: { projectID: string; generation: string }) {
+    return Database.immediateTransaction((db) => acknowledgeNoticeInTransaction(db, input))
+  }
+
   export function acknowledgeNoticeInTransaction(
     db: Database.TxOrDb,
     input: { projectID: string; generation: string; timeUpdated?: number },

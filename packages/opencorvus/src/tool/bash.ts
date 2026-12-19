@@ -1,5 +1,5 @@
 import z from "zod"
-import { numericInput } from "@/util/fn"
+import { numericInput } from "@opencorvus-ai/util/fn"
 import { Tool } from "./tool"
 import path from "path"
 import DESCRIPTION from "./bash.txt"

@@ -11,10 +11,10 @@ import { PublicationRead } from "@/bus/publication-read"
 import { Event as ServerEvent, globalEnvelope } from "../event"
 import { Instance } from "../../project/instance"
 import { Project } from "../../project/project"
-import { Installation } from "@/installation"
+import { serverHealth } from "../health"
 import { Log } from "../../util/log"
 import { Filesystem } from "../../util/filesystem"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { Config } from "../../config/config"
 import { Auth } from "../../auth"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
@@ -28,7 +28,6 @@ import { discoverProviderModels, ProviderConnectionTestResult, testProviderConne
 import { updateGlobalConfigPatch } from "../../config/update-global"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
-import { Database } from "../../storage/db"
 import {
   AuthReadUnavailableResponse,
   BAD_REQUEST_SCHEMA,
@@ -653,7 +652,7 @@ export const GlobalRoutes = lazy(() =>
       describeRoute({
         summary: "Get health",
         description:
-          "Get health information about the OpenCorvus server, including its durable database availability, runtime-resolved on-disk paths, and optional evidence that this process backed up a stale database before creating a fresh database. This control-plane route does not open SQLite. The DB path is resolved by `Database.Path()` and is the current SQLite location for this server process — UIs should read this rather than rebuilding the path from a template.",
+          "Read database availability, server version and the runtime-resolved database, data and home paths without opening SQLite.",
         operationId: "global.health",
         responses: {
           200: {
@@ -686,20 +685,7 @@ export const GlobalRoutes = lazy(() =>
           },
         },
       }),
-      async (c) => {
-        const { Global } = await import("../../global")
-        const databaseUnavailable = Database.unavailable()
-        return c.json({
-          healthy: databaseUnavailable === undefined,
-          version: Installation.VERSION,
-          paths: {
-            database: Database.Path(),
-            data: Global.Path.data,
-            home: Global.Path.home,
-          },
-          ...(databaseUnavailable ? { databaseUnavailable } : {}),
-        })
-      },
+      async (c) => c.json(await serverHealth()),
     )
     .get(
       "/agents",

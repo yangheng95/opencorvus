@@ -22,12 +22,12 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/event` | Subscribe to events | `event.subscribe` |
 | GET | `/global/agents` | List primary assistants for global configuration | `global.agents.list` |
 | GET | `/global/automations` | List scheduled automations 错误: `BadRequestError`. | `global.automations.list` |
-| POST | `/global/automations` | Create a scheduled automation 请求体: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; 错误: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.automations.create` |
-| DELETE | `/global/automations/{id}` | Delete a scheduled automation 错误: `AutomationDeletionConflictError`, `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.automations.delete` |
-| PATCH | `/global/automations/{id}` | Update a scheduled automation 请求体: `executionMode`, `expectedRevisionId`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `status`, `target`; 错误: `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `AutomationUpdateConflictError`, `AutomationUpdateUnavailableError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.automations.update` |
-| GET | `/global/automations/{id}/fires` | List scheduled automation Fire history 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.automations.fires` |
-| POST | `/global/automations/{id}/run` | Run a scheduled automation now 请求体: `requestID`; 错误: `AutomationManualRunPendingError`, `AutomationManualRunReceiptUnavailableError`, `AutomationRunningConflictError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.automations.run` |
-| GET | `/global/automations/{id}/runs` | List scheduled automation target executions 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.automations.runs` |
+| POST | `/global/automations` | Create a scheduled automation 请求体: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; 错误: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.create` |
+| DELETE | `/global/automations/{id}` | Delete a scheduled automation 错误: `AutomationDeletionConflictError`, `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `BadRequestError`, `NotFoundError`. | `global.automations.delete` |
+| PATCH | `/global/automations/{id}` | Update a scheduled automation 请求体: `executionMode`, `expectedRevisionId`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `status`, `target`; 错误: `AutomationRevisionConflictError`, `AutomationRunningConflictError`, `AutomationUpdateConflictError`, `AutomationUpdateUnavailableError`, `BadRequestError`, `NotFoundError`. | `global.automations.update` |
+| GET | `/global/automations/{id}/fires` | List scheduled automation Fire history 错误: `BadRequestError`, `NotFoundError`. | `global.automations.fires` |
+| POST | `/global/automations/{id}/run` | Run a scheduled automation now 请求体: `requestID`; 错误: `AutomationManualRunPendingError`, `AutomationManualRunReceiptUnavailableError`, `AutomationRunningConflictError`, `BadRequestError`, `NotFoundError`. | `global.automations.run` |
+| GET | `/global/automations/{id}/runs` | List scheduled automation target executions 错误: `BadRequestError`, `NotFoundError`. | `global.automations.runs` |
 | GET | `/global/browser-extension/download` | Download the private pre-paired browser extension ZIP 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.download` |
 | POST | `/global/browser-extension/install` | Install the pre-paired browser extension files 请求体: `enableMode`, `rotateToken`; 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.install` |
 | POST | `/global/browser-extension/pairing-token` | Read or rotate the local browser pairing token 请求体: `rotate`; 错误: `BadRequestError`, `UnknownError`. | `global.browserExtension.pairingToken` |
@@ -66,7 +66,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/providers/{providerID}/oauth/cancel` | Cancel pending Provider authorization 请求体: `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`. | `global.providers.oauth.cancel` |
 | POST | `/global/providers/{providerID}/test` | Test a global Provider connection 请求体: `modelID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `global.providers.test` |
 | GET | `/global/publication` | List durable publication history 错误: `BadRequestError`. | `global.publication.list` |
-| GET | `/global/publication/source` | Read durable publication evidence 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.publication.read` |
+| GET | `/global/publication/source` | Read durable publication evidence 错误: `BadRequestError`, `NotFoundError`. | `global.publication.read` |
 | GET | `/global/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `global.rsi.asset` |
 | POST | `/global/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `global.rsi.editAsset` |
 | GET | `/global/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `global.rsi.events` |
@@ -89,8 +89,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/skill/market/install` | Install an inspected global Skill Market candidate 请求体: `expected_hash`, `id`, `policy`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `global.skill.market.install` |
 | GET | `/global/skill/market/search` | Search the global Skill Market 错误: `BadRequestError`, `SkillMarketUpstreamError`. | `global.skill.market.search` |
 | GET | `/global/tasks` | List tasks across projects | `task.global.list` |
-| POST | `/global/tasks` | Create a task in an implicit project 请求体: `attachments`, `budget`, `channelBinding`, `checks`, `expectedPackageDigest`, `model`, `priority`, `productPillar`, `promptProfile`, `request`, `requestID`, `source`, `title`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ExternalChildTaskLineageError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `GlobalTaskRequestIdentityRequiredError`, `LogFileNotFoundError`, `NotFoundError`, `PromptProfileNotFoundError`, `ProviderModelNotFoundError`, `TaskChannelBindingGlobalCreationConflictError`, `TaskChannelBindingProjectConflictError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskExpectedPackageDigestConflictError`, `TaskPackageRevisionBindingError`. | `task.global.create` |
-| POST | `/global/transport/stream` | Prepare a UI event stream | `global.prepareStream` |
+| POST | `/global/tasks` | Create a task in an implicit project 请求体: `attachments`, `budget`, `channelBinding`, `checks`, `expectedPackageDigest`, `model`, `priority`, `productPillar`, `promptProfile`, `request`, `requestID`, `source`, `title`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ExternalChildTaskLineageError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `GlobalTaskRequestIdentityRequiredError`, `NotFoundError`, `PromptProfileNotFoundError`, `ProviderModelNotFoundError`, `TaskChannelBindingGlobalCreationConflictError`, `TaskChannelBindingProjectConflictError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskExpectedPackageDigestConflictError`, `TaskPackageRevisionBindingError`. | `task.global.create` |
+| POST | `/global/transport/stream` | Prepare a UI event stream 错误: `StreamTransportError`. | `global.prepareStream` |
 | GET | `/global/usage` | Get natural-period Provider usage 错误: `BadRequestError`. | `global.usage` |
 | GET | `/global/user-memory` | Get personal preferences (Global USER_MEMORY.MD) and explicit preference notes | `global.userMemory.get` |
 | PUT | `/global/user-memory` | Directly update personal preferences Markdown with optimistic revision check 请求体: `content`, `expectedRevision`; 错误: `BadRequestError`, `GlobalUserMemoryUpdateConflictError`. | `global.userMemory.update` |
@@ -103,11 +103,11 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/work` | Create Work in a temporary project 请求体: `model`, `requestID`; 错误: `BadRequestError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`. | `global.work.create` |
 | POST | `/instance/dispose` | Dispose instance 错误: `OwnedPromptControllersError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | Get a server lifecycle occurrence | `server.lifecycle` |
-| GET | `/log` | Read logs 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `log.read` |
-| POST | `/log` | Write log batch 请求体: `entries`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `app.log` |
+| GET | `/log` | Read logs 错误: `BadRequestError`, `LogFileNotFoundError`. | `log.read` |
+| POST | `/log` | Write log batch 请求体: `entries`; 错误: `BadRequestError`, `NotFoundError`. | `app.log` |
 | GET | `/log/export` | Export log support bundle | `log.export` |
 | GET | `/log/files` | List log files | `log.files` |
-| GET | `/log/tail` | Read recent logs 错误: `LogFileNotFoundError`, `NotFoundError`. | `log.tail` |
+| GET | `/log/tail` | Read recent logs 错误: `BadRequestError`, `LogFileNotFoundError`. | `log.tail` |
 | POST | `/restart` | Restart the server 错误: `ServerRestartUnavailableError`. | `server.restart` |
 | POST | `/shutdown` | Shutdown the server | `server.shutdown` |
 
@@ -136,25 +136,25 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/project` | List all projects | `project.list` |
-| DELETE | `/project/current` | Delete current project 请求体: `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `project.current.delete` |
-| GET | `/project/current` | Get current project 错误: `LogFileNotFoundError`, `NotFoundError`. | `project.current` |
-| PATCH | `/project/current` | Update current project 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `project.current.update` |
-| GET | `/project/current/cleanup-candidates` | Inspect current project cleanup candidates 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
-| POST | `/project/current/init-git` | Initialize git in current directory 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
-| POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project 请求体: `destinationParent`, `name`; 错误: `AnonymousProjectPromotionError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
-| DELETE | `/project/current/worktrees` | Delete a current project worktree 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.worktrees.delete` |
-| GET | `/project/current/worktrees` | List current project worktrees 错误: `DirectoryRequiredError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
-| PATCH | `/project/{projectID}` | Update project 请求体: `commands`, `icon`, `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `project.update` |
+| DELETE | `/project/current` | Delete current project 请求体: `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `project.current.delete` |
+| GET | `/project/current` | Get current project 错误: `NotFoundError`. | `project.current` |
+| PATCH | `/project/current` | Update current project 请求体: `name`; 错误: `BadRequestError`, `NotFoundError`. | `project.current.update` |
+| GET | `/project/current/cleanup-candidates` | Inspect current project cleanup candidates 错误: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
+| POST | `/project/current/init-git` | Initialize git in current directory 错误: `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
+| POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project 请求体: `destinationParent`, `name`; 错误: `AnonymousProjectPromotionError`, `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
+| DELETE | `/project/current/worktrees` | Delete a current project worktree 错误: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.worktrees.delete` |
+| GET | `/project/current/worktrees` | List current project worktrees 错误: `DirectoryRequiredError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
+| PATCH | `/project/{projectID}` | Update project 请求体: `commands`, `icon`, `name`; 错误: `BadRequestError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | Get VCS info 错误: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
-| POST | `/vcs/branch` | Switch local VCS branch 请求体: `branch`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
+| POST | `/vcs/branch` | Switch local VCS branch 请求体: `branch`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
 | POST | `/vcs/branch/create` | Create and switch to a Git branch 请求体: `name`, `startPoint`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.createBranch` |
 | GET | `/vcs/branches` | List local VCS branches 错误: `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.branches` |
-| POST | `/vcs/commit` | Commit current VCS changes 请求体: `expectedBranch`, `message`, `stageAll`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
-| POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI 请求体: `sessionID`, `taskID`; 错误: `UnknownError`. | `vcs.commitMessage.stream` |
+| POST | `/vcs/commit` | Commit current VCS changes 请求体: `expectedBranch`, `message`, `stageAll`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
+| POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI 请求体: `sessionID`, `taskID`; 错误: `BadRequestError`, `UnknownError`. | `vcs.commitMessage.stream` |
 | GET | `/vcs/diff` | Get VCS diff 错误: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.diff` |
 | POST | `/vcs/discard` | Discard selected working tree changes 请求体: `includeUntracked`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.discard` |
 | GET | `/vcs/log` | List recent Git commits 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
-| POST | `/vcs/push` | Push current VCS branch 请求体: `expectedBranch`; 错误: `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
+| POST | `/vcs/push` | Push current VCS branch 请求体: `expectedBranch`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
 | POST | `/vcs/stage` | Stage literal files or one unified patch 请求体: `patch`, `paths`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
 | GET | `/vcs/stash` | List Git stashes 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
 | POST | `/vcs/stash` | Stash working tree changes 请求体: `includeUntracked`, `message`; 错误: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
@@ -176,75 +176,75 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
-| DELETE | `/goal/{goalID}` | Delete goal 错误: `LogFileNotFoundError`, `NotFoundError`. | `goal.delete` |
-| PATCH | `/goal/{goalID}` | Update goal title 请求体: `title`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `goal.updateTitle` |
-| POST | `/interaction/{interactionID}/reject` | Reject interaction 请求体: `message`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `interaction.reject` |
-| POST | `/interaction/{interactionID}/reply` | Reply to interaction 请求体: `answers`, `decision`, `message`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `interaction.reply` |
-| DELETE | `/mailbox` | Delete selected mailbox items 请求体: `messageIDs`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `mailbox.deleteMany` |
+| DELETE | `/goal/{goalID}` | Delete goal 错误: `NotFoundError`. | `goal.delete` |
+| PATCH | `/goal/{goalID}` | Update goal title 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `goal.updateTitle` |
+| POST | `/interaction/{interactionID}/reject` | Reject interaction 请求体: `message`; 错误: `BadRequestError`, `NotFoundError`. | `interaction.reject` |
+| POST | `/interaction/{interactionID}/reply` | Reply to interaction 请求体: `answers`, `decision`, `message`; 错误: `BadRequestError`, `NotFoundError`. | `interaction.reply` |
+| DELETE | `/mailbox` | Delete selected mailbox items 请求体: `messageIDs`; 错误: `BadRequestError`, `NotFoundError`. | `mailbox.deleteMany` |
 | GET | `/mailbox` | List the global mailbox 错误: `BadRequestError`. | `mailbox.list` |
 | PATCH | `/mailbox/read-all` | Mark all active mailbox items as read | `mailbox.readAll` |
-| DELETE | `/mailbox/{messageID}` | Delete a mailbox item 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `mailbox.delete` |
-| PATCH | `/mailbox/{messageID}` | Update a mailbox item 请求体: `action`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `mailbox.acknowledge` |
+| DELETE | `/mailbox/{messageID}` | Delete a mailbox item 错误: `BadRequestError`, `NotFoundError`. | `mailbox.delete` |
+| PATCH | `/mailbox/{messageID}` | Update a mailbox item 请求体: `action`; 错误: `BadRequestError`, `NotFoundError`. | `mailbox.acknowledge` |
 | GET | `/mission` | List Missions | `mission.list` |
 | POST | `/mission/draft` | Create a Mission draft 请求体: `expertSquadIDs`, `productPillar`, `request`, `requestID`, `title`; 错误: `BadRequestError`, `MissionDraftCreationConflictError`, `MissionDraftCreationUnavailableError`. | `mission.createDraft` |
-| POST | `/mission/wake` | Wake the Mission agent 请求体: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `LogFileNotFoundError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
-| DELETE | `/mission/{missionID}` | Delete a Mission 请求体: `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
-| POST | `/mission/{missionID}/abort` | Abort a Mission 请求体: `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.abort` |
-| GET | `/mission/{missionID}/activity-cursor` | Get Mission durable activity cursor 错误: `LogFileNotFoundError`, `NotFoundError`. | `mission.activityCursor` |
-| PATCH | `/mission/{missionID}/archive` | Archive or restore a Mission 请求体: `archived`, `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.setArchived` |
-| POST | `/mission/{missionID}/dispatch` | Dispatch a Mission draft 请求体: `model`, `requestID`; 错误: `AuthReadError`, `BadRequestError`, `LogFileNotFoundError`, `MissionDispatchDraftConflictError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `NotFoundError`. | `mission.dispatch` |
-| PATCH | `/mission/{missionID}/draft` | Edit a Mission draft 请求体: `expectedRequest`, `request`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionDraftEditConflictError`, `NotFoundError`. | `mission.editDraft` |
-| GET | `/mission/{missionID}/project-archive` | Download Mission project archive 错误: `LogFileNotFoundError`, `NotFoundError`. | `mission.projectArchive` |
-| GET | `/mission/{missionID}/status` | Get Mission status 错误: `LogFileNotFoundError`, `NotFoundError`. | `mission.status` |
-| PATCH | `/mission/{missionID}/title` | Rename a Mission 请求体: `title`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `mission.rename` |
-| POST | `/task` | Create task 请求体: `artifactSources`, `attachments`, `budget`, `channelBinding`, `checks`, `directory`, `expectedPackageDigest`, `metadata`, `model`, `priority`, `productPillar`, `project`, `promptProfile`, `request`, `requestID`, `source`, `title`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ExternalChildTaskLineageError`, `LogFileNotFoundError`, `NotFoundError`, `PromptProfileNotFoundError`, `ProviderModelNotFoundError`, `TaskChannelBindingProjectConflictError`, `TaskCreationAcceptedTargetUnavailableError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskExpectedPackageDigestConflictError`, `TaskPackageRevisionBindingError`. | `task.create` |
-| DELETE | `/task/{taskID}` | Delete task 请求体: `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskArtifactDeletionCommittedError`, `TaskCancellationIncompleteError`, `UnknownError`. | `task.delete` |
-| GET | `/task/{taskID}` | Get task 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.get` |
-| PATCH | `/task/{taskID}/archive` | Archive or restore task 请求体: `archived`, `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.setArchived` |
-| POST | `/task/{taskID}/artifact-read` | Read one exact Task deliverable Artifact chunk 请求体: `byte_offset`, `locator`, `max_bytes`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`. | `task.readConversationArtifact` |
+| POST | `/mission/wake` | Wake the Mission agent 请求体: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
+| DELETE | `/mission/{missionID}` | Delete a Mission 请求体: `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
+| POST | `/mission/{missionID}/abort` | Abort a Mission 请求体: `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.abort` |
+| GET | `/mission/{missionID}/activity-cursor` | Get Mission durable activity cursor 错误: `NotFoundError`. | `mission.activityCursor` |
+| PATCH | `/mission/{missionID}/archive` | Archive or restore a Mission 请求体: `archived`, `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.setArchived` |
+| POST | `/mission/{missionID}/dispatch` | Dispatch a Mission draft 请求体: `model`, `requestID`; 错误: `AuthReadError`, `BadRequestError`, `MissionDispatchDraftConflictError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `NotFoundError`. | `mission.dispatch` |
+| PATCH | `/mission/{missionID}/draft` | Edit a Mission draft 请求体: `expectedRequest`, `request`; 错误: `BadRequestError`, `MissionDraftEditConflictError`, `NotFoundError`. | `mission.editDraft` |
+| GET | `/mission/{missionID}/project-archive` | Download Mission project archive 错误: `NotFoundError`. | `mission.projectArchive` |
+| GET | `/mission/{missionID}/status` | Get Mission status 错误: `NotFoundError`. | `mission.status` |
+| PATCH | `/mission/{missionID}/title` | Rename a Mission 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `mission.rename` |
+| POST | `/task` | Create task 请求体: `artifactSources`, `attachments`, `budget`, `channelBinding`, `checks`, `directory`, `expectedPackageDigest`, `metadata`, `model`, `priority`, `productPillar`, `project`, `promptProfile`, `request`, `requestID`, `source`, `title`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ExternalChildTaskLineageError`, `NotFoundError`, `PromptProfileNotFoundError`, `ProviderModelNotFoundError`, `TaskChannelBindingProjectConflictError`, `TaskCreationAcceptedTargetUnavailableError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskExpectedPackageDigestConflictError`, `TaskPackageRevisionBindingError`. | `task.create` |
+| DELETE | `/task/{taskID}` | Delete task 请求体: `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskArtifactDeletionCommittedError`, `TaskCancellationIncompleteError`, `UnknownError`. | `task.delete` |
+| GET | `/task/{taskID}` | Get task 错误: `NotFoundError`. | `task.get` |
+| PATCH | `/task/{taskID}/archive` | Archive or restore task 请求体: `archived`, `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.setArchived` |
+| POST | `/task/{taskID}/artifact-read` | Read one exact Task deliverable Artifact chunk 请求体: `byte_offset`, `locator`, `max_bytes`; 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `task.readConversationArtifact` |
 | GET | `/task/{taskID}/bindings` | List channel bindings for a task | `task.bindings` |
-| GET | `/task/{taskID}/board` | Get task board 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.board` |
-| GET | `/task/{taskID}/brief` | Get task brief 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.brief` |
-| GET | `/task/{taskID}/browser-preview` | Resolve task browser preview target 错误: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `BrowserPreviewTargetCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.taskTarget` |
-| POST | `/task/{taskID}/browser-preview/capture` | Capture browser preview verification evidence 请求体: `targetID`, `viewportIDs`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.captureTaskTarget` |
-| POST | `/task/{taskID}/browser-preview/compare` | Compare browser preview regions against source visual evidence 请求体: `inlineBindings`, `output`, `targetID`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.compareTaskTargetRegions` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}` | Read browser preview verification evidence 错误: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.readTaskEvidence` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | Read browser preview region comparison artifact 错误: `BrowserPreviewEvidenceCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png` | Read browser preview evidence screenshot 错误: `BrowserPreviewEvidenceCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.readTaskEvidenceCapture` |
-| PUT | `/task/{taskID}/browser-preview/target` | Set task browser preview target 请求体: `targetID`, `url`, `viewports`; 错误: `BrowserPreviewTargetCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `browserPreview.selectTaskTarget` |
-| PATCH | `/task/{taskID}/budget` | Update task budget 请求体: `budget`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.updateBudget` |
-| GET | `/task/{taskID}/build-observation/{artifactID}/content` | Read an exact Build observation content range 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.buildObservationContent` |
-| POST | `/task/{taskID}/cancel` | Cancel task 请求体: `reason`, `surface`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.cancel` |
-| GET | `/task/{taskID}/conversation` | Hydrate task conversation state 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation` |
-| GET | `/task/{taskID}/conversation/board` | Refresh the conversation board and recent execution summaries 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.board` |
-| GET | `/task/{taskID}/conversation/events` | Page task conversation replay events 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.events` |
-| GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.history` |
-| GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.conversation.session` |
-| GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.debug.taskRootIngresses` |
+| GET | `/task/{taskID}/board` | Get task board 错误: `NotFoundError`. | `task.board` |
+| GET | `/task/{taskID}/brief` | Get task brief 错误: `NotFoundError`. | `task.brief` |
+| GET | `/task/{taskID}/browser-preview` | Resolve task browser preview target 错误: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.taskTarget` |
+| POST | `/task/{taskID}/browser-preview/capture` | Capture browser preview verification evidence 请求体: `targetID`, `viewportIDs`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.captureTaskTarget` |
+| POST | `/task/{taskID}/browser-preview/compare` | Compare browser preview regions against source visual evidence 请求体: `inlineBindings`, `output`, `targetID`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.compareTaskTargetRegions` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}` | Read browser preview verification evidence 错误: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidence` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | Read browser preview region comparison artifact 错误: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png` | Read browser preview evidence screenshot 错误: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceCapture` |
+| PUT | `/task/{taskID}/browser-preview/target` | Set task browser preview target 请求体: `targetID`, `url`, `viewports`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.selectTaskTarget` |
+| PATCH | `/task/{taskID}/budget` | Update task budget 请求体: `budget`; 错误: `BadRequestError`, `NotFoundError`. | `task.updateBudget` |
+| GET | `/task/{taskID}/build-observation/{artifactID}/content` | Read an exact Build observation content range 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `task.buildObservationContent` |
+| POST | `/task/{taskID}/cancel` | Cancel task 请求体: `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.cancel` |
+| GET | `/task/{taskID}/conversation` | Hydrate task conversation state 错误: `NotFoundError`. | `task.conversation` |
+| GET | `/task/{taskID}/conversation/board` | Refresh the conversation board and recent execution summaries 错误: `NotFoundError`. | `task.conversation.board` |
+| GET | `/task/{taskID}/conversation/events` | Page task conversation replay events 错误: `NotFoundError`. | `task.conversation.events` |
+| GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript 错误: `BadRequestError`, `NotFoundError`. | `task.conversation.history` |
+| GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript 错误: `NotFoundError`. | `task.conversation.session` |
+| GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection 错误: `NotFoundError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | Subscribe to task events | `task.events` |
-| POST | `/task/{taskID}/inject` | Inject message into running task 请求体: `message`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.inject` |
-| GET | `/task/{taskID}/interactions` | List task interactions 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.interactions` |
-| POST | `/task/{taskID}/message` | Handle task message 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
-| GET | `/task/{taskID}/operator-model-context` | Get task operator model context 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.operatorModelContext` |
-| GET | `/task/{taskID}/progress` | Get task progress 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.progress` |
-| GET | `/task/{taskID}/project-archive` | Download task project archive 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.projectArchive` |
-| POST | `/task/{taskID}/rewind` | Rewind the visible Task conversation timeline 请求体: `anchor`, `reason`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.rewind` |
-| POST | `/task/{taskID}/rewind/clear` | Clear the Task conversation visibility cursor 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.clearRewindCursor` |
-| POST | `/task/{taskID}/session/{sessionID}/cancel` | Cancel a task agent session 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.session.cancel` |
-| POST | `/task/{taskID}/session/{sessionID}/operator-steer` | Steer a task agent session through operator coordination 请求体: `message`, `request_id`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`. | `task.session.operatorSteer` |
-| GET | `/task/{taskID}/status` | Get task status 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.status` |
-| PATCH | `/task/{taskID}/title` | Update task title 请求体: `title`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `task.updateTitle` |
-| GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.trace` |
-| GET | `/task/{taskID}/transcript` | Get task transcript 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.transcript` |
-| GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.turnArtifacts` |
-| GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog 错误: `LogFileNotFoundError`, `NotFoundError`. | `task.turnArtifactDetails` |
+| POST | `/task/{taskID}/inject` | Inject message into running task 请求体: `message`; 错误: `BadRequestError`, `NotFoundError`. | `task.inject` |
+| GET | `/task/{taskID}/interactions` | List task interactions 错误: `NotFoundError`. | `task.interactions` |
+| POST | `/task/{taskID}/message` | Handle task message 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
+| GET | `/task/{taskID}/operator-model-context` | Get task operator model context 错误: `BadRequestError`, `NotFoundError`. | `task.operatorModelContext` |
+| GET | `/task/{taskID}/progress` | Get task progress 错误: `NotFoundError`. | `task.progress` |
+| GET | `/task/{taskID}/project-archive` | Download task project archive 错误: `NotFoundError`. | `task.projectArchive` |
+| POST | `/task/{taskID}/rewind` | Rewind the visible Task conversation timeline 请求体: `anchor`, `reason`; 错误: `BadRequestError`, `NotFoundError`. | `task.rewind` |
+| POST | `/task/{taskID}/rewind/clear` | Clear the Task conversation visibility cursor 错误: `NotFoundError`. | `task.clearRewindCursor` |
+| POST | `/task/{taskID}/session/{sessionID}/cancel` | Cancel a task agent session 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `task.session.cancel` |
+| POST | `/task/{taskID}/session/{sessionID}/operator-steer` | Steer a task agent session through operator coordination 请求体: `message`, `request_id`; 错误: `BadRequestError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`. | `task.session.operatorSteer` |
+| GET | `/task/{taskID}/status` | Get task status 错误: `NotFoundError`. | `task.status` |
+| PATCH | `/task/{taskID}/title` | Update task title 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `task.updateTitle` |
+| GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) 错误: `NotFoundError`. | `task.trace` |
+| GET | `/task/{taskID}/transcript` | Get task transcript 错误: `NotFoundError`. | `task.transcript` |
+| GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn 错误: `NotFoundError`. | `task.turnArtifacts` |
+| GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog 错误: `NotFoundError`. | `task.turnArtifactDetails` |
 | GET | `/tasks` | List project tasks | `task.list` |
 | GET | `/work-ledger` | List Work Ledger rows 错误: `BadRequestError`. | `workLedger.list` |
 | GET | `/work-ledger/archive` | List archived Work Ledger rows 错误: `BadRequestError`. | `workLedger.listArchived` |
 | GET | `/work-ledger/events` | Subscribe to Work Ledger change notifications | `workLedger.events` |
-| PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | Pin or unpin a Work Ledger item 请求体: `pinned`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `workLedger.setItemPinned` |
-| PATCH | `/work-ledger/project/{projectID}/pin` | Pin or unpin a Work Ledger project 请求体: `pinned`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `workLedger.setProjectPinned` |
-| GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `workLedger.selection` |
+| PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | Pin or unpin a Work Ledger item 请求体: `pinned`; 错误: `BadRequestError`, `NotFoundError`. | `workLedger.setItemPinned` |
+| PATCH | `/work-ledger/project/{projectID}/pin` | Pin or unpin a Work Ledger project 请求体: `pinned`; 错误: `BadRequestError`, `NotFoundError`. | `workLedger.setProjectPinned` |
+| GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item 错误: `BadRequestError`, `NotFoundError`. | `workLedger.selection` |
 
 ### Session
 
@@ -254,79 +254,79 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/session` | Create session 请求体: `kind`, `metadata`, `parentID`, `permission`, `title`; 错误: `BadRequestError`, `MissionSessionAuthorityError`. | `session.create` |
 | GET | `/session/global` | List sessions across projects 错误: `BadRequestError`. | `session.listGlobal` |
 | GET | `/session/status` | Get session status 错误: `BadRequestError`. | `session.status` |
-| DELETE | `/session/{sessionID}` | Delete session 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
-| GET | `/session/{sessionID}` | Get session 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.get` |
-| PATCH | `/session/{sessionID}` | Update session 请求体: `time`, `title`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.update` |
-| POST | `/session/{sessionID}/abort` | Abort session 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
-| GET | `/session/{sessionID}/children` | Get session children 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.children` |
-| POST | `/session/{sessionID}/command` | Send command 请求体: `agent`, `arguments`, `command`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.command` |
-| POST | `/session/{sessionID}/composer-prediction` | Predict an optional next message for a settled conversation 请求体: `assistantMessageID`, `inputMessageID`, `trigger`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.composerPrediction` |
-| GET | `/session/{sessionID}/config` | Get session effective configuration 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `LogFileNotFoundError`, `NotFoundError`, `ProviderModelNotFoundError`. | `session.config.get` |
-| PATCH | `/session/{sessionID}/config` | Update session configuration overlay 请求体: `agent`, `expert_squads`, `model`, `prompt`, `prompt_profile`, `runtime_templates`, `skill_mounts`; 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `LogFileNotFoundError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
-| GET | `/session/{sessionID}/context` | Inspect session context diagnostics 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.context` |
-| GET | `/session/{sessionID}/conversation` | Hydrate session conversation state 错误: `LogFileNotFoundError`, `NotFoundError`. | `session.conversation` |
-| GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.conversation.history` |
+| DELETE | `/session/{sessionID}` | Delete session 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
+| GET | `/session/{sessionID}` | Get session 错误: `BadRequestError`, `NotFoundError`. | `session.get` |
+| PATCH | `/session/{sessionID}` | Update session 请求体: `time`, `title`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.update` |
+| POST | `/session/{sessionID}/abort` | Abort session 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
+| GET | `/session/{sessionID}/children` | Get session children 错误: `BadRequestError`, `NotFoundError`. | `session.children` |
+| POST | `/session/{sessionID}/command` | Send command 请求体: `agent`, `arguments`, `command`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.command` |
+| POST | `/session/{sessionID}/composer-prediction` | Predict an optional next message for a settled conversation 请求体: `assistantMessageID`, `inputMessageID`, `trigger`; 错误: `BadRequestError`, `NotFoundError`. | `session.composerPrediction` |
+| GET | `/session/{sessionID}/config` | Get session effective configuration 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`. | `session.config.get` |
+| PATCH | `/session/{sessionID}/config` | Update session configuration overlay 请求体: `agent`, `expert_squads`, `model`, `prompt`, `prompt_profile`, `runtime_templates`, `skill_mounts`; 错误: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
+| GET | `/session/{sessionID}/context` | Inspect session context diagnostics 错误: `BadRequestError`, `NotFoundError`. | `session.context` |
+| GET | `/session/{sessionID}/conversation` | Hydrate session conversation state 错误: `NotFoundError`. | `session.conversation` |
+| GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript 错误: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | Get message diff 错误: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
-| POST | `/session/{sessionID}/fork` | Fork session 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
-| GET | `/session/{sessionID}/forks` | List session forks 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.forks` |
-| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.harnessStream` |
-| DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.clear` |
-| GET | `/session/{sessionID}/inbox` | Get session inbox queue 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.get` |
-| POST | `/session/{sessionID}/inbox` | Enqueue session inbox message 请求体: `agent`, `lane`, `model`, `parts`, `requestID`, `wakeup`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxRequestConflictError`. | `session.inbox.enqueue` |
-| POST | `/session/{sessionID}/inbox/resume` | Resume parked session inbox 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`. | `session.inbox.resume` |
-| DELETE | `/session/{sessionID}/inbox/{itemID}` | Remove pending session inbox item 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `SessionInboxItemNotPendingError`. | `session.inbox.remove` |
-| PATCH | `/session/{sessionID}/inbox/{itemID}` | Update pending session inbox item 请求体: `expectedNeighborID`, `expectedText`, `kind`, `text`, `toIndex`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxEditConflictError`, `SessionInboxItemNotPendingError`, `SessionInboxMoveConflictError`, `SessionInboxSteerUnavailableError`. | `session.inbox.update` |
-| POST | `/session/{sessionID}/init` | Initialize session 请求体: `messageID`, `modelID`, `providerID`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionPromptIdentityConflictError`. | `session.init` |
-| GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact 错误: `BadRequestError`, `InteractiveArtifactCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
-| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |
-| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request 错误: `BadRequestError`, `LogFileNotFoundError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
-| GET | `/session/{sessionID}/message` | Get session messages 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.messages` |
-| POST | `/session/{sessionID}/message` | Send message 请求体: `agent`, `format`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`. | `session.prompt` |
-| DELETE | `/session/{sessionID}/message/{messageID}` | Delete message 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.deleteMessage` |
-| GET | `/session/{sessionID}/message/{messageID}` | Get message 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.message` |
-| DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `part.delete` |
-| GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.messagePart` |
-| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `part.update` |
+| POST | `/session/{sessionID}/fork` | Fork session 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| GET | `/session/{sessionID}/forks` | List session forks 错误: `BadRequestError`, `NotFoundError`. | `session.forks` |
+| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events 错误: `BadRequestError`, `NotFoundError`. | `session.harnessStream` |
+| DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox 错误: `BadRequestError`, `NotFoundError`. | `session.inbox.clear` |
+| GET | `/session/{sessionID}/inbox` | Get session inbox queue 错误: `BadRequestError`, `NotFoundError`. | `session.inbox.get` |
+| POST | `/session/{sessionID}/inbox` | Enqueue session inbox message 请求体: `agent`, `lane`, `model`, `parts`, `requestID`, `wakeup`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxRequestConflictError`. | `session.inbox.enqueue` |
+| POST | `/session/{sessionID}/inbox/resume` | Resume parked session inbox 错误: `BadRequestError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`. | `session.inbox.resume` |
+| DELETE | `/session/{sessionID}/inbox/{itemID}` | Remove pending session inbox item 错误: `BadRequestError`, `NotFoundError`, `SessionInboxItemNotPendingError`. | `session.inbox.remove` |
+| PATCH | `/session/{sessionID}/inbox/{itemID}` | Update pending session inbox item 请求体: `expectedNeighborID`, `expectedText`, `kind`, `text`, `toIndex`; 错误: `BadRequestError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxEditConflictError`, `SessionInboxItemNotPendingError`, `SessionInboxMoveConflictError`, `SessionInboxSteerUnavailableError`. | `session.inbox.update` |
+| POST | `/session/{sessionID}/init` | Initialize session 请求体: `messageID`, `modelID`, `providerID`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionPromptIdentityConflictError`. | `session.init` |
+| GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact 错误: `BadRequestError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
+| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes 错误: `BadRequestError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |
+| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request 错误: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
+| GET | `/session/{sessionID}/message` | Get session messages 错误: `BadRequestError`, `NotFoundError`. | `session.messages` |
+| POST | `/session/{sessionID}/message` | Send message 请求体: `agent`, `format`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`. | `session.prompt` |
+| DELETE | `/session/{sessionID}/message/{messageID}` | Delete message 错误: `BadRequestError`, `NotFoundError`. | `session.deleteMessage` |
+| GET | `/session/{sessionID}/message/{messageID}` | Get message 错误: `BadRequestError`, `NotFoundError`. | `session.message` |
+| DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `NotFoundError`. | `part.delete` |
+| GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part 错误: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
+| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `NotFoundError`. | `part.update` |
 | GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session | `session.nativeControlEvents` |
-| POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork 请求体: `applyFiles`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
-| POST | `/session/{sessionID}/shell` | Run shell command 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
-| GET | `/session/{sessionID}/side-chat` | List side conversations 错误: `LogFileNotFoundError`, `NotFoundError`. | `session.sideChats` |
-| POST | `/session/{sessionID}/side-chat` | Open side conversation 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `SideChatSourceError`. | `session.createSideChat` |
-| POST | `/session/{sessionID}/summarize` | Summarize session 请求体: `auto`, `focus`, `modelID`, `providerID`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.summarize` |
-| GET | `/session/{sessionID}/todo` | Get session todos 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.todo` |
+| POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork 请求体: `applyFiles`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
+| POST | `/session/{sessionID}/shell` | Run shell command 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
+| GET | `/session/{sessionID}/side-chat` | List side conversations 错误: `NotFoundError`. | `session.sideChats` |
+| POST | `/session/{sessionID}/side-chat` | Open side conversation 错误: `BadRequestError`, `NotFoundError`, `SideChatSourceError`. | `session.createSideChat` |
+| POST | `/session/{sessionID}/summarize` | Summarize session 请求体: `auto`, `focus`, `modelID`, `providerID`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.summarize` |
+| GET | `/session/{sessionID}/todo` | Get session todos 错误: `BadRequestError`, `NotFoundError`. | `session.todo` |
 | GET | `/session/{sessionID}/trace` | Get session AgentTrace events | `session.trace` |
-| GET | `/session/{sessionID}/turn-artifacts` | Project Mission child Task artifacts onto their owning turns 错误: `LogFileNotFoundError`, `NotFoundError`. | `session.turnArtifacts` |
+| GET | `/session/{sessionID}/turn-artifacts` | Project Mission child Task artifacts onto their owning turns 错误: `NotFoundError`. | `session.turnArtifacts` |
 
 ### 持续目标
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/continuous-goal/{kind}/{ownerID}` | Read continuous goal 错误: `ContinuousGoalError`. | `continuousGoal.get` |
-| PATCH | `/continuous-goal/{kind}/{ownerID}` | Update continuous goal 请求体: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; 错误: `ContinuousGoalError`. | `continuousGoal.update` |
-| POST | `/continuous-goal/{kind}/{ownerID}` | Create continuous goal 请求体: `objective`, `requestID`, `tokenBudget`, `turnBudget`; 错误: `ContinuousGoalError`. | `continuousGoal.create` |
+| PATCH | `/continuous-goal/{kind}/{ownerID}` | Update continuous goal 请求体: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.update` |
+| POST | `/continuous-goal/{kind}/{ownerID}` | Create continuous goal 请求体: `objective`, `requestID`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.create` |
 
 ### Coding
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
-| POST | `/coding/chat/session` | Create right sidebar Chat session 请求体: `model`, `requestID`; 错误: `AuthReadError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`. | `coding.chat.session.create` |
-| DELETE | `/coding/chat/session/{sessionID}` | Delete right sidebar Chat session 错误: `LogFileNotFoundError`, `NotFoundError`, `SessionDeletionInProgressError`. | `coding.chat.session.delete` |
-| GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session 错误: `LogFileNotFoundError`, `NotFoundError`. | `coding.chat.session.get` |
-| PATCH | `/coding/chat/session/{sessionID}` | Update right sidebar Chat session 请求体: `title`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `coding.chat.session.update` |
-| POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session 错误: `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
-| PATCH | `/coding/chat/session/{sessionID}/archive` | Archive or restore right sidebar Chat session 请求体: `archived`; 错误: `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
-| PATCH | `/coding/chat/session/{sessionID}/selection` | Update right sidebar Chat task selection 请求体: `taskID`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `coding.chat.session.selection.update` |
+| POST | `/coding/chat/session` | Create right sidebar Chat session 请求体: `model`, `requestID`; 错误: `AuthReadError`, `BadRequestError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`. | `coding.chat.session.create` |
+| DELETE | `/coding/chat/session/{sessionID}` | Delete right sidebar Chat session 错误: `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
+| GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session 错误: `NotFoundError`. | `coding.chat.session.get` |
+| PATCH | `/coding/chat/session/{sessionID}` | Update right sidebar Chat session 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `coding.chat.session.update` |
+| POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session 错误: `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
+| PATCH | `/coding/chat/session/{sessionID}/archive` | Archive or restore right sidebar Chat session 请求体: `archived`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
+| PATCH | `/coding/chat/session/{sessionID}/selection` | Update right sidebar Chat task selection 请求体: `taskID`; 错误: `BadRequestError`, `NotFoundError`. | `coding.chat.session.selection.update` |
 | GET | `/coding/chat/sessions` | List right sidebar Chat sessions 错误: `BadRequestError`. | `coding.chat.sessions.list` |
 | POST | `/coding/cli/open` | Open coding CLI 请求体: `cliID`, `cwd`, `terminalProfileID`; 错误: `BadRequestError`. | `coding.cli.open` |
 | GET | `/coding/cli/profiles` | List installed coding CLIs 错误: `BadRequestError`. | `coding.cli.profiles` |
-| POST | `/coding/work/session` | Create right sidebar Work session 请求体: `model`, `requestID`; 错误: `AuthReadError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`. | `coding.work.session.create` |
-| DELETE | `/coding/work/session/{sessionID}` | Delete right sidebar Work session 错误: `LogFileNotFoundError`, `NotFoundError`, `SessionDeletionInProgressError`. | `coding.work.session.delete` |
-| GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session 错误: `LogFileNotFoundError`, `NotFoundError`. | `coding.work.session.get` |
-| PATCH | `/coding/work/session/{sessionID}` | Update right sidebar Work session 请求体: `title`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `coding.work.session.update` |
-| POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session 错误: `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
-| PATCH | `/coding/work/session/{sessionID}/archive` | Archive or restore right sidebar Work session 请求体: `archived`; 错误: `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
-| PATCH | `/coding/work/session/{sessionID}/selection` | Update right sidebar Work task selection 请求体: `taskID`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `coding.work.session.selection.update` |
+| POST | `/coding/work/session` | Create right sidebar Work session 请求体: `model`, `requestID`; 错误: `AuthReadError`, `BadRequestError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`. | `coding.work.session.create` |
+| DELETE | `/coding/work/session/{sessionID}` | Delete right sidebar Work session 错误: `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
+| GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session 错误: `NotFoundError`. | `coding.work.session.get` |
+| PATCH | `/coding/work/session/{sessionID}` | Update right sidebar Work session 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `coding.work.session.update` |
+| POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session 错误: `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
+| PATCH | `/coding/work/session/{sessionID}/archive` | Archive or restore right sidebar Work session 请求体: `archived`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
+| PATCH | `/coding/work/session/{sessionID}/selection` | Update right sidebar Work task selection 请求体: `taskID`; 错误: `BadRequestError`, `NotFoundError`. | `coding.work.session.selection.update` |
 | GET | `/coding/work/sessions` | List right sidebar Work sessions 错误: `BadRequestError`. | `coding.work.sessions.list` |
 
 ### Channel
@@ -335,9 +335,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/channel` | List channels | `channel.list` |
 | POST | `/channel/attachment` | Create a temporary channel attachment URL 请求体: `data`, `filename`, `mime`; 错误: `BadRequestError`. | `channel.attachment.create` |
-| GET | `/channel/attachment/{id}` | Read a temporary channel attachment 错误: `LogFileNotFoundError`, `NotFoundError`. | `channel.attachment.get` |
-| POST | `/channel/message` | Handle channel message 请求体: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`. | `channel.message` |
-| GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence 错误: `LogFileNotFoundError`, `NotFoundError`. | `channel.messageInspect` |
+| GET | `/channel/attachment/{id}` | Read a temporary channel attachment 错误: `NotFoundError`. | `channel.attachment.get` |
+| POST | `/channel/message` | Handle channel message 请求体: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`. | `channel.message` |
+| GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence 错误: `NotFoundError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | Get managed channel runtime | `channel.runtime` |
 | POST | `/channel/runtime/restart` | Restart managed channel runtime | `channel.runtime.restart` |
 
@@ -346,9 +346,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/gateway/capabilities` | List gateway capabilities | `gateway.capabilities` |
-| POST | `/gateway/channel/{platform}/message` | Handle gateway channel message 请求体: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`. | `gateway.channel.message` |
-| POST | `/gateway/control/action` | Run gateway control action 请求体: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; 错误: `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
-| POST | `/gateway/control/message` | Handle gateway control message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`. | `gateway.control.message` |
+| POST | `/gateway/channel/{platform}/message` | Handle gateway channel message 请求体: `allow_create`, `allow_session_mutation`, `attachments`, `bind`, `channel`, `model`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`. | `gateway.channel.message` |
+| POST | `/gateway/control/action` | Run gateway control action 请求体: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
+| POST | `/gateway/control/message` | Handle gateway control message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`. | `gateway.control.message` |
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | GET | `/gateway/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `gateway.rsi.events` |
@@ -382,11 +382,11 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/panel/capabilities` | List panel capabilities | `panel.capabilities` |
 | GET | `/panel/knowledge/memory` | List memory files for current project | `panel.knowledge.memory.list` |
-| POST | `/panel/knowledge/memory/search` | Search memories 请求体: `limit`, `query`, `resultUnit`. | `panel.knowledge.memory.search` |
-| DELETE | `/panel/knowledge/memory/{id}` | Delete memory file 错误: `LogFileNotFoundError`, `NotFoundError`. | `panel.knowledge.memory.delete` |
-| GET | `/panel/knowledge/memory/{id}` | Get memory file content (all chunks) 错误: `LogFileNotFoundError`, `NotFoundError`. | `panel.knowledge.memory.get` |
-| POST | `/panel/message` | Handle desktop panel message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `MissionSessionAuthorityError`. | `panel.message` |
-| POST | `/panel/message/stream` | Handle desktop panel message with streaming 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `MissionSessionAuthorityError`. | `panel.message.stream` |
+| POST | `/panel/knowledge/memory/search` | Search memories 请求体: `limit`, `query`, `resultUnit`; 错误: `BadRequestError`. | `panel.knowledge.memory.search` |
+| DELETE | `/panel/knowledge/memory/{id}` | Delete memory file 错误: `NotFoundError`. | `panel.knowledge.memory.delete` |
+| GET | `/panel/knowledge/memory/{id}` | Get memory file content (all chunks) 错误: `NotFoundError`. | `panel.knowledge.memory.get` |
+| POST | `/panel/message` | Handle desktop panel message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message` |
+| POST | `/panel/message/stream` | Handle desktop panel message with streaming 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message.stream` |
 
 ### Expert Squad
 
@@ -407,7 +407,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/expert-squad/market/detail` | Inspect one bundled expert squad 错误: `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
 | POST | `/expert-squad/multica/preview` | Preview a Multica squad import 请求体: `mapping`, `squadID`; 错误: `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
 | GET | `/expert-squad/multica/squads` | List Multica squads with expert-squad installation status 错误: `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
-| GET | `/expert-squad/mutation-recovery` | Read preserved package mutation evidence 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `expertSquad.mutationRecovery` |
+| GET | `/expert-squad/mutation-recovery` | Read preserved package mutation evidence 错误: `BadRequestError`, `NotFoundError`. | `expertSquad.mutationRecovery` |
 | POST | `/expert-squad/release-payload` | Release bundled expert-squad packages 错误: `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
 | POST | `/expert-squad/repair-bundled` | Replace obsolete bundled Expert Squad installations 错误: `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
 | GET | `/expert-squad/search` | Search expert-squad declarations 错误: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.search` |
@@ -420,9 +420,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/mission-skill/catalog` | List Mission Skills 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`. | `missionSkill.catalog` |
-| POST | `/mission-skill/directory` | Prepare Mission Skill Directory 请求体: `source`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`. | `missionSkill.directory` |
-| GET | `/mission-skill/settings` | Inspect Mission Skill Settings 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`. | `missionSkill.settings` |
+| GET | `/mission-skill/catalog` | List Mission Skills 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `missionSkill.catalog` |
+| POST | `/mission-skill/directory` | Prepare Mission Skill Directory 请求体: `source`; 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `missionSkill.directory` |
+| GET | `/mission-skill/settings` | Inspect Mission Skill Settings 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `missionSkill.settings` |
 
 ### 对话能力
 
@@ -440,7 +440,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/agent` | List primary assistants | `app.agents` |
 | GET | `/skill` | List skills | `app.skills` |
 | GET | `/skill/directories` | Get skill directories | `skill.directories` |
-| POST | `/skill/import-file` | Import a dropped skill source 请求体: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`. | `skill.importFile` |
+| POST | `/skill/import-file` | Import a dropped skill source 请求体: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; 错误: `BadRequestError`. | `skill.importFile` |
 | POST | `/skill/install` | Install or import a skill source 请求体: `kind`, `policy`, `value`; 错误: `BadRequestError`, `SkillLocalSourceError`. | `skill.install` |
 | GET | `/skill/installed` | List installed skills | `skill.installed` |
 | GET | `/skill/issues` | List Skill catalog issues | `skill.issues` |
@@ -448,18 +448,18 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/skill/market/detail` | Inspect a Skill Market candidate 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.detail` |
 | POST | `/skill/market/install` | Install an inspected Skill Market candidate 请求体: `expected_hash`, `id`, `policy`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
 | GET | `/skill/market/search` | Search the Skill Market 错误: `BadRequestError`, `SkillMarketUpstreamError`. | `skill.market.search` |
-| PATCH | `/skill/mount` | Set a qualified skill mount override 请求体: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`. | `skill.setMountOverride` |
+| PATCH | `/skill/mount` | Set a qualified skill mount override 请求体: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`; 错误: `BadRequestError`. | `skill.setMountOverride` |
 | POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents 错误: `BadRequestError`. | `skill.batchMountOverride` |
 | GET | `/skill/mounts` | List agent skill mounts | `skill.mounts` |
-| POST | `/skill/policy` | Set skill permission policy 请求体: `action`, `name`. | `skill.policy` |
+| POST | `/skill/policy` | Set skill permission policy 请求体: `action`, `name`; 错误: `BadRequestError`. | `skill.policy` |
 | POST | `/skill/remove` | Remove a skill source 请求体: `kind`, `source`; 错误: `BadRequestError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
-| POST | `/skill/update` | Update an installed skill 请求体: `name`, `source`. | `skill.update` |
+| POST | `/skill/update` | Update an installed skill 请求体: `name`, `source`; 错误: `BadRequestError`. | `skill.update` |
 
 ### Export
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/export/session/{sessionID}` | Export session messages 错误: `LogFileNotFoundError`, `NotFoundError`. | `export.session` |
+| GET | `/export/session/{sessionID}` | Export session messages 错误: `NotFoundError`. | `export.session` |
 
 ### QuickNote
 
@@ -503,15 +503,15 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
-| DELETE | `/mcp` | Remove project MCP servers 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
+| DELETE | `/mcp` | Remove project MCP servers 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
 | GET | `/mcp` | Get MCP status | `mcp.status` |
 | POST | `/mcp` | Add MCP server 请求体: `config`, `credentialSecret`, `name`; 错误: `BadRequestError`. | `mcp.add` |
-| DELETE | `/mcp/auth` | Remove MCP OAuth 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `UnknownError`. | `mcp.auth.remove` |
-| POST | `/mcp/auth` | Start MCP OAuth 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.start` |
-| POST | `/mcp/auth/authenticate` | Authenticate MCP OAuth 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.authenticate` |
-| POST | `/mcp/auth/callback` | Complete MCP OAuth 请求体: `code`, `name`, `state`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
-| POST | `/mcp/connect` | （无说明） 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
-| POST | `/mcp/disconnect` | （无说明） 请求体: `name`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`. | `mcp.disconnect` |
+| DELETE | `/mcp/auth` | Remove MCP OAuth 请求体: `name`; 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.auth.remove` |
+| POST | `/mcp/auth` | Start MCP OAuth 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.start` |
+| POST | `/mcp/auth/authenticate` | Authenticate MCP OAuth 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.authenticate` |
+| POST | `/mcp/auth/callback` | Complete MCP OAuth 请求体: `code`, `name`, `state`; 错误: `BadRequestError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
+| POST | `/mcp/connect` | （无说明） 请求体: `name`; 错误: `BadRequestError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
+| POST | `/mcp/disconnect` | （无说明） 请求体: `name`; 错误: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `MCPExecutionConnectionRequiredError`, `NotFoundError`. | `mcp.disconnect` |
 | GET | `/mcp/discovery` | Scan external MCP server configurations 错误: `BadRequestError`. | `mcp.discovery.scan` |
 | POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints 错误: `BadRequestError`. | `mcp.discovery.dismiss` |
 | POST | `/mcp/discovery/import` | Import discovered external MCP servers 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
@@ -523,9 +523,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/permission` | List durable pending permission requests | `permission.list` |
 | GET | `/permission/grants` | List active permission grants | `permission.grants` |
-| POST | `/permission/grants/{grantID}/revoke` | Revoke an active permission grant 错误: `LogFileNotFoundError`, `NotFoundError`. | `permission.revoke` |
+| POST | `/permission/grants/{grantID}/revoke` | Revoke an active permission grant 错误: `NotFoundError`. | `permission.revoke` |
 | GET | `/permission/history` | List permission ledger history | `permission.history` |
-| POST | `/permission/{requestID}/reply` | Decide a pending permission request 请求体: `actorID`, `decision`, `message`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `permission.reply` |
+| POST | `/permission/{requestID}/reply` | Decide a pending permission request 请求体: `actorID`, `decision`, `message`; 错误: `BadRequestError`, `NotFoundError`. | `permission.reply` |
 
 ### Provider
 
@@ -553,8 +553,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/question` | List pending questions | `question.list` |
-| POST | `/question/{requestID}/reject` | Reject question request 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `question.reject` |
-| POST | `/question/{requestID}/reply` | Reply to question request 请求体: `answers`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `question.reply` |
+| POST | `/question/{requestID}/reject` | Reject question request 错误: `BadRequestError`, `NotFoundError`. | `question.reject` |
+| POST | `/question/{requestID}/reply` | Reply to question request 请求体: `answers`; 错误: `BadRequestError`, `NotFoundError`. | `question.reply` |
 
 ### PTY
 
@@ -562,11 +562,11 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/pty` | List PTY sessions | `pty.list` |
 | POST | `/pty` | Create PTY session 请求体: `cwd`, `profileID`, `title`; 错误: `BadRequestError`. | `pty.create` |
-| DELETE | `/pty/{ptyID}` | Remove PTY session 错误: `LogFileNotFoundError`, `NotFoundError`. | `pty.remove` |
-| GET | `/pty/{ptyID}` | Get PTY session 错误: `LogFileNotFoundError`, `NotFoundError`. | `pty.get` |
-| PUT | `/pty/{ptyID}` | Update PTY session 请求体: `size`, `title`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `pty.update` |
-| POST | `/pty/{ptyID}/input` | Write PTY input 请求体: `data`; 错误: `LogFileNotFoundError`, `NotFoundError`. | `pty.input` |
-| GET | `/pty/{ptyID}/output` | Stream PTY output 错误: `LogFileNotFoundError`, `NotFoundError`. | `pty.output` |
+| DELETE | `/pty/{ptyID}` | Remove PTY session 错误: `NotFoundError`. | `pty.remove` |
+| GET | `/pty/{ptyID}` | Get PTY session 错误: `NotFoundError`. | `pty.get` |
+| PUT | `/pty/{ptyID}` | Update PTY session 请求体: `size`, `title`; 错误: `BadRequestError`, `NotFoundError`. | `pty.update` |
+| POST | `/pty/{ptyID}/input` | Write PTY input 请求体: `data`; 错误: `BadRequestError`, `NotFoundError`. | `pty.input` |
+| GET | `/pty/{ptyID}/output` | Stream PTY output 错误: `NotFoundError`. | `pty.output` |
 | POST | `/terminal/open` | Open system terminal 请求体: `cwd`, `profileID`; 错误: `BadRequestError`. | `terminal.open` |
 | GET | `/terminal/profiles` | List system terminal profiles 错误: `BadRequestError`. | `terminal.profiles` |
 
@@ -593,23 +593,23 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/experimental/event-schedule` | List event-triggered tasks 错误: `BadRequestError`. | `experimental.eventschedule.list` |
-| POST | `/experimental/event-schedule` | Create event-triggered task 请求体: `cooldownMs`, `eventType`, `match`, `name`, `oneShot`, `prompt`, `sessionId`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `experimental.eventschedule.create` |
-| DELETE | `/experimental/event-schedule/{id}` | Cancel event-triggered task 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `experimental.eventschedule.delete` |
-| GET | `/experimental/memory` | Get the Session MEMORY.MD document 错误: `LogFileNotFoundError`, `NotFoundError`. | `experimental.memory.get` |
+| POST | `/experimental/event-schedule` | Create event-triggered task 请求体: `cooldownMs`, `eventType`, `match`, `name`, `oneShot`, `prompt`, `sessionId`; 错误: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.create` |
+| DELETE | `/experimental/event-schedule/{id}` | Cancel event-triggered task 错误: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.delete` |
+| GET | `/experimental/memory` | Get the Session MEMORY.MD document 错误: `NotFoundError`. | `experimental.memory.get` |
 | GET | `/experimental/project-memory` | Get the organized Project MEMORY.MD context | `experimental.projectMemory.get` |
-| POST | `/experimental/project-memory/notice/acknowledge` | Acknowledge a Project MEMORY.MD notice 请求体: `generation`. | `experimental.projectMemory.acknowledgeNotice` |
+| POST | `/experimental/project-memory/notice/acknowledge` | Acknowledge a Project MEMORY.MD notice 请求体: `generation`; 错误: `BadRequestError`. | `experimental.projectMemory.acknowledgeNotice` |
 | POST | `/experimental/project-memory/organize` | Extract settled session rollouts and organize Project MEMORY.MD | `experimental.projectMemory.organize` |
 | GET | `/experimental/project-memory/rollouts` | List or search session rollout handoff summaries for the active Project | `experimental.projectMemory.rolloutList` |
 | DELETE | `/experimental/project-memory/rollouts/{sessionID}` | Delete a session rollout summary and schedule surgical forgetting | `experimental.projectMemory.rolloutDelete` |
-| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary 错误: `LogFileNotFoundError`, `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
+| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary 错误: `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
 | GET | `/experimental/resource` | Get MCP resources 错误: `UnknownError`. | `experimental.resource.list` |
-| GET | `/experimental/task-plan` | List tasks for a session 错误: `LogFileNotFoundError`, `NotFoundError`. | `experimental.taskplan.list` |
+| GET | `/experimental/task-plan` | List tasks for a session 错误: `NotFoundError`. | `experimental.taskplan.list` |
 | GET | `/experimental/tool` | List tools 错误: `BadRequestError`. | `tool.list` |
 | GET | `/experimental/tool/ids` | List tool IDs 错误: `BadRequestError`. | `tool.ids` |
 | GET | `/experimental/workspace` | List workspaces | `experimental.workspace.list` |
-| DELETE | `/experimental/workspace/{id}` | Remove workspace 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `TaskCancellationIncompleteError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
-| POST | `/experimental/workspace/{id}` | Create workspace 错误: `BadRequestError`, `TaskCancellationIncompleteError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | Remove worktree 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| DELETE | `/experimental/workspace/{id}` | Remove workspace 错误: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
+| POST | `/experimental/workspace/{id}` | Create workspace 错误: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
+| DELETE | `/experimental/worktree` | Remove worktree 错误: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
 | GET | `/experimental/worktree` | List worktrees | `worktree.list` |
 | POST | `/experimental/worktree` | Create worktree 错误: `BadRequestError`. | `worktree.create` |
-| POST | `/experimental/worktree/reset` | Reset worktree 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |
+| POST | `/experimental/worktree/reset` | Reset worktree 错误: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |

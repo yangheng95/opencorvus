@@ -83,11 +83,11 @@ import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { compileConversationBoard } from "@/workbench/board"
 import { buildTaskProjectArchive, ProjectArchiveUnsupportedProjectError } from "@/engine/task-project-archive"
-import { badRequestOrNamedErrorResponse, errors, namedErrorResponse, operatorSteerRouteErrors } from "../error"
+import { badRequestOrNamedErrorResponse, CancellationIncompleteResponse, errors, namedErrorResponse, operatorSteerRouteErrors } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 import { Log } from "@/util/log"
 import {
   listTaskConversationAgentSessions,
@@ -781,7 +781,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 422),
+          ...errors(400, 404),
+          422: namedErrorResponse("The selected side is absent or its Git blob cannot be read", "UnknownError"),
         },
       }),
       validator(
@@ -1348,7 +1349,7 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 409),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1395,9 +1396,8 @@ export const EngineRoutes = lazy(() =>
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Task execution, request identity or immutable expert-squad profile conflict",
+            "Request identity, immutable expert-squad profile or attachment conflict",
             "TaskOperatorMessageRequestConflictError",
-            "TaskCancellationIncompleteError",
             "TaskPackageRevisionBindingError",
             "AttachmentMediaTypeConflictError",
           ),
@@ -1429,7 +1429,7 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 409),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1487,7 +1487,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 409),
+          ...errors(400, 404),
+          409: CancellationIncompleteResponse,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
@@ -1533,7 +1534,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 409),
+          ...errors(400, 404),
+          409: CancellationIncompleteResponse,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1576,7 +1578,7 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1742,7 +1744,7 @@ export const EngineRoutes = lazy(() =>
             description: "Goal updated",
             content: { "application/json": { schema: resolver(GoalMutationResult) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ goalID: z.string() })),
@@ -1781,7 +1783,7 @@ export const EngineRoutes = lazy(() =>
         responses: {
           200: { description: "Task deleted" },
           ...errors(400, 404),
-          409: namedErrorResponse("Task execution has not settled", "TaskCancellationIncompleteError"),
+          409: CancellationIncompleteResponse,
           500: namedErrorResponse(
             "Task deletion failed or committed with cleanup diagnostics",
             "TaskArtifactDeletionCommittedError",
@@ -1816,7 +1818,7 @@ export const EngineRoutes = lazy(() =>
         responses: {
           200: { description: "Task archive state updated" },
           ...errors(400, 404),
-          409: namedErrorResponse("Task execution has not settled", "TaskCancellationIncompleteError"),
+          409: CancellationIncompleteResponse,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1849,7 +1851,7 @@ export const EngineRoutes = lazy(() =>
         operationId: "task.updateBudget",
         responses: {
           200: { description: "Budget updated" },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),

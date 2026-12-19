@@ -23,7 +23,6 @@
     "check:renderer-surface": "bun run script/check-renderer-public-surface.ts"
   },
   "devDependencies": {
-    "@opencorvus-ai/util": "workspace:*",
     "@tauri-apps/cli": "^2",
     "@types/css-tree": "3.2.0",
     "@types/d3-dsv": "3.0.7",
@@ -31,7 +30,6 @@
     "vite-plugin-solid": "^2"
   },
   "dependencies": {
-    "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.10.4",
     "@codemirror/lang-markdown": "^6.5.0",
     "@codemirror/language": "^6.12.4",
@@ -53,6 +51,7 @@
     "@opencorvus-ai/plugin": "workspace:*",
     "@opencorvus-ai/sdk": "workspace:*",
     "@opencorvus-ai/transport-protocol": "workspace:*",
+    "@opencorvus-ai/util": "workspace:*",
     "@prettier/parse-srcset": "3.1.0",
     "@silurus/ooxml": "0.91.2",
     "@solid-primitives/keyed": "1.5.3",

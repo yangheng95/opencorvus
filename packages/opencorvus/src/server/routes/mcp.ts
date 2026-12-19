@@ -7,7 +7,7 @@ import { McpDiscovery } from "../../mcp/discovery"
 import { oauthPageLocale } from "../../mcp/oauth-callback"
 import { Config } from "../../config/config"
 import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
-import { lazy } from "../../util/lazy"
+import { lazy } from "@opencorvus-ai/util/lazy"
 
 const connectionConfigurationChanged = {
   description: "MCP configuration changed during the operation",
