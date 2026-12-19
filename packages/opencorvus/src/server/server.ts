@@ -924,6 +924,7 @@ export namespace Server {
         .route("/global/transport", StreamTransportRoutes())
         .route("/global", GlobalRoutes())
         .route("/auth", AuthRoutes())
+        .get("/", OverlayUI.redirectRoot)
         .route("/ui", OverlayUI.routes(source))
         .use(async (c, next) => {
           // Control-plane routes must stay available even if project bootstrap is broken.

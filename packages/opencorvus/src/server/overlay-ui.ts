@@ -285,7 +285,7 @@ function normalizeOverlayReqPath(reqPath: string): string | null {
 function normalizePublicPrefix(prefix: string | undefined): string {
   const firstPrefix = prefix?.split(",")[0]?.trim()
   if (!firstPrefix || firstPrefix === "/") return ""
-  if (/[<>"'\\\x00-\x1f\x7f\s]/.test(firstPrefix)) return ""
+  if (/[<>"'\\\x00-\x1f\x7f\s?#]/.test(firstPrefix)) return ""
   const withLeadingSlash = firstPrefix.startsWith("/") ? firstPrefix : `/${firstPrefix}`
   return withLeadingSlash.replace(/\/+/g, "/").replace(/\/$/, "")
 }
@@ -309,7 +309,21 @@ function overlayPublicBase(c: Context): string {
   return overlayRelativeBase(c.req.path)
 }
 
+function overlayUiEntryLocation(c: Context): string {
+  const prefix = normalizePublicPrefix(c.req.header("x-forwarded-prefix"))
+  const search = new URL(c.req.url).search
+  return prefix ? `${prefix}/ui/${search}` : `ui/${search}`
+}
+
 export namespace OverlayUI {
+  /**
+   * Redirect webroot requests (`/` or `<prefix>/`) to `<prefix>/ui/` while
+   * preserving proxy prefixes and query parameters such as `?taskID=...`.
+   */
+  export function redirectRoot(c: Context) {
+    return c.redirect(overlayUiEntryLocation(c), 307)
+  }
+
   /**
    * The caller freezes the complete source before route registration. A
    * running server reads only immutable resources owned by that source.
@@ -332,7 +346,7 @@ export namespace OverlayUI {
 
     const handle = async (c: Context) => {
       if (c.req.path.endsWith("/ui")) {
-        return c.redirect("ui/", 308)
+        return c.redirect(overlayUiEntryLocation(c), 308)
       }
 
       if (source.kind === "missing") {

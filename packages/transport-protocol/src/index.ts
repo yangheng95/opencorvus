@@ -1551,6 +1551,7 @@ export function routeRequiresProjectDirectory(routePath: string, method?: string
   const pathOnly = normalizedServerRoutePath(routePath)
   const routeMethod = normalizedServerRouteMethod(method)
   if ((PROJECT_DIRECTORY_BYPASS_PATHS as readonly string[]).includes(pathOnly)) return false
+  if (pathOnly === "/" && routeMethod === "GET") return false
   if (pathOnly === "/global" || pathOnly === "/auth" || pathOnly === "/ui") return false
   if (routeMethod === "GET" && TASK_RECORD_READ_ROUTE.test(pathOnly)) return false
   if (routeMethod === "GET" && CHANNEL_ATTACHMENT_PUBLIC_ROUTE.test(pathOnly)) return false

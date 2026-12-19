@@ -654,6 +654,10 @@ describe("route directory policy", () => {
       mailboxList: routeRequiresProjectDirectory("/mailbox", "GET"),
       mailboxAcknowledge: routeRequiresProjectDirectory("/mailbox/msg_1", "PATCH"),
       mailboxDelete: routeRequiresProjectDirectory("/mailbox/msg_1", "DELETE"),
+      webrootGet: routeRequiresProjectDirectory("/", "GET"),
+      webrootHead: routeRequiresProjectDirectory("/", "HEAD"),
+      webrootQuery: routeRequiresProjectDirectory("/?taskID=tsk_1", "GET"),
+      webrootPost: routeRequiresProjectDirectory("/", "POST"),
     }).toEqual({
       list: false,
       archive: false,
@@ -663,6 +667,10 @@ describe("route directory policy", () => {
       mailboxList: false,
       mailboxAcknowledge: false,
       mailboxDelete: false,
+      webrootGet: false,
+      webrootHead: false,
+      webrootQuery: false,
+      webrootPost: true,
     })
   })
 })

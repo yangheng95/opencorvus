@@ -2,7 +2,9 @@ import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { Hono } from "hono"
 import { OVERLAY_UI_IDENTITY_HEADER, OverlayUI, freezeOverlayUiDirectory } from "../../src/server/overlay-ui"
+import { Server } from "../../src/server/server"
 
 const roots: string[] = []
 const servers: Array<ReturnType<typeof Bun.serve>> = []
@@ -181,5 +183,56 @@ test("X-Forwarded-Prefix rewrites asset links literally for dollar tokens and re
     dollarBody: '<link href="/app/$&/$1/ui/assets/late.mjs"><script src="/app/$&/$1/ui/i18n/en.json"></script>',
     backslashStatus: 200,
     backslashBody: '<link href="./assets/late.mjs"><script src="./i18n/en.json"></script>',
+  })
+})
+
+test("webroot GET and /ui redirect to /ui/ while preserving query strings and X-Forwarded-Prefix", async () => {
+  const { directory } = await resources()
+  await fs.writeFile(path.join(directory, "index.html"), "<!doctype html><title>OpenCorvus</title>")
+  const source = freezeOverlayUiDirectory({ directory })
+  const rootApp = new Hono()
+    .get("/", OverlayUI.redirectRoot)
+    .route("/ui", OverlayUI.routes(source))
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: rootApp.fetch })
+  servers.push(server)
+
+  const direct = await fetch(new URL("/", server.url), { redirect: "manual" })
+  const withQuery = await fetch(new URL("/?taskID=tsk_42", server.url), { redirect: "manual" })
+  const prefixed = await fetch(new URL("/?taskID=tsk_42", server.url), {
+    redirect: "manual",
+    headers: { "x-forwarded-prefix": "/webroot" },
+  })
+  const uiNoSlash = await fetch(new URL("/ui?taskID=tsk_42", server.url), { redirect: "manual" })
+  const followed = await fetch(new URL("/", server.url))
+  const serverRoot = await Server.App().request("/?taskID=tsk_99")
+
+  expect({
+    directStatus: direct.status,
+    directLocation: direct.headers.get("location"),
+    queryStatus: withQuery.status,
+    queryLocation: withQuery.headers.get("location"),
+    prefixedStatus: prefixed.status,
+    prefixedLocation: prefixed.headers.get("location"),
+    uiNoSlashStatus: uiNoSlash.status,
+    uiNoSlashLocation: uiNoSlash.headers.get("location"),
+    followedStatus: followed.status,
+    followedUrl: new URL(followed.url).pathname,
+    followedIdentity: followed.headers.get(OVERLAY_UI_IDENTITY_HEADER),
+    serverRootStatus: serverRoot.status,
+    serverRootLocation: serverRoot.headers.get("location"),
+  }).toEqual({
+    directStatus: 307,
+    directLocation: "ui/",
+    queryStatus: 307,
+    queryLocation: "ui/?taskID=tsk_42",
+    prefixedStatus: 307,
+    prefixedLocation: "/webroot/ui/?taskID=tsk_42",
+    uiNoSlashStatus: 308,
+    uiNoSlashLocation: "ui/?taskID=tsk_42",
+    followedStatus: 200,
+    followedUrl: "/ui/",
+    followedIdentity: source.identity,
+    serverRootStatus: 307,
+    serverRootLocation: "ui/?taskID=tsk_99",
   })
 })

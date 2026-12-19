@@ -147,7 +147,11 @@ async function webRequestNotificationPermission(): Promise<"granted" | "denied" 
 
 function webSendNotification(title: string, body?: string, tag?: string): boolean {
   if (!webNotificationApiAvailable() || Notification.permission !== "granted") return false
-  new Notification(title, { body, tag })
+  const notification = new Notification(title, { body, tag })
+  notification.onclick = () => {
+    if (typeof window.focus === "function") window.focus()
+    if (typeof notification.close === "function") notification.close()
+  }
   return true
 }
 
