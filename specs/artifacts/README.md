@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [自进化实测的分组结果与结算记录](2026-12-19-rsi-system-results.json)
+
 - [自进化系统独立验收的脱敏运行明细](2026-12-19-rsi-independent-results.json)
 
 - [下一句预测盲评数据与换位判分](2026-12-18-composer-blind-evaluation.json)

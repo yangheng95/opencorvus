@@ -1,5 +1,8 @@
 # Specs Storage Index
 
+- [自进化系统全链路复验与审批依赖审计](records/2026-12/2026-12-19-rsi-system-acceptance.md)
+- [自进化实测的分组结果与结算记录](artifacts/2026-12-19-rsi-system-results.json)
+
 - [自进化能否改善未见任务表现的预注册对照实验](records/2026-12/2026-12-19-rsi-learning-study.md)
 
 - [Platform Bug #13 超长对话水合与交互性能](records/2026-12/2026-12-19-ultra-long-conversation-ui-hydration-perf.md)
