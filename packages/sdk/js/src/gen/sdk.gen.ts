@@ -6421,6 +6421,7 @@ export class Rsi extends HeyApiClient {
       expected: RsiDeploymentRef
       hypothesis?: string
       idempotencyKey: string
+      microToolSource?: string | null
       path: string
       projectID: string | null
       scope: "global" | "project"
@@ -6437,6 +6438,7 @@ export class Rsi extends HeyApiClient {
             { in: "body", key: "expected" },
             { in: "body", key: "hypothesis" },
             { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "microToolSource" },
             { in: "body", key: "path" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
@@ -8308,6 +8310,7 @@ export class Rsi2 extends HeyApiClient {
       expected: RsiDeploymentRef
       hypothesis?: string
       idempotencyKey: string
+      microToolSource?: string | null
       path: string
       projectID: string | null
       scope: "global" | "project"
@@ -8324,6 +8327,7 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "expected" },
             { in: "body", key: "hypothesis" },
             { in: "body", key: "idempotencyKey" },
+            { in: "body", key: "microToolSource" },
             { in: "body", key: "path" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },

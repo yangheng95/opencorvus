@@ -51549,6 +51549,17 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "microToolSource": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "path": {
                     "minLength": 1,
                     "type": "string"
@@ -61930,6 +61941,17 @@
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "microToolSource": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "path": {
                     "minLength": 1,

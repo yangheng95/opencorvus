@@ -352,6 +352,8 @@ function reasonLabel(reason: string) {
     case "rolled_back":
     case "circuit_breaker_rollback":
       return t("rsi.reason.rollback")
+    case "micro_tool_intervention_unproven":
+      return t("rsi.reason.toolEvidence")
     case "skill_intervention_unproven":
       return t("rsi.reason.skillEvidence")
     case "skill_promotion_evidence_required":
@@ -365,8 +367,11 @@ function reasonLabel(reason: string) {
       return t("rsi.reason.missing")
     case "critic_rejected":
     case "critic_inconclusive":
-    case "meta_regressed":
       return t("rsi.reason.review")
+    case "meta_regressed":
+      return t("rsi.reason.metaRegressed")
+    case "meta_insufficient":
+      return t("rsi.reason.metaInsufficient")
     case "workspace_unreproducible":
       return t("rsi.reason.source")
     case "invalid_oracle":

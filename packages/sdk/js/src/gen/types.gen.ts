@@ -16168,6 +16168,7 @@ export type GatewayRsiEditAssetData = {
     expected: RsiDeploymentRef
     hypothesis?: string
     idempotencyKey: string
+    microToolSource?: string | null
     path: string
     projectID: string | null
     scope: "global" | "project"
@@ -19498,6 +19499,7 @@ export type GlobalRsiEditAssetData = {
     expected: RsiDeploymentRef
     hypothesis?: string
     idempotencyKey: string
+    microToolSource?: string | null
     path: string
     projectID: string | null
     scope: "global" | "project"

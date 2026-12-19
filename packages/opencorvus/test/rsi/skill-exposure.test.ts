@@ -31,3 +31,27 @@ test("a skill intervention requires a complete family in both development and ho
   rows[9] = run("candidate", "anchor_holdout", 2, true)
   expect(intervention(plan, rows)).toEqual({ complete: true, families: new Set(["hot", "anchor_holdout"]) })
 })
+
+test("micro-tool intervention follows completed calls in both sample groups", () => {
+  const change = {
+    ...plan,
+    basis: { ...plan.basis, deploymentChangedAssets: [{ kind: "micro_tool", key: "micro-tools/count.ts" }] },
+  } as FrozenPlan
+  const rows = ["hot", "anchor_holdout"].flatMap((bucket) =>
+    (["base", "candidate"] as const).map((arm) => ({
+      ...run(arm, bucket, 1, false),
+      evidence_ref: JSON.stringify({
+        microTools: [
+          {
+            name: "count",
+            present: arm === "candidate",
+            calls: arm === "candidate" && bucket === "hot" ? ["result"] : [],
+          },
+        ],
+      }),
+    })),
+  )
+  expect(intervention(change, rows)).toEqual({ complete: false, families: new Set(["hot"]) })
+  rows[3]!.evidence_ref = JSON.stringify({ microTools: [{ name: "count", present: true, calls: ["independent"] }] })
+  expect(intervention(change, rows)).toEqual({ complete: true, families: new Set(["hot", "anchor_holdout"]) })
+})

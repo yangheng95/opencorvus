@@ -3,6 +3,7 @@ import { RsiBudgetLedger as Ledger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
 import { EvalBank } from "./eval-bank"
 import { RsiEvaluator } from "./evaluator"
+import type { FrozenPlan } from "./evaluation-plan"
 import { RsiEvolutionEngine } from "./evolution-engine"
 import { prepareCandidate, type GenerationBasis, type Proposal } from "./generation-basis"
 import { computeChangedAssets, createGitCommitPlumbing, diffGenomeTrees, gitTreeOID } from "./genome-repo"
@@ -62,17 +63,21 @@ export function sealMetaPlan(
 export async function pairedSuccessors<T>(
   plan: MetaEvaluationPlan,
   initial: Record<Arm, T>,
-  propose: (arm: Arm, parent: T, depth: number) => Promise<T>,
+  propose: (arm: Arm, parent: T, depth: number) => Promise<T | null>,
   evaluate: (pair: Record<Arm, T>, depth: number) => Promise<boolean>,
 ) {
   let pair = initial
+  let complete = true
   for (let depth = 1; depth <= plan.generationDepth; depth++) {
+    // A deliberate abstention keeps that arm's parent under evaluation.
+    // It consumes one proposal opportunity but is never a new generation.
     const base = await propose("base", pair.base, depth)
     const candidate = await propose("candidate", pair.candidate, depth)
-    pair = { base, candidate }
-    if (!(await evaluate(pair, depth))) return "regressed"
+    if (base === null || candidate === null) complete = false
+    pair = { base: base === null ? pair.base : base, candidate: candidate === null ? pair.candidate : candidate }
+    if (!(await evaluate(pair, depth))) return complete ? "regressed" : "insufficient"
   }
-  return "passed"
+  return complete ? "passed" : "insufficient"
 }
 
 export async function evaluateMeta(
@@ -166,6 +171,7 @@ export async function evaluateMeta(
     if (regression.candidate!.state !== "passed") return { state: "regressed", regression }
   }
   const runs: string[] = []
+  const changes = { base: 0, candidate: 0 }
   const crystallize = changed.includes("meta/skill-crystallizer.md")
   const state = await pairedSuccessors(
     plan,
@@ -194,7 +200,7 @@ export async function evaluateMeta(
               parentTree: parent.tree,
               abort: ctx.signal,
             })
-        if (!response || !("edits" in response)) throw new RsiDomainError("insufficient_evidence")
+        if (!response || !("edits" in response)) return null
         const proposal: Proposal = {
           ...response,
           kind: "propose",
@@ -213,7 +219,7 @@ export async function evaluateMeta(
           global: trees.global,
           modelFamily: basis.modelFamily,
         })
-        if (!next.manifest.changed_assets.length) throw new RsiDomainError("insufficient_evidence")
+        if (!next.manifest.changed_assets.length) return null
         if (critic) {
           const verdict = await RsiEvolutionEngine.streamIndependentCritic({
             ...scope,
@@ -243,6 +249,8 @@ export async function evaluateMeta(
             message: "Meta research " + arm + " " + depth,
           }),
         )
+        if (oid === parent.oid) return null
+        changes[arm]++
         return { tree: next.tree, oid }
       })
     },
@@ -277,20 +285,25 @@ export async function evaluateMeta(
       return approved
     },
   )
-  return { state, regression, runs }
+  return { state, regression, runs, changes }
 }
 
 export function metaQualified(db: Database.TxOrDb, basis: GenerationBasis) {
   const plans = db.all<{ frozen: string; id: string }>(
     sql`SELECT id,frozen FROM rsi_evaluation_plan WHERE op_id=${basis.operationID} AND purpose='meta' AND state='passed' ORDER BY rowid`,
   )
+  const history = plans.map((p) => JSON.parse(p.frozen) as FrozenPlan)
   return (
     plans.length === 2 &&
-    plans.every(({ id, frozen }, i) => {
-      const { meta, generation } = JSON.parse(frozen)
+    plans.every(({ id }, i) => {
+      const { meta, generation, baseTreeOID, candidateTreeOID } = history[i]!
+      const previous = history[i - 1]
       return (
         generation === i + 1 &&
         meta?.metaCandidate.treeOID === basis.candidateTreeOID &&
+        meta.operationID === basis.operationID &&
+        baseTreeOID !== (previous ? previous.baseTreeOID : meta.metaBase.treeOID) &&
+        candidateTreeOID !== (previous ? previous.candidateTreeOID : meta.metaCandidate.treeOID) &&
         meta.immutableRegressionSuiteRevision === BadCandidateRegressionSuite.revision &&
         !db.get(
           sql`SELECT 1 FROM rsi_plan_member m JOIN rsi_capsule_revision c ON c.id=m.revision_id WHERE m.plan_id=${id} AND (c.state!='eligible' OR c.expires_ms<=${Date.now()})`,

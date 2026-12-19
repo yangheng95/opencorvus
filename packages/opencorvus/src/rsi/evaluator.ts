@@ -166,7 +166,9 @@ export namespace RsiEvaluator {
       plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail")
         ? "stable_failure_sample"
         : state === "insufficient" && !intervention(plan, rows).complete
-          ? "skill_intervention_unproven"
+          ? basis.effectiveModules.includes("micro_tool")
+            ? "micro_tool_intervention_unproven"
+            : "skill_intervention_unproven"
           : rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
     return { reports, replayPlanID: plan.id, state, reason, capsuleRevisionIDs: plan.capsuleRevisionIDs }
   }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { prepareCandidate, type GenomeEdit } from "../../src/rsi/generation-basis"
+import { manualAssetEdits, prepareCandidate, type GenomeEdit } from "../../src/rsi/generation-basis"
 import { InvariantVerifier } from "../../src/rsi/invariant-verifier"
 import { EffectiveGenome } from "../../src/rsi/effective-genome"
 import { FactoryGenomeAssets } from "../../src/rsi/factory-assets"
@@ -88,4 +88,16 @@ test("long duplicated instructions and oversized final prefixes report typed err
   expect(() => InvariantVerifier.prefix([sample], [{ ...sample, totalPrefixTokens: 1031 }], 1)).toThrow(
     "prefix_budget_exceeded",
   )
+})
+
+test("manual micro-tool creation supplies one complete compiled asset", () => {
+  const edits = manualAssetEdits({
+    path: "micro-tools/inspect_doc.json",
+    content: tool(true),
+    microToolSource: "return args",
+  })
+  const result = prepare(new Map(), edits)
+  expect(result.changes.logicalAssetCount).toBe(1)
+  expect(result.tree.get("micro-tools/inspect_doc.ts")).toBe("return args")
+  expect(() => manualAssetEdits({ ...skill, microToolSource: "return args" })).toThrow("invalid_request")
 })

@@ -62,7 +62,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/publication` | List durable publication history 错误: `BadRequestError`. | `global.publication.list` |
 | GET | `/global/publication/source` | Read durable publication evidence 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `global.publication.read` |
 | GET | `/global/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `global.rsi.asset` |
-| POST | `/global/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `global.rsi.editAsset` |
+| POST | `/global/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `global.rsi.editAsset` |
 | GET | `/global/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `global.rsi.events` |
 | POST | `/global/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`. | `global.rsi.evolve` |
 | GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `RsiDomainError`. | `global.rsi.generationDiff` |
@@ -323,7 +323,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/gateway/control/action` | Run gateway control action 请求体: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; 错误: `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | Handle gateway control message 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`. | `gateway.control.message` |
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content 错误: `RsiDomainError`. | `gateway.rsi.asset` |
-| POST | `/gateway/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
+| POST | `/gateway/rsi/assets/edit` | RSI editAsset 请求体: `content`, `expected`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | GET | `/gateway/rsi/events` | Read ordered RSI audit events 错误: `RsiDomainError`. | `gateway.rsi.events` |
 | POST | `/gateway/rsi/evolve` | RSI evolve 请求体: `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; 错误: `RsiDomainError`. | `gateway.rsi.evolve` |
 | GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation 错误: `RsiDomainError`. | `gateway.rsi.generationDiff` |

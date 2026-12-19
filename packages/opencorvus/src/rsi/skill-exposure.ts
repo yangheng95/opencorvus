@@ -2,7 +2,7 @@ import { sql, type Database } from "@/storage/db"
 import type { Message } from "@/session/message"
 import type { GenerationBasis } from "./generation-basis"
 import type { EffectiveGenome } from "./effective-genome"
-import type { FrozenPlan, Run } from "./evaluation-plan"
+import type { FrozenPlan, Run, ReplayReceipt } from "./evaluation-plan"
 
 export interface SkillExposure {
   name: string
@@ -53,36 +53,70 @@ export function skillExposure(
   })
 }
 
+export interface MicroToolExposure {
+  name: string
+  present: boolean
+  calls: string[]
+}
+function toolTargets(basis: GenerationBasis) {
+  const changes = basis.deploymentChangedAssets ?? basis.effectiveChangedAssets ?? []
+  return [
+    ...new Set(changes.filter((c) => c.kind === "micro_tool").map((c) => c.key.split("/").at(-1)!.split(".")[0]!)),
+  ]
+}
+export function microToolExposure(
+  basis: GenerationBasis,
+  genome: EffectiveGenome.Compiled,
+  parts: Message.ToolPart[],
+): MicroToolExposure[] {
+  return toolTargets(basis).map((name) => {
+    const tool = genome.microTools.get(name)
+    const calls = parts.flatMap((part) => {
+      if (part.tool !== name || part.state.status !== "completed") return []
+      const meta = part.state.metadata.genomeMicroTool
+      return meta?.id === name && meta.source === tool?.source && meta.readonly === tool?.spec.readonly ? [part.id] : []
+    })
+    return { name, present: !!tool, calls }
+  })
+}
+
 type MeasuredRun = Pick<Run, "arm" | "rep" | "state" | "evidence_ref" | "pair_id"> & { context_ref: string }
 export function intervention(plan: FrozenPlan, rows: MeasuredRun[]) {
-  const pairs = new Map<string, Set<string>>()
-  for (const name of targets(plan.basis)) {
-    const tested = new Set<string>()
-    const exposure = (row: MeasuredRun): SkillExposure | undefined =>
-      JSON.parse(row.evidence_ref ?? "{}").skills?.find((s: SkillExposure) => s.name === name)
-    for (const base of rows.filter((r) => r.arm === "base")) {
-      const other = rows.find((r) => r.arm === "candidate" && r.rep === base.rep && r.pair_id === base.pair_id)
-      if (!other) continue
-      const a = exposure(base),
-        b = exposure(other)
-      if (
-        !a?.complete ||
-        !b?.complete ||
-        a.bundle === b.bundle ||
-        (plan.purpose === "ablation" && a.bundle !== plan.bundleOID)
+  const skills = targets(plan.basis)
+  const tools = toolTargets(plan.basis)
+  const validPairs = new Set<string>()
+  const key = (row: MeasuredRun) => JSON.stringify([row.pair_id, row.rep])
+  const candidates = new Map(rows.filter((r) => r.arm === "candidate").map((r) => [key(r), r]))
+  for (const base of rows.filter((r) => r.arm === "base")) {
+    const other = candidates.get(key(base))
+    if (!other) continue
+    const first: ReplayReceipt = JSON.parse(base.evidence_ref ?? "{}")
+    const next: ReplayReceipt = JSON.parse(other.evidence_ref ?? "{}")
+    const skillsUsed = skills.every((name) => {
+      const a = first.skills?.find((s) => s.name === name)
+      const b = next.skills?.find((s) => s.name === name)
+      return (
+        a?.complete &&
+        b?.complete &&
+        a.bundle !== b.bundle &&
+        (plan.purpose !== "ablation" || a.bundle === plan.bundleOID)
       )
-        continue
-      tested.add(JSON.stringify([base.pair_id, base.rep]))
-    }
-    pairs.set(name, tested)
+    })
+    const toolsUsed = tools.every((name) => {
+      const a = first.microTools?.find((t) => t.name === name)
+      const b = next.microTools?.find((t) => t.name === name)
+      return (
+        a && b && (a.present || b.present) && (!a.present || a.calls.length > 0) && (!b.present || b.calls.length > 0)
+      )
+    })
+    if (skillsUsed && toolsUsed) validPairs.add(key(base))
   }
-  const valid = (row: MeasuredRun) =>
-    [...pairs.values()].every((set) => set.has(JSON.stringify([row.pair_id, row.rep])))
+  const valid = (row: MeasuredRun) => validPairs.has(key(row))
   const families = new Set(rows.filter((r) => r.arm === "base" && valid(r)).map((r) => r.pair_id))
   for (const row of rows) if (!valid(row)) families.delete(row.pair_id)
   const tested = rows.filter((r) => families.has(r.pair_id))
   const complete =
-    !pairs.size ||
+    (!skills.length && !tools.length) ||
     (tested.length > 0 &&
       (plan.purpose !== "publication" ||
         (tested.some((r) => JSON.parse(r.context_ref).bucket === "hot") &&

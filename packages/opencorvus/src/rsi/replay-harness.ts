@@ -1,4 +1,4 @@
-import { skillExposure } from "./skill-exposure"
+import { skillExposure, microToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { Sandbox } from "@/sandbox"
 import { EffectiveGenome } from "./effective-genome"
@@ -159,6 +159,7 @@ export namespace ReplayHarness {
                     .map((r) => JSON.parse(r.payload) as PrefixMeasurement),
                 )
                 return {
+                  microTools: microToolExposure(plan.basis, genome, tools),
                   skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionID, tools)),
                   coordination,
                   executionSessionID: sessionID,

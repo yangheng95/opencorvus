@@ -801,6 +801,7 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   gatewayDailyLimitUsd: limit.nullable().optional(),
 })
 export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
+  microToolSource: z.string().min(1).nullable().optional(),
   path: z.string().min(1),
   content: z.string().nullable(),
   title: z.string().min(1).max(200),

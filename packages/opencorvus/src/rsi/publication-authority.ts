@@ -11,6 +11,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { RsiOperationStore as Store, withRsiLease, type OperationContext, type Command } from "./operation-store"
 import { assertDeployment, deployment, pointer, updatePolicy } from "./operator-policy"
 import {
+  manualAssetEdits,
   prepareCandidate,
   revision,
   type Proposal,
@@ -181,7 +182,14 @@ async function proposalFor(
   }
   switch (ctx.op.kind) {
     case "edit":
-      return { ...manual, edits: [{ path: String(req.path), content: req.content as string | null }] }
+      return {
+        ...manual,
+        edits: manualAssetEdits({
+          path: String(req.path),
+          content: req.content as string | null,
+          microToolSource: req.microToolSource as string | null | undefined,
+        }),
+      }
     case "evolve":
       return RsiEvolutionEngine.propose(
         { ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest,

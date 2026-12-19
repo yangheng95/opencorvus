@@ -23,6 +23,18 @@ export interface GenomeEdit {
   path: string
   content: string | null
 }
+// A new micro-tool is one logical asset. Its descriptor determines the
+// companion path. The normal compiler validates both files before staging.
+export function manualAssetEdits(input: GenomeEdit & { microToolSource?: string | null }): GenomeEdit[] {
+  const { path, content, microToolSource } = input
+  const edits: GenomeEdit[] = [{ path, content }]
+  if (microToolSource !== undefined) {
+    if (!/^micro-tools\/[a-z][a-z0-9_]{2,63}\.json$/.test(path) || (content === null) !== (microToolSource === null))
+      throw new RsiDomainError("invalid_request")
+    edits.push({ path: path.slice(0, -5) + ".ts", content: microToolSource })
+  }
+  return edits
+}
 export interface Proposal {
   exactPolicy?: boolean
   kind: "propose"

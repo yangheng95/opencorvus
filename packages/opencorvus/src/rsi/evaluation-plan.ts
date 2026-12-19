@@ -1,4 +1,4 @@
-import { intervention, type SkillExposure } from "./skill-exposure"
+import { intervention, type SkillExposure, type MicroToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { EvalBank, type CapsuleRevision } from "./eval-bank"
 import { sleepAbortable } from "@/util/abort"
@@ -57,6 +57,7 @@ export interface ReplayReceipt {
   reason?: string
   retryable?: boolean
   skills?: SkillExposure[]
+  microTools?: MicroToolExposure[]
   coordination?: import("./replay-coordination").Coordination
   executionSessionID?: string
   finalWorkspaceTreeOID?: string

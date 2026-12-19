@@ -116,9 +116,7 @@ function buildStructuredSkillMarkdown(input: {
   return ConfigMarkdown.stringify(`${body}\n`, frontmatter)
 }
 
-/**
- * Reads the MOST RECENT 100 chronological messages so long sessions retain their final repair/correction.
- */
+// Evidence is limited to authorized development occurrences, including in meta research.
 export namespace SkillCrystallizer {
   export async function propose(input: {
     research?: { genome: EffectiveGenome.Compiled; training: ReturnType<typeof developmentEvidence>; global: boolean }

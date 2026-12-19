@@ -43,10 +43,26 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
                       : t("rsi.trace.unbilled")}{" "}
                 · {micro(op().costMicro)} {op().pendingMicro ? "+ " + micro(op().pendingMicro) : ""}
               </strong>
-              <Show when={op().evaluation?.meta as { state: string } | undefined}>
+              <Show
+                when={
+                  op().evaluation?.meta as { state: string; changes?: { base: number; candidate: number } } | undefined
+                }
+              >
                 {(meta) => (
                   <strong>
                     {t("rsi.trace.metaResult")} · {t(`rsi.plan.${meta().state}`)}
+                    <Show when={meta().changes}>
+                      {(count) => (
+                        <span>
+                          {" "}
+                          ·{" "}
+                          {t("rsi.trace.metaChanges", {
+                            base: count().base.toLocaleString(localeTag()),
+                            candidate: count().candidate.toLocaleString(localeTag()),
+                          })}
+                        </span>
+                      )}
+                    </Show>
                   </strong>
                 )}
               </Show>

@@ -86,6 +86,27 @@ test("two successor generations keep both arms and the independent holdout seale
     { base: "M0C", candidate: "M1C" },
     { base: "M0CD", candidate: "M1CD" },
   ])
+  const proposals: string[] = []
+  const compared: string[][] = []
+  expect(
+    await pairedSuccessors(
+      plan,
+      { base: "M0", candidate: "M1" },
+      async (arm, parent, depth) => {
+        proposals.push(arm + depth)
+        return arm === "base" && depth === 1 ? null : parent + depth
+      },
+      async (pair) => {
+        compared.push([pair.base, pair.candidate])
+        return true
+      },
+    ),
+  ).toBe("insufficient")
+  expect(proposals).toEqual(["base1", "candidate1", "base2", "candidate2"])
+  expect(compared).toEqual([
+    ["M0", "M11"],
+    ["M02", "M112"],
+  ])
   expect(() => sealMetaPlan({ ...input, sealedEvaluationFamilyIDs: ["development"] })).toThrow("holdout_family_exposed")
   expect(() => sealMetaPlan({ ...input, metaCandidate: { ...identity, apiModelID: "other" } })).toThrow(
     "model_identity_mismatch",
