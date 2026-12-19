@@ -2970,7 +2970,8 @@
 }
 
 .browser-extension__row,
-.browser-extension__tabs li {
+.browser-extension__tabs li,
+.browser-extension__tab-btn {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -3053,14 +3054,50 @@
   scrollbar-width: thin;
 }
 
-.browser-extension__tabs li {
+.browser-extension__tabs li,
+.browser-extension__tab-btn {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   border-radius: var(--oc-radius-soft);
 }
 
-.browser-extension__tabs li > div {
-  flex: 1 1 var(--oc-density-control-height);
+.browser-extension__tabs li:has(> .browser-extension__tab-btn) {
+  padding: 0;
+}
+
+.browser-extension__tab-btn {
   min-inline-size: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.browser-extension__tab-btn:enabled:is(:hover, :focus-visible) {
+  background: var(--ui-list-hover-bg);
+}
+
+.browser-extension__tab-btn:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
+}
+
+.browser-extension__tab-btn:disabled {
+  cursor: default;
+  opacity: var(--ui-opacity-disabled);
+}
+
+.browser-extension__tab-name {
+  flex: 1 1 calc(3 * var(--oc-density-control-height));
+  min-inline-size: 0;
+}
+
+.browser-extension__tab-name bdi {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .browser-extension__tabs li[data-active="true"] {
@@ -3104,6 +3141,28 @@
 .browser-bookmarks {
   overflow-x: auto;
   scrollbar-width: thin;
+}
+
+.browser-live-attach-menu.oc-menu {
+  inline-size: min(calc(10 * var(--oc-density-control-height)), var(--kb-popper-content-available-width));
+  max-block-size: min(calc(11 * var(--oc-density-control-height)), var(--kb-popper-content-available-height));
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.browser-live-attach-menu .oc-menu-item {
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  padding-block: var(--ui-gap-sm);
+}
+
+.browser-live-attach-empty {
+  padding: var(--ui-gap-md);
+  color: var(--text-muted);
+  font-size: var(--ui-font-secondary);
+  text-align: center;
 }
 
 .browser-live-tab {

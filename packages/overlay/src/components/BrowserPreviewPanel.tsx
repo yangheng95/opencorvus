@@ -46,7 +46,8 @@ import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { BrowserLiveCanvas, BrowserLiveChrome, createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
-import { BrowserExtensionCard, createBrowserExtensionMonitor } from "./BrowserExtensionCard"
+import { BrowserExtensionCard, createBrowserExtensionMonitor, refreshBrowserExtensionTabs } from "./BrowserExtensionCard"
+import { browserExtensionTabs } from "../utils/browser-extension"
 import { appStore } from "../store/app"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
@@ -228,9 +229,12 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     return activeNativeLease
   }
   const panelActive = createMemo(() => props.active())
+  const configuredBrowserMode = createMemo<string | undefined>((previous) =>
+    appStore.config ? appStore.config.browser?.mode : previous,
+  )
   const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live">()
   const browserEngine = createMemo<"embed" | "live">(() =>
-    chosenEngine() ?? (appStore.config?.browser?.mode === "extension" ? "live" : "embed"),
+    chosenEngine() ?? (configuredBrowserMode() === "extension" ? "live" : "embed"),
   )
   const setBrowserEngine = (next: "embed" | "live") => setChosenEngine(next)
   const isLive = () => browserEngine() === "live"
@@ -325,14 +329,19 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [webHistory, setWebHistory] = createSignal<BrowserHistoryState>(createBrowserHistory())
   const [chosenTarget, setChosenTarget] = createSignal<BrowserTargetMode>()
   const targetMode = createMemo<BrowserTargetMode>(() =>
-    chosenTarget() ?? (appStore.config?.browser?.mode === "extension" ? "extension" : "isolated"),
+    chosenTarget() ?? (configuredBrowserMode() === "extension" ? "extension" : "isolated"),
   )
   const extension = createBrowserExtensionMonitor(() => isLive() && panelActive())
   const extensionReady = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
+  const isRealBrowser = () => isLive() && targetMode() === "extension"
+  const realTabs = () => {
+    const status = extension()?.status()
+    return isRealBrowser() && extensionReady() && status ? browserExtensionTabs(status) : []
+  }
   const liveEnabled = createMemo(() => isLive() && (targetMode() === "isolated" || extensionReady()))
   const live = createDockBrowser({
     sessionID: props.sessionID, directory: props.directory, active: panelActive, enabled: liveEnabled, targetMode,
-    onStreamClosed: () => void extension()?.refresh(),
+    onExtensionActivity: refreshBrowserExtensionTabs,
   })
   // Pausing or replacing the extension ends the relay's existing debugging connection.
   let connectedAt: number | null = null
@@ -377,7 +386,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   }
   // Fit the canvas after the live tabs, control strip and optional capture
   // have taken their space. Observing another owner's browser is read-only.
-  const fitTab = createMemo(() => isLive() && panelActive() && live.owned() &&
+  const fitTab = createMemo(() => isLive() && targetMode() !== "extension" && panelActive() && live.owned() &&
     viewportPreset() === "responsive" && live.state()?.ownership === "human" && live.state()?.tabId)
   createEffect(() => {
     if (!fitTab() || !stageElement) return
@@ -449,12 +458,17 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setViewportPreset("custom")
     live.attach(agent.sessionId)
   }
-  function connectRealBrowser() {
+  function connectRealBrowser(browserTabId?: number) {
     const agent = live.agent()
-    if (agent?.mode === "extension") return attachAgent(agent)
+    if (browserTabId === undefined && agent?.mode === "extension") return attachAgent(agent)
+    setChosenEngine("live")
+    setChosenTarget("extension")
     setAddressDirty(false)
     setAddressFeedback(undefined)
-    void live.openRealBrowser(requestedViewport())
+    setCustomViewport(undefined)
+    setViewportPreset("responsive")
+    setViewportRotated(false)
+    void live.openRealBrowser({ browserTabId })
   }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
@@ -471,7 +485,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setCustomViewport(undefined)
     setViewportPreset(next)
     if (next === "responsive") setViewportRotated(false)
-    if (isLive() && (next !== "responsive" || !live.owned())) void live.resize(requestedViewport())
+    if (!isLive()) return
+    if (next === "responsive" && targetMode() === "extension") void live.resetViewport()
+    else if (next !== "responsive" || !live.owned()) void live.resize(requestedViewport())
   }
   const adjustWebZoom = (delta: number) => {
     setWebZoomFactor((value) => clampWebEmbedZoom(value + delta))
@@ -1539,7 +1555,8 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setRecentUrls(recordRecentBrowserUrl(url))
     if (isLive()) {
       setAddressSubmitting(false)
-      void live.navigate(url, requestedViewport()).then(() => {
+      const native = targetMode() === "extension" && resolvedSize().widthPx === null
+      void live.navigate(url, native ? undefined : requestedViewport()).then(() => {
         if (addressDraft() === url && !live.error()) setAddressDirty(false)
       })
       return
@@ -2212,7 +2229,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </For>
           </div>
         </Show>
-        <Show when={isLive()}><BrowserLiveChrome live={live} hasConversation={Boolean(props.sessionID())} /></Show>
+        <Show when={isLive()}>
+          <BrowserLiveChrome live={live} hasConversation={live.belongsToConversation()}
+            isExtension={isRealBrowser()} realTabs={realTabs()} />
+        </Show>
         <Switch>
           <Match when={addressFeedback()?.key === "use_external"}>
             <div class="browser-preview-address-guidance" role="status">
@@ -2238,11 +2258,14 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             size="sm"
             value={viewportPreset()}
             ariaLabel={t("browser_preview.viewport.label")}
-            options={WEB_EMBED_VIEWPORT_PRESETS.map((preset) => ({
-              value: preset.id,
-              label: preset.shortLabel || t(preset.labelKey),
-              title: t(preset.labelKey),
-            }))}
+            options={WEB_EMBED_VIEWPORT_PRESETS.map((preset) => {
+              const native = preset.id === "responsive" && isRealBrowser()
+              return {
+                value: preset.id,
+                label: native ? t("browser_extension.native_viewport") : preset.shortLabel || t(preset.labelKey),
+                title: native ? t("browser_extension.native_viewport_title") : t(preset.labelKey),
+              }
+            })}
             onChange={(value) => { if (value !== "custom") selectViewportPreset(value) }}
           />
           <div class="browser-preview-viewport-bar__tools">
@@ -2360,7 +2383,8 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           }
         >
           <Match when={stageKind() === "extension"}>
-            <BrowserExtensionCard variant="dock" monitor={extension} onConnect={connectRealBrowser} />
+            <BrowserExtensionCard variant="dock" monitor={extension} onConnect={connectRealBrowser}
+              onConnectTab={(id) => connectRealBrowser(id)} />
           </Match>
           <Match when={stageKind() === "live"}>
             <BrowserLiveCanvas live={live} />

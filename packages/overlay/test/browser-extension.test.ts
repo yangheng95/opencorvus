@@ -32,6 +32,20 @@ test("lists controllable pages with the focused active page first, then active a
   expect(rows.map(({ id, attached }) => [id, attached])).toEqual([[6, true], [4, false], [5, true], [1, false], [8, false]])
 })
 
+test("orders awake pages ahead of sleeping pages before comparing attachment within each group", () => {
+  const tabs = [
+    { ...base, id: 1, discarded: true },
+    { ...base, id: 2, discarded: true, attached: true },
+    { ...base, id: 3, focused: true },
+    { ...base, id: 4, attached: true, discarded: false },
+    { ...base, id: 5, active: true },
+    { ...base, id: 6, active: true, focused: true },
+  ]
+  expect(browserExtensionTabs({ tabs, relayUrl }).map(({ id, discarded }) => [id, discarded])).toEqual([
+    [6, false], [5, false], [4, false], [3, false], [2, true], [1, true],
+  ])
+})
+
 test("projects display titles and origins for ordinary, blank and address-titled pages", () => {
   const url = "https://reader@example.org:8443/private?item=1#part"
   const tabs = [

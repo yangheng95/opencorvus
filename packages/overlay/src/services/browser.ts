@@ -1,6 +1,7 @@
 import type {
   BrowserOpenData, BrowserOpenResponse, BrowserCloseResponse, BrowserTabsResponse,
-  BrowserNewTabData, BrowserNewTabResponse, BrowserSelectTabResponse, BrowserCloseTabResponse,
+  BrowserNewTabData, BrowserNewTabResponse, BrowserAttachTabData, BrowserAttachTabResponse,
+  BrowserSelectTabResponse, BrowserCloseTabResponse,
   BrowserInputData, BrowserInputResponse, BrowserViewportData, BrowserViewportResponse,
   BrowserScreenshotData, BrowserScreenshotResponse, BrowserTakeoverResponse,
   BrowserDevtoolsResponse, BrowserDevtoolsClearData, BrowserDevtoolsClearResponse,
@@ -66,6 +67,10 @@ export function listBrowserTabs(target: BrowserTarget) {
 
 export function createBrowserTab(target: BrowserTarget, input: BrowserNewTabData["body"] = {}) {
   return post<BrowserNewTabResponse>(controlPath(target, "tabs"), input, target.authority)
+}
+
+export function attachBrowserTab(target: BrowserTarget, input: BrowserAttachTabData["body"]) {
+  return post<BrowserAttachTabResponse>(controlPath(target, "tabs/attach"), input, target.authority)
 }
 
 export function selectBrowserTab(target: BrowserTarget, tabId: string) {

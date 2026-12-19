@@ -118,7 +118,7 @@ export default function BrowserComputerPanel() {
   })
 
   const browserModeOptions = (): SegmentedControlOption<BrowserMode>[] => [
-    { value: "isolated", label: t("browser_extension.isolated"), tone: "accent" },
+    { value: "isolated", label: t("automation.browser.mode.isolated"), tone: "accent" },
     { value: "extension", label: t("automation.browser.mode.extension"), tone: "ok" },
     { value: "attached_chrome", label: t("automation.browser.mode.attached_chrome"), tone: "warn" },
     { value: "cdp_endpoint", label: t("automation.browser.mode.cdp_endpoint"), tone: "neutral" },

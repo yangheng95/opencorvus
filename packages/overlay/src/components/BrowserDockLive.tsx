@@ -1,19 +1,24 @@
-import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { Key } from "@solid-primitives/keyed"
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority } from "../services/api"
 import {
-  captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, listBrowserSessions, listBrowserTabs, evalBrowserExpression,
-  openBrowserScreencastStream, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
+  attachBrowserTab, captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, evalBrowserExpression,
+  listBrowserSessions, listBrowserTabs, openBrowserScreencastStream, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
   setBrowserViewport, takeOverBrowser, type BrowserOperatorInputAction, type BrowserScreencastFrame,
   type BrowserScreenshot, type BrowserTabs, type BrowserTarget,
 } from "../services/browser"
 import { listenNativeControlChanges } from "../services/native-control-events"
 import { formatBrowserScreenshotForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { browserDockOpenInput, browserDockScopeTransition } from "../utils/browser-dock"
+import type { BrowserExtensionTabItem } from "../utils/browser-extension"
 import { mapLiveCanvasPointToViewport, mapViewportRectToCanvas } from "../utils/browser-viewport"
 import { localeTag, t } from "../utils/i18n"
-import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
 import { randomUUID } from "../utils/random-id"
+import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
+import { BrowserExtensionTabContent } from "./BrowserExtensionCard"
 import { createBrowserSessions } from "./BrowserLiveViewSurface"
 import { Button } from "./ui/Button"
+import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 
 type Connection = BrowserTarget & { ownedLiveSession: boolean }
@@ -27,7 +32,7 @@ export function createDockBrowser(props: {
   directory: () => string
   enabled: () => boolean
   targetMode: () => BrowserTargetMode
-  onStreamClosed: () => void
+  onExtensionActivity?: () => void
 }) {
   const standalone = "dock_" + randomUUID()
   const scope = createMemo(() => ({
@@ -53,6 +58,7 @@ export function createDockBrowser(props: {
   function disconnect(close = true) {
     generation++
     const old = untrack(connection)
+    const afterClose = mode === "extension" ? props.onExtensionActivity : undefined
     batch(() => {
       setConnection(undefined)
       setOpening(false)
@@ -70,21 +76,23 @@ export function createDockBrowser(props: {
           await closeBrowserSession(old)
         } catch (cause) {
           if (generation === id) report(cause)
+        } finally {
+          afterClose?.()
         }
       })
-    }
+    } else if (old) afterClose?.()
   }
   function syncTarget() {
     const next = props.targetMode()
     if (mode === next) return
-    mode = next
     disconnect()
+    mode = next
   }
   createEffect(syncTarget)
-  createEffect(() => {
-    scope()
-    onCleanup(disconnect)
-  })
+  createEffect(on(scope, (next, previous) => {
+    if (previous && browserDockScopeTransition(previous, next, standalone, connection()) === "disconnect") disconnect()
+  }))
+  onCleanup(disconnect)
 
   function report(cause: unknown) {
     setError(cause instanceof Error ? cause.message : String(cause))
@@ -113,14 +121,16 @@ export function createDockBrowser(props: {
     })
   }
 
-  function tabs(operation: (target: Connection) => Promise<BrowserTabs | { closed: true }>) {
+  // Stream-driven reads only refresh this session. Tab actions also update the shared extension monitor.
+  function tabs(operation?: (target: Connection) => Promise<BrowserTabs | { closed: true }>) {
     return enqueue(async (valid) => {
       const target = connection()
       if (!target) return
-      const result = await operation(target)
+      const result = await (operation ?? listBrowserTabs)(target)
       if (!valid()) return
-      if ("closed" in result) disconnect(false)
-      else update(result)
+      if ("closed" in result) return disconnect(false)
+      update(result)
+      if (operation && mode === "extension") props.onExtensionActivity?.()
     })
   }
 
@@ -128,10 +138,10 @@ export function createDockBrowser(props: {
     syncTarget()
     disconnect()
     setConnection({ ...scope(), browserSessionID, ownedLiveSession: false })
-    void tabs(listBrowserTabs)
+    void tabs()
   }
 
-  function navigate(url: string | undefined, viewport: Viewport) {
+  function navigate(url: string | undefined, viewport?: Viewport, browserTabId?: number) {
     syncTarget()
     if (connection() || opening()) return url ? input({ kind: "navigate", url }) : Promise.resolve()
     const origin = scope()
@@ -140,9 +150,8 @@ export function createDockBrowser(props: {
     setError("")
     return enqueue(async (valid) => {
       try {
-        const result = await openBrowserSession({
-          sessionID: origin.sessionID, mode: targetMode, headless: true, url, viewport,
-        }, origin.authority, origin.directory)
+        const input = browserDockOpenInput({ sessionID: origin.sessionID, mode: targetMode, url, viewport, browserTabId })
+        const result = await openBrowserSession(input, origin.authority, origin.directory)
         const target = { ...origin, browserSessionID: result.sessionId, ownedLiveSession: true }
         if (!valid()) {
           await closeBrowserSession(target)
@@ -154,12 +163,17 @@ export function createDockBrowser(props: {
         })
       } finally {
         if (valid()) setOpening(false)
+        if (targetMode === "extension") props.onExtensionActivity?.()
       }
     })
   }
 
-  function openRealBrowser(viewport: Viewport, url?: string) {
-    if (props.targetMode() === "extension") return navigate(url, viewport)
+  function openRealBrowser(options: { url?: string; browserTabId?: number; viewport?: Viewport } = {}) {
+    if (props.targetMode() === "extension") return navigate(options.url, options.viewport, options.browserTabId)
+  }
+
+  function attachRealTab(browserTabId: number) {
+    return tabs((target) => attachBrowserTab(target, { browserTabId }))
   }
 
   function input(action: BrowserOperatorInputAction, tabId = state()?.tabId) {
@@ -178,7 +192,7 @@ export function createDockBrowser(props: {
     })
   }
 
-  function resize(viewport: Viewport) {
+  function changeViewport(viewport: Viewport | { reset: true }) {
     const tabId = state()?.tabId
     return enqueue(async (valid) => {
       const target = connection()
@@ -230,7 +244,7 @@ export function createDockBrowser(props: {
         } catch (cause) {
           if (valid()) {
             complete(cause instanceof Error ? cause.message : String(cause), false)
-            void tabs(listBrowserTabs)
+            void tabs()
           }
         }
       })
@@ -245,7 +259,7 @@ export function createDockBrowser(props: {
     const items = sessions.items()
     const target = untrack(connection)
     if (!target || !sessions.scope() || sessions.loading() || sessions.error()) return
-    if (items.some((item) => item.sessionId === target.browserSessionID)) void tabs(listBrowserTabs)
+    if (items.some((item) => item.sessionId === target.browserSessionID)) void tabs()
     else if (!target.ownedLiveSession) disconnect(false)
   })
 
@@ -258,7 +272,7 @@ export function createDockBrowser(props: {
     const refresh = () => {
       if (pending) return
       pending = true
-      void tabs(listBrowserTabs).finally(() => { pending = false })
+      void tabs().finally(() => { pending = false })
     }
     const stream = openBrowserScreencastStream(target, {
       onFrame(next) {
@@ -273,7 +287,7 @@ export function createDockBrowser(props: {
         setFrame(undefined)
         if (!error()) setError(t("browser.live.closed"))
         if (mode === "extension") {
-          props.onStreamClosed()
+          props.onExtensionActivity?.()
           // A quick pause/resume can fall between two relay snapshots. A
           // stream ending alone does not distinguish that from a network drop.
           if (target.ownedLiveSession) void enqueue(async (valid) => {
@@ -292,8 +306,13 @@ export function createDockBrowser(props: {
   })
 
   return {
-    state, current, frame, agent, opening, error, capture, attach, navigate, openRealBrowser, disconnect, input, resize, ownership, screenshot, devtools,
+    state, current, frame, agent, opening, error, capture, attach, navigate, openRealBrowser, attachRealTab,
+    disconnect, input, ownership, screenshot, devtools,
+    refreshRealTabs: props.onExtensionActivity,
+    resize: (viewport: Viewport) => changeViewport(viewport),
+    resetViewport: () => changeViewport({ reset: true }),
     owned: () => connection()?.ownedLiveSession === true,
+    belongsToConversation: () => Boolean(props.sessionID() && connection()?.sessionID === props.sessionID()),
     clearCapture: () => setCapture(undefined),
     sendCapture: (shot: BrowserScreenshot) => {
       if (sendContextToChat(formatBrowserScreenshotForChat(shot))) setCapture(undefined)
@@ -301,7 +320,7 @@ export function createDockBrowser(props: {
     },
     reconnect: () => {
       setError("")
-      void tabs(listBrowserTabs)
+      void tabs()
       setRetry((value) => value + 1)
     },
     select: (id: string) => tabs((target) => selectBrowserTab(target, id)),
@@ -491,7 +510,12 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   )
 }
 
-export function BrowserLiveChrome(props: { live: Dock; hasConversation: boolean }) {
+export function BrowserLiveChrome(props: {
+  live: Dock
+  hasConversation: boolean
+  isExtension?: boolean
+  realTabs?: BrowserExtensionTabItem[]
+}) {
   const live = props.live
   const tools = live.devtools
   const status = () => live.error() ? "error" : live.frame() ? "connected" : "connecting"
@@ -516,6 +540,31 @@ export function BrowserLiveChrome(props: { live: Dock; hasConversation: boolean 
                 title={t("right_dock.tab.new")} aria-label={t("right_dock.tab.new")} onClick={() => void live.newTab()}>
                 <Icon name="plus" size="compact" />
               </Button>
+              <Show when={props.isExtension}>
+                <DropdownMenu.Root placement="bottom-end" gutter={6} fitViewport
+                  onOpenChange={(open) => { if (open) live.refreshRealTabs?.() }}>
+                  <DropdownMenu.Trigger as={Button} type="button" tone="neutral" variant="ghost" size="icon"
+                    data-ui="browser-live-attach-tab-trigger" aria-haspopup="menu"
+                    title={t("browser_extension.attach_tab")} aria-label={t("browser_extension.attach_tab")}>
+                    <Icon name="channel-link" size="compact" />
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content class="browser-live-attach-menu" data-ui="browser-live-attach-tab-menu"
+                      aria-label={t("browser_extension.attach_tab")}>
+                      <Key each={props.realTabs ?? []} by="id" fallback={
+                        <span class="browser-live-attach-empty" role="status">{t("browser_extension.attach_tab_empty")}</span>
+                      }>
+                        {(tab) => (
+                          <DropdownMenu.Item data-ui="browser-live-attach-tab-option" data-browser-tab-id={tab().id}
+                            textValue={tab().title} onSelect={() => void live.attachRealTab(tab().id)}>
+                            <BrowserExtensionTabContent tab={tab()} />
+                          </DropdownMenu.Item>
+                        )}
+                      </Key>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              </Show>
             </div>
             <div class="browser-live-row browser-live-status" data-state={status()}>
               <span role="status">{t(`browser_preview.live.${status()}`)}</span>

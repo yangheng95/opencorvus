@@ -1,3 +1,4 @@
+import { Key } from "@solid-primitives/keyed"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
 import { appStore } from "../store/app"
@@ -11,7 +12,7 @@ import { patchGlobalConfig } from "../services/config"
 import { loadConfigInfo } from "../services/config-load"
 import { downloadZipArchive } from "../services/project-archive"
 import {
-  browserExtensionPage, browserExtensionPath, browserExtensionTabs, deriveBrowserExtensionState,
+  browserExtensionPage, browserExtensionPath, browserExtensionTabs, deriveBrowserExtensionState, type BrowserExtensionTabItem,
 } from "../utils/browser-extension"
 import { localeTag, t, tc } from "../utils/i18n"
 import { nativeConfirm, nativeOpen } from "../utils/native"
@@ -83,9 +84,9 @@ function extensionFeed(authority: ApiAuthority) {
 
   const feed = {
     authority, status, state, failed, configFailed, syncMode, busy, setBusy, publish, refresh, current, subscribers: 0,
-    refreshAfterChange() {
+    refreshAfterChange({ observeModeChange = false } = {}) {
       reading = false
-      return readStatus(false)
+      return readStatus(observeModeChange)
     },
     dispose() {
       clearTimeout(timer)
@@ -100,6 +101,11 @@ function extensionFeed(authority: ApiAuthority) {
 // status snapshot is shared. Pairing secrets live inside the requesting card.
 type Feed = ReturnType<typeof extensionFeed>
 let shared: Feed | undefined
+
+export function refreshBrowserExtensionTabs() {
+  // A queued close can finish after its dock unmounts while settings is still watching.
+  void shared?.refreshAfterChange({ observeModeChange: true })
+}
 
 export function createBrowserExtensionMonitor(enabled: () => boolean = () => true) {
   const [monitor, setMonitor] = createSignal<Feed>()
@@ -130,6 +136,21 @@ interface CardProps {
   disabled?: boolean
   onModeChanged?: () => void
   onConnect?: () => void
+  onConnectTab?: (browserTabId: number) => void
+}
+
+export function BrowserExtensionTabContent(props: { tab: BrowserExtensionTabItem }) {
+  return (
+    <>
+      <span class="browser-extension__tab-name">
+        <bdi>{props.tab.title}</bdi>
+        <Show when={props.tab.host !== props.tab.title}><bdi class="browser-extension__hint">{props.tab.host}</bdi></Show>
+      </span>
+      <Show when={props.tab.active}><Badge tone="accent">{t("browser_extension.active")}</Badge></Show>
+      <Show when={props.tab.attached}><Badge tone="ok">{t("browser_extension.attached")}</Badge></Show>
+      <Show when={props.tab.discarded}><Badge tone="neutral">{t("browser_extension.sleeping")}</Badge></Show>
+    </>
+  )
 }
 
 export function BrowserExtensionCard(props: CardProps) {
@@ -285,16 +306,18 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
               </Button>
             </Show>
             <ul class="browser-extension__tabs" aria-label={t("browser_extension.tabs")}>
-              <For each={tabs()} fallback={<li>{t("browser_extension.empty")}</li>}>
-                {(tab) => <li data-active={tab.active} data-attached={tab.attached}>
-                  <div>
-                    <bdi>{tab.title}</bdi>
-                    <Show when={tab.host !== tab.title}><bdi class="browser-extension__hint">{tab.host}</bdi></Show>
-                  </div>
-                  <Show when={tab.active}><Badge tone="accent">{t("browser_extension.active")}</Badge></Show>
-                  <Show when={tab.attached}><Badge tone="ok">{t("browser_extension.attached")}</Badge></Show>
+              <Key each={tabs()} by="id" fallback={<li>{t("browser_extension.empty")}</li>}>
+                {(tab) => <li data-active={tab().active} data-attached={tab().attached}>
+                  <Show when={props.variant === "dock" && props.onConnectTab} fallback={<BrowserExtensionTabContent tab={tab()} />}>
+                    <button type="button" class="browser-extension__tab-btn" data-ui="browser-extension-tab-btn"
+                      data-browser-tab-id={tab().id} disabled={disabled() || feed.failed()}
+                      aria-label={t("browser_extension.connect_tab", { title: tab().title })}
+                      onClick={() => props.onConnectTab?.(tab().id)}>
+                      <BrowserExtensionTabContent tab={tab()} />
+                    </button>
+                  </Show>
                 </li>}
-              </For>
+              </Key>
             </ul>
           </Show>
           <Show when={state() !== "not_installed"}>

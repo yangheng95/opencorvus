@@ -12,6 +12,13 @@
 - 按原生标签编号、真实目标编号、会话内标签编号分别匹配；新子页只继承已附着父页。空地址选择必须排除休眠页并按窗口焦点、活动状态、最近访问排序。策略复用同一来源判断，扩展附着前和中继接收目标信息后复查。真实视口读窗口测量值，避免重置后继续使用 Playwright 缓存。
 - 先用临时独立配置的有头 Chromium 159.0.8154.6 探测。扩展调用 `Browser.setDownloadBehavior(allowAndName, eventsEnabled=true)` 与 `Browser.getWindowForTarget` 均返回 -32601，`Page.setDownloadBehavior` 返回 -32000。仅启动器自身的浏览器连接收到了原生下载，扩展收到的是 `Page.downloadWillBegin` 和 `Page.downloadProgress`。Playwright 1.65.2 的 `noDefaults` 也会跳过初始下载配置。方案采用标签下载事件结合扩展下载记录确认实际文件，窗口操作使用扩展窗口接口，保持用户浏览器默认下载设置。关注同地址并发误配、重入、失联及清理。
 
+### Phase B 实施前复核（2026-12-19）
+
+- 用户要求以 `feaccf0aa` 的协议为准，仅修改 Overlay 与本文。交付原生视口保护、按原生编号选页与会话内附着、欢迎页过渡、双语设置说明。只跑指定的样式、语言、非界面测试、类型、构建与架构索引检查。有头视觉复核交给协调者。不委托、不提交、不推送。两份语言文件已有其他任务的自进化文案，保留其差异。
+- 已读仓库规则、本文、真实浏览器插件记录、当前扩展与面板架构、Overlay 脚本、相关代码与测试。在用户允许的范围内搜索打开、附着、视口、监视器、控制权、设置与翻译调用。主预览与额外浏览器标签共用 `BrowserPreviewPanel`。连接按钮和地址导航直接使用侧栏测量值，打开后还有自动适配。两处首次请求与后续观察都要隔离真实窗口，显式仿真和清除仿真走同一有序请求队列。
+- 原卡片仅展示，监视器已共享状态与刷新机制。复用同一候选投影、标题与徽章，显式选页传原生编号，会话内通过操作员附着路由切换。复用已有无障碍菜单，避免受滚动标签栏裁切。设置页和会话菜单共用托管配置名称。
+- 现有作用域清理将首次获得对话编号也视作销毁。比较前后目录、服务连接修订号、对话及原连接归属，仅在首次进入对话且已持有独立连接时保留原目标。切换目标、切换对话、卸载、延迟打开回执及已有智能体连接仍按原释放规则处理。无持久化、迁移、后端协议或任务调度改动。真实窗口尺寸、焦点与视觉表现待有头验证。
+
 ### 第一性原理体系定位：OpenCorvus 浏览器体系到底是什么？
 在真实工作场景中，OpenCorvus 面向三类协同主体（AI Agent、右侧栏人工操作者、用户日常真实浏览器），必须收敛为清晰、无歧义的**两层统一架构**，而非多套互相打架的平行开关：
 
@@ -102,4 +109,28 @@ Windows，Node.js 25.7.0，Bun 1.4.3，Playwright 1.65.2，Chromium 159.0.8154.6
 
 ### Phase B
 
-本轮按任务边界保留。右侧栏自动适配、标签卡片、欢迎页会话衔接、设置文案和界面视觉复核尚未执行。
+#### Overlay 实施（2026-12-19）
+
+- **原生窗口**。连接真实浏览器或在原生模式输入地址时，打开请求省略 `viewport`，指定原生标签时传入 `browserTabId`。扩展模式不启动侧栏尺寸自动适配。设备预设和自定义尺寸仍可显式仿真，选择「原生」对当前标签提交 `reset: true`，按回执更新视口和控制权。隔离和嵌入模式保留「自适应」。
+- **选页与附着**。侧栏卡片可直接连接指定标签，未指定标签时优先观察当前对话已有的扩展会话。设置页保留只读列表。卡片与实时标签栏的新菜单复用原生编号、标题、主机及活动、附着、休眠标记。菜单使用现有 `DropdownMenu`，选择后向当前会话的 `tabs/attach` 提交原生编号。展开菜单、打开会话、操作标签与断开连接时主动刷新共享监视器，覆盖变更前仍在途的状态读取。
+- **会话归属**。从欢迎页首次进入对话时，目录和服务连接修订号不变且已持有独立浏览器的侧栏保留原连接。原请求继续使用独立会话编号，仅在连接归属与当前对话一致时显示接管或交还。切换目录、服务、对话、目标模式、显式断开及卸载继续释放旧连接。新增纯函数测试覆盖作用域转换、打开请求和休眠排序。
+- **设置与翻译**。四种运行模式使用统一的设置标签。中英文说明区分临时隔离环境、日常已登录浏览器、独立持久配置 `chrome-cdp-profile` 及显式调试端点。新增六组对称文案，菜单与卡片样式使用现有设计令牌。
+
+#### 验收命令与结果（2026-12-19）
+
+Windows，Bun 1.4.3，Node.js 25.7.0。六项检查退出码均为 0。
+
+1. `bun run --cwd packages/overlay check:css-tokens` 通过。两个入口共 14,557 处引用，287 个全局令牌依赖无环。
+2. `bun run --cwd packages/overlay check:i18n` 通过。两种语言各 5,081 个顶层键。
+3. `bun test --cwd packages/overlay test/browser-extension.test.ts test/browser-viewport.test.ts test/browser-history.test.ts test/browser-bookmarks.test.ts test/browser-devtools.test.ts test/browser-dock.test.ts` 通过。6 个文件、23 项通过、0 项失败、89 次断言。
+4. `bun run --cwd packages/overlay typecheck` 通过，TypeScript 未报告错误。
+5. `bun run --cwd packages/overlay build` 通过。Vite 6.4.6 转换 8,003 个模块，耗时 1 分 30 秒。渲染器公开接口检查通过，1 处赋值、1 项全局声明。构建报告依赖注释、模块指令、静态与动态混合导入及大分块警告。
+6. `bun run check:architecture-index` 通过。21 份当前架构文档均已索引，链接有效。
+
+#### 协调者独立复核、根因补修与双浏览器有头实机视觉验收（2026-12-19）
+
+1. **实机捕获并修复隐藏根因**：首次从欢迎页切入新建对话时，`selectConversationSession -> applyDirectory` 因 `savedDirectory` 为空触发 `clearProjectScopeData()`，短暂将 `appStore.config` 置空，导致未显式点击模式切换按钮的 `BrowserPreviewPanel` 中 `browserEngine`/`targetMode` 瞬态回落到 `embed`/`isolated` 并断开已连接的真实浏览器。已在 `BrowserPreviewPanel.tsx` 为 `configuredBrowserMode` 保活上一次有效配置并在 `connectRealBrowser` 显式锁定 `live` + `extension`，同时在 `packages/overlay/src/utils/browser-dock.ts` 使用 `projectDirectoryKey` 统一比较跨平台目录路径，并补充 `packages/overlay/test/browser-dock.test.ts` 用例。
+2. **独立静态与非界面检查复核**：重跑 `check:css-tokens`（14,557 处引用、287 令牌通过）、`check:i18n`（5,081 键对称通过）、`bun test`（6 文件 23/23 通过、90 次断言）、`packages/overlay typecheck`（0 错）、`packages/overlay build`（Vite 构建与公开面检查通过）及 `check:architecture-index`（21 份文档通过）。
+3. **双浏览器有头实机交互与双语明暗视觉目检**（Node.js 25.7.0 + Playwright 1.65.2 + 有头可见 Chromium `headless: false`；窗口 1 为 `1480 × 920 @2x` OpenCorvus 界面，窗口 2 为 `viewport: null` 真实原生窗口 `--load-extension` 加载新安装扩展并开启 2 个真实标签页，原生视口实测 `1107 × 767`，附着调试提示栏后为 `1107 × 711`）：
+   - Light / `en-US`（`pb-01`、`pb-02`、`pb-03`、`pb-04`、`pb-04b`）：设置页清晰展示 `Isolated | Real Browser Plugin | Managed Chrome Profile | CDP Endpoint` 及 `chrome-cdp-profile` 说明；一键安装并在真实浏览器加载后 `attachedTabCount === 0`；右侧栏卡片直接点击 Tab 2（`/billing`）一键直达投屏、`attachedTabCount === 1`（懒附着不碰 Tab 1）、真实浏览器原生视口严格保持 `1107 × 711` 且视口栏显示 `Native`；点击实时标签栏附着按钮打开菜单懒附着 Tab 1（`/dashboard`，`attachedTabCount === 2`），在实时画布直接点击交互按钮使真实 Tab 1 更新为 `Clicks: 1`；显式切换 `390` 手机预设实测 `window.innerWidth === 390`，点击 `Native` 经 `Emulation.clearDeviceMetricsOverride` 精确恢复 `1107 × 711`；从欢迎页创建并进入新对话后，右侧栏真实浏览器保持双标签在线不断连且不错误显示交还按钮。
+   - Dark / `zh-CN`（`pb-05`、`pb-06`）：设置页完整展示「隔离模式 | 真实浏览器插件 | 托管 Chrome 配置 | CDP 端点」与完整中文说明，右侧栏展示「实时 Chromium / 真实浏览器 / 原生 / 断开连接 / 开发工具」及中文附着标签下拉菜单；断开后 `attachedTabCount === 0`，两张用户真实标签页完好保留且 Tab 1 状态维持 `Clicks: 1`。全部 7 张截图已逐张人工 `read_file` 目检通过，Browser Use / 扩展 / Overlay 路径 0 错（临时无 Git 目录触发的无关并行 RSI 轮询 `/global/rsi/overview` 400 不属于本任务路径）。

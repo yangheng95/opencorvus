@@ -28,14 +28,18 @@ export function browserExtensionTabs(status: Pick<BrowserExtensionStatus, "tabs"
       title: !title || /^https?:\/\//i.test(title) ? host : title.replaceAll(tab.url, host),
       active: tab.active,
       focused: tab.focused === true,
+      discarded: tab.discarded === true,
       attached: tab.attached === true,
     }]
   }).sort((a, b) =>
     Number(b.active) - Number(a.active) ||
     Number(b.active && b.focused) - Number(a.active && a.focused) ||
+    Number(a.discarded) - Number(b.discarded) ||
     Number(b.attached) - Number(a.attached),
   )
 }
+
+export type BrowserExtensionTabItem = ReturnType<typeof browserExtensionTabs>[number]
 
 export function browserExtensionPage(browser: "chrome" | "edge") {
   return browser + "://extensions"
