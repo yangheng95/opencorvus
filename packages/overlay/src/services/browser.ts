@@ -34,9 +34,12 @@ export type BrowserScreencastFrame = {
   timestamp: number
 }
 
-export async function listBrowserSessions(sessionID?: string): Promise<BrowserOwnership[]> {
-  const path = sessionID ? `browser/sessions?sessionID=${encodeURIComponent(sessionID)}` : "browser/sessions"
-  const response = await apiJson<{ sessions: BrowserOwnership[] }>(path, { method: "GET" })
+export async function listBrowserSessions(sessionID?: string, authority?: ApiAuthority, directory?: string): Promise<BrowserOwnership[]> {
+  const query = new URLSearchParams()
+  if (sessionID) query.set("sessionID", sessionID)
+  if (directory) query.set("directory", directory)
+  const path = query.size ? `browser/sessions?${query}` : "browser/sessions"
+  const response = await apiJson<{ sessions: BrowserOwnership[] }>(path, { method: "GET", authority })
   return Array.isArray(response?.sessions) ? response.sessions : []
 }
 

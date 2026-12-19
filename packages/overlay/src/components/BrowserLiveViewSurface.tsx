@@ -27,14 +27,14 @@ export interface BrowserLiveViewProps {
   url?: string
 }
 
-export function createBrowserSessions(sessionID: () => string) {
+export function createBrowserSessions(sessionID: () => string, directory?: () => string) {
   const scope = createMemo(() => {
     const id = sessionID()
-    return id ? { id, revision: captureApiAuthority().revision } : undefined
+    return id ? { id, authority: captureApiAuthority(), directory: directory?.() } : undefined
   })
   const [sessions, { refetch, mutate }] = createResource(scope, async (key) => ({
     key,
-    items: (await listBrowserSessions(key.id)).filter((item) => item.ownerSessionID === key.id),
+    items: (await listBrowserSessions(key.id, key.authority, key.directory)).filter((item) => item.ownerSessionID === key.id),
   }))
   const items = createMemo(() => {
     const result = sessions.error ? undefined : sessions()
@@ -164,6 +164,8 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const currentTitle = () => latestFrame()?.title || ownership()?.title || ""
   const modeLabel = () => {
     switch (currentMode()) {
+      case "extension":
+        return t("automation.browser.mode.extension")
       case "attached_chrome":
         return t("automation.browser.mode.attached_chrome")
       case "cdp_endpoint":

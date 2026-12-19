@@ -1,7 +1,7 @@
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority } from "../services/api"
 import {
-  captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, listBrowserTabs, evalBrowserExpression,
+  captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, listBrowserSessions, listBrowserTabs, evalBrowserExpression,
   openBrowserScreencastStream, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
   setBrowserViewport, takeOverBrowser, type BrowserOperatorInputAction, type BrowserScreencastFrame,
   type BrowserScreenshot, type BrowserTabs, type BrowserTarget,
@@ -19,18 +19,21 @@ import { Icon } from "./ui/Icon"
 type Connection = BrowserTarget & { ownedLiveSession: boolean }
 type Viewport = BrowserTabs["viewport"]
 type Dock = ReturnType<typeof createDockBrowser>
+export type BrowserTargetMode = "isolated" | "extension"
 
 export function createDockBrowser(props: {
   active: () => boolean
   sessionID: () => string | undefined
   directory: () => string
   enabled: () => boolean
+  targetMode: () => BrowserTargetMode
+  onStreamClosed: () => void
 }) {
   const standalone = "dock_" + randomUUID()
   const scope = createMemo(() => ({
     sessionID: props.sessionID() || standalone, directory: props.directory(), authority: captureApiAuthority(),
   }))
-  const sessions = createBrowserSessions(() => props.active() && props.directory() ? props.sessionID() || "" : "")
+  const sessions = createBrowserSessions(() => props.active() && props.directory() ? props.sessionID() || "" : "", props.directory)
   const [connection, setConnection] = createSignal<Connection>()
   const [state, setState] = createSignal<BrowserTabs>()
   const [frame, setFrame] = createSignal<BrowserScreencastFrame>()
@@ -39,12 +42,16 @@ export function createDockBrowser(props: {
   const [opening, setOpening] = createSignal(false)
   const [retry, setRetry] = createSignal(0)
   const current = createMemo(() => state()?.tabs.find((item) => item.active))
-  const agent = createMemo(() => !connection() && !opening() && sessions.items().find((item) => item.ownership === "agent"))
+  const agent = createMemo(() => {
+    if (connection() || opening()) return
+    const candidates = sessions.items().filter((item) => item.ownership === "agent")
+    return candidates.find((item) => item.mode === props.targetMode()) ?? candidates[0]
+  })
+  let mode = props.targetMode()
   let generation = 0
   let tail = Promise.resolve()
   function disconnect(close = true) {
     generation++
-    tail = Promise.resolve()
     const old = untrack(connection)
     batch(() => {
       setConnection(undefined)
@@ -54,8 +61,26 @@ export function createDockBrowser(props: {
       setCapture(undefined)
       setError("")
     })
-    if (close && old?.ownedLiveSession) void closeBrowserSession(old).catch(() => {})
+    // Preserve the queue across generations. An in-flight open must close
+    // its late receipt, and a current lease must detach before the next open.
+    if (close && old?.ownedLiveSession) {
+      const id = generation
+      tail = tail.then(async () => {
+        try {
+          await closeBrowserSession(old)
+        } catch (cause) {
+          if (generation === id) report(cause)
+        }
+      })
+    }
   }
+  function syncTarget() {
+    const next = props.targetMode()
+    if (mode === next) return
+    mode = next
+    disconnect()
+  }
+  createEffect(syncTarget)
   createEffect(() => {
     scope()
     onCleanup(disconnect)
@@ -100,19 +125,24 @@ export function createDockBrowser(props: {
   }
 
   function attach(browserSessionID: string) {
+    syncTarget()
     disconnect()
     setConnection({ ...scope(), browserSessionID, ownedLiveSession: false })
     void tabs(listBrowserTabs)
   }
 
   function navigate(url: string | undefined, viewport: Viewport) {
+    syncTarget()
     if (connection() || opening()) return url ? input({ kind: "navigate", url }) : Promise.resolve()
     const origin = scope()
+    const targetMode = mode
     setOpening(true)
     setError("")
     return enqueue(async (valid) => {
       try {
-        const result = await openBrowserSession({ sessionID: origin.sessionID, headless: true, url, viewport }, origin.authority, origin.directory)
+        const result = await openBrowserSession({
+          sessionID: origin.sessionID, mode: targetMode, headless: true, url, viewport,
+        }, origin.authority, origin.directory)
         const target = { ...origin, browserSessionID: result.sessionId, ownedLiveSession: true }
         if (!valid()) {
           await closeBrowserSession(target)
@@ -126,6 +156,10 @@ export function createDockBrowser(props: {
         if (valid()) setOpening(false)
       }
     })
+  }
+
+  function openRealBrowser(viewport: Viewport, url?: string) {
+    if (props.targetMode() === "extension") return navigate(url, viewport)
   }
 
   function input(action: BrowserOperatorInputAction, tabId = state()?.tabId) {
@@ -210,7 +244,9 @@ export function createDockBrowser(props: {
   createEffect(() => {
     const items = sessions.items()
     const target = untrack(connection)
-    if (target && items.some((item) => item.sessionId === target.browserSessionID)) void tabs(listBrowserTabs)
+    if (!target || !sessions.scope() || sessions.loading() || sessions.error()) return
+    if (items.some((item) => item.sessionId === target.browserSessionID)) void tabs(listBrowserTabs)
+    else if (!target.ownedLiveSession) disconnect(false)
   })
 
   createEffect(() => {
@@ -236,6 +272,16 @@ export function createDockBrowser(props: {
         if (!listening) return
         setFrame(undefined)
         if (!error()) setError(t("browser.live.closed"))
+        if (mode === "extension") {
+          props.onStreamClosed()
+          // A quick pause/resume can fall between two relay snapshots. A
+          // stream ending alone does not distinguish that from a network drop.
+          if (target.ownedLiveSession) void enqueue(async (valid) => {
+            const items = await listBrowserSessions(target.sessionID, target.authority, target.directory)
+            if (valid() && !items.some((item) => item.sessionId === target.browserSessionID)) disconnect(false)
+          })
+        }
+        if (!target.ownedLiveSession) void sessions.refetch()
       },
     })
     onCleanup(() => {
@@ -246,7 +292,7 @@ export function createDockBrowser(props: {
   })
 
   return {
-    state, current, frame, agent, opening, error, capture, attach, navigate, disconnect, input, resize, ownership, screenshot, devtools,
+    state, current, frame, agent, opening, error, capture, attach, navigate, openRealBrowser, disconnect, input, resize, ownership, screenshot, devtools,
     owned: () => connection()?.ownedLiveSession === true,
     clearCapture: () => setCapture(undefined),
     sendCapture: (shot: BrowserScreenshot) => {

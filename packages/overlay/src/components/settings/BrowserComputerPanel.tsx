@@ -1,10 +1,12 @@
 import { createEffect, createMemo, createResource, createSignal, Show } from "solid-js"
+import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig } from "../../services/config"
 import { getComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
+import { BrowserExtensionCard, createBrowserExtensionMonitor } from "../BrowserExtensionCard"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
@@ -15,7 +17,7 @@ import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 
-type BrowserMode = "isolated" | "attached_chrome" | "cdp_endpoint"
+type BrowserMode = BrowserExtensionStatus["currentMode"]
 type ComputerCaptureScope = "auto" | "window" | "desktop"
 
 const DEFAULT_SENSITIVE_APPS = [
@@ -32,7 +34,7 @@ const DEFAULT_SENSITIVE_APPS = [
 function parseBrowserConfig(config: Record<string, any> | null | undefined) {
   const browser = config?.browser && typeof config.browser === "object" ? config.browser : {}
   const mode: BrowserMode =
-    browser.mode === "attached_chrome" || browser.mode === "cdp_endpoint" ? browser.mode : "isolated"
+    browser.mode === "extension" || browser.mode === "attached_chrome" || browser.mode === "cdp_endpoint" ? browser.mode : "isolated"
   return {
     enabled: browser.enabled !== false,
     mode,
@@ -72,7 +74,10 @@ export default function BrowserComputerPanel() {
   })
 
   const [browserEnabled, setBrowserEnabled] = createSignal(true)
-  const [browserMode, setBrowserMode] = createSignal<BrowserMode>("isolated")
+  const extension = createBrowserExtensionMonitor()
+  const savedMode = createMemo(() => parseBrowserConfig(appStore.config).mode)
+  const [modeDraft, setModeDraft] = createSignal<BrowserMode>()
+  const browserMode = () => modeDraft() ?? savedMode()
   const [cdpEndpoint, setCdpEndpoint] = createSignal("")
   const [allowPrivateNetwork, setAllowPrivateNetwork] = createSignal(false)
   const [browserHeadless, setBrowserHeadless] = createSignal(false)
@@ -85,7 +90,8 @@ export default function BrowserComputerPanel() {
   const [saving, setSaving] = createSignal(false)
   const [saveNotice, setSaveNotice] = createSignal("")
   const [saveError, setSaveError] = createSignal<{ message: string; details?: string } | null>(null)
-  const [dirty, setDirty] = createSignal(false)
+  const [otherEdits, setDirty] = createSignal(false)
+  const dirty = () => otherEdits() || browserMode() !== savedMode()
 
   const [health, { refetch: refetchHealth }] = createResource(
     () => appStore.connected,
@@ -100,7 +106,6 @@ export default function BrowserComputerPanel() {
     if (dirty()) return
     const browser = parseBrowserConfig(cfg)
     setBrowserEnabled(browser.enabled)
-    setBrowserMode(browser.mode)
     setCdpEndpoint(browser.cdpEndpoint)
     setAllowPrivateNetwork(browser.allowPrivateNetwork)
     setBrowserHeadless(browser.headless)
@@ -113,7 +118,8 @@ export default function BrowserComputerPanel() {
   })
 
   const browserModeOptions = (): SegmentedControlOption<BrowserMode>[] => [
-    { value: "isolated", label: t("automation.browser.mode.isolated"), tone: "accent" },
+    { value: "isolated", label: t("browser_extension.isolated"), tone: "accent" },
+    { value: "extension", label: t("automation.browser.mode.extension"), tone: "ok" },
     { value: "attached_chrome", label: t("automation.browser.mode.attached_chrome"), tone: "warn" },
     { value: "cdp_endpoint", label: t("automation.browser.mode.cdp_endpoint"), tone: "neutral" },
   ]
@@ -127,7 +133,7 @@ export default function BrowserComputerPanel() {
   const ready = () => Boolean(directory()) && appStore.connected && !projectPicker.choosing()
 
   async function saveChanges() {
-    if (!ready() || saving()) return
+    if (!ready() || saving() || extension()?.busy()) return
     setSaving(true)
     setSaveNotice("")
     setSaveError(null)
@@ -167,6 +173,7 @@ export default function BrowserComputerPanel() {
         },
         currentProjectConfigRequestOptions(),
       )
+      setModeDraft(undefined)
       setDirty(false)
       setSaveNotice(t("automation.saved"))
     } catch (error) {
@@ -183,7 +190,7 @@ export default function BrowserComputerPanel() {
     const cfg = appStore.config as Record<string, any> | null | undefined
     const browser = parseBrowserConfig(cfg)
     setBrowserEnabled(browser.enabled)
-    setBrowserMode(browser.mode)
+    setModeDraft(undefined)
     setCdpEndpoint(browser.cdpEndpoint)
     setAllowPrivateNetwork(browser.allowPrivateNetwork)
     setBrowserHeadless(browser.headless)
@@ -241,21 +248,29 @@ export default function BrowserComputerPanel() {
         <SettingsRow
           title={t("automation.browser.mode.label")}
           desc={t("automation.browser.mode.hint")}
-          align="center"
-          actions={
-            <SegmentedControl
-              options={browserModeOptions()}
-              value={browserMode()}
-              ariaLabel={t("automation.browser.mode.label")}
-              size="sm"
-              onChange={(next) => {
-                setBrowserMode(next)
-                setDirty(true)
-                setSaveNotice("")
-              }}
-            />
-          }
-        />
+        >
+          <SegmentedControl
+            class="browser-extension-modes"
+            options={browserModeOptions().map((option) => ({ ...option, disabled: saving() || extension()?.busy() }))}
+            value={browserMode()}
+            ariaLabel={t("automation.browser.mode.label")}
+            size="sm"
+            onChange={(next) => {
+              setModeDraft(next === savedMode() ? undefined : next)
+              setSaveNotice("")
+            }}
+          />
+        </SettingsRow>
+
+        <SettingsRow>
+          <BrowserExtensionCard variant="settings" monitor={extension} disabled={saving()}
+            onModeChanged={() => {
+              setModeDraft(undefined)
+              setSaveNotice("")
+              setSaveError(null)
+            }}
+          />
+        </SettingsRow>
 
         <Show when={browserMode() === "cdp_endpoint" || cdpEndpoint().trim().length > 0}>
           <SettingsRow>
@@ -471,7 +486,7 @@ export default function BrowserComputerPanel() {
           size="sm"
           tone="accent"
           data-ui="settings-automation-save"
-          disabled={!ready() || !dirty() || saving()}
+          disabled={!ready() || !dirty() || saving() || extension()?.busy()}
           onClick={() => void saveChanges()}
         >
           {saving() ? t("common.saving") : t("common.save")}

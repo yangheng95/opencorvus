@@ -45,7 +45,10 @@ import { nativeOpen } from "../utils/native"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
-import { BrowserLiveCanvas, BrowserLiveChrome, createDockBrowser } from "./BrowserDockLive"
+import { BrowserLiveCanvas, BrowserLiveChrome, createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
+import { BrowserExtensionCard, createBrowserExtensionMonitor } from "./BrowserExtensionCard"
+import { appStore } from "../store/app"
+import { StatusIndicator } from "./ui/StatusIndicator"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
 import { isBrowserUrlBookmarked, normalizeBookmarkUrl, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark } from "../utils/browser-bookmarks"
 import {
@@ -225,7 +228,11 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     return activeNativeLease
   }
   const panelActive = createMemo(() => props.active())
-  const [browserEngine, setBrowserEngine] = createSignal<"embed" | "live">("embed")
+  const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live">()
+  const browserEngine = createMemo<"embed" | "live">(() =>
+    chosenEngine() ?? (appStore.config?.browser?.mode === "extension" ? "live" : "embed"),
+  )
+  const setBrowserEngine = (next: "embed" | "live") => setChosenEngine(next)
   const isLive = () => browserEngine() === "live"
   const currentTarget = () => props.targetRead?.target()
   const targetLoading = () => props.targetRead?.loading() ?? false
@@ -316,7 +323,30 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [webPreviewUrl, setWebPreviewUrl] = createSignal("")
   const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
   const [webHistory, setWebHistory] = createSignal<BrowserHistoryState>(createBrowserHistory())
-  const live = createDockBrowser({ sessionID: props.sessionID, directory: props.directory, active: panelActive, enabled: isLive })
+  const [chosenTarget, setChosenTarget] = createSignal<BrowserTargetMode>()
+  const targetMode = createMemo<BrowserTargetMode>(() =>
+    chosenTarget() ?? (appStore.config?.browser?.mode === "extension" ? "extension" : "isolated"),
+  )
+  const extension = createBrowserExtensionMonitor(() => isLive() && panelActive())
+  const extensionReady = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
+  const liveEnabled = createMemo(() => isLive() && (targetMode() === "isolated" || extensionReady()))
+  const live = createDockBrowser({
+    sessionID: props.sessionID, directory: props.directory, active: panelActive, enabled: liveEnabled, targetMode,
+    onStreamClosed: () => void extension()?.refresh(),
+  })
+  // Pausing or replacing the extension ends the relay's existing debugging connection.
+  let connectedAt: number | null = null
+  createEffect(() => {
+    const info = extension()?.status()
+    if (!info || extension()?.failed()) return
+    const replaced = connectedAt !== null && info.connectedAt !== connectedAt
+    if (targetMode() === "extension" && (live.state() || live.opening()) && (!extensionReady() || replaced)) {
+      // The relay closes its CDP client and the worker retires the session.
+      // Only an operator-initiated disconnect owns a close request here.
+      live.disconnect(false)
+    }
+    connectedAt = info.connectedAt
+  })
   const [bookmarks, setBookmarks] = createSignal(readBrowserBookmarks())
   const bookmarked = () => isBrowserUrlBookmarked(displayedAddress(), bookmarks())
   createEffect(() => {
@@ -402,16 +432,29 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     setAddressDirty(false)
     setBrowserEngine(next)
     if (next === "embed") live.disconnect()
-    else if (url) requestAddressNavigation(url)
+    else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
     else addressInput?.focus()
   }
-  function attachAgent(id: string) {
+  function chooseTarget(next: BrowserTargetMode) {
+    setAddressDirty(false)
+    setAddressFeedback(undefined)
+    setChosenTarget(next)
+  }
+  function attachAgent(agent: { sessionId: string; mode?: string }) {
+    chooseTarget(agent.mode === "extension" ? "extension" : "isolated")
     setAddressDirty(false)
     setAddressFeedback(undefined)
     setBrowserEngine("live")
     setCustomViewport(undefined)
     setViewportPreset("custom")
-    live.attach(id)
+    live.attach(agent.sessionId)
+  }
+  function connectRealBrowser() {
+    const agent = live.agent()
+    if (agent?.mode === "extension") return attachAgent(agent)
+    setAddressDirty(false)
+    setAddressFeedback(undefined)
+    void live.openRealBrowser(requestedViewport())
   }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
@@ -658,13 +701,17 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     | { kind: "evidence"; evidence: BrowserPreviewRenderedEvidence }
     | { kind: "native-preview"; scope: BrowserPreviewNativeScope }
     | { kind: "live" }
+    | { kind: "extension" }
     | { kind: "web-loading" }
     | { kind: "web-iframe"; probe: WebEmbedProbeResult }
     | { kind: "web-card"; probe: WebEmbedProbeResult }
     | { kind: "unavailable" }
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
-    if (isLive()) return { kind: live.state() || live.opening() ? "live" : "empty" }
+    if (isLive()) {
+      if (live.state() || live.opening()) return { kind: "live" }
+      return { kind: targetMode() === "extension" ? "extension" : "empty" }
+    }
     if (canRetryTarget()) return { kind: "target-failed" }
     if (targetLoading()) return { kind: "target-loading" }
     if (currentLatestEvidenceLoading()) return { kind: "evidence-loading" }
@@ -1467,7 +1514,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const addressInputAvailable = createMemo(
     () => (addressNavigationSupported() || addressExternalOpenSupported()) && !addressActionBusy(),
   )
-  const addressNavigationAvailable = createMemo(() => addressNavigationSupported() && !addressActionBusy())
+  const addressNavigationAvailable = createMemo(() =>
+    addressNavigationSupported() && !addressActionBusy() && (!isLive() || liveEnabled()),
+  )
   const addressExternalOpenAvailable = createMemo(() => addressExternalOpenSupported() && !addressActionBusy())
   function readAddressInput(raw: string): string | undefined {
     try {
@@ -1483,6 +1532,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     // page. The live receipt will replace it with the final redirected URL.
     setAddressDirty(isLive())
     setAddressDraft(url)
+    if (isLive() && !liveEnabled()) {
+      setAddressSubmitting(false)
+      return
+    }
     setRecentUrls(recordRecentBrowserUrl(url))
     if (isLive()) {
       setAddressSubmitting(false)
@@ -1993,9 +2046,32 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </Button>
           </div>
         </div>
+        <Show when={isLive()}>
+          <div class="browser-live-row browser-extension-target">
+            <SegmentedControl<BrowserTargetMode> size="sm" value={targetMode()}
+              ariaLabel={t("browser_extension.target")}
+              options={[
+                { value: "isolated", label: t("browser_extension.isolated") },
+                { value: "extension", label: <>
+                  <Show when={extensionReady()}>
+                    <StatusIndicator appearance="dot" status="completed" label={t("browser_preview.live.connected")} />
+                  </Show>
+                  {t("browser_extension.real")}
+                </> },
+              ]}
+              itemAttributes={({ value }) => ({ "data-ui": `browser-preview-target-${value}` })}
+              onChange={chooseTarget}
+            />
+            <Show when={targetMode() === "extension" && live.state()}>
+              <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => live.disconnect()}>
+                {t("browser_extension.disconnect")}
+              </Button>
+            </Show>
+          </div>
+        </Show>
         <Show when={live.agent()}>
           {(agent) => <Button type="button" size="sm" tone="neutral" variant="outline" data-ui="browser-preview-agent-session-banner"
-            title={agent().title || agent().url} onClick={() => attachAgent(agent().sessionId)}>
+            title={agent().title || agent().url} onClick={() => attachAgent(agent())}>
             {t("browser_preview.live.view_agent")}
           </Button>}
         </Show>
@@ -2283,6 +2359,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </div>
           }
         >
+          <Match when={stageKind() === "extension"}>
+            <BrowserExtensionCard variant="dock" monitor={extension} onConnect={connectRealBrowser} />
+          </Match>
           <Match when={stageKind() === "live"}>
             <BrowserLiveCanvas live={live} />
           </Match>
