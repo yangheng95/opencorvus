@@ -131,12 +131,16 @@ export function summarizeRsiReadiness(input: {
   }
 
   const readiness = pointer.triggerReadiness
+  if (!readiness.ready) return waitingSummary(readiness)
+
   const pruneSkills = overview.skills.filter((skill) => skill.lifecycle === "prune_candidate")
   const sortedFriction = [...overview.frictionClusters].sort((a, b) => {
     const rank = (s: RsiFrictionCluster["severity"]) => (s === "high" ? 3 : s === "medium" ? 2 : 1)
     return rank(b.severity) - rank(a.severity) || b.occurrences - a.occurrences
   })
-  const opportunityIds = new Set(opportunities.map((item) => item.id))
+  const opportunityIds = new Set(
+    opportunities.filter((item) => item.scopeKey === pointer.scopeKey).map((item) => item.id),
+  )
 
   const readyReasons: RsiEvolutionReason[] = []
   if (pruneSkills.length > 0) {
@@ -167,25 +171,22 @@ export function summarizeRsiReadiness(input: {
       runs: readiness.newOccurrences,
     })
   }
-  if (readiness.reason === "ready") {
-    readyReasons.push({
-      kind: "window_ready",
-      runs: readiness.newOccurrences,
-      days: readiness.activeDays,
-    })
+  readyReasons.push({
+    kind: "window_ready",
+    runs: readiness.newOccurrences,
+    days: readiness.activeDays,
+  })
+  return {
+    state: "ready",
+    reasons: readyReasons.slice(0, 3),
+    stagedGeneration: null,
+    activeOperation: null,
+    canTriggerDirectly: true,
+    primaryAction: "curate",
   }
+}
 
-  if (readiness.reason === "ready" || opportunities.length > 0) {
-    return {
-      state: "ready",
-      reasons: readyReasons.slice(0, 3),
-      stagedGeneration: null,
-      activeOperation: null,
-      canTriggerDirectly: true,
-      primaryAction: "curate",
-    }
-  }
-
+function waitingSummary(readiness: RsiPointerSummary["triggerReadiness"]): RsiReadinessSummary {
   if (readiness.reason === "cooldown_active") {
     return {
       state: "cooling",

@@ -1310,10 +1310,6 @@ export default function RsiGenomePanel() {
                                         }),
                                       },
                                       {
-                                        label: t("rsi.info.latest_seen"),
-                                        value: formatTimestamp(cluster.latestAt),
-                                      },
-                                      {
                                         label: t("rsi.info.fingerprint"),
                                         value: cluster.fingerprint.slice(0, 12),
                                         mono: true,
@@ -1322,7 +1318,12 @@ export default function RsiGenomePanel() {
                                   />
                                 </div>
                               </div>
-                              <p class="rsi-genome-item-summary">{cluster.summary}</p>
+                              <span class="rsi-genome-stat-meta">
+                                {t("rsi.info.latest_seen")} {formatTimestamp(cluster.latestAt)}
+                              </span>
+                              <Show when={cluster.summary && cluster.summary !== cluster.kind}>
+                                <p class="rsi-genome-item-summary">{cluster.summary}</p>
+                              </Show>
                             </article>
                           )}
                         </For>

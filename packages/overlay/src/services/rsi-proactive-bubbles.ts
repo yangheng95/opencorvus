@@ -118,28 +118,13 @@ export function detectProactiveOpportunities(
   const scope: RsiScope = preferredScope === "project" && overview.project ? "project" : "global"
   const pointer = scope === "project" ? overview.project : overview.global
   if (!pointer) return []
-  if (pointer.factoryMode || pointer.stagedOperationID) return []
+  if (pointer.factoryMode || !pointer.autoEvolveEnabled || pointer.stagedOperationID) return []
   if (overview.operations.some((op) => PENDING_STATES.has(op.state))) return []
 
   const readiness = pointer.triggerReadiness
+  if (readiness.reason === "cooldown_active") return []
   const frictionClusters = overview.frictionClusters
   const pruneSkills = overview.skills.filter((skill) => skill.lifecycle === "prune_candidate")
-  const hasHighFriction = frictionClusters.some(
-    (cluster) => cluster.kind === "prefix_cache_regression" || cluster.severity === "high",
-  )
-  const hasSkillFriction = frictionClusters.some(
-    (cluster) =>
-      cluster.kind === "verified_error_recovery" ||
-      cluster.kind === "verifier_rejection_recovery" ||
-      cluster.kind === "repeat_execution" ||
-      cluster.kind === "post_edit_correction" ||
-      cluster.kind === "user_rewind" ||
-      cluster.kind === "skill_contract_failure",
-  )
-  const windowReady =
-    readiness.reason === "ready" ||
-    (readiness.newOccurrences >= readiness.requiredOccurrences &&
-      readiness.recurringSignals >= readiness.requiredSignals)
 
   const base = {
     scope,
@@ -165,27 +150,35 @@ export function detectProactiveOpportunities(
     })
   }
 
-  if (scope === "project" && (hasSkillFriction || readiness.recurringSignals >= readiness.requiredSignals)) {
+  // Historical clusters span more than the current window. Only the gateway
+  // knows which distinct runs still count toward a new recommendation.
+  if (!readiness.ready || readiness.recurringSignals < readiness.requiredSignals) return detected
+
+  const workflowIssue = frictionClusters.some(
+    (cluster) =>
+      cluster.kind === "prefix_cache_regression" || (cluster.severity === "high" && cluster.occurrences > 1),
+  )
+  if (workflowIssue) {
+    detected.push({
+      ...base,
+      id: "optimize_workflow",
+      signature: `${pointer.scopeKey}:workflow:${frictionClusters.map((c) => `${c.fingerprint}:${c.occurrences}`).join(",")}`,
+    })
+  }
+
+  if (overview.replaySources.some((source) => source.kind === "mission")) {
+    detected.push({
+      ...base,
+      id: "distill_expert_squad",
+      signature: `${pointer.scopeKey}:squad:${readiness.newOccurrences}:${readiness.recurringSignals}`,
+    })
+  }
+
+  if (scope === "project") {
     detected.push({
       ...base,
       id: "crystallize_skill",
       signature: `${pointer.scopeKey}:skill:${readiness.newOccurrences}:${readiness.recurringSignals}:${frictionClusters.length}`,
-    })
-  }
-
-  if (windowReady && (overview.expertSquads.length === 0 || frictionClusters.length >= 2)) {
-    detected.push({
-      ...base,
-      id: "distill_expert_squad",
-      signature: `${pointer.scopeKey}:squad:${readiness.newOccurrences}:${readiness.recurringSignals}:${overview.expertSquads.length}`,
-    })
-  }
-
-  if (hasHighFriction || frictionClusters.length >= 2) {
-    detected.push({
-      ...base,
-      id: "optimize_workflow",
-      signature: `${pointer.scopeKey}:workflow:${frictionClusters.map((c) => `${c.kind}:${c.occurrences}`).join(",")}`,
     })
   }
 

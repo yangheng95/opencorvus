@@ -4724,7 +4724,7 @@
   "rsi.gateway.project": "Project · {{name}}",
   "rsi.gateway.window": "Time window",
   "rsi.gateway.hours": "{{elapsed}} / {{total}} h",
-  "rsi.gateway.runs": "Successful runs",
+  "rsi.gateway.runs": "Occurrences",
   "rsi.gateway.signals": "Qualified signals",
   "rsi.gateway.projects": "Projects",
   "rsi.gateway.revoke": "Turning learning off also revokes automatic activation for this project.",
@@ -5108,15 +5108,15 @@
   "rsi.proactive.preview_badge": "Motion Preview",
   "rsi.proactive.dismiss": "Later",
   "rsi.proactive.open_dock": "Inspect in Dock",
-  "rsi.proactive.metrics.window": "{{runs}} runs · {{signals}} patterns · {{friction}} issues",
+  "rsi.proactive.metrics.window": "{{runs}} recent runs · {{signals}} with recurring issues · {{friction}} issue groups",
   "rsi.proactive.metrics.prune": "{{count}} degraded skill candidate(s), e.g. {{name}}",
   "rsi.proactive.crystallize_skill.badge": "Skill Crystallize",
   "rsi.proactive.crystallize_skill.title": "Crystallize recurring workflow into a reusable Skill",
-  "rsi.proactive.crystallize_skill.body": "Repeated recovery and guidance patterns have accumulated in this project. Capturing them as an executable skill reduces repeated prompting.",
+  "rsi.proactive.crystallize_skill.body": "Several runs share a problem. Review the examples to see whether a skill could help.",
   "rsi.proactive.crystallize_skill.action": "Crystallize / Optimize Skill",
   "rsi.proactive.distill_expert_squad.badge": "Expert Squad",
-  "rsi.proactive.distill_expert_squad.title": "Recurring workflow is ready to distill into an Expert Squad",
-  "rsi.proactive.distill_expert_squad.body": "Multiple sessions share a repeatable multi-role workflow. Package it into a full-attribute Expert Squad with roles, configs, and bundled skills.",
+  "rsi.proactive.distill_expert_squad.title": "Could an Expert Squad help with this workflow?",
+  "rsi.proactive.distill_expert_squad.body": "Review recent work to see which steps would benefit from specialized roles.",
   "rsi.proactive.distill_expert_squad.action": "Distill Expert Squad",
   "rsi.proactive.optimize_workflow.badge": "Workflow Optimize",
   "rsi.proactive.optimize_workflow.title": "Friction detected — optimize workflow & prompts",
@@ -5157,12 +5157,12 @@
   "rsi.tabs.capabilities": "Skills",
   "rsi.tabs.history": "History",
   "rsi.tabs.settings": "Settings",
-  "rsi.status.ready_title": "Ready to evolve",
-  "rsi.status.ready_summary": "Stable patterns have emerged. You can turn them into reusable skills or workflow improvements.",
+  "rsi.status.ready_title": "Ready for review",
+  "rsi.status.ready_summary": "The observation window is complete. Review the evidence to decide what to change.",
   "rsi.status.collecting_title": "Still observing",
   "rsi.status.collecting_summary": "To avoid reacting to one-off hiccups, evolution waits for consistent patterns across routine work.",
-  "rsi.status.cooling_title": "Recently reviewed",
-  "rsi.status.cooling_summary": "A review finished recently. Observing the current setup before checking again.",
+  "rsi.status.cooling_title": "Automatic checks are on cooldown",
+  "rsi.status.cooling_summary": "You can check manually while the system observes the current setup.",
   "rsi.status.staged_title": "An update is ready to review",
   "rsi.status.staged_summary": "Verified independently. Approve to apply it to new sessions, or decline to keep the current setup.",
   "rsi.status.running_title": "Evolution in progress",
@@ -5176,16 +5176,16 @@
     "other": "{{count}} underperforming skills (e.g. {{name}}) can be cleaned up to reduce noise."
   },
   "rsi.why.friction_clusters": {
-    "one": "Recurring \"{{kind}}\" ({{occurrences}}x) suggests a workflow improvement.",
-    "other": "Recurring \"{{kind}}\" ({{occurrences}}x) across {{count}} patterns suggests a workflow improvement."
+    "one": "Occurrences of “{{kind}}” — {{occurrences}}.",
+    "other": "{{count}} issue groups. Occurrences of “{{kind}}” — {{occurrences}}."
   },
   "rsi.why.crystallize_skill": {
-    "one": "{{signals}} recurring pattern in this project is ready to become a reusable skill.",
-    "other": "{{signals}} recurring patterns in this project are ready to become reusable skills."
+    "one": "{{signals}} run shows a recurring issue worth checking.",
+    "other": "{{signals}} runs show recurring issues worth checking."
   },
   "rsi.why.distill_squad": {
-    "one": "{{runs}} completed multi-step run forms a repeatable workflow for an Expert Squad.",
-    "other": "{{runs}} completed multi-step runs form a repeatable workflow for an Expert Squad."
+    "one": "Review {{runs}} run for steps that need specialized roles.",
+    "other": "Review the latest {{runs}} runs for steps that need specialized roles."
   },
   "rsi.why.window_ready": {
     "one": "Observed {{runs}} runs over {{days}} day; ready to review shared patterns.",
@@ -5197,7 +5197,7 @@
     "one": "About {{remaining}} more completed run needed to spot reliable patterns.",
     "other": "About {{remaining}} more completed runs needed to spot reliable patterns."
   },
-  "rsi.why.no_recurring_signal": "Recent runs look steady with no recurring friction to fix yet.",
+  "rsi.why.no_recurring_signal": "More evidence is needed to tell whether the same issue keeps recurring.",
   "rsi.why.need_more_projects": {
     "one": "Global updates wait for cross-project patterns ({{remaining}} more project needed).",
     "other": "Global updates wait for cross-project patterns ({{remaining}} more projects needed)."

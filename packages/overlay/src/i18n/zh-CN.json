@@ -4724,7 +4724,7 @@
   "rsi.gateway.project": "项目 · {{name}}",
   "rsi.gateway.window": "时间窗",
   "rsi.gateway.hours": "{{elapsed}} / {{total}} 小时",
-  "rsi.gateway.runs": "成功记录",
+  "rsi.gateway.runs": "出现次数",
   "rsi.gateway.signals": "有效信号",
   "rsi.gateway.projects": "覆盖项目",
   "rsi.gateway.revoke": "关闭自动学习也会撤销此项目的自动启用权限。",
@@ -5108,15 +5108,15 @@
   "rsi.proactive.preview_badge": "动效预览",
   "rsi.proactive.dismiss": "稍后再说",
   "rsi.proactive.open_dock": "在停靠栏查看",
-  "rsi.proactive.metrics.window": "近期 {{runs}} 次任务 · {{signals}} 条规律 · {{friction}} 类问题",
+  "rsi.proactive.metrics.window": "近期 {{runs}} 次运行 · {{signals}} 次出现重复问题 · {{friction}} 组线索",
   "rsi.proactive.metrics.prune": "发现 {{count}} 项待清理退化技能（如 {{name}}）",
   "rsi.proactive.crystallize_skill.badge": "技能沉淀",
   "rsi.proactive.crystallize_skill.title": "可以将高频经验沉淀为复用技能",
-  "rsi.proactive.crystallize_skill.body": "当前项目已积累多轮重复修复与操作模式，提炼为可执行技能可显著减少后续重复引导。",
+  "rsi.proactive.crystallize_skill.body": "多个执行轮次出现了相似问题，可以核对记录，评估是否适合整理成技能。",
   "rsi.proactive.crystallize_skill.action": "沉淀 / 优化技能",
   "rsi.proactive.distill_expert_squad.badge": "制作专家团",
-  "rsi.proactive.distill_expert_squad.title": "日常工作流已成熟，适合提炼专属专家团",
-  "rsi.proactive.distill_expert_squad.body": "多个会话已形成稳定的多角色协作流程，可组织为包含成员、配置与技能包的专家团。",
+  "rsi.proactive.distill_expert_squad.title": "评估专家团能否减少重复工作",
+  "rsi.proactive.distill_expert_squad.body": "结合近期运行记录，检查哪些环节需要不同角色协作。",
   "rsi.proactive.distill_expert_squad.action": "提炼专家团",
   "rsi.proactive.optimize_workflow.badge": "优化工作流",
   "rsi.proactive.optimize_workflow.title": "检测到流程瓶颈，建议优化工作流与提示词",
@@ -5157,12 +5157,12 @@
   "rsi.tabs.capabilities": "技能与团队",
   "rsi.tabs.history": "进化记录",
   "rsi.tabs.settings": "设置",
-  "rsi.status.ready_title": "现在可以进化",
-  "rsi.status.ready_summary": "已发现值得沉淀或优化的稳定规律，可以把经验固化下来，减少后续重复沟通。",
+  "rsi.status.ready_title": "已满足自动检查条件",
+  "rsi.status.ready_summary": "观察期已满足要求。可以检查近期记录，再决定是否需要调整。",
   "rsi.status.collecting_title": "还在积累使用经验",
   "rsi.status.collecting_summary": "为避免被偶发问题误导，系统会先观察一段时间，确认规律稳定后再建议优化。",
-  "rsi.status.cooling_title": "刚完成整理，暂不需要进化",
-  "rsi.status.cooling_summary": "上一轮整理刚结束，正在静默观察当前配置的效果。",
+  "rsi.status.cooling_title": "自动检查冷却中",
+  "rsi.status.cooling_summary": "系统正在观察当前配置的效果。需要时可手动检查。",
   "rsi.status.staged_title": "有新优化等待确认",
   "rsi.status.staged_summary": "已通过独立验证。确认启用后将在新对话生效；拒绝则保持现状。",
   "rsi.status.running_title": "正在执行自进化",
@@ -5176,16 +5176,16 @@
     "other": "发现 {{count}} 个效果变差的技能（如 {{name}}），建议清理以减少干扰。"
   },
   "rsi.why.friction_clusters": {
-    "one": "近期反复遇到「{{kind}}」（{{occurrences}} 次），适合优化流程。",
-    "other": "近期反复遇到「{{kind}}」（{{occurrences}} 次）等 {{count}} 类问题，适合优化流程。"
+    "one": "记录到「{{kind}}」{{occurrences}} 次。",
+    "other": "共 {{count}} 组线索，其中「{{kind}}」出现 {{occurrences}} 次。"
   },
   "rsi.why.crystallize_skill": {
-    "one": "当前项目已有 {{signals}} 处稳定可复用的操作规律，适合沉淀为常用技能。",
-    "other": "当前项目已有 {{signals}} 处稳定可复用的操作规律，适合沉淀为常用技能。"
+    "one": "项目中有 {{signals}} 次运行出现重复问题，可评估是否需要技能。",
+    "other": "项目中有 {{signals}} 次运行出现重复问题，可评估是否需要技能。"
   },
   "rsi.why.distill_squad": {
-    "one": "已完成 {{runs}} 次多步骤协作，适合整理成专属专家团。",
-    "other": "已完成 {{runs}} 次多步骤协作，适合整理成专属专家团。"
+    "one": "可检查近期 {{runs}} 次运行中哪些步骤需要分工。",
+    "other": "可检查近期 {{runs}} 次运行中哪些步骤需要分工。"
   },
   "rsi.why.window_ready": {
     "one": "已完成 {{days}} 天观察、累计 {{runs}} 次任务，可以梳理共性问题。",
@@ -5197,7 +5197,7 @@
     "one": "还需要再积累约 {{remaining}} 次日常任务记录。",
     "other": "还需要再积累约 {{remaining}} 次日常任务记录。"
   },
-  "rsi.why.no_recurring_signal": "近期运行比较平稳，暂未出现反复报错或需要重复纠正的问题。",
+  "rsi.why.no_recurring_signal": "目前还没有足够证据确认同类问题在持续出现。",
   "rsi.why.need_more_projects": {
     "one": "全局优化需要跨多个项目验证共性，目前还差 {{remaining}} 个项目样本。",
     "other": "全局优化需要跨多个项目验证共性，目前还差 {{remaining}} 个项目样本。"
