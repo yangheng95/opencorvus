@@ -8,6 +8,8 @@ import path from "node:path"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { RuntimeTemplateRegistry } from "../../src/agent/runtime-template-registry"
 import { CapabilityRules } from "../../src/capability/rules"
+import { searchCapabilityCatalog } from "../../src/capability/catalog"
+import { Config } from "../../src/config/config"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
 import { DeclarativeHooks } from "../../src/hooks"
 import { Identifier } from "../../src/id/id"
@@ -31,6 +33,7 @@ import { toolFailureCauseFromUnknown } from "../../src/session/tool-failure-caus
 import { Skill } from "../../src/skill/skill"
 import { Database, and, eq } from "../../src/storage/db"
 import { ToolCapabilityInventory } from "../../src/tool/capability-inventory"
+import { RuntimeCapabilityCatalog } from "../../src/tool/capability-runtime-catalog"
 import { ReadTool } from "../../src/tool/read"
 import { ToolRegistry } from "../../src/tool/registry"
 import { Tool } from "../../src/tool/tool"
@@ -437,6 +440,21 @@ describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", 
         expect(initialized.parameters.safeParse({ pattern: "*.txt" }).success).toBe(true)
 
         const session = await Session.create({ kind: "assistant", title: "Micro-tool execution session" })
+        const { snapshot, caller } = await RuntimeCapabilityCatalog.snapshot({
+          config: await Config.get(),
+          sessionID: session.id,
+          agentID: "coding",
+          executionToolIDs: ["capability_search", microToolInfo!.id],
+          permission: [],
+        })
+        const queries = [microToolInfo!.id]
+        for (const input of [{ queries }, { queries, kinds: ["tool" as const] }]) {
+          expect(searchCapabilityCatalog(snapshot, caller, input)[0]?.ref).toMatchObject({
+            kind: "tool",
+            owner_ref: "tool-registry",
+            local_ref: "count_project_txt",
+          })
+        }
         const execResult = await initialized.execute(
           { pattern: "*.txt" },
           {

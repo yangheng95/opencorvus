@@ -262,7 +262,10 @@ export function capabilitySearchTerms(queries: readonly string[]) {
 export const CapabilitySearchInput = z
   .object({
     queries: z.array(z.string().max(500)).max(CAPABILITY_SEARCH_MAX_ITEMS).default([""]),
-    kinds: z.array(CapabilityKind).max(20).optional().describe("Kind filters"),
+    kinds: z.array(CapabilityKind).max(20).optional().describe(
+      "Optional filter, including for exact names. Omit to search all authorized kinds. " +
+      "tool includes built-in tools and project Genome micro-tools. mcp_tool is only for tools from MCP servers.",
+    ),
     next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional().describe("Next-owner filters"),
     owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional().describe("Owner refs"),
     exact_refs: z
