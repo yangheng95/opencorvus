@@ -1,9 +1,9 @@
 # OpenCorvus RSI-Native Gateway Genome 第二轮深度审计与系统优化实施规格
 
-**审计基线**　`ef115e7d704875876243a9f3744ec6552ad9c8ef`  
-**分支**　`feat/rsi-native-gateway-genome`  
-**工作树**　`D:\myhexin-local\opencorvus-rsi-genome`  
-**日期**　2026-12-19  
+**审计基线**　`ef115e7d704875876243a9f3744ec6552ad9c8ef`\
+**分支**　`feat/rsi-native-gateway-genome`\
+**工作树**　`D:\myhexin-local\opencorvus-rsi-genome`\
+**日期**　2026-12-19\
 **决策**　**No-Go。当前版本不具备无人值守全局自动演化的上线条件，项目级自动激活也存在明确的发布绕过路径。**
 
 本轮最重要的发现是，`ef115e7d7` 已经修复了多项第一轮发现的具体缺陷，但发布、评测、费用和健康判定仍使用不同的执行身份与比较基线。一个候选可以通过针对搜索父代的评测，通过针对当前部署的 Critic 审查，最终以另外一组变更清单进入审计和用户界面。这三者之间尚未建立可验证的等价关系。
