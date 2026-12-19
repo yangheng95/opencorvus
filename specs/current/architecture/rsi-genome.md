@@ -73,6 +73,8 @@ Global skill and prompt qualification evaluates the same candidate tree across a
 
 Under the operation accounting context, each streaming model step reserves its hard price bound after request preparation. The usage transaction links the provider receipt alongside Continuous Goal tracking. The day is fixed at admission in Coordinated Universal Time. Scope, operation, plan and optional gateway ceilings use integer microdollars. Zero permits proven free calls. Unknown prices fail admission. Sent calls without reliable billing remain uncertain. Reconciliation releases unsent holds. An overrun blocks further paid calls.
 
+After a stream ends without a proposal or with a curator decision of no change, the publication transaction reconciles outstanding attempts before recording the outcome. Like qualification and ablation, this outcome can complete with uncertain attempts only when each reservation and its quote explicitly bound the cost to zero. Dispatching a child operation, staging a candidate, approval and deployment changes require complete settlement. Each retry retains its own receipt identity.
+
 `rsi_runtime_health_event` deduplicates each activation, occurrence and scope. Stale pins remain separately attributable even after a return to the same commit. Only structured boot, resolution, contract and hook failures count toward the breaker. Verified turns reset the streak. A breaker request targets the specific failed activation and follows the publication transaction.
 
 ## Control plane and audit

@@ -1,6 +1,10 @@
 import { test, expect, beforeEach, afterAll } from "bun:test"
 import path from "node:path"
 import fs from "node:fs"
+import { Config } from "../../src/config/config"
+import { Instance } from "../../src/project/instance"
+import { RsiPublicationAuthority } from "../../src/rsi/publication-authority"
+import { rsiProject } from "./project"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 import { RsiBudgetLedger as Ledger } from "../../src/rsi/budget-ledger"
 import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
@@ -38,6 +42,51 @@ async function job() {
   const expected = (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment
   return Store.enqueue("evolve", { scope: "global", projectID: null, expected, idempotencyKey: crypto.randomUUID() }).op
 }
+test("no proposal retains a zero-priced retry gap, while paid gaps and changes require reconciliation", async () => {
+  await using project = await rsiProject("settlement")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      await Config.updateProjectPatch({
+        model: "p/m",
+        enabled_providers: ["p"],
+        provider: {
+          p: {
+            npm: "@ai-sdk/openai-compatible",
+            api: "http://127.0.0.1",
+            models: { m: { name: "Meter", cost: { input: 0, output: 0 }, limit: { context: 4096, output: 512 } } },
+          },
+        },
+      })
+      const scope = { scope: "project", projectID: Instance.project.id } as const
+      const { deployment: expected } = await GenomeRepository.ensureInitialized(scope)
+      const attempt = async (kind: "evolve" | "policy", maxMicroUsd: number) => {
+        const { op } = Store.enqueue(kind, {
+          ...scope,
+          expected,
+          idempotencyKey: crypto.randomUUID(),
+          ...(kind === "evolve" ? { mode: "crystallize" } : { dailyBudgetUsd: 1 }),
+        })
+        await Store.launch(op, async (ctx) => {
+          Ledger.sent(ctx, Ledger.reserve(ctx, "step", 1, { ...quote, maxMicroUsd }))
+          const retry = Ledger.reserve(ctx, "step", 2, { ...quote, maxMicroUsd })
+          Ledger.sent(ctx, retry)
+          UsageLedger.record({ ...usage, callID: retry, costUSD: 0 })
+          await RsiPublicationAuthority.execute(ctx)
+        })
+        return Store.details(op.id)
+      }
+      const noop = await attempt("evolve", 0)
+      expect(noop).toMatchObject({ state: "noop", reasonCode: "no_proposal", pendingMicro: 0 })
+      expect(noop.charges.map((charge) => charge.state).sort()).toEqual(["settled", "uncertain"])
+      expect(await attempt("evolve", quote.maxMicroUsd)).toMatchObject({
+        state: "reconciling",
+        pendingMicro: quote.maxMicroUsd,
+      })
+      expect(await attempt("policy", 0)).toMatchObject({ state: "failed", reasonCode: "budget_ledger_inconsistent" })
+    },
+  })
+}, 30000)
 test("admission date owns late usage and the receipt is immutable on duplicate", async () => {
   const op = await job()
   await Store.launch(op, async (ctx) => {

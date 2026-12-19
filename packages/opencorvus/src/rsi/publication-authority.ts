@@ -150,7 +150,11 @@ function activate(
   })
 }
 
-async function publish(ctx: OperationContext, fn: (db: Database.TxOrDb, request: Command) => void) {
+async function publish(
+  ctx: OperationContext,
+  effect: "change" | "measurement" | "noop",
+  fn: (db: Database.TxOrDb, request: Command) => void,
+) {
   const request = ctx.op.request as Command
   await withRsiLease("publish", ctx.scopeKey, async (fence) =>
     Database.immediateTransaction((db) => {
@@ -158,11 +162,12 @@ async function publish(ctx: OperationContext, fn: (db: Database.TxOrDb, request:
       Ledger.assertRunning(db, ctx)
       ctx.signal.throwIfAborted()
       assertDeployment(db, request.expected, ctx.op.kind === "rollback")
-      const billing = Ledger.totals(db, { operationID: ctx.operationID })
-      if (billing.blocking || (billing.open && !["qualify", "ablate"].includes(String(request.mode))))
+      // Replay attempts reconcile individually. A completed no-op stream has no plan to close its retries.
+      const billing =
+        effect === "noop" ? Ledger.reconcile(db, ctx.operationID) : Ledger.totals(db, { operationID: ctx.operationID })
+      if (billing.blocking || (effect === "change" && billing.open))
         throw new RsiDomainError("budget_ledger_inconsistent")
-      if (Ledger.overrun(db, ctx.scopeKey) && Ledger.totals(db, { operationID: ctx.operationID }).cost)
-        throw new RsiDomainError("quote_overrun")
+      if (billing.cost && Ledger.overrun(db, ctx.scopeKey)) throw new RsiDomainError("quote_overrun")
       fn(db, request)
       releaseControlLeaseInTransaction(db, fence)
     }),
@@ -348,7 +353,7 @@ export namespace RsiPublicationAuthority {
     if (Repo.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
     if (["cancel", "policy", "rollback", "circuit_break", "approve"].includes(op.kind)) {
       const approvalModel = op.kind === "approve" ? await modelContext(scope) : undefined
-      return publish(ctx, (db, { expected }) => {
+      return publish(ctx, "change", (db, { expected }) => {
         if (op.kind === "cancel") {
           Store.cancel(db, String(req.operationID), scopeKey)
           Store.finish(db, op, "done", "cancel_requested", { details: { operationID: req.operationID } })
@@ -445,7 +450,7 @@ export namespace RsiPublicationAuthority {
         limits,
         abort: ctx.signal,
       })
-      return publish(ctx, (db) => {
+      return publish(ctx, outcome.action === "noop" ? "noop" : "change", (db) => {
         if (outcome.action === "noop") {
           Store.finish(db, op, "noop", outcome.reasonCode, {
             audit: {
@@ -568,7 +573,7 @@ export namespace RsiPublicationAuthority {
         { global, base, candidate, baseTreeOID },
         experiment,
       )
-      return publish(ctx, (db) => {
+      return publish(ctx, "measurement", (db) => {
         checkBasis(db, basis)
         if (experiment.purpose === "qualification" && result.state === "passed")
           EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!)
@@ -597,7 +602,7 @@ export namespace RsiPublicationAuthority {
     }
     const proposal = resumed ? resumed.proposal : await proposalFor(ctx, scope, req, model.modelFamily)
     if (!proposal)
-      return publish(ctx, (db) => {
+      return publish(ctx, "noop", (db) => {
         Store.finish(db, op, "noop", "no_proposal")
       })
     const active = tree(scope, req.expected.commitSha)
@@ -741,7 +746,7 @@ export namespace RsiPublicationAuthority {
       actualModel.modelID !== basis.modelID
     )
       throw new RsiDomainError("genome_conflict")
-    await publish(ctx, (db) => {
+    await publish(ctx, "change", (db) => {
       checkBasis(db, basis)
       if (req.source) assertDeployment(db, req.source as DeploymentRef)
       Repo.verifyGitCommitReadable(scopeKey, repo_path, sha)
