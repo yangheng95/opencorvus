@@ -201,7 +201,8 @@ const TASK_LIVE_REPLAY_MAX_AGE_MS = 30_000
 const TASK_LIVE_REPLAY_SWEEP_MS = 10_000
 const TASK_LIVE_EPOCH = Date.now()
 const taskLiveSequences = new Map<string, number>()
-const taskLiveReplayEvents = new Map<string, EventView[]>()
+const TASK_LIVE_REPLAY_MAX_BYTES = 8 * 1024 * 1024
+const taskLiveReplayEvents = new Map<string, { events: EventView[]; bytes: number }>()
 const taskLiveRetentionFloors = new Map<string, number>()
 let taskLiveReplaySweepStarted = false
 const TASK_LIVE_REPLAY_RETIRE_EVENT_TYPES = new Set(["task.settled", "task.stop.settled", "task.deleted"])
@@ -287,12 +288,20 @@ function markLiveReplayFloor(taskID: string, sequence: number) {
   taskLiveRetentionFloors.set(taskID, Math.max(taskLiveRetentionFloors.get(taskID) ?? 0, sequence))
 }
 
+function replayBytes(event: EventView) {
+  return Buffer.byteLength(JSON.stringify(event))
+}
+
 function trimTaskLiveReplay(taskID: string, now: number) {
-  const events = taskLiveReplayEvents.get(taskID)
-  if (!events?.length) return
+  const replay = taskLiveReplayEvents.get(taskID)
+  if (!replay) return
+  const { events } = replay
   const minTime = now - TASK_LIVE_REPLAY_MAX_AGE_MS
-  while (events.length > 0 && (events.length > TASK_LIVE_REPLAY_MAX_EVENTS || events[0]!.time.emitted < minTime)) {
-    markLiveReplayFloor(taskID, events.shift()!.liveSequence ?? 0)
+  while (events.length && (events.length > TASK_LIVE_REPLAY_MAX_EVENTS ||
+    replay.bytes > TASK_LIVE_REPLAY_MAX_BYTES || events[0]!.time.emitted < minTime)) {
+    const expired = events.shift()!
+    replay.bytes -= replayBytes(expired)
+    markLiveReplayFloor(taskID, expired.liveSequence ?? 0)
   }
   if (events.length === 0) taskLiveReplayEvents.delete(taskID)
 }
@@ -836,7 +845,7 @@ export namespace ProtocolStore {
         event: taskLiveReplayExpiredEvent(taskID, "selected task live replay retention expired"),
       }
     }
-    const events = taskLiveReplayEvents.get(taskID) ?? []
+    const events = taskLiveReplayEvents.get(taskID)?.events ?? []
     return {
       expired: false,
       events: events.filter((event) => (event.liveSequence ?? 0) > after),
@@ -935,9 +944,13 @@ export namespace ProtocolStore {
     }
     if (taskID) {
       ensureTaskLiveReplaySweep()
-      const events = taskLiveReplayEvents.get(taskID) ?? []
-      taskLiveReplayEvents.set(taskID, appendConversationLiveEvent(events, event))
-      compactTaskLiveReplay(now)
+      const replay = taskLiveReplayEvents.get(taskID) ?? { events: [], bytes: 0 }
+      replay.bytes += replayBytes(event)
+      appendConversationLiveEvent(replay.events, event, (previous) => {
+        replay.bytes -= replayBytes(previous)
+      })
+      taskLiveReplayEvents.set(taskID, replay)
+      trimTaskLiveReplay(taskID, now)
     }
     void dispatchEvent(event).catch((error) => {
       log.error("ephemeral protocol subscriber failed", {
@@ -954,7 +967,7 @@ export namespace ProtocolStore {
 
   export function liveReplayStats() {
     let events = 0
-    for (const list of taskLiveReplayEvents.values()) events += list.length
+    for (const replay of taskLiveReplayEvents.values()) events += replay.events.length
     return {
       tasks: taskLiveReplayEvents.size,
       events,

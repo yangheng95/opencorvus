@@ -6,6 +6,8 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { gitSourcePaths } from "@/util/git-source-paths"
+import { Filesystem } from "@/util/filesystem"
+import { taskCheckpointExcludes } from "@/snapshot/excludes"
 import type { Stats } from "node:fs"
 
 export type EngineGitRepository = Readonly<{
@@ -55,6 +57,7 @@ type EngineGitTarget = Readonly<{
   indexFile?: string
   identity?: EngineGitIdentity
   timeoutProfile?: GitTimeoutProfile
+  checkpoint?: boolean
 }>
 
 const ENGINE_GIT_CONFIG = [
@@ -83,6 +86,7 @@ let runtimePromise:
       hooksPath: string
       attributesPath: string
       excludesPath: string
+      checkpointExcludesPath: string
       homePath: string
     }>
   | undefined
@@ -103,11 +107,13 @@ async function runtime() {
       const hooksPath = path.join(root, "empty-hooks")
       const attributesPath = path.join(root, "empty-attributes")
       const excludesPath = path.join(root, "empty-excludes")
+      const checkpointExcludesPath = path.join(root, "checkpoint-excludes")
       const homePath = path.join(root, "home")
       await Promise.all([fs.mkdir(hooksPath, { recursive: true }), fs.mkdir(homePath, { recursive: true })])
       await Promise.all([
         fs.writeFile(attributesPath, "", { flag: "a" }),
         fs.writeFile(excludesPath, "", { flag: "a" }),
+        Filesystem.writeAtomic(checkpointExcludesPath, taskCheckpointExcludes),
       ])
       const versionEnvironment = Object.fromEntries(
         Object.entries(
@@ -130,7 +136,7 @@ async function runtime() {
           `Engine Git requires Git 2.36 or newer; found ${version.stdout.toString().trim() || "unavailable"}`,
         )
       }
-      return { executable, hooksPath, attributesPath, excludesPath, homePath }
+      return { executable, hooksPath, attributesPath, excludesPath, checkpointExcludesPath, homePath }
     })()
   }
   return runtimePromise
@@ -195,7 +201,7 @@ async function execute(
     "-c",
     `core.attributesFile=${activeRuntime.attributesPath}`,
     "-c",
-    `core.excludesFile=${activeRuntime.excludesPath}`,
+    `core.excludesFile=${target.checkpoint ? activeRuntime.checkpointExcludesPath : activeRuntime.excludesPath}`,
   ]
   const timeoutMs = resolveGitTimeoutMs({ timeoutProfile: target.timeoutProfile })
   const result = await Process.runHost([activeRuntime.executable, ...fixed, ...args], {
@@ -387,8 +393,8 @@ export const EngineGitProcess = {
     return execute(["ls-files", "--unmerged", "-z", "--", "."], inRepository(repository))
   },
   async snapshotPaths(repository: EngineGitRepository) {
-    return (await gitSourcePaths(repository.workTree, (args, input) => execute(args, inRepository(repository), input)))
-      .paths
+    const target = { ...inRepository(repository), checkpoint: true }
+    return (await gitSourcePaths(repository.workTree, (args, input) => execute(args, target, input))).paths
   },
   async sourceSnapshotPaths(cwd: string) {
     return (await gitSourcePaths(cwd, (args, input) => execute(args, { cwd }, input))).paths

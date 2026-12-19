@@ -246,7 +246,7 @@ export async function buildLogSupportBundle(): Promise<LogSupportBundle> {
     source: {
       directory: Log.directory(),
       current: Log.file(),
-      retention: "current log plus the 10 most recently modified production logs; dev.log is retained separately",
+      retention: Log.retention,
     },
     totals,
     files: snapshots.map(({ file, bytes, formatted }) => ({

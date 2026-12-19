@@ -58,6 +58,7 @@ export namespace Bus {
   type Subscription = {
     callback: (event: Envelope<any>) => unknown | Promise<unknown>
     callbackIdentity: unknown
+    matches?: (type: string) => boolean
     transaction?: (event: Envelope<any>, db: Database.TxOrDb) => unknown
     id: string
     durable: boolean
@@ -131,6 +132,10 @@ export namespace Bus {
     }),
   )
 
+  function matchingSubscriptions(subscriptions: Map<any, Subscription[]>, key: string, type: string) {
+    return (subscriptions.get(key) ?? []).filter(sub => !sub.matches || sub.matches(type))
+  }
+
   async function dispatchPhase(
     subscriptions: Map<any, Subscription[]>,
     payload: Envelope<any>,
@@ -139,7 +144,7 @@ export namespace Bus {
   ) {
     const pending: Array<Promise<unknown>> = []
     let index = 0
-    const match = [...(subscriptions.get(key) ?? [])]
+    const match = matchingSubscriptions(subscriptions, key, payload.type)
     for (const sub of match) {
       if (isBusTraceEnabled()) {
         index += 1
@@ -446,7 +451,7 @@ export namespace Bus {
       durableRetryMetadataWriteFailuresForTest -= 1
       throw new Error("injected durable Bus retry metadata write failure")
     }
-    if (!durableRow(entry.occurrenceID)) return
+    if (!durableOutboxExists(entry.occurrenceID)) return
     const attempt = durableAttemptReceipts(entry.occurrenceID).length + 1
     const exponential = Math.min(30_000, 250 * 2 ** Math.min(16, attempt - 1))
     let jitterHash = attempt >>> 0
@@ -836,7 +841,7 @@ export namespace Bus {
     )
   }
 
-  async function dispatchDurableTargets(payload: Envelope<any>, phase: DurablePhase, targets: DurableTarget[]) {
+  async function dispatchDurableTargets(row: DurableRow, payload: Envelope<any>, phase: DurablePhase, targets: DurableTarget[]) {
     const activeIDs = new Set(targets.map((target) => target.id))
     const deliveryOutcome = (subscriberID: string) =>
       Database.use((db) => {
@@ -997,7 +1002,9 @@ export namespace Bus {
       }, 10_000)
       renewal.unref()
       const recordSuccess = (db: Database.TxOrDb) => {
-        assertPublicationOwner(db, durableRow(payload.occurrenceID)!, false)
+        // The source is immutable. Revalidate its current Project generation
+        // without decoding the entire publication again for each recipient.
+        assertPublicationOwner(db, row, false)
         const settledAt = Date.now()
         const current = currentControlLeaseInTransaction(db, "bus_delivery", deliveryID)
         if (
@@ -1032,12 +1039,12 @@ export namespace Bus {
           // Run in this delivery's Instance context. The shared batched receipt
           // queue can contain writes from other Projects and cannot own effects.
           Database.immediateTransaction((db) => {
-            assertPublicationOwner(db, durableRow(payload.occurrenceID)!)
+            assertPublicationOwner(db, row)
             target.transaction!(db)
             recordSuccess(db)
           })
         } else {
-          Database.use((db) => assertPublicationOwner(db, durableRow(payload.occurrenceID)!))
+          Database.use((db) => assertPublicationOwner(db, row))
           await target.deliver()
           await commitDeliveryTransaction(recordSuccess)
         }
@@ -1165,7 +1172,7 @@ export namespace Bus {
         if (phaseSettled(row, phase)) return
         try {
           const key = phase === "exact" ? payload.type : "*"
-          const targets = [...(state().subscriptions.get(key) ?? [])].map((sub) => ({
+          const targets = matchingSubscriptions(state().subscriptions, key, payload.type).map((sub) => ({
             id: sub.id,
             durable: sub.durable,
             effectContract: sub.effectContract,
@@ -1173,7 +1180,7 @@ export namespace Bus {
             deliver: () => sub.callback(payload),
             ...(sub.transaction ? { transaction: (db: Database.TxOrDb) => sub.transaction!(payload, db) } : {}),
           }))
-          await dispatchDurableTargets(payload, phase, targets)
+          await dispatchDurableTargets(row, payload, phase, targets)
         } catch (error) {
           failures.push(error)
         }
@@ -1181,20 +1188,19 @@ export namespace Bus {
     )
     if (!phaseSettled(row, "global")) {
       try {
-        const targets = GlobalBus.deliveryTargets("event").map((target) => ({
+        const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload }).map((target) => ({
           id: target.id,
           durable: target.durable,
           effectContract: target.effectContract,
           settleFailure: !target.durable,
-          deliver: () => target.deliver({ directory: row.directory, payload }),
+          deliver: target.deliver,
         }))
-        await dispatchDurableTargets(payload, "global", targets)
+        await dispatchDurableTargets(row, payload, "global", targets)
       } catch (error) {
         failures.push(error)
       }
     }
-    const refreshed = durableRow(row.occurrence_id)
-    if (refreshed && !(["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(refreshed, phase))) {
+    if (!(["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(row, phase))) {
       failures.push(new Error(`Durable Bus publication ${row.occurrence_id} has unresolved phases`))
     }
     if (failures.length === 1) throw failures[0]
@@ -1227,7 +1233,7 @@ export namespace Bus {
                 const resumedActive = await Instance.tryProvideActive({
                   directory: owner.directory,
                   fn: async () => {
-                    await executeDurableRow(durableRow(id) ?? row, reservation!.signal)
+                    await executeDurableRow(row, reservation!.signal)
                     return true
                   },
                 })
@@ -1236,7 +1242,7 @@ export namespace Bus {
                 await runWithInitializedIndependentProject({
                   directory: owner.directory,
                   signal: reservation!.signal,
-                  fn: () => executeDurableRow(durableRow(id) ?? row, reservation!.signal),
+                  fn: () => executeDurableRow(row, reservation!.signal),
                 })
               })()
       reservation.settleWith(operation)
@@ -1598,7 +1604,7 @@ export namespace Bus {
 
   export function subscribeAll(
     callback: (event: any) => unknown | Promise<unknown>,
-    options?: { durableID: string; effect: "idempotent_by_occurrence" },
+    options?: { durableID: string; effect: "idempotent_by_occurrence" } | { matches: (type: string) => boolean },
   ) {
     return raw("*", callback, options)
   }
@@ -1729,10 +1735,11 @@ export namespace Bus {
   function raw(
     type: string,
     callback: (event: any) => unknown | Promise<unknown>,
-    options?: { durableID: string; effect: "idempotent_by_occurrence" },
+    scope?: { durableID: string; effect: "idempotent_by_occurrence" } | { matches: (type: string) => boolean },
     transaction?: Subscription["transaction"],
     callbackIdentity: unknown = callback,
   ) {
+    const options = scope && "durableID" in scope ? scope : undefined
     if (options?.durableID === ownerVerifierID)
       throw new TypeError(`${ownerVerifierID} is the host publication validator`)
     log.debug("subscribing", { type })
@@ -1773,6 +1780,7 @@ export namespace Bus {
     const subscription: Subscription = {
       callback,
       callbackIdentity,
+      matches: !options && scope && "matches" in scope ? scope.matches : undefined,
       transaction,
       id: options?.durableID ?? `${runtimeSubscriberPrefix}${++subscriptionSequence}`,
       durable: options !== undefined,

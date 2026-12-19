@@ -11,7 +11,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse } from "../error"
-import { streamProjectSSE } from "../sse"
+import { createSerializedSSEWriter, streamProjectSSE } from "../sse"
 
 const McpAppHostEvent = z
   .object({
@@ -154,7 +154,6 @@ export const InteractiveArtifactRoutes = lazy(() =>
           const finished = new Promise<void>((resolve) => {
             finishStream = resolve
           })
-          let writes = Promise.resolve()
           const cleanup = (closeStream = false) => {
             if (closed) return
             closed = true
@@ -163,26 +162,22 @@ export const InteractiveArtifactRoutes = lazy(() =>
             if (closeStream) stream.close()
             finishStream()
           }
+          const writer = createSerializedSSEWriter(stream, () => cleanup())
           const write = (event: z.output<typeof McpAppHostEvent>) => {
-            writes = writes
-              .then(() => {
-                if (closed) return
-                return stream.writeSSE({ data: JSON.stringify(event) })
-              })
-              .catch(() => cleanup(true))
+            if (!closed) void writer.write(JSON.stringify(event))
           }
           const subscribe = (
             event: typeof MCP.ToolsChanged | typeof MCP.ResourcesChanged | typeof MCP.PromptsChanged,
             type: z.output<typeof McpAppHostEvent>["type"],
           ) => {
             const listener = bind((envelope: { directory?: string; payload: any }) => {
-              if (envelope.directory !== directory) return
-              if (envelope.payload?.type !== event.type) return
               const changedServerID = envelope.payload?.properties?.server
               if (typeof changedServerID !== "string") return
               write({ type, serverID: changedServerID })
             })
-            GlobalBus.on("event", listener)
+            GlobalBus.on("event", listener, {
+              matches: (value) => value.directory === directory && value.payload?.type === event.type,
+            })
             stops.push(() => GlobalBus.off("event", listener))
           }
           try {
@@ -191,14 +186,14 @@ export const InteractiveArtifactRoutes = lazy(() =>
             subscribe(MCP.PromptsChanged, "prompts/list_changed")
             {
               const listener = bind((envelope: { directory?: string; payload: any }) => {
-                if (envelope.directory !== directory) return
-                if (envelope.payload?.type !== McpAppLifecycleChanged.type) return
-                if (envelope.payload?.properties?.sessionID !== sessionID) return
                 const changedArtifactID = envelope.payload?.properties?.artifactID
                 if (typeof changedArtifactID !== "string") return
                 write({ type: "mcp-app.lifecycle_changed", artifactID: changedArtifactID })
               })
-              GlobalBus.on("event", listener)
+              GlobalBus.on("event", listener, {
+                matches: (value) => value.directory === directory && value.payload?.type === McpAppLifecycleChanged.type
+                  && value.payload?.properties?.sessionID === sessionID,
+              })
               stops.push(() => GlobalBus.off("event", listener))
             }
             write({ type: "mcp-app.connected" })
@@ -208,7 +203,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
             }
             stream.onAbort(() => cleanup())
             await finished
-            await writes
+            await writer.idle()
           } finally {
             cleanup()
           }

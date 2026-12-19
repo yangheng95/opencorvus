@@ -3,7 +3,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpCursorTime, HttpQueryLimit } from "../query-schema"
-import { streamGlobalSSE } from "../sse"
+import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
 import {
@@ -621,18 +621,9 @@ export const EngineRoutes = lazy(() =>
             finishStream = resolve
           })
           const buffered: Array<{ sequence: number; liveSequence: number; data: string }> = []
-          let writes = Promise.resolve()
-          const writeData = (data: string) => {
-            writes = writes
-              .then(() => {
-                if (closed) return
-                return stream.writeSSE({ data })
-              })
-              .catch((error) => {
-                cleanup({ closeStream: true, error })
-              })
-            return writes
-          }
+          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
+          let bufferedBytes = 0
           const expireForPeer = async () => {
             const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
             await writeData(JSON.stringify(protocolTaskEvent(event)))
@@ -653,6 +644,8 @@ export const EngineRoutes = lazy(() =>
             }
             const data = JSON.stringify(protocolTaskEvent(event))
             if (!ready) {
+              bufferedBytes += Buffer.byteLength(data)
+              if (!writer.withinCapacity(buffered.length + 1, bufferedBytes)) return
               buffered.push({ sequence: event.sequence, liveSequence: event.liveSequence ?? 0, data })
               return
             }
@@ -693,6 +686,7 @@ export const EngineRoutes = lazy(() =>
             stream.onAbort(() => cleanup())
           const replayed = ProtocolStore.listTaskEventsAfter(taskID, after)
           for (const event of replayed) {
+            if (closed) return
             const data = JSON.stringify(protocolTaskEvent(event))
             cursor = Math.max(cursor, event.sequence)
             await writeData(data)
@@ -707,13 +701,14 @@ export const EngineRoutes = lazy(() =>
               return
             }
             for (const event of liveReplay.events) {
+              if (closed) return
               liveCursor = Math.max(liveCursor, event.liveSequence ?? 0)
               if (conversationTransportEventDisposition(event.type, event.payload) === "omit") continue
               await writeData(JSON.stringify(protocolTaskEvent(event)))
             }
           }
           if (closed) {
-            await writes
+            await writer.idle()
             return
           }
           if (peerChanged) {
@@ -722,7 +717,7 @@ export const EngineRoutes = lazy(() =>
           }
           ready = true
           catchUp()
-          buffered.forEach((item) => {
+          buffered.splice(0).forEach((item) => {
             if (item.sequence > 0) {
               if (item.sequence <= cursor) return
               cursor = Math.max(cursor, item.sequence)
@@ -743,7 +738,7 @@ export const EngineRoutes = lazy(() =>
           )
           await writeData(connData)
           if (closed) {
-            await writes
+            await writer.idle()
             return
           }
             heartbeat = setInterval(
@@ -763,7 +758,7 @@ export const EngineRoutes = lazy(() =>
             )
             heartbeat.unref?.()
             await finished
-            await writes
+            await writer.idle()
           } finally {
             cleanup()
           }

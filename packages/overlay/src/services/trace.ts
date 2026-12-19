@@ -6,6 +6,7 @@
 // explicitly refreshes — backend writes are append-only so a stale cached
 // list is never WRONG, just incomplete.
 
+import { LruCache } from "@opencorvus-ai/util/lru-cache"
 import { apiJson } from "./api"
 
 export interface TraceEvent {
@@ -40,8 +41,9 @@ export type TraceFetchResult =
       error: string
     }
 
-const sessionCache = new Map<string, TraceFetchResult>()
-const taskCache = new Map<string, TraceFetchResult>()
+// The server reads a bounded tail per trace. Share one retention window
+// across Task and Session lookups, including inactive project directories.
+const traces = new LruCache<string, TraceFetchResult>(8)
 
 const EMPTY_RESULT: TraceFetchResult = { ok: true, events: [], traceDir: "", enabled: true }
 
@@ -80,8 +82,8 @@ function tracePath(kind: "session" | "task", id: string, directory: string): str
   return `${kind}/${encodeURIComponent(id)}/trace?${query.toString()}`
 }
 
-function traceCacheKey(directory: string, id: string): string {
-  return `${directory.trim()}:${id}`
+function traceCacheKey(kind: "session" | "task", directory: string, id: string): string {
+  return `${kind}:${directory.trim()}:${id}`
 }
 
 export async function fetchSessionTrace(
@@ -90,15 +92,15 @@ export async function fetchSessionTrace(
 ): Promise<TraceFetchResult> {
   const { sessionID, directory } = input
   if (!sessionID) return EMPTY_RESULT
-  const cacheKey = traceCacheKey(directory, sessionID)
+  const cacheKey = traceCacheKey("session", directory, sessionID)
   if (!opts?.force) {
-    const cached = sessionCache.get(cacheKey)
+    const cached = traces.get(cacheKey)
     if (cached) return cached
   }
   try {
     const data = await apiJson(tracePath("session", sessionID, directory))
     const result = normaliseResult(data)
-    sessionCache.set(cacheKey, result)
+    traces.set(cacheKey, result)
     return result
   } catch (err) {
     console.warn("trace fetch (session) failed", sessionID, err)
@@ -112,15 +114,15 @@ export async function fetchTaskTrace(
 ): Promise<TraceFetchResult> {
   const { taskID, directory } = input
   if (!taskID) return EMPTY_RESULT
-  const cacheKey = traceCacheKey(directory, taskID)
+  const cacheKey = traceCacheKey("task", directory, taskID)
   if (!opts?.force) {
-    const cached = taskCache.get(cacheKey)
+    const cached = traces.get(cacheKey)
     if (cached) return cached
   }
   try {
     const data = await apiJson(tracePath("task", taskID, directory))
     const result = normaliseResult(data)
-    taskCache.set(cacheKey, result)
+    traces.set(cacheKey, result)
     return result
   } catch (err) {
     console.warn("trace fetch (task) failed", taskID, err)
@@ -130,13 +132,12 @@ export async function fetchTaskTrace(
 
 export function invalidateTraceCache(scope?: { directory?: string; sessionID?: string; taskID?: string }) {
   if (!scope) {
-    sessionCache.clear()
-    taskCache.clear()
+    traces.clear()
     return
   }
   if ((scope.sessionID || scope.taskID) && !scope.directory?.trim()) {
     throw new Error("trace cache invalidation requires a task directory")
   }
-  if (scope.directory && scope.sessionID) sessionCache.delete(traceCacheKey(scope.directory, scope.sessionID))
-  if (scope.directory && scope.taskID) taskCache.delete(traceCacheKey(scope.directory, scope.taskID))
+  if (scope.directory && scope.sessionID) traces.delete(traceCacheKey("session", scope.directory, scope.sessionID))
+  if (scope.directory && scope.taskID) traces.delete(traceCacheKey("task", scope.directory, scope.taskID))
 }

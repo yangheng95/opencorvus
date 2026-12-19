@@ -16,11 +16,19 @@ type StreamSSEBind = <Args extends unknown[], Result>(
 
 export type SerializedSSEStream = Pick<SSEStreamingApi, "writeSSE" | "abort" | "aborted">
 
+const MAX_PENDING_FRAMES = 1024
+const MAX_PENDING_BYTES = 8 * 1024 * 1024
+
 export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure: (error: unknown) => void) {
+  let pendingBytes = 0
+  let pendingFrames = 0
+  let failed = false
   let accepting = true
   let tail = Promise.resolve()
 
   const fail = (error: unknown) => {
+    if (failed) return
+    failed = true
     accepting = false
     try {
       onFailure(error)
@@ -34,12 +42,30 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
     }
   }
 
+  // A single snapshot may be larger than the backlog budget. It can be sent
+  // alone. Never queue an unbounded prefix behind a stalled response reader.
+  function withinCapacity(frames: number, bytes: number) {
+    if (!accepting || stream.aborted) return false
+    if (frames <= MAX_PENDING_FRAMES && (frames === 1 || bytes <= MAX_PENDING_BYTES)) return true
+    fail(new Error("Server-Sent Events backlog exceeded connection capacity"))
+    return false
+  }
+
   return {
+    withinCapacity,
     write(data: string) {
-      if (!accepting || stream.aborted) return tail
+      const bytes = Buffer.byteLength(data)
+      if (!withinCapacity(pendingFrames + 1, pendingBytes + bytes)) return tail
+      pendingBytes += bytes
+      pendingFrames++
       // A normal stop drains accepted frames. A failed connection retires the whole queue.
-      tail = tail.then(() => {
-        if (!stream.aborted) return stream.writeSSE({ data })
+      tail = tail.then(async () => {
+        try {
+          if (!stream.aborted) await stream.writeSSE({ data })
+        } finally {
+          pendingBytes -= bytes
+          pendingFrames--
+        }
       }).catch(fail)
       return tail
     },

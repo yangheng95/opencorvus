@@ -38,7 +38,7 @@ import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
 import { errors } from "../error"
 import { Event as ServerEvent } from "../event"
-import { streamGlobalSSE } from "../sse"
+import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { isTaskListProjectionEventType, taskListProtocolEvent } from "./orchestrator"
 
 const WorkLedgerListQuery = z
@@ -351,17 +351,8 @@ export function WorkLedgerRoutes() {
           const finished = new Promise<void>((resolve) => {
             finishStream = resolve
           })
-          let writes = Promise.resolve()
-          const writeData = (data: string) => {
-            writes = writes
-              .then(() => {
-                if (closed) return
-                return stream.writeSSE({ data })
-              })
-              .catch(() => {
-                cleanup({ closeStream: true })
-              })
-          }
+          const writer = createSerializedSSEWriter(stream, () => cleanup())
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
           const readMemoryNotices = ProjectMemory.createNoticeReader()
           const deliverMemoryNotices = () => {
             for (const change of readMemoryNotices()) {
@@ -571,7 +562,7 @@ export function WorkLedgerRoutes() {
               cleanup()
             })
             await finished
-            await writes
+            await writer.idle()
           } finally {
             cleanup()
           }

@@ -43,11 +43,7 @@ const cli = yargs(hideBin(process.argv))
     await Log.init({
       print: process.argv.includes("--print-logs"),
       dev: Installation.isLocal(),
-      level: (() => {
-        if (opts.logLevel) return opts.logLevel as Log.Level
-        if (Installation.isLocal()) return "DEBUG"
-        return "INFO"
-      })(),
+      level: opts.logLevel as Log.Level | undefined,
     })
 
     Log.Default.info("opencorvus.overlay_server", {

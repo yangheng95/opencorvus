@@ -881,14 +881,15 @@ export namespace ProjectMemoryOrganizer {
           }),
         ),
       )
-      const projectConfigListener = (event: { directory?: string; payload?: { type?: string } }) => {
-        if (event.directory !== directory || event.payload?.type !== Config.Event.ProjectChanged.type) return
+      const projectConfigListener = () => {
         Database.immediateTransaction((db) => {
           ProjectMemory.invalidateOrganizerAvailabilityInTransaction(db, { projectID })
           ProjectMemory.requestOrganizationInTransaction(db, { projectID })
         })
       }
-      GlobalBus.on("event", projectConfigListener)
+      GlobalBus.on("event", projectConfigListener, {
+        matches: (event) => event.directory === directory && event.payload?.type === Config.Event.ProjectChanged.type,
+      })
       unsubs.push(() => GlobalBus.off("event", projectConfigListener))
       Database.immediateTransaction((db) => ProjectMemory.requestOrganizationInTransaction(db, { projectID }))
     } catch (error) {

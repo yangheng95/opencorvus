@@ -1,4 +1,5 @@
 import { freezeTree, materialize as materializeFrozen, snapshotAttributes } from "./materialize"
+import { sessionSnapshotExcludes } from "./excludes"
 import { randomUUID } from "node:crypto"
 import path from "path"
 import fs from "fs/promises"
@@ -583,46 +584,6 @@ export namespace Snapshot {
     }
   }
 
-  // Baseline exclude rules layered on top of the user project's own
-  // .gitignore / .git/info/exclude. These are the paths that every modern
-  // language ecosystem treats as disposable build output or dependency cache:
-  // blobs here have no value as a version-history waypoint, and silently
-  // including them is what bloats snapshots from ~1 MB to ~200 MB+.
-  //
-  // The list is intentionally conservative — only well-known directory names
-  // and unambiguous binary extensions. Source material never lives here under
-  // conventional layouts, so false positives are unlikely. If a future
-  // project legitimately wants one of these tracked, it can override via its
-  // own `.git/info/exclude` (negation rules apply the usual gitignore
-  // precedence).
-  const BASELINE_EXCLUDE = [
-    "# --- opencorvus snapshot baseline (auto-managed, do not edit) ---",
-    ".opencorvus/",
-    "node_modules/",
-    "dist/",
-    "build/",
-    "out/",
-    "target/",
-    ".next/",
-    ".nuxt/",
-    ".svelte-kit/",
-    ".turbo/",
-    ".parcel-cache/",
-    ".cache/",
-    ".venv/",
-    "venv/",
-    "__pycache__/",
-    "*.pyc",
-    "coverage/",
-    ".nyc_output/",
-    "*.exe",
-    "*.dll",
-    "*.dylib",
-    "*.pdb",
-    "# --- end baseline ---",
-    "",
-  ].join("\n")
-
   async function readInfo(file: string) {
     return fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return ""
@@ -655,6 +616,6 @@ export namespace Snapshot {
     }
     // Later user rules, including negations, take precedence over the baseline.
     const user = await readInfo(file)
-    await syncInfo(git, "exclude", BASELINE_EXCLUDE + user)
+    await syncInfo(git, "exclude", sessionSnapshotExcludes + user)
   }
 }

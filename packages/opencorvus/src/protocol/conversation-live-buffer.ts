@@ -26,7 +26,11 @@ function identity(event: ConversationEvent) {
 
 /** Complete snapshots supersede prior values, including an intentional final
  * rewrite to shorter text. No text-length heuristic or invented event is used. */
-export function appendConversationLiveEvent<T extends ConversationEvent>(events: T[], event: T): T[] {
+export function appendConversationLiveEvent<T extends ConversationEvent>(
+  events: T[],
+  event: T,
+  onSuperseded?: (event: T) => void,
+): T[] {
   const next = identity(event)
   if (typeof next.sessionID !== "string" || typeof next.messageID !== "string") {
     events.push(event)
@@ -67,7 +71,8 @@ export function appendConversationLiveEvent<T extends ConversationEvent>(events:
   if (supersedes) {
     let retained = 0
     for (const candidate of events) {
-      if (!supersedes(candidate)) events[retained++] = candidate
+      if (supersedes(candidate)) onSuperseded?.(candidate)
+      else events[retained++] = candidate
     }
     events.length = retained
   }

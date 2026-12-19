@@ -3,13 +3,11 @@ import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
 import { randomUUID } from "node:crypto"
 
+type GlobalEvent = { directory?: string; payload: any }
+type GlobalEventFilter = (event: GlobalEvent) => boolean
+
 type GlobalBusEvents = {
-  event: [
-    {
-      directory?: string
-      payload: any
-    },
-  ]
+  event: [GlobalEvent]
 }
 
 const log = Log.create({ service: "global-bus" })
@@ -37,6 +35,7 @@ class GlobalEventBus {
     id: string
     durable: boolean
     effectContract?: "idempotent_by_occurrence"
+    matches?: GlobalEventFilter
     source?: string
   }>()
   private readonly runtimeID = randomUUID()
@@ -56,8 +55,9 @@ class GlobalEventBus {
   on(
     eventName: "event",
     listener: (...args: GlobalBusEvents["event"]) => unknown | Promise<unknown>,
-    options?: { durableID: string; effect: "idempotent_by_occurrence" },
+    subscription?: { durableID: string; effect: "idempotent_by_occurrence" } | { matches: GlobalEventFilter },
   ): this {
+    const options = subscription && "durableID" in subscription ? subscription : undefined
     if (options) {
       if (!options.durableID.trim()) {
         throw new Error("Durable Bus subscription durableID must be non-empty")
@@ -78,6 +78,7 @@ class GlobalEventBus {
       id: options?.durableID ?? `runtime-global:${this.runtimeID}:${++this.sequence}`,
       durable: options !== undefined,
       effectContract: options?.effect,
+      matches: !options && subscription && "matches" in subscription ? subscription.matches : undefined,
       source: new Error().stack
         ?.split("\n")
         .slice(2, 6)
@@ -110,8 +111,16 @@ class GlobalEventBus {
     }
   }
 
+  // Only transient projections can narrow their scope. A durable effect has to
+  // remain discoverable under its original identity during recovery.
+  private matching(eventName: "event", event: GlobalEvent) {
+    return [...this.registrations].filter(
+      (entry) => entry.eventName === eventName && (!entry.matches || entry.matches(event)),
+    )
+  }
+
   async emitAndWait(eventName: "event", ...args: GlobalBusEvents["event"]): Promise<boolean> {
-    const listeners = [...this.registrations].filter((registration) => registration.eventName === eventName)
+    const listeners = this.matching(eventName, args[0])
     const occurrenceID = args[0]?.payload?.occurrenceID
     const deliveryID = randomUUID()
     const pending = typeof occurrenceID === "string"
@@ -157,13 +166,13 @@ class GlobalEventBus {
       )
   }
 
-  deliveryTargets(eventName: "event") {
-    return [...this.registrations].filter((registration) => registration.eventName === eventName).map((registration) => {
+  deliveryTargets(eventName: "event", event: GlobalEvent) {
+    return this.matching(eventName, event).map((registration) => {
       return {
         id: registration.id,
         durable: registration.durable,
         effectContract: registration.effectContract,
-        deliver: (...args: GlobalBusEvents["event"]) => Reflect.apply(registration.callback, this, args),
+        deliver: () => Reflect.apply(registration.callback, this, [event]),
       }
     })
   }

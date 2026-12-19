@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
-import { streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
+import { createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
@@ -1290,21 +1290,12 @@ export const SessionRoutes = lazy(() =>
           const finished = new Promise<void>((resolve) => {
             finishStream = resolve
           })
-          let writes = Promise.resolve()
           let bufferingProtocolEvents = true
           let bufferedProtocolEvents: ProtocolEventView[] = []
           const seenProtocolEventIDs = new Set<string>()
-          const writeData = (data: string) => {
-            writes = writes
-              .then(() => {
-                if (closed) return
-                return stream.writeSSE({ data })
-              })
-              .catch((error) => {
-                cleanup({ closeStream: true, error })
-              })
-            return writes
-          }
+          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
+          let bufferedBytes = 0
           const sessionTreeIDs = new Set([sessionID])
           const ownsSession = (candidate: string) => includeSessionTreeEvent(
             { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
@@ -1312,7 +1303,7 @@ export const SessionRoutes = lazy(() =>
           )
           let inboxRevision: number | undefined
           const receiveProtocolEvent = bind((event: Parameters<typeof protocolSessionEvent>[0]) => {
-            if (!event.sessionID || !ownsSession(event.sessionID)) return
+            if (closed || !event.sessionID || !ownsSession(event.sessionID)) return
             if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
             if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
               const view = event.payload?.view
@@ -1323,7 +1314,11 @@ export const SessionRoutes = lazy(() =>
             if (bufferingProtocolEvents) {
               if (seenProtocolEventIDs.has(event.id)) return
               seenProtocolEventIDs.add(event.id)
-              bufferedProtocolEvents = appendConversationLiveEvent(bufferedProtocolEvents, event)
+              bufferedBytes += Buffer.byteLength(JSON.stringify(event))
+              appendConversationLiveEvent(bufferedProtocolEvents, event, (previous) => {
+                bufferedBytes -= Buffer.byteLength(JSON.stringify(previous))
+              })
+              writer.withinCapacity(seenProtocolEventIDs.size, bufferedBytes)
               return
             }
             void writeData(JSON.stringify(protocolSessionEvent(event)))
@@ -1441,6 +1436,7 @@ export const SessionRoutes = lazy(() =>
               const releaseWrites = bufferedProtocolEvents
                 .splice(0)
                 .map((event) => writeData(JSON.stringify(protocolSessionEvent(event))))
+              bufferedBytes = 0
               seenProtocolEventIDs.clear()
               if (releaseWrites.length > 0) await releaseWrites[releaseWrites.length - 1]
             }
@@ -1490,7 +1486,7 @@ export const SessionRoutes = lazy(() =>
             stream.onAbort(() => cleanup())
             if (!closed) await refresh(true)
             if (closed) {
-              await writes
+              await writer.idle()
               return
             }
             heartbeat = setInterval(
@@ -1521,7 +1517,7 @@ export const SessionRoutes = lazy(() =>
             )
             heartbeat.unref?.()
             await finished
-            await writes
+            await writer.idle()
           } finally {
             cleanup()
           }

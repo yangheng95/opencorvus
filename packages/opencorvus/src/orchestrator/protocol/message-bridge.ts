@@ -1221,7 +1221,6 @@ export function ensureTaskMessageProtocolBridge() {
   // Database lookups (sessionRole etc.) use the main DB, not the worktree's.
   GlobalBus.on("event", (envelope) => {
     envelope.payload?.signal?.throwIfAborted()
-    if (!envelope.payload || !Object.hasOwn(CROSS_INSTANCE_HANDLERS, envelope.payload.type)) return
     const handler = CROSS_INSTANCE_HANDLERS[envelope.payload.type]!
     const props = envelope.payload.properties
     if (!props) return
@@ -1246,5 +1245,5 @@ export function ensureTaskMessageProtocolBridge() {
       (properties, signal) => handler(properties, signal, envelope.payload.occurrenceID),
       envelope.payload.signal,
     )
-  })
+  }, { matches: ({ payload }) => !!payload && Object.hasOwn(CROSS_INSTANCE_HANDLERS, payload.type) })
 }

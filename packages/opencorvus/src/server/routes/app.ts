@@ -16,7 +16,7 @@ import { Env } from "@/runtime/env"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
+import { createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "../sse"
 import { VcsCommitMessageStreamEvent } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
 import { OwnedPromptControllersResponse, errors, namedErrorResponse, badRequestOrNamedErrorResponse } from "../error"
@@ -90,13 +90,12 @@ export function createProjectEventSSEListener(input: {
 }): (event: ProjectEventSSEInput) =>
   | { status: "ignored" }
   | { status: "accepted"; eventType: string } {
-  let writes: Promise<unknown> | undefined
   return (event) => {
     if (event.directory !== input.directory || !event.payload) return { status: "ignored" }
     if (toolProgressSuperseded(event.payload)) return { status: "ignored" }
     const eventType = typeof event.payload.type === "string" ? event.payload.type : ""
     const data = JSON.stringify(event.payload)
-    writes = writes ? writes.then(() => input.write(data)) : Promise.resolve(input.write(data))
+    const writes = input.write(data)
     if (eventType === Bus.InstanceDisposed.type) {
       void writes.then(() => input.closeAfterDelivery())
     }
@@ -1036,18 +1035,8 @@ export function AppRoutes() {
           const finished = new Promise<void>((resolve) => {
             finishStream = resolve
           })
-          let writes = Promise.resolve()
-          const writeData = (data: string) => {
-            writes = writes
-              .then(() => {
-                if (closed) return
-                return stream.writeSSE({ data })
-              })
-              .catch((error) => {
-                cleanup({ closeStream: true, error })
-              })
-            return writes
-          }
+          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
           const listener = bind(
             createProjectEventSSEListener({
               directory,
@@ -1056,12 +1045,12 @@ export function AppRoutes() {
             }),
           )
           try {
-            GlobalBus.on("event", listener)
+            GlobalBus.on("event", listener, { matches: (event) => event.directory === directory })
             unsub = () => GlobalBus.off("event", listener)
 
             await writeData(JSON.stringify(serverEventPayload(ServerEvent.Connected, {})))
             if (closed) {
-              await writes
+              await writer.idle()
               return
             }
 
@@ -1078,7 +1067,7 @@ export function AppRoutes() {
               log.info("event disconnected")
             })
             await finished
-            await writes
+            await writer.idle()
           } finally {
             cleanup()
           }

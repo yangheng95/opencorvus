@@ -62,11 +62,16 @@ export namespace Log {
     attributes: Record<string, any>
   }
 
-  let level: Level = "INFO"
+  const DEFAULT_LEVEL: Level = "INFO"
+  const SEGMENT_BYTES = 8 * 1024 * 1024
+  const KEEP_RECENT = 10
+  const KEEP_SEGMENTS = 2
+  export const retention = `Rotate at ${SEGMENT_BYTES} bytes between records, keeping ${KEEP_SEGMENTS} previous segments. Keep up to ${KEEP_RECENT} recent production files at startup. Development logs are retained separately.`
+  let level: Level = DEFAULT_LEVEL
   let logpath = ""
   let generation = 0
   const stderrDestination = pino.destination(2)
-  let durableDestination: DurableDestination | undefined
+  let durableDestination: ReturnType<typeof rotatingFile> | undefined
   let root = createRootLogger(stderrDestination, level)
   let pendingInitializations = 0
   const pendingRecords: PendingRecord[] = []
@@ -114,7 +119,7 @@ export namespace Log {
     pendingInitializations++
     try {
       await using _lock = await Lock.write("log.lifecycle")
-      const nextLevel = options.level ?? level
+      const nextLevel = options.level ?? DEFAULT_LEVEL
       const logDirectory = directory()
       await fs.mkdir(logDirectory, { recursive: true })
       await flushCurrent()
@@ -127,26 +132,26 @@ export namespace Log {
       // Every JSON record exceeds one byte and still starts writing immediately.
       // A positive threshold also makes SonicBoom's flush callback join writes
       // already in flight; its default zero threshold completes flush eagerly.
-      const nextFileDestination = pino.destination({ dest: nextLogPath, sync: false, mkdir: true, minLength: 1 })
+      const nextFileDestination = await openDestination(nextLogPath)
       try {
-        await destinationReady(nextFileDestination)
+        const file = rotatingFile(nextLogPath, nextFileDestination, (await fs.stat(nextLogPath)).size)
         const nextDestination = options.print
           ? pino.multistream([
-              { stream: nextFileDestination, level: pinoLevel[nextLevel] },
+              { stream: file, level: pinoLevel[nextLevel] },
               { stream: stderrDestination, level: pinoLevel[nextLevel] },
             ])
-          : nextFileDestination
+          : file
         const nextRoot = createRootLogger(nextDestination, nextLevel)
         const previousDestination = durableDestination
 
         level = nextLevel
         logpath = nextLogPath
-        durableDestination = nextFileDestination
+        durableDestination = file
         root = nextRoot
         generation++
-        await closeDestination(previousDestination)
+        await previousDestination?.close()
       } catch (error) {
-        if (durableDestination !== nextFileDestination) nextFileDestination.destroy()
+        if (durableDestination?.current() !== nextFileDestination) nextFileDestination.destroy()
         throw error
       }
     } finally {
@@ -155,7 +160,8 @@ export namespace Log {
     }
   }
 
-  async function destinationReady(destination: DurableDestination) {
+  async function openDestination(filename: string) {
+    const destination = pino.destination({ dest: filename, sync: false, mkdir: true, minLength: 1 })
     await new Promise<void>((resolve, reject) => {
       const cleanup = () => {
         destination.off("ready", onReady)
@@ -172,6 +178,7 @@ export namespace Log {
       destination.once("ready", onReady)
       destination.once("error", onError)
     })
+    return destination
   }
 
   async function closeDestination(destination: DurableDestination | undefined) {
@@ -195,7 +202,92 @@ export namespace Log {
     })
   }
 
-  const KEEP_RECENT = 10
+  function summarizeOversizedRecord(record: string, originalBytes: number) {
+    // Keep the sanitized error, time and subject visible without splitting a
+    // JSON line across files or admitting a single unlimited record.
+    const { level, time, service, logDomain, sessionID, message, data } = JSON.parse(record)
+    const excerpt = (value: unknown) => typeof value === "string" ? value.slice(0, 4096) : undefined
+    return JSON.stringify({
+      level, time, logDomain,
+      service: excerpt(service),
+      sessionID: excerpt(sessionID),
+      message: excerpt(message),
+      data: {
+        truncated: true,
+        originalBytes,
+        error: excerpt(data?.error?.message ?? data?.error ?? data?.err?.message ?? data?.err),
+      },
+    }) + "\n"
+  }
+
+  function rotatingFile(filename: string, destination: DurableDestination, bytes: number) {
+    const segment = (index: number) => index === 0 ? filename : filename.slice(0, -4) + "." + index + ".log"
+    const pending: { records: string[]; bytes: number }[] = []
+    let rotating: Promise<void> | undefined
+
+    async function rotate() {
+      while (pending.length) {
+        // Windows cannot replace an archive that still owns an async write.
+        // Wait for the file's actual close before moving any of the segments.
+        await closeDestination(destination)
+        for (let index = KEEP_SEGMENTS; index > 0; index--) {
+          try {
+            await fs.rename(segment(index - 1), segment(index))
+          } catch (error) {
+            if (!isMissingFile(error) || index === 1) throw error
+          }
+        }
+        destination = await openDestination(filename)
+        const next = pending.shift()!
+        for (const record of next.records) destination.write(record)
+        bytes = next.bytes
+      }
+      rotating = undefined
+    }
+
+    return {
+      current: () => destination,
+      write(record: string) {
+        let size = Buffer.byteLength(record)
+        if (size > SEGMENT_BYTES) {
+          record = summarizeOversizedRecord(record, size)
+          size = Buffer.byteLength(record)
+        }
+        if (!rotating && bytes + size <= SEGMENT_BYTES) {
+          bytes += size
+          return destination.write(record)
+        }
+        // Apply the same retention window to a burst during rotation. A full
+        // queued segment older than every retained file has already expired.
+        let next = pending.at(-1)
+        if (!next || next.bytes + size > SEGMENT_BYTES) {
+          next = { records: [], bytes: 0 }
+          pending.push(next)
+          if (pending.length > KEEP_SEGMENTS + 1) pending.shift()
+        }
+        next.records.push(record)
+        next.bytes += size
+        if (!rotating) {
+          rotating = rotate()
+          // Preserve the rejected operation for flush/close and make a file
+          // failure visible even to a process which never explicitly flushes.
+          void rotating.catch(error => console.error("Log rotation failed", error))
+        }
+        return true
+      },
+      async flush() {
+        if (rotating) await rotating
+        await new Promise<void>((resolve, reject) => {
+          destination.flush((error) => error ? reject(error) : resolve())
+        })
+      },
+      async close() {
+        if (rotating) await rotating
+        await closeDestination(destination)
+      },
+    }
+  }
+
   function productionLogFileName(nextGeneration: number) {
     const timestamp = new Date().toISOString().split(".")[0].replace(/:/g, "")
     return `${timestamp}-${process.pid}-${nextGeneration}.log`
@@ -213,7 +305,7 @@ export namespace Log {
     })
     const stats = await Promise.all(
       files
-        .filter((file) => path.basename(file) !== "dev.log" && file !== logpath)
+        .filter((file) => !/^dev(?:\.\d+)?\.log$/.test(path.basename(file)) && file !== logpath)
         .map(async (file) => {
           const stat = await fs.stat(file).catch((error) => {
             if (isMissingFile(error)) return undefined
@@ -312,7 +404,7 @@ export namespace Log {
     logpath = ""
     root = createRootLogger(stderrDestination, level)
     generation++
-    await closeDestination(previousDestination)
+    await previousDestination?.close()
   }
 
   async function flushCurrent() {
@@ -320,12 +412,7 @@ export namespace Log {
     if (!currentDestination) return
     // File completion belongs to the file destination, not the optional Pino
     // multistream wrapper (which has no asynchronous flush contract).
-    await new Promise<void>((resolve, reject) => {
-      currentDestination.flush((error) => {
-        if (error) reject(error)
-        else resolve()
-      })
-    })
+    await currentDestination.flush()
   }
 
   const TAIL_READ_CHUNK_BYTES = 64 * 1024

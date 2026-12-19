@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { isAbsolute } from "node:path"
 import { validator } from "@/server/validator"
-import { streamGlobalSSE } from "../sse"
+import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
@@ -1570,12 +1570,8 @@ export const GlobalRoutes = lazy(() =>
             finishStream = resolve
           })
           let handler = (_event: any) => {}
-          const writeData = (data: string) => {
-            if (closed) return Promise.resolve()
-            return stream.writeSSE({ data }).catch((error) => {
-              cleanup({ closeStream: true, error })
-            })
-          }
+          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
           handler = bind((event: any) => {
             if (toolProgressSuperseded(event.payload)) return
             void writeData(JSON.stringify(event))
@@ -1599,6 +1595,7 @@ export const GlobalRoutes = lazy(() =>
               log.info("global event disconnected")
             })
             await finished
+            await writer.idle()
           } finally {
             cleanup()
           }

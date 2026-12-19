@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [RSI Gateway 生命周期加固与上下文工程优化方案（Astra 审计与实施）](2026-12-20-rsi-gateway-lifecycle-context-engineering.md)
 - [Server memory and resource optimization](2026-12-20-server-memory-and-resource-optimization.md)
 - [自进化面板极简通俗化重构与悬浮键值图标方案](2026-12-20-rsi-panel-plain-minimal-redesign.md)
 - [OpenCorvus 全仓系统性架构审计、裁决与分波次收敛治理方案](2026-12-19-systemic-coherence-audit-and-consolidation.md)

@@ -1,4 +1,5 @@
 import { Bus } from "@/bus"
+import { lazy } from "@/util/lazy"
 import { PermissionAuthority } from "@/permission/authority"
 import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { ProtocolStore } from "@/protocol/store"
@@ -235,40 +236,40 @@ export function enrichStandaloneSessionTranscript<Parts extends Message.Part[]>(
   })
 }
 
-function mapSessionBusEvent(
-  event: SessionBusEvent,
-  input: { sessionID: string; questionRequest?: Question.Request },
-): SessionMirrorEvent | undefined {
-  const props = event.properties
-  const sessionID = sessionBusEventSessionID(event)
-  if (!sessionID) return
-  if (sessionID !== input.sessionID) return
+type ProjectSessionEvent = (
+  sessionID: string,
+  props: Record<string, unknown>,
+  questionRequest?: Question.Request,
+) => SessionMirrorEvent
 
-  if (event.type === Session.Event.Diff.type) {
+// The projection table is also the subscription scope. Resolve the definitions
+// after module initialization because Session itself uses the protocol store.
+const projections = lazy((): Record<string, ProjectSessionEvent> => ({
+  [Session.Event.Diff.type]: (sessionID, props) => {
     const payload = stampSessionEventPayload(sessionID, props)
     return {
       type: "session.diff",
       summary: "Session diff updated",
       payload,
     }
-  }
-  if (event.type === Session.Event.ConfigChanged.type) {
+  },
+  [Session.Event.ConfigChanged.type]: (sessionID, props) => {
     const payload = stampSessionEventPayload(sessionID, props)
     return {
       type: "config.changed",
       summary: "Session config changed",
       payload,
     }
-  }
-  if (event.type === SessionInbox.Event.Updated.type) {
+  },
+  [SessionInbox.Event.Updated.type]: (sessionID, props) => {
     const payload = stampSessionEventPayload(sessionID, props)
     return {
       type: "session.inbox.updated",
       summary: "Session inbox updated",
       payload,
     }
-  }
-  if (event.type === PermissionAuthority.Event.Asked.type) {
+  },
+  [PermissionAuthority.Event.Asked.type]: (sessionID, props) => {
     const request = PermissionAuthority.Request.parse(props)
     const payload = stampSessionEventPayload(sessionID, props, permissionRequestOrderKey(request))
     return {
@@ -276,8 +277,8 @@ function mapSessionBusEvent(
       summary: `Permission requested: ${String(props.toolName ?? "")}`.trim(),
       payload,
     }
-  }
-  if (event.type === PermissionAuthority.Event.Replied.type) {
+  },
+  [PermissionAuthority.Event.Replied.type]: (sessionID, props) => {
     const input = PermissionAuthority.Event.Replied.properties.parse(props)
     const facts = Database.use((db) => readPermissionRequestFacts(db, input.requestID))
     if (!facts?.authority || facts.request.sessionID !== sessionID || facts.decision !== input.decision)
@@ -295,55 +296,63 @@ function mapSessionBusEvent(
       summary: `Permission decision: ${String(props.decision ?? "")}`.trim(),
       payload,
     }
-  }
-  if (event.type === PermissionAuthority.Event.Terminated.type) {
+  },
+  [PermissionAuthority.Event.Terminated.type]: (sessionID, props) => {
     return {
       type: "permission.terminated",
       summary: "Permission " + String(props.status),
       payload: stampSessionEventPayload(sessionID, props),
     }
-  }
-  if (event.type === Question.Event.Asked.type) {
+  },
+  [Question.Event.Asked.type]: (sessionID, props) => {
     const payload = stampSessionEventPayload(sessionID, props, questionRequestOrderKey(props))
     return {
       type: "question.asked",
       summary: "Question requested",
       payload,
     }
-  }
-  if (event.type === Question.Event.Replied.type) {
-    const payload = questionResponsePayload(sessionID, props, input.questionRequest)
+  },
+  [Question.Event.Replied.type]: (sessionID, props, questionRequest) => {
+    const payload = questionResponsePayload(sessionID, props, questionRequest)
     return {
       type: "question.replied",
       summary: "Question answered",
       payload,
     }
-  }
-  if (event.type === Question.Event.Rejected.type) {
-    const payload = questionResponsePayload(sessionID, props, input.questionRequest)
+  },
+  [Question.Event.Rejected.type]: (sessionID, props, questionRequest) => {
+    const payload = questionResponsePayload(sessionID, props, questionRequest)
     return {
       type: "question.rejected",
       summary: "Question rejected",
       payload,
     }
-  }
-  if (event.type === Question.Event.Expired.type) {
-    const payload = questionResponsePayload(sessionID, props, input.questionRequest)
+  },
+  [Question.Event.Expired.type]: (sessionID, props, questionRequest) => {
+    const payload = questionResponsePayload(sessionID, props, questionRequest)
     return {
       type: "question.expired",
       summary: "Question deadline expired",
       payload,
     }
-  }
-  if (event.type === Question.Event.Abandoned.type) {
-    const payload = questionResponsePayload(sessionID, props, input.questionRequest)
+  },
+  [Question.Event.Abandoned.type]: (sessionID, props, questionRequest) => {
+    const payload = questionResponsePayload(sessionID, props, questionRequest)
     return {
       type: "question.abandoned",
       summary: "Question abandoned by infrastructure",
       payload,
     }
-  }
-  return
+  },
+}))
+
+function mapSessionBusEvent(
+  event: SessionBusEvent,
+  input: { sessionID: string; questionRequest?: Question.Request },
+): SessionMirrorEvent | undefined {
+  const sessionID = sessionBusEventSessionID(event)
+  if (!sessionID || sessionID !== input.sessionID || !Object.hasOwn(projections(), event.type)) return
+  return projections()[event.type]!(sessionID, event.properties, input.questionRequest)
 }
 
 function shouldMirrorSessionScopedStream(sessionID: string): boolean {
@@ -452,7 +461,7 @@ export function ensureSessionProtocolBridge(): void {
     const sessionID = sessionBusEventSessionID(event)
     if (!sessionID) return
     await mirrorSessionBusEvent(event, sessionID)
-  })
+  }, { matches: (type) => Object.hasOwn(projections(), type) })
   Bus.subscribe(Bus.InstanceDisposed, (event) => {
     initializedLocalDirectories.delete(event.properties.directory)
   })
