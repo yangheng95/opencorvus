@@ -54,6 +54,10 @@ try {
     const takeover = await routes.request("/browser/bs_alpha/takeover?" + scope, { method: "POST" })
     const remoteChange = await nextChange()
     const evaluation = await operator("eval", { expression: '"' + "界".repeat(15_998) + '"' })
+    const nativeViewport = await operator("viewport", { reset: true })
+    const attach = await routes.request("/browser/bs_alpha/tabs/attach?" + scope, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ browserTabId: 17 }),
+    })
     const input = await routes.request("/browser/bs_alpha/input?" + scope, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tabId: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } }),
@@ -86,7 +90,7 @@ try {
     if (!claim.acquired) throw new Error("Expected peer to own the new session")
     return {
       list: await list.json(), takeover: await takeover.json(), input: await input.json(),
-      devtools: await devtools.json(), inspect, cleared, evaluation,
+      devtools: await devtools.json(), inspect, cleared, evaluation, nativeViewport, attached: await attach.json(),
       mismatch: [mismatch.status, await mismatch.json()],
       computer: [computer.status, await computer.json()],
       frame, initial, remoteChange, localChange, retiredSessionID: retiring.id,

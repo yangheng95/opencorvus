@@ -103,6 +103,10 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
         expect(params.selector).toBe("#标题")
         return { ...page, found: false }
       }
+      if (method === "set_viewport") {
+        expect(params.viewport).toEqual({ reset: true })
+        return { ...page, viewport: { width: 1300, height: 815 } }
+      }
       if (method === "devtools_clear") {
         expect(host.getOwnership("bs_alpha")?.ownership).toBe("agent")
         return { session_id: page.session_id, tab_id: page.tab_id, cleared: params.scope }
@@ -123,6 +127,9 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
     const cancelled = Promise.withResolvers<void>()
     const routes = new Hono().route("/browser", BrowserRoutes()).route("/computer", ComputerRoutes())
     const dispatch = (request: Request) => Instance.provide({ directory: project.path, fn: async () => {
+      if (new URL(request.url).pathname === "/browser/bs_alpha/tabs/attach") {
+        return Response.json({ method: request.method, owner: new URL(request.url).searchParams.get("sessionID"), body: await request.json() })
+      }
       if (new URL(request.url).pathname === "/browser/bs_alpha/stream") {
         return new Response(new ReadableStream({
           start(controller) { controller.enqueue(new TextEncoder().encode("event: ready\ndata: first\n\n")) },
@@ -141,6 +148,8 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
         devtools: { tabId: "tab_docs", pageErrors: [], perf: { loadMs: 30 } },
         inspect: { tabId: "tab_docs", found: false }, cleared: { tabId: "tab_docs", cleared: "console" },
         evaluation: { tabId: "tab_docs", ok: true, valuePreview: "界", ownership: "human" },
+        nativeViewport: { tabId: "tab_docs", viewport: { width: 1300, height: 815 } },
+        attached: { method: "POST", owner: session.id, body: { browserTabId: 17 } },
         takeover: { sessionId: "bs_alpha", ownership: "human" },
         input: { sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", ownership: "human", canGoBack: true },
         mismatch: [400, { data: { message: "Browser session not found in this conversation." } }],

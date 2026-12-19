@@ -12,6 +12,7 @@ import {
   BrowserOperatorOpen,
   BrowserOperatorInput,
   BrowserOperatorNewTab,
+  BrowserOperatorAttachTab,
   BrowserOperatorViewport,
   BrowserOperatorScreenshot,
   BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput,
@@ -33,6 +34,7 @@ import {
 } from "./protocol"
 import { parsePngDimensions } from "./execution"
 import { BrowserExtensionRelay } from "./extension-relay"
+import { ExtensionBundle } from "./extension-bundle"
 import { assertBrowserUrlAllowed, isLoopbackHost, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 
@@ -78,6 +80,32 @@ function browserStatus(state: BrowserOwnershipState) {
     ...(state.mode && { mode: state.mode }),
     ownership: state.ownership,
     fresh_observation_required: state.freshObservationRequired === true,
+  }
+}
+
+function availableTabs(config: BrowserUseConfig) {
+  const status = BrowserExtensionRelay.available(config)
+  const rank = (tab: { active: boolean; focused?: boolean }) => tab.active ? (tab.focused ? 2 : 1) : 0
+  const tabs = status && !status.paused ? status.tabs.sort((a, b) =>
+    Number(!!a.discarded) - Number(!!b.discarded) || rank(b) - rank(a) ||
+    (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0)) : []
+  return { status, tabs }
+}
+
+async function browserEnvironment(config: BrowserUseConfig) {
+  const installed = await ExtensionBundle.installed()
+  const { status, tabs } = availableTabs(config)
+  return {
+    configured_mode: config.mode,
+    extension: {
+      installed, connected: !!status?.connected, paused: !!status?.paused,
+      browser_name: status?.browserName ?? null, tab_count: status?.tabCount ?? 0,
+    },
+    ...(status?.connected && !status.paused && {
+      available_browser_tabs: tabs.slice(0, 50).map(({ id, title, url, active, discarded, attached }) => ({
+        browser_tab_id: id, title: title.slice(0, 300), url: url.slice(0, 2048), active, discarded: !!discarded, attached,
+      })),
+    }),
   }
 }
 
@@ -193,12 +221,19 @@ export class BrowserUseService {
       this.assertEnabled(config)
       const ownerKey = ownerKeyForSession(ownerSessionID)
       const resolvedMode = params.mode ?? config.mode
-      const ticket = resolvedMode === "extension" ? BrowserExtensionRelay.connect() : undefined
+      let browserTabId = params.browser_tab_id
+      if (browserTabId !== undefined) {
+        if (resolvedMode !== "extension") throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Real tabs require extension mode.")
+        BrowserExtensionRelay.assertTab(browserTabId, config)
+      } else if (resolvedMode === "extension" && !params.url) {
+        browserTabId = availableTabs(config).tabs.find(tab => !tab.discarded)?.id
+      }
+      const ticket = resolvedMode === "extension" ? BrowserExtensionRelay.connect(config) : undefined
       let result: Record<string, unknown>
       try {
-        if (params.url) assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
+        if (params.url && !browserTabId) assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
         result = await this.host.request(ownerKey, "session", {
-          ...params, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
+          ...params, browser_tab_id: browserTabId, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
           _cdpEndpoint: ticket?.endpoint ?? config.cdp_endpoint, _cdpHeaders: ticket?.headers,
         }, signal)
       } finally {
@@ -225,7 +260,7 @@ export class BrowserUseService {
     params: BrowserSessionParams,
     options?: { config?: Config.Info; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string> },
   ): Promise<BrowserToolExecutionResult> {
-    const write = params.action === "close" || params.action === "select" || params.action === "new_tab" ||
+    const write = params.action === "close" || params.action === "select" || params.action === "new_tab" || params.action === "attach_tab" ||
       (params.action === "storage" && params.storage_op === "import")
     let signal = write || (params.session_id && params.action !== "open" && params.action !== "status")
       ? this.host.bindSession(params.session_id ?? "", ownerSessionID, write, options?.signal)
@@ -233,6 +268,7 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
+    if (params.action === "attach_tab") this.assertAttach(params.session_id!, params.browser_tab_id, config)
     if (params.action === "new_tab" && params.url) {
       assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
     }
@@ -255,7 +291,7 @@ export class BrowserUseService {
         const sessions = this.host.listSessionsForConversation(ownerSessionID).map(browserStatus)
         return {
           title: "Browser session status",
-          output: JSON.stringify({ sessions }, null, 2),
+          output: JSON.stringify({ sessions, ...await browserEnvironment(config) }, null, 2),
           metadata: { browser: { action: "status", count: sessions.length } },
         }
       }
@@ -274,7 +310,7 @@ export class BrowserUseService {
     if (params.action === "close" && params.session_id && result.closed === true) {
       this.host.unregisterSessionOwnership(params.session_id)
     }
-    if (!signal?.aborted && params.session_id && (params.action === "new_tab" || params.action === "select" || result.closed_tab_id)) {
+    if (!signal?.aborted && params.session_id && (params.action === "new_tab" || params.action === "attach_tab" || params.action === "select" || result.closed_tab_id)) {
       this.host.updateSessionMetadata(params.session_id, {
         url: typeof result.url === "string" ? result.url : undefined,
         title: typeof result.title === "string" ? result.title : undefined,
@@ -305,11 +341,18 @@ export class BrowserUseService {
   }
 
   async operatorOpen(ownerSessionID: string, input: z.infer<typeof BrowserOperatorOpen>) {
-    const { headless = true, ownership = "human", mode = "isolated", url, viewport } = BrowserOperatorOpen.parse(input)
-    const { result } = await this.openSession(ownerSessionID, { action: "open", mode, url, viewport }, {
+    const { headless = true, ownership = "human", mode = "isolated", url, viewport, browserTabId } = BrowserOperatorOpen.parse(input)
+    const { result } = await this.openSession(ownerSessionID, { action: "open", mode, url, viewport, browser_tab_id: browserTabId }, {
       headless, ownership, trustedLoopbackOrigins: operatorOrigins(url),
     })
     return this.operatorTabsResult(result)
+  }
+
+  private assertAttach(id: string, tabId: unknown, config: BrowserUseConfig) {
+    if (this.host.getOwnership(id)?.mode !== "extension")
+      throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Real tabs require extension mode.")
+    if (typeof tabId !== "number") throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "attach_tab requires browser_tab_id.")
+    BrowserExtensionRelay.assertTab(tabId, config)
   }
 
   private async operatorRequest(
@@ -320,6 +363,7 @@ export class BrowserUseService {
     const key = this.host.ownerKeyForBrowserSession(id, owner)
     const config = await resolveBrowserConfig()
     this.assertEnabled(config)
+    if (params.action === "attach_tab") this.assertAttach(id, params.browser_tab_id, config)
     if (url) assertBrowserUrlAllowed(url, config, { trustedLoopbackOrigins: operatorOrigins(url) })
     const state = this.host.getOwnership(id)
     if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
@@ -374,6 +418,12 @@ export class BrowserUseService {
   async operatorNewTab(id: string, input: z.infer<typeof BrowserOperatorNewTab>, owner?: string) {
     const { url } = BrowserOperatorNewTab.parse(input)
     const { raw } = await this.operatorRequest(id, owner, "session", { action: "new_tab", url }, url)
+    return this.operatorTabsResult(raw)
+  }
+
+  async operatorAttachTab(id: string, input: z.infer<typeof BrowserOperatorAttachTab>, owner?: string) {
+    const { browserTabId } = BrowserOperatorAttachTab.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "session", { action: "attach_tab", browser_tab_id: browserTabId })
     return this.operatorTabsResult(raw)
   }
 

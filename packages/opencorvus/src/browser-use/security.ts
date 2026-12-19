@@ -44,23 +44,23 @@ export function normalizeOrigin(rawUrl: string): string {
   return parsed.origin.toLowerCase()
 }
 
-function originMatchesRule(origin: string, hostname: string, rule: string): boolean {
-  const trimmed = rule.trim().toLowerCase()
-  if (!trimmed) return false
-  if (trimmed === "*") return true
-  if (trimmed.includes("://")) {
-    try {
-      return normalizeOrigin(trimmed) === origin
-    } catch {
-      return trimmed === origin
-    }
+export type OriginPolicy = Pick<BrowserUseConfig, "allowed_origins" | "blocked_origins">
+
+// Also embedded in the extension to recheck a tab just before physical attachment.
+export function browserOriginDecision(url: URL, policy: OriginPolicy) {
+  if (url.href === "about:blank") return "default"
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  const originMatchesRule = (rule: string) => {
+    const trimmed = rule.trim().toLowerCase()
+    if (!trimmed) return false
+    if (trimmed === "*") return true
+    if (trimmed.includes("://")) return URL.canParse(trimmed) && new URL(trimmed).origin === url.origin
+    if (!trimmed.startsWith("*.")) return host === trimmed
+    return host === trimmed.slice(2) || host.endsWith(trimmed.slice(1))
   }
-  const normalizedHost = stripBrackets(hostname.toLowerCase())
-  if (trimmed.startsWith("*.")) {
-    const suffix = trimmed.slice(2)
-    return normalizedHost === suffix || normalizedHost.endsWith(`.${suffix}`)
-  }
-  return normalizedHost === trimmed
+  if (policy.blocked_origins.some(originMatchesRule)) return "blocked"
+  if (!policy.allowed_origins.length) return "default"
+  return policy.allowed_origins.some(originMatchesRule) ? "allowed" : "outside"
 }
 
 export function assertBrowserUrlAllowed(
@@ -93,18 +93,15 @@ export function assertBrowserUrlAllowed(
   const origin = parsed.origin.toLowerCase()
   const hostname = parsed.hostname.toLowerCase()
 
-  const explicitlyAllowed =
-    config.allowed_origins.length > 0 &&
-    config.allowed_origins.some((rule) => originMatchesRule(origin, hostname, rule))
-
-  if (config.blocked_origins.some((rule) => originMatchesRule(origin, hostname, rule))) {
+  const decision = browserOriginDecision(parsed, config)
+  if (decision === "blocked") {
     throw new BrowserUseError("BROWSER_ORIGIN_BLOCKED", `Navigation to blocked origin ${origin} was refused by policy.`, {
       url: parsed.href,
       origin,
     })
   }
 
-  if (config.allowed_origins.length > 0 && !explicitlyAllowed) {
+  if (decision === "outside") {
     throw new BrowserUseError(
       "BROWSER_ORIGIN_BLOCKED",
       `Origin ${origin} is outside browser.allowed_origins policy.`,
@@ -114,7 +111,7 @@ export function assertBrowserUrlAllowed(
 
   const trustedLoopback = options?.trustedLoopbackOrigins?.has(origin) === true && isLoopbackHost(hostname)
 
-  if (!config.allow_private_network && !explicitlyAllowed && !trustedLoopback && isPrivateOrLoopbackHost(hostname)) {
+  if (!config.allow_private_network && decision !== "allowed" && !trustedLoopback && isPrivateOrLoopbackHost(hostname)) {
     throw new BrowserUseError(
       "BROWSER_SSRF_BLOCKED",
       `Blocked private or loopback host ${hostname}. Enable browser.allow_private_network or explicitly allowlist ${origin}.`,

@@ -581,18 +581,19 @@ describe("Next-Gen Native Browser Use contract", () => {
     const service = new BrowserUseService(host)
     const status = async () => service.session("owner", { action: "status" }, { config: {} })
     host.registerSessionOwnership("bs_c", "other", "session:other", { mode: "isolated" })
-    expect(JSON.parse((await status()).output)).toEqual({ sessions: [] })
+    expect(JSON.parse((await status()).output)).toMatchObject({
+      sessions: [], configured_mode: "isolated",
+      extension: { installed: expect.any(Boolean), connected: false, paused: false, browser_name: null, tab_count: 0 },
+    })
     host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
     host.registerSessionOwnership("bs_b", "owner", "session:owner", { mode: "attached_chrome" })
     await service.takeover("bs_b")
     const result = await status()
     expect(result.metadata).toEqual({ browser: { action: "status", count: 2 } })
-    expect(JSON.parse(result.output)).toEqual({
-      sessions: [
-        { session_id: "bs_a", mode: "isolated", ownership: "agent", fresh_observation_required: false },
-        { session_id: "bs_b", mode: "attached_chrome", ownership: "human", fresh_observation_required: false },
-      ],
-    })
+    expect(JSON.parse(result.output).sessions).toEqual([
+      { session_id: "bs_a", mode: "isolated", ownership: "agent", fresh_observation_required: false },
+      { session_id: "bs_b", mode: "attached_chrome", ownership: "human", fresh_observation_required: false },
+    ])
     await host.dispose()
   })
 
@@ -619,14 +620,14 @@ describe("Next-Gen Native Browser Use contract", () => {
     const returned = { ...agent, fresh_observation_required: true }
     await service.takeover("bs_a")
     expect(await status("bs_a")).toEqual({ ...human, ...pages })
-    expect(await status()).toEqual({ sessions: [human] })
+    expect((await status()).sessions).toEqual([human])
     await service.returnControl("bs_a")
     expect(await status("bs_a")).toEqual({ ...returned, ...pages })
     await observe("background")
-    expect(await status()).toEqual({ sessions: [returned] })
+    expect((await status()).sessions).toEqual([returned])
     await observe("selected")
     expect(await status("bs_a")).toEqual({ ...agent, ...pages })
-    expect(await status()).toEqual({ sessions: [agent] })
+    expect((await status()).sessions).toEqual([agent])
     host.unregisterSessionOwnership("bs_a")
     expect(await status("bs_a")).toEqual({ session_id: "bs_a", found: false, sessions: [] })
     await host.dispose()

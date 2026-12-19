@@ -16,7 +16,7 @@ import { createInProcessRequest, IN_PROCESS_BASE_URL } from "./in-process-client
 
 import {
   BROWSER_RPC_TIMEOUT_MS, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen,
-  BrowserOperatorScreenshot, BrowserOperatorViewport,
+  BrowserOperatorScreenshot, BrowserOperatorViewport, BrowserOperatorAttachTab,
   BROWSER_EXPRESSION_LIMIT, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput,
 } from "@/browser-use/protocol"
 
@@ -27,6 +27,7 @@ const BrowserCommand = z.discriminatedUnion("action", [
   BrowserSessionPath.extend({ action: z.literal("close") }),
   BrowserSessionPath.extend({ action: z.literal("tabs") }),
   BrowserSessionPath.extend({ action: z.literal("newTab"), body: BrowserOperatorNewTab }),
+  BrowserSessionPath.extend({ action: z.literal("attachTab"), body: BrowserOperatorAttachTab }),
   BrowserTabPath.extend({ action: z.literal("selectTab") }),
   BrowserTabPath.extend({ action: z.literal("closeTab") }),
   BrowserSessionPath.extend({ action: z.literal("input"), body: BrowserOperatorInput }),
@@ -90,6 +91,7 @@ function operatorPath(command: BrowserCommand) {
   const root = "browser/" + command.browserSessionID + "/"
   switch (command.action) {
     case "newTab": return root + "tabs"
+    case "attachTab": return root + "tabs/attach"
     case "selectTab": return root + "tabs/" + command.tabId + "/select"
     case "closeTab": return root + "tabs/" + command.tabId
     case "devtoolsClear": return root + "devtools/clear"

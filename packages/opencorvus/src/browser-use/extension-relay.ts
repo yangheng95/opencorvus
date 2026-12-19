@@ -1,8 +1,9 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { z } from "zod"
 import { ExtensionBundle, extensionAddresses, EXTENSION_SOCKET } from "./extension-bundle"
-import { CdpCommand, ExtensionCdp, ExtensionTab } from "./extension-cdp"
-import { BrowserUseError } from "./protocol"
+import { CdpCommand, ExtensionCdpClient, ExtensionTab, PhysicalTabPool, controllable } from "./extension-cdp"
+import type { OriginPolicy } from "./security"
+import { BrowserUseError, DEFAULT_BROWSER_USE_CONFIG } from "./protocol"
 
 export { EXTENSION_SOCKET }
 export const CDP_SOCKET = "/global/browser-extension/cdp"
@@ -56,7 +57,9 @@ class Peer {
   readonly connectedAt = Date.now()
   private id = 0
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
-  cdp?: { model: ExtensionCdp; socket: Channel }
+  readonly clients = new Map<Channel, ExtensionCdpClient>()
+  readonly pool: PhysicalTabPool
+  private closed = false
   private watchdog: ReturnType<typeof setTimeout> = setTimeout(
     () => this.socket.close(4000, "Heartbeat expired"),
     65000,
@@ -64,10 +67,16 @@ class Peer {
 
   constructor(
     readonly socket: Channel,
-    readonly info: Omit<z.infer<typeof Hello>, "token">,
-  ) {}
+    readonly info: Omit<z.infer<typeof Hello>, "token" | "tabs">,
+    tabs: z.infer<typeof ExtensionTab>[],
+    serverUrl: string,
+  ) {
+    this.pool = new PhysicalTabPool(serverUrl, this.request)
+    this.pool.update(tabs)
+  }
 
   request = (method: string, params: Record<string, unknown>) => {
+    if (this.closed) return Promise.reject(new Error("Browser extension disconnected"))
     const id = ++this.id
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -103,28 +112,29 @@ class Peer {
         break
       }
       case "tabs_changed":
-        this.info.tabs = message.tabs
         this.info.paused = message.paused
         if (message.paused) this.closeCdp()
-        else this.cdp?.model.update(message.tabs)
+        this.pool.update(message.tabs)
         break
       case "event":
-        this.cdp?.model.event(message.tabId, message.childSessionId, message.method, message.params)
+        this.pool.event(message.tabId, message.childSessionId, message.method, message.params)
         break
       case "detached":
-        this.cdp?.model.detached(message.tabId)
+        this.pool.detached(message.tabId)
         break
     }
   }
 
   closeCdp() {
-    const client = this.cdp
-    this.cdp = undefined
-    client?.model.close()
-    client?.socket.close(1000, "Control ended")
+    for (const [socket, client] of this.clients) {
+      this.clients.delete(socket)
+      void client.close()
+      socket.close(1000, "Control ended")
+    }
   }
 
   close(replaced: boolean) {
+    this.closed = true
     clearTimeout(this.watchdog)
     this.closeCdp()
     for (const call of this.pending.values()) call.reject(new Error("Browser extension disconnected"))
@@ -147,7 +157,7 @@ export function localRelayRequest(request: Request, server: Pick<Bun.Server<unkn
 export class BrowserExtensionRelay {
   private static active?: BrowserExtensionRelay
   private readonly waiting = new Set<Channel>()
-  private readonly tickets = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly tickets = new Map<string, { timer: ReturnType<typeof setTimeout>; policy: OriginPolicy }>()
   private peer?: Peer
   private disposed = false
   readonly bundle: ExtensionBundle
@@ -156,7 +166,20 @@ export class BrowserExtensionRelay {
     this.bundle = new ExtensionBundle(port)
   }
 
-  static connect() {
+  static available(policy: OriginPolicy) {
+    return this.active?.status(policy)
+  }
+
+  static assertTab(id: number, policy: OriginPolicy) {
+    const peer = this.active?.peer
+    if (!peer || peer.info.paused) throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Real browser unavailable.")
+    const tab = peer.pool.tab(id)
+    if (!tab) throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "Real browser tab not found.")
+    if (!controllable(tab.url, peer.pool.serverUrl, policy))
+      throw new BrowserUseError("BROWSER_ORIGIN_BLOCKED", "Real browser tab blocked by policy.")
+  }
+
+  static connect({ allowed_origins, blocked_origins }: OriginPolicy) {
     const relay = this.active
     if (!relay?.peer || relay.peer.info.paused) {
       throw new BrowserUseError(
@@ -168,16 +191,16 @@ export class BrowserExtensionRelay {
     }
     const token = randomBytes(32).toString("hex")
     const revoke = () => {
-      clearTimeout(relay.tickets.get(token))
+      clearTimeout(relay.tickets.get(token)?.timer)
       relay.tickets.delete(token)
     }
-    relay.tickets.set(token, setTimeout(revoke, 30000))
+    relay.tickets.set(token, { timer: setTimeout(revoke, 30000), policy: { allowed_origins, blocked_origins } })
     return { endpoint: `ws://127.0.0.1:${relay.port}${CDP_SOCKET}`, headers: { [header]: token }, revoke }
   }
 
-  status() {
+  status(policy: OriginPolicy = DEFAULT_BROWSER_USE_CONFIG) {
     const info = this.peer?.info
-    const tabs = info?.tabs ?? []
+    const tabs = this.peer?.pool.available(policy) ?? []
     return {
       connected: !!info,
       paused: info?.paused ?? false,
@@ -192,7 +215,7 @@ export class BrowserExtensionRelay {
   }
 
   private revokeTickets() {
-    for (const timer of this.tickets.values()) clearTimeout(timer)
+    for (const { timer } of this.tickets.values()) clearTimeout(timer)
     this.tickets.clear()
   }
 
@@ -228,7 +251,7 @@ export class BrowserExtensionRelay {
     const authenticate = async (data: string | Buffer) => {
       const hello = Hello.safeParse(parse(data))
       if (!hello.success) return fail()
-      const { token, ...info } = hello.data
+      const { token, tabs, ...info } = hello.data
       await this.bundle.exclusive(async () => {
         const expected = await this.bundle.readToken()
         if (!this.waiting.has(socket) || this.disposed) return
@@ -237,7 +260,7 @@ export class BrowserExtensionRelay {
         this.waiting.delete(socket)
         BrowserExtensionRelay.active?.disconnect(true)
         BrowserExtensionRelay.active = this
-        this.peer = peer = new Peer(socket, info)
+        this.peer = peer = new Peer(socket, info, tabs, extensionAddresses(this.port).serverUrl)
         socket.send('{"type":"ready"}')
       })
     }
@@ -269,21 +292,21 @@ export class BrowserExtensionRelay {
     }
   }
 
-  private cdpOwner(peer: Peer): RelaySocketOwner {
+  private cdpOwner(peer: Peer, policy: OriginPolicy): RelaySocketOwner {
     let socket: Channel
-    let model: ExtensionCdp
+    let model: ExtensionCdpClient
     const emit = (message: object) => {
-      if (peer.cdp?.socket === socket) socket.send(JSON.stringify(message))
+      if (peer.clients.has(socket)) socket.send(JSON.stringify(message))
     }
     return {
       open: (channel) => {
         socket = channel
-        if (this.peer !== peer || peer.cdp || peer.info.paused) return socket.close(1008, "Control unavailable")
-        model = new ExtensionCdp(extensionAddresses(this.port).serverUrl, peer.info.userAgent, peer.request, emit)
-        peer.cdp = { model, socket }
+        if (this.peer !== peer || peer.info.paused) return socket.close(1008, "Control unavailable")
+        model = new ExtensionCdpClient(peer.pool, peer.info.userAgent, policy, emit)
+        peer.clients.set(socket, model)
       },
       message: (data) => {
-        if (peer.cdp?.socket !== socket) return
+        if (!peer.clients.has(socket)) return
         const request = CdpCommand.safeParse(parse(data))
         if (!request.success) return socket.close(1008, "Invalid CDP message")
         const { id, sessionId } = request.data
@@ -298,7 +321,7 @@ export class BrowserExtensionRelay {
         )
       },
       close: () => {
-        if (peer.cdp?.socket === socket) peer.closeCdp()
+        if (peer.clients.delete(socket)) void model.close()
       },
       drain() {},
     }
@@ -325,10 +348,10 @@ export class BrowserExtensionRelay {
       if (origin !== null || !token || !this.tickets.has(token) || !this.peer || this.peer.info.paused) {
         return new Response(null, { status: 401 })
       }
-      clearTimeout(this.tickets.get(token))
+      const { timer, policy } = this.tickets.get(token)!
+      clearTimeout(timer)
       this.tickets.delete(token)
-      if (this.peer.cdp) return new Response(null, { status: 409 })
-      data = this.cdpOwner(this.peer)
+      data = this.cdpOwner(this.peer, policy)
     }
     if (!server.upgrade(request, { data })) return new Response(null, { status: 400 })
   }

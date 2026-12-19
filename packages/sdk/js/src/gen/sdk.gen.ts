@@ -20,6 +20,8 @@ import type {
   AuthRemoveResponses,
   AuthSetErrors,
   AuthSetResponses,
+  BrowserAttachTabErrors,
+  BrowserAttachTabResponses,
   BrowserCloseErrors,
   BrowserCloseResponses,
   BrowserCloseTabErrors,
@@ -1286,6 +1288,7 @@ export class Browser extends HeyApiClient {
   public open<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      browserTabId?: number
       headless?: boolean
       mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
       ownership?: "human" | "agent"
@@ -1304,6 +1307,7 @@ export class Browser extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "browserTabId" },
             { in: "body", key: "headless" },
             { in: "body", key: "mode" },
             { in: "body", key: "ownership" },
@@ -1778,6 +1782,43 @@ export class Browser extends HeyApiClient {
   }
 
   /**
+   * Attach and select an existing real browser tab
+   */
+  public attachTab<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      browserTabId: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "browserTabId" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserAttachTabResponses, BrowserAttachTabErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/tabs/attach",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Close a browser tab and report the surviving selection
    */
   public closeTab<ThrowOnError extends boolean = false>(
@@ -1872,16 +1913,23 @@ export class Browser extends HeyApiClient {
   }
 
   /**
-   * Resize the browser viewport in CSS pixels
+   * Resize the viewport in CSS pixels or restore the native browser viewport
    */
   public viewport<ThrowOnError extends boolean = false>(
     parameters: {
       browserSessionID: string
       sessionID?: string
       directory?: string
-      height: number
-      tabId?: string
-      width: number
+      body:
+        | {
+            height: number
+            tabId?: string
+            width: number
+          }
+        | {
+            reset: true
+            tabId?: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1893,9 +1941,7 @@ export class Browser extends HeyApiClient {
             { in: "path", key: "browserSessionID" },
             { in: "query", key: "sessionID" },
             { in: "query", key: "directory" },
-            { in: "body", key: "height" },
-            { in: "body", key: "tabId" },
-            { in: "body", key: "width" },
+            { key: "body", map: "body" },
           ],
         },
       ],

@@ -660,7 +660,7 @@ export async function permissionDescriptor(input: {
     if (input.toolName === "browser_session") {
       const storageOp = (input.args as Record<string, unknown>).storage_op
       if (action === "storage" && storageOp === "export") effectClass = "credential_release"
-      else if (action === "storage" && storageOp === "import") effectClass = "external_effect"
+      else if (action === "attach_tab" || (action === "storage" && storageOp === "import")) effectClass = "external_effect"
     }
     if (input.toolName === "browser_act") {
       const actions = Array.isArray((input.args as Record<string, unknown>).actions)

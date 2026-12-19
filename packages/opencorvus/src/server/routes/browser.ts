@@ -5,7 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 import {
   BrowserModeSchema, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen, BrowserOperatorScreenshot,
-  BrowserOperatorViewport, BrowserUseError, BrowserViewportSchema, type BrowserScreencastFrameEvent,
+  BrowserOperatorViewport, BrowserUseError, BrowserOperatorAttachTab, type BrowserScreencastFrameEvent,
   BrowserOperatorPage as PageResponse, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput,
   BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
 } from "@/browser-use/protocol"
@@ -30,7 +30,7 @@ const TabsResponse = z.strictObject({
 const CloseResponse = z.strictObject({ sessionId: z.string(), closed: z.literal(true) })
 const CloseTabResponse = z.union([TabsResponse, CloseResponse.extend({ tabs: TabsResponse.shape.tabs.max(0), viewport: MeasuredViewport })])
 const InputResponse = PageResponse.extend({ ...History, ownership: z.literal("human") })
-const ViewportResponse = PageResponse.extend({ viewport: BrowserViewportSchema, ownership: z.literal("human") })
+const ViewportResponse = PageResponse.extend({ viewport: MeasuredViewport, ownership: z.literal("human") })
 const ScreenshotResponse = PageResponse.extend({
   ...MeasuredViewport.shape, attachmentUrl: z.string(), sha: z.string(), filename: z.string(),
   mime: z.literal("image/png"), dataBase64: z.string().min(1),
@@ -49,6 +49,7 @@ async function operate(c: Context, owner: string | undefined, command: BrowserCo
       case "close": return c.json(await service.operatorClose(id, owner))
       case "tabs": return c.json(await service.operatorTabs(id, owner))
       case "newTab": return c.json(await service.operatorNewTab(id, command.body, owner))
+      case "attachTab": return c.json(await service.operatorAttachTab(id, command.body, owner))
       case "selectTab": return c.json(await service.operatorSelectTab(id, command.tabId, owner))
       case "closeTab": return c.json(await service.operatorCloseTab(id, command.tabId, owner))
       case "input": return c.json(await service.operatorInput(id, command.body, owner))
@@ -166,6 +167,23 @@ export function BrowserRoutes() {
       },
     )
     .post(
+      "/:browserSessionID/tabs/attach",
+      describeRoute({
+        summary: "Attach and select an existing real browser tab",
+        operationId: "browser.attachTab",
+        responses: {
+          200: { description: "Managed tabs after attachment", content: { "application/json": { schema: resolver(TabsResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserOperatorAttachTab),
+      (c) => operate(c, c.req.valid("query").sessionID, {
+        action: "attachTab", ...c.req.valid("param"), body: c.req.valid("json"),
+      }),
+    )
+    .post(
       "/:browserSessionID/tabs/:tabId/select",
       describeRoute({
         summary: "Select the active browser tab",
@@ -223,7 +241,7 @@ export function BrowserRoutes() {
     .post(
       "/:browserSessionID/viewport",
       describeRoute({
-        summary: "Resize the browser viewport in CSS pixels",
+        summary: "Resize the viewport in CSS pixels or restore the native browser viewport",
         operationId: "browser.viewport",
         responses: {
           200: { description: "Resize the browser viewport in CSS pixels", content: { "application/json": { schema: resolver(ViewportResponse) } } },

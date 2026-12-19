@@ -48,6 +48,7 @@
 
 - [OpenCorvus 右侧栏核心组件深度能力升级与 Astra 分阶段实施验收方案](records/2026-12/2026-12-19-right-dock-deep-capabilities-astra.md)
 - [OpenCorvus 真实浏览器扩展插件（一键安装 + Chrome DevTools Protocol 中继）架构设计与 Astra 分阶段验收方案](records/2026-12/2026-12-19-real-browser-extension-plugin.md)
+- [Browser Use 真实浏览器体系收敛与全能力兼容性治理方案](records/2026-12/2026-12-19-browser-use-real-browser-architecture-hardening.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
 

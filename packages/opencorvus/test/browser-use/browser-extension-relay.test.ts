@@ -5,13 +5,14 @@ import { Script } from "node:vm"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
 import { parsePngDimensions } from "@/browser-use/execution"
 import { extensionTabAllowed } from "@/browser-use/extension-bundle"
-import { ExtensionCdp } from "@/browser-use/extension-cdp"
+import { ExtensionCdpClient, ExtensionTab, PhysicalTabPool } from "@/browser-use/extension-cdp"
 import { BrowserObserveParamsSchema, BrowserActParamsSchema, DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
 import { BrowserUseService } from "@/browser-use/service"
 import { permissionDescriptor } from "@/permission/invocation"
 import { Server } from "@/server/server"
 import { Global } from "@/global"
 import { tmpdir } from "../fixture/fixture"
+import { launch } from "./real-chromium"
 
 test("extension selection and effective permission scope distinguish protected and ordinary tabs", async () => {
   const local = "http://127.0.0.1:7878"
@@ -51,6 +52,16 @@ test("extension selection and effective permission scope distinguish protected a
     args: { action: "close", session_id: "bs_original" },
   })
   expect(close?.scope.grant_pattern).toMatchObject({ action: "close", session_id: "bs_original" })
+  const attach = await permissionDescriptor({
+    providerKind: "builtin",
+    providerID: "browser_session",
+    toolName: "browser_session",
+    args: { action: "attach_tab", session_id: "bs_original", browser_tab_id: 13 },
+  })
+  expect(attach).toMatchObject({
+    effectClass: "external_effect",
+    scope: { grant_pattern: { action: "attach_tab", session_id: "bs_original" } },
+  })
 })
 
 test("CDP routes the cast to its virtual channel and child events to their Chromium session", async () => {
@@ -58,24 +69,25 @@ test("CDP routes the cast to its virtual channel and child events to their Chrom
   const url = "https://example.org/article"
   const events: Record<string, unknown>[] = []
   const calls: { method: string; params: Record<string, unknown> }[] = []
-  const model = new ExtensionCdp(
-    local,
-    "Chrome/150",
-    async (method, params) => {
-      calls.push({ method, params })
-      if (method === "tabs.list")
-        return [
-          { id: 12, active: false, title: "Settings", url: local + "/ui/settings" },
-          { id: 13, active: true, title: "Article", url },
-        ]
-      if (params.method === "Target.getTargetInfo")
-        return { targetInfo: { targetId: "page", browserContextId: "default", url } }
-      return {}
-    },
-    (event) => events.push(event),
+  const pool = new PhysicalTabPool(local, async (method, params) => {
+    calls.push({ method, params })
+    if (params.method === "Target.getTargetInfo")
+      return { targetInfo: { targetId: "page", browserContextId: "default", url } }
+    return {}
+  })
+  pool.update(
+    ExtensionTab.array().parse([
+      { id: 12, active: false, title: "Settings", url: local + "/ui/settings" },
+      { id: 13, active: true, title: "Article", url },
+      { id: 14, active: false, discarded: true, title: "Sleeping", url },
+    ]),
   )
+  const model = new ExtensionCdpClient(pool, "Chrome/159", DEFAULT_BROWSER_USE_CONFIG, (event) => events.push(event))
   const send = (method: string, params = {}, sessionId?: string) => model.command({ id: 1, method, params, sessionId })
   await send("Target.setAutoAttach", { autoAttach: true })
+  expect(await send("Target.getTargets")).toEqual({ targetInfos: [] })
+  expect(await send("OpenCorvus.attachTab", { tabId: 13 })).toEqual({ tabId: 13, targetId: "page" })
+  await expect(send("Target.closeTarget", { targetId: "page" })).rejects.toThrow("Cannot close an existing browser tab")
   expect(calls.filter((call) => call.method === "debugger.attach").map((call) => call.params.tabId)).toEqual([13])
   const page = (events[0].params as { sessionId: string }).sessionId
   const attach = async () =>
@@ -85,12 +97,13 @@ test("CDP routes the cast to its virtual channel and child events to their Chrom
   expect(new Set([cast, history, page]).size).toBe(3)
   await send("Page.startScreencast", {}, cast)
   await send("Target.detachFromTarget", { sessionId: history })
+  await send("Target.setAutoAttach", { autoAttach: true }, page)
   const offset = events.length
-  model.event(13, undefined, "Page.screencastFrame", { sessionId: 5 })
-  model.event(13, undefined, "Target.attachedToTarget", { sessionId: "frame" })
-  model.event(13, "frame", "Runtime.executionContextCreated", {})
-  expect(events.slice(offset).map((event) => event.sessionId)).toEqual([cast, page, "frame"])
+  pool.event(13, undefined, "Page.screencastFrame", { sessionId: 5 })
+  pool.event(13, undefined, "Target.attachedToTarget", { sessionId: "frame" })
   await send("Runtime.enable", {}, "frame")
+  pool.event(13, "frame", "Runtime.executionContextCreated", { context: { id: 42 } })
+  expect(events.slice(offset).map((event) => event.sessionId)).toEqual([cast, page, "frame"])
   expect(calls.at(-1)?.params).toMatchObject({ method: "Runtime.enable", childSessionId: "frame", tabId: 13 })
   await send("Target.detachFromTarget", { sessionId: cast })
   await send("Page.bringToFront", {}, page)
@@ -99,10 +112,80 @@ test("CDP routes the cast to its virtual channel and child events to their Chrom
     "tabs.activate",
     "Page.bringToFront",
   ])
-  model.close()
+  await model.close()
   expect(calls.filter((call) => call.method === "debugger.detach")).toEqual([
     { method: "debugger.detach", params: { tabId: 13 } },
   ])
+})
+
+test("pool with fifty tab descriptions shares the requested debugger and cast across clients", async () => {
+  const calls: string[] = []
+  const url = "https://example.org/"
+  const pool = new PhysicalTabPool("http://localhost:7800", async (method, params) => {
+    calls.push(String(params.method ?? method))
+    if (params.method === "Target.getTargetInfo")
+      return { targetInfo: { targetId: "page" + params.tabId, browserContextId: "default", url } }
+    if (method === "tabs.create") return { id: 51, active: true, title: "", url }
+    return {}
+  })
+  pool.update(
+    ExtensionTab.array().parse(
+      Array.from({ length: 50 }, (_, i) => ({
+        id: i + 1,
+        windowId: 1,
+        url,
+        title: "Page",
+        active: i === 0,
+        discarded: i > 0,
+      })),
+    ),
+  )
+  const client = () => {
+    const events: Record<string, unknown>[] = []
+    const cdp = new ExtensionCdpClient(pool, "Chrome/159", DEFAULT_BROWSER_USE_CONFIG, (e) => events.push(e))
+    const send = (method: string, params = {}, sessionId?: string) => cdp.command({ id: 1, method, params, sessionId })
+    return { cdp, send, events }
+  }
+  const a = client()
+  const b = client()
+  const connect = async ({ send }: typeof a) => {
+    await send("Target.setAutoAttach", { autoAttach: true })
+    const target = await send("OpenCorvus.attachTab", { tabId: 1 })
+    expect(target).toEqual({ targetId: "page1", tabId: 1 })
+    const { sessionId } = (await send("Target.attachToTarget", { targetId: "page1" })) as { sessionId: string }
+    await send("Page.startScreencast", {}, sessionId)
+    return sessionId
+  }
+  const [left, right] = await Promise.all([connect(a), connect(b)])
+  expect(calls).toEqual(["debugger.attach", "Target.getTargetInfo", "Page.startScreencast"])
+  pool.event(1, undefined, "Page.screencastFrame", { sessionId: 7 })
+  expect([a.events.at(-1)?.sessionId, b.events.at(-1)?.sessionId]).toEqual([left, right])
+  await b.send("Target.detachFromTarget", { sessionId: right })
+  pool.event(1, undefined, "Page.screencastFrame", { sessionId: 8 })
+  expect(a.events.at(-1)).toMatchObject({ sessionId: left, params: { sessionId: 8 } })
+  await a.send("Target.detachFromTarget", { sessionId: left })
+  expect(calls.slice(3)).toEqual(["Page.screencastFrameAck", "Page.screencastFrameAck", "Page.stopScreencast"])
+  expect(await a.send("Browser.grantPermissions")).toEqual({})
+  expect(await a.send("Browser.resetPermissions")).toEqual({})
+  await a.send("Browser.getWindowForTarget", { targetId: "page1" })
+  await a.send("Browser.setWindowBounds", { windowId: 1, bounds: {} })
+  await a.send("Emulation.clearDeviceMetricsOverride")
+  expect(calls.slice(-3)).toEqual([
+    "Browser.getWindowForTarget",
+    "Browser.setWindowBounds",
+    "Emulation.clearDeviceMetricsOverride",
+  ])
+  const created = await a.send("Target.createTarget", { url })
+  expect(created).toEqual({ targetId: "page51" })
+  await b.send("OpenCorvus.attachTab", { tabId: 51 })
+  await expect(b.send("Target.closeTarget", created as object)).rejects.toThrow("Cannot close an existing browser tab")
+  await a.send("Target.closeTarget", created as object)
+  await a.cdp.close()
+  expect(await b.send("Target.getTargets")).toMatchObject({
+    targetInfos: [{ targetId: "page1" }, { targetId: "page51" }],
+  })
+  await b.cdp.close()
+  expect(calls.slice(-2)).toEqual(["debugger.detach", "debugger.detach"])
 })
 
 async function checkBundle(dir: string, archive: Response) {
@@ -140,7 +223,7 @@ async function checkBundle(dir: string, archive: Response) {
   expect(JSON.parse(await fs.readFile(path.join(dir, "manifest.json"), "utf8"))).toMatchObject({
     name: "OpenCorvus Real Browser",
     manifest_version: 3,
-    permissions: ["debugger", "tabs", "storage", "alarms"],
+    permissions: ["debugger", "tabs", "storage", "alarms", "downloads"],
     background: { service_worker: "background.js" },
     action: { default_popup: "popup.html" },
   })
@@ -165,6 +248,7 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
     expect((await fetch(base + "cdp")).status).toBe(401)
     expect((await fetch(base + "ws", { headers: { origin: "https://example.org" } })).status).toBe(403)
     const install = await post("install")
+    if (!install.ok) throw new Error("Install failed: " + (await install.json()).data?.message)
     expect(install.status).toBe(200)
     const status = await install.json()
     expect(Object.keys(status).sort()).toEqual(
@@ -255,34 +339,6 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
   }
 }, 60000)
 
-// Chromium belongs to a separate Node.js client, never to BrowserUseService.
-// Only synthetic profile data is created on an ephemeral loopback origin.
-const launch = String.raw`
-const { chromium } = require("playwright")
-const [dir, profile, url] = process.argv.slice(1)
-;(async () => {
-  const context = await chromium.launchPersistentContext(profile, {
-    channel: undefined, headless: false,
-    args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir],
-  })
-  try {
-    const page = context.pages()[0]
-    await page.goto(url)
-    const other = await context.newPage()
-    await other.goto(url + "other")
-    await page.bringToFront()
-    const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 15000 })
-    if (!worker.url().startsWith("chrome-extension://")) throw new Error("Expected extension service worker")
-    console.log("ready")
-    for await (const chunk of process.stdin) {
-      if (chunk.toString().trim() === "check") {
-        console.log(JSON.stringify({ pages: context.pages().length, original: context.pages().includes(page), url: page.url() }))
-      }
-    }
-  } finally { await context.close() }
-})().catch(error => { console.error(error.message); process.exitCode = 1 })
-`
-
 test("real Chromium loads MV3, shares the live profile, streams frames and preserves borrowed tabs", async () => {
   await using profile = await tmpdir()
   const service = new BrowserUseService()
@@ -318,7 +374,7 @@ test("real Chromium loads MV3, shares the live profile, streams frames and prese
     })
     expect(install.status).toBe(200)
     const { installDir } = await install.json()
-    const child = Bun.spawn(["node", "-e", launch, installDir, profile.path, site.url.href], {
+    const child = Bun.spawn(["node", "-e", launch, installDir, profile.path, site.url.href, site.url.href + "other"], {
       cwd: path.resolve(import.meta.dir, "../.."),
       stdin: "pipe",
       stdout: "pipe",
@@ -335,7 +391,7 @@ test("real Chromium loads MV3, shares the live profile, streams frames and prese
       const owner = "live-profile"
       const session = JSON.parse((await service.session(owner, open, options)).output)
       expect(session).toMatchObject({ mode: "extension", url: site.url.href })
-      expect(session.tabs.length).toBe(2)
+      expect(session.tabs.length).toBe(1)
       const session_id = session.session_id
       const snapshot = await service.observe(owner, BrowserObserveParamsSchema.parse({ session_id }), options)
       const ref = snapshot.output.match(/button "Record sample" \[ref=(e\d+)\]/)?.[1]
@@ -386,7 +442,7 @@ test("real Chromium loads MV3, shares the live profile, streams frames and prese
         await unsubscribe()
       }
       const second = await service.operatorOpen("second", { mode: "extension", url: site.url.href + "created" })
-      expect(second.tabs.length).toBe(3)
+      expect(second.tabs.length).toBe(1)
       expect(second.tabs.find((tab) => tab.active)?.url).toBe(site.url.href + "created")
       const navigated = await service.operatorInput(
         second.sessionId,
@@ -397,8 +453,18 @@ test("real Chromium loads MV3, shares the live profile, streams frames and prese
       )
       expect(navigated).toMatchObject({ canGoBack: true, url: site.url.href + "next" })
       await service.operatorClose(second.sessionId, "second")
-      await waitStatus((value) => value.attachedTabCount === 2 && value.tabCount === 2)
-      const borrowed = session.tabs.find((tab) => !tab.active)
+      await waitStatus((value) => value.attachedTabCount === 1 && value.tabCount === 2)
+      const attached = await service.session(
+        owner,
+        {
+          action: "attach_tab",
+          session_id,
+          browser_tab_id: status.tabs.find((tab) => !tab.active).id,
+        },
+        options,
+      )
+      const borrowed = JSON.parse(attached.output).tabs.find((tab) => tab.active)
+      await waitStatus((value) => value.attachedTabCount === 2)
       const released = await service.session(owner, { action: "close", session_id, tab_id: borrowed.tab_id }, options)
       expect(JSON.parse(released.output)).toMatchObject({ closed_tab_id: borrowed.tab_id, remaining_tabs: 1 })
       expect(JSON.parse((await service.session(owner, { action: "close", session_id }, options)).output)).toMatchObject(

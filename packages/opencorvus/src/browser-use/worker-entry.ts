@@ -11,7 +11,7 @@ import {
   BrowserOperatorInputActionSchema,
   BrowserOperatorEvalInput, BrowserDevToolsClearInput, BrowserInspectElementInput, BROWSER_TELEMETRY_LIMITS,
   type BrowserConsoleEntry, type BrowserNetworkEntry, type BrowserPageErrorEntry,
-  BrowserViewportSchema,
+  BrowserOperatorViewport,
   type BrowserOperatorInputAction,
   BrowserSessionParamsSchema,
   BrowserUseError,
@@ -57,6 +57,7 @@ interface DownloadRecord {
 
 interface ManagedTab {
   tabId: string
+  browserTabId?: number
   ownsPage: boolean
   listeners: Array<() => void>
   chromium?: { page: string; context: string; tab?: string }
@@ -85,7 +86,7 @@ interface Screencast {
 
 interface ManagedSession {
   screencast?: Screencast
-  releaseExtension?: () => Promise<void>
+  attachment: FifoPermitPool
   sessionId: string
   ownerKey: string
   mode: BrowserMode
@@ -106,35 +107,117 @@ const sessionsById = new Map<string, ManagedSession>()
 const ownerSessions = new Map<string, Set<string>>()
 type BrowserSlot = { browser?: Browser; launch?: Promise<Browser> }
 const isolatedBrowsers: Record<"headless" | "headed", BrowserSlot> = { headless: {}, headed: {} }
-let extensionBrowser: { connection: Promise<Browser>; users: number } | undefined
 const pageOperations = new WeakMap<Page, FifoPermitPool>()
+const identities = new WeakMap<Page, ReturnType<typeof readRealIdentity>>()
 
-async function acquireExtension(endpointURL: string, headers: Record<string, string>) {
-  // Reserve before awaiting the launch so simultaneous opens share one socket.
-  const slot = extensionBrowser ??= {
-    connection: BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
-      endpointURL, headers, target: "extension", timeoutMs: 30_000,
-    }),
-    users: 0,
-  }
-  const first = ++slot.users === 1
+async function extensionCommand(session: ManagedSession, method: "OpenCorvus.attachTab" | "OpenCorvus.detachTab", tabId: number) {
+  const channel: PlaywrightCdpSession = await session.browser.newBrowserCDPSession()
   try {
-    const browser = await slot.connection
-    if (first) {
-      browser.once("disconnected", () => {
-        if (extensionBrowser === slot) extensionBrowser = undefined
-      })
-    }
-    return { browser, release: async () => {
-      if (--slot.users > 0) return
-      if (extensionBrowser === slot) extensionBrowser = undefined
-      await browser.close().catch(() => {})
-    } }
-  } catch {
-    if (extensionBrowser === slot) extensionBrowser = undefined
-    throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Could not connect to OpenCorvus Real Browser.")
+    return await channel.send(method, { tabId }) as { targetId: string; tabId: number }
+  } finally {
+    await channel.detach().catch(() => {})
   }
 }
+
+// The page event, popup event and explicit attach can see the same Page.
+// Resolve its immutable Chromium identity once, without guessing by URL.
+function realIdentity(page: Page) {
+  const identity = identities.get(page)
+  if (identity) return identity
+  const pending = readRealIdentity(page)
+  identities.set(page, pending)
+  return pending
+}
+
+async function readRealIdentity(page: Page) {
+  const channel = await page.context().newCDPSession(page)
+  try {
+    const { targetInfo } = await channel.send("Target.getTargetInfo")
+    const tabId = Number(targetInfo.embedderData?.tabId)
+    if (!Number.isInteger(tabId)) throw new Error("Missing real browser tab identity")
+    const openerTabId = Number(targetInfo.embedderData?.openerTabId) || undefined
+    return { targetId: targetInfo.targetId, tabId, openerTabId }
+  } finally {
+    await channel.detach().catch(() => {})
+  }
+}
+
+async function registerPopup(session: ManagedSession, child: Page, opener?: ManagedTab) {
+  const live = () => !child.isClosed() && sessionsById.get(session.sessionId) === session
+  if (!live()) return
+  let browserTabId: number | undefined
+  if (session.mode === "extension") {
+    const identity = await realIdentity(child)
+    if (!identity.openerTabId) return
+    browserTabId = identity.tabId
+    opener = [...session.tabs.values()].find(tab => tab.browserTabId === identity.openerTabId)
+  }
+  if (!live() || !opener || session.tabs.get(opener.tabId) !== opener) return
+  if ([...session.tabs.values()].some(tab => tab.page === child)) return
+  registerTab(session, child, child.viewportSize() ?? undefined, session.mode !== "extension", opener.tabId, browserTabId)
+}
+
+async function attachRealTab(session: ManagedSession, params: BrowserSessionParams, signal: AbortSignal) {
+  const tabId = params.browser_tab_id
+  if (session.mode !== "extension" || !tabId) throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Expected a real browser tab.")
+  const existing = [...session.tabs.values()].find(tab => tab.browserTabId === tabId)
+  if (existing) {
+    await existing.page.bringToFront()
+    signal.throwIfAborted()
+    session.tabs.select(existing)
+    return { ...await tabList(session, signal), tab_id: existing.tabId }
+  }
+  const stop = new AbortController()
+  const pending: Promise<Page> = session.context.waitForEvent("page", {
+    signal: AbortSignal.any([signal, stop.signal]), timeout: 15_000,
+    predicate: async (page: Page) => (await realIdentity(page)).tabId === tabId,
+  })
+  const attachment = extensionCommand(session, "OpenCorvus.attachTab", tabId)
+  try {
+    const [target, page] = await Promise.all([attachment, pending])
+    if ((await realIdentity(page)).targetId !== target.targetId) throw new Error("Browser tab changed during attachment")
+    signal.throwIfAborted()
+    await page.bringToFront()
+    if (params.viewport) await realViewport(page, params.viewport)
+    signal.throwIfAborted()
+    requireSession(session.ownerKey, session.sessionId)
+    const tab = registerTab(session, page, params.viewport, false, undefined, tabId)
+    return { ...await tabList(session, signal), tab_id: tab.tabId }
+  } catch (error) {
+    // Cancellation may win before the extension has finished attaching.
+    await attachment.then(() => extensionCommand(session, "OpenCorvus.detachTab", tabId)).catch(() => {})
+    signal.throwIfAborted()
+    throw error
+  } finally {
+    stop.abort()
+  }
+}
+
+async function realViewport(page: Page, input: { reset: true } | { width: number; height: number }) {
+  const channel = await page.context().newCDPSession(page)
+  try {
+    if ("reset" in input) await channel.send("Emulation.clearDeviceMetricsOverride")
+    else await channel.send("Emulation.setDeviceMetricsOverride", { ...input, deviceScaleFactor: 0, mobile: false })
+    // A metrics command can complete before the renderer commits its resize.
+    // A background page can suspend animation frames even while CDP is live.
+    return await page.evaluate(async () => {
+      await new Promise<void>(resolve => {
+        const finish = () => {
+          clearTimeout(timer)
+          window.removeEventListener("resize", finish)
+          resolve()
+        }
+        const timer = setTimeout(finish, 250)
+        window.addEventListener("resize", finish)
+        requestAnimationFrame(() => requestAnimationFrame(finish))
+      })
+      return { width: window.innerWidth, height: window.innerHeight }
+    })
+  } finally {
+    await channel.detach().catch(() => {})
+  }
+}
+
 let snapshotCounter = 0
 let shuttingDown = false
 let shutdownPromise: Promise<void> | null = null
@@ -206,11 +289,8 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
     tab.listeners.push(() => tab.page.off(name, listener))
     return tab.page.on(name, listener)
   }
-  // Listen on our page, never the whole context: attached browsers may
-  // contain unrelated pages and sessions using the same profile.
-  listen("popup", (child: PlaywrightPage) => {
-    if (child.isClosed() || sessionsById.get(session.sessionId) !== session || session.tabs.get(tab.tabId) !== tab) return
-    registerTab(session, child, child.viewportSize() ?? tab.viewport, session.mode !== "extension", tab.tabId)
+  listen("popup", (child) => {
+    void registerPopup(session, child, tab).catch(error => { if (!child.isClosed()) logStderr(String(error)) })
   })
   listen("domcontentloaded", () => publishSelectedPage(session, tab))
   listen("console", (message) => {
@@ -298,6 +378,7 @@ function registerTab(
   viewport: ManagedTab["viewport"],
   ownsPage: boolean,
   openerTabId?: string,
+  browserTabId?: number,
 ): ManagedTab {
   const tabId = `tab_${randomUUID().slice(0, 8)}`
   const operations = pageOperations.get(page) ?? new FifoPermitPool(1)
@@ -305,6 +386,7 @@ function registerTab(
   const tab: ManagedTab = {
     tabId,
     ownsPage,
+    browserTabId,
     listeners: [],
     openerTabId,
     sessionId: session.sessionId,
@@ -382,12 +464,8 @@ async function nativeSelection(session: ManagedSession, signal: AbortSignal) {
     try {
       const { targetInfos } = await channel.send("Target.getTargets")
       const selected = targetInfos.find(target => (target.embedderData as Record<string, unknown>)?.tabActive === true)
-      if (!selected) return
-      for (const tab of pages) {
-        signal.throwIfAborted()
-        if ((await chromiumPage(tab))?.page === selected.targetId) return tab
-      }
-      return
+      signal.throwIfAborted()
+      return pages.find(tab => tab.browserTabId === Number(selected?.embedderData?.tabId))
     } finally {
       await channel.detach().catch(() => {})
     }
@@ -844,6 +922,34 @@ async function executeSingleAction(
       }
       await fs.mkdir(targetDir, { recursive: true })
       signal.throwIfAborted()
+      if (tab.browserTabId) {
+        const channel: PlaywrightCdpSession = await page.context().newCDPSession(page)
+        const cancel = () => { void channel.send("OpenCorvus.endDownload").catch(() => {}) }
+        try {
+          await channel.send("OpenCorvus.beginDownload")
+          signal.throwIfAborted()
+          signal.addEventListener("abort", cancel, { once: true })
+          await refLocator(action.ref).click({ timeout: 10_000, signal })
+          const file = await channel.send("OpenCorvus.finishDownload")
+          signal.throwIfAborted()
+          const suggestedFilename = path.basename(file.suggestedFilename || file.path)
+          const destination = path.resolve(targetDir, suggestedFilename)
+          if (path.dirname(destination) !== path.resolve(targetDir) || !path.isAbsolute(file.path) ||
+              (await fs.stat(file.path)).size !== file.bytes)
+            throw new BrowserUseError("BROWSER_ACTION_FAILED", "Invalid completed download.")
+          if (path.resolve(file.path) !== destination) await fs.copyFile(file.path, destination)
+          const record: DownloadRecord = { at: Date.now(), suggestedFilename, path: destination, url: file.url }
+          pushBounded(tab.downloads, record)
+          return { ...record }
+        } catch (error) {
+          signal.throwIfAborted()
+          throw error
+        } finally {
+          signal.removeEventListener("abort", cancel)
+          await channel.send("OpenCorvus.endDownload").catch(() => {})
+          await channel.detach().catch(() => {})
+        }
+      }
       // The listener and its click share the tab until both have settled.
       const pair = new AbortController()
       const downloadSignal = AbortSignal.any([signal, pair.signal])
@@ -1024,9 +1130,7 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
 
   for (const tab of tabs) {
-    if (tab.ownsPage && !tab.page.isClosed?.()) {
-      await tab.page.close().catch(() => {})
-    }
+    if (!tab.page.isClosed()) await releaseTab(session, tab).catch(() => {})
   }
 
   if (session.ownsContext) {
@@ -1035,13 +1139,17 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   if (session.ownsBrowser) {
     await session.browser.close().catch(() => {})
   }
-  await session.releaseExtension?.()
 
   writeMessage({
     type: "event",
     event: "session.closed",
     payload: { ownerKey: session.ownerKey, sessionId: session.sessionId, reason },
   })
+}
+
+async function releaseTab(session: ManagedSession, tab: ManagedTab) {
+  if (tab.ownsPage) await tab.page.close()
+  else if (tab.browserTabId) await extensionCommand(session, "OpenCorvus.detachTab", tab.browserTabId)
 }
 
 async function tabViewport(tab: ManagedTab) {
@@ -1073,6 +1181,7 @@ async function tabList(session: ManagedSession, signal: AbortSignal) {
   const [tabs, viewport, history] = await Promise.all([
     Promise.all(pages.map(async (tab) => ({
       tab_id: tab.tabId,
+      ...(tab.browserTabId && { browser_tab_id: tab.browserTabId }),
       ...(tab.openerTabId ? { opener_tab_id: tab.openerTabId } : {}),
       active: tab === selected,
       url: String(tab.page.url()),
@@ -1099,16 +1208,17 @@ async function openTab(
   const page = await session.context.newPage()
   try {
     signal.throwIfAborted()
-    const requestedViewport = session.ownsContext
-      ? (params.action === "new_tab" ? params.viewport ?? session.viewport : undefined)
-      : (params.viewport ?? session.viewport)
-    const viewport = await configureTabViewport(page, {
-      requested: requestedViewport,
-      required: session.ownsContext,
-    })
+    const real = session.mode === "extension"
+    const browserTabId = real ? (await realIdentity(page)).tabId : undefined
+    const viewport = real
+      ? params.viewport && await realViewport(page, params.viewport)
+      : await configureTabViewport(page, {
+          requested: session.ownsContext && params.action === "open" ? undefined : params.viewport ?? session.viewport,
+          required: session.ownsContext,
+        })
     signal.throwIfAborted()
     requireSession(session.ownerKey, session.sessionId)
-    const tab = registerTab(session, page, viewport, true)
+    const tab = registerTab(session, page, viewport, true, undefined, browserTabId)
     signal.throwIfAborted()
     if (params.url) await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
     signal.throwIfAborted()
@@ -1137,7 +1247,7 @@ async function handleSession(
     let context: PlaywrightContext
     let ownsContext = false
     let ownsBrowser = false
-    let releaseExtension: ManagedSession["releaseExtension"]
+
 
     if (runtimeMode === "isolated") {
       browser = await ensureIsolatedBrowser(headlessOverride)
@@ -1146,14 +1256,19 @@ async function handleSession(
       ownsContext = true
     } else if (runtimeMode === "extension") {
       if (!cdpEndpoint || !_cdpHeaders) throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Missing extension connection.")
-      const lease = await acquireExtension(cdpEndpoint, _cdpHeaders as Record<string, string>)
-      browser = lease.browser
+      try {
+        browser = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
+          endpointURL: cdpEndpoint, headers: _cdpHeaders as Record<string, string>, target: "extension", timeoutMs: 30_000,
+        })
+      } catch {
+        throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Could not connect to OpenCorvus Real Browser.")
+      }
       context = browser.contexts()[0]
       if (!context || !browser.isConnected()) {
-        await lease.release()
+        await browser.close().catch(() => {})
         throw new BrowserUseError("BROWSER_ATTACH_FAILED", "The paired browser context is unavailable.")
       }
-      releaseExtension = lease.release
+      ownsBrowser = true
     } else if (runtimeMode === "attached_chrome") {
       try {
         browser = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
@@ -1202,11 +1317,11 @@ async function handleSession(
       context,
       ownsContext,
       ownsBrowser,
-      releaseExtension,
-      viewport: ownsContext ? undefined : params.viewport,
+      attachment: new FifoPermitPool(1),
+      viewport: ownsContext || runtimeMode === "extension" ? undefined : params.viewport,
       tabs: new BrowserTabs<ManagedTab>(
         (tab) => activateTab(session, tab),
-        ownsContext || releaseExtension ? (signal) => nativeSelection(session, signal) : undefined,
+        ownsContext || runtimeMode === "extension" ? (signal) => nativeSelection(session, signal) : undefined,
       ),
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
@@ -1221,16 +1336,11 @@ async function handleSession(
 
     try {
       if (runtimeMode === "extension") {
-        for (const page of context.pages() as Page[]) {
-          if (!page.isClosed()) registerTab(session, page, page.viewportSize() ?? undefined, false)
-        }
-        if (!params.url && session.tabs.size > 0) {
-          const selected = (await nativeSelection(session, signal)) ?? [...session.tabs.values()][0]
-          if (selected) {
-            session.tabs.select(selected)
-            return { ...await tabList(session, signal), tab_id: selected.tabId, live_view_ready: true }
-          }
-        }
+        context.on("page", (page: Page) => {
+          void registerPopup(session, page).catch(error => { if (!page.isClosed()) logStderr(String(error)) })
+        })
+        browser.once("disconnected", () => void closeSession(session, "extension_disconnected"))
+        if (params.browser_tab_id) return { ...await attachRealTab(session, params, signal), live_view_ready: true }
       }
       const tab = await openTab(session, params, signal)
       return { ...tab, mode: runtimeMode, live_view_ready: true }
@@ -1252,6 +1362,10 @@ async function handleSession(
 
   if (params.action === "new_tab") {
     return openTab(session, params, signal)
+  }
+
+  if (params.action === "attach_tab") {
+    return session.attachment.run(() => attachRealTab(session, params, signal), signal)
   }
 
   if (params.action === "select") {
@@ -1293,11 +1407,9 @@ async function handleSession(
   // not turn a targeted close into a close of the entire remaining session.
   const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
   if (target && session.tabs.size > 1) {
-    if (target.ownsPage) await target.page.close()
-    else {
-      removeListeners(target)
-      session.tabs.remove(target)
-    }
+    await releaseTab(session, target)
+    removeListeners(target)
+    session.tabs.remove(target)
     return { ...await tabList(session, signal), closed_tab_id: target.tabId, remaining_tabs: session.tabs.size }
   }
   const viewport = target && await tabViewport(target)
@@ -1575,9 +1687,12 @@ async function handleOperatorInput(session: ManagedSession, tab: ManagedTab, act
 }
 
 async function handleSetViewport(session: ManagedSession, tab: ManagedTab, input: unknown, signal: AbortSignal) {
-  const viewport = BrowserViewportSchema.parse(input)
-  await configureTabViewport(tab.page, { requested: viewport, required: true })
-  tab.viewport = session.viewport = viewport
+  const request = BrowserOperatorViewport.parse(input)
+  const viewport = session.mode === "extension" || "reset" in request
+    ? await realViewport(tab.page, request)
+    : await configureTabViewport(tab.page, { requested: request, required: true })
+  tab.viewport = viewport
+  session.viewport = session.mode === "extension" || "reset" in request ? undefined : viewport
   invalidateSnapshot(tab)
   if (session.screencast?.tab === tab) await startScreencast(session, tab)
   signal.throwIfAborted()

@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
-import { EXTENSION_NAME, EXTENSION_VERSION, extensionAddresses } from "@/browser-use/extension-bundle"
+import { EXTENSION_NAME, EXTENSION_VERSION, ExtensionBundle, extensionAddresses } from "@/browser-use/extension-bundle"
 import { ExtensionTab } from "@/browser-use/extension-cdp"
 import { BrowserExtensionRelay } from "@/browser-use/extension-relay"
 import { BrowserModeSchema } from "@/browser-use/protocol"
@@ -33,8 +33,8 @@ const Status = z
 
 async function status(relay: BrowserExtensionRelay) {
   const config = await Config.getGlobal()
-  const installed = await relay.bundle.installed()
-  const current = relay.status()
+  const installed = await ExtensionBundle.installed()
+  const current = relay.status(config.browser)
   const store = Flag.OPENCORVUS_BROWSER_EXTENSION_STORE_URL
   return Status.parse({
     ...current,

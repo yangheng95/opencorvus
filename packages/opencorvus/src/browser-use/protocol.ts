@@ -88,9 +88,12 @@ export const BrowserViewportSchema = z
   })
   .strict()
 
+const BrowserTabId = z.number().int().positive()
+
 export const BrowserSessionParamsSchema = z
   .object({
-    action: z.enum(["open", "tabs", "select", "new_tab", "close", "status", "storage"]),
+    action: z.enum(["open", "tabs", "select", "new_tab", "attach_tab", "close", "status", "storage"]),
+    browser_tab_id: BrowserTabId.optional(),
     session_id: z.string().min(1).optional(),
     mode: BrowserModeSchema.optional(),
     url: z.string().min(1).optional(),
@@ -172,7 +175,9 @@ export const BrowserOperatorInputActionSchema = z.discriminatedUnion("kind", [
 export type BrowserOperatorInputAction = z.infer<typeof BrowserOperatorInputActionSchema>
 
 export const BrowserOperatorNewTab = z.strictObject({ url: z.string().min(1).optional() })
+export const BrowserOperatorAttachTab = z.strictObject({ browserTabId: BrowserTabId })
 export const BrowserOperatorOpen = BrowserOperatorNewTab.extend({
+  browserTabId: BrowserTabId.optional(),
   viewport: BrowserViewportSchema.optional(),
   mode: BrowserModeSchema.optional(),
   headless: z.boolean().optional(),
@@ -180,7 +185,10 @@ export const BrowserOperatorOpen = BrowserOperatorNewTab.extend({
 })
 const operatorTab = z.string().min(1).optional()
 export const BrowserOperatorInput = z.strictObject({ tabId: operatorTab, action: BrowserOperatorInputActionSchema })
-export const BrowserOperatorViewport = BrowserViewportSchema.extend({ tabId: operatorTab })
+export const BrowserOperatorViewport = z.union([
+  BrowserViewportSchema.extend({ tabId: operatorTab }),
+  z.strictObject({ tabId: operatorTab, reset: z.literal(true) }),
+])
 export const BrowserOperatorScreenshot = z.strictObject({ tabId: operatorTab, fullPage: z.boolean().optional() })
 
 export const BrowserDevToolsInput = z.strictObject({ tabId: operatorTab })

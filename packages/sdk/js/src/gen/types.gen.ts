@@ -295,8 +295,11 @@ export type BrowserExtensionStatus = {
   tabs: Array<{
     active: boolean
     attached?: boolean
+    discarded?: boolean
     focused?: boolean
     id: number
+    lastAccessed?: number
+    openerTabId?: number
     title: string
     url: string
     windowId?: number
@@ -8766,6 +8769,7 @@ export type BrowserSessionsResponse = BrowserSessionsResponses[keyof BrowserSess
 
 export type BrowserOpenData = {
   body: {
+    browserTabId?: number
     headless?: boolean
     mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
     ownership?: "human" | "agent"
@@ -9479,6 +9483,62 @@ export type BrowserNewTabResponses = {
 
 export type BrowserNewTabResponse = BrowserNewTabResponses[keyof BrowserNewTabResponses]
 
+export type BrowserAttachTabData = {
+  body: {
+    browserTabId: number
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/tabs/attach"
+}
+
+export type BrowserAttachTabErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserAttachTabError = BrowserAttachTabErrors[keyof BrowserAttachTabErrors]
+
+export type BrowserAttachTabResponses = {
+  /**
+   * Managed tabs after attachment
+   */
+  200: {
+    canGoBack: boolean
+    canGoForward: boolean
+    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+    ownership: "agent" | "human"
+    sessionId: string
+    tabId: string
+    tabs: Array<{
+      active: boolean
+      tabId: string
+      title: string
+      url: string
+    }>
+    viewport: {
+      height: number
+      width: number
+    }
+  }
+}
+
+export type BrowserAttachTabResponse = BrowserAttachTabResponses[keyof BrowserAttachTabResponses]
+
 export type BrowserCloseTabData = {
   body?: never
   path: {
@@ -9653,11 +9713,16 @@ export type BrowserTakeoverResponses = {
 export type BrowserTakeoverResponse = BrowserTakeoverResponses[keyof BrowserTakeoverResponses]
 
 export type BrowserViewportData = {
-  body: {
-    height: number
-    tabId?: string
-    width: number
-  }
+  body:
+    | {
+        height: number
+        tabId?: string
+        width: number
+      }
+    | {
+        reset: true
+        tabId?: string
+      }
   path: {
     browserSessionID: string
   }

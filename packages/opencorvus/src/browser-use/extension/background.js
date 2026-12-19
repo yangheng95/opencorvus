@@ -48,9 +48,13 @@ function describe(tab, focusedWindow) {
   return {
     id: tab.id,
     windowId: tab.windowId,
+    openerTabId: Number.isInteger(tab.openerTabId) ? tab.openerTabId : undefined,
+    discarded: tab.discarded === true,
+    lastAccessed: tab.lastAccessed,
     active: tab.active,
     focused: tab.windowId === focusedWindow,
-    url: tab.pendingUrl || tab.url || "",
+    // The target has no committed origin yet on the first popup notification.
+    url: tab.openerTabId && !tab.url ? "" : tab.pendingUrl || tab.url || "",
     title: tab.title || "",
     attached: attached.has(tab.id),
   }
@@ -90,6 +94,7 @@ function change(tabId, run) {
 
 function detach(tabId) {
   return change(tabId, async () => {
+    endDownload(tabId)
     if (!attached.has(tabId)) return
     await chrome.debugger.detach({ tabId }).catch(() => {})
     attached.delete(tabId)
@@ -101,12 +106,83 @@ function detachAll() {
   return Promise.all([...new Set([...changes.keys(), ...attached])].map(detach))
 }
 
+// Page events identify the source tab and GUID. The downloads API alone
+// exposes the completed path, but has no tab ID. Keep only new candidates
+// during an explicit action and refuse ambiguous matches.
+const downloads = new Map()
+function endDownload(tabId, error = "Download cancelled") {
+  const job = downloads.get(tabId)
+  if (!job) return
+  downloads.delete(tabId)
+  clearTimeout(job.timer)
+  job.resolve({ error })
+}
+
+chrome.downloads.onCreated.addListener((item) => {
+  for (const job of downloads.values()) job.items.push({ id: item.id, url: item.url, finalUrl: item.finalUrl })
+})
+
+function downloadEvent(tabId, method, params) {
+  const job = downloads.get(tabId)
+  if (!job) return
+  if (method === "Page.downloadWillBegin") {
+    if (job.begin) return endDownload(tabId, "Multiple downloads started in this tab")
+    job.begin = params
+  }
+  if (method !== "Page.downloadProgress" || !job.begin || job.begin.guid !== params.guid) return
+  if (params.state === "canceled") return endDownload(tabId, "Browser cancelled the download")
+  if (params.state === "completed") job.resolve({ bytes: params.receivedBytes })
+}
+
+async function finishDownload(job) {
+  const result = await job.done
+  if (result.error) throw new Error(result.error)
+  const { url, suggestedFilename } = job.begin
+  const matches = job.items.filter((item) => item.url === url || item.finalUrl === url)
+  if (matches.length !== 1) throw new Error("Cannot uniquely identify this tab's download")
+  const [item] = await chrome.downloads.search({ id: matches[0].id })
+  if (item?.state !== "complete" || !item.filename || !item.exists || item.fileSize !== result.bytes)
+    throw new Error("Browser download did not complete on disk")
+  return { url, suggestedFilename, path: item.filename, bytes: item.fileSize }
+}
+
+async function windowCommand(tabId, method, params) {
+  const { windowId } = await chrome.tabs.get(tabId)
+  if (params.windowId !== undefined && params.windowId !== windowId) throw new Error("Window is outside this tab")
+  if (method === "Browser.setWindowBounds") {
+    const { windowState, left, top, width, height } = params.bounds
+    await chrome.windows.update(windowId, { state: windowState, left, top, width, height })
+    return {}
+  }
+  const { state, left, top, width, height } = await chrome.windows.get(windowId)
+  const bounds = { windowState: state, left, top, width, height }
+  return method === "Browser.getWindowForTarget" ? { windowId, bounds } : { bounds }
+}
+
 async function command(ws, method, params) {
   const { tabId, childSessionId } = params
-  if (method === "tabs.list") return tabs()
   if (method === "debugger.detach") return detach(tabId)
   if (!connected || paused || ws !== socket) throw new Error("Control unavailable")
   switch (method) {
+    case "Browser.getWindowForTarget":
+    case "Browser.getWindowBounds":
+    case "Browser.setWindowBounds":
+      return windowCommand(tabId, method, params)
+    case "OpenCorvus.beginDownload": {
+      if (!attached.has(tabId) || downloads.has(tabId)) throw new Error("Download unavailable on this tab")
+      const { promise, resolve } = Promise.withResolvers()
+      const timer = setTimeout(() => endDownload(tabId, "Browser download timed out"), 25000)
+      downloads.set(tabId, { id: params.id, items: [], timer, resolve, done: promise })
+      return {}
+    }
+    case "OpenCorvus.finishDownload": {
+      const job = downloads.get(tabId)
+      if (!job || job.id !== params.id) throw new Error("Download expired")
+      return finishDownload(job)
+    }
+    case "OpenCorvus.endDownload":
+      if (downloads.get(tabId)?.id === params.id) endDownload(tabId)
+      return {}
     case "tabs.create": {
       if (!canAttach(params.url, config.serverUrl)) throw new Error("Protected URL")
       const tab = await chrome.tabs.create({ url: params.url, active: true })
@@ -122,7 +198,13 @@ async function command(ws, method, params) {
     case "debugger.attach":
       return change(tabId, async () => {
         const tab = await chrome.tabs.get(tabId)
-        if (paused || ws !== socket || !canAttach(tab.pendingUrl || tab.url, config.serverUrl))
+        const url = tab.pendingUrl || tab.url
+        if (
+          paused ||
+          ws !== socket ||
+          !canAttach(url, config.serverUrl) ||
+          ["blocked", "outside"].includes(originDecision(new URL(url), params.policy))
+        )
           throw new Error("Protected tab")
         if (!attached.has(tabId)) {
           await chrome.debugger.attach({ tabId }, "1.3")
@@ -221,10 +303,13 @@ async function setPaused(value) {
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (connected && !paused && attached.has(source.tabId)) {
+    if (method === "Page.downloadWillBegin" || method === "Page.downloadProgress")
+      downloadEvent(source.tabId, method, params)
     send(socket, { type: "event", tabId: source.tabId, childSessionId: source.sessionId, method, params })
   }
 })
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
+  endDownload(tabId)
   attached.delete(tabId)
   if (connected) send(socket, { type: "detached", tabId, reason })
   if (reason === "canceled_by_user") void setPaused(true)
@@ -234,6 +319,7 @@ chrome.tabs.onCreated.addListener(changed)
 chrome.tabs.onActivated.addListener(changed)
 chrome.windows.onFocusChanged.addListener(changed)
 chrome.tabs.onRemoved.addListener((id) => {
+  endDownload(id)
   attached.delete(id)
   void changed()
 })

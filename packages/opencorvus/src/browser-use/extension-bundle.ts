@@ -6,6 +6,7 @@ import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import { extensionIcon, extensionZip } from "./extension-archive"
+import { browserOriginDecision } from "./security"
 import background from "./extension/background.js" with { type: "text" }
 import html from "./extension/popup.html" with { type: "text" }
 import css from "./extension/popup.css" with { type: "text" }
@@ -21,7 +22,7 @@ const manifest = {
   minimum_chrome_version: "125",
   name: "OpenCorvus Real Browser",
   version: EXTENSION_VERSION,
-  permissions: ["debugger", "tabs", "storage", "alarms"],
+  permissions: ["debugger", "tabs", "storage", "alarms", "downloads"],
   icons,
   action: { default_popup: "popup.html", default_icon: icons },
   background: { service_worker: "background.js" },
@@ -58,7 +59,7 @@ function files(port: number, token: string): Record<string, Buffer> {
   return {
     "manifest.json": Buffer.from(json(manifest)),
     "background.js": Buffer.from(
-      `"use strict"\nconst canAttach = ${extensionTabAllowed.toString()}\n${source(background)}`,
+      `"use strict"\nconst canAttach = ${extensionTabAllowed.toString()}\nconst originDecision = ${browserOriginDecision.toString()}\n${source(background)}`,
     ),
     "popup.html": Buffer.from(source(html)),
     "popup.css": Buffer.from(source(css)),
@@ -69,8 +70,14 @@ function files(port: number, token: string): Record<string, Buffer> {
 }
 
 export class ExtensionBundle {
-  readonly root = path.join(Global.Path.data, "browser-extension")
-  readonly installDir = path.join(this.root, EXTENSION_NAME)
+  private static get root() {
+    return path.join(Global.Path.data, "browser-extension")
+  }
+  private static get directory() {
+    return path.join(this.root, EXTENSION_NAME)
+  }
+  readonly root = ExtensionBundle.root
+  readonly installDir = ExtensionBundle.directory
   private readonly auth = path.join(this.root, "relay-auth.json")
 
   constructor(readonly port: number) {}
@@ -80,8 +87,8 @@ export class ExtensionBundle {
     return withProcessLock(this.root, { realpath: true, retries: CROSS_PROCESS_LOCK_RETRY }, operation)
   }
 
-  async installed() {
-    return Filesystem.exists(path.join(this.installDir, "manifest.json"))
+  static installed() {
+    return Filesystem.exists(path.join(this.directory, "manifest.json"))
   }
 
   async readToken(): Promise<string | undefined> {
@@ -99,7 +106,7 @@ export class ExtensionBundle {
   async pair(rotate = false, install = false) {
     const existing = rotate ? undefined : await this.readToken()
     const token = existing ?? randomBytes(32).toString("hex")
-    if (install || (!existing && (await this.installed()))) {
+    if (install || (!existing && (await ExtensionBundle.installed()))) {
       await this.replace(files(this.port, token), existing ? undefined : token)
     } else if (!existing) {
       await Filesystem.writeAtomic(this.auth, json({ token }), 0o600)
@@ -145,7 +152,7 @@ export class ExtensionBundle {
   }
 
   async reveal() {
-    if (!(await this.installed())) return false
+    if (!(await ExtensionBundle.installed())) return false
     const executable =
       process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open"
     const child = await NodeProcess.spawn({
