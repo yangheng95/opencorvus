@@ -4,6 +4,11 @@ import {
   RuntimeContextMetadataSchema,
   toolExecutionStatus,
 } from "@opencorvus-ai/transport-protocol"
+import {
+  resolveStepThroughput,
+  summarizeStepThroughputs,
+  type ResolvedStepThroughput,
+} from "@opencorvus-ai/util/token-throughput"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { EffectiveConfig } from "@/config/effective"
@@ -159,6 +164,29 @@ const SessionContextCompositionSchema = z.object({
   }),
 })
 
+const StepThroughputBasisSchema = z.enum(["decode", "step"])
+
+const LatestStepThroughputSchema = z.object({
+  messageID: z.string(),
+  providerID: z.string(),
+  modelID: z.string(),
+  outputTokens: z.number().int().nonnegative(),
+  durationMs: z.number().positive(),
+  generationMs: z.number().positive(),
+  firstTokenMs: z.number().nonnegative().nullable(),
+  tokensPerSec: z.number().nonnegative(),
+  basis: StepThroughputBasisSchema,
+})
+
+const SessionThroughputSchema = z.object({
+  measuredSteps: z.number().int().positive(),
+  totalOutputTokens: z.number().int().nonnegative(),
+  totalGenerationMs: z.number().positive(),
+  averageTokensPerSec: z.number().nonnegative(),
+  averageFirstTokenMs: z.number().nonnegative().nullable(),
+  latest: LatestStepThroughputSchema,
+})
+
 const SessionContextDiagnosticsReportSchema = z.object({
   sessionID: z.string(),
   messageCount: z.number().int().nonnegative(),
@@ -185,6 +213,7 @@ const SessionContextDiagnosticsReportSchema = z.object({
       cacheHitRatePct: z.number(),
     })
     .optional(),
+  throughput: SessionThroughputSchema.optional(),
   payloadChars: z.object({
     userTextChars: z.number().int().nonnegative(),
     assistantTextChars: z.number().int().nonnegative(),
@@ -210,6 +239,8 @@ export type ActiveToolContextBreakdown = z.infer<typeof ActiveToolContextBreakdo
 export type SubagentContextStatus = z.infer<typeof SubagentContextStatusSchema>
 export type SubagentContextBreakdown = z.infer<typeof SubagentContextBreakdownSchema>
 export type SessionContextComposition = z.infer<typeof SessionContextCompositionSchema>
+export type LatestStepThroughput = z.infer<typeof LatestStepThroughputSchema>
+export type SessionThroughput = z.infer<typeof SessionThroughputSchema>
 export type SessionContextDiagnosticsReport = z.infer<typeof SessionContextDiagnosticsReportSchema>
 
 export interface SubagentContextSeed {
@@ -1310,6 +1341,9 @@ export function analyzeMessages(
   let failedToolCalls = 0
 
   let latestStep: SessionContextDiagnosticsReport["latestStep"]
+  const measuredStepThroughputs: Array<
+    ResolvedStepThroughput & { messageID: string; providerID: string; modelID: string }
+  > = []
   let multiTurnSteps = 0
   let stalledCacheSteps = 0
   let previousAgent: string | undefined
@@ -1380,6 +1414,17 @@ export function analyzeMessages(
     for (const part of msg.parts) {
       if (part.type === "step-finish") {
         recordStep(msg.info, part.tokens)
+        if (!msg.info.summary) {
+          const resolved = resolveStepThroughput(part.tokens, part.timing)
+          if (resolved) {
+            measuredStepThroughputs.push({
+              ...resolved,
+              messageID: msg.info.id,
+              providerID: msg.info.providerID,
+              modelID: msg.info.modelID,
+            })
+          }
+        }
         hasStep = true
       } else if (part.type === "text") {
         assistantTextChars += part.text.length
@@ -1434,6 +1479,8 @@ export function analyzeMessages(
     fallbackMessages: messages,
   })
 
+  const throughput = summarizeStepThroughputs(measuredStepThroughputs) ?? undefined
+
   return {
     sessionID,
     messageCount: messages.length,
@@ -1450,6 +1497,7 @@ export function analyzeMessages(
       cacheHitRatePct: aggCache.cacheHitRatePct,
     },
     ...(latestStep ? { latestStep } : {}),
+    ...(throughput ? { throughput } : {}),
     payloadChars: {
       userTextChars,
       assistantTextChars,
@@ -1944,6 +1992,17 @@ export function formatReport(report: SessionContextDiagnosticsReport): string {
   if (report.latestStep) {
     lines.push(
       `Latest step: ${report.latestStep.messageID} (${report.latestStep.providerID}/${report.latestStep.modelID}, finish=${report.latestStep.finish ?? "open"}, prompt=${report.latestStep.totalPromptTokens.toLocaleString()}, hit_rate=${hitRate(report.latestStep)})`,
+    )
+  }
+  if (report.throughput) {
+    const latest = report.throughput.latest
+    const ttft = latest.firstTokenMs !== null ? `, ttft=${Math.round(latest.firstTokenMs)}ms` : ""
+    const avg =
+      report.throughput.measuredSteps > 1
+        ? ` | avg=${report.throughput.averageTokensPerSec} tok/s (${report.throughput.measuredSteps} steps)`
+        : ""
+    lines.push(
+      `Throughput: latest=${latest.tokensPerSec} tok/s (${latest.outputTokens.toLocaleString()} tok / ${Math.round(latest.generationMs)}ms, basis=${latest.basis}${ttft})${avg}`,
     )
   }
   if (comp.categories.length > 0) {

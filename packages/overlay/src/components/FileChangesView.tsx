@@ -34,13 +34,17 @@ import {
   reviewFocusFailure,
 } from "../services/review-focus"
 import {
+  clearReviewItemsViewed,
   countReviewedItems,
   findNextUnviewedRowKey,
   isReviewItemViewed,
   loadReviewedMap,
+  markAllReviewItemsViewed,
   reviewItemFingerprint,
   saveReviewedMap,
+  sortReviewEntries,
   toggleReviewItemViewed,
+  type ReviewSortMode,
 } from "../utils/review-viewed"
 
 export interface FileChangesViewProps {
@@ -251,6 +255,7 @@ export function FileChangesView(props: FileChangesViewProps) {
   }
   const [filterQuery, setFilterQuery] = createSignal("")
   const [statusFilter, setStatusFilter] = createSignal<ChangeStatusFilter>("all")
+  const [sortMode, setSortMode] = createSignal<ReviewSortMode>("default")
   const [hideNonTextFiles, setHideNonTextFiles] = createSignal(false)
   const [hideReviewed, setHideReviewed] = createSignal(false)
   const [reviewedMap, setReviewedMap] = createSignal<Record<string, string>>(loadReviewedMap(props.scopeKey || ""))
@@ -262,6 +267,7 @@ export function FileChangesView(props: FileChangesViewProps) {
   const resetFilters = () => {
     setFilterQuery("")
     setStatusFilter("all")
+    setSortMode("default")
     setHideNonTextFiles(false)
     setHideReviewed(false)
   }
@@ -358,14 +364,42 @@ export function FileChangesView(props: FileChangesViewProps) {
     const status = statusFilter()
     const hideDone = hideReviewed()
     const reviewed = reviewedMap()
-    return allRows().filter((row) => {
+    const matched = allRows().filter((row) => {
       if (status !== "all" && (row.item.status ?? "changed") !== status) return false
       if (hideNonTextFiles() && row.item.isText === false) return false
       if (hideDone && isReviewItemViewed(reviewed, row.item.file, rowFingerprint(row))) return false
       if (query && !matchesSearchTerms(query, [row.searchText])) return false
       return true
     })
+    const mode = sortMode()
+    if (mode === "default") return matched
+    return sortReviewEntries(
+      matched.map((row) => ({
+        row,
+        index: row.index,
+        file: row.item.file,
+        additions: row.item.additions,
+        deletions: row.item.deletions,
+      })),
+      mode,
+    ).map((entry) => entry.row)
   })
+
+  const markAllReviewed = () => {
+    const targets = allRows().map((row) => ({ key: row.item.file, fingerprint: rowFingerprint(row) }))
+    if (targets.length === 0) return
+    const nextMap = markAllReviewItemsViewed(reviewedMap(), targets)
+    setReviewedMap(nextMap)
+    saveReviewedMap(props.scopeKey || "", nextMap)
+  }
+
+  const resetAllReviewed = () => {
+    const keys = allRows().map((row) => row.item.file)
+    if (keys.length === 0) return
+    const nextMap = clearReviewItemsViewed(reviewedMap(), keys)
+    setReviewedMap(nextMap)
+    saveReviewedMap(props.scopeKey || "", nextMap)
+  }
 
   const toggleRowViewed = (row: ChangeRowModel, advanceOnMark = false) => {
     const fp = rowFingerprint(row)
@@ -477,6 +511,19 @@ export function FileChangesView(props: FileChangesViewProps) {
   })
 
   const selectRow = (row: ChangeRowModel) => setSelectedRowKey(row.key)
+  const selectedRowPosition = createMemo(() => {
+    const key = selectedRowKey()
+    if (!key) return -1
+    return filteredRows().findIndex((row) => row.key === key)
+  })
+  const selectAdjacentRow = (delta: -1 | 1) => {
+    const rows = filteredRows()
+    if (rows.length <= 1) return
+    const current = selectedRowPosition()
+    const nextIndex = current < 0 ? 0 : (current + delta + rows.length) % rows.length
+    const next = rows[nextIndex]
+    if (next) setSelectedRowKey(next.key)
+  }
 
   const renderedRow = (row: ChangeRowModel) => listEl?.querySelector<HTMLElement>(`#change-row-${row.index}`)
   const scrollRenderedRowIntoView = (row: ChangeRowModel) => {
@@ -685,6 +732,32 @@ export function FileChangesView(props: FileChangesViewProps) {
               })}
             </span>
           </span>
+          <Show when={allRows().length > 1 && reviewedCount() < allRows().length}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="changes-mark-all-reviewed"
+              title={t("files.mark_all_reviewed_hint")}
+              onClick={markAllReviewed}
+            >
+              {t("files.mark_all_reviewed")}
+            </Button>
+          </Show>
+          <Show when={reviewedCount() > 0}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              data-ui="changes-reset-reviewed"
+              title={t("files.reset_reviewed_hint")}
+              onClick={resetAllReviewed}
+            >
+              {t("files.reset_reviewed")}
+            </Button>
+          </Show>
           <Show when={allRows().length > 1}>
             <Checkbox
               class="changes-hide-reviewed-filter"
@@ -772,6 +845,24 @@ export function FileChangesView(props: FileChangesViewProps) {
                     >
                       {t("files.hide_non_text")}
                     </Checkbox>
+                    <Show when={allRows().length > 1}>
+                      <SegmentedControl<ReviewSortMode>
+                        size="sm"
+                        class="changes-sort-control"
+                        value={sortMode()}
+                        ariaLabel={t("files.sort.label")}
+                        options={[
+                          { value: "default", label: t("files.sort.default") },
+                          { value: "changes", label: t("files.sort.changes") },
+                          { value: "path", label: t("files.sort.path") },
+                        ]}
+                        itemAttributes={(option) => ({
+                          "data-ui": "changes-sort-option",
+                          "data-sort": option.value,
+                        })}
+                        onChange={setSortMode}
+                      />
+                    </Show>
                     <p class="changes-status-explanation" role="status" aria-atomic="true">
                       {t("files.filter_result_count", {
                         shown: filteredRows().length.toLocaleString(localeTag()),
@@ -793,6 +884,16 @@ export function FileChangesView(props: FileChangesViewProps) {
               aria-label={t("workspace.diff")}
               onFocusIn={pinCurrentSelection}
               onPointerDown={pinCurrentSelection}
+              onKeyDown={(event) => {
+                if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+                if (event.key === "ArrowUp") {
+                  event.preventDefault()
+                  selectAdjacentRow(-1)
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault()
+                  selectAdjacentRow(1)
+                }
+              }}
             >
               <Show
                 when={filteredRows().length > 0}
@@ -816,6 +917,13 @@ export function FileChangesView(props: FileChangesViewProps) {
                   directory={props.directory}
                   viewed={selectedRow() ? isRowViewed(selectedRow()!) : false}
                   onToggleViewed={selectedRow() ? () => toggleRowViewed(selectedRow()!, true) : undefined}
+                  filePosition={
+                    selectedRowPosition() >= 0 && filteredRows().length > 1
+                      ? { index: selectedRowPosition(), total: filteredRows().length }
+                      : undefined
+                  }
+                  onPrevFile={filteredRows().length > 1 ? () => selectAdjacentRow(-1) : undefined}
+                  onNextFile={filteredRows().length > 1 ? () => selectAdjacentRow(1) : undefined}
                 />
               </Show>
             </section>

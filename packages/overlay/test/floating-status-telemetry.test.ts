@@ -268,3 +268,135 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
   expect(delegated[0]!.displayLabel).toBe("Audit HUD accessibility")
   expect(delegated[0]!.roleBadge).toBe("coding (read-only)")
 })
+
+test("deriveFloatingTelemetrySnapshot projects live streaming ~tok/s, instant SSE settlement, multi-step weighted averages, and omits throughput in global Today scope", () => {
+  // 1. Brand-new Turn 1 streaming before any settled tokens flips auto scope to `session` once warmed up.
+  const turn1Live = deriveFloatingTelemetrySnapshot({
+    preferredScope: "auto",
+    hasSelectedConversation: true,
+    sessionUsage: emptyUsageAggregate(),
+    globalToday: {
+      tokens: { input: 20_000, output: 4_000, reasoning: 0, cacheRead: 100_000, cacheWrite: 0, total: 124_000 },
+      costUSD: 0.42,
+      calls: 9,
+    },
+    liveThroughput: {
+      active: true,
+      messageID: "msg_turn1",
+      firstDeltaAt: 1_000,
+      lastDeltaAt: 2_000,
+      estimatedTokens: 68,
+    },
+    liveNowMs: 2_000,
+    composerModel: "openai/gpt-6.1-sol",
+    activeAgentCount: 1,
+    totalAgentCount: 1,
+  })
+  expect(turn1Live.effectiveScope).toBe("session")
+  expect(turn1Live.throughput).toEqual({
+    rateValue: "~68.0",
+    isLive: true,
+    latest: null,
+    averageTokensPerSec: null,
+    measuredSteps: 0,
+    totalOutputTokens: 0,
+    totalGenerationMs: 0,
+    averageFirstTokenMs: null,
+    liveEstimatedTokens: 68,
+    liveElapsedMs: 1_000,
+  })
+
+  // 2. Newer SSE step-finish supersedes stale `/context` summary immediately without waiting for HTTP reload.
+  const sseSettled = deriveFloatingTelemetrySnapshot({
+    preferredScope: "session",
+    hasSelectedConversation: true,
+    sessionUsage: { ...emptyUsageAggregate(), tokens: 5_000, inputTokens: 2_000, cacheReadTokens: 2_500, outputTokens: 500 },
+    sessionThroughput: {
+      measuredSteps: 1,
+      totalOutputTokens: 120,
+      totalGenerationMs: 2_000,
+      averageTokensPerSec: 60,
+      averageFirstTokenMs: 900,
+      latest: {
+        messageID: "msg_turn1",
+        providerID: "openai",
+        modelID: "gpt-6.1-sol",
+        outputTokens: 120,
+        durationMs: 2_900,
+        generationMs: 2_000,
+        firstTokenMs: 900,
+        tokensPerSec: 60,
+        basis: "decode",
+      },
+    },
+    sessionThroughputFetchedAt: 5_000,
+    settledThroughput: {
+      partID: "prt_turn2_fin",
+      messageID: "msg_turn2",
+      source: "sse",
+      receivedAt: 8_500,
+      outputTokens: 380,
+      durationMs: 5_000,
+      generationMs: 4_000,
+      firstTokenMs: 1_000,
+      tokensPerSec: 95,
+      basis: "decode",
+    },
+    composerModel: "openai/gpt-6.1-sol",
+    activeAgentCount: 0,
+    totalAgentCount: 1,
+  })
+  expect(sseSettled.throughput?.isLive).toBe(false)
+  expect(sseSettled.throughput?.rateValue).toBe("95.0")
+  expect(sseSettled.throughput?.latest?.outputTokens).toBe(380)
+  expect(sseSettled.throughput?.latest?.firstTokenMs).toBe(1_000)
+
+  // 3. Settled multi-step `/context` summary exposes weighted session average (`>= 2` steps) and hides it in `global` scope.
+  const multiStepInput = {
+    hasSelectedConversation: true,
+    sessionUsage: { ...emptyUsageAggregate(), tokens: 12_000, inputTokens: 2_000, cacheReadTokens: 9_000, outputTokens: 1_000 },
+    sessionThroughput: {
+      measuredSteps: 3,
+      totalOutputTokens: 1_200,
+      totalGenerationMs: 15_000,
+      averageTokensPerSec: 80,
+      averageFirstTokenMs: 1_100,
+      latest: {
+        messageID: "msg_turn3",
+        providerID: "openai",
+        modelID: "gpt-6.1-sol",
+        outputTokens: 600,
+        durationMs: 6_000,
+        generationMs: 6_000,
+        firstTokenMs: 4_500,
+        tokensPerSec: 100,
+        basis: "step" as const,
+      },
+    },
+    sessionThroughputFetchedAt: 10_000,
+    settledThroughput: {
+      partID: "prt_turn3_fin",
+      messageID: "msg_turn3",
+      source: "sse" as const,
+      receivedAt: 9_500,
+      outputTokens: 600,
+      durationMs: 6_000,
+      generationMs: 6_000,
+      firstTokenMs: 4_500,
+      tokensPerSec: 100,
+      basis: "step" as const,
+    },
+    composerModel: "openai/gpt-6.1-sol",
+    activeAgentCount: 0,
+    totalAgentCount: 1,
+  }
+  const multiStepSession = deriveFloatingTelemetrySnapshot({ ...multiStepInput, preferredScope: "session" })
+  expect(multiStepSession.throughput?.rateValue).toBe("100")
+  expect(multiStepSession.throughput?.averageTokensPerSec).toBe(80)
+  expect(multiStepSession.throughput?.measuredSteps).toBe(3)
+  expect(multiStepSession.throughput?.latest?.basis).toBe("step")
+
+  const multiStepGlobal = deriveFloatingTelemetrySnapshot({ ...multiStepInput, preferredScope: "global" })
+  expect(multiStepGlobal.effectiveScope).toBe("global")
+  expect(multiStepGlobal.throughput).toBeNull()
+})

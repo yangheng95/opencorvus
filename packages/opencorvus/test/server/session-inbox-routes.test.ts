@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
+import { createRightSidebarConversationSession } from "@/chat/session"
 import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
 import {
@@ -791,4 +792,126 @@ describe("Session inbox HTTP and SSE routes", () => {
       },
     })
   }, 30_000)
+
+  test("propagates valid panel surfaces for background wakeup and inbox admission on right-sidebar chat and mission sessions", async () => {
+    await using project = await memoryProject("session-inbox-surface-propagation")
+    const model = { providerID: "local-surface", modelID: "session-surface-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          ensureSessionProtocolBridge()
+          const chatSession = await createRightSidebarConversationSession("chat", {
+            title: "Right-sidebar background wake surface test",
+          })
+          SessionInboxRunner.enqueueAndWake({
+            sessionID: chatSession.id,
+            directory: chatSession.directory,
+            requestID: "process-settled:bg_surface_test",
+            lane: "next_turn",
+            sourceKind: "tool_context",
+            author: "process",
+            agent: "chat",
+            model,
+            parts: [{ type: "text", text: "<background_process_settled process_id=\"bg_surface_test\" exit_code=\"0\">done</background_process_settled>" }],
+            metadata: {
+              backgroundWakeup: { kind: "process", processID: "bg_surface_test", exitCode: 0 },
+            },
+          })
+          await SessionInboxRunner.waitForDrainForTest(chatSession.id)
+          const chatMessages = await Session.messages({ sessionID: chatSession.id })
+          const admittedChatUser = chatMessages.find((m) => m.info.role === "user")!
+          expect(admittedChatUser.info.role).toBe("user")
+          if (admittedChatUser.info.role === "user") {
+            expect(admittedChatUser.info.extra?.surface).toBe("right-sidebar")
+            expect(admittedChatUser.info.extra?.source).toBe("right-sidebar-conversation")
+            expect(admittedChatUser.info.extra?.experience).toBe("chat")
+            expect(admittedChatUser.info.tools?.panel_expert_squad_inspect).toBe(true)
+          }
+
+          const app = createApp().route("/mission", MissionRoutes())
+          const wakeRes = await app.request("/mission/wake", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              requestID: "open-mission-surface-test",
+              text: "Start mission",
+              productPillar: "work",
+              expertSquadIDs: ["base"],
+              model: `${model.providerID}/${model.modelID}`,
+            }),
+          })
+          expect(wakeRes.status).toBe(200)
+          const { sessionID: missionSessionID } = (await wakeRes.json()) as { sessionID: string; missionID: string }
+          const limit = AbortSignal.timeout(45_000)
+          while (!(await Session.messages({ sessionID: missionSessionID })).some(({ info }) => info.role === "assistant" && info.finish === "stop")) {
+            limit.throwIfAborted()
+            await Bun.sleep(30)
+          }
+          const inboxRes = await app.request(`/session/${missionSessionID}/inbox`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              requestID: "mission-http-inbox-surface",
+              lane: "next_turn",
+              model,
+              parts: [{ type: "text", text: "Follow up via inbox" }],
+            }),
+          })
+          expect(inboxRes.status).toBe(200)
+          while (
+            !(await Session.messages({ sessionID: missionSessionID })).some(
+              ({ info }) => info.role === "user" && info.extra?.sessionInboxRequestID === "mission-http-inbox-surface",
+            )
+          ) {
+            limit.throwIfAborted()
+            await Bun.sleep(30)
+          }
+
+          SessionInboxRunner.enqueueAndWake({
+            sessionID: missionSessionID,
+            directory: project.path,
+            requestID: "process-settled:bg_mission_surface_test",
+            lane: "next_turn",
+            sourceKind: "tool_context",
+            author: "process",
+            agent: "mission",
+            model,
+            parts: [{ type: "text", text: "<background_process_settled process_id=\"bg_mission_surface_test\" exit_code=\"0\">done</background_process_settled>" }],
+            metadata: {
+              backgroundWakeup: { kind: "process", processID: "bg_mission_surface_test", exitCode: 0 },
+            },
+          })
+          while (
+            !(await Session.messages({ sessionID: missionSessionID })).some(
+              ({ info }) => info.role === "user" && info.extra?.sessionInboxRequestID === "process-settled:bg_mission_surface_test",
+            )
+          ) {
+            limit.throwIfAborted()
+            await Bun.sleep(30)
+          }
+          await SessionInboxRunner.waitForDrainForTest(missionSessionID)
+          const missionMessages = await Session.messages({ sessionID: missionSessionID })
+          const httpInboxUser = missionMessages.find(
+            (m) => m.info.role === "user" && m.info.extra?.sessionInboxRequestID === "mission-http-inbox-surface",
+          )!
+          const bgMissionUser = missionMessages.find(
+            (m) => m.info.role === "user" && m.info.extra?.sessionInboxRequestID === "process-settled:bg_mission_surface_test",
+          )!
+          expect(httpInboxUser.info.role).toBe("user")
+          expect(bgMissionUser.info.role).toBe("user")
+          if (httpInboxUser.info.role === "user") {
+            expect(httpInboxUser.info.extra?.surface).toBe("panel")
+          }
+          if (bgMissionUser.info.role === "user") {
+            expect(bgMissionUser.info.extra?.surface).toBe("panel")
+          }
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
 })

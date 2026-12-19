@@ -1616,4 +1616,150 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
       reportPrefsOnly.composition.totalTokens,
     )
   })
+
+  test("aggregates measured step-finish throughput while excluding unmeasured legacy steps and compaction summaries", () => {
+    const messages: Message.WithParts[] = [
+      {
+        info: {
+          id: "msg_a_legacy",
+          sessionID: "ses_tput",
+          role: "assistant",
+          author: "coding",
+          parentID: "msg_u1",
+          agent: "coding",
+          modelID: "gpt-6.1-sol",
+          providerID: "openai",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.01,
+          tokens: { total: 1500, input: 1000, output: 500, reasoning: 0, cache: { read: 0, write: 0 } },
+          finish: "stop",
+          time: { created: 1_000, completed: 2_000 },
+        },
+        parts: [
+          {
+            id: "prt_legacy_fin",
+            sessionID: "ses_tput",
+            messageID: "msg_a_legacy",
+            type: "step-finish",
+            reason: "stop",
+            cost: 0.01,
+            tokens: { total: 1500, input: 1000, output: 500, reasoning: 0, cache: { read: 0, write: 0 } },
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_a_summary",
+          sessionID: "ses_tput",
+          role: "assistant",
+          author: "compaction",
+          parentID: "msg_u1",
+          agent: "compaction",
+          summary: true,
+          modelID: "gpt-6.1-sol",
+          providerID: "openai",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.01,
+          tokens: { total: 2200, input: 2000, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
+          finish: "stop",
+          time: { created: 2_500, completed: 3_000 },
+        },
+        parts: [
+          {
+            id: "prt_summary_fin",
+            sessionID: "ses_tput",
+            messageID: "msg_a_summary",
+            type: "step-finish",
+            reason: "stop",
+            cost: 0.01,
+            tokens: { total: 2200, input: 2000, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
+            timing: { durationMs: 500, firstTokenMs: 100, outputDurationMs: 400 },
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_a_step1",
+          sessionID: "ses_tput",
+          role: "assistant",
+          author: "coding",
+          parentID: "msg_u2",
+          agent: "coding",
+          modelID: "gpt-6.1-sol",
+          providerID: "openai",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.02,
+          tokens: { total: 3200, input: 1000, output: 120, reasoning: 80, cache: { read: 2000, write: 0 } },
+          finish: "tool-calls",
+          time: { created: 4_000, completed: 8_000 },
+        },
+        parts: [
+          {
+            id: "prt_s1_fin",
+            sessionID: "ses_tput",
+            messageID: "msg_a_step1",
+            type: "step-finish",
+            reason: "tool-calls",
+            cost: 0.02,
+            tokens: { total: 3200, input: 1000, output: 120, reasoning: 80, cache: { read: 2000, write: 0 } },
+            timing: { durationMs: 3_000, firstTokenMs: 1_000, outputDurationMs: 2_000 },
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_a_step2",
+          sessionID: "ses_tput",
+          role: "assistant",
+          author: "coding",
+          parentID: "msg_u2",
+          agent: "coding",
+          modelID: "gpt-6.1-sol",
+          providerID: "openai",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.03,
+          tokens: { total: 4600, input: 1000, output: 100, reasoning: 500, cache: { read: 3000, write: 0 } },
+          finish: "stop",
+          time: { created: 9_000, completed: 19_000 },
+        },
+        parts: [
+          {
+            id: "prt_s2_fin",
+            sessionID: "ses_tput",
+            messageID: "msg_a_step2",
+            type: "step-finish",
+            reason: "stop",
+            cost: 0.03,
+            tokens: { total: 4600, input: 1000, output: 100, reasoning: 500, cache: { read: 3000, write: 0 } },
+            timing: { durationMs: 10_000, firstTokenMs: 9_200, outputDurationMs: 800, hiddenReasoning: true },
+          },
+        ],
+      },
+    ]
+
+    const report = SessionContextDiagnostics.analyzeMessages("ses_tput", messages)
+    const parsed = SessionContextDiagnostics.ReportSchema.parse(report)
+
+    expect(parsed.throughput).toEqual({
+      measuredSteps: 2,
+      totalOutputTokens: 800,
+      totalGenerationMs: 12_000,
+      averageTokensPerSec: 66.7,
+      averageFirstTokenMs: 5_100,
+      latest: {
+        messageID: "msg_a_step2",
+        providerID: "openai",
+        modelID: "gpt-6.1-sol",
+        outputTokens: 600,
+        durationMs: 10_000,
+        generationMs: 10_000,
+        firstTokenMs: 9_200,
+        tokensPerSec: 60,
+        basis: "step",
+      },
+    })
+
+    const formatted = SessionContextDiagnostics.formatReport(parsed)
+    expect(formatted).toContain("Throughput: latest=60 tok/s (600 tok / 10000ms, basis=step, ttft=9200ms) | avg=66.7 tok/s (2 steps)")
+  })
 })

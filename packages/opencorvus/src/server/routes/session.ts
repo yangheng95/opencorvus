@@ -2747,7 +2747,7 @@ export const SessionRoutes = lazy(() =>
             parts: body.parts,
             metadata: {
               ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
-              surface: "session.inbox",
+              surface: "panel",
             },
           })
           return c.json({ accepted: true as const, ...result })

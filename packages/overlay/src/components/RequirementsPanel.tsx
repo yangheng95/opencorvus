@@ -3,11 +3,16 @@
  *
  * Structured requirements or a neutral empty projection.
  */
-import { Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
+import { formatRequirementContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { countAcceptanceStates, filterByAcceptance, type TaskAcceptanceFilter } from "../utils/task-scope-filter"
 import { t } from "../utils/i18n"
+import { Button } from "./ui/Button"
 import { Disclosure } from "./ui/Disclosure"
+import { Icon } from "./ui/Icon"
 import { ProgressiveList } from "./ui/ProgressiveList"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { Feedback } from "./ui/Feedback"
 
 interface Requirement {
@@ -86,6 +91,27 @@ function RequirementItem(props: { requirement: Requirement; index: number }) {
             <Show when={props.requirement.priority === "advisory"}>
               <span class="req-priority">{t("task_scope.requirement_priority.advisory")}</span>
             </Show>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              class="task-scope-quote-btn"
+              data-ui="requirement-quote-chat"
+              title={t("explorer.reference_in_chat")}
+              onClick={() => {
+                const formatted = formatRequirementContextForChat({
+                  index: props.index + 1,
+                  id: props.requirement.id,
+                  description: props.requirement.description,
+                  accepted: props.requirement.acceptance.accepted,
+                })
+                if (formatted) sendContextToChat(formatted)
+              }}
+            >
+              <Icon name="quotation" size="compact" />
+              <span>{t("task_scope.quote_in_chat")}</span>
+            </Button>
           </div>
         </div>
       </Disclosure.Content>
@@ -94,19 +120,41 @@ function RequirementItem(props: { requirement: Requirement; index: number }) {
 }
 
 export function RequirementsPanel(props: RequirementsPanelProps) {
-  const hasData = () => props.requirements && props.requirements.length > 0
+  const [statusFilter, setStatusFilter] = createSignal<TaskAcceptanceFilter>("all")
+  const allItems = createMemo(() => props.requirements ?? [])
+  const hasData = () => allItems().length > 0
+  const counts = createMemo(() => countAcceptanceStates(allItems()))
+  const visibleItems = createMemo(() => filterByAcceptance(allItems(), statusFilter()))
 
   return (
     <div class="req-panel">
       {/* Structured requirements list. */}
       <Show when={hasData()}>
-        <ProgressiveList
-          items={props.requirements ?? []}
-          class="task-scope-disclosure-list req-list"
-          dataUi="requirements-progressive-list"
+        <div class="task-scope-filter-bar" data-ui="requirements-status-filter">
+          <SegmentedControl<TaskAcceptanceFilter>
+            size="sm"
+            value={statusFilter()}
+            ariaLabel={t("task_scope.filter_status_label")}
+            options={[
+              { value: "all", label: `${t("task_scope.filter.all")} ${counts().all}` },
+              { value: "pending", label: `${t("task_scope.filter.pending")} ${counts().pending}` },
+              { value: "accepted", label: `${t("task_scope.filter.accepted")} ${counts().accepted}` },
+            ]}
+            onChange={setStatusFilter}
+          />
+        </div>
+        <Show
+          when={visibleItems().length > 0}
+          fallback={<p class="empty-hint">{t("task_scope.filter.no_matches")}</p>}
         >
-          {(requirement, index) => <RequirementItem requirement={requirement} index={index()} />}
-        </ProgressiveList>
+          <ProgressiveList
+            items={visibleItems()}
+            class="task-scope-disclosure-list req-list"
+            dataUi="requirements-progressive-list"
+          >
+            {(requirement, index) => <RequirementItem requirement={requirement} index={index()} />}
+          </ProgressiveList>
+        </Show>
       </Show>
 
       <Show when={!hasData()}>

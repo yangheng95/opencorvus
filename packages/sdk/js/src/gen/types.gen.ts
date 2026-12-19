@@ -7081,6 +7081,7 @@ export type StepFinishPart = {
   reason: string
   sessionID: string
   snapshot?: string
+  timing?: StepTiming
   tokens: TokenUsage
   type: "step-finish"
 }
@@ -7092,6 +7093,13 @@ export type StepStartPart = {
   sessionID: string
   snapshot?: string
   type: "step-start"
+}
+
+export type StepTiming = {
+  durationMs: number
+  firstTokenMs?: number
+  hiddenReasoning?: boolean
+  outputDurationMs?: number
 }
 
 export type StructuredOutputPayloadError = {
@@ -7865,6 +7873,7 @@ export type VisibleMessagePart =
       reason: string
       sessionID: string
       snapshot?: string
+      timing?: StepTiming
       tokens: TokenUsage
       type: "step-finish"
     }
@@ -28549,6 +28558,24 @@ export type SessionContextResponses = {
       userTextChars: number
     }
     sessionID: string
+    throughput?: {
+      averageFirstTokenMs: number | null
+      averageTokensPerSec: number
+      latest: {
+        basis: "decode" | "step"
+        durationMs: number
+        firstTokenMs: number | null
+        generationMs: number
+        messageID: string
+        modelID: string
+        outputTokens: number
+        providerID: string
+        tokensPerSec: number
+      }
+      measuredSteps: number
+      totalGenerationMs: number
+      totalOutputTokens: number
+    }
     tokens: {
       cacheHitRatePct: number
       cacheRead: number

@@ -1,4 +1,8 @@
 import {
+  applyRightSidebarConversationPromptOverlay,
+  rightSidebarConversationExperience,
+} from "@/chat/session"
+import {
   currentMissionExecutionClosure,
   currentMissionExecutionClosureInTransaction,
   missionOperatorAttachmentInputs,
@@ -6,6 +10,7 @@ import {
   prepareMissionInboxReopen,
 } from "@/mission/execution-closure"
 import { requireMissionSession } from "@/mission/session"
+import { PanelSurface } from "@/panel/capability"
 import { Database } from "@/storage/db"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
@@ -20,8 +25,8 @@ import type { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 
-function entryToPromptInput(session: Pick<Session.Info, "id" | "projectID">, entry: SessionInbox.Entry): PromptInput {
-  return {
+function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): PromptInput {
+  const base: PromptInput = {
     sessionID: session.id,
     author: entry.author,
     agent: entry.agent,
@@ -36,6 +41,26 @@ function entryToPromptInput(session: Pick<Session.Info, "id" | "projectID">, ent
     },
     byteMaterializationProjectID: session.projectID,
   }
+  const experience = rightSidebarConversationExperience(session)
+  if (experience) {
+    return applyRightSidebarConversationPromptOverlay(base, {
+      experience,
+      ...(typeof base.extra?.taskID === "string" ? { taskID: base.extra.taskID } : {}),
+    })
+  }
+  if (session.kind === "mission") {
+    const surface = PanelSurface.safeParse(base.extra?.surface)
+    if (!surface.success) {
+      return {
+        ...base,
+        extra: {
+          ...base.extra,
+          surface: "panel",
+        },
+      }
+    }
+  }
+  return base
 }
 
 async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, prompt: PromptInput, resumeFrom?: string) {
@@ -73,7 +98,7 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
  * owner generation. Failure before commit returns the batch to next_turn.
  */
 export async function claimAndAdmitSessionInbox(input: {
-  session: Pick<Session.Info, "id" | "projectID" | "kind">
+  session: Session.Info
   resumeMissionFrom?: string
   target: SessionInbox.Lane
   ownerGeneration: string

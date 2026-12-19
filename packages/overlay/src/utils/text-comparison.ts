@@ -38,7 +38,10 @@ export function compareLineEndings(before: string, after: string): LineEndingCha
   return ranges
 }
 
-export function comparisonParts(before: string, after: string) {
+export function comparisonParts(before: string, after: string, options?: { ignoreWhitespace?: boolean }) {
+  if (options?.ignoreWhitespace) {
+    return diffLines(before, after, { maxEditLength: MAX_LINE_EDITS, ignoreWhitespace: true })
+  }
   const block = directLineReplacement(before, after)
   if (!block) return diffLines(before, after, { maxEditLength: MAX_LINE_EDITS })
   return [block.prefix, block.removed, block.inserted, block.suffix]

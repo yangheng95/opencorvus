@@ -13,6 +13,7 @@
 // whenever Settings is open so it never overlaps scrolling configuration lists.
 
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
+import { formatDurationCompact, formatTokensPerSecValue } from "@opencorvus-ai/util/token-throughput"
 import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
 import { cardTreeStore, publishedCardTreeVersion } from "../store/card-tree"
@@ -32,7 +33,7 @@ import {
 } from "../services/session-context"
 import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
-import { projectedConversationMessageFacts } from "../services/tree-writer"
+import { projectedConversationMessageFacts, sessionThroughputState } from "../services/tree-writer"
 import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
@@ -54,6 +55,7 @@ import { StatusIndicator } from "./ui/StatusIndicator"
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
 const SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS = 4_000
 const SESSION_CONTEXT_LIVE_DEBOUNCE_MS = 900
+const LIVE_THROUGHPUT_TICK_MS = 250
 /** Ring geometry matching `dsh` ContextMeter.tsx: 14px viewBox, r=5.5, 2px stroke. */
 const RING_RADIUS = 5.5
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -289,6 +291,8 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
   const [globalToday, setGlobalToday] = createSignal<UsageStatistics | null>(null)
   const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
+  const [sessionContextFetchedAt, setSessionContextFetchedAt] = createSignal(0)
+  const [liveClockMs, setLiveClockMs] = createSignal(0)
   const [expandedCategories, setExpandedCategories] = createSignal<Partial<Record<ContextCategoryKey, boolean>>>({})
 
   let globalController: AbortController | undefined
@@ -319,6 +323,24 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     return { active, total: sessions.size, signature: sigParts.join("|") }
   })
 
+  const targetThroughputState = createMemo(() => {
+    const target = sessionTarget()
+    if (!target) return { live: null, latestSettled: null }
+    return sessionThroughputState(target.sessionID)
+  })
+
+  createEffect(() => {
+    const live = targetThroughputState().live
+    if (!live?.active || live.firstDeltaAt === null) return
+    setLiveClockMs(performance.now())
+    const timer = window.setInterval(() => {
+      setLiveClockMs(performance.now())
+    }, LIVE_THROUGHPUT_TICK_MS)
+    onCleanup(() => {
+      window.clearInterval(timer)
+    })
+  })
+
   // Track message identities, settled usage revisions, and subagent execution
   // state so tool completions within an existing message and child subagent
   // progress both keep `sessionContext` current without polling.
@@ -327,8 +349,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       publishedCardTreeVersion()
       const target = sessionTarget()
       const targetKey = appStore.connected && target ? JSON.stringify([target.sessionID, target.directory]) : ""
+      const settledPartID = target ? (targetThroughputState().latestSettled?.partID ?? "") : ""
       const usageRev = targetKey
-        ? `${cardTreeStore.usageAggregate.tokens}:${cardTreeStore.usageAggregate.latestPrompt?.orderKey ?? ""}`
+        ? `${cardTreeStore.usageAggregate.tokens}:${cardTreeStore.usageAggregate.latestPrompt?.orderKey ?? ""}:${settledPartID}`
         : ""
       const agentRev = targetKey ? agentInfo().signature : ""
       return {
@@ -356,14 +379,20 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     return latestPromptForSessionCards(cardTreeStore.cards, target.sessionID)
   })
 
-  const snapshot = createMemo(() =>
-    deriveFloatingTelemetrySnapshot({
+  const snapshot = createMemo(() => {
+    const rtThroughput = targetThroughputState()
+    return deriveFloatingTelemetrySnapshot({
       preferredScope: preferredScope(),
       hasSelectedConversation: !!selectedSource(),
       sessionUsage: cardTreeStore.usageAggregate,
       hasTargetSession: !!sessionTarget(),
       targetSessionPrompt: targetSessionPrompt(),
       sessionComposition: sessionContext()?.composition ?? null,
+      sessionThroughput: sessionContext()?.throughput ?? null,
+      sessionThroughputFetchedAt: sessionContextFetchedAt(),
+      liveThroughput: rtThroughput.live,
+      settledThroughput: rtThroughput.latestSettled,
+      liveNowMs: rtThroughput.live?.active && rtThroughput.live.firstDeltaAt !== null ? liveClockMs() : undefined,
       globalToday: globalToday()?.current.summary ?? null,
       composerModel: appStore.composerModel,
       providerCatalog: appStore.providerCatalog,
@@ -371,8 +400,8 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       totalAgentCount: agentInfo().total,
       gitBranch: typeof boardStore.vcs?.branch === "string" ? boardStore.vcs.branch : "",
       permissionMode: currentPermissionMode() ?? null,
-    }),
-  )
+    })
+  })
 
   function cancelGlobalRefresh(): void {
     if (globalDebounceTimer !== undefined) {
@@ -443,6 +472,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     const controller = new AbortController()
     contextController = controller
     const authority = captureApiAuthority()
+    const requestStartedAt = performance.now()
     try {
       const report = await loadSessionContextDiagnostics({
         sessionID: target.sessionID,
@@ -452,11 +482,13 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       })
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(report)
+      setSessionContextFetchedAt(requestStartedAt)
       lastContextLoadedKey = cacheKey
       lastContextLoadedAt = Date.now()
     } catch {
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(null)
+      setSessionContextFetchedAt(0)
     } finally {
       if (contextController === controller) contextController = undefined
     }
@@ -485,6 +517,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     on(contextRefreshTarget, (current, previous) => {
       if (current.targetKey !== previous?.targetKey) {
         setSessionContext(null)
+        setSessionContextFetchedAt(0)
         setExpandedCategories({})
         void refreshSessionContext(true)
         return
@@ -548,9 +581,66 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     () => snapshot().canInspectSession && snapshot().effectiveScope === "session" && Boolean(activityCountsText()),
   )
 
-  const showUsagePill = createMemo(
+  const hasUsageTokens = createMemo(
     () => snapshot().kv.billedInputTokens > 0 || snapshot().kv.outputTokens > 0 || snapshot().totalTokens > 0,
   )
+
+  const showUsagePill = createMemo(() => hasUsageTokens() || Boolean(snapshot().throughput?.isLive))
+
+  const speedPillText = createMemo(() => {
+    const tput = snapshot().throughput
+    if (!tput?.rateValue) return null
+    return t("floating_hud.throughput.rate", { rate: tput.rateValue })
+  })
+
+  const throughputLatestDetail = createMemo(() => {
+    const tput = snapshot().throughput
+    if (!tput) return ""
+    if (tput.isLive) {
+      return t("floating_hud.throughput.live_detail", {
+        tokens: formatCompactTokens(tput.liveEstimatedTokens),
+        duration: formatDurationCompact(tput.liveElapsedMs),
+      })
+    }
+    if (!tput.latest) return ""
+    return t("floating_hud.throughput.step_detail", {
+      tokens: formatExactTokens(tput.latest.outputTokens, locale()),
+      duration: formatDurationCompact(tput.latest.generationMs),
+    })
+  })
+
+  const throughputBasisTitle = createMemo(() => {
+    const tput = snapshot().throughput
+    if (!tput) return undefined
+    if (tput.isLive) return t("floating_hud.throughput.basis_live_hint")
+    if (!tput.latest) return undefined
+    return tput.latest.basis === "decode"
+      ? t("floating_hud.throughput.basis_decode_hint")
+      : t("floating_hud.throughput.basis_step_hint")
+  })
+
+  const throughputAverageRateText = createMemo(() => {
+    const tput = snapshot().throughput
+    if (!tput || tput.averageTokensPerSec === null || tput.measuredSteps < 2) return null
+    const formatted = formatTokensPerSecValue(tput.averageTokensPerSec)
+    return formatted ? t("floating_hud.throughput.rate", { rate: formatted }) : null
+  })
+
+  const throughputAverageDetail = createMemo(() => {
+    const tput = snapshot().throughput
+    if (!tput || tput.averageTokensPerSec === null || tput.measuredSteps < 2) return ""
+    return t("floating_hud.throughput.avg_detail", {
+      tokens: formatCompactTokens(tput.totalOutputTokens),
+      duration: formatDurationCompact(tput.totalGenerationMs),
+      steps: tput.measuredSteps.toLocaleString(locale()),
+    })
+  })
+
+  const throughputFirstTokenText = createMemo(() => {
+    const tput = snapshot().throughput
+    if (!tput || tput.isLive || !tput.latest || tput.latest.firstTokenMs === null) return null
+    return formatDurationCompact(tput.latest.firstTokenMs)
+  })
 
   const showContextMeter = createMemo(
     () =>
@@ -1005,24 +1095,52 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             type="button"
             class="oc-stat-pill"
             data-ui="floating-status-hud-trigger"
-            aria-label={[usageScopeLabel(), usageTotalCompact(), cacheHitPillText()].filter(Boolean).join(" · ")}
+            aria-label={[
+              usageScopeLabel(),
+              hasUsageTokens() ? usageTotalCompact() : null,
+              hasUsageTokens() ? cacheHitPillText() : null,
+              speedPillText(),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           >
             <Icon name="database" size="standard" />
             <span class="oc-stat-pill__label">
               <Show when={usageScopeLabel()}>
                 <span>{usageScopeLabel()}</span>
-                <span class="oc-stat-pill__sep" aria-hidden="true">
-                  ·
-                </span>
+                <Show when={hasUsageTokens() || speedPillText()}>
+                  <span class="oc-stat-pill__sep" aria-hidden="true">
+                    ·
+                  </span>
+                </Show>
               </Show>
-              <span>{usageTotalCompact()}</span>
-              <Show when={cacheHitPillText()}>
+              <Show when={hasUsageTokens()}>
+                <span>{usageTotalCompact()}</span>
+              </Show>
+              <Show when={hasUsageTokens() && cacheHitPillText()}>
                 {(hitText) => (
                   <span class="oc-stat-pill__cache">
                     <span class="oc-stat-pill__sep" aria-hidden="true">
                       ·
                     </span>
                     <span>{hitText()}</span>
+                  </span>
+                )}
+              </Show>
+              <Show when={speedPillText()}>
+                {(rateText) => (
+                  <span
+                    class="oc-stat-pill__speed"
+                    classList={{ "oc-stat-pill__live": Boolean(snapshot().throughput?.isLive) }}
+                    data-ui="floating-status-hud-speed"
+                    data-live={String(Boolean(snapshot().throughput?.isLive))}
+                  >
+                    <Show when={hasUsageTokens()}>
+                      <span class="oc-stat-pill__sep" aria-hidden="true">
+                        ·
+                      </span>
+                    </Show>
+                    <span>{rateText()}</span>
                   </span>
                 )}
               </Show>
@@ -1039,7 +1157,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                       : t("floating_hud.usage_title_global")}
                   </span>
                 </span>
-                <span class="oc-stat-dialog__title-value">{usageTotalExact()}</span>
+                <Show when={hasUsageTokens()}>
+                  <span class="oc-stat-dialog__title-value">{usageTotalExact()}</span>
+                </Show>
               </div>
               <div class="oc-stat-dialog__rule" aria-hidden="true" />
               <dl class="oc-stat-dialog__details">
@@ -1047,29 +1167,67 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   <dt>{t("floating_hud.meta.model")}</dt>
                   <dd class="oc-stat-dialog__route">{snapshot().modelFull}</dd>
                 </Show>
-                <Show when={snapshot().kv.hitRateDetailed !== null}>
-                  <dt>{t("floating_hud.kv_hit_rate")}</dt>
-                  <dd>{`${snapshot().kv.hitRateDetailed}%`}</dd>
-                </Show>
-                <dt>{t("floating_hud.bucket.uncached_input")}</dt>
-                <dd>{formatTokenCountExact(snapshot().kv.uncachedInputTokens, locale())}</dd>
-                <dt>{t("floating_hud.bucket.cache_read")}</dt>
-                <dd>{formatTokenCountExact(snapshot().kv.cacheReadTokens, locale())}</dd>
-                <Show when={snapshot().kv.cacheWriteTokens !== 0}>
-                  <dt>{t("floating_hud.bucket.cache_write")}</dt>
-                  <dd>{formatTokenCountExact(snapshot().kv.cacheWriteTokens, locale())}</dd>
-                </Show>
-                <dt>{t("floating_hud.bucket.output")}</dt>
-                <dd>
-                  {formatTokenCountExact(snapshot().kv.outputTokens, locale())}
-                  <Show when={snapshot().kv.reasoningTokens > 0}>
-                    <span class="oc-stat-dialog__reasoning">
-                      {t("floating_hud.bucket.reasoning_inline", {
-                        tokens: formatTokenCountExact(snapshot().kv.reasoningTokens, locale()),
-                      })}
-                    </span>
+                <Show when={hasUsageTokens()}>
+                  <Show when={snapshot().kv.hitRateDetailed !== null}>
+                    <dt>{t("floating_hud.kv_hit_rate")}</dt>
+                    <dd>{`${snapshot().kv.hitRateDetailed}%`}</dd>
                   </Show>
-                </dd>
+                  <dt>{t("floating_hud.bucket.uncached_input")}</dt>
+                  <dd>{formatTokenCountExact(snapshot().kv.uncachedInputTokens, locale())}</dd>
+                  <dt>{t("floating_hud.bucket.cache_read")}</dt>
+                  <dd>{formatTokenCountExact(snapshot().kv.cacheReadTokens, locale())}</dd>
+                  <Show when={snapshot().kv.cacheWriteTokens !== 0}>
+                    <dt>{t("floating_hud.bucket.cache_write")}</dt>
+                    <dd>{formatTokenCountExact(snapshot().kv.cacheWriteTokens, locale())}</dd>
+                  </Show>
+                  <dt>{t("floating_hud.bucket.output")}</dt>
+                  <dd>
+                    {formatTokenCountExact(snapshot().kv.outputTokens, locale())}
+                    <Show when={snapshot().kv.reasoningTokens > 0}>
+                      <span class="oc-stat-dialog__reasoning">
+                        {t("floating_hud.bucket.reasoning_inline", {
+                          tokens: formatTokenCountExact(snapshot().kv.reasoningTokens, locale()),
+                        })}
+                      </span>
+                    </Show>
+                  </dd>
+                </Show>
+                <Show when={speedPillText()}>
+                  {(rateText) => (
+                    <>
+                      <dt>{t("floating_hud.throughput.speed")}</dt>
+                      <dd title={throughputBasisTitle()} data-ui="floating-status-hud-speed-detail">
+                        <span classList={{ "oc-stat-dialog__speed-live": Boolean(snapshot().throughput?.isLive) }}>
+                          {rateText()}
+                        </span>
+                        <Show when={throughputLatestDetail()}>
+                          {(detail) => <span class="oc-stat-dialog__reasoning">{detail()}</span>}
+                        </Show>
+                      </dd>
+                    </>
+                  )}
+                </Show>
+                <Show when={throughputAverageRateText()}>
+                  {(avgText) => (
+                    <>
+                      <dt>{t("floating_hud.throughput.session_avg")}</dt>
+                      <dd data-ui="floating-status-hud-speed-avg">
+                        <span>{avgText()}</span>
+                        <Show when={throughputAverageDetail()}>
+                          {(detail) => <span class="oc-stat-dialog__reasoning">{detail()}</span>}
+                        </Show>
+                      </dd>
+                    </>
+                  )}
+                </Show>
+                <Show when={throughputFirstTokenText()}>
+                  {(ttftText) => (
+                    <>
+                      <dt>{t("floating_hud.throughput.first_token")}</dt>
+                      <dd data-ui="floating-status-hud-ttft">{ttftText()}</dd>
+                    </>
+                  )}
+                </Show>
                 <Show when={snapshot().effectiveScope === "global" && snapshot().requests !== null}>
                   <dt>{t("floating_hud.meta.requests")}</dt>
                   <dd>{formatExactTokens(snapshot().requests!, locale())}</dd>

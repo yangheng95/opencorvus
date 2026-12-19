@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [自进化系统验收缺陷修复与复测](2026-12-19-rsi-remediation.md)
 - [RSI 第三阶段实施与验收](2026-12-19-rsi-wave3.md)
 - [RSI 第二阶段实施与验收](2026-12-19-rsi-wave2.md)
 - [RSI 第一阶段发布与账本实施记录](2026-12-19-rsi-wave1.md)
@@ -8,6 +9,10 @@
 - [OpenCorvus RSI-Native Gateway Genome & Automatic Skill Crystallization 系统性优化与精炼提案（Codex 深度审计）](2026-12-19-codex-rsi-systemic-optimization-proposal.md)
 
 - [基于 Gateway 的全局 Git 基因组自进化（RSI-Native Harness）与自动技能沉淀架构实施方案](2026-12-19-gateway-global-rsi-genome-and-skill-crystallization.md)
+
+- [自进化系统独立验收清单与可用性报告](2026-12-19-rsi-independent-acceptance.md)
+
+- [HUD Token 生成速率（`token/s`）精确计量、流式实时估算与全链路展示方案](2026-12-19-hud-token-throughput.md)
 
 - [个人偏好自动抽取整理、上下文占用透明归因与欢迎页个性化快速启动建议方案](2026-12-18-personal-preferences-context-attribution-and-welcome-suggestions.md)
 
@@ -22,6 +27,10 @@
 - [OpenCorvus 右侧栏（Right Dock）第三阶段 SOTA 深度分析与成熟重构方案](2026-12-18-right-dock-sota-phase3.md)
 
 - [OpenCorvus 右侧栏（Right Dock）第四阶段 SOTA 深度分析与成熟重构方案](2026-12-18-right-dock-sota-phase4.md)
+
+- [OpenCorvus 右侧栏（Right Dock）第五阶段 SOTA 深度分析与成熟重构方案](2026-12-18-right-dock-sota-phase5.md)
+
+- [OpenCorvus 右侧栏（Right Dock）第六阶段 SOTA 深度分析与成熟重构方案](2026-12-19-right-dock-sota-phase6.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
 

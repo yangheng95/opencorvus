@@ -41,8 +41,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-xs) var(--ui-section-padding-x);
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
@@ -50,7 +50,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ui-gap-3xs);
-  margin-inline-end: auto;
 }
 
 .diff-hunk-nav__count {
@@ -277,6 +276,21 @@
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text);
+}
+
+.diff-text-comparison[data-diff-wrap="off"] .diff-lines {
+  overflow-x: auto;
+}
+
+.diff-text-comparison[data-diff-wrap="off"] .diff-code,
+.diff-text-comparison[data-diff-wrap="off"] .diff-split-cell .diff-code {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.diff-text-comparison[data-diff-wrap="off"] .diff-split-cell .diff-code {
+  overflow-x: auto;
 }
 
 .diff-row[data-kind="add"] .diff-gutter,

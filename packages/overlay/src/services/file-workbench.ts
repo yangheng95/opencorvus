@@ -212,6 +212,11 @@ function setActiveFileTabID(tabID: string | null): void {
 }
 const [fileWorkbenchRevision, setFileWorkbenchRevision] = createSignal(0)
 const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
+const [fileEditorSplitOpenRequest, setFileEditorSplitOpenRequest] = createSignal<{
+  tabID: string
+  revision: number
+} | null>(null)
+let splitOpenRequestSeq = 0
 const [fileEditorDiskChangeRevision, setFileEditorDiskChangeRevision] = createSignal(0)
 const [blockedFileNavigation, setBlockedFileNavigation] = createSignal<{
   tabID: string
@@ -276,6 +281,18 @@ export function dirtyOpenFilePathsForDirectory(directory: string): string[] {
     if (tab.target.attachment || tab.target.sourceAbsolutePath) continue
     if (projectDirectoryKey(tab.target.directory) !== dirKey) continue
     if (owners.get(tab.id)?.isDirty()) paths.push(tab.target.path)
+  }
+  return paths
+}
+
+export function openFilePathsForDirectory(directory: string): string[] {
+  const dirKey = projectDirectoryKey(directory.trim())
+  if (!dirKey) return []
+  const paths: string[] = []
+  for (const tab of openFileTabs()) {
+    if (tab.target.attachment || tab.target.sourceAbsolutePath) continue
+    if (projectDirectoryKey(tab.target.directory) !== dirKey) continue
+    paths.push(tab.target.path)
   }
   return paths
 }
@@ -761,12 +778,20 @@ export function registerFileEditorBeforeNavigate(owner: FileEditorNavigationOwne
   }
 }
 
+export { fileEditorSplitOpenRequest }
+
+export interface OpenFileEditorOptions {
+  split?: boolean
+}
+
 async function openOrFocusFileTarget(
   target: FileEditorTarget,
   authority: ApiAuthority,
   boundary?: FileEditorCommitBoundary,
   reveal = true,
+  options?: OpenFileEditorOptions,
 ): Promise<boolean> {
+  const openInSplit = Boolean(options?.split)
   const existing = openFileTabs().find((tab) => sameFileEditorResource(tab.target, target))
   if (existing) {
     return runTabAdmission({
@@ -776,11 +801,16 @@ async function openOrFocusFileTarget(
         if (!sameFileEditorTarget(existing.target, target)) {
           setOpenFileTabs((current) => current.map((tab) => (tab.id === existing.id ? { ...tab, target } : tab)))
         }
-        setActiveFileTabID(existing.id)
+        if (openInSplit) {
+          if (!activeFileTabID()) setActiveFileTabID(existing.id)
+          setFileEditorSplitOpenRequest({ tabID: existing.id, revision: ++splitOpenRequestSeq })
+        } else {
+          setActiveFileTabID(existing.id)
+        }
       },
       authority,
       boundary,
-      reveal,
+      reveal: openInSplit ? false : reveal,
       blockedTabID: existing.id,
     })
   }
@@ -791,11 +821,16 @@ async function openOrFocusFileTarget(
     apply: () => {
       const id = `file:${randomUUID()}`
       setOpenFileTabs((current) => [...current, { id, target }])
-      setActiveFileTabID(id)
+      if (openInSplit) {
+        if (!activeFileTabID()) setActiveFileTabID(id)
+        setFileEditorSplitOpenRequest({ tabID: id, revision: ++splitOpenRequestSeq })
+      } else {
+        setActiveFileTabID(id)
+      }
     },
     authority,
     boundary,
-    reveal,
+    reveal: openInSplit ? false : reveal,
   })
 }
 
@@ -841,9 +876,10 @@ export function openFileEditor(
   path: string,
   scope: FileOperationScope,
   location?: FileRevealLocation,
+  options?: OpenFileEditorOptions,
 ): Promise<boolean> {
   const authority = scope.authority ?? captureApiAuthority()
-  return openOrFocusFileTarget(normalizeFileEditorTarget(path, scope, location), authority)
+  return openOrFocusFileTarget(normalizeFileEditorTarget(path, scope, location), authority, undefined, true, options)
 }
 
 export function openStoredDocument(
@@ -869,6 +905,7 @@ export function openFileReference(
   scope: FileOperationScope,
   location?: FileRevealLocation,
   document?: FileDocumentOrigin,
+  options?: OpenFileEditorOptions,
 ): Promise<boolean> {
   const authority = scope.authority ?? captureApiAuthority()
   const absolute = isAbsoluteServerPath(path)
@@ -895,7 +932,7 @@ export function openFileReference(
     }
     return replaceFileTabTarget(sourceTab.id, target, authority)
   }
-  return openOrFocusFileTarget(target, authority)
+  return openOrFocusFileTarget(target, authority, undefined, true, options)
 }
 
 export function returnToFileDocument(tabID?: string): Promise<boolean> {

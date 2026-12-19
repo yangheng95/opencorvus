@@ -199,7 +199,7 @@ export function QuickOpenDialog() {
     disclosure.close()
   }
 
-  function selectCandidate(candidate: QuickOpenCandidate | undefined) {
+  function selectCandidate(candidate: QuickOpenCandidate | undefined, openInSplit = false) {
     const dir = directory()
     if (!candidate || !dir) return
     const { line, column } = parsedQuery()
@@ -208,6 +208,7 @@ export function QuickOpenDialog() {
       candidate.path,
       { directory: dir },
       line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
+      openInSplit ? { split: true } : undefined,
     )
   }
 
@@ -222,7 +223,7 @@ export function QuickOpenDialog() {
     )
   }
 
-  function selectActiveIndex() {
+  function selectActiveIndex(openInSplit = false) {
     const parsed = parsedQuery()
     if (parsed.mode === "line" && parsed.line) {
       jumpInActiveFile(parsed.line, parsed.column)
@@ -233,7 +234,7 @@ export function QuickOpenDialog() {
       if (sym) jumpInActiveFile(sym.line)
       return
     }
-    selectCandidate(candidates()[selectedIndex()])
+    selectCandidate(candidates()[selectedIndex()], openInSplit)
   }
 
   function scrollActiveIntoView(index: number) {
@@ -330,7 +331,7 @@ export function QuickOpenDialog() {
             }
             if (event.key === "Enter") {
               event.preventDefault()
-              selectActiveIndex()
+              selectActiveIndex(event.altKey)
             }
           }}
         />
@@ -380,33 +381,25 @@ export function QuickOpenDialog() {
                           splitHighlightSegments(item.directory, item.directoryMatchIndexes),
                         )
                         return (
-                          <button
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected()}
-                            class="quick-open-item"
-                            data-ui="quick-open-item"
-                            data-quick-open-index={index()}
+                          <div
+                            class="quick-open-item-row"
                             data-selected={isSelected() ? "true" : undefined}
-                            title={item.path}
                             onMouseEnter={() => setSelectedIndex(index())}
-                            onClick={() => selectCandidate(item)}
                           >
-                            <Icon name={fileIconName(item.path)} size="compact" />
-                            <span class="quick-open-item__name">
-                              <For each={nameSegments()}>
-                                {(seg) =>
-                                  seg.matched ? (
-                                    <mark class="quick-open-match">{seg.text}</mark>
-                                  ) : (
-                                    seg.text
-                                  )
-                                }
-                              </For>
-                            </span>
-                            <Show when={item.directory}>
-                              <span class="quick-open-item__dir">
-                                <For each={dirSegments()}>
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected()}
+                              class="quick-open-item"
+                              data-ui="quick-open-item"
+                              data-quick-open-index={index()}
+                              data-selected={isSelected() ? "true" : undefined}
+                              title={item.path}
+                              onClick={(event) => selectCandidate(item, event.altKey)}
+                            >
+                              <Icon name={fileIconName(item.path)} size="compact" />
+                              <span class="quick-open-item__name">
+                                <For each={nameSegments()}>
                                   {(seg) =>
                                     seg.matched ? (
                                       <mark class="quick-open-match">{seg.text}</mark>
@@ -416,13 +409,39 @@ export function QuickOpenDialog() {
                                   }
                                 </For>
                               </span>
-                            </Show>
-                            <Show when={item.isOpen}>
-                              <span class="quick-open-item__badge" data-dirty={item.isDirty ? "true" : undefined}>
-                                {t(item.isDirty ? "quick_open.unsaved" : "quick_open.open_tab")}
-                              </span>
-                            </Show>
-                          </button>
+                              <Show when={item.directory}>
+                                <span class="quick-open-item__dir">
+                                  <For each={dirSegments()}>
+                                    {(seg) =>
+                                      seg.matched ? (
+                                        <mark class="quick-open-match">{seg.text}</mark>
+                                      ) : (
+                                        seg.text
+                                      )
+                                    }
+                                  </For>
+                                </span>
+                              </Show>
+                              <Show when={item.isOpen}>
+                                <span class="quick-open-item__badge" data-dirty={item.isDirty ? "true" : undefined}>
+                                  {t(item.isDirty ? "quick_open.unsaved" : "quick_open.open_tab")}
+                                </span>
+                              </Show>
+                            </button>
+                            <button
+                              type="button"
+                              class="quick-open-item__split-btn"
+                              data-ui="quick-open-open-split"
+                              title={t("right_dock.split.open_to_side_hint")}
+                              aria-label={`${t("right_dock.split.open_to_side")}: ${item.fileName}`}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                selectCandidate(item, true)
+                              }}
+                            >
+                              <Icon name="panel-right" size="compact" />
+                            </button>
+                          </div>
                         )
                       }}
                     </For>

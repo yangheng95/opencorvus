@@ -5,8 +5,16 @@ import { formatErrorDetails } from "../services/diagnostics"
 import {
   dirtyOpenFilePathsForDirectory,
   openFileEditor,
+  openFilePathsForDirectory,
   requestOpenFileDiskCheck,
 } from "../services/file-workbench"
+import {
+  excludedLinesForFile,
+  filterWorkspaceSearchGroups,
+  formatWorkspaceSearchResultsForCopy,
+  searchMatchKey,
+  validateWorkspaceSearchRegex,
+} from "../utils/workspace-search-filter"
 import {
   formatFileContextForChat,
   formatWorkspaceSearchResultsForChat,
@@ -28,6 +36,7 @@ import { fileIconName } from "../utils/file-icon"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
@@ -103,21 +112,33 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   })
   const [collapsedFiles, setCollapsedFiles] = createSignal<Set<string>>(new Set())
   const [dismissedFiles, setDismissedFiles] = createSignal<Set<string>>(new Set())
+  const [dismissedMatchKeys, setDismissedMatchKeys] = createSignal<Set<string>>(new Set())
+  const [openEditorsOnly, setOpenEditorsOnly] = createSignal(false)
 
   const currentDirectory = createMemo(() => props.directory().trim())
   const hasQuery = createMemo(() => query().trim().length > 0)
-  const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim()))
+  const regexError = createMemo(() => validateWorkspaceSearchRegex(query(), regex()))
+  const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()))
   const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
 
-  const visibleGroups = createMemo<WorkspaceSearchFileGroup[]>(() => {
-    const dismissed = dismissedFiles()
-    if (dismissed.size === 0) return result().groups
-    return result().groups.filter((group) => !dismissed.has(group.path))
-  })
+  const visibleGroups = createMemo<WorkspaceSearchFileGroup[]>(() =>
+    filterWorkspaceSearchGroups(result().groups, {
+      dismissedFiles: dismissedFiles(),
+      dismissedMatchKeys: dismissedMatchKeys(),
+      openEditorPaths: openEditorsOnly() ? openFilePathsForDirectory(currentDirectory()) : undefined,
+      openEditorsOnly: openEditorsOnly(),
+    }),
+  )
 
   const visibleMatchCount = createMemo(() =>
     visibleGroups().reduce((sum, group) => sum + group.matches.length, 0),
   )
+
+  const resultsCopy = createClipboardCopy({
+    text: () => formatWorkspaceSearchResultsForCopy(visibleGroups()),
+    label: () => t("workspace_search.copy_results"),
+    diagnosticID: "workspace-search-copy-results",
+  })
 
   const allCollapsed = createMemo(() => {
     const groups = visibleGroups()
@@ -165,12 +186,13 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     cancelPending()
     const directory = currentDirectory()
     const pattern = query()
-    if (!directory || !pattern.trim()) {
+    if (!directory || !pattern.trim() || regexError()) {
       setLoading(false)
       setErrorSummary("")
       setErrorDetails("")
       setResult({ groups: [], totalMatches: 0, fileCount: 0, truncated: false })
       setDismissedFiles(new Set<string>())
+      setDismissedMatchKeys(new Set<string>())
       return
     }
 
@@ -198,6 +220,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         setResult(next)
         setCollapsedFiles(new Set<string>())
         setDismissedFiles(new Set<string>())
+        setDismissedMatchKeys(new Set<string>())
         const trimmedTerm = pattern.trim()
         if (trimmedTerm && next.totalMatches > 0) {
           setSearchHistory((current) => {
@@ -287,6 +310,15 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     })
   }
 
+  function dismissSingleMatch(match: WorkspaceSearchMatch) {
+    const key = searchMatchKey(match.path, match.lineNumber)
+    setDismissedMatchKeys((current) => {
+      const next = new Set(current)
+      next.add(key)
+      return next
+    })
+  }
+
   function toggleAllGroups() {
     if (allCollapsed()) {
       setCollapsedFiles(new Set<string>())
@@ -295,7 +327,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     setCollapsedFiles(new Set(visibleGroups().map((group) => group.path)))
   }
 
-  function openMatch(match: WorkspaceSearchMatch) {
+  function openMatch(match: WorkspaceSearchMatch, openInSplit = false) {
     const directory = currentDirectory()
     if (!directory) return
     void openFileEditor(
@@ -306,6 +338,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         endLine: match.lineNumber,
         startColumn: match.firstColumn,
       },
+      openInSplit ? { split: true } : undefined,
     )
   }
 
@@ -390,6 +423,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
           regex: regex(),
           wholeWord: wholeWord(),
           preserveCase: preserveCase(),
+          excludedLines: excludedLinesForFile(filePath, dismissedMatchKeys()),
           authority,
         })
         outcomes.push(outcome)
@@ -609,6 +643,19 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             </Button>
           </div>
 
+          <Show when={regexError()}>
+            {(message) => (
+              <div
+                class="workspace-search-panel__regex-error"
+                data-ui="workspace-search-regex-error"
+                role="alert"
+              >
+                <Icon name="error-reason" size="compact" />
+                <span>{t("workspace_search.invalid_regex", { detail: message() })}</span>
+              </div>
+            )}
+          </Show>
+
           <Show when={replaceOpen()}>
             <div class="workspace-search-panel__replace-row" data-ui="workspace-search-replace-row">
               <TextField.Root size="sm" class="workspace-search-panel__replace-input">
@@ -690,10 +737,24 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   }}
                 />
               </TextField.Root>
+              <Button
+                type="button"
+                variant={openEditorsOnly() ? "outline" : "ghost"}
+                size="sm"
+                tone={openEditorsOnly() ? "accent" : "neutral"}
+                class="workspace-search-panel__open-editors-btn"
+                data-ui="workspace-search-open-editors"
+                aria-pressed={openEditorsOnly()}
+                title={t("workspace_search.open_editors_only_hint")}
+                onClick={() => setOpenEditorsOnly((value) => !value)}
+              >
+                <Icon name="file-document" size="compact" />
+                <span>{t("workspace_search.open_editors_only")}</span>
+              </Button>
             </div>
           </Show>
 
-          <Show when={hasQuery() && !errorSummary()}>
+          <Show when={hasQuery() && !errorSummary() && !regexError()}>
             <div class="workspace-search-panel__meta">
               <span class="workspace-search-panel__summary" role="status" aria-live="polite">
                 {loading() ? t("common.loading") : summaryText()}
@@ -718,6 +779,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   <Icon name={loading() ? "loading" : "refresh"} size="compact" />
                 </Button>
                 <Show when={visibleGroups().length > 0}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    tone={resultsCopy.copied() ? "accent" : "neutral"}
+                    data-ui="workspace-search-copy-results"
+                    data-copied={resultsCopy.copied() ? "true" : undefined}
+                    disabled={resultsCopy.pending()}
+                    title={resultsCopy.copied() ? t("common.copied") : t("workspace_search.copy_results")}
+                    aria-label={resultsCopy.copied() ? t("common.copied") : t("workspace_search.copy_results")}
+                    onClick={() => void resultsCopy.copy()}
+                  >
+                    <Icon name={resultsCopy.copied() ? "check" : "copy"} size="compact" />
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -815,7 +890,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
             }
           >
             <Show
-              when={!loading() && !errorSummary() && visibleGroups().length === 0}
+              when={!loading() && !errorSummary() && !regexError() && visibleGroups().length === 0}
               fallback={
                 <div
                   ref={(el) => {
@@ -855,7 +930,20 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                               </span>
                             </button>
                             <div class="workspace-search-group__actions">
-                              <Show when={replaceOpen()}>
+                              <Show when={regexError()}>
+            {(message) => (
+              <div
+                class="workspace-search-panel__regex-error"
+                data-ui="workspace-search-regex-error"
+                role="alert"
+              >
+                <Icon name="error-reason" size="compact" />
+                <span>{t("workspace_search.invalid_regex", { detail: message() })}</span>
+              </div>
+            )}
+          </Show>
+
+          <Show when={replaceOpen()}>
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -907,7 +995,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                         class="workspace-search-match"
                                         data-ui="workspace-search-match"
                                         title={`${match.path}:${match.lineNumber}`}
-                                        onClick={() => openMatch(match)}
+                                        onClick={(event) => openMatch(match, event.altKey)}
                                         onKeyDown={(event) => {
                                           if (event.key === "ArrowDown") {
                                             event.preventDefault()
@@ -953,6 +1041,22 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                         variant="ghost"
                                         size="icon"
                                         tone="neutral"
+                                        class="workspace-search-match__action"
+                                        data-ui="workspace-search-match-split"
+                                        title={t("right_dock.split.open_to_side_hint")}
+                                        aria-label={t("right_dock.split.open_to_side")}
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          openMatch(match, true)
+                                        }}
+                                      >
+                                        <Icon name="panel-right" size="compact" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        tone="neutral"
                                         class="workspace-search-match__quote"
                                         data-ui="workspace-search-match-quote"
                                         title={t("workspace_search.quote_in_chat")}
@@ -963,6 +1067,22 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                         }}
                                       >
                                         <Icon name="quotation" size="compact" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        tone="neutral"
+                                        class="workspace-search-match__action"
+                                        data-ui="workspace-search-dismiss-match"
+                                        title={t("workspace_search.dismiss_match")}
+                                        aria-label={t("workspace_search.dismiss_match")}
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          dismissSingleMatch(match)
+                                        }}
+                                      >
+                                        <Icon name="close" size="compact" />
                                       </Button>
                                     </div>
                                   )
