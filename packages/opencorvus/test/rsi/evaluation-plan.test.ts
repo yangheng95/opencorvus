@@ -16,6 +16,7 @@ import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
 import { RsiRecovery } from "../../src/rsi/recovery"
 import { RsiOperationStore, withRsiLease } from "../../src/rsi/operation-store"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
+import type { ScopeRef } from "../../src/rsi/types"
 
 function execute(plan: FrozenPlan, signal: AbortSignal, run: Parameters<typeof EvaluationPlan.execute>[2]) {
   const operationID = plan.operationID
@@ -25,17 +26,20 @@ function execute(plan: FrozenPlan, signal: AbortSignal, run: Parameters<typeof E
     )
     return EvaluationPlan.execute(
       plan.id,
-      { operationID, scopeKey: "global", correlationID: operationID, operationFence, signal },
+      { operationID, scopeKey: plan.basis.deploymentBase.scopeKey, correlationID: operationID, operationFence, signal },
       run,
     )
   })
 }
-async function seal(proven = false) {
-  const deployment = (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment
-  const familyID = crypto.randomUUID()
+async function seal(
+  proven = false,
+  familyID: string = crypto.randomUUID(),
+  scope: ScopeRef = { scope: "global", projectID: null },
+) {
+  const { deployment, scopeKey } = await GenomeRepository.ensureInitialized(scope)
   return Database.immediateTransaction((db) => {
     const workspace = {
-      projectID: "p",
+      projectID: scope.projectID ?? "p",
       snapshotTreeOID: "tree",
       runtimeProfileID: "runtime",
       sourceOccurrenceID: "case-" + familyID,
@@ -44,7 +48,7 @@ async function seal(proven = false) {
       artifactRefs: [],
     }
     const id = EvalBank.draft(db, {
-      scopeKey: "global",
+      scopeKey,
       familyID,
       bucket: "hot",
       sourceOccurrenceIDs: ["case-" + familyID],
@@ -73,7 +77,7 @@ async function seal(proven = false) {
     })
     const op = crypto.randomUUID()
     db.run(
-      sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms) VALUES(${op},'global',${op},${op},'evolve','{"mode":"qualify"}','running','evaluating',1,1,1)`,
+      sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms) VALUES(${op},${scopeKey},${op},${op},'evolve','{"mode":"qualify"}','running','evaluating',1,1,1)`,
     )
     const plan: FrozenPlan = {
       id: crypto.randomUUID(),
@@ -111,6 +115,60 @@ test("both arms read one frozen revision and workspace across three repetitions"
   Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
   expect(Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state)).toBe("eligible")
 })
+test("a delayed qualification preserves the newer eligible family revision after reopening", async () => {
+  const familyID = crypto.randomUUID()
+  const earlier = await seal(false, familyID)
+  const newer = await seal(false, familyID)
+  const passed = (plan: FrozenPlan) => execute(plan, new AbortController().signal, async () => ({ result: "pass" }))
+  expect(await Promise.all([passed(earlier), passed(newer)])).toEqual(["passed", "passed"])
+  const first = earlier.capsuleRevisionIDs[0]!
+  const second = newer.capsuleRevisionIDs[0]!
+  expect(Database.immediateTransaction((db) => EvalBank.calibrate(db, second))).toBe("eligible")
+  Database.close()
+  expect(Database.immediateTransaction((db) => EvalBank.calibrate(db, first))).toBe("superseded")
+  Database.use((db) => {
+    expect(EvalBank.read(db, second)).toMatchObject({ state: "eligible", revision: 2 })
+    expect(EvalBank.read(db, first)).toMatchObject({ state: "retired", revision: 1 })
+    expect(EvaluationPlan.results(db, earlier.id).map((r) => r.state)).toEqual(Array(6).fill("pass"))
+  })
+})
+test("only a successful successor replaces a live qualification", async () => {
+  const familyID = crypto.randomUUID()
+  const initial = await seal(false, familyID)
+  const failed = await seal(false, familyID)
+  const next = await seal(false, familyID)
+  const signal = new AbortController().signal
+  expect(await execute(initial, signal, async () => ({ result: "pass" }))).toBe("passed")
+  expect(await execute(failed, signal, async () => ({ result: "fail" }))).toBe("regressed")
+  const apply = (plan: FrozenPlan) =>
+    Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
+  expect(apply(initial)).toBe("eligible")
+  expect(() => apply(failed)).toThrow("evaluation_incomplete")
+  const current = () =>
+    Database.use((db) => EvalBank.eligible(db, "global", "openai").find((item) => item.familyID === familyID))
+  expect(current()?.revision).toBe(1)
+  expect(await execute(next, signal, async () => ({ result: "pass" }))).toBe("passed")
+  expect(apply(next)).toBe("eligible")
+  expect(current()?.revision).toBe(3)
+})
+test("a shared family qualifies independently in global and project scopes", async () => {
+  await using project = await rsiProject("scoped qualification")
+  const family = crypto.randomUUID()
+  const global = await seal(false, family)
+  const local = await Instance.provide({
+    directory: project.path,
+    fn: () => seal(false, family, { scope: "project", projectID: Instance.project.id }),
+  })
+  for (const plan of [global, local]) {
+    expect(await execute(plan, new AbortController().signal, async () => ({ result: "pass" }))).toBe("passed")
+    Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
+  }
+  for (const plan of [global, local]) {
+    const key = plan.basis.deploymentBase.scopeKey
+    const active = Database.use((db) => EvalBank.eligible(db, key, "openai").find((item) => item.familyID === family))
+    expect(active).toMatchObject({ id: plan.capsuleRevisionIDs[0], scopeKey: key, revision: 1 })
+  }
+}, 30000)
 test("a reproducible failed check with a proven transition retains all six failures", async () => {
   const plan = await seal(true)
   expect(

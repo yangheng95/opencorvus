@@ -584,8 +584,10 @@ export namespace RsiPublicationAuthority {
       )
       return publish(ctx, "measurement", (db) => {
         checkBasis(db, basis)
-        if (experiment.purpose === "qualification" && result.state === "passed")
-          EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!)
+        if (experiment.purpose === "qualification" && result.state === "passed") {
+          const status = EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!)
+          if (status === "superseded") return Store.finish(db, op, status, status, { details: { ...result } })
+        }
         Store.finish(db, op, result.state === "passed" ? "done" : "rejected", result.reason ?? result.state, {
           details: { ...result },
         })

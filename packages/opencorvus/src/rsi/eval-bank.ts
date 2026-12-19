@@ -363,11 +363,20 @@ export namespace EvalBank {
        WHERE m.revision_id=${id} AND p.purpose='qualification' ORDER BY p.rowid DESC LIMIT 1`)
     if (capsule.state === "retired" || capsule.expiresAt <= Date.now() || latest?.state !== "passed")
       throw new RsiDomainError("evaluation_incomplete")
-    db.run(
-      sql`UPDATE rsi_capsule_revision SET state='retired' WHERE family_id=${capsule.familyID} AND scope_key=${capsule.scopeKey} AND state='eligible'`,
+    // Concurrent qualifications and recovered plans can finish out of revision order.
+    const live = db.get<{ id: string; rev: number }>(
+      sql`SELECT id,rev FROM rsi_capsule_revision WHERE scope_key=${capsule.scopeKey}
+          AND family_id=${capsule.familyID} AND state='eligible'`,
     )
-    db.run(sql`UPDATE rsi_capsule_revision SET state='eligible' WHERE id=${id}`)
-    return capsule
+    if (live && live.rev > capsule.revision) {
+      retire(db, id)
+      return "superseded"
+    }
+    if (live?.id !== id) {
+      if (live) retire(db, live.id)
+      db.run(sql`UPDATE rsi_capsule_revision SET state='eligible' WHERE id=${id}`)
+    }
+    return "eligible"
   }
   export function retire(db: Database.TxOrDb, id: string) {
     db.run(sql`UPDATE rsi_capsule_revision SET state='retired' WHERE id=${id}`)
