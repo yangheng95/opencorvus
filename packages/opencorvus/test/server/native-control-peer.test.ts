@@ -90,6 +90,27 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
     host.registerSessionOwnership("bs_alpha", session.id, "session:" + session.id, { title: "排序" })
     host.registerSessionOwnership("bs_other", "other", "session:other")
     const operator = spyOn(host, "request").mockImplementation(async (owner, method, params = {}) => {
+      const page = { session_id: "bs_alpha", tab_id: "tab_docs", title: "文档", url: "http://localhost:5173/文档" }
+      expect({ owner, session: params.session_id, tab: params.tab_id }).toEqual({
+        owner: "session:" + session.id, session: page.session_id, tab: page.tab_id,
+      })
+      if (method === "devtools_snapshot") return {
+        ...page, console: [], page_errors: [], network: [], perf: {
+          ttfbMs: 10, domContentLoadedMs: 20, loadMs: 30, resourceCount: 1, transferBytes: 16, jsHeapUsedBytes: null,
+        },
+      }
+      if (method === "inspect_element") {
+        expect(params.selector).toBe("#标题")
+        return { ...page, found: false }
+      }
+      if (method === "devtools_clear") {
+        expect(host.getOwnership("bs_alpha")?.ownership).toBe("agent")
+        return { session_id: page.session_id, tab_id: page.tab_id, cleared: params.scope }
+      }
+      if (method === "operator_eval") {
+        expect(params.expression).toBe('"' + "界".repeat(15_998) + '"')
+        return { session_id: page.session_id, tab_id: page.tab_id, ok: true, valuePreview: "界", durationMs: 1 }
+      }
       expect({ owner, method, params }).toEqual({
         owner: "session:" + session.id, method: "operator_input",
         params: { session_id: "bs_alpha", tab_id: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } },
@@ -117,6 +138,9 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       const reply = await runClient(project.path, session.id, "controls")
       expect(reply).toMatchObject({
         list: { sessions: [{ sessionId: "bs_alpha", title: "排序", ownership: "agent" }] },
+        devtools: { tabId: "tab_docs", pageErrors: [], perf: { loadMs: 30 } },
+        inspect: { tabId: "tab_docs", found: false }, cleared: { tabId: "tab_docs", cleared: "console" },
+        evaluation: { tabId: "tab_docs", ok: true, valuePreview: "界", ownership: "human" },
         takeover: { sessionId: "bs_alpha", ownership: "human" },
         input: { sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", ownership: "human", canGoBack: true },
         mismatch: [400, { data: { message: "Browser session not found in this conversation." } }],

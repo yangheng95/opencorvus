@@ -2,13 +2,15 @@ import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import readline from "node:readline"
-import type { Browser, CDPSession, Locator, Page } from "playwright-core"
+import type { Browser, CDPSession, Locator, Page, Request as PageRequest } from "playwright-core"
 import { BrowserRuntime } from "../browser/runtime/index"
 import {
   BrowserActParamsSchema,
   BrowserEvalParamsSchema,
   BrowserObserveParamsSchema,
   BrowserOperatorInputActionSchema,
+  BrowserOperatorEvalInput, BrowserDevToolsClearInput, BrowserInspectElementInput, BROWSER_TELEMETRY_LIMITS,
+  type BrowserConsoleEntry, type BrowserNetworkEntry, type BrowserPageErrorEntry,
   BrowserViewportSchema,
   type BrowserOperatorInputAction,
   BrowserSessionParamsSchema,
@@ -26,6 +28,7 @@ import {
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
+import { evaluateExpression, inspectElement, performanceMetrics } from "./devtools"
 import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
@@ -35,13 +38,6 @@ type PlaywrightBrowser = any
 type PlaywrightContext = any
 type PlaywrightPage = any
 type PlaywrightCdpSession = any
-
-interface TabDiagnostics {
-  consoleErrors: Array<{ type: string; text: string; url?: string; lineNumber?: number }>
-  pageErrors: Array<{ message: string; stack?: string }>
-  failedRequests: Array<{ url: string; method: string; resourceType: string; reason: string }>
-  httpErrors: Array<{ url: string; status: number; statusText: string; resourceType: string }>
-}
 
 interface DialogRecord {
   at: number
@@ -66,7 +62,10 @@ interface ManagedTab {
   sessionId: string
   page: PlaywrightPage
   viewport?: { width: number; height: number }
-  diagnostics: TabDiagnostics
+  consoleEntries: BrowserConsoleEntry[]
+  pageErrors: BrowserPageErrorEntry[]
+  networkEntries: BrowserNetworkEntry[]
+  requests: WeakMap<object, { entry: BrowserNetworkEntry; startedAt: number }>
   dialogPolicy: { decision: "accept" | "dismiss"; promptText?: string }
   dialogs: DialogRecord[]
   downloads: DownloadRecord[]
@@ -146,13 +145,22 @@ async function ensureIsolatedBrowser(headlessOverride?: boolean): Promise<Playwr
   }
 }
 
-function createDiagnostics(): TabDiagnostics {
+function diagnostics(tab: ManagedTab) {
   return {
-    consoleErrors: [],
-    pageErrors: [],
-    failedRequests: [],
-    httpErrors: [],
+    consoleErrors: tab.consoleEntries.filter(({ level }) => level === "error" || level === "warning").slice(-50)
+      .map(({ level, text, url, lineNumber }) => ({ type: level, text: text.slice(0, 500), url, lineNumber })),
+    pageErrors: tab.pageErrors.slice(-50).map(({ message, stack }) => ({ message: message.slice(0, 500), stack: stack?.slice(0, 800) })),
+    failedRequests: tab.networkEntries.filter((entry) => entry.failureReason !== undefined).slice(-50)
+      .map(({ url, method, resourceType, failureReason }) => ({ url, method, resourceType, reason: failureReason })),
+    httpErrors: tab.networkEntries.filter((entry) => (entry.status ?? 0) >= 400).slice(-50)
+      .map(({ url, status, statusText, resourceType }) => ({ url, status, statusText, resourceType })),
   }
+}
+
+function consoleLevel(type: string): BrowserConsoleEntry["level"] {
+  if (type === "warn") return "warning"
+  if (type === "warning" || type === "info" || type === "debug" || type === "error") return type
+  return "log"
 }
 
 function pushBounded<T>(list: T[], item: T, max = 50): void {
@@ -161,7 +169,7 @@ function pushBounded<T>(list: T[], item: T, max = 50): void {
 }
 
 function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
-  const { page } = tab
+  const page: Page = tab.page
   // Listen on our page, never the whole context: attached browsers may
   // contain unrelated pages and sessions using the same profile.
   page.on("popup", (child: PlaywrightPage) => {
@@ -169,42 +177,52 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
     registerTab(session, child, child.viewportSize() ?? tab.viewport, tab.tabId)
   })
   page.on("domcontentloaded", () => publishSelectedPage(session, tab))
-  page.on("console", (msg: any) => {
-    if (msg.type?.() === "error" || msg.type?.() === "warning") {
-      const loc = msg.location?.()
-      pushBounded(tab.diagnostics.consoleErrors, {
-        type: msg.type(),
-        text: String(msg.text?.() ?? "").slice(0, 500),
-        ...(loc?.url ? { url: loc.url } : {}),
-        ...(typeof loc?.lineNumber === "number" ? { lineNumber: loc.lineNumber } : {}),
-      })
+  page.on("console", (message) => {
+    const { url, lineNumber, columnNumber } = message.location()
+    pushBounded(tab.consoleEntries, {
+      id: randomUUID(), timestamp: Date.now(), level: consoleLevel(message.type()), text: message.text().slice(0, 8000),
+      url: url || undefined, lineNumber, columnNumber,
+    }, BROWSER_TELEMETRY_LIMITS.console)
+  })
+  page.on("pageerror", (error) => {
+    pushBounded(tab.pageErrors, {
+      id: randomUUID(), timestamp: Date.now(), message: String(error.message ?? error).slice(0, 8000),
+      stack: error.stack?.slice(0, 8000),
+    }, BROWSER_TELEMETRY_LIMITS.pageErrors)
+  })
+  page.on("request", (request) => {
+    const entry = {
+      id: randomUUID(), timestamp: Date.now(), method: request.method(), url: request.url(), resourceType: request.resourceType(),
     }
+    tab.requests.set(request, { entry, startedAt: performance.now() })
+    pushBounded(tab.networkEntries, entry, BROWSER_TELEMETRY_LIMITS.network)
   })
-  page.on("pageerror", (err: any) => {
-    pushBounded(tab.diagnostics.pageErrors, {
-      message: String(err?.message ?? err).slice(0, 500),
-      ...(err?.stack ? { stack: String(err.stack).slice(0, 800) } : {}),
-    })
+  page.on("response", (response) => {
+    const entry = tab.requests.get(response.request())?.entry
+    if (!entry) return
+    entry.status = response.status()
+    entry.statusText = response.statusText()
+    entry.ok = entry.status < 400
+    const size = Number(response.headers()["content-length"])
+    if (Number.isSafeInteger(size) && size >= 0) entry.sizeBytes = size
   })
-  page.on("requestfailed", (req: any) => {
-    pushBounded(tab.diagnostics.failedRequests, {
-      url: String(req.url?.() ?? ""),
-      method: String(req.method?.() ?? "GET"),
-      resourceType: String(req.resourceType?.() ?? "other"),
-      reason: String(req.failure?.()?.errorText ?? "failed"),
-    })
-  })
-  page.on("response", (res: any) => {
-    const status = typeof res.status === "function" ? res.status() : 200
-    if (status >= 400) {
-      pushBounded(tab.diagnostics.httpErrors, {
-        url: String(res.url?.() ?? ""),
-        status,
-        statusText: String(res.statusText?.() ?? ""),
-        resourceType: String(res.request?.()?.resourceType?.() ?? "other"),
-      })
+  function finish(request: PageRequest, failed: boolean) {
+    const tracked = tab.requests.get(request)
+    if (!tracked) return
+    tab.requests.delete(request)
+    const { entry, startedAt } = tracked
+    entry.durationMs = Math.round(performance.now() - startedAt)
+    if (failed) {
+      entry.failureReason = request.failure()?.errorText ?? "failed"
+      entry.ok = false
+    } else if (entry.sizeBytes === undefined) {
+      void request.sizes().then(({ responseBodySize }) => {
+        if (responseBodySize >= 0) entry.sizeBytes = responseBodySize
+      }).catch(() => {})
     }
-  })
+  }
+  page.on("requestfinished", (request) => finish(request, false))
+  page.on("requestfailed", (request) => finish(request, true))
   page.on("framenavigated", (frame: any) => {
     if (frame === page.mainFrame()) {
       tab.navigation++
@@ -246,7 +264,7 @@ function registerTab(
     sessionId: session.sessionId,
     page,
     viewport,
-    diagnostics: createDiagnostics(),
+    consoleEntries: [], pageErrors: [], networkEntries: [], requests: new WeakMap(),
     dialogPolicy: { decision: "dismiss" },
     dialogs: [],
     downloads: [],
@@ -1196,19 +1214,14 @@ async function handleSession(
 
 async function readPageData(tab: ManagedTab, params: BrowserObserveParams, first?: Locator) {
   if (params.mode === "diagnostics") {
-    return { diagnostics: tab.diagnostics, dialogs: tab.dialogs, downloads: tab.downloads }
+    return { diagnostics: diagnostics(tab), dialogs: tab.dialogs, downloads: tab.downloads }
   }
   if (params.mode === "perf") {
-    const perf = await tab.page.evaluate(() => {
-      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined
-      return {
-        ttfb_ms: nav ? Math.round(nav.responseStart) : null,
-        dom_content_loaded_ms: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
-        load_ms: nav ? Math.round(nav.loadEventEnd) : null,
-        resource_count: performance.getEntriesByType("resource").length,
-      }
-    })
-    return { perf }
+    const metrics = await (tab.page as Page).evaluate(performanceMetrics)
+    return { perf: {
+      ttfb_ms: metrics.ttfbMs, dom_content_loaded_ms: metrics.domContentLoadedMs,
+      load_ms: metrics.loadMs, resource_count: metrics.resourceCount,
+    } }
   }
   if (params.mode === "webmcp") {
     const probed = await probeWebMcpTools(tab.page)
@@ -1283,6 +1296,7 @@ async function handleObserve(
       screenshot: params.screenshot,
     })
     const screenshot = snap.screenshot
+    const issues = diagnostics(tab)
     return {
       ...identity(),
       snapshot_status: "captured",
@@ -1298,10 +1312,10 @@ async function handleObserve(
         total_lines: snap.totalLines,
       },
       diagnostics_summary: {
-        console_errors: tab.diagnostics.consoleErrors.length,
-        page_errors: tab.diagnostics.pageErrors.length,
-        failed_requests: tab.diagnostics.failedRequests.length,
-        http_errors: tab.diagnostics.httpErrors.length,
+        console_errors: issues.consoleErrors.length,
+        page_errors: issues.pageErrors.length,
+        failed_requests: issues.failedRequests.length,
+        http_errors: issues.httpErrors.length,
       },
       ...(screenshot ? { screenshot } : {}),
     }
@@ -1493,12 +1507,45 @@ async function handleOperator(req: BrowserWorkerRequest, signal: AbortSignal) {
   return tab.operations.run(async () => {
     signal.throwIfAborted()
     requireTab(session, tab.tabId)
-    const result = req.method === "operator_input"
-      ? await handleOperatorInput(session, tab, BrowserOperatorInputActionSchema.parse(params.action), signal)
-      : req.method === "set_viewport"
-        ? await handleSetViewport(session, tab, params.viewport, signal)
-        : await handleCaptureScreenshot(tab, params.fullPage === true, signal)
-    return { session_id: session.sessionId, tab_id: tab.tabId, ...result }
+    const identity = { session_id: session.sessionId, tab_id: tab.tabId }
+    const page: Page = tab.page
+    const navigation = tab.navigation
+    switch (req.method) {
+      case "operator_input":
+        return { ...identity, ...await handleOperatorInput(session, tab, BrowserOperatorInputActionSchema.parse(params.action), signal) }
+      case "set_viewport":
+        return { ...identity, ...await handleSetViewport(session, tab, params.viewport, signal) }
+      case "capture_screenshot":
+        return { ...identity, ...await handleCaptureScreenshot(tab, params.fullPage === true, signal) }
+      case "devtools_snapshot": {
+        const [perf, title] = await Promise.all([page.evaluate(performanceMetrics), page.title()])
+        assertCaptureStillCurrent(tab, navigation)
+        return { ...identity, url: page.url(), title, console: tab.consoleEntries, page_errors: tab.pageErrors, network: tab.networkEntries, perf }
+      }
+      case "devtools_clear": {
+        const { scope = "all" } = BrowserDevToolsClearInput.parse({ scope: params.scope })
+        if (scope !== "network") tab.consoleEntries.length = tab.pageErrors.length = 0
+        if (scope !== "console") {
+          tab.networkEntries.length = 0
+          tab.requests = new WeakMap()
+        }
+        return { ...identity, cleared: scope }
+      }
+      case "inspect_element": {
+        const target = BrowserInspectElementInput.parse({ x: params.x, y: params.y, selector: params.selector })
+        const [element, title] = await Promise.all([page.evaluate(inspectElement, target), page.title()])
+        assertCaptureStillCurrent(tab, navigation)
+        return { ...identity, url: page.url(), title, found: Boolean(element), element }
+      }
+      case "operator_eval": {
+        const { expression } = BrowserOperatorEvalInput.parse({ expression: params.expression })
+        invalidateSnapshot(tab)
+        const result = await page.evaluate(evaluateExpression, expression)
+        publishSelectedPage(session, tab)
+        return { ...identity, ...result }
+      }
+      default: throw new BrowserUseError("BROWSER_WORKER_ERROR", `Unknown operator method ${req.method}`)
+    }
   }, signal)
 }
 
@@ -1534,6 +1581,10 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
       case "operator_input":
       case "set_viewport":
       case "capture_screenshot":
+      case "devtools_snapshot":
+      case "devtools_clear":
+      case "operator_eval":
+      case "inspect_element":
         result = await calls.run(req, (signal) => handleOperator(req, signal))
         break
       case "sync_selection": {

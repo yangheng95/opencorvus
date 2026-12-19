@@ -14,6 +14,8 @@ import {
   BrowserOperatorNewTab,
   BrowserOperatorViewport,
   BrowserOperatorScreenshot,
+  BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput,
+  BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
   BrowserSelectorProbeSchema,
   BrowserSessionParamsSchema,
   BrowserSnapshotObservationSchema,
@@ -303,7 +305,8 @@ export class BrowserUseService {
   }
 
   private async operatorRequest(
-    id: string, owner: string | undefined, method: "session" | "operator_input" | "set_viewport" | "capture_screenshot",
+    id: string, owner: string | undefined, method: "session" | "operator_input" | "set_viewport" | "capture_screenshot"
+      | "devtools_snapshot" | "devtools_clear" | "operator_eval" | "inspect_element",
     params: Record<string, unknown>, url?: string,
   ) {
     const key = this.host.ownerKeyForBrowserSession(id, owner)
@@ -312,7 +315,8 @@ export class BrowserUseService {
     if (url) assertBrowserUrlAllowed(url, config, { trustedLoopbackOrigins: operatorOrigins(url) })
     const state = this.host.getOwnership(id)
     if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
-    const write = method !== "capture_screenshot" && !(method === "session" && params.action === "tabs")
+    const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
+      (method === "session" && params.action !== "tabs")
     if (write && state.ownership === "agent") await this.takeover(id)
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.
@@ -326,6 +330,33 @@ export class BrowserUseService {
   async operatorClose(id: string, owner?: string) {
     const { raw } = await this.operatorRequest(id, owner, "session", { action: "close" })
     return { sessionId: id, closed: z.literal(true).parse(raw.closed) }
+  }
+
+  async operatorDevTools(id: string, tabId?: string, owner?: string) {
+    const input = BrowserDevToolsInput.parse({ tabId })
+    const { raw } = await this.operatorRequest(id, owner, "devtools_snapshot", { tab_id: input.tabId })
+    return BrowserDevToolsSnapshot.parse({
+      ...pageInfo(PageReceipt.parse(raw)), console: raw.console, pageErrors: raw.page_errors, network: raw.network, perf: raw.perf,
+    })
+  }
+
+  async operatorDevToolsClear(id: string, input: z.infer<typeof BrowserDevToolsClearInput>, owner?: string) {
+    const { tabId, scope } = BrowserDevToolsClearInput.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "devtools_clear", { tab_id: tabId, scope })
+    return BrowserDevToolsCleared.parse({ sessionId: raw.session_id, tabId: raw.tab_id, cleared: raw.cleared })
+  }
+
+  async operatorInspect(id: string, input: z.infer<typeof BrowserInspectElementInput>, owner?: string) {
+    const { tabId, ...target } = BrowserInspectElementInput.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "inspect_element", { tab_id: tabId, ...target })
+    return BrowserInspectResult.parse({ ...pageInfo(PageReceipt.parse(raw)), found: raw.found, element: raw.element })
+  }
+
+  async operatorEval(id: string, input: z.infer<typeof BrowserOperatorEvalInput>, owner?: string) {
+    const { tabId, expression } = BrowserOperatorEvalInput.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "operator_eval", { tab_id: tabId, expression })
+    const { session_id, tab_id, ...result } = raw
+    return BrowserOperatorEvalResult.parse({ ...result, sessionId: session_id, tabId: tab_id, ownership: "human" })
   }
 
   async operatorTabs(id: string, owner?: string) {

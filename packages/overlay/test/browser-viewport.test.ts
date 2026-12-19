@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   clampCustomBrowserViewport,
   mapLiveCanvasPointToViewport,
+  mapViewportRectToCanvas,
   getWebEmbedViewportPreset,
   mergeBrowserQuickUrls,
   normalizeRecentBrowserUrl,
@@ -34,6 +35,15 @@ function createMemoryStorage(): Storage {
 }
 
 describe("browser-viewport", () => {
+  test("projects viewport geometry relative to the canvas and clips to the contained image", () => {
+    const project = (width: number, height: number, rect = { x: 320, y: 200, width: 80, height: 60 }) =>
+      mapViewportRectToCanvas({ imageRect: { left: 20, top: 10, width, height }, viewportWidth: 1280, viewportHeight: 800, rect })
+    expect(project(640, 400)).toEqual({ left: 160, top: 100, width: 40, height: 30 })
+    expect(project(640, 640)).toEqual({ left: 160, top: 220, width: 40, height: 30 })
+    expect(project(800, 400)).toEqual({ left: 240, top: 100, width: 40, height: 30 })
+    expect(project(800, 400, { x: -20, y: 780, width: 80, height: 60 })).toEqual({ left: 80, top: 390, width: 30, height: 10 })
+  })
+
   test("clamps and rounds custom dimensions independently", () => {
     expect(clampCustomBrowserViewport(12, 2400)).toEqual({ width: 320, height: 2160 })
     expect(clampCustomBrowserViewport(4000, 2)).toEqual({ width: 3840, height: 240 })

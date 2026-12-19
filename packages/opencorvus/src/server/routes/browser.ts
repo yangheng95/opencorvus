@@ -6,6 +6,8 @@ import { z } from "zod"
 import {
   BrowserModeSchema, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen, BrowserOperatorScreenshot,
   BrowserOperatorViewport, BrowserUseError, BrowserViewportSchema, type BrowserScreencastFrameEvent,
+  BrowserOperatorPage as PageResponse, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput,
+  BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
 } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { badRequestBody, errors } from "../error"
@@ -17,7 +19,7 @@ const BrowserScope = z.object({
 
 const OperatorScope = z.strictObject({ ...BrowserScope.shape, directory: z.string().optional() })
 const OpenRequest = BrowserOperatorOpen.extend({ sessionID: z.string().trim().min(1) })
-const PageResponse = z.strictObject({ sessionId: z.string(), tabId: z.string(), url: z.string(), title: z.string() })
+const DevToolsQuery = OperatorScope.extend(BrowserDevToolsInput.shape)
 const History = { canGoBack: z.boolean(), canGoForward: z.boolean() }
 const MeasuredViewport = z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() })
 const TabsResponse = z.strictObject({
@@ -52,6 +54,10 @@ async function operate(c: Context, owner: string | undefined, command: BrowserCo
       case "input": return c.json(await service.operatorInput(id, command.body, owner))
       case "viewport": return c.json(await service.operatorViewport(id, command.body, owner))
       case "screenshot": return c.json(await service.operatorScreenshot(id, command.body, owner))
+      case "devtools": return c.json(await service.operatorDevTools(id, command.tabId, owner))
+      case "devtoolsClear": return c.json(await service.operatorDevToolsClear(id, command.body, owner))
+      case "eval": return c.json(await service.operatorEval(id, command.body, owner))
+      case "inspect": return c.json(await service.operatorInspect(id, command.body, owner))
     }
   } catch (error) {
     if (error instanceof BrowserUseError) return c.json(badRequestBody(error.message), 400)
@@ -230,6 +236,80 @@ export function BrowserRoutes() {
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
           action: "viewport", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
+    .get(
+      "/:browserSessionID/devtools",
+      describeRoute({
+        summary: "Read tab logs, requests and performance without taking control",
+        operationId: "browser.devtools",
+        responses: {
+          200: { description: "Bounded tab telemetry and live timings", content: { "application/json": { schema: resolver(BrowserDevToolsSnapshot) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", DevToolsQuery),
+      (c) => {
+        const { sessionID, tabId } = c.req.valid("query")
+        return operate(c, sessionID, { action: "devtools", ...c.req.valid("param"), tabId })
+      },
+    )
+    .post(
+      "/:browserSessionID/devtools/clear",
+      describeRoute({
+        summary: "Clear tab console, network or all telemetry without taking control",
+        operationId: "browser.devtoolsClear",
+        responses: {
+          200: { description: "Cleared telemetry scope", content: { "application/json": { schema: resolver(BrowserDevToolsCleared) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserDevToolsClearInput),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "devtoolsClear", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/eval",
+      describeRoute({
+        summary: "Take human control and evaluate a JavaScript expression in the tab",
+        operationId: "browser.eval",
+        responses: {
+          200: { description: "Value preview or JavaScript exception and execution time", content: { "application/json": { schema: resolver(BrowserOperatorEvalResult) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserOperatorEvalInput),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "eval", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/inspect",
+      describeRoute({
+        summary: "Inspect an element by viewport coordinates or CSS selector without taking control",
+        operationId: "browser.inspect",
+        responses: {
+          200: { description: "Element identity, geometry, attributes and computed styles", content: { "application/json": { schema: resolver(BrowserInspectResult) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserInspectElementInput),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "inspect", ...c.req.valid("param"), body: c.req.valid("json"),
         })
       },
     )

@@ -30240,6 +30240,560 @@
         ]
       }
     },
+    "/browser/{browserSessionID}/devtools": {
+      "get": {
+        "operationId": "browser.devtools",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tabId",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "console": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "columnNumber": {
+                            "type": "number"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "enum": [
+                              "log",
+                              "info",
+                              "debug",
+                              "warning",
+                              "error"
+                            ],
+                            "type": "string"
+                          },
+                          "lineNumber": {
+                            "type": "number"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "timestamp": {
+                            "type": "number"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "timestamp",
+                          "level",
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 150,
+                      "type": "array"
+                    },
+                    "network": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "durationMs": {
+                            "type": "number"
+                          },
+                          "failureReason": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "method": {
+                            "type": "string"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "resourceType": {
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "type": "number"
+                          },
+                          "status": {
+                            "type": "number"
+                          },
+                          "statusText": {
+                            "type": "string"
+                          },
+                          "timestamp": {
+                            "type": "number"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "timestamp",
+                          "method",
+                          "url",
+                          "resourceType"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 150,
+                      "type": "array"
+                    },
+                    "pageErrors": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "stack": {
+                            "type": "string"
+                          },
+                          "timestamp": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "timestamp",
+                          "message"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 100,
+                      "type": "array"
+                    },
+                    "perf": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "domContentLoadedMs": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "jsHeapUsedBytes": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "loadMs": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "resourceCount": {
+                          "type": "number"
+                        },
+                        "transferBytes": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "ttfbMs": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ttfbMs",
+                        "domContentLoadedMs",
+                        "loadMs",
+                        "resourceCount",
+                        "transferBytes",
+                        "jsHeapUsedBytes"
+                      ],
+                      "type": "object"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "tabId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "tabId",
+                    "url",
+                    "title",
+                    "console",
+                    "pageErrors",
+                    "network",
+                    "perf"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded tab telemetry and live timings"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Read tab logs, requests and performance without taking control",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.devtools({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/browser/{browserSessionID}/devtools/clear": {
+      "post": {
+        "operationId": "browser.devtoolsClear",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "scope": {
+                    "enum": [
+                      "console",
+                      "network",
+                      "all"
+                    ],
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cleared": {
+                      "enum": [
+                        "console",
+                        "network",
+                        "all"
+                      ],
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "tabId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "tabId",
+                    "cleared"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cleared telemetry scope"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Clear tab console, network or all telemetry without taking control",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.devtoolsClear({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/browser/{browserSessionID}/eval": {
+      "post": {
+        "operationId": "browser.eval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expression": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "expression"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "durationMs": {
+                          "type": "number"
+                        },
+                        "ok": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "ownership": {
+                          "const": "human",
+                          "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "string"
+                        },
+                        "tabId": {
+                          "type": "string"
+                        },
+                        "valuePreview": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sessionId",
+                        "tabId",
+                        "durationMs",
+                        "ownership",
+                        "ok",
+                        "valuePreview"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "durationMs": {
+                          "type": "number"
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "ok": {
+                          "const": false,
+                          "type": "boolean"
+                        },
+                        "ownership": {
+                          "const": "human",
+                          "type": "string"
+                        },
+                        "sessionId": {
+                          "type": "string"
+                        },
+                        "tabId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sessionId",
+                        "tabId",
+                        "durationMs",
+                        "ownership",
+                        "ok",
+                        "error"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Value preview or JavaScript exception and execution time"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Take human control and evaluate a JavaScript expression in the tab",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.eval({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/browser/{browserSessionID}/input": {
       "post": {
         "operationId": "browser.input",
@@ -30649,6 +31203,257 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.input({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/browser/{browserSessionID}/inspect": {
+      "post": {
+        "operationId": "browser.inspect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "selector": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "element": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accessibleName": {
+                          "type": "string"
+                        },
+                        "attributes": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "classes": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "computedStyles": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "backgroundColor": {
+                              "type": "string"
+                            },
+                            "borderRadius": {
+                              "type": "string"
+                            },
+                            "color": {
+                              "type": "string"
+                            },
+                            "display": {
+                              "type": "string"
+                            },
+                            "fontFamily": {
+                              "type": "string"
+                            },
+                            "fontSize": {
+                              "type": "string"
+                            },
+                            "fontWeight": {
+                              "type": "string"
+                            },
+                            "height": {
+                              "type": "string"
+                            },
+                            "margin": {
+                              "type": "string"
+                            },
+                            "padding": {
+                              "type": "string"
+                            },
+                            "position": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "display",
+                            "position",
+                            "color",
+                            "backgroundColor",
+                            "fontSize",
+                            "fontFamily",
+                            "fontWeight",
+                            "padding",
+                            "margin",
+                            "borderRadius",
+                            "width",
+                            "height"
+                          ],
+                          "type": "object"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "rect": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "height": {
+                              "type": "number"
+                            },
+                            "width": {
+                              "type": "number"
+                            },
+                            "x": {
+                              "type": "number"
+                            },
+                            "y": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y",
+                            "width",
+                            "height"
+                          ],
+                          "type": "object"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "selector": {
+                          "type": "string"
+                        },
+                        "tag": {
+                          "type": "string"
+                        },
+                        "textPreview": {
+                          "maxLength": 240,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "classes",
+                        "selector",
+                        "attributes",
+                        "rect",
+                        "computedStyles"
+                      ],
+                      "type": "object"
+                    },
+                    "found": {
+                      "type": "boolean"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "tabId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "tabId",
+                    "url",
+                    "title",
+                    "found"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Element identity, geometry, attributes and computed styles"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Inspect an element by viewport coordinates or CSS selector without taking control",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.inspect({\n  ...\n})"
           }
         ]
       }

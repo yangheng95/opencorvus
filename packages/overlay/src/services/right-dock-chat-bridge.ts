@@ -1,6 +1,8 @@
 import { createTwoFilesPatch } from "diff"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
+import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
+import type { ConsoleItem } from "../utils/browser-devtools"
 
 const MAX_SNIPPET_CHARS = 8_000
 const MAX_TERMINAL_LINES = 60
@@ -254,6 +256,29 @@ export function formatBrowserScreenshotForChat(input: BrowserUrlChatInput & {
   const link = (value: string) => value.replace(/[()<>\s]/g, (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase())
   const source = formatBrowserUrlForChat({ title: label(input.title || ""), url: link(input.url) })
   return `![${label(input.filename)} · ${input.width} × ${input.height}](${link(input.attachmentUrl)})\n${source}`
+}
+
+function browserEvidence(section: string, data: object) {
+  const { text } = truncateText(JSON.stringify(data, null, 2))
+  const fence = chooseFence(text)
+  return `### DevTools · ${section}\n${fence}json\n${text}\n${fence}`
+}
+
+export function formatBrowserConsoleForChat(input: { url: string; entries: readonly ConsoleItem[] }) {
+  return browserEvidence("Console", { url: input.url, entries: input.entries.map(({ id, ...entry }) => entry) })
+}
+
+export function formatBrowserNetworkForChat(input: { url: string; entries: readonly BrowserNetworkEntry[] }) {
+  return browserEvidence("Network", { url: input.url, entries: input.entries.map(({ id, ...entry }) => entry) })
+}
+
+export function formatBrowserElementForChat(input: { url: string; element: BrowserInspectedElement; comment?: string }) {
+  const evidence = browserEvidence("Elements", { url: input.url, element: input.element })
+  return input.comment?.trim() ? `${evidence}\n\n${input.comment.trim()}` : evidence
+}
+
+export function formatBrowserPerfForChat(input: BrowserUrlChatInput & { perf: BrowserPerfMetrics }) {
+  return browserEvidence("Performance", input)
 }
 
 export function formatScreenshotContextForChat(input: ScreenshotChatContextInput): string {

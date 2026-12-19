@@ -95,7 +95,25 @@
   - 独立有头可见 Chromium（`1480 × 920 @2x`，`headless: false`）针对真实 `X-Frame-Options: DENY` + `CSP frame-ancestors 'none'` 交互页开展端到端目检时，捕获并根治了一处真实竞态缺陷：快速连续编辑自定义视口宽、高时，第二次 `commitDimension` 读到仍在途缩放前的旧 `live.state().viewport.width`，覆盖了刚提交的宽度。已在 `BrowserPreviewPanel.tsx` 中将 `customViewport` 收口为未决自定义尺寸单一事实源（切换预设或附加 Agent 会话时清零），重新执行 `typecheck` + `build` 后二次复验通过：截图回写草稿精确为 `900 × 620`，点击计数器实时递增至 `Clicks: 1`，多标签、书签、英文浅色与中文深色均视觉无瑕疵，控制台错误、页面异常与 HTTP 4xx/5xx 均为 0。
 
 ### Milestone 2 验收记录
-- 状态：待实施与验收
+
+#### Recall 与实施方案
+
+- 本轮仅实施 P0-B：Live Chromium 内置控制台与 JavaScript 交互式求值、网络、元素拾取与点评、性能及一键插入对话草稿。保留并行差异，不提交、推送或回滚，语言文件仅增键。不委托，不做界面自动化。
+- 已读仓库规范、当前 security-permission 和 07-panel-reactivity、右侧栏第六阶段与本方案、浏览器协议、工作进程、服务、跨进程控制、路由、生成脚本、面板、画布、草稿桥、样式及相关测试。全仓检索上述调用及历史决策：旧诊断仅保留错误/警告和失败请求，无法还原一般日志、成功请求或耗时；旧求值是模型工具，人工输入通道仅处理键鼠和导航，画布点击会接管。原生控制消息 16 KiB 上限也不足以容纳转义后的 16,000 字符表达式。
+- 先在每个标签统一有界记录，按 Playwright 官方 Request 事件周期归并；从同一来源投影旧诊断、摘要和性能。四个操作走现有所有者校验、标签操作队列与本地转发，只有求值接管；为控制请求保留有界编码空间。按严格输入输出生成客户端与文档。不更改模型工具、数据库、任务调度或发布。
+- 右栏按连接、标签、页面和可见期隔离读取与取消，拾取拦截画布输入，复用 contain 坐标投影与现有草稿桥；防止迟到结果、重复请求、敏感表单值和未转义网页内容泄露。双语和现有设计令牌覆盖可调抽屉。验收包括真实工作进程及路由、纯函数正向测试、客户端生成、文档及路由检查、架构索引、样式/语言、类型、构建与独立开发页可见桌面目检。实际浏览器和桌面可用性待验证。
+
+#### P0-B 实施与验证（2026-12-19）
+
+- `GET /browser/{browserSessionID}/devtools`（`browser.devtools`）按可选 `tabId` 读取每页最近 150 条日志、100 条页面异常、150 条请求和六项性能指标。工作进程按请求对象归并响应、下载完成和失败事件。`browser_observe` 诊断与摘要从这些记录投影，保留原字段和每类最多 50 条的限制；超出标签缓冲容量的早期记录会被淘汰。
+- `POST /browser/{browserSessionID}/devtools/clear`（`browser.devtoolsClear`）按 `console`、`network` 或默认 `all` 清理。`POST /browser/{browserSessionID}/inspect`（`browser.inspect`）按 `x` 与 `y` 或独立 `selector` 读取元素。这三个操作保持 Agent 所有权。`POST /browser/{browserSessionID}/eval`（`browser.eval`）接管后在页面执行最长 16,000 字符的表达式，返回 `ownership: human`、耗时以及预览或异常。各操作沿用 `sessionID` 查询参数和本地转发，写请求正文可指定 `tabId`。
+- 前端只在活动 Live 页订阅两秒刷新，按会话、标签、网址与可见期取消旧读取。抽屉高度 160–440 像素，支持命令历史、筛选、选取与点评、四类上下文插入草稿。浏览器输入与拾取复用同一画面缩放计算。英语、简体中文各仅新增 41 个 `browser_devtools.*` 键。
+- 执行 `bun run --cwd packages/sdk/js build`、`bun run docs:api`，生成四项操作及双语参考页。`bun run api:routes-check`（38 文件、6 规则和清单）、`bun run docs:check`（438 操作、27 组）、`bun run check:architecture-index`（21 文档）通过。后端和前端 `typecheck` 通过。前端 `check:css-tokens`（14,134 引用、284 全局令牌）、`check:i18n`（两种语言各 4,918 顶层键）及 `build` 含渲染器公开接口检查通过。构建器有三方注解、模块分块及体积提示。
+- 后端目录执行 `bun test test/browser-use test/server/native-control-peer.test.ts`：53 项通过、349 断言。真实工作进程访问本地页面，覆盖各日志级别、页面异常、200、500、中止请求、诊断、所有权、求值、坐标与选择器检查、缓冲淘汰和清理。另以两个进程和模拟接收端工作进程验证四条转发路径及长中文表达式。前端目录运行 `test/browser*.test.ts` 和 `test/right-dock-chat-bridge.test.ts`：53 项通过、205 断言。没有界面自动化测试。
+- 可见桌面目检使用 Node.js 启动独立有头 Chromium，1460 × 900，访问隔离开发服务 `http://localhost:52497/ui/`。初次系统 Chrome 启动被拒后，在隔离服务显式配置已安装的 Chromium 运行时，完成实测。用禁止嵌入的本地项目论文页检查英文浅色控制台、历史、请求失败和清除、性能、选取链接、选择器查询、拖动、留白缩放与点评草稿。首轮发现窄栏尺寸徽标独占一行，调整为窄栏只保留既有尺寸输入，并突出批量发送数量。重新构建后在中文深色页面复核单行状态栏、批量错误草稿、网络、性能及抽屉关闭时启动拾取，选中链接并显示高亮和计算样式。仅插入草稿，未发消息。已关闭本轮独立浏览器和服务，未提交、推送或操作用户窗口。
+- **主代理独立复核与视觉目检**：
+  - 独立复跑 `api:routes-check`（38 文件 / 6 规则）、`docs:check`（438 操作 / 27 组）、`check:architecture-index`（21 文档）、`check:css-tokens`（14,134 引用）、`check:i18n`（2 语言各 4,918 顶层键）及 74/74 正向单元测试（后端 53 项 348 断言 + 前端 21 项 75 断言）全部通过。
+  - 独立构建包含 `console.log`/`warn`/`error`、未捕获异常、`HTTP 200 /api/ok` 与 `HTTP 500 /api/fail` 且带 `X-Frame-Options: DENY` 的真实交互演示页，以 Node.js Playwright 有头可见 Chromium（`1480 × 920 @2x`，`headless: false`）全链路验收并人工逐张目检 4 张截图（英文浅色 Console+REPL `21 * 2 -> 42`、Network `500 /api/fail`、自定义 `720 × 480` 画布点击 `#cta-button` 像素级精准高亮+审阅点评发送对话、以及中文深色模式全量本地化界面），宿主控制台错误、页面异常与非预期 HTTP 4xx/5xx 均为 0。
 
 ### Milestone 3 验收记录
 - 状态：待实施与验收

@@ -449,7 +449,11 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/browser/sessions` | List active native Browser Use sessions for a conversation 错误: `BadRequestError`, `UnknownError`. | `browser.sessions` |
 | POST | `/browser/sessions/open` | Open a browser session for a conversation 请求体: `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `UnknownError`. | `browser.open` |
 | POST | `/browser/{browserSessionID}/close` | Close a browser session and its managed tabs 错误: `BadRequestError`, `UnknownError`. | `browser.close` |
+| GET | `/browser/{browserSessionID}/devtools` | Read tab logs, requests and performance without taking control 错误: `BadRequestError`, `UnknownError`. | `browser.devtools` |
+| POST | `/browser/{browserSessionID}/devtools/clear` | Clear tab console, network or all telemetry without taking control 请求体: `scope`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.devtoolsClear` |
+| POST | `/browser/{browserSessionID}/eval` | Take human control and evaluate a JavaScript expression in the tab 请求体: `expression`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.eval` |
 | POST | `/browser/{browserSessionID}/input` | Take control and send browser input or navigation 请求体: `action`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.input` |
+| POST | `/browser/{browserSessionID}/inspect` | Inspect an element by viewport coordinates or CSS selector without taking control 请求体: `selector`, `tabId`, `x`, `y`; 错误: `BadRequestError`, `UnknownError`. | `browser.inspect` |
 | POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control 错误: `BadRequestError`, `UnknownError`. | `browser.return` |
 | POST | `/browser/{browserSessionID}/screenshot` | Capture and store a PNG screenshot of a browser tab 请求体: `fullPage`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.screenshot` |
 | GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE 错误: `BadRequestError`, `UnknownError`. | `browser.stream` |

@@ -48,6 +48,7 @@ export interface BrowserOwnershipState {
 
 const WORKER_BUILD_KEY_FILES = [
   "worker-entry.ts",
+  "devtools.ts",
   "execution.ts",
   "protocol.ts",
   "security.ts",

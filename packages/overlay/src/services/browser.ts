@@ -3,6 +3,8 @@ import type {
   BrowserNewTabData, BrowserNewTabResponse, BrowserSelectTabResponse, BrowserCloseTabResponse,
   BrowserInputData, BrowserInputResponse, BrowserViewportData, BrowserViewportResponse,
   BrowserScreenshotData, BrowserScreenshotResponse, BrowserTakeoverResponse,
+  BrowserDevtoolsResponse, BrowserDevtoolsClearData, BrowserDevtoolsClearResponse,
+  BrowserEvalData, BrowserEvalResponse, BrowserInspectData, BrowserInspectResponse,
 } from "@opencorvus-ai/sdk"
 import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
@@ -12,6 +14,13 @@ export type BrowserOwnership = BrowserTakeoverResponse
 export type BrowserTabs = BrowserTabsResponse
 export type BrowserOperatorInputAction = BrowserInputData["body"]["action"]
 export type BrowserScreenshot = BrowserScreenshotResponse
+export type BrowserDevToolsSnapshot = BrowserDevtoolsResponse
+export type BrowserConsoleEntry = BrowserDevToolsSnapshot["console"][number]
+export type BrowserNetworkEntry = BrowserDevToolsSnapshot["network"][number]
+export type BrowserPerfMetrics = BrowserDevToolsSnapshot["perf"]
+export type BrowserInspectedElement = NonNullable<BrowserInspectResponse["element"]>
+export type BrowserInspectInput = NonNullable<BrowserInspectData["body"]>
+export type BrowserEvalResult = BrowserEvalResponse
 
 export type BrowserScreencastFrame = {
   sessionId: string
@@ -33,10 +42,10 @@ export async function listBrowserSessions(sessionID?: string): Promise<BrowserOw
 
 export type BrowserTarget = { sessionID: string; browserSessionID: string; authority?: ApiAuthority; directory?: string }
 
-function post<T>(path: string, input: object, authority?: ApiAuthority) {
+function post<T>(path: string, input: object, authority?: ApiAuthority, signal?: AbortSignal) {
   return apiJson<T>(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), authority,
-    timeoutMilliseconds: null,
+    timeoutMilliseconds: null, signal,
   })
 }
 
@@ -78,6 +87,23 @@ export function setBrowserViewport(target: BrowserTarget, input: BrowserViewport
 
 export function captureBrowserScreenshot(target: BrowserTarget, input: BrowserScreenshotData["body"] = {}) {
   return post<BrowserScreenshotResponse>(controlPath(target, "screenshot"), input, target.authority)
+}
+
+export function getBrowserDevTools(target: BrowserTarget, tabId?: string, signal?: AbortSignal) {
+  const path = controlPath(target, "devtools") + (tabId ? `&tabId=${encodeURIComponent(tabId)}` : "")
+  return apiJson<BrowserDevToolsSnapshot>(path, { method: "GET", authority: target.authority, signal })
+}
+
+export function clearBrowserDevTools(target: BrowserTarget, input: BrowserDevtoolsClearData["body"] = {}) {
+  return post<BrowserDevtoolsClearResponse>(controlPath(target, "devtools/clear"), input, target.authority)
+}
+
+export function evalBrowserExpression(target: BrowserTarget, input: BrowserEvalData["body"]) {
+  return post<BrowserEvalResult>(controlPath(target, "eval"), input, target.authority)
+}
+
+export function inspectBrowserElement(target: BrowserTarget, input: BrowserInspectInput, signal?: AbortSignal) {
+  return post<BrowserInspectResponse>(controlPath(target, "inspect"), input, target.authority, signal)
 }
 
 function controlPath(target: BrowserTarget, action: string) {

@@ -77,21 +77,45 @@ export function clampCustomBrowserViewport(width: number, height: number) {
   }
 }
 
-export function mapLiveCanvasPointToViewport(input: {
-  clientX: number
-  clientY: number
+interface CanvasProjection {
   imageRect: { left: number; top: number; width: number; height: number }
   viewportWidth: number
   viewportHeight: number
-}) {
+}
+
+function containedFrame(input: CanvasProjection) {
   const { imageRect: rect, viewportWidth: width, viewportHeight: height } = input
-  const scale = Math.min(rect.width / width, rect.height / height)
-  if (!(scale > 0) || !Number.isFinite(scale)) return { x: 0, y: 0 }
-  const x = (input.clientX - rect.left - (rect.width - width * scale) / 2) / scale
-  const y = (input.clientY - rect.top - (rect.height - height * scale) / 2) / scale
+  const scale = width > 0 && height > 0 ? Math.min(rect.width / width, rect.height / height) : 0
+  if (!(scale > 0) || !Number.isFinite(scale)) return
+  return { scale, width, height, left: (rect.width - width * scale) / 2, top: (rect.height - height * scale) / 2 }
+}
+
+export function mapLiveCanvasPointToViewport(input: CanvasProjection & { clientX: number; clientY: number }) {
+  const frame = containedFrame(input)
+  if (!frame) return { x: 0, y: 0 }
+  const { width, height, left, top, scale } = frame
+  const x = (input.clientX - input.imageRect.left - left) / scale
+  const y = (input.clientY - input.imageRect.top - top) / scale
   return {
     x: Math.min(width - 1, Math.max(0, Math.floor(x))),
     y: Math.min(height - 1, Math.max(0, Math.floor(y))),
+  }
+}
+
+export function mapViewportRectToCanvas(input: CanvasProjection & {
+  rect: { x: number; y: number; width: number; height: number }
+}) {
+  const frame = containedFrame(input)
+  if (!frame) return { left: 0, top: 0, width: 0, height: 0 }
+  const { rect } = input
+  const clamp = (value: number, maximum: number) => Math.min(maximum, Math.max(0, value))
+  const startX = clamp(rect.x, frame.width)
+  const startY = clamp(rect.y, frame.height)
+  return {
+    left: frame.left + startX * frame.scale,
+    top: frame.top + startY * frame.scale,
+    width: Math.max(0, clamp(rect.x + rect.width, frame.width) - startX) * frame.scale,
+    height: Math.max(0, clamp(rect.y + rect.height, frame.height) - startY) * frame.scale,
   }
 }
 

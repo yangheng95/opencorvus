@@ -45,6 +45,7 @@ import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { BrowserLiveCanvas, BrowserLiveChrome, createDockBrowser } from "./BrowserDockLive"
+import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
 import { isBrowserUrlBookmarked, normalizeBookmarkUrl, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark } from "../utils/browser-bookmarks"
 import {
   clampCustomBrowserViewport,
@@ -2547,6 +2548,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           </Match>
         </Switch>
       </div>
+      <Show when={stageKind() === "live" && live.devtools.open()}>
+        <BrowserDevToolsDrawer tools={live.devtools} />
+      </Show>
     </section>
   )
 }

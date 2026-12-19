@@ -183,6 +183,71 @@ export const BrowserOperatorInput = z.strictObject({ tabId: operatorTab, action:
 export const BrowserOperatorViewport = BrowserViewportSchema.extend({ tabId: operatorTab })
 export const BrowserOperatorScreenshot = z.strictObject({ tabId: operatorTab, fullPage: z.boolean().optional() })
 
+export const BrowserDevToolsInput = z.strictObject({ tabId: operatorTab })
+export const BrowserDevToolsScope = z.enum(["console", "network", "all"])
+export const BrowserDevToolsClearInput = BrowserDevToolsInput.extend({ scope: BrowserDevToolsScope.optional() })
+export const BROWSER_EXPRESSION_LIMIT = 16_000
+export const BrowserOperatorEvalInput = BrowserDevToolsInput.extend({
+  expression: z.string().trim().min(1).max(BROWSER_EXPRESSION_LIMIT),
+})
+export const BrowserInspectElementInput = BrowserDevToolsInput.extend({
+  x: z.number().optional(), y: z.number().optional(), selector: z.string().trim().min(1).max(4096).optional(),
+}).refine(({ x, y, selector }) => selector === undefined
+  ? x !== undefined && y !== undefined
+  : x === undefined && y === undefined, "Provide either x and y or a CSS selector.")
+
+const entryIdentity = { id: z.string(), timestamp: z.number() }
+export const BrowserConsoleEntrySchema = z.strictObject({
+  ...entryIdentity, level: z.enum(["log", "info", "debug", "warning", "error"]), text: z.string(),
+  url: z.string().optional(), lineNumber: z.number().optional(), columnNumber: z.number().optional(),
+})
+export const BrowserPageErrorEntrySchema = z.strictObject({
+  ...entryIdentity, message: z.string(), stack: z.string().optional(),
+})
+export const BrowserNetworkEntrySchema = z.strictObject({
+  ...entryIdentity, method: z.string(), url: z.string(), resourceType: z.string(),
+  status: z.number().optional(), statusText: z.string().optional(), ok: z.boolean().optional(),
+  durationMs: z.number().optional(), sizeBytes: z.number().optional(), failureReason: z.string().optional(),
+})
+export type BrowserConsoleEntry = z.infer<typeof BrowserConsoleEntrySchema>
+export type BrowserPageErrorEntry = z.infer<typeof BrowserPageErrorEntrySchema>
+export type BrowserNetworkEntry = z.infer<typeof BrowserNetworkEntrySchema>
+
+export const BrowserPerfMetricsSchema = z.strictObject({
+  ttfbMs: z.number().nullable(), domContentLoadedMs: z.number().nullable(), loadMs: z.number().nullable(),
+  resourceCount: z.number(), transferBytes: z.number().nullable(), jsHeapUsedBytes: z.number().nullable(),
+})
+export const BrowserInspectedElementSchema = z.strictObject({
+  tag: z.string(), id: z.string().optional(), classes: z.array(z.string()), selector: z.string(),
+  role: z.string().optional(), accessibleName: z.string().optional(), textPreview: z.string().max(240).optional(),
+  attributes: z.record(z.string(), z.string()),
+  rect: z.strictObject({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
+  computedStyles: z.strictObject({
+    display: z.string(), position: z.string(), color: z.string(), backgroundColor: z.string(),
+    fontSize: z.string(), fontFamily: z.string(), fontWeight: z.string(), padding: z.string(),
+    margin: z.string(), borderRadius: z.string(), width: z.string(), height: z.string(),
+  }),
+})
+export type BrowserInspectedElement = z.infer<typeof BrowserInspectedElementSchema>
+
+const operatorIdentity = z.strictObject({ sessionId: z.string(), tabId: z.string() })
+export const BROWSER_TELEMETRY_LIMITS = { console: 150, pageErrors: 100, network: 150 } as const
+export const BrowserOperatorPage = operatorIdentity.extend({ url: z.string(), title: z.string() })
+export const BrowserDevToolsSnapshot = BrowserOperatorPage.extend({
+  console: z.array(BrowserConsoleEntrySchema).max(BROWSER_TELEMETRY_LIMITS.console),
+  pageErrors: z.array(BrowserPageErrorEntrySchema).max(BROWSER_TELEMETRY_LIMITS.pageErrors),
+  network: z.array(BrowserNetworkEntrySchema).max(BROWSER_TELEMETRY_LIMITS.network), perf: BrowserPerfMetricsSchema,
+})
+export const BrowserDevToolsCleared = operatorIdentity.extend({ cleared: BrowserDevToolsScope })
+export const BrowserInspectResult = BrowserOperatorPage.extend({
+  found: z.boolean(), element: BrowserInspectedElementSchema.optional(),
+})
+const evaluation = operatorIdentity.extend({ durationMs: z.number(), ownership: z.literal("human") })
+export const BrowserOperatorEvalResult = z.discriminatedUnion("ok", [
+  evaluation.extend({ ok: z.literal(true), valuePreview: z.string() }),
+  evaluation.extend({ ok: z.literal(false), error: z.string() }),
+])
+
 export const BrowserActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -383,6 +448,10 @@ export interface BrowserWorkerRequest {
     | "act"
     | "eval"
     | "operator_input"
+    | "devtools_snapshot"
+    | "devtools_clear"
+    | "operator_eval"
+    | "inspect_element"
     | "set_viewport"
     | "capture_screenshot"
     | "sync_selection"

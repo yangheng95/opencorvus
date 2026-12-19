@@ -17,6 +17,7 @@ import { createInProcessRequest, IN_PROCESS_BASE_URL } from "./in-process-client
 import {
   BROWSER_RPC_TIMEOUT_MS, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen,
   BrowserOperatorScreenshot, BrowserOperatorViewport,
+  BROWSER_EXPRESSION_LIMIT, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput,
 } from "@/browser-use/protocol"
 
 export const BrowserSessionPath = z.strictObject({ browserSessionID: z.string().regex(/^[\w-]+$/) })
@@ -31,6 +32,10 @@ const BrowserCommand = z.discriminatedUnion("action", [
   BrowserSessionPath.extend({ action: z.literal("input"), body: BrowserOperatorInput }),
   BrowserSessionPath.extend({ action: z.literal("viewport"), body: BrowserOperatorViewport }),
   BrowserSessionPath.extend({ action: z.literal("screenshot"), body: BrowserOperatorScreenshot }),
+  BrowserSessionPath.extend({ action: z.literal("devtools"), ...BrowserDevToolsInput.shape }),
+  BrowserSessionPath.extend({ action: z.literal("devtoolsClear"), body: BrowserDevToolsClearInput }),
+  BrowserSessionPath.extend({ action: z.literal("eval"), body: BrowserOperatorEvalInput }),
+  BrowserSessionPath.extend({ action: z.literal("inspect"), body: BrowserInspectElementInput }),
 ])
 export type BrowserCommand = z.infer<typeof BrowserCommand>
 
@@ -87,6 +92,7 @@ function operatorPath(command: BrowserCommand) {
     case "newTab": return root + "tabs"
     case "selectTab": return root + "tabs/" + command.tabId + "/select"
     case "closeTab": return root + "tabs/" + command.tabId
+    case "devtoolsClear": return root + "devtools/clear"
     default: return root + command.action
   }
 }
@@ -105,12 +111,13 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
   if (control.kind === "browserOperator") {
     const { command, sessionID } = control
     if (command.action !== "open") url.searchParams.set("sessionID", sessionID)
+    if (command.action === "devtools" && command.tabId) url.searchParams.set("tabId", command.tabId)
     if ("body" in command) {
       headers.set("content-type", "application/json")
       body = JSON.stringify(command.action === "open" ? { sessionID, ...command.body } : command.body)
     }
     return createInProcessRequest(url, {
-      method: command.action === "tabs" ? "GET" : command.action === "closeTab" ? "DELETE" : "POST",
+      method: command.action === "tabs" || command.action === "devtools" ? "GET" : command.action === "closeTab" ? "DELETE" : "POST",
       headers, body, signal,
     })
   }
@@ -135,7 +142,7 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
 
 // Only the challenge and control headers are line framed. The response body
 // flows as bytes, including SSE events split across arbitrary socket chunks.
-function line(socket: Socket): Promise<string> {
+function line(socket: Socket, limit = MAX_HEADER_BYTES): Promise<string> {
   return new Promise((resolve, reject) => {
     let buffer = Buffer.alloc(0)
     const finish = () => {
@@ -150,7 +157,7 @@ function line(socket: Socket): Promise<string> {
     const receive = (chunk: Buffer) => {
       const end = chunk.indexOf(10)
       buffer = Buffer.concat([buffer, end < 0 ? chunk : chunk.subarray(0, end)])
-      if (buffer.length > MAX_HEADER_BYTES) {
+      if (buffer.length > limit) {
         finish()
         return reject(new Error("Native control header is too large"))
       }
@@ -171,7 +178,7 @@ async function serve(socket: Socket, key: Buffer, dispatch: Dispatch) {
   socket.setTimeout(HANDSHAKE_MS, () => socket.destroy())
   const challenge = randomBytes(32).toString("hex")
   socket.write(challenge + "\n")
-  const input = JSON.parse(await line(socket))
+  const input = JSON.parse(await line(socket, MAX_HEADER_BYTES + 6 * BROWSER_EXPRESSION_LIMIT))
   const control = Control.parse(input.control)
   const owner = SessionPromptOwner.current(control.sessionID)
   if (!owner || owner.owner_occurrence_id !== currentRuntimeProcessOccurrence().occurrenceID) return socket.destroy()

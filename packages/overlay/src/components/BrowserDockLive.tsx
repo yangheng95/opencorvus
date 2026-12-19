@@ -1,15 +1,16 @@
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority } from "../services/api"
 import {
-  captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, listBrowserTabs,
+  captureBrowserScreenshot, closeBrowserSession, closeBrowserTab, createBrowserTab, listBrowserTabs, evalBrowserExpression,
   openBrowserScreencastStream, openBrowserSession, returnBrowserControl, selectBrowserTab, sendBrowserInput,
   setBrowserViewport, takeOverBrowser, type BrowserOperatorInputAction, type BrowserScreencastFrame,
   type BrowserScreenshot, type BrowserTabs, type BrowserTarget,
 } from "../services/browser"
 import { listenNativeControlChanges } from "../services/native-control-events"
 import { formatBrowserScreenshotForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
-import { mapLiveCanvasPointToViewport } from "../utils/browser-viewport"
-import { t } from "../utils/i18n"
+import { mapLiveCanvasPointToViewport, mapViewportRectToCanvas } from "../utils/browser-viewport"
+import { localeTag, t } from "../utils/i18n"
+import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
 import { randomUUID } from "../utils/random-id"
 import { createBrowserSessions } from "./BrowserLiveViewSurface"
 import { Button } from "./ui/Button"
@@ -176,6 +177,32 @@ export function createDockBrowser(props: {
     })
   }
 
+  const devtools = createBrowserDevTools({
+    target: connection,
+    active: () => props.active() && props.enabled(),
+    tabId: () => state()?.tabId,
+    url: () => current()?.url,
+    evaluate: (expression, complete) => {
+      const tabId = state()?.tabId
+      return enqueue(async (valid) => {
+        const target = connection()
+        if (!target || !tabId || state()?.tabId !== tabId) return
+        try {
+          const result = await evalBrowserExpression(target, { tabId, expression })
+          const active = state()
+          if (!valid() || !active || active.tabId !== result.tabId) return
+          update({ ...active, ownership: result.ownership })
+          complete("valuePreview" in result ? result.valuePreview : result.error, result.ok)
+        } catch (cause) {
+          if (valid()) {
+            complete(cause instanceof Error ? cause.message : String(cause), false)
+            void tabs(listBrowserTabs)
+          }
+        }
+      })
+    },
+  })
+
   createEffect(() => {
     const key = sessions.scope()
     if (key) onCleanup(listenNativeControlChanges(key.id, { kind: "browser", refresh: sessions.refetch }))
@@ -219,7 +246,7 @@ export function createDockBrowser(props: {
   })
 
   return {
-    state, current, frame, agent, opening, error, capture, attach, navigate, disconnect, input, resize, ownership, screenshot,
+    state, current, frame, agent, opening, error, capture, attach, navigate, disconnect, input, resize, ownership, screenshot, devtools,
     owned: () => connection()?.ownedLiveSession === true,
     clearCapture: () => setCapture(undefined),
     sendCapture: (shot: BrowserScreenshot) => {
@@ -243,7 +270,25 @@ function modifiers(event: MouseEvent | KeyboardEvent) {
 
 export function BrowserLiveCanvas(props: { live: Dock }) {
   const live = props.live
+  const tools = live.devtools
   let image: HTMLImageElement | undefined
+  const [imageRect, setImageRect] = createSignal<DOMRectReadOnly>()
+  const hasFrame = createMemo(() => Boolean(live.frame()))
+  createEffect(() => {
+    if (!hasFrame() || !image) return
+    const observer = new ResizeObserver(([entry]) => setImageRect(entry.contentRect))
+    observer.observe(image)
+    onCleanup(() => observer.disconnect())
+  })
+  const highlight = createMemo(() => {
+    const frame = live.frame()
+    const bounds = imageRect()
+    const element = tools.element()
+    if (!bounds || !element || !frame || frame.tabId !== live.state()?.tabId || frame.url !== live.current()?.url ||
+        !tools.open() || tools.tab() !== "elements") return
+    const box = mapViewportRectToCanvas({ rect: element.rect, imageRect: bounds, viewportWidth: frame.width, viewportHeight: frame.height })
+    if (box.width > 0 && box.height > 0) return { ...box, selector: element.selector }
+  })
   let pendingClick: Extract<BrowserOperatorInputAction, { kind: "click" }> | undefined
   let clickTimer: ReturnType<typeof setTimeout> | undefined
   let wheelTimer: ReturnType<typeof setTimeout> | undefined
@@ -261,12 +306,13 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   const activeTab = createMemo(() => live.state()?.tabId)
   createEffect(() => {
     activeTab()
+    tools.inspectMode()
     onCleanup(clearPointer)
   })
 
   function point(event: MouseEvent) {
     const frame = live.frame()
-    if (!image || !frame || frame.tabId !== live.state()?.tabId) return
+    if (!image || !frame || frame.tabId !== live.state()?.tabId || (tools.inspectMode() && frame.url !== live.current()?.url)) return
     return mapLiveCanvasPointToViewport({
       clientX: event.clientX, clientY: event.clientY, imageRect: image.getBoundingClientRect(),
       viewportWidth: frame.width, viewportHeight: frame.height,
@@ -280,6 +326,10 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   function click(event: MouseEvent) {
     const at = point(event)
     if (!at) return
+    if (tools.inspectMode()) {
+      void tools.inspect(at)
+      return
+    }
     if (event.detail === 2 && pendingClick) {
       clearTimeout(clickTimer)
       pendingClick = undefined
@@ -298,6 +348,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   }
   function scroll(event: WheelEvent) {
     event.preventDefault()
+    if (tools.inspectMode()) return
     const at = point(event)
     if (!at) return
     flushClick()
@@ -310,6 +361,10 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     if (event.isComposing || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
     event.preventDefault()
     event.stopPropagation()
+    if (tools.inspectMode()) {
+      if (event.key === "Escape") tools.togglePicker()
+      return
+    }
     flushClick()
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && event.key !== " ") {
       void live.input({ kind: "type", text: event.key })
@@ -328,11 +383,13 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   }
   return (
     <div class="browser-live-canvas" data-ui="browser-live-canvas" tabIndex={0}
+      data-inspecting={tools.inspectMode()}
       role="application" aria-label={t("browser_preview.live.canvas")}
       on:wheel={scroll} on:keydown={keydown}
       onPointerDown={(event) => {
         event.preventDefault()
         event.currentTarget.focus({ preventScroll: true })
+        if (tools.inspectMode()) return
         if (event.button === 0) {
           down = point(event)
           dragging = false
@@ -340,6 +397,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         }
       }}
       onPointerMove={(event) => {
+        if (tools.inspectMode()) return
         const at = point(event)
         if (!at || pendingClick) return
         if (down && !dragging && Math.hypot(at.x - down.x, at.y - down.y) > 4) {
@@ -351,6 +409,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         if (!moving) void sendMove()
       }}
       onPointerUp={(event) => {
+        if (tools.inspectMode()) return
         const at = point(event)
         down = move = undefined
         if (at && dragging) void live.input({ kind: "mouseup", ...at })
@@ -366,6 +425,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       }}
       onContextMenu={(event) => {
         event.preventDefault()
+        if (tools.inspectMode()) return
         const at = point(event)
         if (at) void live.input({ kind: "click", button: "right", ...at })
       }}
@@ -375,12 +435,19 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
           alt={t("browser.live.frame_alt", { url: frame().url })}
           src={`data:image/${frame().format};base64,${frame().dataBase64}`} />}
       </Show>
+      <Show when={highlight()}>{(box) => (
+        <div class="browser-inspect-box" data-ui="browser-live-inspect-highlight" aria-hidden="true"
+          style={{ left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }}>
+          <span data-inside={box().top < 24}>{box().selector}</span>
+        </div>
+      )}</Show>
     </div>
   )
 }
 
 export function BrowserLiveChrome(props: { live: Dock; hasConversation: boolean }) {
   const live = props.live
+  const tools = live.devtools
   const status = () => live.error() ? "error" : live.frame() ? "connected" : "connecting"
   return (
     <>
@@ -412,6 +479,20 @@ export function BrowserLiveChrome(props: { live: Dock; hasConversation: boolean 
                   {t(state().ownership === "agent" ? "browser.live.takeover" : "browser.live.return")}
                 </Button>
               </Show>
+              <Button type="button" tone="neutral" size="icon" variant="ghost" data-ui="browser-live-inspect-toggle"
+                aria-pressed={tools.inspectMode()} title={t("browser_devtools.pick")} aria-label={t("browser_devtools.pick")}
+                onClick={tools.togglePicker}><Icon name="inspect" size="compact" /></Button>
+              <Button type="button" tone="neutral" size="mini" variant="ghost" data-ui="browser-preview-devtools-toggle"
+                aria-pressed={tools.open()} aria-label={t("browser_devtools.toggle")} title={t("browser_devtools.toggle")}
+                onClick={tools.toggle}>
+                <Icon name="terminal" size="compact" />{t("browser_devtools.title")}
+                <Show when={tools.issues().totalErrors > 0}>
+                  <span class="browser-devtools-badge" data-ui="browser-devtools-error-badge"
+                    aria-label={t("browser_devtools.errors_count", { count: tools.issues().totalErrors.toLocaleString(localeTag()) })}>
+                    {tools.issues().totalErrors.toLocaleString(localeTag())}
+                  </span>
+                </Show>
+              </Button>
               <span class="browser-preview-viewport-bar__badge">{state().viewport.width} × {state().viewport.height}</span>
             </div>
           </>

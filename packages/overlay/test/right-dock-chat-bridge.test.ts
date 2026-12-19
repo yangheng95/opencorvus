@@ -3,6 +3,7 @@ import {
   appendToDraftText,
   cleanTerminalOutputForCopy,
   formatBrowserScreenshotForChat,
+  formatBrowserConsoleForChat, formatBrowserNetworkForChat, formatBrowserElementForChat, formatBrowserPerfForChat,
   formatBrowserUrlForChat,
   formatDiffContextForChat,
   formatDiffLineCommentForChat,
@@ -16,6 +17,32 @@ import {
 } from "../src/services/right-dock-chat-bridge"
 
 describe("right dock chat bridge", () => {
+  test("fences console and network evidence including source, failure and embedded Markdown", () => {
+    const url = "https://example.org"
+    const entry = { id: "log", timestamp: 1, url }
+    const consoleText = formatBrowserConsoleForChat({ url, entries: [{ ...entry, level: "error", text: "```", lineNumber: 3 }] })
+    expect(consoleText).toContain("DevTools · Console\n````json")
+    expect(consoleText).toContain('"lineNumber": 3')
+    const network = formatBrowserNetworkForChat({ url, entries: [{ ...entry, method: "POST", resourceType: "fetch", status: 503 }] })
+    expect(network).toContain('"status": 503')
+    expect(network).toContain('"method": "POST"')
+  })
+
+  test("keeps user review separate from element evidence and preserves raw performance units", () => {
+    const url = "https://example.org"
+    const text = formatBrowserElementForChat({ url, comment: "Align this", element: {
+      tag: "button", selector: "#save", classes: [], attributes: { title: "Save" }, rect: { x: 1, y: 2, width: 40, height: 32 },
+      computedStyles: { display: "flex", position: "relative", color: "black", backgroundColor: "white", fontSize: "12px",
+        fontFamily: "serif", fontWeight: "400", padding: "0px", margin: "0px", borderRadius: "0px", width: "40px", height: "32px" },
+    } })
+    expect(text).toContain('"selector": "#save"')
+    expect(text).toContain("```\n\nAlign this")
+    const perf = formatBrowserPerfForChat({ url, title: "Docs", perf: { ttfbMs: 12, domContentLoadedMs: 80, loadMs: 100,
+      resourceCount: 3, transferBytes: 1024, jsHeapUsedBytes: null } })
+    expect(perf).toContain('"transferBytes": 1024')
+    expect(perf).toContain('"title": "Docs"')
+  })
+
   test("inserts a stored screenshot and its source link into Markdown", () => {
     expect(formatBrowserScreenshotForChat({
       title: "Docs [1]", url: "https://example.org/a(b)", filename: "browser.png",

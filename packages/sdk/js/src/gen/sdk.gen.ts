@@ -24,8 +24,16 @@ import type {
   BrowserCloseResponses,
   BrowserCloseTabErrors,
   BrowserCloseTabResponses,
+  BrowserDevtoolsClearErrors,
+  BrowserDevtoolsClearResponses,
+  BrowserDevtoolsErrors,
+  BrowserDevtoolsResponses,
+  BrowserEvalErrors,
+  BrowserEvalResponses,
   BrowserInputErrors,
   BrowserInputResponses,
+  BrowserInspectErrors,
+  BrowserInspectResponses,
   BrowserNewTabErrors,
   BrowserNewTabResponses,
   BrowserOpenErrors,
@@ -1309,6 +1317,120 @@ export class Browser extends HeyApiClient {
   }
 
   /**
+   * Read tab logs, requests and performance without taking control
+   */
+  public devtools<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      tabId?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "tabId" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<BrowserDevtoolsResponses, BrowserDevtoolsErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/devtools",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Clear tab console, network or all telemetry without taking control
+   */
+  public devtoolsClear<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      scope?: "console" | "network" | "all"
+      tabId?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "scope" },
+            { in: "body", key: "tabId" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      BrowserDevtoolsClearResponses,
+      BrowserDevtoolsClearErrors,
+      ThrowOnError
+    >({
+      url: "/browser/{browserSessionID}/devtools/clear",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Take human control and evaluate a JavaScript expression in the tab
+   */
+  public eval<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      expression: string
+      tabId?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "expression" },
+            { in: "body", key: "tabId" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserEvalResponses, BrowserEvalErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/eval",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Take control and send browser input or navigation
    */
   public input<ThrowOnError extends boolean = false>(
@@ -1396,6 +1518,49 @@ export class Browser extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<BrowserInputResponses, BrowserInputErrors, ThrowOnError>({
       url: "/browser/{browserSessionID}/input",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Inspect an element by viewport coordinates or CSS selector without taking control
+   */
+  public inspect<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      selector?: string
+      tabId?: string
+      x?: number
+      y?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "selector" },
+            { in: "body", key: "tabId" },
+            { in: "body", key: "x" },
+            { in: "body", key: "y" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserInspectResponses, BrowserInspectErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/inspect",
       ...options,
       ...params,
       headers: {

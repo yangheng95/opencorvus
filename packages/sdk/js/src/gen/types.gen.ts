@@ -8747,6 +8747,185 @@ export type BrowserCloseResponses = {
 
 export type BrowserCloseResponse = BrowserCloseResponses[keyof BrowserCloseResponses]
 
+export type BrowserDevtoolsData = {
+  body?: never
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+    tabId?: string
+  }
+  url: "/browser/{browserSessionID}/devtools"
+}
+
+export type BrowserDevtoolsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserDevtoolsError = BrowserDevtoolsErrors[keyof BrowserDevtoolsErrors]
+
+export type BrowserDevtoolsResponses = {
+  /**
+   * Bounded tab telemetry and live timings
+   */
+  200: {
+    console: Array<{
+      columnNumber?: number
+      id: string
+      level: "log" | "info" | "debug" | "warning" | "error"
+      lineNumber?: number
+      text: string
+      timestamp: number
+      url?: string
+    }>
+    network: Array<{
+      durationMs?: number
+      failureReason?: string
+      id: string
+      method: string
+      ok?: boolean
+      resourceType: string
+      sizeBytes?: number
+      status?: number
+      statusText?: string
+      timestamp: number
+      url: string
+    }>
+    pageErrors: Array<{
+      id: string
+      message: string
+      stack?: string
+      timestamp: number
+    }>
+    perf: {
+      domContentLoadedMs: number | null
+      jsHeapUsedBytes: number | null
+      loadMs: number | null
+      resourceCount: number
+      transferBytes: number | null
+      ttfbMs: number | null
+    }
+    sessionId: string
+    tabId: string
+    title: string
+    url: string
+  }
+}
+
+export type BrowserDevtoolsResponse = BrowserDevtoolsResponses[keyof BrowserDevtoolsResponses]
+
+export type BrowserDevtoolsClearData = {
+  body?: {
+    scope?: "console" | "network" | "all"
+    tabId?: string
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/devtools/clear"
+}
+
+export type BrowserDevtoolsClearErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserDevtoolsClearError = BrowserDevtoolsClearErrors[keyof BrowserDevtoolsClearErrors]
+
+export type BrowserDevtoolsClearResponses = {
+  /**
+   * Cleared telemetry scope
+   */
+  200: {
+    cleared: "console" | "network" | "all"
+    sessionId: string
+    tabId: string
+  }
+}
+
+export type BrowserDevtoolsClearResponse = BrowserDevtoolsClearResponses[keyof BrowserDevtoolsClearResponses]
+
+export type BrowserEvalData = {
+  body: {
+    expression: string
+    tabId?: string
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/eval"
+}
+
+export type BrowserEvalErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserEvalError = BrowserEvalErrors[keyof BrowserEvalErrors]
+
+export type BrowserEvalResponses = {
+  /**
+   * Value preview or JavaScript exception and execution time
+   */
+  200:
+    | {
+        durationMs: number
+        ok: true
+        ownership: "human"
+        sessionId: string
+        tabId: string
+        valuePreview: string
+      }
+    | {
+        durationMs: number
+        error: string
+        ok: false
+        ownership: "human"
+        sessionId: string
+        tabId: string
+      }
+}
+
+export type BrowserEvalResponse = BrowserEvalResponses[keyof BrowserEvalResponses]
+
 export type BrowserInputData = {
   body: {
     action:
@@ -8853,6 +9032,86 @@ export type BrowserInputResponses = {
 }
 
 export type BrowserInputResponse = BrowserInputResponses[keyof BrowserInputResponses]
+
+export type BrowserInspectData = {
+  body?: {
+    selector?: string
+    tabId?: string
+    x?: number
+    y?: number
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/inspect"
+}
+
+export type BrowserInspectErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserInspectError = BrowserInspectErrors[keyof BrowserInspectErrors]
+
+export type BrowserInspectResponses = {
+  /**
+   * Element identity, geometry, attributes and computed styles
+   */
+  200: {
+    element?: {
+      accessibleName?: string
+      attributes: {
+        [key: string]: string
+      }
+      classes: Array<string>
+      computedStyles: {
+        backgroundColor: string
+        borderRadius: string
+        color: string
+        display: string
+        fontFamily: string
+        fontSize: string
+        fontWeight: string
+        height: string
+        margin: string
+        padding: string
+        position: string
+        width: string
+      }
+      id?: string
+      rect: {
+        height: number
+        width: number
+        x: number
+        y: number
+      }
+      role?: string
+      selector: string
+      tag: string
+      textPreview?: string
+    }
+    found: boolean
+    sessionId: string
+    tabId: string
+    title: string
+    url: string
+  }
+}
+
+export type BrowserInspectResponse = BrowserInspectResponses[keyof BrowserInspectResponses]
 
 export type BrowserReturnData = {
   body?: never

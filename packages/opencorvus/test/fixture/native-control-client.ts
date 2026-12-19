@@ -42,8 +42,18 @@ try {
     }
     const initial = await nextChange()
     const list = await routes.request("/browser/sessions?" + scope)
+    const devtools = await routes.request("/browser/bs_alpha/devtools?" + scope + "&tabId=tab_docs")
+    async function operator(path: string, body: object) {
+      const result = await routes.request("/browser/bs_alpha/" + path + "?" + scope, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tabId: "tab_docs", ...body }),
+      })
+      return result.json()
+    }
+    const inspect = await operator("inspect", { selector: "#标题" })
+    const cleared = await operator("devtools/clear", { scope: "console" })
     const takeover = await routes.request("/browser/bs_alpha/takeover?" + scope, { method: "POST" })
     const remoteChange = await nextChange()
+    const evaluation = await operator("eval", { expression: '"' + "界".repeat(15_998) + '"' })
     const input = await routes.request("/browser/bs_alpha/input?" + scope, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ tabId: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } }),
@@ -76,6 +86,7 @@ try {
     if (!claim.acquired) throw new Error("Expected peer to own the new session")
     return {
       list: await list.json(), takeover: await takeover.json(), input: await input.json(),
+      devtools: await devtools.json(), inspect, cleared, evaluation,
       mismatch: [mismatch.status, await mismatch.json()],
       computer: [computer.status, await computer.json()],
       frame, initial, remoteChange, localChange, retiredSessionID: retiring.id,
