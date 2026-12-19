@@ -64,7 +64,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `global.rsi.asset` |
 | POST | `/global/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `global.rsi.editAsset` |
 | GET | `/global/rsi/events` | Read ordered RSI audit events Errors: `RsiDomainError`. | `global.rsi.events` |
-| POST | `/global/rsi/evolve` | RSI evolve Body: `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; Errors: `RsiDomainError`. | `global.rsi.evolve` |
+| POST | `/global/rsi/evolve` | RSI evolve Body: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; Errors: `RsiDomainError`. | `global.rsi.evolve` |
 | GET | `/global/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `RsiDomainError`. | `global.rsi.generationDiff` |
 | GET | `/global/rsi/generations` | List RSI Genome generations Errors: `RsiDomainError`. | `global.rsi.generations` |
 | GET | `/global/rsi/logs` | List durable RSI operation audit logs Errors: `RsiDomainError`. | `global.rsi.logs` |
@@ -325,7 +325,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | GET | `/gateway/rsi/events` | Read ordered RSI audit events Errors: `RsiDomainError`. | `gateway.rsi.events` |
-| POST | `/gateway/rsi/evolve` | RSI evolve Body: `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; Errors: `RsiDomainError`. | `gateway.rsi.evolve` |
+| POST | `/gateway/rsi/evolve` | RSI evolve Body: `curation`, `expected`, `idempotencyKey`, `maxTier`, `mode`, `occurrenceID`, `projectID`, `qualification`, `scope`, `sessionID`, `skillName`, `targetModules`; Errors: `RsiDomainError`. | `gateway.rsi.evolve` |
 | GET | `/gateway/rsi/generation/diff` | Read Git diff for a Genome generation Errors: `RsiDomainError`. | `gateway.rsi.generationDiff` |
 | GET | `/gateway/rsi/generations` | List RSI Genome generations Errors: `RsiDomainError`. | `gateway.rsi.generations` |
 | GET | `/gateway/rsi/logs` | List durable RSI operation audit logs Errors: `RsiDomainError`. | `gateway.rsi.logs` |

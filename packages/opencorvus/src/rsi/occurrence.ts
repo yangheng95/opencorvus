@@ -1,4 +1,3 @@
-import { enqueueLearning } from "./learning-queue"
 import path from "node:path"
 import { reviewJudgment } from "@/workbench/review-judgment"
 import { createHash } from "node:crypto"
@@ -303,6 +302,5 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
       updated_ms: at,
     })
     .run()
-  if (successful) enqueueLearning(db, x.projectID, opID)
   return opID
 }

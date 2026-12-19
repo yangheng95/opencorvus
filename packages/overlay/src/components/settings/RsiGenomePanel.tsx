@@ -407,6 +407,14 @@ function reasonLabel(reason: string) {
       return t("rsi.operation.overrun")
     case "builtin_tool_evolution_disabled":
       return t("rsi.reason.builtinToolDisabled")
+    case "curating":
+      return t("rsi.reason.curating")
+    case "curated_noop":
+      return t("rsi.reason.curatedNoop")
+    case "curated_no_qualified_evidence":
+      return t("rsi.reason.curatedNoEvidence")
+    case "evolution_requested":
+      return t("rsi.reason.evolutionRequested")
     default:
       return undefined
   }
@@ -1000,6 +1008,28 @@ export default function RsiGenomePanel() {
             <Button
               type="button"
               size="sm"
+              variant="outline"
+              tone="neutral"
+              disabled={Boolean(busyAction())}
+              data-ui="rsi-trigger-curate"
+              onClick={() =>
+                void runAction("curate", async () => {
+                  const res = await triggerRsiEvolution({
+                    ...identity(effectiveScope()),
+                    mode: "curate",
+                    maxTier: maxTier(),
+                  })
+                  return res
+                })
+              }
+            >
+              <Icon name="check" size="compact" />
+              <span>{t("rsi.action.curate")}</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
               variant="ghost"
               tone="neutral"
               disabled={Boolean(busyAction())}
@@ -1338,25 +1368,32 @@ export default function RsiGenomePanel() {
                         <span>
                           {pointer().scope === "global"
                             ? t("rsi.trigger.progress_global", {
+                                winElapsed: pointer().triggerReadiness.windowElapsedHours.toLocaleString(localeTag()),
+                                winReq: pointer().triggerReadiness.windowRequiredHours.toLocaleString(localeTag()),
+                                days: pointer().triggerReadiness.activeDays.toLocaleString(localeTag()),
+                                reqDays: pointer().triggerReadiness.requiredActiveDays.toLocaleString(localeTag()),
                                 occ: pointer().triggerReadiness.newOccurrences.toLocaleString(localeTag()),
                                 reqOcc: pointer().triggerReadiness.requiredOccurrences.toLocaleString(localeTag()),
                                 proj: pointer().triggerReadiness.qualifyingProjects.toLocaleString(localeTag()),
                                 reqProj: pointer().triggerReadiness.requiredProjects.toLocaleString(localeTag()),
                                 sig: pointer().triggerReadiness.recurringSignals.toLocaleString(localeTag()),
                                 reqSig: pointer().triggerReadiness.requiredSignals.toLocaleString(localeTag()),
-                                hours: pointer().triggerReadiness.cooldownHours.toLocaleString(localeTag()),
                               })
                             : t("rsi.trigger.progress_project", {
+                                winElapsed: pointer().triggerReadiness.windowElapsedHours.toLocaleString(localeTag()),
+                                winReq: pointer().triggerReadiness.windowRequiredHours.toLocaleString(localeTag()),
+                                days: pointer().triggerReadiness.activeDays.toLocaleString(localeTag()),
+                                reqDays: pointer().triggerReadiness.requiredActiveDays.toLocaleString(localeTag()),
                                 occ: pointer().triggerReadiness.newOccurrences.toLocaleString(localeTag()),
                                 reqOcc: pointer().triggerReadiness.requiredOccurrences.toLocaleString(localeTag()),
                                 sig: pointer().triggerReadiness.recurringSignals.toLocaleString(localeTag()),
                                 reqSig: pointer().triggerReadiness.requiredSignals.toLocaleString(localeTag()),
-                                hours: pointer().triggerReadiness.cooldownHours.toLocaleString(localeTag()),
                               })}
                         </span>
                         <Show
                           when={
-                            pointer().triggerReadiness.reason === "cooldown_active" &&
+                            (pointer().triggerReadiness.reason === "cooldown_active" ||
+                              pointer().triggerReadiness.reason === "window_accumulating") &&
                             pointer().triggerReadiness.nextEligibleAt
                           }
                         >

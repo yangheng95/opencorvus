@@ -5,6 +5,7 @@ import { EffectiveGenome } from "./effective-genome"
 import { GenomeTreeCache } from "./tree-cache"
 import {
   RsiTriggerReadinessSchema,
+  longTermWindowLimits,
   rsiScopeKey,
   type RsiScope,
   type RsiTriggerReadiness,
@@ -18,10 +19,26 @@ export const completedEvolutionCycle = sql`${RsiOperationTable.kind}='evolve'
   AND json_extract(${RsiOperationTable.request},'$.mode') IN ('evolve','crystallize')
   AND ${RsiOperationTable.state} IN ('activated','promoted','noop','rejected')`
 
+export function lastSettledCurationWatermarkMs(db: Database.TxOrDb, scopeKey: string): number | null {
+  // Settled automatic curation or evolution cycles establish the consumed observation watermark.
+  // Transient infra/provider failures ('failed') and currently in-flight operations are excluded
+  // so uncurated runtime observations are neither masked while running nor lost on outage.
+  const row = db.get<{ lastAt: number | null }>(sql`
+    SELECT max(created_ms) AS lastAt
+    FROM rsi_operation
+    WHERE scope_key = ${scopeKey}
+      AND kind = 'evolve'
+      AND json_extract(request, '$.automatic') = 1
+      AND json_extract(request, '$.mode') IN ('curate', 'evolve', 'crystallize', 'prune')
+      AND state NOT IN ('queued', 'running', 'cancelling', 'reconciling', 'failed')
+  `)
+  return row?.lastAt ?? null
+}
+
 export function assessAutoEvolutionTrigger(
   db: Database.TxOrDb,
   scopeKey: string,
-  options?: { now?: number },
+  options?: { now?: number; hasPruneCandidate?: boolean },
 ): RsiTriggerReadiness {
   const now = options?.now ?? Date.now()
   const isGlobal = scopeKey === "global"
@@ -32,18 +49,9 @@ export function assessAutoEvolutionTrigger(
     ? globalProjectMinimum(EffectiveGenome.resolveMetaPolicy({ projectID: null, ignoreAmbientPin: true }))
     : 1
 
-  // A cancellation ends an attempt. It does not return its observations to the queue.
-  const lastAutoRow = db.get<{ lastAt: number | null }>(sql`
-    SELECT max(created_ms) AS lastAt
-    FROM rsi_operation
-    WHERE scope_key = ${scopeKey}
-      AND kind = 'evolve'
-      AND json_extract(request, '$.automatic') = 1
-      AND json_extract(request, '$.mode') IN ('evolve', 'crystallize')
-  `)
-  const lastAutoEvolutionAt = lastAutoRow?.lastAt ?? null
+  const lastAutoEvolutionAt = lastSettledCurationWatermarkMs(db, scopeKey)
   const sinceMs = lastAutoEvolutionAt ?? 0
-  const nextEligibleAt = lastAutoEvolutionAt !== null ? lastAutoEvolutionAt + trigger.cooldownHours * HOUR_MS : null
+  const cooldownUntil = lastAutoEvolutionAt !== null ? lastAutoEvolutionAt + trigger.cooldownHours * HOUR_MS : null
 
   const inFlight = Boolean(
     db.get(sql`
@@ -65,61 +73,131 @@ export function assessAutoEvolutionTrigger(
     `),
   )
 
-  const { newOccurrences, recurringSignals, freshSignals, qualifyingProjects } = db.get<{
+  const stats = db.get<{
     newOccurrences: number
+    firstObservedAt: number | null
+    latestObservedAt: number | null
+    activeDays: number
     recurringSignals: number
+    signalSessions: number
+    signalSpanMs: number
     freshSignals: number
     qualifyingProjects: number
   }>(sql`
     WITH observed AS (
       SELECT o.idem occurrence, p.id project, o.created_ms at_ms
       FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
-      WHERE o.kind='observe' AND o.state='done' AND p.replay_run_id IS NULL
-        AND ${isGlobal ? sql`1` : sql`o.scope_key=${scopeKey}`}
-        AND json_extract(o.result,'$.terminal') IN ('completed','resolved','accepted')
+      WHERE o.kind = 'observe' AND o.state = 'done' AND p.replay_run_id IS NULL
+        AND ${isGlobal ? sql`1` : sql`o.scope_key = ${scopeKey}`}
+        AND json_extract(o.result, '$.terminal') IN ('completed', 'resolved', 'accepted')
+    ), window_observed AS (
+      SELECT occurrence, project, at_ms
+      FROM observed
+      WHERE at_ms > ${sinceMs}
     ), signals AS (
-      SELECT o.occurrence, o.project, o.at_ms, e.fingerprint
+      SELECT o.occurrence, o.project, o.at_ms, e.session_id, e.fingerprint
       FROM observed o JOIN rsi_friction_event e
-        ON e.occurrence_id=o.occurrence AND e.project_id=o.project
-      WHERE e.kind IN ('verified_error_recovery','verifier_rejection_recovery',
-        'repeat_execution','post_edit_correction','skill_contract_failure','prefix_cache_regression')
+        ON e.occurrence_id = o.occurrence AND e.project_id = o.project
+      WHERE e.kind IN (
+        'verified_error_recovery',
+        'verifier_rejection_recovery',
+        'repeat_execution',
+        'post_edit_correction',
+        'skill_contract_failure',
+        'prefix_cache_regression'
+      )
     ), eligible AS (
       SELECT DISTINCT j.value occurrence
-      FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
-      JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j
-      WHERE r.scope_key=${scopeKey} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${now}
+      FROM rsi_capsule_revision r JOIN rsi_family f ON f.id = r.family_id
+      JOIN json_each(r.spec_ref, '$.sourceOccurrenceIDs') j
+      WHERE r.scope_key = ${scopeKey} AND f.bucket = 'hot' AND r.state = 'eligible' AND r.expires_ms > ${now}
+    ), qualified_signals AS (
+      SELECT s.occurrence, s.project, s.at_ms, s.session_id, s.fingerprint
+      FROM signals s JOIN eligible USING(occurrence)
     )
-    SELECT (SELECT count(DISTINCT occurrence) FROM observed WHERE at_ms>${sinceMs}) newOccurrences,
-      (SELECT count(DISTINCT occurrence) FROM signals JOIN eligible USING(occurrence)) recurringSignals,
-      (SELECT count(DISTINCT occurrence) FROM signals WHERE at_ms>${sinceMs}) freshSignals,
+    SELECT
+      (SELECT count(DISTINCT occurrence) FROM window_observed) AS newOccurrences,
+      (SELECT min(at_ms) FROM window_observed) AS firstObservedAt,
+      (SELECT max(at_ms) FROM window_observed) AS latestObservedAt,
+      (SELECT count(DISTINCT date(at_ms / 1000, 'unixepoch')) FROM window_observed) AS activeDays,
+      (SELECT count(DISTINCT occurrence) FROM qualified_signals) AS recurringSignals,
+      (SELECT count(DISTINCT session_id) FROM qualified_signals) AS signalSessions,
+      (SELECT coalesce(max(at_ms) - min(at_ms), 0) FROM qualified_signals) AS signalSpanMs,
+      (SELECT count(DISTINCT occurrence) FROM signals WHERE at_ms > ${sinceMs}) AS freshSignals,
       ${
         isGlobal
-          ? sql`(SELECT coalesce(max(n),0) FROM (
-        SELECT count(DISTINCT project) n FROM signals GROUP BY fingerprint HAVING max(at_ms)>${sinceMs}
-      ))`
-          : sql`EXISTS(SELECT 1 FROM observed WHERE at_ms>${sinceMs})`
-      } qualifyingProjects
+          ? sql`(SELECT coalesce(max(n), 0) FROM (
+              SELECT count(DISTINCT project) n FROM signals GROUP BY fingerprint HAVING max(at_ms) > ${sinceMs}
+            ))`
+          : sql`EXISTS(SELECT 1 FROM window_observed)`
+      } AS qualifyingProjects
   `)!
+
+  const firstObservedAt = stats.firstObservedAt
+  const latestObservedAt = stats.latestObservedAt
+  const isLongTermWindow = trigger.cooldownHours >= longTermWindowLimits.productionWindowThresholdHours
+  const requiredActiveDays = isLongTermWindow ? longTermWindowLimits.minActiveDays : 1
+  const requiredObservationSpanMs = isLongTermWindow ? longTermWindowLimits.minObservationSpanHours * HOUR_MS : 0
+  const requiredSignalSessions =
+    isLongTermWindow && trigger.minSignals >= longTermWindowLimits.minSignalSessions
+      ? longTermWindowLimits.minSignalSessions
+      : 1
+  const requiredSignalSpanMs = isLongTermWindow
+    ? Math.min(longTermWindowLimits.minSignalSpanHours * HOUR_MS, Math.floor((trigger.cooldownHours * HOUR_MS) / 2))
+    : 0
+
+  const windowReadyAt = firstObservedAt !== null ? firstObservedAt + trigger.cooldownHours * HOUR_MS : null
+  const windowElapsedHours = firstObservedAt !== null ? Math.max(0, Math.floor((now - firstObservedAt) / HOUR_MS)) : 0
+  const signalSpanHours = Math.max(0, Math.floor(stats.signalSpanMs / HOUR_MS))
+
+  const windowMature =
+    firstObservedAt !== null &&
+    latestObservedAt !== null &&
+    now >= firstObservedAt + trigger.cooldownHours * HOUR_MS &&
+    stats.activeDays >= requiredActiveDays &&
+    latestObservedAt - firstObservedAt >= requiredObservationSpanMs
+
+  const signalPersistent =
+    stats.freshSignals >= 1 &&
+    stats.recurringSignals >= trigger.minSignals &&
+    stats.signalSessions >= requiredSignalSessions &&
+    stats.signalSpanMs >= requiredSignalSpanMs
+
+  const nextEligibleAt =
+    cooldownUntil !== null && now < cooldownUntil
+      ? cooldownUntil
+      : windowReadyAt !== null && now < windowReadyAt
+        ? windowReadyAt
+        : null
 
   let reason: RsiTriggerReadinessReason = "ready"
   if (GenomeTreeCache.isFactoryMode()) reason = "factory_mode"
   else if (!row || !policy.autoEvolveEnabled) reason = "auto_evolve_disabled"
   else if (inFlight) reason = "operation_in_flight"
   else if (staged) reason = "staged_approval_pending"
-  else if (nextEligibleAt !== null && now < nextEligibleAt) reason = "cooldown_active"
-  else if (newOccurrences < trigger.minOccurrences) reason = "insufficient_occurrences"
-  else if (isGlobal && qualifyingProjects < requiredProjects) reason = "insufficient_cross_project_clusters"
-  else if (freshSignals < 1 || recurringSignals < trigger.minSignals) reason = "insufficient_signal_confidence"
+  else if (cooldownUntil !== null && now < cooldownUntil) reason = "cooldown_active"
+  else if (stats.newOccurrences === 0)
+    reason = trigger.cooldownHours > 0 ? "window_accumulating" : "insufficient_occurrences"
+  else if (!windowMature) reason = "window_accumulating"
+  else if (stats.newOccurrences < trigger.minOccurrences) reason = "insufficient_occurrences"
+  else if (isGlobal && stats.qualifyingProjects < requiredProjects) reason = "insufficient_cross_project_clusters"
+  else if (!signalPersistent && !options?.hasPruneCandidate) reason = "insufficient_signal_confidence"
 
   return RsiTriggerReadinessSchema.parse({
     ready: reason === "ready",
     reason,
-    newOccurrences,
+    newOccurrences: stats.newOccurrences,
     requiredOccurrences: trigger.minOccurrences,
-    recurringSignals,
+    activeDays: stats.activeDays,
+    requiredActiveDays,
+    windowElapsedHours,
+    windowRequiredHours: trigger.cooldownHours,
+    recurringSignals: stats.recurringSignals,
     requiredSignals: trigger.minSignals,
-    freshSignals,
-    qualifyingProjects,
+    freshSignals: stats.freshSignals,
+    signalSessions: stats.signalSessions,
+    signalSpanHours,
+    qualifyingProjects: stats.qualifyingProjects,
     requiredProjects,
     lastAutoEvolutionAt,
     nextEligibleAt,
@@ -127,31 +205,33 @@ export function assessAutoEvolutionTrigger(
   })
 }
 
-export function scheduleAutomaticEvolution(
+export function scheduleGatewayCuration(
   db: Database.TxOrDb,
   input: {
     scope: RsiScope
     projectID: string | null
-    mode: "crystallize" | "evolve"
     now?: number
-    correlationID?: string
+    hasPruneCandidate?: boolean
   },
 ) {
   const scopeKey = rsiScopeKey(input.scope, input.projectID)
   const now = input.now ?? Date.now()
-  const readiness = assessAutoEvolutionTrigger(db, scopeKey, { now })
+  const readiness = assessAutoEvolutionTrigger(db, scopeKey, {
+    now,
+    hasPruneCandidate: input.hasPruneCandidate,
+  })
   if (!readiness.ready) return { scheduled: null, readiness }
   const expected = deployment(db, scopeKey)
   if (!expected) return { scheduled: null, readiness }
 
-  const idem = `auto:${input.mode}:rev${expected.revision}:after${readiness.lastAutoEvolutionAt ?? 0}:occ${readiness.newOccurrences}`
+  const idem = `curate:rev${expected.revision}:after${readiness.lastAutoEvolutionAt ?? 0}:occ${readiness.newOccurrences}`
   const id = crypto.randomUUID()
   const scheduled = db
     .insert(RsiOperationTable)
     .values({
       id,
       scope_key: scopeKey,
-      correlation_id: input.correlationID ?? id,
+      correlation_id: id,
       idem,
       kind: "evolve",
       request: {
@@ -159,7 +239,7 @@ export function scheduleAutomaticEvolution(
         projectID: input.projectID,
         expected,
         idempotencyKey: idem,
-        mode: input.mode,
+        mode: "curate",
         automatic: true,
         maxTier: 2,
       },
@@ -172,17 +252,5 @@ export function scheduleAutomaticEvolution(
     .onConflictDoNothing()
     .returning()
     .get()
-  if (scheduled) {
-    Database.effect(async () => {
-      const { GatewayRsiDaemon } = await import("./gateway-daemon")
-      GatewayRsiDaemon.wake(scheduled)
-    })
-  }
   return { scheduled: scheduled ?? null, readiness }
-}
-
-// Either settlement or authorization can supply the final missing fact.
-// Run the decision after persisting that fact, before the transaction commits.
-export function enqueueLearning(db: Database.TxOrDb, projectID: string, correlationID: string, now?: number) {
-  return scheduleAutomaticEvolution(db, { scope: "project", projectID, mode: "crystallize", correlationID, now })
 }

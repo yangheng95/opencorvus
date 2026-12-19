@@ -587,6 +587,7 @@ import type {
   QuestionReplyResponses,
   QuicknoteCreateErrors,
   QuicknoteCreateResponses,
+  RsiCurationBrief,
   RsiDeploymentRef,
   ServerLifecycleErrors,
   ServerLifecycleResponses,
@@ -6500,10 +6501,11 @@ export class Rsi extends HeyApiClient {
    */
   public evolve<ThrowOnError extends boolean = false>(
     parameters: {
+      curation?: RsiCurationBrief
       expected: RsiDeploymentRef
       idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
-      mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+      mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
       occurrenceID?: string
       projectID: string | null
       qualification?: {
@@ -6554,6 +6556,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "body", key: "curation" },
             { in: "body", key: "expected" },
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
@@ -8397,10 +8400,11 @@ export class Rsi2 extends HeyApiClient {
    */
   public evolve<ThrowOnError extends boolean = false>(
     parameters: {
+      curation?: RsiCurationBrief
       expected: RsiDeploymentRef
       idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
-      mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+      mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
       occurrenceID?: string
       projectID: string | null
       qualification?: {
@@ -8451,6 +8455,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "body", key: "curation" },
             { in: "body", key: "expected" },
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },

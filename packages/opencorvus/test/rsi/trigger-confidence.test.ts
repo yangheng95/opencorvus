@@ -1,13 +1,17 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-import { Database, sql } from "../../src/storage/db"
+import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
+import { ProjectTable } from "../../src/project/project.sql"
+import { GATEWAY_RUNTIME_CURATOR_PROMPT } from "../../src/rsi/runtime-curator"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
-import { assessAutoEvolutionTrigger, enqueueLearning, scheduleAutomaticEvolution } from "../../src/rsi/learning-queue"
+import { assessAutoEvolutionTrigger, scheduleGatewayCuration } from "../../src/rsi/learning-queue"
+import { settleOccurrence } from "../../src/rsi/occurrence"
 import { RsiOperationStore } from "../../src/rsi/operation-store"
 import { RsiFrictionEventTable, RsiOperationTable } from "../../src/rsi/rsi.sql"
-import { ProjectTable } from "../../src/project/project.sql"
+import { Session } from "../../src/session"
 import { SessionTable } from "../../src/session/session.sql"
+import { Database, sql } from "../../src/storage/db"
 import { resetMemoryDatabase } from "../fixture/memory"
 import { rsiProject } from "./project"
 
@@ -30,6 +34,7 @@ function seedObservation(
   input: {
     projectID: string
     occurrenceID: string
+    sessionID?: string
     kind: "session" | "task" | "mission"
     createdAt: number
     friction?: { fingerprint: string; kind: "verified_error_recovery" | "repeat_execution" }
@@ -37,12 +42,12 @@ function seedObservation(
   },
 ) {
   const scopeKey = `project:${input.projectID}`
-  const sessionID = `ses_${input.occurrenceID}`
+  const sessionID = input.sessionID ?? `ses_${input.occurrenceID}`
   db.insert(SessionTable)
     .values({
       id: sessionID,
       project_id: input.projectID,
-      slug: input.occurrenceID,
+      slug: sessionID,
       directory: `/tmp/${input.projectID}`,
       title: input.occurrenceID,
       version: "1",
@@ -93,7 +98,10 @@ function seedObservation(
         ${input.hotCapsule.scopeKey},
         ${input.hotCapsule.familyID},
         1,
-        ${JSON.stringify({ sourceOccurrenceIDs: [input.occurrenceID] })},
+        ${JSON.stringify({
+          sourceOccurrenceIDs: [input.occurrenceID],
+          turns: `Resolved ${input.occurrenceID} build recovery`,
+        })},
         '{}',
         'eligible',
         ${input.hotCapsule.expiresAt}
@@ -102,32 +110,89 @@ function seedObservation(
   }
 }
 
-test("automatic learning requires multi-occurrence volume, multi-run signal confidence, cooldown, and isolates projects", async () => {
-  await using projectA = await rsiProject("trigger-confidence-a")
-  await using projectB = await rsiProject("trigger-confidence-b")
+test("runtime settlements are strictly observe-only and the 24-hour preset window requires multi-day maturity before Gateway curation", async () => {
+  await using projectA = await rsiProject("window-curation-a")
+  await using projectB = await rsiProject("window-curation-b")
   let idA = ""
   let idB = ""
+
   await Instance.provide({
     directory: projectA.path,
     fn: async () => {
       idA = Instance.project.id
-      await GenomeRepository.ensureInitialized({ scope: "project", projectID: idA })
+      const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID: idA })
+      await Daemon.submit(
+        "policy",
+        {
+          scope: "project",
+          projectID: idA,
+          expected: ptr.deployment,
+          idempotencyKey: "enable-auto-a",
+          autoEvolveEnabled: true,
+        },
+        true,
+      )
+      // Settle multiple real task occurrences back-to-back: only 'observe' facts are persisted.
+      const rootSession = await Session.create({ kind: "root" })
+      Database.immediateTransaction((db) => {
+        for (let i = 1; i <= 4; i++) {
+          settleOccurrence(db, {
+            kind: "task",
+            projectID: idA,
+            sessionID: rootSession.id,
+            taskID: `task-${i}`,
+            ingressID: `ing-${i}`,
+            dispositionID: `disp-${i}`,
+            terminal: "resolved",
+          })
+        }
+      })
     },
   })
+
   await Instance.provide({
     directory: projectB.path,
     fn: async () => {
       idB = Instance.project.id
-      await GenomeRepository.ensureInitialized({ scope: "project", projectID: idB })
+      const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID: idB })
+      await Daemon.submit(
+        "policy",
+        {
+          scope: "project",
+          projectID: idB,
+          expected: ptr.deployment,
+          idempotencyKey: "enable-auto-b",
+          autoEvolveEnabled: true,
+        },
+        true,
+      )
     },
   })
 
   const scopeA = `project:${idA}`
   const scopeB = `project:${idB}`
-  const t0 = Date.now()
-  const expiresAt = t0 + 86_400_000
 
-  // A terminal observation must explicitly establish a successful outcome.
+  const kindsAfterSettlements = Database.use((db) =>
+    db.all<{ kind: string; n: number }>(
+      sql`SELECT kind, count(*) AS n FROM rsi_operation WHERE scope_key = ${scopeA} GROUP BY kind ORDER BY kind`,
+    ),
+  )
+  expect(kindsAfterSettlements).toEqual([
+    { kind: "import", n: 1 },
+    { kind: "observe", n: 4 },
+    { kind: "policy", n: 1 },
+  ])
+
+  // Clear the 4 initial observations to test deterministic 24-hour window timestamps cleanly.
+  Database.immediateTransaction((db) => {
+    db.run(sql`DELETE FROM rsi_operation WHERE scope_key = ${scopeA} AND kind = 'observe'`)
+  })
+
+  // Anchor at 2026-12-17T08:00:00Z so Day 1 and Day 2 span two distinct UTC dates.
+  const day1 = Date.parse("2026-12-17T08:00:00Z")
+  const expiresAt = day1 + 10 * 86_400_000
+
+  // Cancelled or missing-terminal observations are ignored by readiness counts.
   Database.immediateTransaction((db) => {
     for (const [occurrenceID, terminal] of [
       ["stopped", "cancelled"],
@@ -137,7 +202,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
         projectID: idA,
         occurrenceID,
         kind: "task",
-        createdAt: t0,
+        createdAt: day1,
         friction: { fingerprint: "fp-build-err", kind: "verified_error_recovery" },
       })
       db.run(
@@ -145,134 +210,120 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
       )
     }
   })
-  // 1 successful occurrence + 1 friction signal is below threshold.
+
+  // A rapid 20-minute burst of 16 runs + 5 signals on Day 1 meets raw counts (16/15, 5/4)
+  // yet remains in window_accumulating because the 24-hour preset window has not matured.
+  Database.immediateTransaction((db) => {
+    for (let i = 1; i <= 16; i++) {
+      seedObservation(db, {
+        projectID: idA,
+        occurrenceID: `burst-${i}`,
+        sessionID: `ses_day1_${(i % 3) + 1}`,
+        kind: i % 3 === 0 ? "mission" : i % 2 === 0 ? "task" : "session",
+        createdAt: day1 + i * 60_000,
+        friction: i <= 5 ? { fingerprint: "fp-build-err", kind: "verified_error_recovery" } : undefined,
+        hotCapsule: i <= 5 ? { scopeKey: scopeA, familyID: `fam-burst-${i}`, expiresAt } : undefined,
+      })
+    }
+  })
+
+  const duringBurst = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: day1 + 30 * 60_000 }))
+  expect(duringBurst).toMatchObject({
+    ready: false,
+    reason: "window_accumulating",
+    newOccurrences: 16,
+    requiredOccurrences: 15,
+    activeDays: 1,
+    requiredActiveDays: 2,
+    windowElapsedHours: 0,
+    windowRequiredHours: 24,
+    recurringSignals: 5,
+    requiredSignals: 4,
+  })
+
+  // Even 26 hours later without any Day-2 activity, activeDays is still 1 (< 2) -> prevents post-idle single-burst triggers.
+  const idleAfterBurst = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: day1 + 26 * HOUR_MS }))
+  expect(idleAfterBurst).toMatchObject({
+    ready: false,
+    reason: "window_accumulating",
+    activeDays: 1,
+    requiredActiveDays: 2,
+    windowElapsedHours: 25,
+  })
+
+  // Day 2 activity arrives (25 hours after Day 1) with another recurring signal -> window is now mature across 2 days!
+  const day2 = day1 + 25 * HOUR_MS
   Database.immediateTransaction((db) => {
     seedObservation(db, {
       projectID: idA,
-      occurrenceID: "occ-1",
-      kind: "session",
-      createdAt: t0,
-      friction: { fingerprint: "fp-build-err", kind: "verified_error_recovery" },
-      hotCapsule: { scopeKey: scopeA, familyID: "fam-a-1", expiresAt },
-    })
-  })
-  const afterOne = Database.use((db) => enqueueLearning(db, idA, "obs-1", t0 + 1000))
-  expect(afterOne?.readiness).toMatchObject({
-    ready: false,
-    reason: "insufficient_occurrences",
-    newOccurrences: 1,
-    requiredOccurrences: 5,
-    recurringSignals: 1,
-    requiredSignals: 3,
-    freshSignals: 1,
-  })
-
-  // Reach 5 occurrences across session, task, and mission, but still only 1 signal.
-  Database.immediateTransaction((db) => {
-    seedObservation(db, { projectID: idA, occurrenceID: "occ-2", kind: "task", createdAt: t0 + 2000 })
-    seedObservation(db, { projectID: idA, occurrenceID: "occ-3", kind: "mission", createdAt: t0 + 3000 })
-    seedObservation(db, { projectID: idA, occurrenceID: "occ-4", kind: "session", createdAt: t0 + 4000 })
-    seedObservation(db, { projectID: idA, occurrenceID: "occ-5", kind: "task", createdAt: t0 + 5000 })
-  })
-  const lowConfidence = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: t0 + 6000 }))
-  expect(lowConfidence).toMatchObject({
-    ready: false,
-    reason: "insufficient_signal_confidence",
-    newOccurrences: 5,
-    requiredOccurrences: 5,
-    recurringSignals: 1,
-    requiredSignals: 3,
-  })
-
-  // Add 2 more distinct qualified friction occurrences -> reaches confidence threshold (3/3 signals, 5/5 runs).
-  Database.immediateTransaction((db) => {
-    seedObservation(db, {
-      projectID: idA,
-      occurrenceID: "occ-6",
+      occurrenceID: "day2-occ-1",
+      sessionID: "ses_day2_1",
       kind: "task",
-      createdAt: t0 + 7000,
-      friction: { fingerprint: "fp-build-err", kind: "verified_error_recovery" },
-      hotCapsule: { scopeKey: scopeA, familyID: "fam-a-2", expiresAt },
-    })
-    seedObservation(db, {
-      projectID: idA,
-      occurrenceID: "occ-7",
-      kind: "mission",
-      createdAt: t0 + 8000,
+      createdAt: day2,
       friction: { fingerprint: "fp-build-err", kind: "repeat_execution" },
-      hotCapsule: { scopeKey: scopeA, familyID: "fam-a-3", expiresAt },
+      hotCapsule: { scopeKey: scopeA, familyID: "fam-day2-1", expiresAt },
     })
   })
 
-  const triggerTime = t0 + 9000
-  const triggered = Database.immediateTransaction((db) => enqueueLearning(db, idA, "obs-7", triggerTime))
-  expect(triggered?.readiness).toMatchObject({
+  const curateAt = day1 + 26 * HOUR_MS
+  const scheduled = Database.immediateTransaction((db) =>
+    scheduleGatewayCuration(db, { scope: "project", projectID: idA, now: curateAt }),
+  )
+  expect(scheduled.readiness).toMatchObject({
     ready: true,
     reason: "ready",
-    newOccurrences: 7,
-    recurringSignals: 3,
-    freshSignals: 3,
+    newOccurrences: 17,
+    activeDays: 2,
+    windowElapsedHours: 25,
+    recurringSignals: 6,
+    signalSessions: 4,
   })
-  expect(triggered?.scheduled).toMatchObject({
+  expect(scheduled.scheduled).toMatchObject({
     kind: "evolve",
     state: "queued",
     scope_key: scopeA,
   })
-  // The automatic request addresses the full project evidence set.
-  expect(triggered?.scheduled?.request).toEqual({
+  const ptrA = GenomeRepository.getPointerSync("project", idA)!
+  expect(scheduled.scheduled?.request).toEqual({
     scope: "project",
     projectID: idA,
-    expected: GenomeRepository.getPointerSync("project", idA)!.deployment,
-    idempotencyKey: `auto:crystallize:rev1:after0:occ7`,
-    mode: "crystallize",
+    expected: ptrA.deployment,
+    idempotencyKey: `curate:rev${ptrA.deployment.revision}:after0:occ17`,
+    mode: "curate",
     automatic: true,
     maxTier: 2,
   })
 
-  // Concurrent / repeat settlement while queued is blocked as operation_in_flight.
-  const whileInFlight = Database.immediateTransaction((db) => enqueueLearning(db, idA, "obs-7", triggerTime + 500))
-  expect(whileInFlight?.readiness).toMatchObject({
-    ready: false,
-    reason: "operation_in_flight",
-  })
+  // Concurrent patrol while curation is queued reports operation_in_flight.
+  const inFlight = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: curateAt + 1000 }))
+  expect(inFlight).toMatchObject({ ready: false, reason: "operation_in_flight" })
 
-  // Settle automatic op and verify cooldown window + project B isolation.
+  // Curated noop settles the window, enters 24h cooldown, and contributes 0 completed evolution cycles.
   Database.immediateTransaction((db) => {
-    db.run(sql`UPDATE rsi_operation SET state = 'noop', phase = 'noop' WHERE id = ${triggered!.scheduled!.id}`)
+    db.run(sql`UPDATE rsi_operation SET state = 'noop', phase = 'noop' WHERE id = ${scheduled.scheduled!.id}`)
   })
-  const duringCooldown = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + HOUR_MS }))
-  expect(duringCooldown).toMatchObject({
+  expect(GenomeRepository.getPointerSync("project", idA)?.cycleCounter).toBe(0)
+
+  const cooling = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: curateAt + 2 * HOUR_MS }))
+  expect(cooling).toMatchObject({
     ready: false,
     reason: "cooldown_active",
-    lastAutoEvolutionAt: triggerTime,
-    nextEligibleAt: triggerTime + 6 * HOUR_MS,
+    lastAutoEvolutionAt: curateAt,
+    nextEligibleAt: curateAt + 24 * HOUR_MS,
   })
 
-  const projectBReadiness = Database.use((db) => assessAutoEvolutionTrigger(db, scopeB, { now: triggerTime + HOUR_MS }))
+  // Project B remains completely isolated.
+  const projectBReadiness = Database.use((db) =>
+    assessAutoEvolutionTrigger(db, scopeB, { now: curateAt + 2 * HOUR_MS }),
+  )
   expect(projectBReadiness).toMatchObject({
     ready: false,
-    reason: "insufficient_occurrences",
+    reason: "window_accumulating",
     newOccurrences: 0,
     lastAutoEvolutionAt: null,
   })
 
-  Database.immediateTransaction((db) => {
-    db.run(sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
-      VALUES(${crypto.randomUUID()},${scopeA},'calibration','qualification-only','evolve','{"mode":"qualify"}','done','done',${t0},${t0},${t0})`)
-  })
-  expect(GenomeRepository.getPointerSync("project", idA)?.cycleCounter).toBe(1)
-  // After cooldown expires with zero new runtime observations, still waits for new runs.
-  const postCooldownIdle = Database.use((db) =>
-    assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + 7 * HOUR_MS }),
-  )
-  expect(postCooldownIdle).toMatchObject({
-    ready: false,
-    reason: "insufficient_occurrences",
-    newOccurrences: 0,
-    freshSignals: 0,
-  })
-
-  // Staged approval blocks new automatic cycles even after cooldown.
+  // Staged candidate blocks new automatic curations even after cooldown expires.
   Database.immediateTransaction((db) => {
     const stagedID = crypto.randomUUID()
     db.insert(RsiOperationTable)
@@ -282,54 +333,328 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
         correlation_id: stagedID,
         idem: "staged-op-blocker",
         kind: "evolve",
-        request: { scope: "project", projectID: idA, mode: "evolve", maxTier: 3 },
+        request: { scope: "project", projectID: idA, mode: "evolve", maxTier: 2 },
         state: "staged",
         phase: "staged",
-        due_ms: triggerTime + 7 * HOUR_MS,
-        created_ms: triggerTime + 7 * HOUR_MS,
-        updated_ms: triggerTime + 7 * HOUR_MS,
+        due_ms: curateAt + 25 * HOUR_MS,
+        created_ms: curateAt + 25 * HOUR_MS,
+        updated_ms: curateAt + 25 * HOUR_MS,
       })
       .run()
   })
-  const whileStaged = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + 8 * HOUR_MS }))
-  expect(whileStaged).toMatchObject({
-    ready: false,
-    reason: "staged_approval_pending",
-  })
+  const whileStaged = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: curateAt + 26 * HOUR_MS }))
+  expect(whileStaged).toMatchObject({ ready: false, reason: "staged_approval_pending" })
 }, 30000)
 
-test("global automatic evolution ignores stale historical clusters and requires fresh cross-project observations", async () => {
-  await GenomeRepository.ensureInitialized({ scope: "global" })
-  const t0 = Date.now() - 24 * HOUR_MS
-  const expiresAt = Date.now() + 86_400_000
+test("lowering window thresholds for testing enables end-to-end streaming Gateway curation (noop de-noising and on-demand evolution dispatch)", async () => {
+  const curatorReplies: unknown[] = []
+  const capturedSystems: string[] = []
+  const sseServer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      const body = (await req.json()) as { messages?: Array<{ role?: string; content?: string }>; model?: string }
+      const sys = body.messages?.find((m) => m.role === "system")?.content ?? ""
+      capturedSystems.push(sys)
+      const isCurator = sys.includes("Gateway Central RSI Runtime Curator")
+      const replyObj = isCurator
+        ? (curatorReplies.shift() ?? { action: "noop", summary: "No systemic pattern found." })
+        : { action: "noop", reason: "Proposer verified curated brief and elected noop." }
+      const content = JSON.stringify(replyObj)
+      const created = Math.floor(Date.now() / 1000)
+      const id = `chatcmpl-curator-${crypto.randomUUID()}`
+      const chunks = [
+        {
+          id,
+          object: "chat.completion.chunk",
+          created,
+          model: body.model ?? "curator-test-model",
+          choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }],
+        },
+        {
+          id,
+          object: "chat.completion.chunk",
+          created,
+          model: body.model ?? "curator-test-model",
+          choices: [{ index: 0, delta: { content }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 48, completion_tokens: 24, total_tokens: 72 },
+        },
+      ]
+      const payload = `${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("")}data: [DONE]\n\n`
+      return new Response(payload, {
+        headers: {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "close",
+        },
+      })
+    },
+  })
+
+  try {
+    await using project = await rsiProject("lowered-test-window")
+    let projectID = ""
+    const apiURL = `http://127.0.0.1:${sseServer.port}/v1`
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        projectID = Instance.project.id
+        await Config.updateProjectPatch({
+          model: "local_curator/curator-test-model",
+          small_model: "local_curator/curator-test-model",
+          enabled_providers: ["local_curator"],
+          provider: {
+            local_curator: {
+              npm: "@ai-sdk/openai-compatible",
+              api: apiURL,
+              options: { apiKey: "test-local-key" },
+              models: {
+                "curator-test-model": {
+                  name: "Curator Test Model",
+                  tool_call: true,
+                  modalities: { input: ["text"], output: ["text"] },
+                  cost: { input: 0.5, output: 1.5, cache_read: 0, cache_write: 0 },
+                  limit: { context: 128_000, output: 4096 },
+                },
+              },
+            },
+          },
+        })
+        const ptr = await GenomeRepository.ensureInitialized({ scope: "project", projectID })
+        // Lower thresholds for testing: 0h window, 2 min runs, 1 min signal.
+        await Daemon.submit(
+          "policy",
+          {
+            scope: "project",
+            projectID,
+            expected: ptr.deployment,
+            idempotencyKey: "lower-for-test",
+            autoEvolveEnabled: true,
+            dailyBudgetUsd: 5,
+            cooldownHours: 0,
+            minTriggerOccurrences: 2,
+            minTriggerSignals: 1,
+          },
+          true,
+        )
+      },
+    })
+
+    const scopeKey = `project:${projectID}`
+    const t0 = Date.now() - 5000
+    const expiresAt = t0 + 86_400_000
+
+    // 1 run is still below minOccurrences = 2 even in testing mode.
+    Database.immediateTransaction((db) => {
+      seedObservation(db, {
+        projectID,
+        occurrenceID: "test-occ-1",
+        kind: "task",
+        createdAt: t0,
+        friction: { fingerprint: "fp-build-err", kind: "verified_error_recovery" },
+        hotCapsule: { scopeKey, familyID: "fam-test-1", expiresAt },
+      })
+    })
+    expect(Database.use((db) => assessAutoEvolutionTrigger(db, scopeKey, { now: t0 + 100 }))).toMatchObject({
+      ready: false,
+      reason: "insufficient_occurrences",
+      newOccurrences: 1,
+      requiredOccurrences: 2,
+    })
+
+    // 2nd run reaches test-mode readiness immediately without a 24h block.
+    Database.immediateTransaction((db) => {
+      seedObservation(db, {
+        projectID,
+        occurrenceID: "test-occ-2",
+        kind: "session",
+        createdAt: t0 + 200,
+      })
+    })
+    expect(Database.use((db) => assessAutoEvolutionTrigger(db, scopeKey, { now: t0 + 300 }))).toMatchObject({
+      ready: true,
+      reason: "ready",
+      newOccurrences: 2,
+      windowRequiredHours: 0,
+    })
+
+    // Round A: Gateway Hub patrols, streams Curator, Curator concludes sporadic noise -> noop (zero child evolve op).
+    curatorReplies.push({
+      action: "noop",
+      summary: "Single isolated build hiccup across two test turns; skipping evolution request.",
+    })
+    Daemon.ensureStarted()
+    const firstTick = await Daemon.runScheduledMaintenance()
+    expect(firstTick).toEqual({ ran: true })
+    expect(capturedSystems[0]).toContain(GATEWAY_RUNTIME_CURATOR_PROMPT.slice(0, 40))
+
+    const afterNoopOps = Database.use((db) =>
+      db.all<{ id: string; state: string; mode: string; reason: string }>(sql`
+        SELECT id, state, json_extract(request, '$.mode') AS mode, json_extract(result, '$.reasonCode') AS reason
+        FROM rsi_operation
+        WHERE scope_key = ${scopeKey} AND kind = 'evolve'
+        ORDER BY created_ms, rowid
+      `),
+    )
+    expect(afterNoopOps).toEqual([
+      expect.objectContaining({ mode: "curate", state: "noop", reason: "curated_noop" }),
+    ])
+
+    // Watermark advanced past test-occ-1 and test-occ-2 -> immediate re-patrol does not re-curate consumed records.
+    expect(Database.use((db) => assessAutoEvolutionTrigger(db, scopeKey))).toMatchObject({
+      ready: false,
+      reason: "insufficient_occurrences",
+      newOccurrences: 0,
+    })
+    const repeatTick = await Daemon.runScheduledMaintenance()
+    expect(repeatTick.ran).toBe(false)
+
+    // Round B: Accumulate 2 fresh runs after the watermark; Curator detects recurring pattern and requests targeted evolve.
+    const t2 = Date.now() + 50
+    await Bun.sleep(60)
+    Database.immediateTransaction((db) => {
+      seedObservation(db, {
+        projectID,
+        occurrenceID: "test-occ-3",
+        kind: "task",
+        createdAt: t2,
+        friction: { fingerprint: "fp-build-err", kind: "verified_error_recovery" },
+        hotCapsule: { scopeKey, familyID: "fam-test-2", expiresAt },
+      })
+      seedObservation(db, {
+        projectID,
+        occurrenceID: "test-occ-4",
+        kind: "mission",
+        createdAt: t2 + 5,
+      })
+    })
+
+    curatorReplies.push({
+      action: "request_evolution",
+      mode: "evolve",
+      summary: "Recurring build error recovery pattern verified across multiple window tasks.",
+      hypothesis: "Distill a deterministic build-verification skill for this repository.",
+      targetModules: ["skill"],
+      recommendedTier: 1,
+      focusFingerprints: ["fp-build-err"],
+    })
+
+    const secondTick = await Daemon.runScheduledMaintenance()
+    expect(secondTick).toEqual({ ran: true })
+
+    // Wait briefly for the awakened child evolve operation to finish its proposal pass.
+    const deadline = Date.now() + 10_000
+    while (Date.now() < deadline) {
+      const pending = Database.use((db) =>
+        db.get(sql`
+          SELECT 1 FROM rsi_operation
+          WHERE scope_key = ${scopeKey} AND kind = 'evolve' AND state IN ('queued', 'running')
+        `),
+      )
+      if (!pending) break
+      await Bun.sleep(40)
+    }
+
+    const allEvolveOps = Database.use((db) =>
+      db.all<{
+        id: string
+        correlationID: string
+        state: string
+        mode: string
+        reason: string
+        request: string
+      }>(sql`
+        SELECT id, correlation_id AS correlationID, state,
+               json_extract(request, '$.mode') AS mode,
+               json_extract(result, '$.reasonCode') AS reason,
+               request
+        FROM rsi_operation
+        WHERE scope_key = ${scopeKey} AND kind = 'evolve'
+        ORDER BY created_ms, rowid
+      `),
+    )
+    expect(allEvolveOps).toHaveLength(3)
+    const curateReqOp = allEvolveOps[1]!
+    const dispatchedChildOp = allEvolveOps[2]!
+    expect(curateReqOp).toMatchObject({
+      mode: "curate",
+      state: "done",
+      reason: "evolution_requested",
+    })
+    expect(dispatchedChildOp.correlationID).toBe(curateReqOp.correlationID)
+    const childReq = JSON.parse(dispatchedChildOp.request)
+    expect(childReq).toMatchObject({
+      scope: "project",
+      projectID,
+      mode: "evolve",
+      automatic: true,
+      maxTier: 1,
+      targetModules: ["skill"],
+      curation: {
+        curationOperationID: curateReqOp.id,
+        focusFingerprints: ["fp-build-err"],
+        reviewedOccurrences: 2,
+        reviewedSignals: 1,
+      },
+    })
+
+    const curationLogs = Database.use((db) =>
+      db.all<{ action: string; status: string; title: string }>(sql`
+        SELECT action, status, title FROM rsi_audit_log
+        WHERE scope_key = ${scopeKey} AND action = 'daemon_maintenance'
+        ORDER BY time_created, rowid
+      `),
+    )
+    expect(curationLogs).toEqual([
+      { action: "daemon_maintenance", status: "noop", title: "Gateway window curation: no evolution needed" },
+      { action: "daemon_maintenance", status: "ok", title: "Gateway window curation -> evolve" },
+    ])
+  } finally {
+    sseServer.stop(true)
+  }
+}, 40000)
+
+test("global automatic curation ignores stale clusters, enforces 24-hour multi-day cross-project maturity, and retains cancelled watermarks", async () => {
+  const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
+  await Daemon.submit(
+    "policy",
+    {
+      scope: "global",
+      projectID: null,
+      expected: ptr.deployment,
+      idempotencyKey: "enable-global-auto",
+      autoEvolveEnabled: true,
+    },
+    true,
+  )
+
+  const histAt = Date.parse("2026-12-10T08:00:00Z")
+  const expiresAt = Date.parse("2027-01-15T00:00:00Z")
 
   Database.immediateTransaction((db) => {
     for (let i = 1; i <= 5; i++) {
       const pid = `prj_hist_${i}`
-      db.insert(ProjectTable)
-        .values({ id: pid, worktree: `/tmp/${pid}`, sandboxes: [] })
-        .onConflictDoNothing()
-        .run()
+      db.insert(ProjectTable).values({ id: pid, worktree: `/tmp/${pid}`, sandboxes: [] }).onConflictDoNothing().run()
       seedObservation(db, {
         projectID: pid,
         occurrenceID: `hist-occ-${i}`,
+        sessionID: `ses_hist_${i}`,
         kind: "task",
-        createdAt: t0 + i * 1000,
+        createdAt: histAt + (i <= 2 ? 0 : 18 * HOUR_MS) + i * 1000,
         friction: { fingerprint: "fp-global-shared", kind: "verified_error_recovery" },
-        hotCapsule: i <= 3 ? { scopeKey: "global", familyID: `global-fam-${i}`, expiresAt } : undefined,
+        hotCapsule: i <= 4 ? { scopeKey: "global", familyID: `global-fam-${i}`, expiresAt } : undefined,
       })
     }
-    // Simulate a previous global automatic evolution cycle completed after those historical events.
     const prevID = crypto.randomUUID()
-    const prevAt = t0 + 60_000
+    const prevAt = histAt + 30 * HOUR_MS
     db.insert(RsiOperationTable)
       .values({
         id: prevID,
         scope_key: "global",
         correlation_id: prevID,
-        idem: "auto:evolve:prev",
+        idem: "curate:prev",
         kind: "evolve",
-        request: { scope: "global", projectID: null, mode: "evolve", automatic: true, maxTier: 2 },
+        request: { scope: "global", projectID: null, mode: "curate", automatic: true, maxTier: 2 },
         state: "noop",
         phase: "noop",
         due_ms: prevAt,
@@ -339,83 +664,87 @@ test("global automatic evolution ignores stale historical clusters and requires 
       .run()
   })
 
-  // Past cooldown, stale historical cluster alone MUST NOT re-trigger global evolution.
-  const staleCheck = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: Date.now() }))
-  expect(staleCheck).toMatchObject({
+  // Stale historical cluster after cooldown stays idle until a new multi-day window accumulates.
+  const staleAt = Date.parse("2026-12-15T08:00:00Z")
+  expect(Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: staleAt }))).toMatchObject({
     ready: false,
-    reason: "insufficient_occurrences",
+    reason: "window_accumulating",
     newOccurrences: 0,
     qualifyingProjects: 0,
   })
 
-  // Add 5 fresh observations after the watermark, including a fresh hit on the 5-project cluster.
-  const freshAt = Date.now()
+  // Accumulate 15 fresh occurrences across 2 active days (Day 1 and Day 2, 26h span) with a fresh hit on the 5-project cluster.
+  const winDay1 = Date.parse("2026-12-16T08:00:00Z")
   Database.immediateTransaction((db) => {
-    for (let i = 1; i <= 5; i++) {
-      const pid = `prj_hist_${i}`
+    for (let i = 1; i <= 15; i++) {
+      const pid = `prj_hist_${((i - 1) % 5) + 1}`
+      const at = i <= 8 ? winDay1 + i * 60_000 : winDay1 + 25 * HOUR_MS + i * 60_000
       seedObservation(db, {
         projectID: pid,
         occurrenceID: `fresh-occ-${i}`,
+        sessionID: `ses_fresh_${i}`,
         kind: "session",
-        createdAt: freshAt + i * 10,
-        friction: i === 5 ? { fingerprint: "fp-global-shared", kind: "verified_error_recovery" } : undefined,
+        createdAt: at,
+        friction: i === 15 ? { fingerprint: "fp-global-shared", kind: "verified_error_recovery" } : undefined,
       })
     }
   })
 
-  const readyCheck = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: freshAt + 5000 }))
+  const checkAt = winDay1 + 26 * HOUR_MS
+  const readyCheck = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: checkAt }))
   expect(readyCheck).toMatchObject({
     ready: true,
     reason: "ready",
-    newOccurrences: 5,
+    newOccurrences: 15,
+    activeDays: 2,
     qualifyingProjects: 5,
-    recurringSignals: 3,
+    recurringSignals: 4,
     freshSignals: 1,
   })
 
-  const triggerTime = freshAt + 6000
+  const triggerTime = checkAt + 60_000
   const cancelled = Database.immediateTransaction((db) => {
-    const { scheduled } = scheduleAutomaticEvolution(db, {
+    const { scheduled } = scheduleGatewayCuration(db, {
       scope: "global",
       projectID: null,
-      mode: "evolve",
       now: triggerTime,
     })
     RsiOperationStore.cancel(db, scheduled!.id, "global")
     return RsiOperationStore.row(db, scheduled!.id)
   })
   expect(cancelled.state).toBe("cancelled")
-  expect(GenomeRepository.getPointerSync("global")?.cycleCounter).toBe(1)
-  const cooling = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: triggerTime + HOUR_MS }))
+  expect(GenomeRepository.getPointerSync("global")?.cycleCounter).toBe(0)
+
+  const cooling = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: triggerTime + 2 * HOUR_MS }))
   expect(cooling).toMatchObject({
     reason: "cooldown_active",
     lastAutoEvolutionAt: triggerTime,
     newOccurrences: 0,
     freshSignals: 0,
   })
-  const afterCancel = Database.use((db) => assessAutoEvolutionTrigger(db, "global", { now: triggerTime + 7 * HOUR_MS }))
-  expect(afterCancel).toMatchObject({ reason: "insufficient_occurrences", newOccurrences: 0, freshSignals: 0 })
 })
 
-test("trigger policy enforces Kernel floors and persists valid operator cadence settings", async () => {
+test("trigger policy presets a 24-hour window, enforces bounds with 403 operator_policy_denied, and allows lowering for testing", async () => {
   const initial = (await Daemon.overview({ scope: "global" })).global
   expect(initial.triggerLimits).toEqual({
-    minimum: { minOccurrences: 3, minSignals: 2, cooldownHours: 1 },
-    maximum: { minOccurrences: 200, minSignals: 100, cooldownHours: 168 },
+    minimum: { minOccurrences: 2, minSignals: 1, cooldownHours: 0 },
+    maximum: { minOccurrences: 1000, minSignals: 200, cooldownHours: 720 },
   })
-  expect(initial.triggerPolicy).toEqual({ minOccurrences: 5, minSignals: 3, cooldownHours: 6 })
+  expect(initial.triggerPolicy).toEqual({ minOccurrences: 15, minSignals: 4, cooldownHours: 24 })
   expect(initial.triggerReadiness).toMatchObject({
     ready: false,
-    reason: "insufficient_occurrences",
-    requiredOccurrences: 5,
-    requiredSignals: 3,
-    cooldownHours: 6,
+    reason: "window_accumulating",
+    requiredOccurrences: 15,
+    requiredSignals: 4,
+    cooldownHours: 24,
+    windowRequiredHours: 24,
   })
 
   for (const [key, patch] of [
-    ["floor-occ", { minTriggerOccurrences: 2 }],
-    ["floor-sig", { minTriggerSignals: 1 }],
-    ["floor-cd", { cooldownHours: 0 }],
+    ["below-occ", { minTriggerOccurrences: 1 }],
+    ["below-sig", { minTriggerSignals: 0 }],
+    ["below-win", { cooldownHours: -1 }],
+    ["above-win", { cooldownHours: 721 }],
   ] as const) {
     await expect(
       Daemon.submit(
@@ -426,24 +755,43 @@ test("trigger policy enforces Kernel floors and persists valid operator cadence 
     ).rejects.toMatchObject({ status: 403, code: "operator_policy_denied" })
   }
 
+  // Lowering thresholds for testing (0h window, 2 runs, 1 signal) succeeds cleanly.
   await Daemon.submit(
     "policy",
     {
       scope: "global",
       projectID: null,
       expected: initial.deployment,
-      idempotencyKey: "custom-cadence",
-      minTriggerOccurrences: 8,
-      minTriggerSignals: 4,
-      cooldownHours: 12,
+      idempotencyKey: "test-mode-cadence",
+      minTriggerOccurrences: 2,
+      minTriggerSignals: 1,
+      cooldownHours: 0,
     },
     true,
   )
-  const updated = (await Daemon.overview({ scope: "global" })).global
-  expect(updated.triggerPolicy).toEqual({ minOccurrences: 8, minSignals: 4, cooldownHours: 12 })
-  expect(updated.triggerReadiness).toMatchObject({
-    requiredOccurrences: 8,
-    requiredSignals: 4,
-    cooldownHours: 12,
+  const testMode = (await Daemon.overview({ scope: "global" })).global
+  expect(testMode.triggerPolicy).toEqual({ minOccurrences: 2, minSignals: 1, cooldownHours: 0 })
+
+  // Custom multi-day production window (72h, 30 runs, 8 signals) also persists cleanly.
+  await Daemon.submit(
+    "policy",
+    {
+      scope: "global",
+      projectID: null,
+      expected: testMode.deployment,
+      idempotencyKey: "long-term-cadence",
+      minTriggerOccurrences: 30,
+      minTriggerSignals: 8,
+      cooldownHours: 72,
+    },
+    true,
+  )
+  const prodMode = (await Daemon.overview({ scope: "global" })).global
+  expect(prodMode.triggerPolicy).toEqual({ minOccurrences: 30, minSignals: 8, cooldownHours: 72 })
+  expect(prodMode.triggerReadiness).toMatchObject({
+    requiredOccurrences: 30,
+    requiredSignals: 8,
+    cooldownHours: 72,
+    windowRequiredHours: 72,
   })
 })

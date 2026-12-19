@@ -13,7 +13,7 @@ import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
 import { pointer } from "./operator-policy"
-import { assessAutoEvolutionTrigger, completedEvolutionCycle, scheduleAutomaticEvolution } from "./learning-queue"
+import { assessAutoEvolutionTrigger, completedEvolutionCycle, scheduleGatewayCuration } from "./learning-queue"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
@@ -113,52 +113,29 @@ export namespace GatewayRsiDaemon {
     await Promise.allSettled([startup, tick])
   }
 
-  async function schedulePruning() {
-    const scopes = Database.use((db) =>
-      db.all<{ key: string; projectID: string | null; cycles: number }>(querySQL`
-      SELECT p.scope_key key,p.project_id projectID,count(*) cycles FROM rsi_genome_pointer p
-      JOIN rsi_operation ON rsi_operation.scope_key=p.scope_key
-      LEFT JOIN project pr ON pr.id=p.project_id
-      WHERE json_extract(p.policy,'$.autoEvolveEnabled')=1 AND pr.replay_run_id IS NULL
-      AND ${completedEvolutionCycle} GROUP BY p.scope_key`),
+  function hasDuePruneCandidate(scopeKey: string, projectID: string | null): boolean {
+    const scope: RsiScope = projectID ? "project" : "global"
+    const ptr = GenomeRepository.getPointerSync(scope, projectID)
+    if (!ptr || ptr.stagedOperationID) return false
+    const cycles = Database.use(
+      (db) =>
+        db.get<{ n: number }>(
+          querySQL`SELECT count(*) AS n FROM rsi_operation WHERE scope_key=${scopeKey} AND ${completedEvolutionCycle}`,
+        )?.n ?? 0,
     )
-    for (const { key, projectID, cycles } of scopes) {
-      const scope = projectID ? "project" : "global"
-      const pointer = GenomeRepository.getPointerSync(scope, projectID)
-      if (!pointer || pointer.stagedOperationID) continue
-      const policy = EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true })
-      const period = Math.floor(cycles / policy.prune_every_n_cycles)
-      if (period < 1) continue
-      const idempotencyKey = "prune:" + policy.prune_every_n_cycles + ":" + period
-      if (
-        Database.use((db) =>
-          db.get(querySQL`SELECT 1 FROM rsi_operation WHERE scope_key=${key} AND idem=${idempotencyKey}`),
-        )
-      )
-        continue
-      if (
-        !SkillCrystallizer.listSkills({ projectID }).some(
-          (s) => s.scopeKey === key && s.lifecycle === "prune_candidate",
-        )
-      )
-        continue
-      await submit("evolve", {
-        scope,
-        projectID,
-        expected: pointer.deployment,
-        idempotencyKey,
-        automatic: true,
-        mode: "prune",
-        maxTier: 2,
-      })
-    }
+    const policy = EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true })
+    const period = Math.floor(cycles / policy.prune_every_n_cycles)
+    if (period < 1) return false
+    return SkillCrystallizer.listSkills({ projectID }).some(
+      (s) => s.scopeKey === scopeKey && s.lifecycle === "prune_candidate",
+    )
   }
+
   export async function runScheduledMaintenance(): Promise<{ ran: boolean; reason?: string }> {
     if (tick) return { ran: false, reason: "already_running_in_process" }
     tick = withRsiLease("daemon", "global", async (fence) => {
       await RsiRecovery.scan(resume)
       applyRsiRetention()
-      await schedulePruning()
       const projectScopes = Database.use((db) =>
         db.all<{ projectID: string }>(querySQL`
           SELECT p.project_id AS projectID
@@ -169,24 +146,39 @@ export namespace GatewayRsiDaemon {
             AND json_extract(p.policy, '$.autoEvolveEnabled') = 1
         `),
       )
+      const scheduled: Operation[] = []
+      let lastReason: string | undefined
       for (const { projectID } of projectScopes) {
-        Database.immediateTransaction((db) => {
+        const pruneCandidate = hasDuePruneCandidate(`project:${projectID}`, projectID)
+        const outcome = Database.immediateTransaction((db) => {
           assertControlLeaseInTransaction(db, fence)
-          scheduleAutomaticEvolution(db, { scope: "project", projectID, mode: "crystallize" })
+          return scheduleGatewayCuration(db, {
+            scope: "project",
+            projectID,
+            hasPruneCandidate: pruneCandidate,
+          })
         })
+        if (outcome.scheduled) scheduled.push(outcome.scheduled)
+        else lastReason = outcome.readiness.reason
       }
-      const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
-      if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
-      const outcome = Database.immediateTransaction((db) => {
-        assertControlLeaseInTransaction(db, fence)
-        return scheduleAutomaticEvolution(db, {
-          scope: "global",
-          projectID: null,
-          mode: "evolve",
+      const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
+      if (!globalPtr.factoryMode && globalPtr.autoEvolveEnabled) {
+        const pruneCandidate = hasDuePruneCandidate("global", null)
+        const outcome = Database.immediateTransaction((db) => {
+          assertControlLeaseInTransaction(db, fence)
+          return scheduleGatewayCuration(db, {
+            scope: "global",
+            projectID: null,
+            hasPruneCandidate: pruneCandidate,
+          })
         })
-      })
-      if (!outcome.scheduled) return { ran: false, reason: outcome.readiness.reason }
-      await resume(outcome.scheduled)
+        if (outcome.scheduled) scheduled.push(outcome.scheduled)
+        else lastReason = outcome.readiness.reason
+      } else if (!lastReason) {
+        lastReason = "disabled"
+      }
+      if (!scheduled.length) return { ran: false, reason: lastReason ?? "disabled" }
+      await Promise.allSettled(scheduled.map((op) => resume(op)))
       return { ran: true }
     }).finally(() => {
       tick = undefined
@@ -360,7 +352,7 @@ export namespace GatewayRsiDaemon {
       runOutsideInstanceContext(() =>
         Store.launch(op, async (ctx) => {
           const request = op.request as Command
-          const execute = () => RsiPublicationAuthority.execute(ctx)
+          const execute = () => RsiPublicationAuthority.execute(ctx, { wake })
           const target = request.projectID ? resolveRegisteredProject({ projectID: request.projectID }) : null
           if (target && ["edit", "evolve", "skill", "revert", "approve"].includes(op.kind))
             return runWithInitializedIndependentProject({
@@ -405,7 +397,7 @@ export namespace GatewayRsiDaemon {
                 })
               }
             }
-          : kind === "evolve" && request.automatic === true && request.mode !== "prune"
+          : kind === "evolve" && request.automatic === true
             ? (db) => {
                 const readiness = assessAutoEvolutionTrigger(db, request.expected.scopeKey)
                 if (!readiness.ready) {

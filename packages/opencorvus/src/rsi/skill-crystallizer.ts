@@ -11,7 +11,14 @@ import { sliceUtf16 } from "@/util/utf8"
 import { EffectiveGenome } from "./effective-genome"
 import { SkillAttribution } from "./skill-attribution"
 import { developmentEvidence } from "./trace-projection"
-import { RsiDomainError, GenomeMicroToolSpecSchema, RsiSkillItemSchema, rsiScopeKey, type RsiSkillItem } from "./types"
+import {
+  RsiDomainError,
+  GenomeMicroToolSpecSchema,
+  RsiSkillItemSchema,
+  rsiScopeKey,
+  type RsiCurationBrief,
+  type RsiSkillItem,
+} from "./types"
 
 const log = Log.create({ service: "rsi.skill-crystallizer" })
 
@@ -124,6 +131,7 @@ export namespace SkillCrystallizer {
     sessionID: string
     filterSessionID?: string
     occurrenceID?: string
+    curation?: RsiCurationBrief
     abort: AbortSignal
   }) {
     const sessionRow = Database.use((db) =>
@@ -134,16 +142,22 @@ export namespace SkillCrystallizer {
         .get(),
     )
     if (!sessionRow || sessionRow.projectID !== input.projectID) throw new RsiDomainError("invalid_request")
-    const trajectoryDigest = (
-      input.research
-        ? input.research.training
-        : developmentEvidence({
-            scope: "project",
-            projectID: input.projectID,
-            sessionID: input.filterSessionID,
-            occurrenceID: input.occurrenceID,
-          })
-    )
+    const rawEvidence = input.research
+      ? input.research.training
+      : developmentEvidence({
+          scope: "project",
+          projectID: input.projectID,
+          sessionID: input.filterSessionID,
+          occurrenceID: input.occurrenceID,
+        })
+    const focus = new Set(input.curation?.focusFingerprints ?? [])
+    const orderedEvidence = focus.size
+      ? [
+          ...rawEvidence.filter((e) => focus.has(e.fingerprint)),
+          ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
+        ]
+      : rawEvidence
+    const trajectoryDigest = orderedEvidence
       .map((x) => JSON.stringify(x))
       .join("\n")
     if (!trajectoryDigest.trim()) return null
@@ -168,6 +182,13 @@ export namespace SkillCrystallizer {
       '2) {"action":"create","skillName":"kebab-case-name","description":"...","triggerSignature":"...","verificationCheck":"...","requiredTools":["read"],"requestTextAny":["keyword"],"markdownBody":"## Trigger Signature\\n...\\n## Procedure\\n...\\n## Known Pitfalls\\n...\\n## Verification Check\\n...","hypothesis":"..."}',
       '3) {"action":"refine","skillName":"existing-skill-name","description":"...","triggerSignature":"...","verificationCheck":"...","markdownBody":"...","hypothesis":"..."}',
       '4) {"action":"crystallize_micro_tool","toolId":"inspect_xyz","description":"...","parameters":{"type":"object","properties":{}},"typescriptCode":"const res = await tools.glob({ pattern: \\"**/*.ts\\" }); return res.output;","hypothesis":"..."}',
+      ...(input.curation
+        ? [
+            "",
+            "## Gateway Long-Term Window Curation Brief",
+            JSON.stringify(input.curation),
+          ]
+        : []),
       "",
       "## Existing Genome Skills",
       existingInventory,

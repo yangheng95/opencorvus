@@ -228,11 +228,13 @@ export namespace RsiOperationStore {
     }
     const action =
       actions[op.kind] ??
-      (request.mode === "crystallize"
-        ? "skill_crystallize"
-        : request.mode === "prune"
-          ? "ablation_prune"
-          : "evolution_cycle")
+      (request.mode === "curate"
+        ? "daemon_maintenance"
+        : request.mode === "crystallize"
+          ? "skill_crystallize"
+          : request.mode === "prune"
+            ? "ablation_prune"
+            : "evolution_cycle")
     return RsiAuditLog.recordInTransaction(
       db,
       {

@@ -20270,6 +20270,69 @@
         ],
         "type": "object"
       },
+      "RsiCurationBrief": {
+        "additionalProperties": false,
+        "properties": {
+          "activeDays": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "curationOperationID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "focusFingerprints": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "hypothesis": {
+            "maxLength": 2000,
+            "minLength": 5,
+            "type": "string"
+          },
+          "reviewedClusters": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviewedOccurrences": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviewedSignals": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "summary": {
+            "maxLength": 2000,
+            "minLength": 5,
+            "type": "string"
+          },
+          "windowHours": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "curationOperationID",
+          "summary",
+          "hypothesis",
+          "reviewedOccurrences",
+          "reviewedSignals",
+          "reviewedClusters",
+          "activeDays",
+          "windowHours"
+        ],
+        "type": "object"
+      },
       "RsiDeploymentRef": {
         "additionalProperties": false,
         "properties": {
@@ -21082,8 +21145,8 @@
         "additionalProperties": false,
         "properties": {
           "cooldownHours": {
-            "exclusiveMinimum": 0,
             "maximum": 9007199254740991,
+            "minimum": 0,
             "type": "integer"
           },
           "minOccurrences": {
@@ -21107,9 +21170,14 @@
       "RsiTriggerReadiness": {
         "additionalProperties": false,
         "properties": {
-          "cooldownHours": {
-            "exclusiveMinimum": 0,
+          "activeDays": {
             "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cooldownHours": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
             "type": "integer"
           },
           "freshSignals": {
@@ -21162,6 +21230,7 @@
               "operation_in_flight",
               "staged_approval_pending",
               "cooldown_active",
+              "window_accumulating",
               "insufficient_occurrences",
               "insufficient_signal_confidence",
               "insufficient_cross_project_clusters"
@@ -21171,6 +21240,11 @@
           "recurringSignals": {
             "maximum": 9007199254740991,
             "minimum": 0,
+            "type": "integer"
+          },
+          "requiredActiveDays": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
             "type": "integer"
           },
           "requiredOccurrences": {
@@ -21187,6 +21261,26 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991,
             "type": "integer"
+          },
+          "signalSessions": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "signalSpanHours": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "windowElapsedHours": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "windowRequiredHours": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -21194,9 +21288,15 @@
           "reason",
           "newOccurrences",
           "requiredOccurrences",
+          "activeDays",
+          "requiredActiveDays",
+          "windowElapsedHours",
+          "windowRequiredHours",
           "recurringSignals",
           "requiredSignals",
           "freshSignals",
+          "signalSessions",
+          "signalSpanHours",
           "qualifyingProjects",
           "requiredProjects",
           "lastAutoEvolutionAt",
@@ -52066,6 +52166,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "curation": {
+                    "$ref": "#/components/schemas/RsiCurationBrief"
+                  },
                   "expected": {
                     "$ref": "#/components/schemas/RsiDeploymentRef"
                   },
@@ -52098,6 +52201,7 @@
                   "mode": {
                     "default": "evolve",
                     "enum": [
+                      "curate",
                       "crystallize",
                       "evolve",
                       "prune",
@@ -55387,8 +55491,8 @@
                     "type": "boolean"
                   },
                   "cooldownHours": {
-                    "maximum": 168,
-                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
                     "type": "integer"
                   },
                   "dailyBudgetUsd": {
@@ -55422,13 +55526,13 @@
                     "type": "integer"
                   },
                   "minTriggerOccurrences": {
-                    "maximum": 200,
-                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
                     "type": "integer"
                   },
                   "minTriggerSignals": {
-                    "maximum": 100,
-                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
                     "type": "integer"
                   },
                   "operationLimitUsd": {
@@ -62564,6 +62668,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "curation": {
+                    "$ref": "#/components/schemas/RsiCurationBrief"
+                  },
                   "expected": {
                     "$ref": "#/components/schemas/RsiDeploymentRef"
                   },
@@ -62596,6 +62703,7 @@
                   "mode": {
                     "default": "evolve",
                     "enum": [
+                      "curate",
                       "crystallize",
                       "evolve",
                       "prune",
@@ -65885,8 +65993,8 @@
                     "type": "boolean"
                   },
                   "cooldownHours": {
-                    "maximum": 168,
-                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
                     "type": "integer"
                   },
                   "dailyBudgetUsd": {
@@ -65920,13 +66028,13 @@
                     "type": "integer"
                   },
                   "minTriggerOccurrences": {
-                    "maximum": 200,
-                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
                     "type": "integer"
                   },
                   "minTriggerSignals": {
-                    "maximum": 100,
-                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
                     "type": "integer"
                   },
                   "operationLimitUsd": {

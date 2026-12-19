@@ -387,14 +387,22 @@ export const RsiTriggerPolicySchema = z
   .strictObject({
     minOccurrences: z.number().int().positive(),
     minSignals: z.number().int().positive(),
-    cooldownHours: z.number().int().positive(),
+    cooldownHours: z.number().int().nonnegative(),
   })
   .meta({ ref: "RsiTriggerPolicy" })
 export type RsiTriggerPolicy = z.infer<typeof RsiTriggerPolicySchema>
 
 export const triggerLimits = Object.freeze({
-  minimum: Object.freeze({ minOccurrences: 3, minSignals: 2, cooldownHours: 1 }),
-  maximum: Object.freeze({ minOccurrences: 200, minSignals: 100, cooldownHours: 168 }),
+  minimum: Object.freeze({ minOccurrences: 2, minSignals: 1, cooldownHours: 0 }),
+  maximum: Object.freeze({ minOccurrences: 1000, minSignals: 200, cooldownHours: 720 }),
+})
+
+export const longTermWindowLimits = Object.freeze({
+  productionWindowThresholdHours: 24,
+  minActiveDays: 2,
+  minObservationSpanHours: 12,
+  minSignalSessions: 2,
+  minSignalSpanHours: 12,
 })
 
 export const RsiTriggerReadinessReasonSchema = z.enum([
@@ -404,6 +412,7 @@ export const RsiTriggerReadinessReasonSchema = z.enum([
   "operation_in_flight",
   "staged_approval_pending",
   "cooldown_active",
+  "window_accumulating",
   "insufficient_occurrences",
   "insufficient_signal_confidence",
   "insufficient_cross_project_clusters",
@@ -416,14 +425,20 @@ export const RsiTriggerReadinessSchema = z
     reason: RsiTriggerReadinessReasonSchema,
     newOccurrences: z.number().int().nonnegative(),
     requiredOccurrences: z.number().int().positive(),
+    activeDays: z.number().int().nonnegative(),
+    requiredActiveDays: z.number().int().positive(),
+    windowElapsedHours: z.number().int().nonnegative(),
+    windowRequiredHours: z.number().int().nonnegative(),
     recurringSignals: z.number().int().nonnegative(),
     requiredSignals: z.number().int().positive(),
     freshSignals: z.number().int().nonnegative(),
+    signalSessions: z.number().int().nonnegative(),
+    signalSpanHours: z.number().int().nonnegative(),
     qualifyingProjects: z.number().int().nonnegative(),
     requiredProjects: z.number().int().positive(),
     lastAutoEvolutionAt: z.number().int().nullable(),
     nextEligibleAt: z.number().int().nullable(),
-    cooldownHours: z.number().int().positive(),
+    cooldownHours: z.number().int().nonnegative(),
   })
   .meta({ ref: "RsiTriggerReadiness" })
 export type RsiTriggerReadiness = z.infer<typeof RsiTriggerReadinessSchema>
@@ -828,10 +843,26 @@ export const RsiQualificationSchema = z.strictObject({
   bucket: RsiEvalBucketSchema,
   verifier: VerifierSpecSchema,
 })
+export const RsiCurationBriefSchema = z
+  .strictObject({
+    curationOperationID: z.string().min(1),
+    summary: z.string().trim().min(5).max(2000),
+    hypothesis: z.string().trim().min(5).max(2000),
+    focusFingerprints: z.array(z.string().min(1)).max(12).optional(),
+    reviewedOccurrences: z.number().int().nonnegative(),
+    reviewedSignals: z.number().int().nonnegative(),
+    reviewedClusters: z.number().int().nonnegative(),
+    activeDays: z.number().int().nonnegative(),
+    windowHours: z.number().int().nonnegative(),
+  })
+  .meta({ ref: "RsiCurationBrief" })
+export type RsiCurationBrief = z.infer<typeof RsiCurationBriefSchema>
+
 export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
   qualification: RsiQualificationSchema.optional(),
+  curation: RsiCurationBriefSchema.optional(),
   skillName: z.string().min(1).optional(),
-  mode: z.enum(["crystallize", "evolve", "prune", "qualify", "ablate"]).default("evolve"),
+  mode: z.enum(["curate", "crystallize", "evolve", "prune", "qualify", "ablate"]).default("evolve"),
   sessionID: z.string().optional(),
   occurrenceID: z.string().optional(),
   maxTier: RsiTierSchema.default(2),
@@ -856,9 +887,9 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   autoEvolveEnabled: z.boolean().optional(),
   projectAutoActivation: z.boolean().optional(),
   allowBuiltinToolEvolution: z.boolean().optional(),
-  minTriggerOccurrences: z.number().int().min(0).max(triggerLimits.maximum.minOccurrences).optional(),
-  minTriggerSignals: z.number().int().min(0).max(triggerLimits.maximum.minSignals).optional(),
-  cooldownHours: z.number().int().min(0).max(triggerLimits.maximum.cooldownHours).optional(),
+  minTriggerOccurrences: z.number().int().optional(),
+  minTriggerSignals: z.number().int().optional(),
+  cooldownHours: z.number().int().optional(),
   dailyBudgetUsd: limit.optional(),
   operationLimitUsd: limit.nullable().optional(),
   planLimitUsd: limit.nullable().optional(),

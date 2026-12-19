@@ -5789,6 +5789,18 @@ export type RetryPart = {
   type: "retry"
 }
 
+export type RsiCurationBrief = {
+  activeDays: number
+  curationOperationID: string
+  focusFingerprints?: Array<string>
+  hypothesis: string
+  reviewedClusters: number
+  reviewedOccurrences: number
+  reviewedSignals: number
+  summary: string
+  windowHours: number
+}
+
 export type RsiDeploymentRef = {
   activationID: string
   commitSha: string
@@ -6021,6 +6033,7 @@ export type RsiTriggerPolicy = {
 }
 
 export type RsiTriggerReadiness = {
+  activeDays: number
   cooldownHours: number
   freshSignals: number
   lastAutoEvolutionAt: number | null
@@ -6035,13 +6048,19 @@ export type RsiTriggerReadiness = {
     | "operation_in_flight"
     | "staged_approval_pending"
     | "cooldown_active"
+    | "window_accumulating"
     | "insufficient_occurrences"
     | "insufficient_signal_confidence"
     | "insufficient_cross_project_clusters"
   recurringSignals: number
+  requiredActiveDays: number
   requiredOccurrences: number
   requiredProjects: number
   requiredSignals: number
+  signalSessions: number
+  signalSpanHours: number
+  windowElapsedHours: number
+  windowRequiredHours: number
 }
 
 export type RuntimeExecutionAdmissionClosedError = {
@@ -16336,10 +16355,11 @@ export type GatewayRsiEventsResponse = GatewayRsiEventsResponses[keyof GatewayRs
 
 export type GatewayRsiEvolveData = {
   body: {
+    curation?: RsiCurationBrief
     expected: RsiDeploymentRef
     idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
-    mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+    mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
     occurrenceID?: string
     projectID: string | null
     qualification?: {
@@ -19691,10 +19711,11 @@ export type GlobalRsiEventsResponse = GlobalRsiEventsResponses[keyof GlobalRsiEv
 
 export type GlobalRsiEvolveData = {
   body: {
+    curation?: RsiCurationBrief
     expected: RsiDeploymentRef
     idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
-    mode?: "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+    mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
     occurrenceID?: string
     projectID: string | null
     qualification?: {

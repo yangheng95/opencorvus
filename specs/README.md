@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Gateway 中枢可配置时间窗经验梳理与按需发起进化架构方案](records/2026-12/2026-12-19-rsi-gateway-window-curation.md)
 - [自进化多任务置信度触发、冷却周期与防高频盲改治理方案](records/2026-12/2026-12-19-rsi-multi-occurrence-trigger-confidence.md)
 - [自进化独立导航区、界面美感重构、模型智能提示与内置系统工具默认保护方案](records/2026-12/2026-12-19-rsi-nav-aesthetic-and-builtin-tool-guard.md)
 - [自进化系统验收缺陷修复与复测](records/2026-12/2026-12-19-rsi-remediation.md)

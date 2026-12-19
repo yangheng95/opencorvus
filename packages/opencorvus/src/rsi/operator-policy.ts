@@ -47,10 +47,25 @@ export const evolutionLimits = Object.freeze({
   minEvidence: releaseRequirements.assistedPerGroup * 2,
   allowedModules: Object.freeze([...RsiAssetKindSchema.options]),
   minProjects: 5,
-  triggerDefaults: Object.freeze({ minOccurrences: 5, minSignals: 3, cooldownHours: 6 }),
+  triggerDefaults: Object.freeze({ minOccurrences: 15, minSignals: 4, cooldownHours: 24 }),
 })
 
 export function resolveTriggerPolicy(
+  operator: Pick<OperatorPolicy, "minTriggerOccurrences" | "minTriggerSignals" | "cooldownHours">,
+): RsiTriggerPolicy {
+  const defaults = evolutionLimits.triggerDefaults
+  const clamp = (value: number | undefined, key: keyof RsiTriggerPolicy) => {
+    const raw = typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : defaults[key]
+    return Math.min(triggerLimits.maximum[key], Math.max(triggerLimits.minimum[key], raw))
+  }
+  return {
+    minOccurrences: clamp(operator.minTriggerOccurrences, "minOccurrences"),
+    minSignals: clamp(operator.minTriggerSignals, "minSignals"),
+    cooldownHours: clamp(operator.cooldownHours, "cooldownHours"),
+  }
+}
+
+export function assertValidTriggerPolicy(
   operator: Pick<OperatorPolicy, "minTriggerOccurrences" | "minTriggerSignals" | "cooldownHours">,
 ): RsiTriggerPolicy {
   const defaults = evolutionLimits.triggerDefaults
@@ -154,10 +169,11 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
     if (input.allowBuiltinToolEvolution) policy.allowBuiltinToolEvolution = true
     else delete policy.allowBuiltinToolEvolution
   }
-  if (input.minTriggerOccurrences !== undefined) policy.minTriggerOccurrences = input.minTriggerOccurrences
-  if (input.minTriggerSignals !== undefined) policy.minTriggerSignals = input.minTriggerSignals
-  if (input.cooldownHours !== undefined) policy.cooldownHours = input.cooldownHours
-  resolveTriggerPolicy(policy)
+  const normalizedTrigger = resolveTriggerPolicy(row.policy)
+  policy.minTriggerOccurrences = input.minTriggerOccurrences ?? normalizedTrigger.minOccurrences
+  policy.minTriggerSignals = input.minTriggerSignals ?? normalizedTrigger.minSignals
+  policy.cooldownHours = input.cooldownHours ?? normalizedTrigger.cooldownHours
+  assertValidTriggerPolicy(policy)
   if (input.autoEvolveEnabled !== undefined) {
     policy.autoEvolveEnabled = input.autoEvolveEnabled
     if (!input.autoEvolveEnabled) delete policy.projectAutoActivation

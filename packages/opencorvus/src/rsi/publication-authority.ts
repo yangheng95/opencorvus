@@ -1,5 +1,5 @@
-import { enqueueLearning } from "./learning-queue"
 import { automaticProjectBenefit } from "./generalization"
+import { RsiRuntimeCurator } from "./runtime-curator"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { evaluateMeta, metaQualified } from "./meta-evaluation"
 import { revertEdits } from "./revert"
@@ -9,7 +9,13 @@ import { RsiQualificationSchema } from "./types"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { Database, eq, sql } from "@/storage/db"
-import { RsiOperationStore as Store, withRsiLease, type OperationContext, type Command } from "./operation-store"
+import {
+  RsiOperationStore as Store,
+  withRsiLease,
+  type Operation,
+  type OperationContext,
+  type Command,
+} from "./operation-store"
 import { assertDeployment, deployment, pointer, updatePolicy, evolutionPolicy } from "./operator-policy"
 import {
   manualAssetEdits,
@@ -46,6 +52,7 @@ import {
   type ScopeRef,
   type RsiPolicyUpdateRequest,
   type RsiEvolveRequest,
+  type RsiTier,
 } from "./types"
 
 function activation(db: Database.TxOrDb, key: string, id: string) {
@@ -334,7 +341,7 @@ export namespace RsiPublicationAuthority {
       modelFamily,
     })
   }
-  export async function execute(ctx: OperationContext) {
+  export async function execute(ctx: OperationContext, options?: { wake?: (op: Operation) => void }) {
     const { op, scopeKey, operationID, correlationID } = ctx
     const req = op.request as Command
     const scope = { scope: req.scope, projectID: req.projectID } as ScopeRef
@@ -423,6 +430,81 @@ export namespace RsiPublicationAuthority {
     )
     ctx.maxCost = limits.maxCost
     ctx.model = model
+    if (op.kind === "evolve" && req.mode === "curate") {
+      Database.immediateTransaction((db) => {
+        Ledger.assertRunning(db, ctx)
+        db.update(Ops).set({ phase: "curating", updated_ms: Date.now() }).where(eq(Ops.id, operationID)).run()
+      })
+      const outcome = await RsiRuntimeCurator.curate({
+        operationID,
+        scope: scope.scope,
+        projectID: scope.projectID,
+        activeActivationID: req.expected.activationID,
+        maxTier: (typeof req.maxTier === "number" ? req.maxTier : 2) as RsiTier,
+        limits,
+        abort: ctx.signal,
+      })
+      return publish(ctx, (db) => {
+        if (outcome.action === "noop") {
+          Store.finish(db, op, "noop", outcome.reasonCode, {
+            audit: {
+              title: "Gateway window curation: no evolution needed",
+              summary: outcome.summary,
+            },
+            details: { curation: outcome.digest, summary: outcome.summary },
+          })
+          return
+        }
+        const now = Date.now()
+        const childIdem = `curated:${operationID}`
+        const childOp = db
+          .insert(Ops)
+          .values({
+            id: crypto.randomUUID(),
+            scope_key: scopeKey,
+            correlation_id: correlationID,
+            idem: childIdem,
+            kind: "evolve",
+            request: {
+              scope: scope.scope,
+              projectID: scope.projectID,
+              expected: req.expected,
+              idempotencyKey: childIdem,
+              automatic: Boolean(req.automatic),
+              mode: outcome.mode,
+              maxTier: outcome.maxTier,
+              ...(outcome.targetModules ? { targetModules: outcome.targetModules } : {}),
+              curation: outcome.curation,
+            },
+            state: "queued",
+            phase: "queued",
+            due_ms: now,
+            created_ms: now,
+            updated_ms: now,
+          })
+          .returning()
+          .get()
+        Store.finish(db, op, "done", "evolution_requested", {
+          audit: {
+            modules: outcome.targetModules,
+            title: `Gateway window curation -> ${outcome.mode}`,
+            summary: outcome.curation.summary,
+          },
+          details: {
+            curation: outcome.curation,
+            digest: outcome.digest,
+            requestedOperationID: childOp.id,
+            requestedMode: outcome.mode,
+            targetModules: outcome.targetModules ?? [],
+            maxTier: outcome.maxTier,
+          },
+        })
+        if (options?.wake) {
+          const wake = options.wake
+          Database.effect(() => wake(childOp))
+        }
+      })
+    }
     if (op.kind === "evolve" && (req.mode === "qualify" || req.mode === "ablate")) {
       const base = tree(scope, req.expected.commitSha)
       const global = tree({ scope: "global", projectID: null }, globalBase.commitSha)
@@ -487,13 +569,11 @@ export namespace RsiPublicationAuthority {
       )
       return publish(ctx, (db) => {
         checkBasis(db, basis)
-        const qualified = experiment.purpose === "qualification" && result.state === "passed"
-          ? EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!) : undefined
+        if (experiment.purpose === "qualification" && result.state === "passed")
+          EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!)
         Store.finish(db, op, result.state === "passed" ? "done" : "rejected", result.reason ?? result.state, {
           details: { ...result },
         })
-        if (scope.scope === "project" && scope.projectID && qualified?.bucket === "hot")
-          enqueueLearning(db, scope.projectID, operationID)
       })
     }
     const resumed =

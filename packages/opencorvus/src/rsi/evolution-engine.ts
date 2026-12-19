@@ -16,6 +16,7 @@ import {
   RsiDomainError,
   RsiAssetKindSchema,
   classifyGenomeAssetPath,
+  type RsiCurationBrief,
   type RsiEvolveRequest,
   rsiScopeKey,
   type RsiAssetKind,
@@ -121,7 +122,9 @@ export namespace RsiEvolutionEngine {
     if (!removedDescriptions.length) return null
     return {
       title: "Ablation pruning",
-      hypothesis: removedDescriptions.join(", "),
+      hypothesis: input.curation?.hypothesis
+        ? `${input.curation.hypothesis} (${removedDescriptions.join(", ")})`
+        : removedDescriptions.join(", "),
       edits: [...activeTree.keys()].filter((key) => !draft.has(key)).map((path) => ({ path, content: null })),
     }
   }
@@ -131,14 +134,21 @@ export namespace RsiEvolutionEngine {
     abort: AbortSignal,
     modelFamily: string,
   ): Promise<Proposal | null> {
-    const { scope, projectID, maxTier, targetModules } = input
+    const { scope, projectID, maxTier, targetModules, curation } = input
     const pointer = await GenomeRepository.ensureInitialized(input)
     let searchParent = input.expected.commitSha
     const proposal = await (async () => {
       if (input.mode === "prune") return prune(input)
       if (input.mode === "crystallize") {
         if (!projectID) throw new RsiDomainError("invalid_request")
-        const evidence = developmentEvidence(input)
+        const rawEvidence = developmentEvidence(input)
+        const focus = new Set(curation?.focusFingerprints ?? [])
+        const evidence = focus.size
+          ? [
+              ...rawEvidence.filter((e) => focus.has(e.fingerprint)),
+              ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
+            ]
+          : rawEvidence
         const [source] = evidence
         if (!source) return null
         const result = await SkillCrystallizer.propose({
@@ -146,6 +156,7 @@ export namespace RsiEvolutionEngine {
           sessionID: source.sessionID,
           filterSessionID: input.sessionID,
           occurrenceID: input.occurrenceID,
+          curation,
           abort,
         })
         const refs = [...new Set(evidence.flatMap((item) => [item.id, item.occurrenceID]))].slice(0, 16)
@@ -160,6 +171,7 @@ export namespace RsiEvolutionEngine {
         projectID,
         maxTier,
         targetModules,
+        curation,
         parentTree,
         allowBuiltinToolEvolution: pointer.allowBuiltinToolEvolution,
         abort,
@@ -186,11 +198,19 @@ export namespace RsiEvolutionEngine {
     parentTree: ReadonlyMap<string, string>
     maxTier: RsiTier
     targetModules?: readonly RsiAssetKind[]
+    curation?: RsiCurationBrief
     allowBuiltinToolEvolution?: boolean
     abort?: AbortSignal
   }): Promise<ProposerDecision> {
-    const evidence = input.training ?? developmentEvidence(input)
-    if (!evidence.length) return { action: "noop", reason: "No authorized development evidence" }
+    const rawEvidence = input.training ?? developmentEvidence(input)
+    if (!rawEvidence.length) return { action: "noop", reason: "No authorized development evidence" }
+    const focus = new Set(input.curation?.focusFingerprints ?? [])
+    const evidence = focus.size
+      ? [
+          ...rawEvidence.filter((e) => focus.has(e.fingerprint)),
+          ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
+        ]
+      : rawEvidence
     const skills = input.genome
       ? [...input.genome.skills.keys()]
       : SkillCrystallizer.listSkills({ projectID: input.projectID })
@@ -249,6 +269,13 @@ export namespace RsiEvolutionEngine {
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
       moduleConstraint,
       builtinToolConstraint,
+      ...(input.curation
+        ? [
+            "",
+            "## Gateway Long-Term Window Curation Brief",
+            JSON.stringify(input.curation),
+          ]
+        : []),
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","reason":"..."}',
       "or",
