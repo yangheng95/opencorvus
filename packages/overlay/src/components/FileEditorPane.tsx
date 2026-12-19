@@ -55,7 +55,7 @@ import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { fileIconName } from "../utils/file-icon"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
-import { closeArtifactWorkspace, openArtifactWorkspace } from "../utils/top-layer"
+import { closeArtifactWorkspace, openArtifactWorkspace, topLayerPortalMount } from "../utils/top-layer"
 import {
   classifyProjectPathInput,
   decodeMarkdownFilePath,
@@ -106,6 +106,7 @@ import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Dialog, dialogOpeningFocusTarget } from "./ui/Dialog"
+import { DropdownMenu } from "./ui/DropdownMenu"
 import { Feedback } from "./ui/Feedback"
 import { PreviewableImage } from "./ImagePreview"
 import { TextDiffView } from "./DiffView"
@@ -355,6 +356,7 @@ export function FileEditorPane(props: {
   const unsavedDialogID = createUniqueId()
   const comparisonDialogID = createUniqueId()
   let markdownOutlineTrigger: HTMLButtonElement | undefined
+  let moreActionsTrigger: HTMLButtonElement | undefined
   const [linkedSectionMiss, setLinkedSectionMiss] = createSignal<{ revision: number; text: string }>()
   const [imagePreviewTrigger, setImagePreviewTrigger] = createSignal<HTMLButtonElement>()
   const [pdfNavigation, setPdfNavigation] = createSignal<HTMLDivElement>()
@@ -1866,244 +1868,226 @@ export function FileEditorPane(props: {
         }
       >
         <header class="file-editor-header" data-text-navigation={textContent() ? "" : undefined}>
-          <div class="file-editor-identity">
-            <Show when={target()?.previousDocument}>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                disabled={isBusy() || fileEditorReserved()}
-                title={t("file_editor.return_to_document")} aria-label={t("file_editor.return_to_document")}
-                onClick={() => void returnToPreviousDocument()}>
-                <Icon name="nav-back" />
-              </Button>
-            </Show>
-            <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
-              <span class="file-editor-title-name">{fileTitleLabel()}</span>
+          <div class="file-editor-header-top">
+            <div class="file-editor-identity">
+              <Show when={target()?.previousDocument}>
+                <Button type="button" variant="ghost" size="icon" tone="neutral"
+                  disabled={isBusy() || fileEditorReserved()}
+                  title={t("file_editor.return_to_document")} aria-label={t("file_editor.return_to_document")}
+                  onClick={() => void returnToPreviousDocument()}>
+                  <Icon name="nav-back" />
+                </Button>
+              </Show>
+              <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
+                <span class="file-editor-title-name">{fileTitleLabel()}</span>
+              </div>
+              <Show when={!target()?.attachment}>
+                <Button type="button" variant="ghost" size="icon" tone="neutral"
+                  class="file-editor-copy-path"
+                  title={pathClipboard.label()} aria-label={pathClipboard.label()}
+                  aria-disabled={pathClipboard.pending() || undefined} aria-busy={pathClipboard.pending() || undefined}
+                  onClick={() => void pathClipboard.copy()}>
+                  <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
+                </Button>
+              </Show>
             </div>
-            <Show when={!target()?.attachment}>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                title={pathClipboard.label()} aria-label={pathClipboard.label()}
-                aria-disabled={pathClipboard.pending() || undefined} aria-busy={pathClipboard.pending() || undefined}
-                onClick={() => void pathClipboard.copy()}>
-                <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
-              </Button>
-            </Show>
-            <Show when={textContent() && currentLineReference()}>
-              <button
-                type="button"
-                class="file-editor-copy-ref"
-                data-ui="file-editor-copy-ref"
-                data-copied={refCopied() ? "true" : undefined}
-                title={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
-                  ref: currentLineReference(),
-                })}
-                aria-label={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
-                  ref: currentLineReference(),
-                })}
-                onClick={() => void copyLineReference()}
-              >
-                <Icon name={refCopied() ? "check" : "copy"} size="compact" />
-                <span>{currentLineRefBadge()}</span>
-              </button>
-            </Show>
-          </div>
-          <div class="file-editor-actions">
-            <Show
-              when={!loading() && content() && !writable() || target()?.sourceAbsolutePath}
-              fallback={
-                <>
-                  <Show when={writable() && dirty() && Boolean(savedBaseline())}>
+            <div class="file-editor-actions">
+              <Show
+                when={!loading() && content() && !writable() || target()?.sourceAbsolutePath}
+                fallback={
+                  <>
+                    <Show when={writable() && dirty() && Boolean(savedBaseline())}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        class="file-editor-revert"
+                        data-ui="file-editor-revert"
+                        disabled={isBusy() || fileEditorReserved()}
+                        title={t("file_editor.revert_hint")}
+                        aria-label={t("file_editor.revert")}
+                        onClick={(event) => void revertDraft(event.currentTarget)}
+                      >
+                        <Icon name="rewind" size="compact" />
+                        <span>{t("file_editor.revert")}</span>
+                      </Button>
+                    </Show>
                     <Button
                       type="button"
-                      variant="outline"
+                      variant={dirty() ? "solid" : "ghost"}
                       size="sm"
-                      tone="neutral"
-                      class="file-editor-revert"
-                      data-ui="file-editor-revert"
-                      disabled={isBusy() || fileEditorReserved()}
-                      title={t("file_editor.revert_hint")}
-                      aria-label={t("file_editor.revert")}
-                      onClick={(event) => void revertDraft(event.currentTarget)}
+                      tone={dirty() ? "accent" : "neutral"}
+                      data-ui="file-editor-save"
+                      data-dirty={dirty() ? "true" : "false"}
+                      title={`${t("common.save")} (Ctrl/Cmd+S)`}
+                      aria-keyshortcuts="Control+s Meta+s"
+                      disabled={!resourceReady() || fileEditorReserved()}
+                      aria-disabled={!dirty() || isBusy() || fileEditorReserved() || undefined}
+                      aria-busy={saving() || undefined}
+                      onClick={() => void save()}
                     >
-                      <Icon name="rewind" size="compact" />
-                      <span>{t("file_editor.revert")}</span>
+                      {t("common.save")}
                     </Button>
-                  </Show>
-                  <Button
-                    type="button"
-                    variant={dirty() ? "solid" : "outline"}
-                    size="sm"
-                    tone={dirty() ? "accent" : "neutral"}
-                    data-ui="file-editor-save"
-                    data-dirty={dirty() ? "true" : "false"}
-                    title={`${t("common.save")} (Ctrl/Cmd+S)`}
-                    aria-keyshortcuts="Control+s Meta+s"
-                    disabled={!resourceReady() || fileEditorReserved()}
-                    aria-disabled={!dirty() || isBusy() || fileEditorReserved() || undefined}
-                    aria-busy={saving() || undefined}
-                    onClick={() => void save()}
-                  >
-                    {t("common.save")}
-                  </Button>
-                </>
-              }
-            >
-              <Badge tone="neutral" size="sm">{t("file_editor.read_only")}</Badge>
-            </Show>
-            <Show when={folderTarget()}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                disabled={isBusy() || fileEditorReserved()}
-                title={t("file_editor.show_containing_folder")}
-                aria-label={t("file_editor.show_containing_folder")}
-                onClick={(event) => showContainingFolder(event.currentTarget)}
+                  </>
+                }
               >
-                <Icon name="folder-open" />
-              </Button>
-            </Show>
-            <Button
-              type="button"
-              variant={hasTextSelection() ? "outline" : "ghost"}
-              size={hasTextSelection() ? "sm" : "icon"}
-              tone={hasTextSelection() ? "accent" : "neutral"}
-              class="file-editor-add-to-chat"
-              data-ui="file-editor-add-to-chat"
-              disabled={!path() || fileEditorReserved()}
-              title={`${t(hasTextSelection() ? "file_editor.add_selection_to_chat" : "file_editor.reference_in_chat")} (Ctrl/Cmd+Shift+L)`}
-              aria-label={t(hasTextSelection() ? "file_editor.add_selection_to_chat" : "file_editor.reference_in_chat")}
-              onClick={addSelectionOrFileToChat}
-            >
-              <Icon name="quotation" size="compact" />
-              <Show when={hasTextSelection()}>
-                <span>{t("file_editor.add_to_chat_short")}</span>
+                <Badge tone="neutral" size="sm">{t("file_editor.read_only")}</Badge>
               </Show>
-            </Button>
-            <Show when={textContent()}>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                disabled={!textNavigationTarget()}
-                title={`${t("file_editor.find")} (Ctrl/Cmd+F)`}
-                aria-label={t("file_editor.find")} aria-keyshortcuts="Control+f Meta+f"
-                onClick={findInFile}>
-                <Icon name="search" />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                disabled={!textNavigationTarget()}
-                title={`${t("code_editor.go_to_line")} (Ctrl/Cmd+Alt+G)`}
-                aria-label={t("code_editor.go_to_line")} aria-keyshortcuts="Control+Alt+G Meta+Alt+G"
-                onClick={() => runTextNavigation("goToLine")}>
-                <Icon name="locate-current" />
-              </Button>
               <Button
                 type="button"
-                variant={outlineOpen() ? "outline" : "ghost"}
-                size="icon"
-                tone={outlineOpen() ? "accent" : "neutral"}
-                data-ui="file-editor-outline-toggle"
-                aria-pressed={outlineOpen()}
-                disabled={!resourceReady() || fileEditorReserved()}
-                title={`${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
-                aria-label={t("file_editor.outline")}
-                aria-keyshortcuts="Control+Shift+O Meta+Shift+O"
-                onClick={toggleDocumentOutline}
+                variant={hasTextSelection() ? "outline" : "ghost"}
+                size={hasTextSelection() ? "sm" : "icon"}
+                tone={hasTextSelection() ? "accent" : "neutral"}
+                class="file-editor-add-to-chat"
+                data-ui="file-editor-add-to-chat"
+                disabled={!path() || fileEditorReserved()}
+                title={`${t(hasTextSelection() ? "file_editor.add_selection_to_chat" : "file_editor.reference_in_chat")} (Ctrl/Cmd+Shift+L)`}
+                aria-label={t(hasTextSelection() ? "file_editor.add_selection_to_chat" : "file_editor.reference_in_chat")}
+                onClick={addSelectionOrFileToChat}
               >
-                <Icon name="config-expert-squad-details" />
+                <Icon name="quotation" size="compact" />
+                <Show when={hasTextSelection()}>
+                  <span>{t("file_editor.add_to_chat_short")}</span>
+                </Show>
               </Button>
-            </Show>
-            <Show when={writable()}>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                data-ui="file-editor-compare" disabled={!resourceReady() || fileEditorReserved()}
-                aria-disabled={comparisonUnavailable() || undefined}
-                title={t("file_editor.compare")} aria-label={t("file_editor.compare")}
-                onClick={() => void compareWithDisk()}>
-                <Icon name="git-compare" />
-              </Button>
-            </Show>
-            <Show when={officeSource() || pdfSource()}>
-              <Button type="button" variant="ghost" size="icon" tone="neutral"
-                title={expandLabel()} aria-label={expandLabel()} aria-expanded={expanded()}
-                onClick={() => expanded() ? closeArtifactWorkspace(readerFrame) : openArtifactWorkspace(readerFrame)}>
-                <Icon name={expanded() ? "restore" : "maximize"} />
-              </Button>
-            </Show>
-            <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["workspace.openProjectEditor"]}>
+              <Show when={textContent()}>
+                <Button type="button" variant="ghost" size="icon" tone="neutral"
+                  disabled={!textNavigationTarget()}
+                  title={`${t("file_editor.find")} (Ctrl/Cmd+F)`}
+                  aria-label={t("file_editor.find")} aria-keyshortcuts="Control+f Meta+f"
+                  onClick={findInFile}>
+                  <Icon name="search" size="compact" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="file-editor-outline-toggle"
+                  aria-pressed={outlineOpen()}
+                  disabled={!resourceReady() || fileEditorReserved()}
+                  title={`${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
+                  aria-label={t("file_editor.outline")}
+                  aria-keyshortcuts="Control+Shift+O Meta+Shift+O"
+                  onClick={toggleDocumentOutline}
+                >
+                  <Icon name="config-expert-squad-details" size="compact" />
+                </Button>
+              </Show>
+              <Show when={officeSource() || pdfSource()}>
+                <Button type="button" variant="ghost" size="icon" tone="neutral"
+                  title={expandLabel()} aria-label={expandLabel()} aria-expanded={expanded()}
+                  onClick={() => expanded() ? closeArtifactWorkspace(readerFrame) : openArtifactWorkspace(readerFrame)}>
+                  <Icon name={expanded() ? "restore" : "maximize"} size="compact" />
+                </Button>
+              </Show>
+              <DropdownMenu.Root placement="bottom-end" gutter={6} fitViewport>
+                <DropdownMenu.Trigger
+                  as={Button}
+                  ref={moreActionsTrigger}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="file-editor-more"
+                  disabled={!resourceReady() || fileEditorReserved()}
+                  title={t("common.more")}
+                  aria-label={t("common.more")}
+                >
+                  <Icon name="more-horizontal" size="compact" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal mount={topLayerPortalMount(moreActionsTrigger)}>
+                  <DropdownMenu.Content class="file-editor-more-menu" data-ui="file-editor-more-menu">
+                    <Show when={writable()}>
+                      <DropdownMenu.Item
+                        data-ui="file-editor-compare"
+                        disabled={!resourceReady() || fileEditorReserved() || comparisonUnavailable()}
+                        onSelect={() => void compareWithDisk()}
+                      >
+                        <Icon name="git-compare" size="compact" />
+                        <span>{t("file_editor.compare")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={textContent()}>
+                      <DropdownMenu.Item
+                        disabled={!textNavigationTarget()}
+                        onSelect={() => runTextNavigation("goToLine")}
+                      >
+                        <Icon name="locate-current" size="compact" />
+                        <span>{t("code_editor.go_to_line")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={folderTarget()}>
+                      <DropdownMenu.Item
+                        disabled={isBusy() || fileEditorReserved()}
+                        onSelect={() => {
+                          if (moreActionsTrigger) showContainingFolder(moreActionsTrigger)
+                        }}
+                      >
+                        <Icon name="folder-open" size="compact" />
+                        <span>{t("file_editor.show_containing_folder")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["workspace.openProjectEditor"]}>
+                      <DropdownMenu.Item
+                        data-ui="file-editor-open-external-editor"
+                        disabled={!resourceReady() || fileEditorReserved()}
+                        onSelect={() => void openProjectPathInEditor(settingsStore.projectEditor, fullFileLocation(), target()?.range)}
+                      >
+                        <Icon name="file-code" size="compact" />
+                        <span>{t("file_editor.open_in_external_editor")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["open-path"]}>
+                      <DropdownMenu.Item
+                        data-ui="file-editor-open-system-app"
+                        disabled={!resourceReady() || fileEditorReserved()}
+                        onSelect={() => void nativeOpen(fullFileLocation())}
+                      >
+                        <Icon name="open-external" size="compact" />
+                        <span>{t("file_editor.open_with_system_app")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <Show when={downloadable() && !originalDownloadOnly()}>
+                      <DropdownMenu.Item
+                        disabled={!resourceReady() || fileEditorReserved() || isBusy() || downloading()}
+                        onSelect={() => void downloadCurrentFile()}
+                      >
+                        <Icon name={downloading() ? "loading" : "download"} size="compact" />
+                        <span>{t(downloading() ? "file.downloading" : dirty() ? "file_editor.download_draft" : "file.download")}</span>
+                      </DropdownMenu.Item>
+                    </Show>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item
+                      data-ui="file-editor-reload"
+                      disabled={!resourceReady() || fileEditorReserved() || isBusy()}
+                      onSelect={() => void reload()}
+                    >
+                      <Icon name={reloading() ? "loading" : "refresh"} size="compact" />
+                      <span>{t("file_editor.reload")}</span>
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 tone="neutral"
-                data-ui="file-editor-open-external-editor"
+                data-chrome="icon-action"
+                data-ui="file-editor-close"
                 disabled={!resourceReady() || fileEditorReserved()}
-                title={t("file_editor.open_in_external_editor")}
-                aria-label={t("file_editor.open_in_external_editor")}
-                onClick={() => void openProjectPathInEditor(settingsStore.projectEditor, fullFileLocation(), target()?.range)}
+                aria-disabled={isBusy() || fileEditorReserved() || undefined}
+                onClick={() => void closeCurrentFile()}
+                title={t("file_editor.close", { path: fileIdentityLabel() })}
+                aria-label={t("file_editor.close", { path: fileIdentityLabel() })}
               >
-                <Icon name="file-code" />
+                <Icon name="close" size="compact" />
               </Button>
-            </Show>
-            <Show when={!target()?.attachment && getHostTransport().capabilities.nativeCommands["open-path"]}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                data-ui="file-editor-open-system-app"
-                disabled={!resourceReady() || fileEditorReserved()}
-                title={t("file_editor.open_with_system_app")}
-                aria-label={t("file_editor.open_with_system_app")}
-                onClick={() => void nativeOpen(fullFileLocation())}
-              >
-                <Icon name="open-external" />
-              </Button>
-            </Show>
-            <Show when={downloadable() && !originalDownloadOnly()}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                disabled={!resourceReady() || fileEditorReserved()}
-                aria-disabled={isBusy() || fileEditorReserved() || downloading() || undefined}
-                aria-busy={downloading() || undefined}
-                title={t(downloading() ? "file.downloading" : dirty() ? "file_editor.download_draft" : "file.download")}
-                aria-label={t(downloading() ? "file.downloading" : dirty() ? "file_editor.download_draft" : "file.download")}
-                onClick={() => void downloadCurrentFile()}
-              >
-                <Icon name={downloading() ? "loading" : "download"} />
-              </Button>
-            </Show>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="file-editor-reload"
-              disabled={!resourceReady() || fileEditorReserved()}
-              aria-disabled={isBusy() || fileEditorReserved() || undefined}
-              aria-busy={reloading() || undefined}
-              title={t("file_editor.reload")}
-              aria-label={t("file_editor.reload")}
-              onClick={() => void reload()}
-            >
-              <Icon name={reloading() ? "loading" : "refresh"} />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-chrome="icon-action"
-              data-ui="file-editor-close"
-              disabled={!resourceReady() || fileEditorReserved()}
-              aria-disabled={isBusy() || fileEditorReserved() || undefined}
-              onClick={() => void closeCurrentFile()}
-              title={t("file_editor.close", { path: fileIdentityLabel() })}
-              aria-label={t("file_editor.close", { path: fileIdentityLabel() })}
-            >
-              <Icon name="close" />
-            </Button>
+            </div>
           </div>
-          <Show when={showFileLocation() || writable()}>
+          <Show when={showFileLocation() || writable() || (textContent() && currentLineReference())}>
             <div class="file-editor-meta">
               <Show when={showFileLocation()}>
                 <Show
@@ -2158,11 +2142,31 @@ export function FileEditorPane(props: {
                   </nav>
                 </Show>
               </Show>
-              <Show when={writable()}>
-                <span class="file-editor-save-status" role="status" aria-atomic="true" data-dirty={dirty() && !saving() || undefined}>
-                  {saveStatus()}
-                </span>
-              </Show>
+              <div class="file-editor-meta-end">
+                <Show when={textContent() && currentLineReference()}>
+                  <button
+                    type="button"
+                    class="file-editor-copy-ref"
+                    data-ui="file-editor-copy-ref"
+                    data-copied={refCopied() ? "true" : undefined}
+                    title={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
+                      ref: currentLineReference(),
+                    })}
+                    aria-label={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
+                      ref: currentLineReference(),
+                    })}
+                    onClick={() => void copyLineReference()}
+                  >
+                    <Icon name={refCopied() ? "check" : "copy"} size="compact" />
+                    <span>{currentLineRefBadge()}</span>
+                  </button>
+                </Show>
+                <Show when={writable()}>
+                  <span class="file-editor-save-status" role="status" aria-atomic="true" data-dirty={dirty() && !saving() || undefined}>
+                    {saveStatus()}
+                  </span>
+                </Show>
+              </div>
             </div>
           </Show>
         </header>
@@ -2276,17 +2280,22 @@ export function FileEditorPane(props: {
               <DocumentOutputActions source={source()} disabled={downloading()} run={withDownload} />
             }</Show>
             <Show when={markdownSplitVisible()}>
-              <Button type="button" size="sm" variant="ghost" tone={syncScroll() ? "accent" : "neutral"}
+              <Button type="button" size="sm" variant="ghost" tone="neutral"
+                class="file-editor-toolbar-toggle"
+                data-active={syncScroll() ? "true" : undefined}
                 data-ui="markdown-scroll-sync-toggle" aria-pressed={syncScroll()} onClick={() => setSyncScroll(!syncScroll())}>
                 {t("markdown.sync")}
               </Button>
             </Show>
             <Show when={markdownPreviewVisible()}>
-              <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone={markdownOutlineOpen() ? "accent" : "neutral"}
+              <Button ref={markdownOutlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
+                class="file-editor-toolbar-toggle"
+                data-active={markdownOutlineOpen() ? "true" : undefined}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
                 aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
                 onClick={() => setMarkdownOutlineOpen(!markdownOutlineOpen())}>
-                {t("file_editor.contents")}
+                <Icon name="config-expert-squad-details" size="compact" />
+                <span>{t("file_editor.contents")}</span>
               </Button>
             </Show>
           </div>
@@ -2461,7 +2470,7 @@ export function FileEditorPane(props: {
                 </Match>
                 <Match when={pdfSource()}>
                   {(url) => (
-                    <PdfPreview selection={selection} filename={fileTitle()} url={url()} label={displayName() ?? path()} class="file-editor-pdf"
+                    <PdfPreview selection={selection} filename={fileTitle()} hideFilename url={url()} label={displayName() ?? path()} class="file-editor-pdf"
                       stateKey={identityOf(contentTarget())}
                       onNavigationReady={setPdfNavigation} />
                   )}
@@ -2668,7 +2677,8 @@ export function FileEditorPane(props: {
           if (generation !== loadGeneration || error()) return
           const action = leaveDialogOpen()
             ? document.getElementById(unsavedDialogID)?.querySelector<HTMLButtonElement>('[data-ui="file-editor-leave-cancel"]')
-            : readerFrame?.querySelector<HTMLButtonElement>('[data-ui="file-editor-compare"]')
+            : (readerFrame?.querySelector<HTMLButtonElement>('[data-ui="file-editor-compare"]')
+              ?? readerFrame?.querySelector<HTMLButtonElement>('[data-ui="file-editor-more"]'))
           if (
             !action?.isConnected || action.disabled || action.getAttribute("aria-disabled") === "true" ||
             !action.getClientRects().length

@@ -16,6 +16,8 @@ import { filterWorkspaceProblems, type ProblemSeverity } from "../utils/lsp-diag
 import { localeTag, t } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
+import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
 
 export function ProblemsPanel(props: {
   active: () => boolean
@@ -62,25 +64,22 @@ export function ProblemsPanel(props: {
     <section class="problems-panel" data-ui="problems-panel" aria-label={t("problems.title")}>
       <div class="problems-toolbar">
         <div class="problems-actions">
-          <For each={["all", "error", "warning"] as const}>
-            {(severity) => (
-              <button
-                type="button"
-                class="problem-filter"
-                aria-pressed={filter() === severity}
-                onClick={() => setFilter(severity)}
-              >
-                {t("problems." + severity)}{" "}
-                {count(
-                  severity === "all"
-                    ? problems().files.reduce((n, file) => n + file.diagnostics.length, 0)
-                    : severity === "error"
-                      ? problems().totalErrors
-                      : problems().totalWarnings,
-                )}
-              </button>
-            )}
-          </For>
+          <SegmentedControl<ProblemSeverity>
+            size="sm"
+            value={filter()}
+            ariaLabel={t("problems.title")}
+            options={(["all", "error", "warning"] as const).map((severity) => ({
+              value: severity,
+              label: `${t("problems." + severity)} ${count(
+                severity === "all"
+                  ? problems().files.reduce((n, file) => n + file.diagnostics.length, 0)
+                  : severity === "error"
+                    ? problems().totalErrors
+                    : problems().totalWarnings,
+              )}`,
+            }))}
+            onChange={setFilter}
+          />
           <Button
             type="button"
             tone="neutral"
@@ -96,13 +95,15 @@ export function ProblemsPanel(props: {
           </Button>
         </div>
         <div class="problems-actions">
-          <input
-            type="search"
-            class="dock-input"
+          <SearchField
+            size="sm"
+            clearable
+            class="problems-search"
             placeholder={t("problems.search")}
-            aria-label={t("problems.search")}
+            ariaLabel={t("problems.search")}
             value={query()}
-            onInput={(event) => setQuery(event.currentTarget.value)}
+            onValueChange={setQuery}
+            onClear={() => setQuery("")}
           />
           <Button
             type="button"
@@ -114,7 +115,7 @@ export function ProblemsPanel(props: {
             onClick={() => sendContextToChat(formatProblemsSummaryForChat(problems()))}
           >
             <Icon name="send" size="compact" />
-            {t("problems.send_errors")}
+            <span>{t("problems.send_errors")}</span>
           </Button>
         </div>
       </div>
@@ -139,9 +140,12 @@ export function ProblemsPanel(props: {
         </Show>
         <For each={visible().files}>
           {(file) => (
-            <details open data-ui="problems-file-group">
-              <summary>
-                {file.path} <span>{count(file.diagnostics.length)}</span>
+            <details open class="problems-file-group" data-ui="problems-file-group">
+              <summary class="problems-file-summary">
+                <Icon name="chevron" size="compact" class="problems-file-chevron" />
+                <Icon name="file-document" size="compact" class="problems-file-icon" />
+                <span class="problems-file-path">{file.path}</span>
+                <span class="problems-file-count">{count(file.diagnostics.length)}</span>
               </summary>
               <For each={file.diagnostics}>
                 {(item) => (

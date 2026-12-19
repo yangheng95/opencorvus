@@ -18,6 +18,9 @@ import { DocumentMatchButtons, handleDocumentFindKey } from "./DocumentFind"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
+import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
+import { TextField } from "./ui/TextField"
 import "./OfficePreview.css"
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
@@ -398,25 +401,33 @@ export function OfficePreview(props: {
           <Show when={props.source.format !== "xlsx"}>
             <div class="office-preview__group">
               <Show when={word()}>
-                <Button ref={outlineButton} type="button" size="sm" variant="outline" tone={outline() ? "accent" : "neutral"}
+                <Button ref={outlineButton} type="button" size="sm" variant="ghost" tone="neutral"
+                  class="office-preview__toggle"
+                  data-active={outline() ? "true" : undefined}
                   data-ui="docx-outline-toggle" aria-expanded={outline()} onClick={() => setOutline(!outline())}>
-                  {t("file_editor.contents")}
+                  <Icon name="config-expert-squad-details" size="compact" />
+                  <span>{t("file_editor.contents")}</span>
                 </Button>
               </Show>
               <Show when={deck() && total() > 1}>
-                <Button type="button" size="icon" variant={overview() ? "outline" : "ghost"} tone="neutral"
+                <Button type="button" size="icon" variant="ghost" tone="neutral"
+                  class="office-preview__toggle"
+                  data-active={overview() ? "true" : undefined}
                   aria-expanded={overview()} aria-label={t("artifact.presentation.overview")}
+                  title={t("artifact.presentation.overview")}
                   onClick={() => setOverview(!overview())}>
-                  <Icon name="presentation" />
+                  <Icon name="presentation" size="compact" />
                 </Button>
               </Show>
               {action("nav-back", t(deck() ? "artifact.presentation.previous" : "artifact.file.previous"), () => move(index() - 1), index() === 0)}
-              <input type="text" inputmode="numeric" class="office-preview__page"
-                aria-label={t("artifact.file.page_number", { total: total() })}
-                value={index() + 1} onFocus={(e) => e.currentTarget.select()}
-                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
-                onBlur={(e) => { move(Number(e.currentTarget.value) - 1); e.currentTarget.value = String(index() + 1) }} />
-              <span>/ {total().toLocaleString(localeTag())}</span>
+              <TextField.Root size="sm" class="office-preview__page-field">
+                <TextField.Input type="text" inputmode="numeric" class="office-preview__page"
+                  aria-label={t("artifact.file.page_number", { total: total() })}
+                  value={index() + 1} onFocus={(e) => e.currentTarget.select()}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
+                  onBlur={(e) => { move(Number(e.currentTarget.value) - 1); e.currentTarget.value = String(index() + 1) }} />
+              </TextField.Root>
+              <span class="office-preview__total">/ {total().toLocaleString(localeTag())}</span>
               {action("nav-forward", t(deck() ? "artifact.presentation.next" : "artifact.file.next"), () => move(index() + 1), index() + 1 >= total())}
             </div>
           </Show>
@@ -426,24 +437,54 @@ export function OfficePreview(props: {
             {action("plus", t("artifact.file.zoom_in"), () => void zoom("zoomIn"))}
           </div>
           <div class="office-preview__group">
-            <Button type="button" size="sm" variant={fit() === "width" ? "solid" : "ghost"} tone="neutral"
-              aria-pressed={fit() === "width"} onClick={() => void zoom("width")}>
-              {t("artifact.file.fit_width")}
-            </Button>
-            <Show when={deck()}>
-              <Button type="button" size="sm" variant={fit() === "page" ? "solid" : "ghost"} tone="neutral"
-                aria-pressed={fit() === "page"} onClick={() => void zoom("page")}>
-                {t("artifact.file.fit_page")}
-              </Button>
+            <Show
+              when={deck()}
+              fallback={
+                <Button type="button" size="sm" variant="ghost" tone="neutral"
+                  class="office-preview__toggle"
+                  data-active={fit() === "width" ? "true" : undefined}
+                  aria-pressed={fit() === "width"} onClick={() => void zoom("width")}>
+                  {t("artifact.file.fit_width")}
+                </Button>
+              }
+            >
+              <SegmentedControl<"width" | "page" | "">
+                size="sm"
+                value={fit() === "width" ? "width" : fit() === "page" ? "page" : ""}
+                ariaLabel={t("artifact.file.fit_width")}
+                options={[
+                  { value: "width", label: t("artifact.file.fit_width") },
+                  { value: "page", label: t("artifact.file.fit_page") },
+                ]}
+                onChange={(next) => {
+                  if (next === "width" || next === "page") void zoom(next)
+                }}
+              />
             </Show>
-            {action("search", t("artifact.file.find"), finding() ? closeSearch : openSearch)}
+            <Button type="button" variant="ghost" size="icon" tone="neutral"
+              class="office-preview__toggle"
+              data-active={finding() ? "true" : undefined}
+              aria-expanded={finding()}
+              aria-label={t("artifact.file.find")} title={t("artifact.file.find")}
+              onClick={finding() ? closeSearch : openSearch}>
+              <Icon name="search" size="compact" />
+            </Button>
           </div>
         </div>
         <Show when={finding()}>
-          <div class="office-preview__toolbar" role="search">
-            <input ref={search} type="search" value={query()} placeholder={t("artifact.file.find")}
-              aria-label={t("artifact.file.find")} onInput={(e) => setQuery(e.currentTarget.value)} />
-            <span role="status">{findFailed() ? t("artifact.file.find_failed") : !query().trim() ? "" :
+          <div class="office-preview__toolbar office-preview__find-bar" role="search">
+            <SearchField
+              size="sm"
+              clearable
+              class="office-preview__find-field"
+              inputRef={el => { search = el }}
+              value={query()}
+              placeholder={t("artifact.file.find")}
+              ariaLabel={t("artifact.file.find")}
+              onValueChange={setQuery}
+              onClear={() => setQuery("")}
+            />
+            <span class="office-preview__find-status" role="status">{findFailed() ? t("artifact.file.find_failed") : !query().trim() ? "" :
               !result() ? t("artifact.file.find_pending") : result()!.total ?
                 t("artifact.file.find_count", result()!) : t("artifact.file.find_empty")}</span>
             <div class="office-preview__group">

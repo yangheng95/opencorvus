@@ -10,7 +10,7 @@ import {
   Show,
 } from "solid-js"
 import { appStore } from "../store/app"
-import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   createContinuousGoal,
   loadContinuousGoal,
@@ -29,9 +29,6 @@ import {
   composerQuotation,
   type ComposerDraftRevision,
 } from "../services/composer-draft"
-import { activeDirectory } from "../services/workspace"
-import { workLedgerProject } from "../services/work-ledger"
-import { projectDisplayName } from "../utils/project-directory"
 import { randomUUID } from "../utils/random-id"
 import { localeTag, t } from "../utils/i18n"
 import { formatCompactTokens } from "../utils/floating-status-telemetry"
@@ -51,14 +48,6 @@ const REFRESH_MS = 5_000
 const OBJECTIVE_MAX_LENGTH = 16_000
 const CREATE_ACTION_LABEL_KEY = "continuous_goal.start"
 const guideSteps = ["start", "define", "manage"] as const
-
-export type GoalLaunchContext = { authority: ApiAuthority; selectionEpoch: number; composerDraftKey?: string }
-export type GoalFormRequest = {
-  sessionID: string
-  authority: ApiAuthority
-  selectionEpoch: number
-  input: ContinuousGoalCreateInput
-}
 
 type GoalCreationDraft = {
   scope: string
@@ -112,28 +101,14 @@ export function ContinuousGoalControl(props: {
   ownerLabel?: string
   readOnly?: boolean
   compact?: boolean
-  home?: boolean
   presentation?: "bar" | "hud"
   openRequest: number
-  onStartGoal?: (input: ContinuousGoalCreateInput, context: GoalLaunchContext) => Promise<void>
-  starting?: boolean
-  createRequest?: GoalFormRequest
-  onCreateHandled?: () => void
   selectionEpoch?: number
   composerDraftKey?: string
   hasStagedAttachments?: boolean
 }) {
   const isHud = () => props.presentation === "hud"
   const formID = `continuous-goal-${createUniqueId()}`
-  const launchProjectName = () => {
-    const directory = activeDirectory().trim()
-    return projectDisplayName({
-      directory,
-      customName: directory ? workLedgerProject(directory)?.title : undefined,
-      unknownName: t("continuous_goal.launch_new_project"),
-      implicitProjectName: t("work_ledger.implicit_project"),
-    })
-  }
   const source = createMemo(
     () => {
       const target = props.owner
@@ -191,7 +166,6 @@ export function ContinuousGoalControl(props: {
   const completionInvalid = () => validation() === "continuous_goal.validation.reason"
   const [notice, setNotice] = createSignal("")
   let attempt: { key: string; requestID: string } | undefined
-  let launchOwner: GoalLaunchContext | undefined
   let disposed = false
   let root: HTMLElement | undefined
   let dialog: HTMLElement | undefined
@@ -218,23 +192,10 @@ export function ContinuousGoalControl(props: {
   )
   const disabled = () => !!props.readOnly || busy() || initialLoading() || !source() || !!projection.error
   const pendingComposerContext = () => !!props.hasStagedAttachments || !!composerQuotation(props.composerDraftKey)
-  const ownsLaunch = () => !disposed && !!launchOwner && isApiAuthorityCurrent(launchOwner.authority) &&
-    launchOwner.selectionEpoch === props.selectionEpoch && launchOwner.composerDraftKey === props.composerDraftKey
-  const hasForm = () => mode() !== "about" && (!!props.owner || (props.home && mode() === "create"))
+  const hasForm = () => mode() !== "about" && !!props.owner
 
   onCleanup(() => {
     disposed = true
-    launchOwner = undefined
-  })
-  createEffect(() => {
-    const revision = captureApiAuthority().revision
-    const selectionEpoch = props.selectionEpoch
-    const draftKey = props.composerDraftKey
-    if (props.home && launchOwner && (launchOwner.authority.revision !== revision ||
-      launchOwner.selectionEpoch !== selectionEpoch || launchOwner.composerDraftKey !== draftKey)) {
-      setMode(null)
-      setGuideReturn(undefined)
-    }
   })
 
   createEffect(
@@ -320,12 +281,6 @@ export function ContinuousGoalControl(props: {
       const previous = mode()
       setGuideReturn(hasForm() && previous && previous !== "about" ? previous : undefined)
     } else if (!returning) {
-      if (props.home && next === "create") {
-        if (props.selectionEpoch === undefined) throw new Error("Home Goal form requires its workspace selection epoch")
-        launchOwner = {
-          authority: captureApiAuthority(), selectionEpoch: props.selectionEpoch, composerDraftKey: props.composerDraftKey,
-        }
-      } else launchOwner = undefined
       const current = goal()
       if (next === "create") {
         const key = props.composerDraftKey
@@ -375,48 +330,13 @@ export function ContinuousGoalControl(props: {
     const request = props.openRequest
     if (request === handledOpenRequest || initialLoading()) return
     handledOpenRequest = request
-    if (busy() || props.starting) return
+    if (busy()) return
     open((isHud() && projection.error) || (goal() && goal()!.status !== "complete") ? "details" : "create")
   })
-  createEffect(() => {
-    const requested = props.createRequest
-    if (!requested) return
-    if (!isApiAuthorityCurrent(requested.authority) || requested.selectionEpoch !== props.selectionEpoch) {
-      props.onCreateHandled?.()
-      return
-    }
-    const current = source()
-    if (current?.target.kind !== "chat" || current.target.id !== requested.sessionID) return
-    open("create")
-    const { requestID: submittedRequestID, ...input } = requested.input
-    setObjective(input.objective)
-    setTokens(input.tokenBudget === undefined ? "" : String(input.tokenBudget))
-    setTurns(input.turnBudget === undefined ? "" : String(input.turnBudget))
-    attempt = { key: JSON.stringify([current.key, input]), requestID: submittedRequestID }
-    props.onCreateHandled?.()
-    void mutate(input)
-  })
   function requestID(input: unknown) {
-    const owner = props.home
-      ? [launchOwner?.authority.revision, launchOwner?.selectionEpoch, launchOwner?.composerDraftKey]
-      : source()?.key
-    const key = JSON.stringify([owner, input])
+    const key = JSON.stringify([source()?.key, input])
     if (attempt?.key !== key) attempt = { key, requestID: randomUUID() }
     return attempt!.requestID
-  }
-  async function launch(input: ContinuousGoalCreateInput) {
-    const owner = launchOwner
-    if (!owner || !ownsLaunch() || busy() || props.starting || !props.onStartGoal) return
-    setBusy(true)
-    setFailure(undefined)
-    setValidation("")
-    try {
-      await props.onStartGoal(input, owner)
-    } catch (error) {
-      if (ownsLaunch()) setFailure(error)
-    } finally {
-      if (!disposed && launchOwner === owner) setBusy(false)
-    }
   }
   async function mutate(
     input: Omit<ContinuousGoalCreateInput, "requestID"> | Omit<ContinuousGoalUpdateInput, "requestID">,
@@ -516,8 +436,7 @@ export function ContinuousGoalControl(props: {
           ...(tokenBudget !== undefined ? { tokenBudget } : {}),
           ...(turnBudget !== undefined ? { turnBudget } : {}),
         }
-        if (props.home) void launch({ ...input, requestID: requestID(input) })
-        else void mutate(input)
+        void mutate(input)
         return
       }
       const status =
@@ -598,7 +517,7 @@ export function ContinuousGoalControl(props: {
 
   function handleHudOpenChange(next: boolean) {
     if (next) {
-      if (busy() || props.starting || initialLoading()) return
+      if (busy() || initialLoading()) return
       if (projection.error) {
         open("details")
         return
@@ -680,15 +599,7 @@ export function ContinuousGoalControl(props: {
               </div>
             }
           >
-            <p class="continuous-goal__create-intro">{t(props.home ? "continuous_goal.home_intro" : "continuous_goal.create_intro")}</p>
-            <Show when={props.home}>
-              <dl class="continuous-goal__launch-context">
-                <dt>{t("continuous_goal.launch_project")}</dt>
-                <dd title={activeDirectory().trim()}>{launchProjectName()}</dd>
-                <dt>{t("continuous_goal.launch_model")}</dt>
-                <dd>{appStore.composerModel || t("model_selector.model_inherit")}</dd>
-              </dl>
-            </Show>
+            <p class="continuous-goal__create-intro">{t("continuous_goal.create_intro")}</p>
             <Show when={pendingComposerContext()}>
               <p class="continuous-goal__hint">{t("continuous_goal.pending_context_hint")}</p>
             </Show>
@@ -987,7 +898,7 @@ export function ContinuousGoalControl(props: {
           aria-label={t("continuous_goal.title")}
           data-ui="continuous-goal-control"
         >
-          <Show when={!props.home && goal()}>
+          <Show when={goal()}>
             <div class="continuous-goal__row">
               <Icon name="goals" size="standard" />
               <strong class="continuous-goal__name">{t("continuous_goal.title")}</strong>
@@ -1060,7 +971,7 @@ export function ContinuousGoalControl(props: {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={busy() || initialLoading() || (!source() && !props.home)}
+                  disabled={busy() || initialLoading() || !source()}
                   onClick={() => {
                     if (saveFailed()) {
                       open(goal() ? "details" : "create")
@@ -1137,9 +1048,9 @@ export function ContinuousGoalControl(props: {
                     {t("continuous_goal.new")}
                   </Button>
                 </Show>
-                <Show when={!props.readOnly && hasForm() && (source() || props.home) && (editing()?.status !== "complete" || mode() === "create")}>
+                <Show when={!props.readOnly && hasForm() && source() && (editing()?.status !== "complete" || mode() === "create")}>
                   <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
-                    disabled={props.home ? busy() || props.starting || !appStore.connected || !ownsLaunch() : disabled()}>
+                    disabled={disabled()}>
                     {t(
                       busy()
                         ? "continuous_goal.saving"
@@ -1163,7 +1074,7 @@ export function ContinuousGoalControl(props: {
         </section>
       }
     >
-      <Show when={props.home || !!props.owner}>
+      <Show when={!!props.owner}>
         <span ref={root} class="oc-goal-hud" data-ui="continuous-goal-control">
           <Popover.Root
             open={mode() !== null}
@@ -1178,7 +1089,7 @@ export function ContinuousGoalControl(props: {
               data-ui="floating-status-hud-goal"
               data-has-goal={String(Boolean(goal()))}
               data-tone={hudHasError() ? "bad" : (hudSummary()?.tone ?? "idle")}
-              disabled={(!appStore.connected && !goal()) || props.starting}
+              disabled={!appStore.connected && !goal()}
               title={goal()?.objective ?? t("continuous_goal.open")}
               aria-label={
                 hudHasError()
@@ -1365,9 +1276,9 @@ export function ContinuousGoalControl(props: {
                         {t("continuous_goal.new")}
                       </Button>
                     </Show>
-                    <Show when={!props.readOnly && !hudLoadError() && hasForm() && (source() || props.home) && (editing()?.status !== "complete" || mode() === "create")}>
+                    <Show when={!props.readOnly && !hudLoadError() && hasForm() && source() && (editing()?.status !== "complete" || mode() === "create")}>
                       <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
-                        disabled={props.home ? busy() || props.starting || !appStore.connected || !ownsLaunch() : disabled()}>
+                        disabled={disabled()}>
                         {t(
                           busy()
                             ? "continuous_goal.saving"

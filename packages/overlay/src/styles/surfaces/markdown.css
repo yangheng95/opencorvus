@@ -4,15 +4,18 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface-inset);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
 }
 
 .markdown-outline ol {
   margin: 0;
   padding: 0;
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
 }
 
 .markdown-outline li[data-depth="2"] { padding-inline-start: var(--ui-gap-sm); }
@@ -22,9 +25,15 @@
 .markdown-outline li[data-depth="6"] { padding-inline-start: calc(4 * var(--ui-gap-lg)); }
 
 .markdown-outline-link.oc-button {
+  --oc-button-height: auto;
+  --oc-button-padding-y: var(--ui-gap-xs);
+  --oc-button-padding-x: var(--ui-gap-sm);
   width: 100%;
-  height: auto;
   justify-content: flex-start;
+  border-radius: var(--oc-radius-soft);
+  color: var(--text);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;

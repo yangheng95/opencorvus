@@ -2606,30 +2606,72 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact-table__toolbar {
   flex-shrink: 0;
   flex-wrap: wrap;
-  border-bottom: var(--oc-border-width) solid var(--border);
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.msg-artifact-table__count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.msg-artifact-table__toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  margin-inline-start: auto;
+}
+
+.msg-artifact-table__footer-notes {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
 }
 
 .msg-artifact-table__download-note {
-  flex-basis: 100%;
   margin: 0;
 }
 
 .msg-artifact-table__toolbar .search-field {
-  width: min(calc(280px * var(--ui-scale)), 70%);
+  flex: 1 1 calc(200px * var(--ui-scale));
+  max-width: calc(320px * var(--ui-scale));
 }
 
 .msg-artifact-table__pagination {
   flex-shrink: 0;
   justify-content: center;
-  border-top: var(--oc-border-width) solid var(--border);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
 }
 
 .msg-artifact-file__toolbar {
   flex-wrap: wrap;
-  gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface-inset);
+  justify-content: flex-start;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.pdf-toolbar-toggle.oc-button {
+  --oc-button-color: var(--text-soft);
+  border-radius: var(--oc-radius-pill);
+}
+
+.pdf-toolbar-toggle.oc-button[data-active="true"] {
+  --oc-button-bg: var(--surface-pill-active);
+  --oc-button-color: var(--text-strong);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
 }
 
 .msg-artifact-file__preview-filename {
@@ -2643,11 +2685,12 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact-file__zoom-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--ui-gap-xs);
 }
 
 .msg-artifact-file__page-number {
-  flex: 0 0 calc(54px * var(--ui-scale));
+  flex: 0 0 calc(50px * var(--ui-scale));
 }
 
 .msg-artifact-file__page-number .oc-text-field__input {
@@ -2657,7 +2700,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-file__page-total {
-  color: var(--text-soft);
+  color: var(--text-muted);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
@@ -2667,12 +2710,9 @@ button.msg-source-chip .msg-source-chip__filename {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: calc(46px * var(--ui-scale));
-  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-soft);
-  background: var(--surface);
-  color: var(--text-strong);
+  min-width: calc(40px * var(--ui-scale));
+  padding: 0 var(--ui-gap-xs);
+  color: var(--text-soft);
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
@@ -2721,9 +2761,9 @@ button.msg-source-chip .msg-source-chip__filename {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface-inset);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
   font-size: var(--ui-font-caption);
 }
 
@@ -2758,15 +2798,19 @@ button.msg-source-chip .msg-source-chip__filename {
   z-index: var(--ui-z-sticky);
   top: 0;
   padding: 0;
-  border-bottom: var(--oc-border-width) solid var(--border-strong);
-  background: var(--surface-inset);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface-satin);
   text-align: left;
+}
+
+.msg-artifact-table th.msg-artifact-table__action-col {
+  width: calc(40px * var(--ui-scale));
 }
 
 .msg-artifact-table td {
   max-width: calc(280px * var(--ui-scale));
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--border);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2776,30 +2820,41 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-table td[data-source-record][tabindex]:focus-visible {
-  outline: calc(2px * var(--ui-scale)) solid var(--accent);
-  outline-offset: calc(-2px * var(--ui-scale));
+  outline: var(--oc-border-width) solid var(--border-hover);
+  outline-offset: calc(-1 * var(--oc-border-width));
 }
 
 .msg-artifact-table__editor {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--ui-gap-xs);
-  width: calc(236px * var(--ui-scale));
+  width: min(100%, calc(220px * var(--ui-scale)));
+  min-width: calc(140px * var(--ui-scale));
 }
 
 .msg-artifact-table__editor textarea {
   width: 100%;
   resize: vertical;
-  border: var(--oc-border-width) solid var(--accent);
+  border: var(--oc-border-width) solid var(--border-hover);
   border-radius: var(--oc-radius-soft);
   background: var(--surface);
-  padding: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
   font: inherit;
   color: var(--text-strong);
+  outline: none;
+  transition: border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.msg-artifact-table__editor textarea:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
 }
 
 .msg-artifact-table td.msg-artifact-table__remove {
-  padding: var(--ui-gap-xs);
+  width: calc(40px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -4550,9 +4605,9 @@ body > canvas.hiddenCanvasElement {
 .msg-artifact-file__outline {
   max-height: 25vh;
   overflow: auto;
-  padding: var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--border);
-  background: var(--surface-inset);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
 }
 
 .msg-artifact-file__outline-items {
@@ -4668,10 +4723,10 @@ body > canvas.hiddenCanvasElement {
 }
 .pdf-thumbnails {
   position: relative;
-  flex: 0 0 min(26%, calc(116px * var(--ui-scale)));
+  flex: 0 0 min(24%, calc(108px * var(--ui-scale)));
   min-height: 0;
-  border-inline-end: var(--oc-border-width) solid var(--border);
-  background: var(--surface-inset);
+  border-inline-end: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
 }
 .pdf-thumbnails > div {
   position: absolute;
@@ -4680,28 +4735,38 @@ body > canvas.hiddenCanvasElement {
   scrollbar-width: thin;
 }
 .pdf-thumbnail {
-  height: 132px;
+  height: calc(132px * var(--ui-scale));
   padding: var(--ui-gap-xs);
 }
 .pdf-thumbnail .oc-button {
   flex-direction: column;
+  gap: var(--ui-gap-3xs);
   width: 100%;
   height: 100%;
   padding: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-soft);
+  color: var(--text-muted);
   font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
   white-space: normal;
 }
 .pdf-thumbnail .oc-button[aria-current] {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 var(--oc-border-width) var(--accent);
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border-strong);
 }
 .pdf-thumbnail span:first-child {
   width: 100%;
   min-height: 0;
   flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .pdf-thumbnail canvas {
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--oc-radius-xs);
+  border: var(--oc-border-width) solid var(--border);
   object-fit: contain;
 }

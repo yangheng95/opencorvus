@@ -2289,16 +2289,18 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               <For each={["width", "height"] as const}>
                 {(dimension) => <>
                   <Show when={dimension === "height"}><span aria-hidden="true">×</span></Show>
-                  <input type="number" step="1" data-ui={`browser-viewport-custom-${dimension}`}
-                    aria-label={t(dimension === "width" ? "browser_preview.viewport.width" : "browser_preview.viewport.height")}
-                    value={shownViewport()[dimension]}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter") return
-                      event.preventDefault()
-                      event.currentTarget.blur()
-                    }}
-                    onBlur={(event) => commitDimension(event.currentTarget, dimension)}
-                  />
+                  <TextField.Root size="sm" class="browser-viewport-custom__field">
+                    <TextField.Input type="number" step="1" data-ui={`browser-viewport-custom-${dimension}`}
+                      aria-label={t(dimension === "width" ? "browser_preview.viewport.width" : "browser_preview.viewport.height")}
+                      value={shownViewport()[dimension]}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return
+                        event.preventDefault()
+                        event.currentTarget.blur()
+                      }}
+                      onBlur={(event) => commitDimension(event.currentTarget, dimension)}
+                    />
+                  </TextField.Root>
                 </>}
               </For>
             </div>

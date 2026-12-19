@@ -24,6 +24,7 @@ import { artifactTableDisplayState, setArtifactTableDisplayState } from "../../s
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
+import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
 
@@ -179,36 +180,33 @@ export function TableArtifact(props: TableArtifactProps) {
           size="sm"
           onValueChange={setFilter}
         />
-        <span>
+        <span class="msg-artifact-table__count">
           {t("artifact.table.rows", {
             visible: table.getFilteredRowModel().rows.length.toLocaleString(localeTag()),
             total: props.payload.rows.length.toLocaleString(localeTag()),
           })}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          tone="neutral"
-          disabled={editing() || (!filter() && sorting().length === 0 && pageIndex() === 0)}
-          aria-label={t("artifact.table.reset_view_hint")}
-          onClick={() => setDisplay({
-            query: "", tableSorting: [], tablePageIndex: 0,
-          })}
-        >
-          {t("artifact.table.reset_view")}
-        </Button>
-        <Show when={editor()}>
-          <Button type="button" variant="outline" tone="accent" size="sm" data-ui="table-add-row"
-            disabled={!editor()?.ready} onClick={() => editor()?.append()}>{t("table_edit.add")}</Button>
-          <p class="msg-artifact-table__download-note" data-ui="table-formula-hint">
-            {t(editing() ? "table_edit.keys" : "table_edit.start")} {t("table_edit.formula")}
-          </p>
-        </Show>
-        <Show when={hasView()}>
-          <p class="msg-artifact-table__download-note">
-            {t(props.embedded ? "artifact.table.download_scope" : "artifact.table.view_download_scope")}
-          </p>
-        </Show>
+        <div class="msg-artifact-table__toolbar-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            tone="neutral"
+            disabled={editing() || (!filter() && sorting().length === 0 && pageIndex() === 0)}
+            aria-label={t("artifact.table.reset_view_hint")}
+            onClick={() => setDisplay({
+              query: "", tableSorting: [], tablePageIndex: 0,
+            })}
+          >
+            {t("artifact.table.reset_view")}
+          </Button>
+          <Show when={editor()}>
+            <Button type="button" variant="outline" tone="neutral" size="sm" data-ui="table-add-row"
+              disabled={!editor()?.ready} onClick={() => editor()?.append()}>
+              <Icon name="plus" size="compact" />
+              <span>{t("table_edit.add")}</span>
+            </Button>
+          </Show>
+        </div>
       </div>
       <div
         ref={region}
@@ -255,7 +253,7 @@ export function TableArtifact(props: TableArtifactProps) {
                       </th>
                     )}
                   </For>
-                  <Show when={editor()}><th scope="col">{t("table_edit.record")}</th></Show>
+                  <Show when={editor()}><th scope="col" class="msg-artifact-table__action-col" aria-label={t("table_edit.record")} /></Show>
                 </tr>
               )}
             </For>
@@ -297,9 +295,12 @@ export function TableArtifact(props: TableArtifactProps) {
                   </For>
                   <Show when={editor()}>
                     <td class="msg-artifact-table__remove">
-                      <Button type="button" variant="ghost" tone="danger" size="sm" data-ui="table-delete-row"
-                        disabled={!editor()?.ready} onClick={() => void editor()?.remove(row.index + 1)}>
-                        {t("table_edit.remove", { record: (row.index + 1).toLocaleString(localeTag()) })}
+                      <Button type="button" variant="ghost" tone="danger" size="icon" data-ui="table-delete-row"
+                        disabled={!editor()?.ready}
+                        aria-label={t("table_edit.remove", { record: (row.index + 1).toLocaleString(localeTag()) })}
+                        title={t("table_edit.remove", { record: (row.index + 1).toLocaleString(localeTag()) })}
+                        onClick={() => void editor()?.remove(row.index + 1)}>
+                        <Icon name="delete" size="compact" />
                       </Button>
                     </td>
                   </Show>
@@ -309,6 +310,20 @@ export function TableArtifact(props: TableArtifactProps) {
           </tbody>
         </table>
       </div>
+      <Show when={editor() || hasView()}>
+        <div class="msg-artifact-table__footer-notes">
+          <Show when={editor()}>
+            <p class="msg-artifact-table__download-note" data-ui="table-formula-hint">
+              {t(editing() ? "table_edit.keys" : "table_edit.start")} {t("table_edit.formula")}
+            </p>
+          </Show>
+          <Show when={hasView()}>
+            <p class="msg-artifact-table__download-note">
+              {t(props.embedded ? "artifact.table.download_scope" : "artifact.table.view_download_scope")}
+            </p>
+          </Show>
+        </div>
+      </Show>
       <div class="msg-artifact-table__pagination">
         <Button
           variant="ghost"

@@ -3,6 +3,8 @@ import { documentChatTarget, formatDocumentContextForChat, sendContextToChat } f
 import type { DocumentSelection } from "../utils/document-selection"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
+import { TextField } from "./ui/TextField"
 import "./DocumentTools.css"
 
 export function createDocumentSelection(owner: () => unknown) {
@@ -109,26 +111,41 @@ export function DocumentSelectionActions(props: { controller: DocumentSelectionC
       <div class="document-tools document-selection-actions" ref={state.bind} onFocusIn={state.lock} onPointerDown={state.lock}>
         <Show when={state.snapshot()}>
           <Show when={state.commenting()} fallback={<>
-            <Button type="button" variant="outline" size="sm" tone="accent" data-ui="document-selection-quote"
-              onClick={() => state.send()}>{t("document.quote")}</Button>
+            <Button type="button" variant="ghost" size="sm" tone="neutral" class="document-selection-actions__primary" data-ui="document-selection-quote"
+              onClick={() => state.send()}>
+              <Icon name="quotation" size="compact" />
+              <span>{t("document.quote")}</span>
+            </Button>
             <Button type="button" variant="ghost" size="sm" tone="neutral" data-ui="document-selection-comment"
-              onClick={state.begin}>{t("document.comment")}</Button>
+              onClick={state.begin}>
+              <Icon name="message" size="compact" />
+              <span>{t("document.comment")}</span>
+            </Button>
           </>}>
-            <input data-ui="document-selection-comment-input" value={state.comment()} aria-label={t("document.comment")}
-              placeholder={t("document.comment")} ref={el => queueMicrotask(() => el.isConnected && el.focus())}
-              onInput={event => state.setComment(event.currentTarget.value)}
-              onKeyDown={event => {
-                if (!event.isComposing && event.key === "Enter" && state.comment().trim()) {
-                  event.preventDefault()
-                  state.send(true)
-                }
-              }} />
+            <TextField.Root size="sm" class="document-tools__field">
+              <TextField.Input
+                data-ui="document-selection-comment-input"
+                value={state.comment()}
+                aria-label={t("document.comment")}
+                placeholder={t("document.comment")}
+                ref={el => queueMicrotask(() => el.isConnected && el.focus())}
+                onInput={event => state.setComment(event.currentTarget.value)}
+                onKeyDown={event => {
+                  if (!event.isComposing && event.key === "Enter" && state.comment().trim()) {
+                    event.preventDefault()
+                    state.send(true)
+                  }
+                }}
+              />
+            </TextField.Root>
             <Button type="button" variant="outline" size="sm" tone="accent" data-ui="document-selection-comment-submit"
               disabled={!state.comment().trim()} onClick={() => state.send(true)}>{t("document.add")}</Button>
           </Show>
         </Show>
-        <Show when={state.error()}><span role="alert">{t(state.error())}</span></Show>
-        <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => state.clear(true)}>{t("common.cancel")}</Button>
+        <Show when={state.error()}><span class="document-tools__alert" role="alert">{t(state.error())}</span></Show>
+        <Button type="button" variant="ghost" size="icon" tone="neutral" aria-label={t("common.cancel")} title={t("common.cancel")} onClick={() => state.clear(true)}>
+          <Icon name="close" size="compact" />
+        </Button>
       </div>
     </div>
   </Show>

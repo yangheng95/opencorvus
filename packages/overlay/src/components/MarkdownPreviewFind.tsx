@@ -2,6 +2,8 @@ import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, Show
 import { handleDocumentFindKey, DocumentMatchButtons } from "./DocumentFind"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
+import { SearchField } from "./ui/SearchField"
 
 function matches(region: HTMLElement, query: string) {
   const root = region.querySelector<HTMLElement>(":scope > [data-markdown-owner]")
@@ -109,15 +111,29 @@ export function MarkdownPreviewFind(props: {
     onCleanup(() => CSS.highlights.delete(active))
   })
   return <Show when={opened()}>
-    <div class="document-tools" role="search" onKeyDown={keydown}>
+    <div class="document-tools document-tools--find" role="search" onKeyDown={keydown}>
       <style>{'::highlight(' + key + '){background-color:var(--accent-dim)}::highlight(' + active + '){background-color:var(--accent);color:var(--surface)}'}</style>
-      <input type="search" ref={input} value={query()} aria-label={t("artifact.file.find")} placeholder={t("artifact.file.find")}
-        onInput={event => { setIndex(0); setQuery(event.currentTarget.value) }} />
-      <span role="status">{!query().trim() ? "" : results().length
+      <SearchField
+        size="sm"
+        clearable
+        class="document-tools__search"
+        inputRef={el => { input = el }}
+        value={query()}
+        ariaLabel={t("artifact.file.find")}
+        placeholder={t("artifact.file.find")}
+        onValueChange={value => { setIndex(0); setQuery(value) }}
+        onClear={() => { setIndex(0); setQuery("") }}
+        onKeyDown={keydown}
+      />
+      <span class="document-tools__count" role="status">{!query().trim() ? "" : results().length
         ? t("artifact.file.find_count", { current: number().format(current() + 1), total: number().format(results().length) })
         : t("artifact.file.find_empty")}</span>
-      <DocumentMatchButtons step={step} disabled={!results().length} />
-      <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={close}>{t("artifact.file.find_close")}</Button>
+      <div class="document-tools__actions">
+        <DocumentMatchButtons step={step} disabled={!results().length} />
+        <Button type="button" variant="ghost" size="icon" tone="neutral" aria-label={t("artifact.file.find_close")} title={t("artifact.file.find_close")} onClick={close}>
+          <Icon name="close" size="compact" />
+        </Button>
+      </div>
     </div>
   </Show>
 }

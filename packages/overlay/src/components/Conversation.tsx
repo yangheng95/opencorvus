@@ -525,8 +525,6 @@ export function Conversation(props: {
   homeActive: boolean
   launcherIntent: ComposerIntent
   onComposerIntentChange?: (intent: ComposerIntent) => void | Promise<void>
-  onFiles: () => void
-  filesAvailable: () => boolean
   acceptedSubmissionRevision: number
   activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void
@@ -1390,21 +1388,6 @@ export function Conversation(props: {
               <p class="chat-home-prompt__subtitle">
                 {t("chat.home_subtitle")}
               </p>
-              <Show when={props.filesAvailable()}>
-                <div class="chat-home-actions">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    tone="neutral"
-                    class="chat-home-action"
-                    onClick={props.onFiles}
-                  >
-                    <Icon name="folder" size="compact" />
-                    {t("explorer.browse_project_files")}
-                  </Button>
-                </div>
-              </Show>
             </div>
           </Portal>
         )}

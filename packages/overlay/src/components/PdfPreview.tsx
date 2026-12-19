@@ -19,6 +19,8 @@ import { Button, type ButtonProps } from "./ui/Button"
 import { Checkbox } from "./ui/Checkbox"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
+import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { TextField } from "./ui/TextField"
 import { DocumentMatchButtons, handleDocumentFindKey } from "./DocumentFind"
 
@@ -58,6 +60,7 @@ export function PdfPreview(props: {
   url: string
   label: string
   filename?: string
+  hideFilename?: boolean
   stateKey?: string
   class?: string
   onNavigationReady?: (element: HTMLDivElement) => void
@@ -791,25 +794,59 @@ export function PdfPreview(props: {
               />
             </div>
             <div class="msg-artifact-file__page-controls">
-              <Button ref={outlineTrigger} type="button" variant="outline" size="sm" tone={outlineOpen() ? "accent" : "neutral"} disabled={!pageCount()}
-                aria-expanded={outlineOpen()} aria-controls={outlineID} onClick={() => setOutlineOpen(!outlineOpen())}>
-                {t("artifact.file.outline")}
+              <Button type="button" size="sm" variant="ghost" tone="neutral"
+                class="pdf-toolbar-toggle"
+                data-active={thumbnails() ? "true" : undefined}
+                data-ui="pdf-thumbnails-toggle" disabled={!pageCount()} aria-expanded={thumbnails()}
+                title={t("pdf.thumbnails")}
+                onClick={() => updateLayout(() => setThumbnails(v => !v))}>
+                <Icon name="panel-left" size="compact" />
+                <span>{t("pdf.thumbnails")}</span>
               </Button>
-              <Button variant="outline" size="sm" tone={findOpen() ? "accent" : "neutral"} disabled={!pageCount()}
-                aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f" onClick={openFind}>
-                {t("artifact.file.find")}
+              <Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
+                class="pdf-toolbar-toggle"
+                data-active={outlineOpen() ? "true" : undefined}
+                disabled={!pageCount()}
+                aria-expanded={outlineOpen()} aria-controls={outlineID} onClick={() => setOutlineOpen(!outlineOpen())}>
+                <Icon name="config-expert-squad-details" size="compact" />
+                <span>{t("artifact.file.outline")}</span>
+              </Button>
+              <Button type="button" variant="ghost" size="icon" tone="neutral"
+                class="pdf-toolbar-toggle"
+                data-active={findOpen() ? "true" : undefined}
+                disabled={!pageCount()}
+                aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f"
+                title={t("artifact.file.find")} aria-label={t("artifact.file.find")} onClick={openFind}>
+                <Icon name="search" size="compact" />
               </Button>
             </div>
             <div class="msg-artifact-file__zoom-controls">
-              <Button variant={zoomIntent() === 1 ? "solid" : "ghost"} size="sm" tone="neutral"
-                aria-pressed={zoomIntent() === 1} onClick={() => changeZoom(1)}>
-                {t("artifact.file.fit_width")}
-              </Button>
-              <Button variant={zoomIntent() === "page" ? "solid" : "ghost"} size="sm" tone="neutral" aria-pressed={zoomIntent() === "page"}
-                aria-label={t("artifact.file.fit_page_keyboard_hint")}
-                onClick={() => changeZoom("page")}>
-                {t("artifact.file.fit_page")}
-              </Button>
+              <SegmentedControl<"single" | "continuous">
+                size="sm"
+                value={continuous() ? "continuous" : "single"}
+                ariaLabel={t("pdf.continuous")}
+                options={[
+                  { value: "single", label: t("pdf.single"), disabled: !pageCount() },
+                  { value: "continuous", label: t("pdf.continuous"), disabled: !pageCount() },
+                ]}
+                itemAttributes={(option) => ({
+                  "data-ui": option.value === "single" ? "pdf-mode-single" : "pdf-mode-continuous",
+                })}
+                onChange={(next) => updateLayout(() => setMode(next))}
+              />
+              <SegmentedControl<"width" | "page" | "">
+                size="sm"
+                value={zoomIntent() === 1 ? "width" : zoomIntent() === "page" ? "page" : ""}
+                ariaLabel={t("artifact.file.fit_width")}
+                options={[
+                  { value: "width", label: t("artifact.file.fit_width"), disabled: !pageCount() },
+                  { value: "page", label: t("artifact.file.fit_page"), title: t("artifact.file.fit_page_keyboard_hint"), disabled: !pageCount() },
+                ]}
+                onChange={(next) => {
+                  if (next === "width") changeZoom(1)
+                  else if (next === "page") changeZoom("page")
+                }}
+              />
             </div>
             <div class="msg-artifact-file__zoom-controls">
               <PdfAction icon="minimize" label={t("artifact.file.zoom_out")}
@@ -829,23 +866,10 @@ export function PdfPreview(props: {
               />
               <PdfAction icon="rotate-right" label={t("artifact.file.rotate_clockwise")} disabled={!pageCount()} onClick={rotatePage} />
             </div>
-            <div class="msg-artifact-file__page-controls">
-              <Button type="button" size="sm" variant="outline" tone={thumbnails() ? "accent" : "neutral"}
-                data-ui="pdf-thumbnails-toggle" disabled={!pageCount()} aria-expanded={thumbnails()}
-                onClick={() => updateLayout(() => setThumbnails(v => !v))}>{t("pdf.thumbnails")}</Button>
-              <Button type="button" size="sm" variant={continuous() ? "ghost" : "solid"} tone="neutral"
-                data-ui="pdf-mode-single" disabled={!pageCount()} aria-pressed={!continuous()}
-                onClick={() => updateLayout(() => setMode("single"))}>{t("pdf.single")}</Button>
-              <Button type="button" size="sm" variant={continuous() ? "solid" : "ghost"} tone="neutral"
-                data-ui="pdf-mode-continuous" disabled={!pageCount()} aria-pressed={continuous()}
-                onClick={() => updateLayout(() => setMode("continuous"))}>{t("pdf.continuous")}</Button>
-            </div>
-            <Show when={props.filename}>
-              {(filename) => (
-                <p class="msg-artifact-file__preview-filename">
-                  {t("artifact.file.preview_filename", { filename: filename() })}
-                </p>
-              )}
+            <Show when={props.filename && !props.hideFilename}>
+              <p class="msg-artifact-file__preview-filename">
+                {t("artifact.file.preview_filename", { filename: props.filename! })}
+              </p>
             </Show>
           </div>
           <Show when={outlineOpen()}>
@@ -883,11 +907,18 @@ export function PdfPreview(props: {
           </Show>
           <Show when={findOpen()}>
             <div class="msg-artifact-file__find" role="search" aria-label={t("artifact.file.find")}>
-              <TextField.Root size="sm" variant="search" class="msg-artifact-file__find-input">
-                <TextField.Input ref={findInput} value={findQuery()} aria-label={t("artifact.file.find_query")}
-                  placeholder={t("artifact.file.find_query")} aria-describedby={findStatusID}
-                  onInput={event => find(event.currentTarget.value)} />
-              </TextField.Root>
+              <SearchField
+                size="sm"
+                clearable
+                class="msg-artifact-file__find-input"
+                inputRef={el => { findInput = el }}
+                value={findQuery()}
+                ariaLabel={t("artifact.file.find_query")}
+                placeholder={t("artifact.file.find_query")}
+                ariaDescribedBy={findStatusID}
+                onValueChange={value => find(value)}
+                onClear={() => find("")}
+              />
               <Checkbox checked={findCaseSensitive()} onChange={value => {
                 setFindCaseSensitive(value)
                 refreshFindOptions()

@@ -23,8 +23,7 @@ import { SidebarVersionLabel } from "./SidebarVersionLabel"
 import { SidebarUpdateButton } from "./SidebarUpdateButton"
 import { SessionDialogHost } from "./SessionDialogHost"
 import { TaskStatusHeader } from "./TaskStatusHeader"
-import { ContinuousGoalControl, type GoalFormRequest, type GoalLaunchContext } from "./ContinuousGoalControl"
-import type { ContinuousGoalCreateInput } from "../services/continuous-goal"
+import { ContinuousGoalControl } from "./ContinuousGoalControl"
 import { WorkOutcomeBadge } from "./WorkOutcomeBadge"
 import { SessionForkLineagePill } from "./SessionForkLineagePill"
 import { canForkChatInWorktree, type SessionForkIsolation } from "../services/session-fork"
@@ -520,8 +519,8 @@ export interface AppProps {
   primarySurface: () => "conversation" | "mission-board"
   sideChatVisible: boolean
   missionBoard: JSX.Element
-  conversation: (container: HTMLDivElement, onFiles: () => void, filesAvailable: () => boolean) => JSX.Element
-  composer: (onGoal: () => void, goalHud: () => JSX.Element) => JSX.Element
+  conversation: (container: HTMLDivElement) => JSX.Element
+  composer: (onGoal: (() => void) | undefined, goalHud: () => JSX.Element) => JSX.Element
   homeActive: boolean
   rightDock: JSX.Element
   logViewer: JSX.Element
@@ -535,7 +534,6 @@ export interface AppProps {
   onOpenSubagentConversation: (sessionID: string) => void
   onOpenRightDockAddMenu: () => void
   onNewChat: () => Promise<void>
-  onStartGoal: (input: ContinuousGoalCreateInput, context: GoalLaunchContext) => Promise<GoalFormRequest | undefined>
   composerDraftKey?: string
   hasStagedAttachments?: boolean
   onSelectMission: (row: WorkLedgerMissionRow) => Promise<void>
@@ -584,21 +582,9 @@ export function App(props: AppProps) {
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
   const openGoalForm = () => setGoalOpenRequest((value) => value + 1)
   const goalReadOnly = () => !props.homeActive && props.conversationItem()?.archived !== undefined
-  const [goalFormRequest, setGoalFormRequest] = createSignal<GoalFormRequest>()
-  const [startingGoal, setStartingGoal] = createSignal(false)
-  async function startGoal(input: ContinuousGoalCreateInput, context: GoalLaunchContext) {
-    if (startingGoal()) return
-    setStartingGoal(true)
-    try {
-      setGoalFormRequest(await props.onStartGoal(input, context))
-    } finally {
-      setStartingGoal(false)
-    }
-  }
   const renderGoalHud = () => (
-    <Show
-      when={props.homeActive}
-      fallback={
+    <Show when={!props.homeActive && props.conversationItem()}>
+      {(item) => (
         <ContinuousGoalControl
           presentation="hud"
           readOnly={goalReadOnly()}
@@ -606,32 +592,17 @@ export function App(props: AppProps) {
           ownerLabel={props.conversationTitle()}
           composerDraftKey={props.composerDraftKey}
           hasStagedAttachments={props.hasStagedAttachments}
-          createRequest={goalFormRequest()}
-          onCreateHandled={() => setGoalFormRequest(undefined)}
           selectionEpoch={boardStore.selectEpoch}
           owner={(() => {
-            const item = props.conversationItem()
-            return item
-              ? {
-                  kind: item.kind,
-                  id: item.kind === "task" ? item.id : item.sessionID,
-                  directory: item.directory,
-                }
-              : undefined
+            const current = item()
+            return {
+              kind: current.kind,
+              id: current.kind === "task" ? current.id : current.sessionID,
+              directory: current.directory,
+            }
           })()}
         />
-      }
-    >
-      <ContinuousGoalControl
-        presentation="hud"
-        home
-        openRequest={goalOpenRequest()}
-        selectionEpoch={boardStore.selectEpoch}
-        composerDraftKey={props.composerDraftKey}
-        hasStagedAttachments={props.hasStagedAttachments}
-        starting={startingGoal()}
-        onStartGoal={startGoal}
-      />
+      )}
     </Show>
   )
   let chatScroll!: HTMLDivElement
@@ -1051,7 +1022,7 @@ export function App(props: AppProps) {
                                       tabIndex={0}
                                       ref={chatScroll}
                                     >
-                                      {props.conversation(chatScroll, openProjectFiles, filesAvailable)}
+                                      {props.conversation(chatScroll)}
                                     </div>
                                     <div class="chat-home-composition" id="chatHomeComposition">
                                       <div id="solidChatHomePromptMount" />
@@ -1059,7 +1030,10 @@ export function App(props: AppProps) {
                                         <Show when={props.primarySurface() === "conversation"}>
                                           <ProjectMemoryBanner />
                                         </Show>
-                                        {props.composer(openGoalForm, renderGoalHud)}
+                                        {props.composer(
+                                          !props.homeActive && props.conversationItem() ? openGoalForm : undefined,
+                                          renderGoalHud,
+                                        )}
                                       </div>
                                       <div id="solidChatHomeAfterMount" />
                                     </div>
@@ -1165,7 +1139,7 @@ export function App(props: AppProps) {
             props.conversationItem()?.kind === "chat" &&
             canForkChatInWorktree(props.conversationItem() as WorkLedgerChatRow)
           }
-          onOpenGoal={props.primarySurface() === "conversation" && (props.homeActive || props.conversationItem()) ? openGoalForm : undefined}
+          onOpenGoal={props.primarySurface() === "conversation" && !props.homeActive && props.conversationItem() ? openGoalForm : undefined}
           goalReadOnly={goalReadOnly()}
           onOpenFiles={filesAvailable() ? openProjectFiles : undefined}
           onQuickOpenFile={filesAvailable() ? openQuickOpenDialog : undefined}

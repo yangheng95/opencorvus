@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [右侧停靠栏（Right Dock）设计语言统一整治与首页 Goal / Explorer 清理方案](2026-12-20-right-dock-design-language-and-home-cleanup.md)
 - [OpenCorvus 命令行界面（CLI）对标 SOTA 体验重构与 Astra 分里程碑实施验收方案](2026-12-20-sota-cli-experience-overhaul.md)
 - [RSI Gateway 生命周期加固与上下文工程优化方案（Astra 审计与实施）](2026-12-20-rsi-gateway-lifecycle-context-engineering.md)
 - [Server memory and resource optimization](2026-12-20-server-memory-and-resource-optimization.md)

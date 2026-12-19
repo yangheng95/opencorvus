@@ -604,10 +604,12 @@ export function BrowserLiveChrome(props: {
       <Show when={live.capture()}>
         {(shot) => <div class="browser-live-row browser-live-shot" data-ui="browser-preview-screenshot-bar">
           <img alt={shot().filename} src={`data:image/png;base64,${shot().dataBase64}`} />
-          <Button type="button" tone="neutral" variant="solid" size="sm" onClick={() => live.sendCapture(shot())}>
+          <Button type="button" tone="neutral" variant="outline" size="sm" onClick={() => live.sendCapture(shot())}>
             {t("browser_preview.live.send")}
           </Button>
-          <a download={shot().filename} href={`data:image/png;base64,${shot().dataBase64}`}>{t("browser_preview.live.download")}</a>
+          <a class="browser-live-shot__link" download={shot().filename} href={`data:image/png;base64,${shot().dataBase64}`}>
+            {t("browser_preview.live.download")}
+          </a>
           <Button type="button" tone="neutral" variant="ghost" size="icon" aria-label={t("common.dismiss")} onClick={live.clearCapture}>
             <Icon name="close" size="compact" />
           </Button>

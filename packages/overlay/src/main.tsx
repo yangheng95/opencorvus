@@ -3809,37 +3809,6 @@ function OverlayRoot() {
       composerDraftKey={panelComposerDraftKey()}
       hasStagedAttachments={messageStore.chatAttachments.length > 0}
       onNewChat={() => openGlobalComposer(projectComposerIntent(settingsStore.serverUrl, activeDirectory()))}
-      onStartGoal={async (input, context) => {
-        const authority = context.authority
-        assertApiAuthorityCurrent(authority)
-        assertUserNavigationCurrent(context.selectionEpoch)
-        if (context.composerDraftKey !== panelComposerDraftKey()) {
-          throw new DOMException("Home Goal draft superseded", "AbortError")
-        }
-        let request:
-          | { sessionID: string; authority: typeof authority; selectionEpoch: number; input: typeof input }
-          | undefined
-        await runUserNavigation("goal.start-chat", async () => {
-          const directory = activeDirectory().trim()
-          const model = appStore.composerModel || undefined
-          const experience = conversationExperienceFromProductPillar(composerIntent().productPillar)
-          const composerDraftKey = panelComposerDraftKey()
-          const admission = await requestWorkspaceSelection("project-launch")
-          if (admission.kind === "unchanged") return
-          await closeConfigDialog()
-          assertApiAuthorityCurrent(authority)
-          assertUserNavigationCurrent(admission.epoch)
-          resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles)
-          const options = { authority, selectionEpoch: admission.epoch, experience, model, composerDraftKey }
-          const created = directory
-            ? await createConversationSession({ ...options, directory })
-            : await createGlobalConversationSession(options)
-          assertApiAuthorityCurrent(authority)
-          assertUserNavigationCurrent(admission.epoch)
-          request = { sessionID: created, authority, selectionEpoch: admission.epoch, input }
-        })
-        return request
-      }}
       onSelectMission={openWorkLedgerMission}
       onSelectProject={selectWorkLedgerProject}
       onSelectTask={selectTaskWithUILifecycle}
@@ -3988,7 +3957,7 @@ function OverlayRoot() {
         />
       }
       mailbox={<MailboxPanel onSelectTask={selectTaskWithUILifecycle} />}
-      conversation={(container, onFiles, filesAvailable) => (
+      conversation={(container) => (
         <QuotationSelection onQuote={quoteInMain} onSideChat={(quotation) => requestSideChat(quotation)}>
           <Conversation
             container={container}
@@ -3999,8 +3968,6 @@ function OverlayRoot() {
             onComposerIntentChange={(intent) =>
               runUserNavigation("composer.mode-change", () => handleComposerIntentChange(intent))
             }
-            onFiles={onFiles}
-            filesAvailable={filesAvailable}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}
             activeSubagentSessionID={() =>
               rightDockOpen() && rightDockActiveTab()?.panel === "subagent" ? selectedSubagentSessionID() : ""

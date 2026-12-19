@@ -227,7 +227,7 @@ export interface ChatComposerProps {
   resolveAttachmentDirectory: (selectionEpoch: number, authority: ApiAuthority) => ComposerProjectOperation
   onSideChat?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
   onForkConversation?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
-  onGoal: () => void
+  onGoal?: () => void
   goalHud?: () => JSX.Element
   formID?: string
   textareaID?: string
@@ -398,7 +398,7 @@ interface ComposerAttachmentLoadersProps {
   onFolder: () => void | Promise<void>
   onParallelismChange: (value: number) => void
   onUnattendedChange: (enabled: boolean) => void
-  onGoal: () => void
+  onGoal?: () => void
 }
 
 function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.Element {
@@ -528,18 +528,24 @@ function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.E
                 </DropdownMenu.Portal>
               </DropdownMenu.Sub>
             </Show>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item
-              as="button"
-              type="button"
-              class="composer-attachment-menu-item composer-attachment-menu-item--command"
-              data-ui="composer-goal-trigger"
-              onSelect={props.onGoal}
-            >
-              <Icon name="goals" size="medium" />
-              <span>{t("continuous_goal.title")}</span>
-              <span class="composer-attachment-menu-command">/goal</span>
-            </DropdownMenu.Item>
+            <Show when={props.onGoal}>
+              {(openGoal) => (
+                <>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="composer-attachment-menu-item composer-attachment-menu-item--command"
+                    data-ui="composer-goal-trigger"
+                    onSelect={openGoal()}
+                  >
+                    <Icon name="goals" size="medium" />
+                    <span>{t("continuous_goal.title")}</span>
+                    <span class="composer-attachment-menu-command">/goal</span>
+                  </DropdownMenu.Item>
+                </>
+              )}
+            </Show>
             <DropdownMenu.Separator />
             <DropdownMenu.Sub
               gutter={6}
@@ -791,7 +797,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const modelAvailable = createMemo(() => Boolean(appStore.composerModel.trim()) || !boardStore.selectedSource)
   const localCommand = createMemo(() => {
     const command = parseComposerCommand(text())
-    if (command.kind === "goal") return command
+    if (command.kind === "goal" && props.onGoal) return command
     if (command.kind === "side" && props.onSideChat && !composerQuotation(props.draftKey) && attachments().length === 0)
       return command
     if (
@@ -1319,7 +1325,7 @@ export function ChatComposer(props: ChatComposerProps) {
     setSubmitting(true)
     try {
       const command = localCommand()
-      if (command?.kind === "goal") {
+      if (command?.kind === "goal" && props.onGoal) {
         writeDraftText(command.text)
         textareaRef?.focus()
         props.onGoal()

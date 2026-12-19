@@ -3,6 +3,7 @@ import { localeTag, t } from "../utils/i18n"
 import { Icon, type IconName } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
+import { SearchField } from "./ui/SearchField"
 import { Tab, TabList, Tabs } from "./ui/Tabs"
 import { Tooltip } from "./ui/Tooltip"
 import { randomUUID } from "../utils/random-id"
@@ -1145,16 +1146,18 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 onCloseAutoFocus={onOverflowMenuCloseAutoFocus}
               >
                 <div class="right-dock-overflow-search">
-                  <Icon name="search" size="compact" />
-                  <input
-                    ref={tabSwitcherInputEl}
-                    type="search"
-                    class="right-dock-overflow-search__input"
-                    data-ui="right-dock-tab-filter"
+                  <SearchField
+                    size="sm"
+                    clearable
+                    inputRef={(element) => {
+                      tabSwitcherInputEl = element
+                    }}
+                    inputDataUI="right-dock-tab-filter"
                     value={tabSwitcherQuery()}
                     placeholder={t("right_dock.tab_switcher.placeholder")}
-                    aria-label={t("right_dock.tab_switcher.placeholder")}
-                    onInput={(event) => setTabSwitcherQuery(event.currentTarget.value)}
+                    ariaLabel={t("right_dock.tab_switcher.placeholder")}
+                    onValueChange={setTabSwitcherQuery}
+                    onClear={() => setTabSwitcherQuery("")}
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
                         if (tabSwitcherQuery()) {

@@ -3,6 +3,7 @@ import type { DocxDocument } from "@silurus/ooxml/docx"
 import { docxOutline, type DocxHeading } from "../utils/docx-outline"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
 
 export function DocxOutline(props: {
   model: DocxDocument
@@ -29,28 +30,45 @@ export function DocxOutline(props: {
       if (owns()) setItems(headings)
     }).catch(() => { if (owns()) setFailed(true) })
   })
-  return <nav class="docx-outline" data-ui="docx-outline-panel" aria-label={t("file_editor.contents")}
-    onKeyDown={event => {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        event.stopPropagation()
-        props.onClose()
-      }
-    }}>
-    <Show when={items()?.length} fallback={
-      <span role="status">{t(failed() ? "docx.failed" : items() ? "docx.empty" : "common.loading")}</span>
-    }>
-      <For each={items()}>{item => {
-        const page = item.ambiguous ? undefined : item.page
-        return <Button type="button" size="sm" variant="ghost" tone="neutral" data-ui="docx-outline-item"
-          aria-current={page === props.current ? "page" : undefined}
-          style={{ "padding-inline-start": (item.level * 0.75) + "em" }}
-          disabled={page === undefined} onClick={() => page !== undefined && props.onSelect(page)}>
-          <span>{item.title || t("artifact.file.outline_untitled")}</span>
-          <span>{page !== undefined ? (page + 1).toLocaleString(localeTag()) :
-            t(item.ambiguous ? "docx.ambiguous" : "docx.unmapped")}</span>
+  return (
+    <nav class="docx-outline" data-ui="docx-outline-panel" aria-label={t("file_editor.contents")}
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          event.preventDefault()
+          event.stopPropagation()
+          props.onClose()
+        }
+      }}>
+      <div class="docx-outline__header">
+        <span class="docx-outline__title">{t("file_editor.contents")}</span>
+        <Show when={items()}>
+          {(list) => <span class="docx-outline__count">{list().length.toLocaleString(localeTag())}</span>}
+        </Show>
+        <Button type="button" size="icon" variant="ghost" tone="neutral"
+          class="docx-outline__close" aria-label={t("common.close")} title={t("common.close")}
+          onClick={props.onClose}>
+          <Icon name="close" size="compact" />
         </Button>
-      }}</For>
-    </Show>
-  </nav>
+      </div>
+      <div class="docx-outline__list">
+        <Show when={items()?.length} fallback={
+          <span class="docx-outline__empty" role="status">{t(failed() ? "docx.failed" : items() ? "docx.empty" : "common.loading")}</span>
+        }>
+          <For each={items()}>{item => {
+            const page = item.ambiguous ? undefined : item.page
+            return <Button type="button" size="sm" variant="ghost" tone="neutral"
+              class="docx-outline__item"
+              data-ui="docx-outline-item"
+              aria-current={page === props.current ? "page" : undefined}
+              style={{ "padding-inline-start": `calc(var(--ui-gap-sm) + ${Math.max(0, item.level - 1)} * var(--ui-gap-md))` }}
+              disabled={page === undefined} onClick={() => page !== undefined && props.onSelect(page)}>
+              <span class="docx-outline__label">{item.title || t("artifact.file.outline_untitled")}</span>
+              <span class="docx-outline__page">{page !== undefined ? (page + 1).toLocaleString(localeTag()) :
+                t(item.ambiguous ? "docx.ambiguous" : "docx.unmapped")}</span>
+            </Button>
+          }}</For>
+        </Show>
+      </div>
+    </nav>
+  )
 }
