@@ -19,7 +19,7 @@ export type TerminalDetectedLink =
       column?: number
     }
 
-const URL_PATTERN = /https?:\/\/[^\s<>"'`\u0000-\u001f]+/g
+const URL_PATTERN = /https?:\/\/[^\s<>"'`\u0000-\u001f]+/gi
 
 // Matches common compiler, test-runner, and stack-trace file references:
 // - `packages/overlay/src/main.tsx:420:12`
@@ -71,9 +71,9 @@ function stripLocationSuffix(fullText: string): string {
   return fullText.replace(/(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\))$/, "")
 }
 
-export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[] {
+export function findTerminalUrlsInLine(lineText: string): Extract<TerminalDetectedLink, { kind: "url" }>[] {
   if (!lineText) return []
-  const links: TerminalDetectedLink[] = []
+  const links: Extract<TerminalDetectedLink, { kind: "url" }>[] = []
 
   URL_PATTERN.lastIndex = 0
   let match: RegExpExecArray | null
@@ -95,6 +95,12 @@ export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[
     })
   }
 
+  return links
+}
+
+export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[] {
+  const links: TerminalDetectedLink[] = findTerminalUrlsInLine(lineText)
+  let match: RegExpExecArray | null
   FILE_LINK_PATTERN.lastIndex = 0
   while ((match = FILE_LINK_PATTERN.exec(lineText)) !== null) {
     const fullText = match[0]

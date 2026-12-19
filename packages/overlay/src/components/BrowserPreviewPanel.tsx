@@ -38,6 +38,7 @@ import type {
 import { registerNativeSurfaceOcclusionHooks } from "../services/native-surface-occlusion"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../services/command-menu-surface"
 import { getHostTransport } from "../services/host-transport-runtime"
+import { detectedPortsForDirectory } from "../services/detected-ports"
 import { observeAppliedTheme } from "../services/theme"
 import { t } from "../utils/i18n"
 import { nativeOpen } from "../utils/native"
@@ -414,12 +415,15 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
-  const quickUrlEntries = createMemo(() =>
-    mergeBrowserQuickUrls(
-      recentUrls(),
-      typeof window !== "undefined" ? window.location.origin : undefined,
-    ),
-  )
+  const activePorts = createMemo(() => detectedPortsForDirectory(props.directory()))
+  const quickUrlEntries = createMemo(() => {
+    const urls = new Set(activePorts().map(entry => entry.url))
+    const saved = mergeBrowserQuickUrls(recentUrls(), typeof window !== "undefined" ? window.location.origin : undefined)
+    return [
+      ...activePorts().map(entry => ({ url: entry.url, recent: false, live: true })),
+      ...saved.filter(entry => !urls.has(entry.url)).map(entry => ({ ...entry, live: false })),
+    ]
+  })
   const selectViewportPreset = (next: WebEmbedViewportPresetID) => {
     setCustomViewport(undefined)
     setViewportPreset(next)
@@ -2107,6 +2111,20 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           </form>
 
         </div>
+        <Show when={activePorts().length}>
+          <div class="browser-live-row browser-active-ports" data-ui="browser-preview-active-ports">
+            <span>{t("browser_preview.active_ports")}</span>
+            <For each={activePorts()}>
+              {entry => (
+                <button type="button" class="browser-preview-quick-url-chip" data-live-port="true"
+                  title={entry.terminalTitle + " · " + entry.url} onClick={() => requestAddressNavigation(entry.url)}>
+                  <span class="local-server-dot" aria-hidden="true" />
+                  <span>{entry.host}:{entry.port}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <Show when={bookmarks().length}>
           <div class="browser-live-row browser-bookmarks" data-ui="browser-preview-bookmarks-bar">
             <For each={bookmarks()}>
@@ -2233,7 +2251,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         <Switch
           fallback={
             <div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab">
-              <Show when={isLive() || webEmbedHostMode()}>
+              <Show when={isLive() || webEmbedHostMode() || activePorts().length > 0}>
                 <div class="right-dock-panel-empty">
                   <span class="right-dock-panel-empty__icon" aria-hidden="true">
                     <Icon name="web-search" size="medium" />
@@ -2247,11 +2265,14 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                           type="button"
                           class="browser-preview-quick-url-chip"
                           data-ui="browser-preview-quick-url"
+                          data-live-port={entry.live ? "true" : undefined}
                           data-recent={entry.recent ? "true" : undefined}
                           title={entry.url}
                           onClick={() => requestAddressNavigation(entry.url)}
                         >
-                          <Icon name={entry.recent ? "rewind" : "web-search"} size="compact" />
+                          <Show when={entry.live} fallback={<Icon name={entry.recent ? "rewind" : "web-search"} size="compact" />}>
+                            <span class="local-server-dot" aria-hidden="true" />
+                          </Show>
                           <span>{entry.url.replace(/^https?:\/\//, "")}</span>
                         </button>
                       )}

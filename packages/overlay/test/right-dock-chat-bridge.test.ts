@@ -12,6 +12,7 @@ import {
   formatProblemDiagnosticForChat,
   formatProblemsSummaryForChat,
   formatScreenshotContextForChat,
+  formatTerminalCommandBlockForChat,
   formatTerminalContextForChat,
   formatWorkspaceSearchResultsForChat,
   registerRightDockChatComposerBridge,
@@ -99,6 +100,14 @@ describe("right dock chat bridge", () => {
       text: "\n\u001b[31mError:\u001b[0m tests failed   \r\n  at src/app.ts:12:4  \n\n",
     })
     expect(formatted).toBe("Terminal (PowerShell · exit 1):\n```text\nError: tests failed\n  at src/app.ts:12:4\n```")
+  })
+
+  test("keeps command and cleaned output inside one longer fence with exit metadata", () => {
+    expect(formatTerminalCommandBlockForChat({
+      title: "Shell", command: "bun test", exitCode: 2, output: "\x1b[31merror\x1b[0m\r\n`````",
+    })).toBe("Terminal (Shell · exit 2):\n``````text\n$ bun test\nerror\n`````\n``````")
+    expect(formatTerminalCommandBlockForChat({ command: "ls", output: "a".repeat(9000) }))
+      .toBe("Terminal:\n```text\n$ ls\n" + "a".repeat(7995) + "\n… [truncated]\n```")
   })
 
   test("formats compact unified diff context for AI review", () => {

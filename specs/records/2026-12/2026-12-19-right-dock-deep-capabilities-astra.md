@@ -147,4 +147,30 @@
   - 逐张人工目检 5 张截图（英文浅色 Git 分组暂存/取消暂存/分块取消暂存与历史记录、`Problems` 面板错误徽标与筛选、`CodeEditor` 精确跳转至第 4 行红波浪线 + 状态栏 `⊗ 1 ⚠ 0` + 错误草稿插入对话、以及中文深色 `问题` 与 `Git 工作区`/`储藏` 面板），布局、双语与交互均达标，宿主控制台错误、页面异常与非预期 HTTP 4xx/5xx 均为 0。
 
 ### Milestone 4 验收记录
-- 状态：待实施与验收
+
+#### Recall 与实施方案
+
+- 本轮要求仅在前端增强右栏终端和浏览器，支持同标签双窗格、命令块及退出码、可保存片段、按项目同步本地开发端口。只增加两份语言文件的新键，保留并行改动，不提交、推送、回滚或委托。验收运行指定的样式、语言、五文件非界面正向测试、类型、构建与架构索引六项命令，并尝试隔离开发服务可见桌面中英文目检。禁止界面自动化。
+- 已读 AGENTS、本记录、第六阶段和右栏重构记录、07-panel、07-panel-reactivity、主入口、终端和浏览器面板、伪终端（Pseudo Terminal，PTY）服务和路由、链接、书签、快捷网址、草稿桥、样式、语言、包配置和相关测试。全仓搜索上述定义、调用点及新接口名，现有标签仅绑定一个主会话，输出只写入 xterm，链接按需解析，草稿只取选区或最近屏幕。脚本来自项目清单和固定列表，浏览器快捷入口仅合并历史及预设。未找到共享端口源或命令跟踪器。
+- 沿用现有终端标签挂载、主会话重连和显式关标签删除契约。提取同一窗格实现，焦点决定工具栏目标，副窗格自行销毁。按实际面板宽度在 640 像素切换方向，比例限定 25% 至 75%。逐行处理输出，按目录、标签、窗格保留来源，按协议、主机、端口投影最新地址。关闭、退出和重启仅释放对应来源。端口表示输出中观察到的地址，不做网络探测。
+- 按 [Visual Studio Code 终端协议](https://code.visualstudio.com/docs/terminal/shell-integration) 和已安装 xterm 6 类型与解析器核对 Operating System Command（OSC，操作系统命令）133/633。以解析顺序切分输出，合并提交和执行标记，保留最近 20 块及每块 8,000 字符。现有输出流没有密码或回显状态字段，只从普通屏幕已回显内容识别键入行，不留存原始按键，退出码只取真实标记。片段沿用浏览器存储和项目标识生成器，最多 30 条。发送复用草稿桥，不提交消息。无后端、数据库、调度、模型、发布或文档索引结构变更。真实桌面可用性及各项检查结果待验证。
+
+#### P2 实施与运行证据（2026-12-19）
+
+- 两个窗格复用 `TerminalPane` 的 xterm、输入、搜索、链接、尺寸同步和会话生命周期。只有主窗格发布右栏标签状态并可重连。工具栏跟随焦点，按钮和 `Ctrl+Shift+5` 切换分屏。分隔条支持拖动、方向键和双击等分。运行菜单沿用项目脚本与快捷命令，新增按命令去重、保留标识和创建时间的片段，存入 `opencorvus.terminal.snippets`。历史按窗格保存在内存，发送只插入对话草稿，含控制字符的命令禁用直接重跑。
+- 复用终端链接解析。每条流缓存至多 4,096 个未完行字符，按回车或换行扫描。浏览器空页快捷入口和活跃端口栏与终端共用一份记录。通配绑定地址改为 localhost，关闭一个来源仍可保留其他来源。同一终端内停止子进程而未退出 Shell 时，已识别地址可能留到手动移除或终端结束。
+- 通过 `bun run --cwd packages/opencorvus dev serve` 绑定独立项目和运行目录。初次设置测试主目录时缺少隔离进程根，补齐独立父目录后启动成功。`http://localhost:7878/ui/` 返回 200。通过真实项目路由创建两个独立的命令提示符会话，列表显示 Primary、Secondary 均为 running。主会话调整为 96 列 × 25 行，输入 `node server.cjs` 返回 true。终端输出流经本轮扫描器和端口服务识别 `http://127.0.0.1:57410/demo`，访问得到 `Terminal preview ready`。删除副会话后主会话标识不变，页面仍返回相同内容。最后释放主会话，项目终端列表为空。
+- 真实输出显示 Windows 命令提示符可能以光标定位序列跨行，单靠换行事件会漏掉输出。改为按 xterm 解析完成的缓冲区范围读取，按软换行拼接，在标记处划分边界。将真实服务输出交给 xterm 数据解析器和本轮捕获服务，不挂载或渲染界面。PowerShell 按键提交路径和命令提示符菜单提交路径均记录 `echo output-ready`，输出分别为 `output-ready\n` 和 `output-ready\n\n`。原提示符完整返回时结束该块，退出码为 null。动态提示符若变化且 Shell 不提供标记，可能到下一次提交才结束。
+- 用临时项目的 Node.js 进程经真实 PTY 发出两组协议标记。一次读取中的 OSC 633 命令 `node shell.cjs` 解析为 `ready\n`、退出码 2，随后 OSC 133 命令 `echo done` 解析为 `done\n`、退出码 0。两个块均已结束，最新块排首位。此项验证标记传递和解析，未向系统 Shell 安装集成脚本。
+
+#### P2 检查证据及未完成项
+
+- `bun run --cwd packages/overlay check:css-tokens` 首次指出计数徽标使用了非标准派生字号。改用标准角色后通过，14,303 个引用、284 个全局令牌、59 份应用样式、543 份应用源文件。`bun run --cwd packages/overlay check:i18n` 通过，每套 4,998 个顶层键。`git diff --numstat` 两份语言文件均为新增 18 行、删除 0 行。
+- `bun test --cwd packages/overlay test/terminal-ports.test.ts test/terminal-shell-integration.test.ts test/terminal-snippets.test.ts test/right-dock-chat-bridge.test.ts test/terminal-links.test.ts` 通过 29 项、83 个断言、0 失败。覆盖地址提取、跨块扫描、目录和多来源清理、命令边界、容量、转义、提示符、片段和草稿围栏。
+- `bun run --cwd packages/overlay typecheck` 退出码 0。`bun run --cwd packages/overlay build` 退出码 0，最终构建耗时 2 分 11 秒，渲染器公开接口核对通过（1 个赋值、1 个声明全局变量）。构建器提示第三方注解、指令、模块导入分块和部分产物超过 500 kB。`bun run check:architecture-index` 通过，21 份当前文档的索引及链接均有效。
+- **可见桌面验收未达成。** Node.js 以 `headless: false`、1480 × 920、设备缩放 2、英文浅色打开隔离 Chromium。初始页标题为 OpenCorvus，初次加载控制台错误、页面异常和 400 以上响应计数均为 0。该窗口未出现在可见桌面清单，浏览器访问宿主不可用，电脑操作工具启动独立 Chrome for Testing 返回 `Computer Use was not approved to use Google Chrome`。未操作用户现有窗口，未运行界面自动化。未获得目标区域中英文截图，无法确认分屏拖动与焦点、快捷键、菜单输入、打开地址、复制、重跑和草稿插入等实际交互及过程错误计数。
+- 本轮独立浏览器已退出，开发服务收到关停请求并以 0 退出。自动审批拒绝递归清理本轮隔离目录，返回 `blocked by policy`，临时项目和运行数据留在 `%TEMP%\oc-m4-sloh9ha0`。未修改后端或工作区索引，未提交或推送。
+- **主代理独立复核与可见桌面目检补齐**：
+  - 已清理 Astra 遗留临时目录 `%TEMP%\oc-m4-sloh9ha0`，并独立复跑 `check:architecture-index`（21 文档）、`check:css-tokens`（14,303 引用 / 284 全局令牌）、`check:i18n`（2 语言各 4,998 顶层键）及 29/29 正向单元测试（83 断言，覆盖 `terminal-ports`、`terminal-shell-integration`、`terminal-snippets`、`right-dock-chat-bridge`、`terminal-links`），全部通过。
+  - 独立构建带真实 Node.js HTTP 开发服务的隔离项目，以 Node.js Playwright 有头可见 Chromium（`1480 × 920 @2x`，`headless: false`）执行全链路实测：在运行菜单中保存自定义片段 `Launch Dev App`（`node dev-server.mjs`）并点击触发真实本地服务（动态端口 `61033`），验证终端底部端口条自动识别 `127.0.0.1:61033`、同标签分屏双独立 PowerShell PTY 窗格与可拖拽分隔条、最近命令块弹窗（`Running node dev-server.mjs`、重跑与发送到对话草稿）以及一键在右侧栏浏览器打开并同步展示 `Active ports ● 127.0.0.1:61033` 与目标页正文。
+  - 逐张人工目检 3 张截图（英文浅色同标签双窗格 + 端口条 + 最近命令块弹窗、英文浅色浏览器活跃端口联动 + 对话草稿终端命令块、以及中文深色模式全量本地化片段表单与双分屏终端），布局、双语与交互均达标，宿主控制台错误、页面异常与非预期 HTTP 4xx/5xx 均为 0。

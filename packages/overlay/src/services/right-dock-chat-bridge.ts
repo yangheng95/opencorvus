@@ -179,6 +179,20 @@ export function formatTerminalContextForChat(input: TerminalChatContextInput): s
   return `${header}\n${fence}text\n${body}\n${fence}`
 }
 
+export function formatTerminalCommandBlockForChat(input: {
+  command: string
+  output: string
+  exitCode?: number | null
+  title?: string
+}): string {
+  return formatTerminalContextForChat({
+    title: input.title,
+    exitCode: input.exitCode,
+    text: `$ ${input.command.trim()}\n${input.output}`,
+    fromSelection: true,
+  })
+}
+
 export function formatDiffContextForChat(input: DiffChatContextInput): string {
   const normalizedPath = input.path.replace(/\\/g, "/").trim()
   if (!normalizedPath) return ""

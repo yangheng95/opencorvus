@@ -1,10 +1,14 @@
 import { FitAddon } from "@xterm/addon-fit"
+import { Key } from "@solid-primitives/keyed"
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
 import { Terminal, type IDisposable, type ILink } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
+import { Portal } from "solid-js/web"
 import { ApiAuthorityChangedError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { copyText } from "../services/clipboard"
+import { clearDetectedPortsForTerminal, detectedPortsForTerminal, dismissDetectedPort, recordDetectedPorts } from "../services/detected-ports"
+import { captureTerminalCommands } from "../services/terminal-command-capture"
 import { formatErrorDetails } from "../services/diagnostics"
 import { openFileEditor } from "../services/file-workbench"
 import { getHostTransport } from "../services/host-transport-runtime"
@@ -20,6 +24,7 @@ import {
   resolvePtyProcessExitCode,
   resizePtySession,
   setTerminalTabState,
+  terminalTabState,
   terminalProfileIconName,
   writePtyInput,
   type PtySessionInfo,
@@ -27,6 +32,7 @@ import {
 } from "../services/pty"
 import {
   cleanTerminalOutputForCopy,
+  formatTerminalCommandBlockForChat,
   formatTerminalContextForChat,
   sendContextToChat,
 } from "../services/right-dock-chat-bridge"
@@ -34,6 +40,9 @@ import type { StreamHandle } from "../services/host-transport"
 import { observeAppliedTheme } from "../services/theme"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { localeTag, t } from "../utils/i18n"
+import { createTerminalLineScanner, extractLocalServersFromText } from "../utils/terminal-ports"
+import type { TerminalCommandBlock } from "../utils/terminal-shell-integration"
+import { addTerminalSnippet, readTerminalSnippets, removeTerminalSnippet } from "../utils/terminal-snippets"
 import {
   collectWrappedTerminalLine,
   findTerminalLinksInLine,
@@ -44,6 +53,7 @@ import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
+import { Popover } from "./ui/Popover"
 import { SearchField } from "./ui/SearchField"
 import { SelectControl } from "./ui/SelectControl"
 import { TextField } from "./ui/TextField"
@@ -220,6 +230,225 @@ function readRecentTerminalBufferText(term: Terminal | undefined, maxLines = 60)
 }
 
 export function TerminalPanel(props: TerminalPanelProps) {
+  const [split, setSplit] = createSignal(false)
+  const [focused, setFocused] = createSignal<0 | 1>(0)
+  const [ratio, setRatio] = createSignal(50)
+  const [wide, setWide] = createSignal(false)
+  const directory = createMemo(() => props.directory().trim())
+  const ports = createMemo(() => detectedPortsForTerminal(props.tabID))
+  const [copyStatus, setCopyStatus] = createSignal<{ url: string; failed: boolean }>()
+  let copyTimer: ReturnType<typeof setTimeout>
+  onCleanup(() => clearTimeout(copyTimer))
+
+  async function copyPort(url: string) {
+    try {
+      await copyText(url)
+      setCopyStatus({ url, failed: false })
+    } catch {
+      setCopyStatus({ url, failed: true })
+    }
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => setCopyStatus(undefined), 1800)
+  }
+  let toolbar!: HTMLDivElement
+  let panes: HTMLDivElement
+
+  function toggleSplit() {
+    setFocused(split() ? 0 : 1)
+    setSplit(value => !value)
+  }
+
+  function resize(percent: number) {
+    setRatio(Math.max(25, Math.min(75, percent)))
+  }
+
+  function observePanes(element: HTMLDivElement) {
+    panes = element
+    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 640))
+    observer.observe(element)
+    onCleanup(() => observer.disconnect())
+  }
+
+  const [project, setProject] = createSignal<ReturnType<typeof parsePackageScripts>>()
+  createEffect(on(() => [directory(), captureApiAuthority().revision] as const, ([dir]) => {
+    setProject(undefined)
+    if (!dir) return
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const query = new URLSearchParams({ path: "package.json", directory: dir, includeDiff: "false" })
+    void apiJson(`file/content?${query.toString()}`, { authority, signal: controller.signal })
+      .then((loaded) => {
+        if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+        const data = loaded as { type?: string; content?: string }
+        if (data.type === "text" && typeof data.content === "string") setProject(parsePackageScripts(data.content))
+      })
+      .catch(() => {
+        // Projects without a root package.json simply omit the scripts section.
+      })
+  }))
+
+  const pane = (index: 0 | 1) => (
+    <TerminalPane {...props} paneIndex={index} toolbar={toolbar} project={project()}
+      split={split()} focused={focused() === index} onFocusPane={() => setFocused(index)} toggleSplit={toggleSplit} />
+  )
+
+  return (
+    <section class="terminal-panel" data-ui="terminal-panel" data-split={String(split())}
+      data-status={terminalTabState(props.tabID)?.status ?? "idle"}
+      aria-label={t("right_dock.tool.terminal")}
+      onKeyDown={event => {
+        if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === "Digit5" && directory()) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (!event.repeat) toggleSplit()
+        }
+      }}>
+      <Show when={directory()} fallback={
+        <div class="right-dock-panel-empty">
+          <span class="right-dock-panel-empty__icon" aria-hidden="true"><Icon name="terminal" size="medium" /></span>
+          <strong>{t("right_dock.tool.terminal")}</strong>
+          <p>{t("terminal.select_project")}</p>
+        </div>
+      }>
+        <div ref={toolbar} />
+        <Show when={ports().length}>
+          <div class="terminal-panel__ports" data-ui="terminal-detected-ports">
+            <For each={ports()}>
+              {entry => (
+                <div class="terminal-panel__port">
+                  <button type="button" data-ui="terminal-port-open" title={t("terminal.port_open", { url: entry.url })}
+                    aria-label={t("terminal.port_open", { url: entry.url })} onClick={() => props.onOpenUrl?.(entry.url)}>
+                    <span class="local-server-dot" aria-hidden="true" />{entry.host}:{entry.port}
+                  </button>
+                  <button type="button" data-ui="terminal-port-copy" title={t("browser_preview.web.copy_url")}
+                    aria-label={t("browser_preview.web.copy_url")} onClick={() => void copyPort(entry.url)}>
+                    <Show when={copyStatus()?.url === entry.url} fallback={<Icon name="copy" size="compact" />}>
+                      <span role="status">{t(copyStatus()?.failed ? "terminal.port_copy_failed" : "common.copied")}</span>
+                    </Show>
+                  </button>
+                  <button type="button" data-ui="terminal-port-dismiss" title={t("common.dismiss")} aria-label={t("common.dismiss")}
+                    onClick={() => dismissDetectedPort(entry.directory, entry.key)}>
+                    <Icon name="close" size="compact" />
+                  </button>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+        <div ref={observePanes} class="terminal-panel__panes" data-wide={String(wide())}
+          style={split() ? { [wide() ? "grid-template-columns" : "grid-template-rows"]:
+            `minmax(0, ${ratio()}fr) auto minmax(0, ${100 - ratio()}fr)` } : {}}>
+          {pane(0)}
+          <Show when={split()}>
+            <div class="terminal-panel__divider" data-ui="terminal-split-resizer" role="separator" tabIndex={0}
+              aria-label={t("terminal.resize_split")} aria-orientation={wide() ? "vertical" : "horizontal"}
+              aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(ratio())}
+              onPointerDown={event => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }}
+              onPointerMove={event => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+                const rect = panes.getBoundingClientRect()
+                resize(100 * (wide() ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height))
+              }}
+              onDblClick={() => resize(50)}
+              onKeyDown={event => {
+                const step = wide() ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"]
+                if (!step.includes(event.key)) return
+                event.preventDefault()
+                resize(ratio() + (event.key === step[0] ? -5 : 5))
+              }} />
+            {pane(1)}
+          </Show>
+        </div>
+      </Show>
+    </section>
+  )
+}
+
+function TerminalSnippets(props: { onRun: (command: string) => void }) {
+  const [snippets, setSnippets] = createSignal(readTerminalSnippets())
+  const [label, setLabel] = createSignal("")
+  const [command, setCommand] = createSignal("")
+  const [failed, setFailed] = createSignal(false)
+
+  function update(id?: string) {
+    try {
+      setSnippets(id ? removeTerminalSnippet(id) : addTerminalSnippet({ label: label(), command: command() }))
+      if (!id) {
+        setLabel("")
+        setCommand("")
+      }
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }
+
+  return (
+    <section data-ui="terminal-snippets-section">
+      <div class="right-dock-menu-heading">{t("terminal.saved_snippets")}</div>
+      <form class="terminal-panel__snippet-form" data-ui="terminal-snippet-form"
+        onKeyDown={event => event.stopPropagation()}
+        onSubmit={event => {
+          event.preventDefault()
+          if (command().trim()) update()
+        }}>
+        <TextField.Root size="sm">
+          <TextField.Input data-ui="terminal-snippet-label-input" aria-label={t("terminal.snippet_label")}
+            placeholder={t("terminal.snippet_label")} value={label()} onInput={event => setLabel(event.currentTarget.value)} />
+        </TextField.Root>
+        <TextField.Root size="sm">
+          <TextField.Input data-ui="terminal-snippet-command-input" aria-label={t("terminal.snippet_command")}
+            placeholder={t("terminal.snippet_command")} value={command()} onInput={event => setCommand(event.currentTarget.value)} />
+        </TextField.Root>
+        <Button type="submit" variant="outline" size="sm" tone="neutral" data-ui="terminal-snippet-save"
+          disabled={!command().trim()}>{t("common.save")}</Button>
+      </form>
+      <Show when={failed()}><Feedback tone="error">{t("terminal.snippet_failed")}</Feedback></Show>
+      <For each={snippets()}>
+        {snippet => (
+          <div class="terminal-panel__snippet">
+            <DropdownMenu.Item as="button" type="button" class="right-dock-menu-item terminal-panel__script-item"
+              data-ui="terminal-snippet-item" title={snippet.command} onSelect={() => props.onRun(snippet.command)}>
+              <Icon name="run" size="compact" />
+              <span class="terminal-panel__script-name">{snippet.label}</span>
+              <Show when={snippet.command !== snippet.label}>
+                <span class="terminal-panel__script-cmd">{snippet.command}</span>
+              </Show>
+            </DropdownMenu.Item>
+            <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="terminal-snippet-delete"
+              title={t("common.delete")} aria-label={t("terminal.delete_snippet", { label: snippet.label })}
+              onClick={() => update(snippet.id)}>
+              <Icon name="delete" size="compact" />
+            </Button>
+          </div>
+        )}
+      </For>
+    </section>
+  )
+}
+
+interface TerminalPaneProps extends TerminalPanelProps {
+  paneIndex: 0 | 1
+  toolbar: HTMLDivElement
+  split: boolean
+  focused: boolean
+  onFocusPane: () => void
+  toggleSplit: () => void
+  project?: ReturnType<typeof parsePackageScripts>
+}
+
+function TerminalPane(props: TerminalPaneProps) {
+  const primary = props.paneIndex === 0
+  let capture: ReturnType<typeof captureTerminalCommands> | undefined
+  const [blocks, setBlocks] = createSignal<readonly TerminalCommandBlock[]>([])
+  const [historyOpen, setHistoryOpen] = createSignal(false)
+  const clearPorts = () => clearDetectedPortsForTerminal(props.tabID, props.paneIndex)
+  const clearTab = () => { if (primary) clearTerminalTabState(props.tabID) }
   let viewportHost: HTMLDivElement | undefined
   let searchInputRef: HTMLInputElement | undefined
   let renameInputRef: HTMLInputElement | undefined
@@ -247,7 +476,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
 
   const [profiles, setProfiles] = createSignal<TerminalProfileInfo[]>([])
   const [selectedProfileID, setSelectedProfileID] = createSignal(props.initialProfileID ?? "")
-  const [customTitle, setCustomTitle] = createSignal(props.initialTitle?.trim() ?? "")
+  const [customTitle, setCustomTitle] = createSignal(primary ? props.initialTitle?.trim() ?? "" : "")
   const [renaming, setRenaming] = createSignal(false)
   const [renameDraft, setRenameDraft] = createSignal("")
   const [session, setSession] = createSignal<PtySessionInfo | null>(null)
@@ -265,8 +494,6 @@ export function TerminalPanel(props: TerminalPanelProps) {
   })
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)
-  const [packageRunner, setPackageRunner] = createSignal<"bun" | "pnpm" | "yarn" | "npm">("bun")
-  const [packageScripts, setPackageScripts] = createSignal<ProjectPackageScript[]>([])
 
   function adjustTerminalFontSize(delta: number) {
     setSharedTerminalFontSize(sharedTerminalFontSize() + delta)
@@ -277,19 +504,14 @@ export function TerminalPanel(props: TerminalPanelProps) {
   }
 
   function runCommandInTerminal(command: string) {
-    const line = `${command}\r`
-    if (status() !== "running") {
-      void startSession(selectedProfileID() || undefined).then(() => {
-        if (!disposed && status() === "running") enqueueInput(line)
-      })
-      return
+    const submit = () => {
+      if (disposed || status() !== "running") return
+      capture?.onCommand(command)
+      enqueueInput(`${command}\r`)
+      terminal?.focus()
     }
-    enqueueInput(line)
-    terminal?.focus()
-  }
-
-  function runProjectScript(scriptName: string) {
-    runCommandInTerminal(`${packageRunner()} run ${scriptName}`)
+    if (status() === "running") submit()
+    else if (status() !== "starting") void startSession(selectedProfileID() || undefined).then(submit)
   }
 
   createEffect(() => {
@@ -301,31 +523,6 @@ export function TerminalPanel(props: TerminalPanelProps) {
     }
   })
 
-  createEffect(
-    on(
-      () => [currentDirectory(), captureApiAuthority().revision] as const,
-      ([dir]) => {
-        setPackageScripts([])
-        if (!dir) return
-        const authority = captureApiAuthority()
-        const controller = new AbortController()
-        onCleanup(() => controller.abort())
-        const query = new URLSearchParams({ path: "package.json", directory: dir, includeDiff: "false" })
-        void apiJson(`file/content?${query.toString()}`, { authority, signal: controller.signal })
-          .then((loaded) => {
-            if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-            const data = loaded as { type?: string; content?: string }
-            if (data.type !== "text" || typeof data.content !== "string") return
-            const parsed = parsePackageScripts(data.content)
-            setPackageRunner(parsed.runner)
-            setPackageScripts(parsed.scripts)
-          })
-          .catch(() => {
-            // Projects without a root package.json simply omit the scripts menu.
-          })
-      },
-    ),
-  )
   const [copiedSelection, setCopiedSelection] = createSignal(false)
 
   const currentDirectory = createMemo(() => props.directory().trim())
@@ -357,6 +554,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
   })
 
   function publishTabState(nextStatus: "starting" | "running" | "exited" | "error", nextExitCode?: number | null) {
+    if (!primary) return
     const profile = activeProfile()
     const current = session()
     const title = customTitle() || current?.title || profile?.label || t("right_dock.tool.terminal")
@@ -475,6 +673,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
   }
 
   function teardownActiveSession(terminateRemote: boolean) {
+    clearPorts()
+    capture?.clear()
     if (resizeTimer) {
       clearTimeout(resizeTimer)
       resizeTimer = undefined
@@ -521,7 +721,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
         })
         if (!disposed && activeSessionRef === target) {
           setSession(updated)
-          props.onSessionBound?.({
+          if (primary) props.onSessionBound?.({
             ptyID: updated.id,
             title: nextTitle,
             profileID: selectedProfileID() || undefined,
@@ -579,7 +779,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       setExitCode(null)
       setErrorSummary("")
       setErrorDetails("")
-      clearTerminalTabState(props.tabID)
+      clearTab()
       return
     }
 
@@ -651,7 +851,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       if (!customTitle() && boundSession.title) setCustomTitle(boundSession.title)
       setStatus("running")
       publishTabState("running")
-      props.onSessionBound?.({
+      if (primary) props.onSessionBound?.({
         ptyID: boundSession.id,
         title: customTitle() || boundSession.title,
         profileID: defaultProfileID,
@@ -660,6 +860,16 @@ export function TerminalPanel(props: TerminalPanelProps) {
       setScrolledUp(false)
       fitScheduler.schedule()
 
+      const scanner = createTerminalLineScanner(line => {
+        const servers = extractLocalServersFromText(line)
+        if (servers.length) recordDetectedPorts({
+          directory, terminalTabID: props.tabID, terminalTitle: resolvedTitle(), paneIndex: props.paneIndex, servers,
+        })
+      })
+      const endCapture = () => {
+        clearPorts()
+        terminal?.write("", () => { if (owns()) capture?.finish() })
+      }
       outputStream = openPtyOutputStream({
         directory,
         ptyID: boundSession.id,
@@ -689,10 +899,16 @@ export function TerminalPanel(props: TerminalPanelProps) {
         onEvent: (event) => {
           if (!owns()) return
           if (event.type === "data") {
-            terminal?.write(event.data, updateScrollState)
+            scanner.push(event.data)
+            terminal?.write(event.data, () => {
+              if (!owns()) return
+              capture?.afterWrite()
+              updateScrollState()
+            })
             return
           }
           if (event.type === "exit") {
+            endCapture()
             sessionRef.exited = true
             const resolvedCode = resolvePtyProcessExitCode(event)
             setExitCode(resolvedCode)
@@ -711,6 +927,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
         onClose: () => {
           if (!owns()) return
           if (status() === "running") {
+            endCapture()
             setStatus("exited")
             publishTabState("exited", exitCode())
           }
@@ -786,7 +1003,11 @@ export function TerminalPanel(props: TerminalPanelProps) {
     terminal.loadAddon(fitAddon)
     terminal.loadAddon(searchAddon)
     searchResultsSub = searchAddon.onDidChangeResults((event) => setSearchResults(event))
-    dataInputSub = terminal.onData((data) => enqueueInput(data))
+    capture = captureTerminalCommands(terminal, setBlocks)
+    dataInputSub = terminal.onData(data => {
+      if (status() === "running") capture?.onInput(data)
+      enqueueInput(data)
+    })
     selectionSub = terminal.onSelectionChange(() => setHasSelection(Boolean(terminal?.hasSelection())))
     scrollSub = terminal.onScroll(() => updateScrollState())
     linkProviderSub = terminal.registerLinkProvider({
@@ -855,6 +1076,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       if (event.type !== "keydown") return true
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
+      if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === "Digit5") return false
 
       // Copy selection with Ctrl/Cmd+Shift+C, or Ctrl/Cmd+C when text is highlighted.
       if (mod && !event.altKey && key === "c" && (event.shiftKey || terminal?.hasSelection())) {
@@ -940,7 +1162,10 @@ export function TerminalPanel(props: TerminalPanelProps) {
     on(
       () => props.renameRequestRevision?.() ?? 0,
       (rev) => {
-        if (rev > 0) openRename()
+        if (rev > 0 && primary) {
+          props.onFocusPane()
+          openRename()
+        }
       },
       { defer: true },
     ),
@@ -955,10 +1180,10 @@ export function TerminalPanel(props: TerminalPanelProps) {
           teardownActiveSession(true)
           setSession(null)
           setStatus("idle")
-          clearTerminalTabState(props.tabID)
+          clearTab()
           return
         }
-        const reattachID = !consumedExistingPtyID ? props.existingPtyID : undefined
+        const reattachID = primary && !consumedExistingPtyID ? props.existingPtyID : undefined
         consumedExistingPtyID = true
         void startSession(selectedProfileID() || props.initialProfileID, { tryReattachPtyID: reattachID })
       },
@@ -966,11 +1191,13 @@ export function TerminalPanel(props: TerminalPanelProps) {
   )
 
   createEffect(() => {
-    if (props.active()) {
+    if (props.active() && props.focused) {
       fitScheduler.schedule()
       queueMicrotask(() => {
-        if (!searchOpen() && !renaming()) terminal?.focus()
+        if (!disposed && props.focused && !searchOpen() && !renaming()) terminal?.focus()
       })
+    } else {
+      setHistoryOpen(false)
     }
   })
 
@@ -978,10 +1205,10 @@ export function TerminalPanel(props: TerminalPanelProps) {
     disposed = true
     if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
     fitScheduler.cancel()
-    // Detach output stream without killing the remote PTY on page reload; explicit
-    // tab close (closeRightDockTab) terminates the remote PTY via removePtySession.
-    teardownActiveSession(false)
-    clearTerminalTabState(props.tabID)
+    // The dock owns primary reattachment/close. The split belongs only to this mount.
+    teardownActiveSession(!primary)
+    capture?.dispose()
+    clearTab()
     stopThemeObserver?.()
     resizeObserver?.disconnect()
     searchResultsSub?.dispose()
@@ -1009,10 +1236,14 @@ export function TerminalPanel(props: TerminalPanelProps) {
 
   return (
     <section
-      class="terminal-panel"
-      data-ui="terminal-panel"
+      class="terminal-panel__pane"
+      data-ui="terminal-pane"
+      data-pane-index={props.paneIndex}
+      data-focused={String(props.focused)}
+      onFocusIn={props.onFocusPane}
+      onPointerDown={props.onFocusPane}
       data-status={status()}
-      aria-label={t("right_dock.tool.terminal")}
+      aria-label={resolvedTitle()}
       onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
           event.preventDefault()
@@ -1022,18 +1253,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
         }
       }}
     >
-      <Show
-        when={currentDirectory()}
-        fallback={
-          <div class="right-dock-panel-empty">
-            <span class="right-dock-panel-empty__icon" aria-hidden="true">
-              <Icon name="terminal" size="medium" />
-            </span>
-            <strong>{t("right_dock.tool.terminal")}</strong>
-            <p>{t("terminal.select_project")}</p>
-          </div>
-        }
-      >
+      <Show when={props.focused}>
+        <Portal mount={props.toolbar}>
         <header class="terminal-panel__toolbar">
           <div class="terminal-panel__identity">
             <span
@@ -1118,6 +1339,65 @@ export function TerminalPanel(props: TerminalPanelProps) {
             </Show>
           </div>
           <div class="terminal-panel__actions">
+            <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="terminal-split-toggle"
+              aria-pressed={props.split} aria-label={t(props.split ? "terminal.close_split" : "terminal.split")}
+              title={t(props.split ? "terminal.close_split" : "terminal.split") + " (Ctrl+Shift+5)"}
+              onClick={props.toggleSplit}>
+              <Icon name="panel-right" size="compact" />
+            </Button>
+            <Popover.Root open={historyOpen()} onOpenChange={setHistoryOpen} placement="bottom-end" gutter={4} fitViewport>
+              <Popover.Trigger as={Button} type="button" variant="ghost" size="icon" tone="neutral"
+                class="terminal-panel__history-toggle" data-ui="terminal-commands-toggle"
+                title={t("terminal.recent_commands")} aria-label={t("terminal.recent_commands")}>
+                <Icon name="scheduled" size="compact" />
+                <Show when={blocks().length}>
+                  <span>{blocks().length.toLocaleString(localeTag())}</span>
+                </Show>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content class="terminal-panel__history" data-ui="terminal-commands-popover"
+                  aria-label={t("terminal.recent_commands")}>
+                  <header>
+                    <strong>{t("terminal.recent_commands")}</strong>
+                    <Button type="button" variant="ghost" size="mini" tone="neutral" disabled={!blocks().length}
+                      onClick={() => capture?.clear()}>{t("terminal.clear_history")}</Button>
+                  </header>
+                  <Key each={blocks()} by="id" fallback={<p>{t("terminal.no_commands")}</p>}>
+                    {block => (
+                      <article class="terminal-panel__command">
+                        <div class="terminal-panel__command-row">
+                          <span class="terminal-panel__command-code" data-status={block().exitCode === null ? "unknown" : block().status}>
+                            {block().status === "running" ? t("terminal.status.running") : block().exitCode == null
+                              ? t("terminal.no_exit_code") : block().exitCode.toLocaleString(localeTag())}
+                          </span>
+                          <code>{block().command}</code>
+                          <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="terminal-command-rerun"
+                            disabled={status() === "starting" || /[\x00-\x1f\x7f]/.test(block().command)}
+                            title={t("terminal.rerun")} aria-label={t("terminal.rerun")}
+                            onClick={() => {
+                              const command = block().command
+                              setHistoryOpen(false)
+                              runCommandInTerminal(command)
+                            }}>
+                            <Icon name="run" size="compact" />
+                          </Button>
+                          <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="terminal-command-send-chat"
+                            title={t("terminal.send_command")} aria-label={t("terminal.send_command")}
+                            onClick={() => {
+                              const context = formatTerminalCommandBlockForChat({ ...block(), title: resolvedTitle() })
+                              setHistoryOpen(false)
+                              sendContextToChat(context)
+                            }}>
+                            <Icon name="quotation" size="compact" />
+                          </Button>
+                        </div>
+                        <Show when={block().output.trim()}><pre>{block().output.trimEnd().slice(-600)}</pre></Show>
+                      </article>
+                    )}
+                  </Key>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
             <Button
               type="button"
               variant="ghost"
@@ -1151,24 +1431,28 @@ export function TerminalPanel(props: TerminalPanelProps) {
                 size="icon"
                 tone="neutral"
                 data-ui="terminal-scripts-menu"
-                title={t("terminal.run_script")}
-                aria-label={t("terminal.run_script")}
+                disabled={status() === "starting"}
+                title={t("terminal.run_menu")}
+                aria-label={t("terminal.run_menu")}
               >
                 <Icon name="run" size="compact" />
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content class="right-dock-menu terminal-panel__scripts-menu" data-ui="terminal-scripts-list">
-                  <Show when={packageScripts().length > 0}>
+                  <TerminalSnippets onRun={runCommandInTerminal} />
+                  <DropdownMenu.Separator />
+                  <Show when={props.project?.scripts.length}>
                     <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
-                    <For each={packageScripts()}>
+                    <For each={props.project?.scripts}>
                       {(item) => (
                         <DropdownMenu.Item
                           as="button"
                           type="button"
                           class="right-dock-menu-item terminal-panel__script-item"
                           data-ui="terminal-script-item"
+                          aria-label={t("terminal.run_script") + " · " + item.name}
                           title={item.command}
-                          onSelect={() => runProjectScript(item.name)}
+                          onSelect={() => runCommandInTerminal(`${props.project.runner} run ${item.name}`)}
                         >
                           <Icon name="run" size="compact" />
                           <span class="terminal-panel__script-name">{item.name}</span>
@@ -1336,6 +1620,21 @@ export function TerminalPanel(props: TerminalPanelProps) {
             </Button>
           </div>
         </header>
+        </Portal>
+      </Show>
+
+        <Show when={props.split}>
+          <div class="terminal-panel__pane-header">
+            <span class="terminal-panel__status-dot" data-status={status()} aria-hidden="true" />
+            <span>{resolvedTitle()}</span>
+            <Show when={!primary}>
+              <button type="button" data-ui="terminal-split-close" aria-label={t("terminal.close_split")}
+                title={t("terminal.close_split")} onClick={props.toggleSplit}>
+                <Icon name="close" size="compact" />
+              </button>
+            </Show>
+          </div>
+        </Show>
 
         <Show when={searchOpen()}>
           <div class="terminal-panel__search-bar" data-ui="terminal-search-bar">
@@ -1528,7 +1827,6 @@ export function TerminalPanel(props: TerminalPanelProps) {
             </div>
           </div>
         </Show>
-      </Show>
     </section>
   )
 }
