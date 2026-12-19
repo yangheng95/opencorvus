@@ -88,6 +88,8 @@
   --ui-duration-fast: 80ms;
   --ui-duration-base: 120ms;
   --ui-duration-slow: 200ms;
+  --ui-duration-bubble-enter: 320ms;
+  --ui-duration-bubble-exit: 180ms;
   --ui-duration-loop-agent-spin: 0.7s;
   --ui-duration-loop-spin: 0.8s;
   --ui-duration-loop-notification-spin: 0.9s;
@@ -95,6 +97,7 @@
   --ui-duration-loop-connection-pulse: 1.4s;
   --ui-duration-loop-pulse: 1.6s;
   --ui-duration-loop-skeleton-shimmer: 1.6s;
+  --ui-duration-loop-evolution-aura: 2.6s;
   --ui-duration-loop-tool-wave: 6.8s;
   --ui-duration-loop-terminal-wave: 5.6s;
   --ui-timing-standard: cubic-bezier(0.2, 0.8, 0.2, 1);

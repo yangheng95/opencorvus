@@ -1,0 +1,98 @@
+import { batch, createSignal } from "solid-js"
+
+export type RsiDockSubTab =
+  | "skills"
+  | "expert_squads"
+  | "generations"
+  | "assets"
+  | "operations"
+  | "friction"
+  | "logs"
+
+export interface RsiDockNavigationRequest {
+  nonce: number
+  scope?: "global" | "project"
+  projectDirectory?: string
+  subTab?: RsiDockSubTab
+  assetPath?: string
+}
+
+export interface RsiDockLiveStatus {
+  scope?: "global" | "project"
+  reason?: string
+  hasRunningOperation: boolean
+  hasStagedApproval: boolean
+  activeOpportunityCount: number
+  updatedAt: number
+}
+
+export const RSI_DOCK_DEFAULT_WIDTH = 500
+export const RSI_DOCK_MIN_WIDTH = 380
+export const RSI_DOCK_MAX_WIDTH = 960
+
+const [rsiDockOpen, setRsiDockOpenSignal] = createSignal(false)
+const [rsiDockExpanded, setRsiDockExpandedSignal] = createSignal(false)
+const [rsiDockWidth, setRsiDockWidthSignal] = createSignal<number>(RSI_DOCK_DEFAULT_WIDTH)
+const [rsiDockNavigation, setRsiDockNavigationSignal] = createSignal<RsiDockNavigationRequest | null>(null)
+const [rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabledSignal] = createSignal(true)
+const [rsiDockLiveStatus, setRsiDockLiveStatusSignal] = createSignal<RsiDockLiveStatus>({
+  hasRunningOperation: false,
+  hasStagedApproval: false,
+  activeOpportunityCount: 0,
+  updatedAt: 0,
+})
+
+let navigationNonce = 0
+
+export {
+  rsiDockOpen,
+  rsiDockExpanded,
+  rsiDockWidth,
+  rsiDockNavigation,
+  rsiProactiveBubblesEnabled,
+  rsiDockLiveStatus,
+}
+
+export function clampRsiDockWidth(width: number, scale = 1): number {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1
+  const min = Math.round(RSI_DOCK_MIN_WIDTH * safeScale)
+  const max = Math.round(RSI_DOCK_MAX_WIDTH * safeScale)
+  if (!Number.isFinite(width) || width <= 0) return Math.round(RSI_DOCK_DEFAULT_WIDTH * safeScale)
+  return Math.max(min, Math.min(max, Math.round(width)))
+}
+
+export function setRsiDockOpenState(open: boolean): void {
+  batch(() => {
+    setRsiDockOpenSignal(open)
+    if (!open) setRsiDockExpandedSignal(false)
+  })
+}
+
+export function setRsiDockExpanded(expanded: boolean): void {
+  batch(() => {
+    if (expanded) setRsiDockOpenSignal(true)
+    setRsiDockExpandedSignal(expanded)
+  })
+}
+
+export function toggleRsiDockExpanded(): void {
+  setRsiDockExpanded(!rsiDockExpanded())
+}
+
+export function setRsiDockWidth(width: number): void {
+  if (!Number.isFinite(width) || width <= 0) return
+  setRsiDockWidthSignal(Math.round(width))
+}
+
+export function setRsiDockNavigation(request: Omit<RsiDockNavigationRequest, "nonce">): void {
+  navigationNonce += 1
+  setRsiDockNavigationSignal({ ...request, nonce: navigationNonce })
+}
+
+export function setRsiProactiveBubblesEnabled(enabled: boolean): void {
+  setRsiProactiveBubblesEnabledSignal(enabled)
+}
+
+export function setRsiDockLiveStatus(status: RsiDockLiveStatus): void {
+  setRsiDockLiveStatusSignal(status)
+}

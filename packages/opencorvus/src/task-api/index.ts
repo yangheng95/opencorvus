@@ -1,4 +1,3 @@
-import { settleTaskOccurrence } from "@/rsi/occurrence"
 import z from "zod"
 import { canonicalDigestSource, canonicalJSONValue } from "@/util/canonical-digest"
 import {
@@ -3120,7 +3119,7 @@ export namespace EngineService {
               ) {
                 continue
               }
-              const disposition=recordTaskRootIngressDispositionInTransaction(db, {
+              recordTaskRootIngressDispositionInTransaction(db, {
                 taskID,
                 ingressID: row.id,
                 executionEpoch: row.execution_epoch,
@@ -3128,7 +3127,6 @@ export namespace EngineService {
                 evidenceIDs: [settledEvent.id],
                 now,
               })
-              settleTaskOccurrence(db,{taskID,ingressID:row.id,dispositionID:disposition.id,terminal:"cancelled"})
             }
 
             if (cancellationOrigin.source !== "mission.delete" && persistedTask.session_id) {

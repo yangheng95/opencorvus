@@ -27,7 +27,6 @@ const ScheduledAutomationsPanel = createSettingsPanel(() => import("./settings/S
 const MemoryContextPanel = createSettingsPanel(async () => ({
   default: (await import("./settings/MemoryContextPanel")).MemoryContextPanel,
 }))
-const RsiGenomePanel = createSettingsPanel(() => import("./settings/RsiGenomePanel"))
 const DesktopUpdatePanel = createSettingsPanel(() => import("./settings/DesktopUpdatePanel"))
 const ReleaseNotesPanel = createSettingsPanel(() => import("./settings/ReleaseNotesPanel"))
 const UsagePanel = createSettingsPanel(() => import("./settings/UsagePanel"))
@@ -145,7 +144,6 @@ const SECTION_ICONS: Record<ConfigDialogTab, IconName> = {
   mcp: "config-mcp",
   "browser-computer": "web-search",
   memory: "config-memory",
-  rsi: "git-fork",
   network: "config-network",
   providers: "config-providers",
   usage: "usage-metrics",
@@ -167,7 +165,6 @@ const CONFIG_TABS: ConfigTabDef[] = CONFIG_SECTIONS.map((section) => ({
 }))
 
 const CONFIG_TAB_BY_ID = new Map(CONFIG_TABS.map((tab) => [tab.id, tab] as const))
-const EVOLUTION_NAV_TABS = ["rsi"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!)
 const CONFIG_NAV_GROUPS: Array<{ labelKey: string; tabs: ConfigTabDef[] }> = [
   {
     labelKey: "settings.nav.application",
@@ -221,8 +218,6 @@ function activePanelBodyID(tab: ConfigDialogTab): string {
       return "browserComputerBody"
     case "memory":
       return "memoryBody"
-    case "rsi":
-      return "rsiGenomeBody"
     case "network":
       return "networkBody"
     case "providers":
@@ -570,8 +565,6 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
         return <BrowserComputerPanel />
       case "memory":
         return <MemoryContextPanel />
-      case "rsi":
-        return <RsiGenomePanel />
       case "network":
         return <NetworkPanel />
       case "providers":
@@ -824,12 +817,6 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
               </div>
             </Show>
             <TabList size="md" tone="neutral" layout="rail" data-ui="settings-dialog-tablist">
-              <Show when={EVOLUTION_NAV_TABS.some(isConfigTabVisible)}>
-                <div class="config-nav-standalone-region" data-ui="config-nav-rsi-region">
-                  <div class="config-nav-group-title oc-section-heading">{t("settings.nav.evolution")}</div>
-                  <For each={EVOLUTION_NAV_TABS.filter(isConfigTabVisible)}>{renderConfigNavTab}</For>
-                </div>
-              </Show>
               <For each={CONFIG_NAV_GROUPS}>
                 {(group) => (
                   <Show when={group.tabs.some(isConfigTabVisible)}>

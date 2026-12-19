@@ -210,6 +210,17 @@ import {
   toggleRightDockVisible,
   updateRightDockTab,
 } from "./store/right-dock"
+import {
+  clampRsiDockWidth,
+  RSI_DOCK_DEFAULT_WIDTH,
+  rsiDockExpanded,
+  rsiDockOpen,
+  rsiDockWidth,
+  setRsiDockExpanded,
+  setRsiDockWidth,
+  toggleRsiDockExpanded,
+} from "./store/rsi-dock"
+import { toggleRsiDock } from "./services/rsi-dock-control"
 import { dialogStore } from "./store/dialog"
 import { selectTask, cancelTask, setTaskArchived, renameTask, downloadTaskProjectArchive } from "./services/task"
 import { canComposeChat, stopChatRequest } from "./services/chat"
@@ -2422,6 +2433,43 @@ function activateRightDockTab(tabID: string): void {
   scheduleRightDockReveal(tabID)
 }
 
+function renderRsiDockWidth(): void {
+  const dock = document.getElementById("rsiDock")
+  if (!dock) return
+  const scale = currentUIScale()
+  const raw = rsiDockWidth()
+  const clamped = Number.isFinite(raw) && raw > 0 ? clampRsiDockWidth(raw, scale) : clampRsiDockWidth(RSI_DOCK_DEFAULT_WIDTH, scale)
+  if (Number.isFinite(raw) && raw > 0) {
+    dock.style.setProperty("--rsi-dock-width", `${clamped}px`)
+  } else {
+    dock.style.removeProperty("--rsi-dock-width")
+  }
+  const offset = rsiDockOpen() && !rsiDockExpanded() ? Math.round(clamped + 16 * scale) : 0
+  document.documentElement.style.setProperty("--rsi-dock-active-offset", `${offset}px`)
+  renderRsiDockHandleSemanticsOnFrame.schedule()
+}
+
+function renderRsiDockHandleSemantics(): void {
+  const dock = document.getElementById("rsiDock")
+  const handle = document.getElementById("rsiDockResizer")
+  if (!dock || !handle) return
+  if (dock.dataset.open !== "true") {
+    handle.removeAttribute("aria-valuemin")
+    handle.removeAttribute("aria-valuemax")
+    handle.removeAttribute("aria-valuenow")
+    return
+  }
+  const scale = currentUIScale()
+  const bounds = rightDockResizeBounds()
+  const min = Math.max(bounds.min, clampRsiDockWidth(0, scale) > 0 ? Math.round(380 * scale) : bounds.min)
+  handle.setAttribute("aria-valuemin", String(Math.round(min)))
+  handle.setAttribute("aria-valuemax", String(Math.round(bounds.max)))
+  handle.setAttribute("aria-valuenow", String(Math.round(clampRsiDockWidth(dock.getBoundingClientRect().width, scale))))
+}
+
+const renderRsiDockHandleSemanticsOnFrame = createAnimationFrameScheduler(renderRsiDockHandleSemantics)
+disposers.push(() => renderRsiDockHandleSemanticsOnFrame.cancel())
+
 function renderRightDockWidth(): void {
   const dock = document.getElementById("rightDock")
   if (!dock) return
@@ -3446,6 +3494,38 @@ function OverlayRoot() {
   })
 
   createEffect(() => {
+    const open = rsiDockOpen()
+    rsiDockExpanded()
+    rsiDockWidth()
+    const dock = document.getElementById("rsiDock")
+    const resizer = document.getElementById("rsiDockResizer")
+    const focused = document.activeElement
+    if (
+      !open &&
+      (dock?.contains(focused) || focused === resizer) &&
+      !untrack(() => dialogStore.config.open)
+    ) {
+      const toggle =
+        document.querySelector<HTMLButtonElement>('[data-ui="chat-header-rsi-dock-toggle"]') ??
+        document.querySelector<HTMLButtonElement>('[data-ui="work-ledger-rsi"]')
+      if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
+        toggle.focus({ preventScroll: true })
+      }
+    }
+    if (dock) {
+      dock.dataset.open = open ? "true" : "false"
+      dock.inert = !open
+      dock.setAttribute("aria-hidden", String(!open))
+    }
+    if (resizer) {
+      resizer.dataset.open = open ? "true" : "false"
+      resizer.setAttribute("aria-hidden", String(!open))
+      resizer.tabIndex = open ? 0 : -1
+    }
+    renderRsiDockWidth()
+  })
+
+  createEffect(() => {
     if (primaryWorkspaceSurface() === "mission-board" && rightDockOpen()) setRightDockVisible(false)
   })
 
@@ -3634,6 +3714,38 @@ function OverlayRoot() {
       sidebarWidth: settingsStore.sidebarWidth,
     })
     renderRightDockWidth()
+  })
+
+  createEffect(() => {
+    const open = rsiDockOpen()
+    rsiDockExpanded()
+    rsiDockWidth()
+    const dock = document.getElementById("rsiDock")
+    const resizer = document.getElementById("rsiDockResizer")
+    const focused = document.activeElement
+    if (
+      !open &&
+      (dock?.contains(focused) || focused === resizer) &&
+      !untrack(() => dialogStore.config.open)
+    ) {
+      const toggle =
+        document.querySelector<HTMLButtonElement>('[data-ui="chat-header-rsi-dock-toggle"]') ??
+        document.querySelector<HTMLButtonElement>('[data-ui="work-ledger-rsi"]')
+      if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
+        toggle.focus({ preventScroll: true })
+      }
+    }
+    if (dock) {
+      dock.dataset.open = open ? "true" : "false"
+      dock.inert = !open
+      dock.setAttribute("aria-hidden", String(!open))
+    }
+    if (resizer) {
+      resizer.dataset.open = open ? "true" : "false"
+      resizer.setAttribute("aria-hidden", String(!open))
+      resizer.tabIndex = open ? 0 : -1
+    }
+    renderRsiDockWidth()
   })
 
   return (
@@ -4898,6 +5010,64 @@ function resizeRightDockByKeyboard(event: KeyboardEvent): void {
       listenerOpts,
     )
   }
+  const rsiObserver = new ResizeObserver(() => renderRsiDockHandleSemanticsOnFrame.schedule())
+  for (const id of ["rsiDock", "workspaceMain"]) {
+    const element = document.getElementById(id)
+    if (element) rsiObserver.observe(element)
+  }
+  disposers.push(() => rsiObserver.disconnect())
+  const rsiResizer = document.getElementById("rsiDockResizer")
+  if (rsiResizer) {
+    disposers.push(
+      bindPaneResize(rsiResizer, () => {
+        const dock = document.getElementById("rsiDock")
+        if (!dock || dock.dataset.open !== "true") return
+        const startWidth = dock.getBoundingClientRect().width
+        return {
+          move(delta) {
+            setRsiDockWidth(clampRsiDockWidth(startWidth - delta, currentUIScale()))
+            renderRsiDockWidth()
+          },
+          finish() {},
+        }
+      }),
+    )
+    rsiResizer.addEventListener(
+      "keydown",
+      (event: KeyboardEvent) => {
+        const dock = document.getElementById("rsiDock")
+        if (!dock || dock.dataset.open !== "true") return
+        const scale = currentUIScale()
+        const step = 24 * scale
+        let width = dock.getBoundingClientRect().width
+        if (event.key === "ArrowLeft") width += step
+        else if (event.key === "ArrowRight") width -= step
+        else if (event.key === "Home") width = rightDockResizeBounds().max
+        else if (event.key === "End") width = Math.round(380 * scale)
+        else return
+        event.preventDefault()
+        setRsiDockWidth(clampRsiDockWidth(width, scale))
+        renderRsiDockWidth()
+      },
+      listenerOpts,
+    )
+    rsiResizer.addEventListener(
+      "dblclick",
+      () => {
+        const dock = document.getElementById("rsiDock")
+        const workspace = document.getElementById("workspaceMain")
+        if (!dock || dock.dataset.open !== "true" || !workspace) return
+        const scale = currentUIScale()
+        const defaultWidth = Math.round(RSI_DOCK_DEFAULT_WIDTH * scale)
+        const halfWidth = Math.round(workspace.clientWidth * 0.56)
+        const currentWidth = Math.round(dock.getBoundingClientRect().width)
+        const targetWidth = Math.abs(currentWidth - defaultWidth) < 28 ? halfWidth : defaultWidth
+        setRsiDockWidth(clampRsiDockWidth(targetWidth, scale))
+        renderRsiDockWidth()
+      },
+      listenerOpts,
+    )
+  }
 }
 // ── Global event listeners (
 
@@ -4915,6 +5085,12 @@ window.addEventListener(
       requestSideChat()
       return
     }
+    if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "e") {
+      e.preventDefault()
+      const dir = activeDirectory().trim()
+      void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
+      return
+    }
     if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "b") {
       e.preventDefault()
       toggleRightDockVisible()
@@ -4922,7 +5098,8 @@ window.addEventListener(
     }
     if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "m") {
       e.preventDefault()
-      toggleRightDockExpanded()
+      if (rsiDockOpen()) toggleRsiDockExpanded()
+      else toggleRightDockExpanded()
       return
     }
     if (!hasModal && mod && e.altKey && !e.shiftKey && (e.code === "Backslash" || e.key === "\\")) {
@@ -4985,7 +5162,7 @@ window.addEventListener(
         }
       }
     }
-    if (!hasModal && e.key === "Escape" && !mod && !e.shiftKey && !e.altKey && rightDockExpanded()) {
+    if (!hasModal && e.key === "Escape" && !mod && !e.shiftKey && !e.altKey && (rightDockExpanded() || rsiDockExpanded())) {
       const activeEl = document.activeElement
       const inSearchOrInput =
         activeEl instanceof HTMLInputElement ||
@@ -4993,7 +5170,8 @@ window.addEventListener(
         (activeEl instanceof HTMLElement && activeEl.isContentEditable)
       if (!inSearchOrInput) {
         e.preventDefault()
-        setRightDockExpanded(false)
+        if (rsiDockExpanded()) setRsiDockExpanded(false)
+        if (rightDockExpanded()) setRightDockExpanded(false)
         return
       }
     }

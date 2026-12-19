@@ -1,14 +1,15 @@
 import { parsePatch } from "diff"
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
-import { ApiError, captureApiAuthority } from "../services/api"
-import { openConfigDialog } from "../services/config-dialog-control"
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
+import { openRsiDock } from "../services/rsi-dock-control"
 import {
   acknowledgeGap,
   dismissRsiEvents,
   groupedEvents,
   pinned,
   rsiInbox,
+  rsiRevision,
   rsiSyncError,
   wakeInbox,
 } from "../services/rsi-event-inbox"
@@ -18,22 +19,244 @@ import {
   fetchRsiOverview,
   promoteRsiCommit,
   rollbackRsiGenome,
+  triggerRsiEvolution,
   type RsiEvent,
 } from "../services/rsi-genome"
+import {
+  activeProactiveOpportunity,
+  dismissProactiveOpportunity,
+  proactiveScenarioSpec,
+  syncLiveProactiveOverview,
+  type RsiProactiveMotif,
+  type RsiProactiveOpportunity,
+} from "../services/rsi-proactive-bubbles"
+import { appStore } from "../store/app"
+import { messageStore } from "../store/messages"
+import { connectionPresentation } from "../utils/connection-presentation"
 import { localeTag, t } from "../utils/i18n"
 import RsiLineageView from "./settings/RsiLineageView"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
+import { Icon } from "./ui/Icon"
+
+const BUBBLE_EXIT_MS = 180
+
+function BubbleScenarioMotif(props: { motif: RsiProactiveMotif }) {
+  return (
+    <span class="rsi-bubble-motif" data-motif={props.motif} aria-hidden="true">
+      <span class="rsi-bubble-motif__halo" />
+      <Show when={props.motif === "orbit-crystal"}>
+        <span class="rsi-bubble-motif__ring" />
+        <Icon name="mission" size="compact" class="rsi-bubble-motif__glyph" />
+      </Show>
+      <Show when={props.motif === "squad-constellation"}>
+        <span class="rsi-bubble-motif__node rsi-bubble-motif__node--a" />
+        <span class="rsi-bubble-motif__node rsi-bubble-motif__node--b" />
+        <span class="rsi-bubble-motif__node rsi-bubble-motif__node--c" />
+        <Icon name="expert-squad" size="compact" class="rsi-bubble-motif__glyph" />
+      </Show>
+      <Show when={props.motif === "workflow-stream"}>
+        <span class="rsi-bubble-motif__bars">
+          <span class="rsi-bubble-motif__bar rsi-bubble-motif__bar--1" />
+          <span class="rsi-bubble-motif__bar rsi-bubble-motif__bar--2" />
+          <span class="rsi-bubble-motif__bar rsi-bubble-motif__bar--3" />
+        </span>
+      </Show>
+      <Show when={props.motif === "prune-sweep"}>
+        <span class="rsi-bubble-motif__ring" />
+        <Icon name="rewind" size="compact" class="rsi-bubble-motif__glyph" />
+      </Show>
+    </span>
+  )
+}
+
+function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
+  const [exiting, setExiting] = createSignal(false)
+  const [busy, setBusy] = createSignal(false)
+  const [errorText, setErrorText] = createSignal("")
+  let exitTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(exitTimer))
+
+  const spec = createMemo(() => proactiveScenarioSpec(props.opportunity.id))
+
+  function finishDismiss() {
+    if (exiting()) return
+    setExiting(true)
+    exitTimer = setTimeout(() => {
+      dismissProactiveOpportunity(props.opportunity)
+    }, BUBBLE_EXIT_MS)
+  }
+
+  function openInDock() {
+    const opp = props.opportunity
+    const s = spec()
+    void openRsiDock({
+      scope: opp.scope,
+      projectDirectory: opp.projectDirectory || activeProjectDirectory().trim() || undefined,
+      subTab: s.targetSubTab,
+    })
+    finishDismiss()
+  }
+
+  async function runPrimaryAction() {
+    const opp = props.opportunity
+    const s = spec()
+    if (opp.preview) {
+      openInDock()
+      return
+    }
+    if (busy()) return
+    setBusy(true)
+    setErrorText("")
+    try {
+      const authority = captureApiAuthority()
+      const overview = await fetchRsiOverview({
+        scope: opp.scope,
+        directory: opp.projectDirectory || activeProjectDirectory().trim() || undefined,
+        projectID: opp.projectID,
+        authority,
+      })
+      const pointer = opp.scope === "project" ? overview.project : overview.global
+      if (!pointer) {
+        openInDock()
+        return
+      }
+      const base = {
+        scope: pointer.scope,
+        projectID: pointer.projectID,
+        expected: pointer.deployment,
+        authority,
+      }
+      if (opp.id === "crystallize_skill" && pointer.scope === "project") {
+        await triggerRsiEvolution({ ...base, mode: "crystallize" })
+      } else if (opp.id === "distill_expert_squad") {
+        await triggerRsiEvolution({ ...base, mode: "curate", maxTier: 4, targetModules: ["expert_squad"] })
+      } else if (opp.id === "optimize_workflow") {
+        await triggerRsiEvolution({ ...base, mode: "curate", maxTier: 2, targetModules: ["prompt", "hook", "micro_tool"] })
+      } else if (opp.id === "prune_degraded_skill") {
+        await triggerRsiEvolution({ ...base, mode: "prune" })
+      }
+      wakeInbox()
+      void openRsiDock({
+        scope: pointer.scope,
+        projectDirectory: opp.projectDirectory || activeProjectDirectory().trim() || undefined,
+        subTab: s.targetSubTab,
+      })
+      finishDismiss()
+    } catch {
+      setErrorText(t("rsi.action_failed"))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const metricLine = createMemo(() => {
+    const opp = props.opportunity
+    if (opp.id === "prune_degraded_skill") {
+      return t("rsi.proactive.metrics.prune", {
+        count: opp.metrics.pruneCount.toLocaleString(localeTag()),
+        name: opp.metrics.skillName ?? "skill",
+      })
+    }
+    return t("rsi.proactive.metrics.window", {
+      runs: opp.metrics.occurrences.toLocaleString(localeTag()),
+      signals: opp.metrics.signals.toLocaleString(localeTag()),
+      friction: opp.metrics.frictionCount.toLocaleString(localeTag()),
+    })
+  })
+
+  return (
+    <article
+      class="rsi-evolution-bubble rsi-proactive-bubble"
+      data-ui="rsi-proactive-bubble"
+      data-scenario={props.opportunity.id}
+      data-preview={props.opportunity.preview ? "true" : "false"}
+      data-exiting={exiting() ? "true" : "false"}
+      role="status"
+    >
+      <span class="rsi-bubble-sheen" aria-hidden="true" />
+      <div class="rsi-proactive-bubble__layout">
+        <BubbleScenarioMotif motif={spec().motif} />
+        <div class="rsi-proactive-bubble__content">
+          <div class="rsi-evolution-bubble-head">
+            <div class="rsi-evolution-bubble-badges">
+              <Badge tone={spec().tone} size="sm">
+                {t(spec().badgeKey)}
+              </Badge>
+              <Show when={props.opportunity.preview}>
+                <Badge tone="neutral" size="sm">
+                  {t("rsi.proactive.preview_badge")}
+                </Badge>
+              </Show>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              tone="neutral"
+              data-ui="rsi-proactive-dismiss"
+              onClick={finishDismiss}
+            >
+              {t("rsi.proactive.dismiss")}
+            </Button>
+          </div>
+          <strong class="rsi-evolution-bubble-title">{t(spec().titleKey)}</strong>
+          <p class="rsi-evolution-bubble-notes-body">{t(spec().bodyKey)}</p>
+          <span class="rsi-genome-stat-meta">{metricLine()}</span>
+          <Show when={errorText()}>
+            <Feedback tone="error">{errorText()}</Feedback>
+          </Show>
+          <div class="rsi-evolution-bubble-actions">
+            <Button
+              type="button"
+              size="sm"
+              variant="solid"
+              tone="accent"
+              disabled={busy()}
+              data-ui="rsi-proactive-primary-action"
+              onClick={() => void runPrimaryAction()}
+            >
+              {t(spec().primaryActionKey)}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              tone="neutral"
+              disabled={busy()}
+              data-ui="rsi-proactive-open-dock"
+              onClick={openInDock}
+            >
+              {t(spec().secondaryActionKey)}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </article>
+  )
+}
 
 function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   const [index, setIndex] = createSignal(props.items.length - 1)
   const item = () => props.items[index()]!
   const [busy, setBusy] = createSignal(false)
+  const [exiting, setExiting] = createSignal(false)
   const [notice, setNotice] = createSignal("")
   const [history, setHistory] = createSignal(false)
   const [full, setFull] = createSignal(false)
   const [comparison, setComparison] = createSignal<{ commitSha: string; baseCommitSha: string }>()
+  let exitTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(exitTimer))
+
+  function animatedDismiss(events: RsiEvent[]) {
+    if (exiting()) return
+    setExiting(true)
+    exitTimer = setTimeout(() => {
+      dismissRsiEvents(events)
+    }, BUBBLE_EXIT_MS)
+  }
+
   const [overview, { refetch }] = createResource(
     () => (history() ? item() : null),
     (e) => fetchRsiOverview({ ...e.scope, authority: captureApiAuthority() }),
@@ -77,7 +300,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
         await promoteRsiCommit({ ...target, stagedOperationID: e.operationID, candidateCommit: e.generationCommit })
       if (action === "reject" && e.operationID) await cancelRsiOperation(e.operationID, target)
       wakeInbox()
-      if (action === "rollback") dismissRsiEvents([e])
+      if (action === "rollback") animatedDismiss([e])
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setNotice(t("rsi.operation.refresh"))
@@ -89,7 +312,13 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
     }
   }
   return (
-    <article class="rsi-evolution-bubble" data-action={item().kind} role="status">
+    <article
+      class="rsi-evolution-bubble"
+      data-action={item().kind}
+      data-exiting={exiting() ? "true" : "false"}
+      role="status"
+    >
+      <span class="rsi-bubble-sheen" aria-hidden="true" />
       <div class="rsi-evolution-bubble-head">
         <div class="rsi-evolution-bubble-badges">
           <Badge tone={pinned(item()) ? "warn" : "ok"}>{label()}</Badge>
@@ -99,7 +328,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           </Show>
         </div>
         <Show when={item().kind !== "stage"}>
-          <Button size="sm" variant="ghost" tone="neutral" onClick={() => dismissRsiEvents(props.items)}>
+          <Button size="sm" variant="ghost" tone="neutral" onClick={() => animatedDismiss(props.items)}>
             {pinned(item()) ? t("rsi.event.ack") : t("common.close")}
           </Button>
         </Show>
@@ -217,9 +446,14 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           size="sm"
           variant="ghost"
           tone="neutral"
+          data-ui="rsi-bubble-open-dock"
           onClick={() => {
-            const dir = item().scope.scope === "project" ? activeProjectDirectory() : ""
-            void openConfigDialog(dir ? { tab: "rsi", projectDirectory: dir } : "rsi")
+            const dir = item().scope.scope === "project" ? activeProjectDirectory().trim() : ""
+            void openRsiDock({
+              scope: item().scope.scope,
+              projectDirectory: dir || undefined,
+              subTab: "generations",
+            })
           }}
         >
           {t("rsi.bubble.open_genome")}
@@ -230,26 +464,62 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
       </Show>
       <Show when={history() && !overview.error && !overview.loading && overview()}>
         {(data) => (
-          <RsiLineageView
-            pointer={item().scope.scope === "global" ? data().global : data().project!}
-            lineage={data().lineage}
-            focus={item().deploymentAfter?.activationID}
-            compare={(commitSha, baseCommitSha) => {
-              setComparison({ commitSha, baseCommitSha })
-              setFull(true)
-            }}
-            refresh={() => void refetch()}
-          />
+          <div class="rsi-bubble-lineage-drawer">
+            <RsiLineageView
+              pointer={item().scope.scope === "global" ? data().global : data().project!}
+              lineage={data().lineage}
+              focus={item().deploymentAfter?.activationID}
+              compare={(commitSha, baseCommitSha) => {
+                setComparison({ commitSha, baseCommitSha })
+                setFull(true)
+              }}
+              refresh={() => void refetch()}
+            />
+          </div>
         )}
       </Show>
     </article>
   )
 }
+
 export function RsiEvolutionBubbleHost() {
+  const connection = createMemo(() => connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status)
+  const online = () => connection() === "online"
+
+  // Single lightweight background observer keeping sidebar/header badges and
+  // work-time proactive suggestion bubbles synced to real Gateway facts.
+  let observerSequence = 0
+  createEffect(() => {
+    if (!online()) {
+      syncLiveProactiveOverview(null, "global", "")
+      return
+    }
+    const dir = activeProjectDirectory().trim()
+    const preferredScope = dir ? "project" : "global"
+    rsiRevision()
+    const seq = ++observerSequence
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    void fetchRsiOverview({
+      scope: preferredScope,
+      directory: dir || undefined,
+      authority,
+      signal: controller.signal,
+    })
+      .then((overview) => {
+        if (seq !== observerSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+        syncLiveProactiveOverview(overview, preferredScope, dir)
+      })
+      .catch(() => {})
+  })
+
   const critical = createMemo(() => rsiInbox().items.filter(pinned))
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
+  const proactive = createMemo(() => activeProactiveOpportunity())
+
   return (
-    <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length}>
+    <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length || proactive()}>
       <section class="rsi-evolution-bubble-stack" aria-label={t("rsi.bubble.region_label")}>
         <Show when={rsiSyncError()}>
           <div class="rsi-evolution-bubble">{t("rsi.event.retry")}</div>
@@ -257,6 +527,7 @@ export function RsiEvolutionBubbleHost() {
         <Show when={rsiInbox().gap}>
           {(gap) => (
             <div class="rsi-evolution-bubble">
+              <span class="rsi-bubble-sheen" aria-hidden="true" />
               <strong>
                 {t("rsi.event.gap", {
                   from: gap().from.toLocaleString(localeTag()),
@@ -277,7 +548,7 @@ export function RsiEvolutionBubbleHost() {
                 tone="accent"
                 onClick={() => {
                   acknowledgeGap()
-                  void openConfigDialog("rsi")
+                  void openRsiDock({ scope: "global", subTab: "generations" })
                 }}
               >
                 {t("rsi.bubble.open_genome")}
@@ -291,6 +562,9 @@ export function RsiEvolutionBubbleHost() {
           </aside>
         </Show>
         <For each={groups()}>{(items) => <EvolutionBubbleCard items={items} />}</For>
+        <Show when={proactive()} keyed>
+          {(opportunity) => <ProactiveBubbleCard opportunity={opportunity} />}
+        </Show>
       </section>
     </Show>
   )

@@ -1,5 +1,8 @@
 import { ProviderError } from "@/provider/error"
 import { redactInlinePayloads } from "@/util/inline-base64"
+import { inlineCredential } from "@/util/inline-credential"
+
+const inlineCredentials = new RegExp(inlineCredential.source, "g")
 
 /**
  * Single credential, private-key, and inline-payload sanitizer shared by
@@ -15,7 +18,7 @@ export function sanitizeMemoryText(input: string): string {
     /\b(password|passwd|pwd|token|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|private[_ -]?key|credential)s?(["']?\s*[:=]\s*["']?)([^\s,;"'}]+)/gi,
     "$1$2<redacted>",
   )
-  return value
+  return value.replace(inlineCredentials, "<redacted>")
 }
 
 /**

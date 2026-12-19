@@ -37,7 +37,8 @@ export namespace FrictionCollector {
     }
     const center = median(stable),
       mad = median(stable.map((x) => Math.abs(x - center)))
-    if (group.slice(-3).every((x) => center - x.ratio >= 0.15 && center - x.ratio > 3 * mad))
+    // Ratios are in [0,1]. Subtraction can round an exact 15-point drop down.
+    if (group.slice(-3).every((x) => center - x.ratio >= 0.15 - Number.EPSILON && center - x.ratio > 3 * mad + Number.EPSILON))
       return {
         center,
         mad,

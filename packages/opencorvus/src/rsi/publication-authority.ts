@@ -418,6 +418,15 @@ export namespace RsiPublicationAuthority {
         activate(db, ctx, scope, dest?.commit_sha ?? "factory", expected, dest?.recovery_id ?? null)
       })
     }
+    // Skills in the deployed layer are already active. Acknowledging that fact
+    // needs the deployment fence, but no model, proposal or new generation.
+    if (op.kind === "skill" && req.action === "activate") {
+      return publish(ctx, "noop", (db, { expected }) => {
+        if (!tree(scope, expected.commitSha).has(`skills/${req.skillName}/SKILL.md`))
+          throw new RsiDomainError("generation_not_found")
+        Store.finish(db, op, "noop", "no_changes")
+      })
+    }
     const { globalBase, policy, repo_path, daily_micro } = Database.use((db) => {
       assertDeployment(db, req.expected)
       return { globalBase: deployment(db, "global")!, ...pointer(db, scopeKey) }

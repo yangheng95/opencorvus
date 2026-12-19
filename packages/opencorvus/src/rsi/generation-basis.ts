@@ -174,6 +174,11 @@ export function prepareCandidate(input: {
       assertPolicyNarrowing(before.policy, after.policy, limits)
     const behavior = computeChangedAssets(before.files, after.files)
     const review = InvariantVerifier.checkInstructions(before.files, after.files)
+    // Compilation folds the selected family into prompts/ and omits inactive slices.
+    if ([...tree.keys()].some((key) => key.startsWith("overrides/models/"))) {
+      for (const pair of InvariantVerifier.checkInstructions(active, tree))
+        if (!review.includes(pair)) review.push(pair)
+    }
     const effectiveTier = Math.max(
       physical.maxRequiredTier,
       behavior.maxRequiredTier,

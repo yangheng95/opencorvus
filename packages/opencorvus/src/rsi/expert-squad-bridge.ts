@@ -1,25 +1,8 @@
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
-import { ProjectInstanceContext } from "@/project/instance-context"
-import { Project } from "@/project/project"
+import { resolveGenomeProjectID as resolveProjectID } from "./project-identity"
 import { EffectiveGenome, type ResolvedGenomeExpertSquad } from "./effective-genome"
 import { GenomeTreeCache } from "./tree-cache"
 import { RsiDomainError } from "./types"
-
-function resolveProjectID(projectDirectory?: string): string | null {
-  try {
-    const active = ProjectInstanceContext.tryUse()
-    if (active) {
-      if (!projectDirectory) return active.project.id
-      if (Project.samePath(active.directory, projectDirectory) || Project.samePath(active.project.worktree, projectDirectory)) {
-        return active.project.id
-      }
-    }
-    if (!projectDirectory) return null
-    return Project.findByRegisteredDirectory(projectDirectory)?.project.id ?? null
-  } catch {
-    return null
-  }
-}
 
 function hasActiveGenomeLayer(projectID: string | null): boolean {
   if (GenomeTreeCache.isFactoryMode()) return false

@@ -4,8 +4,19 @@ import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } f
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { activeProjectDirectory } from "../../services/project-directory"
-import { switchConfigTab } from "../../services/config-dialog-control"
-import { dialogStore } from "../../store/dialog"
+import { openConfigDialog } from "../../services/config-dialog-control"
+import {
+  liveProactiveOpportunities,
+  RSI_PROACTIVE_SCENARIOS,
+  syncLiveProactiveOverview,
+  triggerProactivePreview,
+} from "../../services/rsi-proactive-bubbles"
+import {
+  rsiDockNavigation,
+  rsiDockOpen,
+  rsiProactiveBubblesEnabled,
+  setRsiProactiveBubblesEnabled,
+} from "../../store/rsi-dock"
 import {
   applyRsiSkillAction,
   editRsiAsset,
@@ -51,6 +62,7 @@ import { matchesSearchTerms } from "../../services/text-search"
 import { localeTag, t } from "../../utils/i18n"
 import { Badge, type BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
+import { Disclosure } from "../ui/Disclosure"
 import { Feedback } from "../ui/Feedback"
 import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
@@ -364,8 +376,7 @@ export default function RsiGenomePanel() {
   const {
     overviewState, readyData, activePointer, effectiveScope, setScope, refresh,
     busyAction, actionBanner, setActionBanner, runAction, identity, setLearning, curate,
-  } = createRsiControl(projectDirectory)
-  if (projectDirectory() && dialogStore.config.rsiProjectDirectory === projectDirectory()) setScope("project")
+  } = createRsiControl(projectDirectory, rsiDockOpen)
   const [subTab, setSubTab] = createSignal<SubTab>("skills")
   const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
   const [selectedModules, setSelectedModules] = createSignal<RsiAssetKind[]>([...ALL_MODULES])
@@ -378,6 +389,7 @@ export default function RsiGenomePanel() {
   const [saving, setSaving] = createSignal<string>()
   let editorView: RsiViewIdentity | undefined
   let logsSequence = 0
+  let lastHandledNavNonce = 0
   const [expandedLogIds, setExpandedLogIds] = createSignal<Record<string, boolean>>({})
   const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
   const budgetKey = () => draftKey(view(0), "dailyBudgetUsd")
@@ -708,6 +720,31 @@ export default function RsiGenomePanel() {
     }
   })
 
+  createEffect(() => {
+    const data = readyData()
+    if (!data) return
+    syncLiveProactiveOverview(data, effectiveScope(), projectDirectory())
+  })
+
+  createEffect(() => {
+    const nav = rsiDockNavigation()
+    if (!nav || nav.nonce === lastHandledNavNonce) return
+    lastHandledNavNonce = nav.nonce
+    const currentDir = projectDirectory()
+    if (nav.scope === "project" && currentDir && (!nav.projectDirectory || nav.projectDirectory === currentDir)) {
+      switchScope("project")
+    } else if (nav.scope === "global") {
+      switchScope("global")
+    }
+    if (nav.subTab) setSubTab(nav.subTab)
+    if (nav.assetPath) {
+      setSubTab("assets")
+      openAssetEditor(nav.assetPath)
+    }
+  })
+
+  const liveScenarioIDs = createMemo(() => new Set(liveProactiveOpportunities().map((item) => item.id)))
+
   return (
     <SettingsPanel class="rsi-genome-panel" data-ui="rsi-genome-panel">
       <section class="rsi-command" aria-label={t("rsi.header_title")}>
@@ -932,8 +969,8 @@ export default function RsiGenomePanel() {
         )}
       </Show>
 
-      <Show when={readyData() && activePointer() && activeInventory()}>
-        {(_) => {
+      <Show when={Boolean(readyData() && activePointer() && activeInventory())}>
+        {(() => {
           const pointer = () => activePointer()!
           const inventory = () => activeInventory()!
           const data = () => readyData()!
@@ -1395,6 +1432,84 @@ export default function RsiGenomePanel() {
                 </SettingsSurface>
               </SettingsGroup>
 
+              <Disclosure.Root
+                class="rsi-qualification-disclosure rsi-proactive-cues-disclosure"
+                variant="surface"
+                size="md"
+                data-ui="rsi-proactive-cues"
+              >
+                <Disclosure.Trigger indicatorPosition="end" class="rsi-qualification-trigger">
+                  <span class="rsi-qualification-trigger__title">
+                    <Icon name="mission" size="standard" />
+                    <span>{t("rsi.proactive.panel_title")}</span>
+                    <Show when={liveScenarioIDs().size > 0}>
+                      <Badge tone="accent" size="sm">
+                        {liveScenarioIDs().size.toLocaleString(localeTag())}
+                      </Badge>
+                    </Show>
+                  </span>
+                </Disclosure.Trigger>
+                <Disclosure.Content class="rsi-qualification-body">
+                  <div class="rsi-proactive-cues-head">
+                    <div class="rsi-proactive-cues-copy">
+                      <strong>{t("rsi.proactive.enable_label")}</strong>
+                      <span class="rsi-genome-stat-meta">{t("rsi.proactive.enable_description")}</span>
+                    </div>
+                    <Switch
+                      checked={rsiProactiveBubblesEnabled()}
+                      data-ui="rsi-proactive-bubbles-toggle"
+                      aria-label={t("rsi.proactive.enable_label")}
+                      onChange={setRsiProactiveBubblesEnabled}
+                    />
+                  </div>
+                  <div class="rsi-proactive-scenario-grid">
+                    <For each={RSI_PROACTIVE_SCENARIOS}>
+                      {(scenario) => {
+                        const detected = () => liveScenarioIDs().has(scenario.id)
+                        return (
+                          <div
+                            class="rsi-proactive-scenario-card"
+                            data-scenario={scenario.id}
+                            data-detected={String(detected())}
+                          >
+                            <div class="rsi-proactive-scenario-card__head">
+                              <span class="rsi-proactive-scenario-card__badge-group">
+                                <Badge tone={detected() ? scenario.tone : "neutral"} size="sm">
+                                  {t(scenario.badgeKey)}
+                                </Badge>
+                                <Show when={detected()}>
+                                  <Badge tone="ok" size="sm">
+                                    {t("rsi.proactive.live_detected")}
+                                  </Badge>
+                                </Show>
+                              </span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                tone="neutral"
+                                data-ui={`rsi-preview-scenario-${scenario.id}`}
+                                onClick={() =>
+                                  triggerProactivePreview(scenario.id, {
+                                    scope: effectiveScope(),
+                                    projectDirectory: projectDirectory(),
+                                  })
+                                }
+                              >
+                                <Icon name="run" size="compact" />
+                                <span>{t("rsi.proactive.preview_animation")}</span>
+                              </Button>
+                            </div>
+                            <strong class="rsi-proactive-scenario-card__title">{t(scenario.titleKey)}</strong>
+                            <p class="rsi-genome-item-summary">{t(scenario.bodyKey)}</p>
+                          </div>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Disclosure.Content>
+              </Disclosure.Root>
+
               <Show when={data().project}>
                 <RsiQualification
                   sources={data().replaySources}
@@ -1635,7 +1750,7 @@ export default function RsiGenomePanel() {
                                       variant="ghost"
                                       tone="accent"
                                       data-ui={`rsi-squad-open-catalog-${squad.id}`}
-                                      onClick={() => switchConfigTab("expert-squad")}
+                                      onClick={() => void openConfigDialog("expert-squad")}
                                     >
                                       {t("rsi.expert_squad.open_catalog")}
                                     </Button>
@@ -2066,11 +2181,16 @@ export default function RsiGenomePanel() {
                                           variant="outline"
                                           tone="neutral"
                                           onClick={() => {
-                                            const asset = latest()
-                                            editorView = view(++assetRequestSeq)
-                                            setAssetState({ status: "ready", asset })
+                                            const latestAsset = latest()
+                                            const baseView = view(++assetRequestSeq)
+                                            editorView = {
+                                              ...baseView,
+                                              activationID: latestAsset.deployment.activationID,
+                                              revision: latestAsset.deployment.revision,
+                                            }
+                                            setAssetState({ status: "ready", asset: latestAsset })
                                             setConflict()
-                                            rememberDraft(asset)
+                                            rememberDraft(latestAsset)
                                           }}
                                         >
                                           {t("rsi.draft.reviewed")}
@@ -2381,7 +2501,7 @@ export default function RsiGenomePanel() {
               </SettingsGroup>
             </>
           )
-        }}
+        })()}
       </Show>
     </SettingsPanel>
   )

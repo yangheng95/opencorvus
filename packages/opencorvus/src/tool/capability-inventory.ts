@@ -36,6 +36,7 @@ export namespace ToolCapabilityInventory {
           readonly: item.spec.readonly,
           timeout_ms: item.spec.timeout_ms,
           parameters: item.spec.parameters,
+          code: item.code,
         }),
       )
       digest.update("\0")

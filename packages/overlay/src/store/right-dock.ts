@@ -1,6 +1,7 @@
 import { batch, createSignal } from "solid-js"
 import type { FileEditorTarget } from "../services/file-workbench"
 import type { RightDockArtifactEntry } from "../services/right-dock-artifact"
+import { setRsiDockOpenState } from "./rsi-dock"
 
 export type RightDockPanel =
   | "explorer"
@@ -130,6 +131,7 @@ export function openRightDockSplitTab(tabID: string): boolean {
     const other = tabs.find((tab) => tab.id !== tabID)
     if (!other) return false
     batch(() => {
+      setRsiDockOpenState(false)
       setRightDockOpen(true)
       setRightDockActiveTabID(other.id)
       setRightDockSplitTabID(tabID)
@@ -137,6 +139,7 @@ export function openRightDockSplitTab(tabID: string): boolean {
     return true
   }
   batch(() => {
+    setRsiDockOpenState(false)
     setRightDockOpen(true)
     if (!activeID) {
       const firstOther = tabs.find((tab) => tab.id !== tabID)
@@ -182,6 +185,7 @@ export function isRightDockPanelOpen(panel: RightDockPanel): boolean {
 
 export function setRightDockVisible(open: boolean): void {
   batch(() => {
+    if (open) setRsiDockOpenState(false)
     setRightDockOpen(open)
     if (!open) {
       setRightDockExpandedSignal(false)
@@ -197,7 +201,10 @@ export function toggleRightDockVisible(): void {
 
 export function setRightDockExpanded(expanded: boolean): void {
   batch(() => {
-    if (expanded) setRightDockOpen(true)
+    if (expanded) {
+      setRsiDockOpenState(false)
+      setRightDockOpen(true)
+    }
     setRightDockExpandedSignal(expanded)
   })
 }
@@ -221,7 +228,10 @@ export function openRightDockTab(tab: RightDockTab, options?: { reveal?: boolean
   const prevActive = rightDockActiveTabID()
   const prevSplit = rightDockSplitTabID()
   batch(() => {
-    if (reveal) setRightDockOpen(true)
+    if (reveal) {
+      setRsiDockOpenState(false)
+      setRightDockOpen(true)
+    }
     setRightDockTabs((current) => {
       if (current.some((item) => item.id === tab.id)) return current
       return normalizeTabPartition([...current, tab])
@@ -265,6 +275,7 @@ export function selectRightDockTabByIndex(index: number): string | null {
   const target = tabs[index]
   if (!target) return null
   batch(() => {
+    setRsiDockOpenState(false)
     setRightDockOpen(true)
     selectRightDockTab(target.id)
   })

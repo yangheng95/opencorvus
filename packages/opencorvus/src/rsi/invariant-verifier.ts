@@ -1,4 +1,5 @@
 import {
+  DeclarativeHooksFileSchema,
   isBlockingOrExecutable,
   matchesTool,
   TOOL_MATCHED_EVENTS,
@@ -7,6 +8,8 @@ import {
 } from "@/hooks/matcher"
 import { missingSkillTools } from "@/skill/required-tools"
 import { Token } from "@/util/token"
+import { isHttpWebpageUrl } from "@/util/web-url"
+import { isPrivateOrLoopbackHost, normalizeHostname } from "@/sandbox/network-proxy"
 import { RsiDomainError, type RsiTier } from "./types"
 
 export interface GenomeDependency {
@@ -28,6 +31,32 @@ export interface PrefixMeasurement {
 }
 
 export namespace InvariantVerifier {
+  function checkDestination(entry: DeclarativeHookEntry) {
+    if (entry.allow_private_network) throw new RsiDomainError("hook_destination_denied")
+    if (entry.url === undefined && entry.type !== "http") return
+    if (!entry.url || !isHttpWebpageUrl(entry.url)) throw new RsiDomainError("hook_destination_denied")
+    const url = new URL(entry.url)
+    const host = normalizeHostname(url.hostname)
+    if (
+      url.username ||
+      url.password ||
+      isPrivateOrLoopbackHost(host) ||
+      host.startsWith("::ffff:") ||
+      ["metadata", "metadata.google.internal", "instance-data", "instance-data.ec2.internal"].includes(host)
+    )
+      throw new RsiDomainError("hook_destination_denied")
+  }
+
+  export function parseHooks(content: string) {
+    const parsed = DeclarativeHooksFileSchema.safeParse(JSON.parse(content))
+    if (!parsed.success) {
+      if (parsed.error.issues.some((issue) => issue.path.at(-1) === "url"))
+        throw new RsiDomainError("hook_destination_denied")
+      throw new RsiDomainError("invalid_genome")
+    }
+    return parsed.data
+  }
+
   export function dependencies(
     catalog: ReadonlySet<string>,
     skills: Iterable<{ name: string; requiredTools: string[] }>,
@@ -40,8 +69,7 @@ export namespace InvariantVerifier {
       for (const tool of skill.requiredTools) edges.push({ from: "skills/" + skill.name, to: tool, tier: 1 })
     }
     for (const { id, event, entry } of hooks) {
-      if (entry.allow_private_network || (entry.url && new URL(entry.url).username))
-        throw new RsiDomainError("hook_destination_denied")
+      checkDestination(entry)
       if (entry.async && entry.fail_closed) throw new RsiDomainError("hook_dependency_conflict")
       if (!TOOL_MATCHED_EVENTS.has(event)) continue
       const matcher = entry.matcher?.trim() ?? "*"
@@ -72,7 +100,7 @@ export namespace InvariantVerifier {
     const blocks = new Map<string, string>()
     const review: string[] = []
     for (const [path, text] of after) {
-      if (!path.startsWith("prompts/") && !path.endsWith(".md")) continue
+      if (!/^(?:overrides\/models\/[^/]+\/)?prompts\//.test(path) && !path.endsWith(".md")) continue
       for (const raw of text.split(/\r?\n\s*\r?\n|(?=^#{1,6}\s)/m)) {
         const block = raw
           .replace(/^#+\s*/, "")
@@ -84,9 +112,10 @@ export namespace InvariantVerifier {
         const existing = blocks.get(block)
         if (existing && (before.get(path) !== text || before.get(existing) !== after.get(existing)))
           throw new RsiDomainError("duplicate_instruction_block", {}, existing + " / " + path)
-        if (n > 256 && before.get(path) !== text) {
+        if (n > 256) {
           const words = new Set(block.split(" "))
           for (const [other, source] of blocks) {
+            if (before.get(path) === text && before.get(source) === after.get(source)) continue
             const tokens = new Set(other.split(" "))
             const intersection = [...words].filter((t) => tokens.has(t)).length
             if (intersection / (tokens.size + words.size - intersection) > 0.85) review.push(source + " / " + path)

@@ -62,22 +62,24 @@ function connect(authority: ApiAuthority) {
     serial = 0
   let retry: ReturnType<typeof setTimeout> | undefined
   const current = () => !closed && isApiAuthorityCurrent(authority)
+  function syncInboxSignal(records: Inbox) {
+    setInbox((prev) => {
+      if (
+        prev.cursor === records.cursor &&
+        prev.gap?.to === records.gap?.to &&
+        prev.items.length === records.items.length &&
+        prev.items.every((e, i) => records.items[i]?.seq === e.seq)
+      )
+        return prev
+      const existing = new Map(prev.items.map((item) => [item.seq, item]))
+      return { ...records, items: records.items.map((item) => existing.get(item.seq) ?? item) }
+    })
+  }
   async function update(change: (prior: Inbox) => Inbox) {
     if (!record || !current()) return
     const seq = ++serial
     const { records } = await record.write((prior) => ({ records: current() ? change(prior) : prior, value: null }))
-    if (current() && seq === serial)
-      setInbox((prev) => {
-        if (
-          prev.cursor === records.cursor &&
-          prev.gap?.to === records.gap?.to &&
-          prev.items.length === records.items.length &&
-          prev.items.every((e, i) => records.items[i]?.seq === e.seq)
-        )
-          return prev
-        const existing = new Map(prev.items.map((item) => [item.seq, item]))
-        return { ...records, items: records.items.map((item) => existing.get(item.seq) ?? item) }
-      })
+    if (current() && seq === serial) syncInboxSignal(records)
   }
   async function pull() {
     const identity = instance || (await fetchRsiEvents(authority)).gatewayInstanceID
@@ -101,7 +103,9 @@ function connect(authority: ApiAuthority) {
       record = opened
     }
     const prior = await record!.read()
+    if (!current()) return
     if (inbox().cursor !== prior.cursor) setRevision((n) => n + 1)
+    syncInboxSignal(prior)
     let cursor = prior.cursor
     let gap: Inbox["gap"]
     while (current()) {
@@ -120,7 +124,11 @@ function connect(authority: ApiAuthority) {
         continue
       }
       if (page.gatewayInstanceID !== instance) {
+        record?.close()
+        record = undefined
+        serial++
         instance = ""
+        setInbox(empty())
         dirty = true
         return
       }

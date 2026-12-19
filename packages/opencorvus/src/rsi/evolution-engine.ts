@@ -11,6 +11,7 @@ import { FactoryGenomeAssets } from "./factory-assets"
 import { criticContracts, type Reason } from "./meta-regression-suite"
 import { Database } from "@/storage/db"
 import { QualityDiversity } from "./quality-diversity"
+import { evolutionPolicy, pointer as readPointer } from "./operator-policy"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { developmentEvidence } from "./trace-projection"
 import {
@@ -136,8 +137,14 @@ export namespace RsiEvolutionEngine {
     abort: AbortSignal,
     modelFamily: string,
   ): Promise<Proposal | null> {
-    const { scope, projectID, maxTier, targetModules, curation } = input
+    const { scope, projectID, maxTier, curation } = input
     const pointer = await GenomeRepository.ensureInitialized(input)
+    const operator = Database.use((db) => readPointer(db, pointer.scopeKey))
+    const policy = evolutionPolicy(operator.policy, operator.daily_micro,
+      EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true }))
+    const targetModules = policy.allowedModules.filter((kind) => !input.targetModules || input.targetModules.includes(kind))
+    if (!targetModules.length || (input.mode === "prune" && !targetModules.includes("skill")))
+      throw new RsiDomainError("module_scope_exceeded")
     let searchParent = input.expected.commitSha
     const proposal = await (async () => {
       if (input.mode === "prune") return prune(input)
@@ -154,6 +161,7 @@ export namespace RsiEvolutionEngine {
         const [source] = evidence
         if (!source) return null
         const result = await SkillCrystallizer.propose({
+          allowedModules: targetModules,
           projectID,
           sessionID: source.sessionID,
           filterSessionID: input.sessionID,
@@ -188,7 +196,7 @@ export namespace RsiEvolutionEngine {
       ...proposal,
       searchParent,
       maxTier,
-      targetModules: targetModules ?? RsiAssetKindSchema.options,
+      targetModules,
       evidenceRefs: "evidenceRefs" in proposal ? (proposal.evidenceRefs ?? []) : [],
     }
   }

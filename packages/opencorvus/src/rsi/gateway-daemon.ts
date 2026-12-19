@@ -88,6 +88,7 @@ export namespace GatewayRsiDaemon {
     Store.start()
     startup = GenomeRepository.ensureInitialized({ scope: "global" })
       .then(async () => {
+        if (shutdown) return
         await RsiRecovery.scan(resume)
         applyRsiRetention()
         await reclaimReplayWorkspaces()
@@ -103,7 +104,8 @@ export namespace GatewayRsiDaemon {
   let tick: Promise<{ ran: boolean; reason?: string }> | undefined
   export async function stop(): Promise<void> {
     if (shutdown) return shutdown
-    shutdown = drain().finally(() => {
+    // Publish the admission fence before abort listeners can re-enter.
+    shutdown = Promise.resolve().then(drain).finally(() => {
       shutdown = undefined
     })
     await shutdown
@@ -133,9 +135,11 @@ export namespace GatewayRsiDaemon {
   }
 
   export async function runScheduledMaintenance(): Promise<{ ran: boolean; reason?: string }> {
+    if (shutdown) throw new RsiDomainError("provider_unavailable")
     if (tick) return { ran: false, reason: "already_running_in_process" }
     tick = withRsiLease("daemon", "global", async (fence) => {
       await RsiRecovery.scan(resume)
+      if (shutdown) return { ran: false, reason: "provider_unavailable" }
       applyRsiRetention()
       const projectScopes = Database.use((db) =>
         db.all<{ projectID: string }>(querySQL`
@@ -163,6 +167,7 @@ export namespace GatewayRsiDaemon {
         else lastReason = outcome.readiness.reason
       }
       const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
+      if (shutdown) return { ran: false, reason: "provider_unavailable" }
       if (!globalPtr.factoryMode && globalPtr.autoEvolveEnabled) {
         const pruneCandidate = hasDuePruneCandidate(globalPtr)
         const outcome = Database.immediateTransaction((db) => {
@@ -370,6 +375,7 @@ export namespace GatewayRsiDaemon {
     )
   }
   export async function submit(kind: string, request: Command, wait = false) {
+    if (shutdown) throw new RsiDomainError("provider_unavailable")
     if (request.scope === "project" && !request.projectID?.trim()) throw new RsiDomainError("project_identity_required")
     if (request.projectID && request.projectID !== request.projectID.trim()) throw new RsiDomainError("invalid_request")
     if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")

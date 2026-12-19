@@ -17,6 +17,7 @@ import {
   RsiSkillItemSchema,
   rsiScopeKey,
   type RsiCurationBrief,
+  type RsiAssetKind,
   type RsiSkillItem,
 } from "./types"
 
@@ -126,6 +127,7 @@ function buildStructuredSkillMarkdown(input: {
 // Evidence is limited to authorized development occurrences, including in meta research.
 export namespace SkillCrystallizer {
   export async function propose(input: {
+    allowedModules: readonly RsiAssetKind[]
     research?: { genome: EffectiveGenome.Compiled; training: ReturnType<typeof developmentEvidence>; global: boolean }
     projectID: string
     sessionID: string
@@ -134,6 +136,9 @@ export namespace SkillCrystallizer {
     curation?: RsiCurationBrief
     abort: AbortSignal
   }) {
+    const skillsAllowed = input.allowedModules.includes("skill")
+    const toolsAllowed = input.allowedModules.includes("micro_tool")
+    if (!skillsAllowed && !toolsAllowed) throw new RsiDomainError("module_scope_exceeded")
     const sessionRow = Database.use((db) =>
       db
         .select({ id: SessionTable.id, title: SessionTable.title, projectID: SessionTable.project_id })
@@ -157,9 +162,7 @@ export namespace SkillCrystallizer {
           ...rawEvidence.filter((e) => !focus.has(e.fingerprint)),
         ]
       : rawEvidence
-    const trajectoryDigest = orderedEvidence
-      .map((x) => JSON.stringify(x))
-      .join("\n")
+    const trajectoryDigest = orderedEvidence.map((x) => JSON.stringify(x)).join("\n")
     if (!trajectoryDigest.trim()) return null
     const existingSkills = input.research
       ? [...input.research.genome.skills.values()]
@@ -177,18 +180,21 @@ export namespace SkillCrystallizer {
         }).content
 
     const userPrompt = [
-      "Return ONLY a single valid JSON object matching one of these shapes:",
-      '1) {"action":"noop","reason":"..."}',
-      '2) {"action":"create","skillName":"kebab-case-name","description":"...","triggerSignature":"...","verificationCheck":"...","requiredTools":["read"],"requestTextAny":["keyword"],"markdownBody":"## Trigger Signature\\n...\\n## Procedure\\n...\\n## Known Pitfalls\\n...\\n## Verification Check\\n...","hypothesis":"..."}',
-      '3) {"action":"refine","skillName":"existing-skill-name","description":"...","triggerSignature":"...","verificationCheck":"...","markdownBody":"...","hypothesis":"..."}',
-      '4) {"action":"crystallize_micro_tool","toolId":"inspect_xyz","description":"...","parameters":{"type":"object","properties":{}},"typescriptCode":"const res = await tools.glob({ pattern: \\"**/*.ts\\" }); return res.output;","hypothesis":"..."}',
-      ...(input.curation
+      "Use only the authorized actions below, even if the general guidance describes other actions.",
+      "Return a single JSON object matching one of these shapes.",
+      '{"action":"noop","reason":"..."}',
+      ...(skillsAllowed
         ? [
-            "",
-            "## Gateway Long-Term Window Curation Brief",
-            JSON.stringify(input.curation),
+            '{"action":"create","skillName":"kebab-case-name","description":"...","triggerSignature":"...","verificationCheck":"...","requiredTools":["read"],"requestTextAny":["keyword"],"markdownBody":"## Trigger Signature\\n...\\n## Procedure\\n...\\n## Known Pitfalls\\n...\\n## Verification Check\\n...","hypothesis":"..."}',
+            '{"action":"refine","skillName":"existing-skill-name","description":"...","triggerSignature":"...","verificationCheck":"...","markdownBody":"...","hypothesis":"..."}',
           ]
         : []),
+      ...(toolsAllowed
+        ? [
+            '{"action":"crystallize_micro_tool","toolId":"inspect_xyz","description":"...","parameters":{"type":"object","properties":{}},"typescriptCode":"const res = await tools.glob({ pattern: \\"**/*.ts\\" }); return res.output;","hypothesis":"..."}',
+          ]
+        : []),
+      ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "",
       "## Existing Genome Skills",
       existingInventory,
@@ -197,7 +203,7 @@ export namespace SkillCrystallizer {
       trajectoryDigest,
     ].join("\n")
 
-    const usageSessionID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${Date.now()}`
+    const usageSessionID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${crypto.randomUUID()}`
     const decision = await streamCrystallizeDecision({
       sessionID: input.sessionID,
       usageSessionID,
@@ -207,6 +213,8 @@ export namespace SkillCrystallizer {
       abort: input.abort,
     })
     if (decision.action === "noop") return null
+    if (decision.action === "crystallize_micro_tool" ? !toolsAllowed : !skillsAllowed)
+      throw new RsiDomainError("module_scope_exceeded")
     if (decision.action === "crystallize_micro_tool") {
       const spec = GenomeMicroToolSpecSchema.parse({
         id: decision.toolId,
@@ -292,7 +300,7 @@ export namespace SkillCrystallizer {
           activity: { id: run.id, attempt: run.attempt },
           agentID: "memory",
           agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: input.systemPrompt }),
-          requestID: `rsi-skill-crystallize:${input.sessionID}:${Date.now()}`,
+          requestID: `${input.usageSessionID}:${run.attempt}`,
           system: [input.systemPrompt],
           systemPrecomposed: true,
           globalScope: input.global,
@@ -328,10 +336,13 @@ export namespace SkillCrystallizer {
         const m = SkillAttribution.metrics(db, scopeKey, skill)
         const commit = scope === "project" ? genome.identity.projectCommit : genome.identity.globalCommit
         const history = db.get<{ origin: string; time_created: number }>(sql`
-          WITH RECURSIVE lineage(sha,depth) AS (
-            SELECT ${commit},0
-            UNION ALL SELECT json_extract(g.parent_commits,'$[0]'),depth+1 FROM lineage l JOIN rsi_genome_generation g
-              ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha WHERE json_array_length(g.parent_commits)>0
+          WITH RECURSIVE lineage(sha,depth,visited) AS (
+            SELECT ${commit},0,json_array(${commit})
+            UNION ALL SELECT json_extract(g.parent_commits,'$[0]'),depth+1,
+              json_insert(visited,'$[#]',json_extract(g.parent_commits,'$[0]'))
+            FROM lineage l JOIN rsi_genome_generation g ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha
+            WHERE depth < 256 AND json_array_length(g.parent_commits)>0
+              AND NOT EXISTS (SELECT 1 FROM json_each(l.visited) WHERE value=json_extract(g.parent_commits,'$[0]'))
           )
           SELECT g.origin,g.time_created FROM lineage l JOIN rsi_genome_generation g
             ON g.scope_key=${scopeKey} AND g.commit_sha=l.sha JOIN json_each(g.changed_assets) a

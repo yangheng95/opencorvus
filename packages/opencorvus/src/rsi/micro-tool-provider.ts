@@ -4,7 +4,7 @@ import type { ExtensionDescriptor } from "@/runtime/extension-host"
 import { Tool } from "@/tool/tool"
 import { EffectiveGenome, type ResolvedGenomeMicroTool } from "./effective-genome"
 
-const ajv = new Ajv({ strict: false, allErrors: true })
+const ajv = new Ajv({ strict: false, allErrors: true, addUsedSchema: false })
 
 function zodSchemaWithAuthoritativeJsonSchema(rawSchema: Record<string, unknown>): z.ZodType<Record<string, unknown>> {
   const validate = ajv.compile(rawSchema)
@@ -85,7 +85,10 @@ export function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): To
     async execute(args: Record<string, unknown>, ctx) {
       const { RunScriptTool } = await import("@/tool/run-script")
       const scriptDef = await RunScriptTool.init({ agentID: ctx.agent, resultConsumer: "script" })
-      const wrappedCode = [`const args = Object.freeze(${JSON.stringify(args ?? {})});`, code].join("\n")
+      const payload = JSON.stringify(JSON.stringify(args ?? {}))
+        .replaceAll("\u2028", "\\u2028")
+        .replaceAll("\u2029", "\\u2029")
+      const wrappedCode = [`const args = Object.freeze(JSON.parse(${payload}));`, code].join("\n")
 
       const result = await scriptDef.execute(
         {

@@ -75,6 +75,10 @@ export namespace QualityDiversity {
    AND NOT EXISTS (SELECT 1 FROM rsi_budget_reservation b WHERE b.op_id=o.id AND b.state NOT IN ('settled','released'))
    AND NOT EXISTS(SELECT 1 FROM rsi_activation old JOIN rsi_activation next ON next.prior_id=old.id
     JOIN rsi_operation restore ON restore.id=next.id WHERE old.scope_key=o.scope_key AND old.commit_sha=o.commit_sha AND restore.kind IN ('rollback','circuit_break'))
+   AND NOT EXISTS (SELECT 1 FROM rsi_operation undo JOIN rsi_activation target
+     ON target.id=json_extract(undo.request,'$.revertedActivationID') AND target.scope_key=undo.scope_key
+     WHERE undo.kind='revert' AND undo.state IN ('activated','promoted') AND undo.scope_key=o.scope_key
+       AND target.commit_sha=o.commit_sha)
    ORDER BY p.rowid DESC`)
     for (const row of plans) {
       const f: FrozenPlan = JSON.parse(row.frozen)

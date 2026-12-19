@@ -9,6 +9,8 @@ import { FloatingStatusHud } from "./FloatingStatusHud"
 import { ProjectMemoryBanner } from "./ProjectMemoryBanner"
 import { ProviderDiscoveryBanner } from "./ProviderDiscoveryBanner"
 import { ChatHeaderRightDockToggle } from "./ChatHeaderRightDockToggle"
+import { ChatHeaderRsiDockToggle } from "./ChatHeaderRsiDockToggle"
+import { RsiRightDock } from "./RsiRightDock"
 import { ConversationAgentRail } from "./ConversationAgentRail"
 import { GoalDialogHost } from "./GoalDialogHost"
 import { Icon } from "./ui/Icon"
@@ -61,6 +63,7 @@ import { appStore } from "../store/app"
 import { cardTreeStore } from "../store/card-tree"
 import { dialogStore } from "../store/dialog"
 import { rightDockExpanded } from "../store/right-dock"
+import { rsiDockExpanded } from "../store/rsi-dock"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { prewarmCommandMenuSurface } from "../services/command-menu-surface"
 import type { AutomationRunSession } from "../services/automations"
@@ -829,7 +832,11 @@ export function App(props: AppProps) {
                 aria-valuenow="0"
                 tabIndex={0}
               />
-              <div class="workspace-main" id="workspaceMain" data-right-dock-expanded={String(rightDockExpanded())}>
+              <div
+                class="workspace-main"
+                id="workspaceMain"
+                data-right-dock-expanded={String(rightDockExpanded() || rsiDockExpanded())}
+              >
                 <div class="conversation-workspace" id="conversationWorkspace">
                   <section class="center-workbench" id="centerWorkbench" data-open="false">
                     <div class="center-workbench-body">
@@ -867,6 +874,7 @@ export function App(props: AppProps) {
                             />
                             <Show when={props.homeActive}>
                               <div class="chat-home-dock-toggle" data-ui="chat-home-dock-toggle">
+                                <ChatHeaderRsiDockToggle />
                                 <ChatHeaderRightDockToggle />
                               </div>
                             </Show>
@@ -958,6 +966,7 @@ export function App(props: AppProps) {
                                       onOpenRightDockAddMenu={props.onOpenRightDockAddMenu}
                                       trailingAction={
                                         <div id="solidChatHeaderRightDockToggle">
+                                          <ChatHeaderRsiDockToggle />
                                           <ChatHeaderRightDockToggle />
                                         </div>
                                       }
@@ -1104,6 +1113,27 @@ export function App(props: AppProps) {
                   aria-hidden="true"
                 >
                   {props.rightDock}
+                </aside>
+                <div
+                  class="rsi-dock-resizer"
+                  id="rsiDockResizer"
+                  data-open="false"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={t("rsi.dock.resize")}
+                  title={t("rsi.dock.resizer_hint")}
+                  aria-controls="rsiDock"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                />
+                <aside
+                  class="rsi-dock"
+                  id="rsiDock"
+                  data-open="false"
+                  aria-label={t("rsi.dock.aria_label")}
+                  aria-hidden="true"
+                >
+                  <RsiRightDock />
                 </aside>
               </div>
             </div>

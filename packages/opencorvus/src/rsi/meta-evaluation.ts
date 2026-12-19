@@ -186,6 +186,7 @@ export async function evaluateMeta(
         const source = frozen[(depth - 1) % frozen.length]!
         const response = useSkill
           ? await SkillCrystallizer.propose({
+              allowedModules: modules,
               projectID: source.projectID,
               sessionID: source.sessionID,
               abort: ctx.signal,

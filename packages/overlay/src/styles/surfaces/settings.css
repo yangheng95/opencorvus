@@ -1922,18 +1922,6 @@ button.mission-skill-item:focus-visible {
   line-height: var(--ui-line-height-normal);
 }
 
-.config-nav-standalone-region {
-  display: grid;
-  gap: var(--ui-gap-3xs);
-  padding-bottom: var(--ui-gap-md);
-  margin-bottom: var(--ui-gap-xs);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
-}
-
-.config-nav-standalone-region > .config-nav-group-title {
-  margin-top: var(--ui-gap-xs);
-}
-
 .config-nav-group-title {
   flex-shrink: 0;
   margin: var(--ui-gap-lg) 0 var(--ui-gap-xs);
@@ -6182,22 +6170,150 @@ button.release-notes-row:focus-visible {
   background: var(--surface-inset);
 }
 
-/* ── Live Workspace Evolution Bubble Stack ── */
+/* ── Dedicated Right-Dock Responsive Layout & Proactive Cues ── */
+
+.rsi-dock-body .rsi-genome-panel {
+  max-width: none;
+  gap: var(--ui-gap-lg);
+}
+
+.rsi-dock-body .rsi-genome-panel .s-group-body {
+  padding-inline: var(--ui-gap-md);
+}
+
+.rsi-dock-body .rsi-explorer-group .oc-tabs {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.rsi-proactive-cues-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+}
+
+.rsi-proactive-cues-copy {
+  display: grid;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+}
+
+.rsi-proactive-cues-copy > strong {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.rsi-proactive-scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(220px * var(--ui-scale)), 1fr));
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-proactive-scenario-card {
+  display: grid;
+  align-content: start;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface);
+  transition:
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.rsi-proactive-scenario-card[data-detected="true"] {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+}
+
+.rsi-proactive-scenario-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-proactive-scenario-card__badge-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-proactive-scenario-card__title {
+  color: var(--text-strong);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+@container rsi-dock-shell (max-width: 660px) {
+  .rsi-dock-body .rsi-kpi-grid,
+  .rsi-dock-body .rsi-proactive-scenario-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rsi-dock-body .rsi-genome-panel .s-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ui-gap-sm);
+  }
+
+  .rsi-dock-body .rsi-genome-panel .s-row-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .rsi-dock-body .rsi-trigger-controls {
+    justify-items: start;
+  }
+
+  .rsi-dock-body .rsi-advisory-card {
+    padding: var(--ui-gap-md);
+    gap: var(--ui-gap-md);
+  }
+
+  .rsi-dock-body .rsi-kpi-card {
+    padding: var(--ui-gap-md);
+  }
+
+  .rsi-dock-body .rsi-qualification-trigger {
+    padding: var(--ui-gap-sm) var(--ui-gap-md);
+  }
+
+  .rsi-dock-body .rsi-qualification-body {
+    padding: var(--ui-gap-md);
+  }
+
+  .rsi-dock-body .rsi-genome-filter-bar {
+    max-width: none;
+  }
+}
+
+/* ── Live Workspace Evolution Bubble Stack & Motion Choreography ── */
 
 .rsi-evolution-bubble-stack {
   position: fixed;
-  right: var(--ui-gap-xl);
+  right: calc(var(--ui-gap-xl) + var(--rsi-dock-active-offset));
   bottom: var(--ui-gap-xl);
   z-index: var(--ui-z-toast);
   display: grid;
   gap: var(--ui-gap-sm);
   width: min(calc(420px * var(--ui-scale)), calc(100vw - var(--ui-gap-xl) * 2));
-  max-height: calc(70vh);
+  max-height: calc(74vh);
   overflow-y: auto;
+  padding: var(--ui-gap-3xs);
   pointer-events: none;
+  transition: right var(--ui-duration-slow) var(--ui-timing-spring);
 }
 
 .rsi-evolution-bubble {
+  position: relative;
+  overflow: hidden;
   pointer-events: auto;
   display: grid;
   gap: var(--ui-gap-sm);
@@ -6206,6 +6322,288 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-large);
   background: var(--surface-satin);
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
+  animation: rsi-bubble-enter var(--ui-duration-bubble-enter) var(--ui-timing-spring) both;
+  transform-origin: bottom right;
+}
+
+.rsi-evolution-bubble[data-exiting="true"] {
+  animation: rsi-bubble-exit var(--ui-duration-bubble-exit) var(--ui-timing-standard) forwards;
+  pointer-events: none;
+}
+
+.rsi-bubble-sheen {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: calc(2px * var(--ui-scale));
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 80%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: rsi-bubble-sheen-sweep var(--ui-duration-loop-evolution-aura) var(--ui-timing-standard) infinite;
+  pointer-events: none;
+}
+
+.rsi-evolution-bubble[data-action="stage"] .rsi-bubble-sheen,
+.rsi-proactive-bubble[data-scenario="prune_degraded_skill"] .rsi-bubble-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--warn) 85%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+}
+
+.rsi-evolution-bubble[data-action="breaker"] .rsi-bubble-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--bad) 85%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+}
+
+.rsi-proactive-bubble[data-scenario="optimize_workflow"] {
+  border-color: color-mix(in srgb, var(--good) 44%, var(--border));
+}
+
+.rsi-proactive-bubble[data-scenario="optimize_workflow"] .rsi-bubble-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--good) 85%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+}
+
+.rsi-proactive-bubble[data-scenario="prune_degraded_skill"] {
+  border-color: color-mix(in srgb, var(--warn) 46%, var(--border));
+}
+
+.rsi-proactive-bubble__layout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ui-gap-md);
+}
+
+.rsi-proactive-bubble__content {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.rsi-bubble-motif {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(38px * var(--ui-scale));
+  height: calc(38px * var(--ui-scale));
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent-fg);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.rsi-bubble-motif[data-motif="workflow-stream"] {
+  border-color: color-mix(in srgb, var(--good) 36%, var(--border));
+  background: color-mix(in srgb, var(--good) 10%, var(--surface));
+  color: var(--good);
+}
+
+.rsi-bubble-motif[data-motif="prune-sweep"] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--border));
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  color: var(--warn);
+}
+
+.rsi-bubble-motif__halo {
+  position: absolute;
+  inset: calc(4px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: radial-gradient(circle, currentColor 0%, transparent 72%);
+  opacity: var(--ui-opacity-faint);
+  animation: rsi-motif-halo-breathe var(--ui-duration-loop-evolution-aura) var(--ui-timing-standard) infinite;
+}
+
+.rsi-bubble-motif__ring {
+  position: absolute;
+  inset: calc(5px * var(--ui-scale));
+  border: var(--oc-border-width) dashed color-mix(in srgb, currentColor 58%, transparent);
+  border-radius: var(--oc-radius-pill);
+  animation: rsi-motif-ring-orbit var(--ui-duration-loop-terminal-wave) linear infinite;
+}
+
+.rsi-bubble-motif__glyph {
+  position: relative;
+  z-index: var(--ui-z-decoration);
+  animation: rsi-motif-glyph-float var(--ui-duration-loop-evolution-aura) var(--ui-timing-standard) infinite;
+}
+
+.rsi-bubble-motif__node {
+  position: absolute;
+  width: calc(5px * var(--ui-scale));
+  height: calc(5px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: currentColor;
+  animation: rsi-motif-node-pulse var(--ui-duration-loop-pulse) var(--ui-timing-standard) infinite;
+}
+
+.rsi-bubble-motif__node--a {
+  top: calc(5px * var(--ui-scale));
+  left: calc(6px * var(--ui-scale));
+}
+
+.rsi-bubble-motif__node--b {
+  top: calc(6px * var(--ui-scale));
+  right: calc(5px * var(--ui-scale));
+  animation-delay: var(--ui-duration-base);
+}
+
+.rsi-bubble-motif__node--c {
+  bottom: calc(5px * var(--ui-scale));
+  right: calc(8px * var(--ui-scale));
+  animation-delay: var(--ui-duration-slow);
+}
+
+.rsi-bubble-motif__bars {
+  position: relative;
+  z-index: var(--ui-z-decoration);
+  display: inline-flex;
+  align-items: flex-end;
+  gap: var(--ui-gap-3xs);
+  height: calc(16px * var(--ui-scale));
+}
+
+.rsi-bubble-motif__bar {
+  width: calc(3px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: currentColor;
+  animation: rsi-motif-flow-bar var(--ui-duration-loop-progress) var(--ui-timing-standard) infinite;
+}
+
+.rsi-bubble-motif__bar--1 {
+  height: calc(8px * var(--ui-scale));
+}
+
+.rsi-bubble-motif__bar--2 {
+  height: calc(14px * var(--ui-scale));
+  animation-delay: var(--ui-duration-fast);
+}
+
+.rsi-bubble-motif__bar--3 {
+  height: calc(11px * var(--ui-scale));
+  animation-delay: var(--ui-duration-base);
+}
+
+.rsi-bubble-lineage-drawer {
+  animation: rsi-drawer-reveal var(--ui-duration-slow) var(--ui-timing-spring) both;
+}
+
+@keyframes rsi-bubble-enter {
+  from {
+    opacity: var(--ui-opacity-hidden);
+    transform: translateY(calc(14px * var(--ui-scale))) scale(0.96);
+  }
+  to {
+    opacity: var(--ui-opacity-full);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rsi-bubble-exit {
+  from {
+    opacity: var(--ui-opacity-full);
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: var(--ui-opacity-hidden);
+    transform: translateX(calc(16px * var(--ui-scale))) scale(0.97);
+  }
+}
+
+@keyframes rsi-bubble-sheen-sweep {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -180% 0;
+  }
+}
+
+@keyframes rsi-motif-halo-breathe {
+  0%,
+  100% {
+    transform: scale(0.86);
+    opacity: var(--ui-opacity-faint);
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: var(--ui-opacity-dim);
+  }
+}
+
+@keyframes rsi-motif-ring-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rsi-motif-glyph-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(calc(-1.5px * var(--ui-scale))) scale(1.06);
+  }
+}
+
+@keyframes rsi-motif-node-pulse {
+  0%,
+  100% {
+    transform: scale(0.75);
+    opacity: var(--ui-opacity-faint);
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: var(--ui-opacity-full);
+  }
+}
+
+@keyframes rsi-motif-flow-bar {
+  0%,
+  100% {
+    transform: scaleY(0.55);
+    opacity: var(--ui-opacity-dim);
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: var(--ui-opacity-full);
+  }
+}
+
+@keyframes rsi-drawer-reveal {
+  from {
+    opacity: var(--ui-opacity-hidden);
+    transform: translateY(calc(6px * var(--ui-scale)));
+  }
+  to {
+    opacity: var(--ui-opacity-full);
+    transform: translateY(0);
+  }
 }
 
 .rsi-pinned,
@@ -6320,4 +6718,19 @@ button.release-notes-row:focus-visible {
   flex-wrap: wrap;
   gap: var(--ui-gap-xs);
   font-size: var(--ui-font-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rsi-evolution-bubble,
+  .rsi-evolution-bubble[data-exiting="true"],
+  .rsi-bubble-sheen,
+  .rsi-bubble-motif__halo,
+  .rsi-bubble-motif__ring,
+  .rsi-bubble-motif__glyph,
+  .rsi-bubble-motif__node,
+  .rsi-bubble-motif__bar,
+  .rsi-bubble-lineage-drawer {
+    animation: none;
+    transition-duration: var(--ui-duration-instant);
+  }
 }

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { Identifier } from "@/id/id"
+import { settleTaskOccurrence } from "@/rsi/occurrence"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { Database, and, asc, eq, gt, inArray, lt, or, sql } from "@/storage/db"
@@ -145,6 +146,15 @@ export function recordTaskRootIngressDispositionInTransaction(
     label: "task-root-ingress-disposition",
     payload: { ...stable, time_created: input.now },
     timeCreated: input.now,
+  })
+  // The receipt belongs to the ingress, even when another ingress keeps the Task busy.
+  settleTaskOccurrence(db, {
+    taskID: input.taskID,
+    ingressID: input.ingressID,
+    dispositionID: artifactID,
+    ...(input.disposition === "resolved"
+      ? { terminal: "resolved", terminalAssistantMessageID: input.decisionOccurrence.assistant_message_id }
+      : { terminal: input.disposition === "terminal_inapplicable" ? "cancelled" : "failed" }),
   })
   return { id: artifactID, created: true }
 }

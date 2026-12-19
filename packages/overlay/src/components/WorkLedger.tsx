@@ -1952,7 +1952,7 @@ export function WorkLedger(props: WorkLedgerProps) {
           description={t("work_ledger.tooltip.settings")}
           active={
             dialogStore.config.open &&
-            !["scheduled", "expert-squad-install", "expert-squad", "rsi"].includes(dialogStore.config.activeTab)
+            !["scheduled", "expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
           }
           onClick={() => openConfigDialog("general")}
         />

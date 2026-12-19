@@ -1,0 +1,149 @@
+import { createComponent, createMemo, createResource, createSignal, ErrorBoundary, Show, Suspense } from "solid-js"
+import { closeRsiDock } from "../services/rsi-dock-control"
+import { formatErrorDetails } from "../services/diagnostics"
+import { appStore } from "../store/app"
+import { messageStore } from "../store/messages"
+import {
+  rsiDockExpanded,
+  rsiDockLiveStatus,
+  rsiDockOpen,
+  toggleRsiDockExpanded,
+} from "../store/rsi-dock"
+import { connectionPresentation } from "../utils/connection-presentation"
+import { t } from "../utils/i18n"
+import { Badge, type BadgeTone } from "./ui/Badge"
+import { Button } from "./ui/Button"
+import { Feedback } from "./ui/Feedback"
+import { Icon } from "./ui/Icon"
+
+function loadRsiGenomePanel() {
+  return import("./settings/RsiGenomePanel")
+}
+
+function shortGatewayStatus(reason: string | undefined, online: boolean, connection: string): { label: string; tone: BadgeTone } {
+  if (!online) return { label: t(`titlebar.connection.${connection}`), tone: "neutral" }
+  switch (reason) {
+    case "factory_mode":
+      return { label: t("rsi.gateway.locked"), tone: "warn" }
+    case "auto_evolve_disabled":
+      return { label: t("rsi.gateway.paused"), tone: "neutral" }
+    case "operation_in_flight":
+      return { label: t("rsi.operation.running"), tone: "accent" }
+    case "staged_approval_pending":
+      return { label: t("rsi.gateway.review"), tone: "warn" }
+    case "ready":
+      return { label: t("rsi.gateway.ready"), tone: "ok" }
+    case "cooldown_active":
+      return { label: t("rsi.gateway.cooling"), tone: "neutral" }
+    case "window_accumulating":
+      return { label: t("rsi.gateway.collecting"), tone: "neutral" }
+    default:
+      return { label: t("rsi.gateway.collecting"), tone: "neutral" }
+  }
+}
+
+export function RsiRightDock() {
+  const [hasMountedOnce, setHasMountedOnce] = createSignal(false)
+  const shouldLoad = createMemo(() => {
+    if (rsiDockOpen()) {
+      setHasMountedOnce(true)
+      return true
+    }
+    return hasMountedOnce()
+  })
+  const [panel, { refetch }] = createResource(shouldLoad, (active) => (active ? loadRsiGenomePanel() : undefined))
+  const connection = createMemo(() => connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status)
+  const online = () => connection() === "online"
+  const badge = createMemo(() => shortGatewayStatus(rsiDockLiveStatus().reason, online(), connection()))
+
+  return (
+    <div class="rsi-dock-shell" data-ui="rsi-right-dock" data-expanded={String(rsiDockExpanded())}>
+      <header class="rsi-dock-header oc-surface-header">
+        <div class="rsi-dock-header__title oc-surface-header__main">
+          <span
+            class="rsi-dock-header__glyph"
+            data-running={String(rsiDockLiveStatus().hasRunningOperation)}
+            aria-hidden="true"
+          >
+            <Icon name="git-fork" size="medium" />
+          </span>
+          <strong class="rsi-dock-header__label oc-surface-header__title">{t("rsi.title")}</strong>
+          <Badge tone={badge().tone} size="sm" data-ui="rsi-dock-status-badge">
+            {badge().label}
+          </Badge>
+        </div>
+        <div class="rsi-dock-header__actions oc-surface-header__actions">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            data-chrome="icon-action"
+            data-ui="rsi-dock-expand"
+            aria-pressed={rsiDockExpanded()}
+            title={t(rsiDockExpanded() ? "right_dock.restore" : "right_dock.expand")}
+            aria-label={t(rsiDockExpanded() ? "right_dock.restore" : "right_dock.expand")}
+            onClick={toggleRsiDockExpanded}
+          >
+            <Icon name={rsiDockExpanded() ? "restore" : "maximize"} size="medium" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            data-chrome="icon-action"
+            data-ui="rsi-dock-close"
+            title={t("rsi.dock.close")}
+            aria-label={t("rsi.dock.close")}
+            onClick={closeRsiDock}
+          >
+            <Icon name="close" size="medium" />
+          </Button>
+        </div>
+      </header>
+      <div class="rsi-dock-body" data-ui="rsi-dock-body">
+        <Show when={shouldLoad()}>
+          <ErrorBoundary
+            fallback={(error, reset) => (
+              <div class="rsi-dock-fallback">
+                <Feedback
+                  tone="error"
+                  title={t("settings.page_load_failed")}
+                  details={formatErrorDetails(error)}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      disabled={panel.loading}
+                      onClick={() => {
+                        void refetch()
+                        reset()
+                      }}
+                    >
+                      {t(panel.loading ? "common.retrying" : "common.retry")}
+                    </Button>
+                  }
+                >
+                  {t("settings.page_load_retry")}
+                </Feedback>
+              </div>
+            )}
+          >
+            <Suspense
+              fallback={
+                <div class="rsi-dock-fallback">
+                  <Feedback>{t("rsi.loading")}</Feedback>
+                </div>
+              }
+            >
+              <Show when={panel()}>{(loaded) => createComponent(loaded().default, {})}</Show>
+            </Suspense>
+          </ErrorBoundary>
+        </Show>
+      </div>
+    </div>
+  )
+}

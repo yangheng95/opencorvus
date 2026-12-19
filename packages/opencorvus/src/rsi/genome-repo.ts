@@ -11,7 +11,8 @@ import { RsiBudgetLedger } from "./budget-ledger"
 import { deployment, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
 import { completedEvolutionCycle } from "./learning-queue"
 import { RsiOperationTable, RsiActivationTable } from "./rsi.sql"
-import { changedHookRisk, DeclarativeHooksFileSchema } from "@/hooks/matcher"
+import { changedHookRisk } from "@/hooks/matcher"
+import { InvariantVerifier } from "./invariant-verifier"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { ProjectTable } from "@/project/project.sql"
 import { Skill } from "@/skill/skill"
@@ -79,7 +80,7 @@ const log = Log.create({ service: "rsi.genome-repo" })
 
 const MAX_PROMPT_OVERRIDE_BYTES = 64 * 1024
 
-const ajvValidator = new Ajv({ strict: false, allErrors: true })
+const ajvValidator = new Ajv({ strict: false, allErrors: true, addUsedSchema: false })
 
 export const GenomeSmokeBootError = NamedError.create(
   "GenomeSmokeBootError",
@@ -283,7 +284,10 @@ export function computeChangedAssets(
           } catch {}
         }
     } else if (key === "hooks/hooks.json") {
-      hookHasExecutableCommand = changedHookRisk(prev, next)
+      hookHasExecutableCommand = changedHookRisk(
+        prev === undefined ? undefined : InvariantVerifier.parseHooks(prev),
+        next === undefined ? undefined : InvariantVerifier.parseHooks(next),
+      )
     } else if (key.startsWith("expert-squads/")) {
       const parts = extractExpertSquadPathParts(key)
       if (parts) {
@@ -322,8 +326,7 @@ function assertGlobalGenomeSanitized(scopeKey: string, files: Iterable<[string, 
       .map((row) => row.worktree)
       .filter((w) => Boolean(w && w !== "/")),
   )
-  const windowsAbsPath = /\b[A-Za-z]:\\(?:Users|home|var|opt|srv|projects|repos|work|myhexin)[^\s"'`]*/i
-  const posixUserPath = /\/(?:Users|home)\/[A-Za-z0-9._-]+\/[^\s"'`]+/
+  const hostPath = /(?:\b[A-Za-z]:\/(?:Users|home|var|opt|srv|projects|repos|work|myhexin)(?:\/|$)|\/(?:Users|home)\/[^\s"'`/]+)/i
 
   for (const [relPath, content] of files) {
     if (relPath === "genome.json") continue
@@ -334,7 +337,8 @@ function assertGlobalGenomeSanitized(scopeKey: string, files: Iterable<[string, 
         message: `Global Genome asset ${relPath} contains unredacted credentials or inline secret material`,
       })
     }
-    if (windowsAbsPath.test(content) || posixUserPath.test(content)) {
+    const normalizedContent = content.replace(/\\+/g, "/")
+    if (hostPath.test(normalizedContent)) {
       throw new GenomeSmokeBootError({
         scopeKey,
         code: "unsanitized_global_asset",
@@ -343,11 +347,11 @@ function assertGlobalGenomeSanitized(scopeKey: string, files: Iterable<[string, 
     }
     for (const worktree of projectRoots) {
       const normalized = worktree.replaceAll("\\", "/")
-      if (normalized.length >= 8 && (content.includes(worktree) || content.includes(normalized))) {
+      if (normalized.length >= 8 && normalizedContent.includes(normalized)) {
         throw new GenomeSmokeBootError({
           scopeKey,
           code: "unsanitized_global_asset",
-          message: `Global Genome asset ${relPath} leaks registered project path ${normalized}`,
+          message: `Global Genome asset ${relPath} leaks a registered project path`,
         })
       }
     }
@@ -371,6 +375,7 @@ export function verifyGenomeSmokeBoot(input: {
     })
   }
 
+  if (input.scope === "global") assertGlobalGenomeSanitized(input.scopeKey, input.candidateTree)
   const policy = input.policy
   let diffInfo: ReturnType<typeof computeChangedAssets>
   try {
@@ -379,6 +384,7 @@ export function verifyGenomeSmokeBoot(input: {
     }
     diffInfo = computeChangedAssets(input.beforeTree, input.candidateTree)
   } catch (error) {
+    if (error instanceof RsiDomainError) throw error
     throw new GenomeSmokeBootError({
       scopeKey: input.scopeKey,
       code: "illegal_path",
@@ -489,8 +495,7 @@ export function verifyGenomeSmokeBoot(input: {
 
     if (key === "hooks/hooks.json") {
       try {
-        // Reuse the exact canonical DeclarativeHooksFileSchema!
-        DeclarativeHooksFileSchema.parse(JSON.parse(content))
+        InvariantVerifier.parseHooks(content)
       } catch (error) {
         throw new GenomeSmokeBootError({
           scopeKey: input.scopeKey,
@@ -571,13 +576,6 @@ export function verifyGenomeSmokeBoot(input: {
         message: `Invalid Expert Squad ${JSON.stringify(squadID)}: ${error instanceof Error ? error.message : String(error)}`,
       })
     }
-  }
-
-  if (input.scope === "global") {
-    const changedPairs = diffInfo.changed
-      .filter((item) => item.action !== "deleted")
-      .map((item): [string, string] => [item.key, input.candidateTree.get(item.key) ?? ""])
-    assertGlobalGenomeSanitized(input.scopeKey, changedPairs)
   }
 
   return {

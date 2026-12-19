@@ -18,13 +18,21 @@ export async function coordinate(
   plan: FrozenPlan,
   signal: AbortSignal,
 ): Promise<Coordination> {
+  signal.throwIfAborted()
+  const { Provider } = await import("@/provider/provider")
+  async function validateModel() {
+    signal.throwIfAborted()
+    const selected = await Provider.getModel(plan.modelProviderID, plan.modelID)
+    signal.throwIfAborted()
+    if (selected.api.id !== plan.apiModelID) throw new RsiDomainError("genome_conflict")
+  }
   const model = plan.modelProviderID + "/" + plan.modelID
   const requestID = crypto.randomUUID()
   const reason = "Evaluation was interrupted"
   if (execution.kind === "task") {
     const { EngineService } = await import("@/task-api")
     const { taskWorkInTransaction } = await import("@/engine/task-observation")
-    signal.throwIfAborted()
+    await validateModel()
     const taskID = await EngineService.createTask(
       {
         requestID,
@@ -68,14 +76,12 @@ export async function coordinate(
     { missionRecord },
     { closeMissionExecutionOperation },
     { SessionStatus },
-    { Provider },
   ] = await Promise.all([
     import("@/mission/session"),
     import("@/mission/dispatch"),
     import("@/mission/projection"),
     import("@/mission/execution-closure"),
     import("@/session/status"),
-    import("@/provider/provider"),
   ])
   signal.throwIfAborted()
   const mission = await createMissionDraft({
@@ -87,18 +93,10 @@ export async function coordinate(
     resolveExpertSquadIDs: async () => execution.expertSquadIDs,
   })
   try {
-    await dispatchMissionDraft(
-      mission,
-      requestID,
-      model,
-      async () => {
-        const selected = await Provider.getModel(plan.modelProviderID, plan.modelID)
-        if (selected.api.id !== plan.apiModelID) throw new RsiDomainError("genome_conflict")
-      },
-      () => {
-        throw new RsiDomainError("workspace_unreproducible")
-      },
-    )
+    signal.throwIfAborted()
+    await dispatchMissionDraft(mission, requestID, model, validateModel, () => {
+      throw new RsiDomainError("workspace_unreproducible")
+    })
     while (true) {
       signal.throwIfAborted()
       if (!SessionStatus.isActive(mission.id)) {

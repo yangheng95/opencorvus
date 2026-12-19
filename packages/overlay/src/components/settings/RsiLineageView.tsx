@@ -1,4 +1,4 @@
-import { For, Show, createSignal } from "solid-js"
+import { For, Show, createEffect, createSignal } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { revertRsiGeneration, type RsiOverviewResponse, type RsiPointerSummary } from "../../services/rsi-genome"
 import { localeTag, t } from "../../utils/i18n"
@@ -15,6 +15,11 @@ export default function RsiLineageView(props: {
 }) {
   const [pending, setPending] = createSignal(false)
   const [message, setMessage] = createSignal<{ text: string; detail?: string; error?: boolean }>()
+  createEffect(() => {
+    props.pointer.scopeKey
+    captureApiAuthority()
+    setMessage()
+  })
   const rows = () =>
     props.focus
       ? props.lineage.filter((a) => a.id === props.focus || a.id === props.pointer.deployment.activationID)

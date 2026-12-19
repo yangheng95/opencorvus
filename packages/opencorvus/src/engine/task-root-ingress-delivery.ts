@@ -1,4 +1,3 @@
-import { settleTaskOccurrence } from "@/rsi/occurrence"
 import {
   readTaskWorkerTerminalOccurrence,
   readSettledTaskWorkerLifecycleInTransaction,
@@ -1312,10 +1311,6 @@ function notifyMissionOnTaskIdleSettlementInTransaction(
     },
     { source: "task-control", emittedAt: input.now },
   )
-  if (taskRow.session_id && input.assistantMessageID) settleTaskOccurrence(db, {
-    terminal: "resolved", terminalAssistantMessageID: input.assistantMessageID,
-    taskID: input.taskID, ingressID: input.ingressID, dispositionID: input.dispositionID,
-  })
   Bus.publishOwnedInTransaction(Event.TaskSettled, {
     taskID: input.taskID,
     ingressID: input.ingressID,
@@ -1449,9 +1444,6 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
     // A stale scan can reach this write after another runtime has already
     // released the ingress. Only that first write owns the idle transition.
     if (disposition.created && current.state !== "terminal_inapplicable") {
-      if (current.state !== "resolved") {
-        settleTaskOccurrence(db,{taskID:input.taskID, ingressID:input.ingressID,dispositionID:disposition.id,terminal:"failed"})
-      }
       notifyMissionOnTaskIdleSettlementInTransaction(db, {
         taskID: input.taskID,
         ingressID: input.ingressID,

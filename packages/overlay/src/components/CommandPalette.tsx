@@ -40,8 +40,10 @@ import {
   type WorkLedgerTaskRow,
 } from "../services/work-ledger"
 import { openConfigDialog } from "../services/config-dialog-control"
+import { toggleRsiDock } from "../services/rsi-dock-control"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { CONFIG_SECTIONS, configSectionSearchText } from "../store/dialog"
+import { rsiDockOpen } from "../store/rsi-dock"
 import {
   rightDockClosedHistory,
   rightDockExpanded,
@@ -432,6 +434,23 @@ export function CommandPalette(props: {
         run: closeProject,
       })
     }
+
+    cmds.push({
+      id: "rsi-dock:toggle",
+      label: t(rsiDockOpen() ? "rsi.dock.close" : "rsi.dock.open"),
+      hint: t("rsi.title"),
+      shortcut: "Ctrl+Alt+E",
+      group: t("cmdk.group.commands"),
+      keywords:
+        "rsi evolution self-evolution genome skill crystallize expert squad workflow rollback dock 自进化 基因组 演化 技能沉淀 专家团 工作流 停靠栏",
+      icon: "git-fork",
+      visibleWhenEmpty: true,
+      runAfterClose: true,
+      run: () => {
+        const dir = activeDirectory().trim()
+        void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
+      },
+    })
 
     for (const section of CONFIG_SECTIONS) {
       const general = section.id === "general"

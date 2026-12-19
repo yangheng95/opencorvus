@@ -180,8 +180,13 @@ export namespace RsiEvaluator {
     if (!plan) return
     const frozen: FrozenPlan = JSON.parse(plan.frozen)
     if (
+      frozen.id !== planID ||
+      frozen.operationID !== operationID ||
+      basis.operationID !== operationID ||
+      frozen.purpose !== "publication" ||
+      frozen.verifierRevision !== verifierRevision ||
       frozen.candidateTreeOID !== basis.candidateTreeOID ||
-      frozen.basis.deploymentBase.activationID !== basis.deploymentBase.activationID ||
+      !isDeepStrictEqual(frozen.basis, JSON.parse(JSON.stringify(basis))) ||
       !frozen.capsuleRevisionIDs.length
     )
       return
@@ -200,12 +205,36 @@ export namespace RsiEvaluator {
           c.state === "eligible" &&
           c.expiresAt > Date.now() &&
           c.modelFamily === basis.modelFamily &&
+          c.workspace.runtimeProfileID === frozen.runtimeProfileID &&
+          c.scopeKey === basis.deploymentBase.scopeKey &&
           c.bucket !== "meta_holdout",
       )
     )
       return
     if (!basis.limits || basis.effectiveModules.some((m) => !basis.limits!.allowedModules.includes(m))) return
+    // Revalidate the sealed membership and every repetition at approval.
+    // A partial plan can still exceed the publication coverage minimum.
+    const sealed = db.all<{ pair_id: string; revision_id: string; context_ref: string; repeats: number }>(
+      sql`SELECT pair_id,revision_id,context_ref,repeats FROM rsi_plan_member WHERE plan_id=${planID}`,
+    )
+    const revisions = new Map(members.map((member) => [member.familyID, member]))
+    if (sealed.length !== members.length || revisions.size !== members.length) return
     const rows = EvaluationPlan.results(db, planID)
+    const attempts = new Set(rows.map((row) => JSON.stringify([row.pair_id, row.arm, row.rep])))
+    for (const member of sealed) {
+      const current = revisions.get(member.pair_id)
+      if (
+        !current ||
+        current.id !== member.revision_id ||
+        member.repeats !== EvaluationPlan.repetitions(frozen, current) ||
+        !isDeepStrictEqual(JSON.parse(member.context_ref), current)
+      )
+        return
+      for (let rep = 1; rep <= member.repeats; rep++)
+        for (const arm of ["base", "candidate"])
+          if (!attempts.delete(JSON.stringify([member.pair_id, arm, rep]))) return
+    }
+    if (attempts.size) return
     const families = publicationFamilies(frozen, rows)
     if (!families) return
     if (

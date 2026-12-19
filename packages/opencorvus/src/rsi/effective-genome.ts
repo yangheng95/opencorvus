@@ -4,7 +4,6 @@ import { PackageDefinition } from "@/skill/definition"
 import {
   hookIdentity,
   isBlockingOrExecutable,
-  DeclarativeHooksFileSchema,
   type DeclarativeHookEvent,
   type DeclarativeHooksConfig,
 } from "@/hooks/matcher"
@@ -128,7 +127,7 @@ export namespace EffectiveGenome {
           continue
         }
         if (key === "hooks/hooks.json") {
-          const config = DeclarativeHooksFileSchema.parse(JSON.parse(content))
+          const config = InvariantVerifier.parseHooks(content)
           for (const event of Object.keys(config.hooks) as DeclarativeHookEvent[]) {
             for (const entry of config.hooks[event]!) {
               const id = hookIdentity(event, entry)
@@ -340,7 +339,8 @@ export namespace EffectiveGenome {
       })
     }
     let pin = options.pin
-    if (!pin && !options.sessionID && ambient && (options.projectID === undefined || ambient.projectID === projectID))
+    if (!pin && !options.sessionID && ambient &&
+        (ambient.projectID === projectID || (options.projectID === undefined && !projectID)))
       pin = ambient
     if (!pin && options.sessionID) {
       const provider = GenomeTreeCache.getSessionPinProvider()
@@ -388,11 +388,19 @@ export namespace EffectiveGenome {
       )
         tree.delete(path)
     const hooks = genome.hooks.filter((h) => h.source === scope)
-    const keep = hooks.filter((h) => {
-      const targets = genome.dependencies.filter((d) => d.from === "hooks/" + h.id)
-      return !targets.length || targets.some((target) => !removals.has(target.to))
+    let changed = false
+    const keep = hooks.flatMap((hook) => {
+      const targets = genome.dependencies.filter((d) => d.from === "hooks/" + hook.id)
+      if (!targets.some((target) => removals.has(target.to))) return [hook]
+      changed = true
+      if (targets.every((target) => removals.has(target.to))) return []
+      // Preserve broad matchers and the surviving alternatives of a literal list.
+      const matcher = hook.entry.matcher
+      if (!matcher || matcher.trim().startsWith("/")) return [hook]
+      const remaining = matcher.split("|").filter((part) => !removals.has(part.trim()))
+      return [{ ...hook, entry: { ...hook.entry, matcher: remaining.join("|") } }]
     })
-    if (keep.length !== hooks.length) tree.set("hooks/hooks.json", JSON.stringify(hookConfig(keep)))
+    if (changed) tree.set("hooks/hooks.json", JSON.stringify(hookConfig(keep)))
     return { tree, bundleOID: skill.bundleKey }
   }
   export function resolveText(path: string, options?: Options) {
@@ -412,9 +420,12 @@ export namespace EffectiveGenome {
   export function resolveMetaPolicy(options?: Options): GenomeMetaPolicy {
     return current(options).policy
   }
-  export function resolveHooksJson(options: Options & { scope: RsiScope }) {
-    const entries = current(options).hooks.filter((h) => h.source === options.scope)
-    if (entries.length) return hookConfig(entries)
+  export function resolveHooksJson(options: Options) {
+    const { hooks } = current(options)
+    return {
+      global: hookConfig(hooks.filter((h) => h.source === "global")),
+      project: hookConfig(hooks.filter((h) => h.source === "project")),
+    }
   }
   export function resolveSkills(options?: Options) {
     return [...current(options).skills.values()].sort((a, b) => a.name.localeCompare(b.name))

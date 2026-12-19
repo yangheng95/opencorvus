@@ -12,6 +12,7 @@ import { claudeHome, codexHome, dshHome, expandHomePath } from "@/util/external-
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
+import { inlineCredential } from "@/util/inline-credential"
 import { withSharedJsonFactLock } from "@/util/process-lock"
 import {
   extractProcessEnvVarFromJsExpr,
@@ -26,7 +27,7 @@ const MAX_EXTERNAL_MCP_CONFIG_BYTES = 256 * 1024
 const MAX_PERSISTED_DISMISSED_FINGERPRINTS = 512
 
 const SECRET_ARG_FLAG_PATTERN = /^--?(?:token|api[-_]?key|secret|password|auth|bearer|key)(?:=|$)/i
-const PLAUSIBLE_INLINE_SECRET_PATTERN = /^(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{12,}|eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})/
+const PLAUSIBLE_INLINE_SECRET_PATTERN = new RegExp("^" + inlineCredential.source)
 
 interface NativeEquivalentRule {
   readonly pattern: RegExp

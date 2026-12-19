@@ -9,13 +9,13 @@ export async function reclaimReplayWorkspaces() {
   const root = path.resolve(os.tmpdir())
   for (const item of await fs.readdir(root, { withFileTypes: true })) {
     if (!item.isDirectory() || item.isSymbolicLink()) continue
-    const id = /^oc-replay-([a-f0-9-]{36})-[a-zA-Z0-9]{6}$/.exec(item.name)?.[1]
+    const id = /^oc-replay-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-[a-zA-Z0-9]{6}$/.exec(item.name)?.[1]
     if (!id) continue
     const target = path.resolve(root, item.name)
     if (path.dirname(target) !== root) continue
     const completed = Database.use((db) =>
       db.get(
-        sql`SELECT 1 FROM rsi_capsule_run WHERE id=${id} AND ended_ms IS NOT NULL AND state NOT IN ('queued','running')`,
+        sql`SELECT 1 FROM rsi_capsule_run WHERE id=${id} AND ended_ms IS NOT NULL AND state IN ('pass','fail','infra','budget','timeout','cancelled')`,
       ),
     )
     if (completed) await fs.rm(target, { recursive: true, force: true, maxRetries: 3 })

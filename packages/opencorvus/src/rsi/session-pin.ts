@@ -3,8 +3,8 @@ import { FactoryGenomeAssets } from "./factory-assets"
 import z from "zod"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { SessionEventLog } from "@/session/event-log"
-import { SessionEventTable, SessionTable } from "@/session/session.sql"
-import { Database, and, desc, eq, sql } from "@/storage/db"
+import { SessionTable } from "@/session/session.sql"
+import { Database, eq, sql } from "@/storage/db"
 import { GenomeRepository } from "./genome-repo"
 import { deployment } from "./operator-policy"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
@@ -37,12 +37,9 @@ function currentProjectID(): string | null {
   }
 }
 
-function parsePinPayload(payload: unknown): SessionGenomePin | undefined {
+function parsePinPayload(payload: unknown): SessionGenomePin {
   const parsed = SessionGenomePinPayloadSchema.safeParse(payload)
-  if (!parsed.success) {
-    if (payload === undefined) return undefined
-    throw new RsiDomainError("genome_corrupt")
-  }
+  if (!parsed.success) throw new RsiDomainError("genome_corrupt")
   if (!parsed.data.factory_revision) throw new RsiDomainError("factory_revision_unavailable")
   return {
     globalActivationID: parsed.data.global_activation_id,
@@ -60,20 +57,21 @@ function parsePinPayload(payload: unknown): SessionGenomePin | undefined {
 }
 
 function readPinInTransaction(db: Database.TxOrDb, sessionID: string): SessionGenomePin | undefined {
-  const row = db
-    .select({ payload: SessionEventTable.payload })
-    .from(SessionEventTable)
-    .where(
-      and(
-        eq(SessionEventTable.session_id, sessionID),
-        eq(SessionEventTable.kind, "session_control"),
-        sql`json_extract(${SessionEventTable.payload}, '$.control_kind') = ${SESSION_GENOME_PIN_CONTROL_KIND}`,
-      ),
-    )
-    .orderBy(desc(SessionEventTable.seq))
-    .limit(1)
-    .get()
-  return parsePinPayload(row?.payload)
+  // A damaged discriminator must not turn an existing pin into a new first turn.
+  const row = db.get<{ payload: string }>(sql`
+    SELECT payload FROM session_event
+    WHERE session_id=${sessionID} AND kind='session_control'
+      AND (ref_id=${"genome-pin:" + sessionID} OR
+           CASE WHEN json_valid(payload) THEN json_extract(payload,'$.control_kind') END=${SESSION_GENOME_PIN_CONTROL_KIND})
+    ORDER BY seq DESC LIMIT 1`)
+  if (!row) return
+  let payload: unknown
+  try {
+    payload = JSON.parse(row.payload)
+  } catch {
+    throw new RsiDomainError("genome_corrupt")
+  }
+  return parsePinPayload(payload)
 }
 
 export function readSessionGenomePin(sessionID?: string): SessionGenomePin | undefined {
@@ -87,13 +85,7 @@ export function readSessionGenomePin(sessionID?: string): SessionGenomePin | und
       factoryRevision: GenomeTreeCache.factoryRevision(),
     }
   }
-  const payload = SessionEventLog.list(sessionID, {
-    kinds: ["session_control"],
-    controlKind: SESSION_GENOME_PIN_CONTROL_KIND,
-    newestFirst: true,
-    limit: 1,
-  })[0]?.payload
-  return parsePinPayload(payload)
+  return Database.use((db) => readPinInTransaction(db, sessionID))
 }
 
 export function ensureSessionGenomePin(input: {

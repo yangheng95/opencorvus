@@ -142,11 +142,10 @@ export function hookIdentity(event: string, entry: DeclarativeHookEntry) {
 export function isBlockingOrExecutable(entry: DeclarativeHookEntry) {
   return Boolean(entry.command || entry.fail_closed || !entry.async)
 }
-export function changedHookRisk(before?: string, after?: string) {
-  function entries(raw?: string) {
+export function changedHookRisk(before?: DeclarativeHooksConfig, after?: DeclarativeHooksConfig) {
+  function entries(file?: DeclarativeHooksConfig) {
     const hooks = new Map<string, DeclarativeHookEntry>()
-    if (raw !== undefined) {
-      const file = DeclarativeHooksFileSchema.parse(JSON.parse(raw))
+    if (file) {
       for (const [event, list] of Object.entries(file.hooks))
         for (const hook of list ?? []) hooks.set(hookIdentity(event, hook), hook)
     }

@@ -231,10 +231,11 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   const from = Math.max(last + 1, start)
   const observed = through >= from
   const runtime = db.get<{
-    pin: string
+    pin: string | null
     error: string | null
-  }>(sql`SELECT p.payload pin,json_extract(e.payload,'$.error_name') error
- FROM session_event e JOIN session_event p ON p.session_id=e.session_id AND p.kind='session_control' AND json_extract(p.payload,'$.control_kind')='genome_pin'
+  }>(sql`SELECT p.payload pin,coalesce(json_extract(e.payload,'$.error_name'),
+   CASE WHEN json_extract(e.payload,'$.finish')='error' THEN 'error' END) error
+ FROM session_event e LEFT JOIN session_event p ON p.session_id=e.session_id AND p.kind='session_control' AND json_extract(p.payload,'$.control_kind')='genome_pin'
  WHERE e.session_id=${x.sessionID} AND e.kind='assistant_turn' AND e.seq BETWEEN ${from} AND ${through}
  AND json_extract(e.payload,'$.completed_at') IS NOT NULL AND json_extract(e.payload,'$.finish') IS NOT NULL
  AND (${x.kind}!='session' OR e.ref_id=${x.kind === "session" ? x.terminalAssistantMessageID : null}) ORDER BY e.seq DESC LIMIT 1`)
@@ -247,7 +248,7 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
           : "completed"
       : x.terminal
   const successful = terminal === "completed" || terminal === "resolved" || terminal === "accepted"
-  if (successful && runtime && !runtime.error) {
+  if (successful && runtime?.pin && !runtime.error) {
     const pin = JSON.parse(runtime.pin)
     for (const [key, activation] of [
       ["global", pin.global_activation_id],

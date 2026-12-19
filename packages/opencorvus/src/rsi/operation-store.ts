@@ -350,7 +350,12 @@ export namespace RsiOperationStore {
   export async function stop() {
     stopping = true
     for (const [id, job] of jobs) {
-      Database.immediateTransaction((db) => cancel(db, id, row(db, id).scope_key))
+      Database.immediateTransaction((db) => {
+        const op = row(db, id)
+        // Publication may have committed before the execution promise unwinds.
+        // Only the operator can reject an already staged approval.
+        if (op.state === "running") cancel(db, id, op.scope_key)
+      })
       job.abort.abort()
     }
     await Promise.allSettled([...jobs.values()].map((j) => j.promise))

@@ -20,6 +20,7 @@ import { Process } from "@/util/process"
 import { sliceUtf16 } from "@/util/utf8"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { EffectiveGenome } from "@/rsi/effective-genome"
+import { resolveGenomeProjectID } from "@/rsi/project-identity"
 
 const log = Log.create({ service: "declarative-hooks" })
 
@@ -126,13 +127,11 @@ async function loadHooksForDirectory(
     entries.push(...collectEnabledEntries("config.hooks", parsedGlobalInline, events))
   }
 
-  const globalGenomeHooksRaw = EffectiveGenome.resolveHooksJson({ scope: "global" })
-  if (globalGenomeHooksRaw !== undefined) {
-    const parsedGlobalGenome = DeclarativeHooksFileSchema.safeParse(globalGenomeHooksRaw)
-    if (parsedGlobalGenome.success) {
-      entries.push(...collectEnabledEntries("genome:global:hooks/hooks.json", parsedGlobalGenome.data, events))
-    }
-  }
+  // Split a single merged deployment before any asynchronous local file reads.
+  const genome = EffectiveGenome.resolveHooksJson({
+    projectID: projectDir ? resolveGenomeProjectID(projectDir) : undefined,
+  })
+  entries.push(...collectEnabledEntries("genome:global:hooks/hooks.json", genome.global, events))
 
   const projectTrusted = options?.trustProjectHooks === true || isProjectTrusted(projectDir, options?.trustedProjects)
 
@@ -177,13 +176,7 @@ async function loadHooksForDirectory(
     }
   }
 
-  const projectGenomeHooksRaw = EffectiveGenome.resolveHooksJson({ scope: "project" })
-  if (projectGenomeHooksRaw !== undefined) {
-    const parsedProjectGenome = DeclarativeHooksFileSchema.safeParse(projectGenomeHooksRaw)
-    if (parsedProjectGenome.success) {
-      entries.push(...collectEnabledEntries("genome:project:hooks/hooks.json", parsedProjectGenome.data, events))
-    }
-  }
+  entries.push(...collectEnabledEntries("genome:project:hooks/hooks.json", genome.project, events))
 
   return { entries, skippedUntrustedSources }
 }

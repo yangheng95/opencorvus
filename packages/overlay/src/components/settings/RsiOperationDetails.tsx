@@ -53,7 +53,7 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
               </Show>
               <div class="rsi-trace-billing-row">
                 <strong>
-                  {op().charges.some((c) => ["held", "sent", "uncertain"].includes(c.state))
+                  {op().pendingMicro > 0
                     ? t("rsi.operation.pending")
                     : op().costMicro
                       ? t("rsi.trace.settled")
@@ -138,12 +138,12 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
                           {call.runID} → {call.callID} → {call.usageID}
                         </code>
                         <span>
-                          {t(`rsi.trace.${call.state}`)} ·{" "}
-                          {call.micro === null
-                            ? call.state === "released"
-                              ? t("rsi.trace.released")
-                              : t("rsi.operation.pending")
-                            : micro(call.micro)}
+                          {t(`rsi.trace.${call.state}`)}
+                          {call.micro !== null
+                            ? ` · ${micro(call.micro)}`
+                            : call.state === "released"
+                              ? ""
+                              : ` · ${t("rsi.operation.pending")}`}
                         </span>
                       </div>
                     )}
