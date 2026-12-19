@@ -283,6 +283,18 @@ export namespace SystemPrompt {
     ]
   }
 
+  export function replayBudget(sessionID?: string) {
+    if (!sessionID || !ProjectReplayContext.current()) return
+    const budget = RsiBudgetLedger.replayStepBudgetForSession(sessionID)
+    if (!budget) return
+    const seconds = Math.max(0, Math.floor((budget.deadlineMs - Date.now()) / 1000))
+    return [
+      `Replay budget before this request: ${budget.limit - budget.used} of ${budget.limit} model calls remaining for this root session, its workers, retries and subsequent wakes.`,
+      "Multiple tool calls in one response count as one model call.",
+      `Time remaining for the entire replay across all sessions and tasks: ${seconds} seconds.`,
+    ].join(" ")
+  }
+
   export async function environment(model: Provider.Model, opts?: { sessionID?: string; config?: Config.Info }) {
     const { shell } = Shell.forTool(Instance.directory, opts?.config ?? (await EffectiveConfig.effective()))
     const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}\0${shell}` : undefined
@@ -302,7 +314,6 @@ export namespace SystemPrompt {
     const hostname = os.hostname()
     const display = displayServer()
     const replay = ProjectReplayContext.current()
-    const budget = replay && opts?.sessionID ? RsiBudgetLedger.replayStepBudgetForSession(opts.sessionID) : undefined
 
     const rendered = [
       `You are powered by the model named ${model.api.id}. The exact model ID is ${model.providerID}/${model.api.id}`,
@@ -312,9 +323,6 @@ export namespace SystemPrompt {
       `  Workspace root folder: ${Instance.worktree}`,
       ...(replay ? [
         "  Isolated workspace: HEAD is the frozen input snapshot, with no source history. Edits are collected directly from the working tree. Git metadata is read-only. Network access and host escalation are unavailable, including for retries.",
-      ] : []),
-      ...(budget ? [
-        `  Model call budget at session initialization: ${budget.used} of ${budget.limit} calls used. The root session, its delegated workers, retries and subsequent wakes share this limit. Multiple tool calls in one response count as one model call.`,
       ] : []),
       `  Is directory a git repo: ${Project.isGitRepo(Instance.directory) ? "yes" : "no"}`,
       `  Platform: ${platform} (${arch})`,

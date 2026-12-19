@@ -1,5 +1,6 @@
 import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
-import { renderTaskExecutionFact } from "../../src/engine/describe"
+import { ProjectReplayContext } from "../../src/project/instance-context"
+import { SystemPrompt } from "../../src/session/system"
 import { memoryDirectory, memorySession } from "../../src/memory/global-source"
 import { GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { rsiProject } from "./project"
@@ -297,7 +298,12 @@ test("the global ledger and mission list page only registered projects, while ev
       const owners = [first.id, other.id].map((id) => RsiBudgetLedger.forSession(id)?.runID ?? "production")
       expect(owners).toEqual(["production", run.id])
       expect(RsiBudgetLedger.forSession(other.id)?.stepRoot).toBe(other.id)
-      expect(RsiBudgetLedger.replayStepBudgetForSession(other.id)).toEqual({ used: 0, limit: 1 })
+      expect(RsiBudgetLedger.replayStepBudgetForSession(other.id)).toEqual({ used: 0, limit: 1, deadlineMs: plan.deadlineMs })
+      ProjectReplayContext.provide(isolated.path, run.id, () => {
+        const budget = SystemPrompt.replayBudget(other.id)
+        expect(budget).toContain("1 of 1 model calls remaining")
+        expect(budget).toMatch(/across all sessions and tasks: \d+ seconds/)
+      })
     })
   })
   expect(() => RsiBudgetLedger.forSession(other.id)).toThrow("evaluation_incomplete")
@@ -334,16 +340,11 @@ test("the frozen step ceiling is shared by workers of a task even for a free mod
       maxCacheWriteTokens: 0,
       maxMicroUsd: 0,
     }
-    expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual({ used: 0, limit: 1 })
+    const initial = { used: 0, limit: 1, deadlineMs: plan.deadlineMs }
+    expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual(initial)
     const held = RsiBudgetLedger.reserve(ctx, "orchestrator", 1, price)
-    expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual({ used: 1, limit: 1 })
-    const fact = renderTaskExecutionFact({
-      taskID: "task",
-      activityStatus: "running",
-      replayBudget: RsiBudgetLedger.replayStepBudget(ctx),
-    })
-    expect(fact).toContain("0 of 1 model calls remaining")
-    expect(RsiBudgetLedger.replayStepBudget({ ...ctx, stepRoot: "mission" })).toEqual({ used: 0, limit: 1 })
+    expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual({ ...initial, used: 1 })
+    expect(RsiBudgetLedger.replayStepBudget({ ...ctx, stepRoot: "mission" })).toEqual(initial)
     expect(() => RsiBudgetLedger.reserve(ctx, "late", 1, price, plan.deadlineMs)).toThrow("Replay deadline exceeded")
     const start = Date.now()
     Database.immediateTransaction((db) =>

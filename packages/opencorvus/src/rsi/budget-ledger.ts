@@ -140,9 +140,9 @@ export namespace RsiBudgetLedger {
     if (!plan || plan.started_ms === null) throw new RsiDomainError("evaluation_incomplete")
     // A task can wake while the timer callback is waiting to run or while
     // the mission is shutting down. Check the durable clock at admission.
-    if ((now ?? Date.now()) >= replayDeadline(plan.deadline_ms, plan.started_ms, !!plan.long))
-      throw new DOMException("Replay deadline exceeded", "TimeoutError")
-    return plan
+    const deadlineMs = replayDeadline(plan.deadline_ms, plan.started_ms, !!plan.long)
+    if ((now ?? Date.now()) >= deadlineMs) throw new DOMException("Replay deadline exceeded", "TimeoutError")
+    return { ...plan, deadlineMs }
   }
   export function overrun(db: Database.TxOrDb, scopeKey: string) {
     return !!db.get(
@@ -164,7 +164,7 @@ export namespace RsiBudgetLedger {
       const plan = assertRunning(db, ctx)
       if (!plan) throw new RsiDomainError("evaluation_incomplete")
       const { limit, used } = steps(db, ctx, plan)
-      return { limit, used }
+      return { limit, used, deadlineMs: plan.deadlineMs }
     })
   }
   export function replayStepBudgetForSession(sessionID: string) {

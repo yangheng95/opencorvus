@@ -1025,18 +1025,12 @@ function renderOrphanedCompletedToolCallRefs(input: {
 }
 
 /** Render canonical Task identity alongside the current ingress, independently of worker lifecycle facts. */
-export function renderTaskExecutionFact(input: {
-  taskID: string
-  activityStatus: "running" | "inactive"
-  replayBudget?: { used: number; limit: number }
-}): string {
-  const context =
+export function renderTaskExecutionFact(input: { taskID: string; activityStatus: "running" | "inactive" }): string {
+  return (
     `CURRENT TASK CONTEXT: task_id=${input.taskID}; activity_status=${input.activityStatus}. ` +
     "This Task is an interactive multi-turn workspace without terminal lifecycle states; respond naturally when done, " +
     "or dispatch workers / wait when independent work remains."
-  const budget = input.replayBudget
-  if (!budget) return context
-  return context + `\nShared replay budget before this request: ${budget.limit - budget.used} of ${budget.limit} model calls remaining across this task, its delegated workers, retries and subsequent wakes.`
+  )
 }
 
 /** Render a TaskDesc as markdown for the Orchestrator system context. */
