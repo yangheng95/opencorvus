@@ -52,6 +52,9 @@ export type DiffReadingPosition = {
   expanded: Record<"original" | "modified", number[]>
 }
 export type ArtifactPdfView = {
+  mode?: "single" | "continuous"
+  thumbnails?: boolean
+  anchor?: { x: number; y: number }
   page: number
   zoomIntent: number | "page"
   rotation: number

@@ -74,3 +74,14 @@
   cursor: pointer;
   accent-color: var(--accent);
 }
+
+.document-tools.document-output-feedback {
+  flex: 1 0 100%;
+  max-width: 100%;
+  max-height: 10em;
+  overflow: auto;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  white-space: normal;
+}
+.document-output-feedback > span { flex: 1 1 12em; min-width: 0; }

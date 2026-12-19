@@ -1,3 +1,4 @@
+import { walkTokens } from "marked"
 import { markdownSourceMap } from "../utils/markdown-source-map"
 import { readableMarkdown, readingStats } from "../utils/markdown-reading"
 import { lexMarkdown, renderMarkdownToken } from "../utils/markdown"
@@ -39,7 +40,17 @@ async function drain() {
           // The growing final token uses the same parser without evicting
           // completed blocks from the cache on every streamed update.
           const growing = request.streaming && index === visible.length - 1
-          const key = growing ? undefined : `${context}\u0000${token.raw}`
+          // Preserve *every* image for output, including rejected preview URLs.
+          // Only inert local ordinals enter the renderer. Resolution and parsing
+          // of the completed HTML belong to the main thread.
+          const images: string[] = []
+          if (request.output) walkTokens([token], item => {
+            if (item.type === "image") {
+              images.push(item.href)
+              item.href = "output-image-" + images.length
+            }
+          })
+          const key = growing || images.length ? undefined : `${context}\u0000${token.raw}`
           let rendered: MarkdownOutput | undefined = request.deferCode && token.type === "code"
             ? { code: token.raw, lines: token.raw.split("\n").length }
             : key === undefined ? undefined : cache.get(key)
@@ -51,7 +62,7 @@ async function drain() {
             }
           }
           html.push(sources && typeof rendered === "string"
-            ? { html: rendered, source: sources[index], stats: index === 0 ? stats : undefined }
+            ? { html: rendered, images: images.length ? images : undefined, source: sources[index], stats: index === 0 ? stats : undefined }
             : rendered)
           if (html.length >= 16 || performance.now() - sliceStart >= 8) {
             scope.postMessage({

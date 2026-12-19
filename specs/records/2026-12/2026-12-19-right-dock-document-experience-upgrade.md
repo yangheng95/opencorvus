@@ -277,3 +277,19 @@ bun test ./packages/overlay/test/delimited-text-table.test.ts ./packages/overlay
 
 - `bun test`（7 个聚焦测试文件）：37 通过、0 失败、141 断言；`check:css-tokens`、`check:i18n`（5,236 键对称）、`typecheck`、`vite build` + `check:renderer-surface`、`check:architecture-index` 全部退出码 0。
 - Light/`en-US` 与 Dark/`zh-CN` 六张实拍截图已逐张人工核验：Markdown 分栏编辑、写作工具栏、嵌套 GFM 任务勾选写回、真实 PNG 经 `POST /file/upload` 上传落盘并实时预览、分栏双向同步、阅读统计、预览 `Ctrl+F` 高亮与批注引用入框、PDF 文字层带页码引用入框、XLSX `Q4Budget` 公式栏与单元格引用入框、DOCX 正常渲染均已验证通过。第一期验收闭环。
+
+### 第二期实施与非界面验收（2026-12-20）
+
+- 工作区 Markdown 草稿和 `document@1` 共用富文本复制、独立 HTML 下载和沙箱打印。原渲染工作线程按修订和语言交付全文与图片引用，主线程用 parse5 重建语义正文。项目图片限定项目读取权限，产物图片沿用快照清单。仅内嵌通过类型、大小和解码核验的 PNG、JPEG、WebP。失败时列出资源，由用户选择重试或全部改用替代文字。打印只确认已请求系统对话框。
+- PDF 保留单个文档和查找控制器，默认单页，连续模式按可见页及前后各一页挂载。正文与缩略图共享每个阅读器的任务和画布预算，取消结算后释放。统一跳页、页内锚点、跨页选文和查找高亮。DOCX 查看器借用一次解析的主线程模型，按正文段落身份分批定位大纲，书签只在文内解析，网页链接先校验再打开。
+- 指定 10 个契约测试文件共 134 项通过、0 项失败、248 个断言，含真实 Markdown 工作线程分批输出。样式令牌检查通过（287 个全局令牌），双语检查通过（5,259 个顶层键），类型检查无诊断。生产构建转换 8,025 个模块，用时 4 分 13 秒，渲染器公开面检查和架构索引检查通过。以上六项退出码均为 0。构建仍有依赖注释、模块指令、分块提示及大包警告。
+- 本次仅做非界面验收。未运行界面自动化。
+
+#### 第二期协调方有头浏览器视觉验收（2026-12-20）
+
+在可见桌面 Chromium（`headless: false`，`1480 × 920 @2x`，0 `pageerror`、0 HTTP 错误）中针对真实 Markdown（含内嵌 PNG 与缺失图片场景）、10 页多页 PDF（`handbook.pdf`）与双页带 `outlineLvl` 重名标题/书签/外链 DOCX（`architecture.docx`）完成 Light/`en-US` 与 Dark/`zh-CN` 六张实拍截图与真实交互核验：
+
+- **统一安全文档输出**：真实调用浏览器剪贴板写入并回读 `navigator.clipboard.read()`，验证同时包含清洗后的 `text/html`（含内嵌 `data:image/png;base64,...`、完整表格、无按钮/脚本）与 `text/plain`（保留标题与 `[x]` 复选标记）；导出独立 HTML（`report.html`，1,755 字节）实测含 CSP 头与内嵌 PNG 且零 `<script>`；打印动作实测经 `sandbox="allow-same-origin allow-modals"` `about:srcdoc` 隔离 `iframe` 触发 `print()`，并在 `afterprint` 后残留帧数归零；缺失图片文档明确弹出受影响资源说明并提供「仅使用替代文字」确认导出。
+- **PDF 连续阅读与缩略图**：10 页 PDF 切至连续滚动与展开缩略栏，实测 6 张缩略图画布物理长边均 ≤ 320px，点击第 5 页缩略图平滑跳至第 5 页并更新页码。
+- **DOCX 单次解析大纲**：`architecture.docx` 4 项标题（含两处同名 `Review Notes`）准确映射到第 1/2 页，点击第 2 页标题平滑跳转至第 2 页。
+- Light/`en-US` 与 Dark/`zh-CN` 六张实拍截图已逐张人工视觉核验通过。第二期验收闭环。

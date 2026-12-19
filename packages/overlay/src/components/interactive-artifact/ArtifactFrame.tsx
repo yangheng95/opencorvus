@@ -1,3 +1,4 @@
+import type { DocumentOutputSource } from "../../services/document-output"
 import { createContext, createEffect, createSignal, on, onCleanup, onMount, Show, useContext, type JSX } from "solid-js"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { artifactCopyKind, artifactExports, SpreadsheetExportLimitError, type ArtifactExport } from "../../services/artifact-export"
@@ -29,6 +30,7 @@ export function ArtifactFrame(props: {
   payload?: InteractiveArtifactPayload
   downloads?: InteractiveArtifact["downloads"]
   exportFiles?: () => ArtifactExport[]
+  documentOutput?: DocumentOutputSource
   copyText?: () => string | Promise<string>
   class?: string
   artifactID?: string
@@ -143,6 +145,7 @@ export function ArtifactFrame(props: {
             <Show when={props.payload || props.exportFiles}>
               <ArtifactActions
                 files={files}
+                documentOutput={props.documentOutput}
                 onActionStart={() => setActionError(undefined)}
                 onActionError={(cause) => setActionError({ cause })}
                 copyText={props.copyText}

@@ -1,4 +1,6 @@
-import { createEffect, createMemo, createSignal, For, onCleanup } from "solid-js"
+import type { DocumentOutputSource } from "../../services/document-output"
+import { DocumentOutputActions } from "../DocumentOutputActions"
+import { Show, createEffect, createMemo, createSignal, For, onCleanup } from "solid-js"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { decodeText } from "@opencorvus-ai/util/text-decoding"
 import type { ArtifactExport } from "../../services/artifact-export"
@@ -18,6 +20,7 @@ import { topLayerPortalMount } from "../../utils/top-layer"
 
 export function ArtifactActions(props: {
   files: () => ArtifactExport[]
+  documentOutput?: DocumentOutputSource
   copyText?: () => string | Promise<string>
   copyLabel?: string
   disabled?: boolean
@@ -214,6 +217,10 @@ export function ArtifactActions(props: {
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      <Show when={props.documentOutput}>{source =>
+        <DocumentOutputActions source={source()} disabled={!!operation() || !!props.disabled}
+          run={action => void run(entry => action(entry.controller))} />
+      }</Show>
       <span class="msg-artifact__action-status" role="status">
         {currentFeedback()?.kind === "copied" ? t("artifact.actions.copied")
           : currentFeedback()?.kind === "download-started" ? t("artifact.actions.download_started") : ""}

@@ -1,6 +1,7 @@
 import { createDocumentSelection, DocumentSelectionActions, observeMarkdownSelection } from "../DocumentSelectionActions"
 import { MarkdownPreviewFind } from "../MarkdownPreviewFind"
 import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js"
+import type { DocumentOutputSource } from "../../services/document-output"
 import { t } from "../../utils/i18n"
 import { Feedback } from "../ui/Feedback"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
@@ -23,6 +24,14 @@ export function DocumentArtifact(props: {
   location?: FileRevealLocation
   revealRevision?: number
 }) {
+  const output = createMemo<DocumentOutputSource>(() => {
+    const payload = props.payload
+    // The inspector supplies the identity-bound snapshot reader, when available.
+    const images = props.images
+    void props.stateKey
+    void images?.refresh?.()
+    return { title: payload.title, markdown: payload.markdown, revision: props.revealRevision ?? 0, readImage: images?.read }
+  })
   const [missingSection, setMissingSection] = createSignal(false)
   const [navigation, setNavigation] = createSignal<MarkdownNavigation>()
   const [region, setRegion] = createSignal<HTMLElement>()
@@ -55,7 +64,7 @@ export function DocumentArtifact(props: {
     }
   })
   return (
-    <ArtifactFrame payload={props.payload} exportFiles={props.exportFiles} title={props.payload.title} kind="Document"
+    <ArtifactFrame documentOutput={output()} payload={props.payload} exportFiles={props.exportFiles} title={props.payload.title} kind="Document"
       headerActions={<Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
         disabled={!navigation()?.sections.length} aria-expanded={outlineOpen()} aria-controls={outlineID}
         onClick={() => setOutlineOpen(!outlineOpen())}>{t("file_editor.contents")}</Button>}>

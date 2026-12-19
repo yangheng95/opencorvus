@@ -37,6 +37,9 @@ import { projectScopedPath } from "../services/project-directory"
 import { artifactExportBlob, downloadBlob } from "../services/file-download"
 import { officeFormat } from "../utils/office-file"
 import { createDocumentSelection, DocumentSelectionActions, observeMarkdownSelection } from "./DocumentSelectionActions"
+import { documentName } from "../utils/document-selection"
+import { DocumentOutputActions } from "./DocumentOutputActions"
+import type { DocumentOutputSource } from "../services/document-output"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
 import { MarkdownPreviewFind } from "./MarkdownPreviewFind"
 import { createStreamingTextPartModel } from "./text-part-model"
@@ -61,6 +64,7 @@ import {
   parentProjectPath,
   pathWithForwardSeparators,
   projectFileLocation,
+  projectWebResource,
   resolveDocumentFilePath,
 } from "../utils/server-path"
 import { currentConversationFileChangeSource } from "../utils/file-change-summary"
@@ -324,7 +328,7 @@ export function FileEditorPane(props: {
   let decisionRevision = 0
   let loadGeneration = 0
   let adoptedComparisonGeneration: number | undefined
-  let draftRevision = 0
+  const [draftRevision, bumpDraftRevision] = createSignal(0)
   let saveGeneration = 0
   let reloadGeneration = 0
   let activeTargetIdentity = ""
@@ -471,23 +475,24 @@ export function FileEditorPane(props: {
     const entry = currentFileDocumentEntry(previous.target, props.tabID)
     if (entry) return { ...previous, target: entry, active: false }
   })
+  async function readImage({ target: document, readerAuthority }: AcceptedFileContent, path: string, signal: AbortSignal) {
+    const image = await readFileContent({
+      directory: document.directory,
+      path,
+      ...(document.sourceAbsolutePath ? { sourceAbsolutePath: path } : {}),
+    }, readerAuthority, signal)
+    if (image?.encoding === "base64" && image.mimeType?.startsWith("image/")) {
+      return `data:${image.mimeType};base64,${image.content}`
+    }
+    throw new Error(t("file.load_failed", { name: path }))
+  }
   const previewImages = createMemo<(MarkdownImageReader & { reads: Map<string, SharedResourceRead | undefined> }) | undefined>(() => {
     if (!markdownPreviewVisible()) return
     const loaded = acceptedContent()
     if (!loaded) return
-    const { target: document, readerAuthority } = loaded
+    const { target: document } = loaded
     const reads = new Map<string, SharedResourceRead | undefined>()
-    async function load(path: string, signal: AbortSignal) {
-      const image = await readFileContent({
-        directory: document.directory,
-        path,
-        ...(document.sourceAbsolutePath ? { sourceAbsolutePath: path } : {}),
-      }, readerAuthority, signal)
-      if (image?.encoding === "base64" && image.mimeType?.startsWith("image/")) {
-        return `data:${image.mimeType};base64,${image.content}`
-      }
-      throw new Error(t("file.load_failed", { name: path }))
-    }
+    const load = (path: string, signal: AbortSignal) => readImage(loaded, path, signal)
     return {
       reads,
       refresh: document.sourceAbsolutePath ? undefined : previewRevision,
@@ -697,7 +702,7 @@ export function FileEditorPane(props: {
       if (!preview || revision !== fileEditorRevealRevision() || !previewVisible() || !ownsRenderedPreview(preview)) return
       if (readingPosition && readingPosition === previewReadingPosition) {
         previewReadingPosition = undefined
-        if (readingPosition.revealRevision === revision && readingPosition.draftRevision === draftRevision) {
+        if (readingPosition.revealRevision === revision && readingPosition.draftRevision === draftRevision()) {
           preview.scrollTop = readingPosition.scrollTop
           return
         }
@@ -733,7 +738,7 @@ export function FileEditorPane(props: {
     if (view === "source" && markdownPreviewVisible()) {
       const preview = markdownPreview()
       if (preview && ownsRenderedPreview(preview)) {
-        previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: fileEditorRevealRevision(), draftRevision }
+        previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: fileEditorRevealRevision(), draftRevision: draftRevision() }
       }
     }
     setTextView(view)
@@ -944,10 +949,10 @@ export function FileEditorPane(props: {
           if (!owns()) return
           if (!dirty()) throw new Error(t("file_editor.draft_copy_changed"))
           destination = normalizeProjectFilePath(value ?? "", file.directory)
-          const revision = draftRevision
+          const revision = draftRevision()
           try {
             const copy = await createFileItem({ path: destination, type: "file", content: draft() }, { directory: file.directory, authority })
-            if (owns() && revision === draftRevision) setSavedDraftCopyPath(copy.path)
+            if (owns() && revision === draftRevision()) setSavedDraftCopyPath(copy.path)
           } catch (cause) {
             if (owns()) throw cause
           }
@@ -998,45 +1003,54 @@ export function FileEditorPane(props: {
     setDownloading(false)
   }
 
-  const downloadCurrentFile = async (linked?: { path: string; current: () => boolean }) => {
-    const file = content()
-    const resource = target()
-    if (!file || !resource || !downloadable() || isBusy() || fileEditorReserved() || downloading()) return
-    const authority = captureApiAuthority()
-    const filename = linked ? linked.path.split("/").at(-1)! : fileTitle()
+  const withDownload = async (action: (controller: AbortController) => Promise<void>) => {
+    if (downloading() || isBusy() || fileEditorReserved()) return
     const controller = new AbortController()
     downloadController = controller
     setDownloading(true)
-    const current = () => downloadController === controller && ownsFileTarget(resource) && isApiAuthorityCurrent(authority) &&
-      (!linked || linked.current())
     try {
-      let blob: Blob
-      if (linked) {
-        blob = await readFileOriginal({ directory: resource.directory, path: linked.path }, authority, controller.signal)
-      } else if (file.encoding === "base64") {
-        blob = new Blob([bytesToArrayBuffer(base64ToUint8(file.content))], { type: file.mimeType ?? "application/octet-stream" })
-      } else if (file.type === "text" && writable()) {
-        blob = new Blob([draft()], { type: `${file.mimeType ?? "text/plain"};charset=utf-8` })
-      } else {
-        blob = await readFileOriginal(resource, authority, controller.signal)
-      }
-      if (current()) {
-        await downloadBlob(blob, filename)
-        if (!current()) return
-        if (originalDownloadFailure() && binaryDownloadButton?.isConnected &&
-          binaryDownloadFeedback?.contains(binaryDownloadButton.ownerDocument.activeElement)) {
-          binaryDownloadButton.focus({ preventScroll: true })
-        }
-        setError((failure) => failure?.messageKey === "file.download_failed" ? null : failure)
-      }
-    } catch (cause) {
-      if (current() && !controller.signal.aborted) setError({ messageKey: "file.download_failed", cause })
+      await action(controller)
     } finally {
       if (downloadController === controller) {
         downloadController = undefined
         setDownloading(false)
       }
     }
+  }
+
+  const downloadCurrentFile = async (linked?: { path: string; current: () => boolean }) => {
+    const file = content()
+    const resource = target()
+    if (!file || !resource || !downloadable() || isBusy() || fileEditorReserved() || downloading()) return
+    const authority = captureApiAuthority()
+    const filename = linked ? linked.path.split("/").at(-1)! : fileTitle()
+    await withDownload(async controller => {
+      const current = () => downloadController === controller && ownsFileTarget(resource) && isApiAuthorityCurrent(authority) &&
+        (!linked || linked.current())
+      try {
+        let blob: Blob
+        if (linked) {
+          blob = await readFileOriginal({ directory: resource.directory, path: linked.path }, authority, controller.signal)
+        } else if (file.encoding === "base64") {
+          blob = new Blob([bytesToArrayBuffer(base64ToUint8(file.content))], { type: file.mimeType ?? "application/octet-stream" })
+        } else if (file.type === "text" && writable()) {
+          blob = new Blob([draft()], { type: `${file.mimeType ?? "text/plain"};charset=utf-8` })
+        } else {
+          blob = await readFileOriginal(resource, authority, controller.signal)
+        }
+        if (current()) {
+          await downloadBlob(blob, filename)
+          if (!current()) return
+          if (originalDownloadFailure() && binaryDownloadButton?.isConnected &&
+            binaryDownloadFeedback?.contains(binaryDownloadButton.ownerDocument.activeElement)) {
+            binaryDownloadButton.focus({ preventScroll: true })
+          }
+          setError((failure) => failure?.messageKey === "file.download_failed" ? null : failure)
+        }
+      } catch (cause) {
+        if (current() && !controller.signal.aborted) setError({ messageKey: "file.download_failed", cause })
+      }
+    })
   }
 
   const applyContent = (loaded: AcceptedFileContent | null, observed: string | null) => batch(() => {
@@ -1064,7 +1078,7 @@ export function FileEditorPane(props: {
     setLoadedObservationKey(next ? observed : null)
     setError(null)
     setSavedDraftCopyPath(undefined)
-    draftRevision += 1
+    bumpDraftRevision(n => n + 1)
     setDraft(canEdit(next) ? next!.content : "")
     setSavedBaseline(canEdit(next) ? { content: next!.content, revision: next!.revision, resourceID: next!.resourceID } : null)
   })
@@ -1152,16 +1166,16 @@ export function FileEditorPane(props: {
     const authority = captureApiAuthority()
     const observed = observationKey()
     const submittedDraft = draft()
-    const submittedRevision = draftRevision
+    const submittedRevision = draftRevision()
     const requestGeneration = ++saveGeneration
     const owns = () => requestGeneration === saveGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)
     const acceptSavedSnapshot = (next: EditableFileSnapshot): boolean => {
-      const ownsSubmittedDraft = draftRevision === submittedRevision
+      const ownsSubmittedDraft = draftRevision() === submittedRevision
       batch(() => {
         setSavedBaseline({ content: next.content, revision: next.revision, resourceID: next.resourceID })
         setLoadedObservationKey(observed)
         if (ownsSubmittedDraft) setDraft(next.content)
-        draftRevision += 1
+        bumpDraftRevision(n => n + 1)
       })
       return ownsSubmittedDraft
     }
@@ -1197,7 +1211,7 @@ export function FileEditorPane(props: {
 
   const updateDraft = (next: string) => {
     if (fileEditorReserved()) return
-    draftRevision += 1
+    bumpDraftRevision(n => n + 1)
     setSavedDraftCopyPath(undefined)
     setDraft(next)
   }
@@ -1215,9 +1229,9 @@ export function FileEditorPane(props: {
   const decideBeforeNavigate = (reason: "leave" | "reload" = "leave"): Promise<number | null> => {
     if (fileEditorReserved() || isBusy()) return Promise.resolve(null)
     const file = target()
-    if (!file || !dirty()) return Promise.resolve(draftRevision)
+    if (!file || !dirty()) return Promise.resolve(draftRevision())
     if (pendingLeaveDecision) return pendingLeaveDecision
-    decisionRevision = draftRevision
+    decisionRevision = draftRevision()
     const focused = document.activeElement
     leaveFocus = focused instanceof HTMLElement
       ? { element: dialogOpeningFocusTarget(focused), targetIdentity: activeTargetIdentity, authority: captureApiAuthority() }
@@ -1235,7 +1249,7 @@ export function FileEditorPane(props: {
     isDirty: dirty,
     save,
     getDraftText: () => (textContent() ? draft() : undefined),
-    getRevision: () => draftRevision,
+    getRevision: () => draftRevision(),
     isBusy,
     resourceID: () => savedBaseline()?.resourceID,
     previewPaths: () => previewImages()?.reads.keys() ?? htmlDependencies.keys(),
@@ -1299,10 +1313,10 @@ export function FileEditorPane(props: {
     if (!file || fileEditorReserved() || isBusy() || (checkingDisk && file.sourceAbsolutePath)) return
     const generation = ++reloadGeneration
     const authority = captureApiAuthority()
-    const approvedRevision = checkingDisk ? draftRevision : await decideBeforeNavigate("reload")
-    if (approvedRevision === null || approvedRevision !== draftRevision || fileEditorReserved()) return
+    const approvedRevision = checkingDisk ? draftRevision() : await decideBeforeNavigate("reload")
+    if (approvedRevision === null || approvedRevision !== draftRevision() || fileEditorReserved()) return
     if (generation !== reloadGeneration || !ownsFileTarget(file) || !isApiAuthorityCurrent(authority)) return
-    const requestedDraftRevision = draftRevision
+    const requestedDraftRevision = draftRevision()
     const observed = observationKey()
     setReloading(true)
     if (!checkingDisk) setError(null)
@@ -1333,7 +1347,7 @@ export function FileEditorPane(props: {
           return
         }
       }
-      if (draftRevision !== requestedDraftRevision || (checkingDisk && dirty())) {
+      if (draftRevision() !== requestedDraftRevision || (checkingDisk && dirty())) {
         if (checkingDisk) observeFileEditorDiskChange(file.directory)
         else setError({ messageKey: "file_editor.reload_edited" })
         return
@@ -1405,6 +1419,25 @@ export function FileEditorPane(props: {
     const loaded = acceptedContent()
     return props.active() && loaded && ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
       [props.tabID, loaded, draft(), textView(), markdownNavigation(), fileEditorRevealRevision()]
+  })
+  const markdownOutput = createMemo<DocumentOutputSource | undefined>(() => {
+    const loaded = acceptedContent()
+    if (!loaded || previewableFile() !== "markdown" || !props.active() || activeFileTabID() !== props.tabID ||
+        !ownsFileTarget(loaded.target) || !isApiAuthorityCurrent(loaded.readerAuthority) ||
+        isBusy() || fileEditorReserved() || leaveDialogOpen()) return
+    const file = loaded.target
+    const project = !file.attachment && !file.sourceAbsolutePath && file.directory === activeDirectory().trim()
+    previewRevision()
+    fileEditorRevealRevision()
+    return {
+      title: documentName(file.attachment?.filename ?? fileTitle()) || t("document.untitled"),
+      markdown: draft(), revision: draftRevision(),
+      readImage: project ? async (reference, signal) => {
+        const resource = projectWebResource(reference, file)
+        if (!resource) throw new Error("invalid-document-image")
+        return readImage(loaded, resource.path, signal)
+      } : undefined,
+    }
   })
   const [syncScroll, setSyncScroll] = createSignal(true)
   const markdownModel = createStreamingTextPartModel({
@@ -1485,12 +1518,12 @@ export function FileEditorPane(props: {
     const loaded = acceptedContent()!
     const { readerAuthority: authority, target: file } = loaded
     const { directory } = file
-    const generation = loadGeneration, revision = draftRevision, baseline = savedBaseline()
+    const generation = loadGeneration, revision = draftRevision(), baseline = savedBaseline()
     const editor = editorNavigation()!, cursor = editor.selectionKey()
     editor.focus()
     const controller = upload = new AbortController()
     const current = () => !controller.signal.aborted && upload === controller && loaded === acceptedContent() &&
-      generation === loadGeneration && revision === draftRevision && baseline === savedBaseline() &&
+      generation === loadGeneration && revision === draftRevision() && baseline === savedBaseline() &&
       canWriteMarkdown() && editor === editorNavigation() && cursor === editor.selectionKey() && textView() !== "preview" &&
       readerFrame.isConnected && !readerFrame.closest("[inert],[hidden]") &&
       (document.activeElement === document.body || readerFrame.contains(document.activeElement))
@@ -1515,7 +1548,7 @@ export function FileEditorPane(props: {
         sent = true
       })
       published = true
-      const references = imageReferences(targets, receipts, revision, draftRevision)
+      const references = imageReferences(targets, receipts, revision, draftRevision())
       if (!current() || !applyWriting({ kind: "image", references })) throw new Error("stale-revision")
     } catch (cause) {
       if (cause instanceof Error && cause.message === "invalid-receipt") published = false
@@ -1637,7 +1670,7 @@ export function FileEditorPane(props: {
     const decision = pendingLeaveDecision
     setLeaveSaving(true)
     try {
-      if (await save() && decision === pendingLeaveDecision) finishLeaveDecision(true, draftRevision)
+      if (await save() && decision === pendingLeaveDecision) finishLeaveDecision(true, draftRevision())
     } finally {
       if (decision === pendingLeaveDecision) setLeaveSaving(false)
     }
@@ -2105,6 +2138,9 @@ export function FileEditorPane(props: {
                 onChange={switchTextView}
               />
             </Show>
+            <Show when={markdownOutput()}>{source =>
+              <DocumentOutputActions source={source()} disabled={downloading()} run={withDownload} />
+            }</Show>
             <Show when={markdownSplitVisible()}>
               <Button type="button" size="sm" variant="ghost" tone={syncScroll() ? "accent" : "neutral"}
                 data-ui="markdown-scroll-sync-toggle" aria-pressed={syncScroll()} onClick={() => setSyncScroll(!syncScroll())}>
@@ -2358,14 +2394,14 @@ export function FileEditorPane(props: {
                             title={fileTitleLabel()}
                             draft={draft()}
                             format={format()}
-                            stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision])}
+                            stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision()])}
                           />
                         </Suspense>
                       )}</Match>
                       <Match when={jsonPreviewPayload()}>{(payload) => (
                         <Suspense fallback={<div class="file-editor-empty"><p>{t("common.loading")}</p></div>}>
                           <TreeArtifact
-                            stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision])}
+                            stateKey={JSON.stringify(["workspace-json", identityOf(contentTarget()), content()?.revision, draftRevision()])}
                             payload={payload()}
                           />
                         </Suspense>

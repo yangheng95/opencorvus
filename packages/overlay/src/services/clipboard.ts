@@ -17,3 +17,31 @@ import { getHostTransport } from "./host-transport-runtime"
 export async function copyText(text: string): Promise<void> {
   await getHostTransport().native({ kind: "clipboard.writeText", text })
 }
+
+export class RichClipboardError extends Error {
+  constructor(readonly reason: "insecure" | "unsupported" | "denied" | "write") {
+    super(reason)
+  }
+}
+
+/** Submit during the gesture. Both representations settle from one preparation. */
+export async function copyRichText(prepare: () => Promise<{ html: string; text: string }>): Promise<void> {
+  if (!globalThis.isSecureContext) throw new RichClipboardError("insecure")
+  if (typeof ClipboardItem !== "function" || typeof navigator.clipboard?.write !== "function" ||
+      (ClipboardItem.supports && !ClipboardItem.supports("text/html"))) throw new RichClipboardError("unsupported")
+  const body = prepare()
+  const html = body.then(value => new Blob([value.html], { type: "text/html" }))
+  const text = body.then(value => new Blob([value.text], { type: "text/plain" }))
+  // An immediate permission refusal may leave both promises unconsumed.
+  void Promise.allSettled([html, text])
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "text/html": html, "text/plain": text })])
+  } catch (error) {
+    if (error instanceof Error && (error.name === "NotAllowedError" || error.name === "SecurityError"))
+      throw new RichClipboardError("denied")
+    if (error instanceof TypeError || (error instanceof Error && error.name === "NotSupportedError"))
+      throw new RichClipboardError("unsupported")
+    throw new RichClipboardError("write")
+  }
+  await body
+}

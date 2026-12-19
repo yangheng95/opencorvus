@@ -1,7 +1,10 @@
 import { selectionPages, spreadsheetSelection } from "../utils/document-selection"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
-import type { DocxScrollViewer } from "@silurus/ooxml/docx"
+import { DocxOutline } from "./DocxOutline"
+import { externalUrl } from "../utils/external-url"
+import { nativeOpen } from "../utils/native"
+import type { DocxDocument, DocxScrollViewer } from "@silurus/ooxml/docx"
 import type { PptxPresentation, PptxViewer } from "@silurus/ooxml/pptx"
 import type { XlsxViewer } from "@silurus/ooxml/xlsx"
 import type { ApiAuthority } from "../services/api"
@@ -17,7 +20,7 @@ import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
 import "./OfficePreview.css"
 
-type Viewer = DocxScrollViewer | Omit<PptxViewer, "load"> | XlsxViewer
+type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
 function action(icon: IconName, label: string, press: () => void, disabled = false) {
   return <Button type="button" variant="ghost" size="icon" tone="neutral"
@@ -39,6 +42,11 @@ export function OfficePreview(props: {
   const [fit, setFit] = createSignal<OfficeFit>()
   const [notes, setNotes] = createSignal("")
   const [presentation, setPresentation] = createSignal<PptxPresentation>()
+  const [word, setWord] = createSignal<DocxDocument>()
+  const [outline, setOutline] = createSignal(false)
+  const [layout, setLayout] = createSignal(0)
+  const [linkError, setLinkError] = createSignal("")
+  let outlineButton: HTMLButtonElement | undefined
   const [overview, setOverview] = createSignal(true)
   const [cell, setCell] = createSignal<ReturnType<typeof readSelectedCell>>()
   const deck = () => props.source.format === "pptx"
@@ -96,6 +104,11 @@ export function OfficePreview(props: {
     mount.className = "office-preview__viewport"
     let observer: ResizeObserver | undefined
     setFit(undefined)
+    let model: DocxDocument | undefined
+    let linkSequence = 0
+    const invalidateLayout = () => { if (!signal.aborted) setLayout(n => n + 1) }
+    setLinkError("")
+    setOutline(false)
     host.replaceChildren(mount)
     setReady(false)
     setError(undefined)
@@ -147,6 +160,7 @@ export function OfficePreview(props: {
       onPartFailure: () => { if (!signal.aborted) setPartial(true) },
       onScaleChange: (value: number) => {
         if (signal.aborted) return
+        if (source.format === "docx") invalidateLayout()
         if (ready() && source.format === "xlsx" && !fittingSheet) setFit(undefined)
         setScale(value)
       },
@@ -179,19 +193,59 @@ export function OfficePreview(props: {
           ...common, enableTextSelection: true, onSlideChange: visible,
         })
         viewer = active
+      } else if ("DocxScrollViewer" in reader) {
+        const documentModel = await reader.DocxDocument.load(buffer, {
+          mode: "main", onLayoutComplete: invalidateLayout, onLayoutPartial: invalidateLayout,
+        })
+        if (signal.aborted) {
+          documentModel.destroy()
+          return
+        }
+        model = documentModel
+        if (model.partFailures.length) setPartial(true)
+        active = reader.DocxScrollViewer.fromDocument(mount, model, {
+          ...scroll, onVisiblePageChange: visible, enableHyperlinks: true,
+          onHyperlinkClick: async target => {
+            if (signal.aborted || viewer !== active || !ready()) return
+            const sequence = ++linkSequence
+            const owns = () => !signal.aborted && sequence === linkSequence && viewer === active
+            setLinkError("")
+            try {
+              if (target.kind === "internal") {
+                await documentModel.waitUntilLayoutComplete()
+                if (!owns()) return
+                const page = documentModel.getBookmarkPage(target.ref)
+                if (page === undefined || !Number.isInteger(page) || page < 0 || page >= documentModel.pageCount) {
+                  setLinkError("docx.bookmark")
+                  return
+                }
+                if ("scrollToPage" in active) {
+                  props.selection.clear()
+                  active.scrollToPage(page)
+                  setIndex(page)
+                }
+                return
+              }
+              const url = externalUrl(target.url)
+              if (!await nativeOpen(url.href) && owns()) setLinkError("artifact.file.link_failed")
+            } catch {
+              if (owns()) setLinkError(target.kind === "internal" ? "docx.bookmark" : "artifact.file.link_failed")
+            }
+          },
+        })
+        viewer = active
+        setWord(model)
       } else {
-        active = "DocxScrollViewer" in reader
-          ? new reader.DocxScrollViewer(mount, { ...scroll, onVisiblePageChange: visible })
-          : new reader.XlsxViewer(mount, {
-              ...common, showZoomSlider: false,
-              onSheetChange: (sheet, count) => {
-                if (signal.aborted) return
-                setCell(undefined)
-                visible(sheet, count)
-                if (ready() && viewer) void fitView(viewer).catch(fail)
-              },
-              minCols: 1, minRows: 1, marginCols: 0, marginRows: 0,
-            })
+        active = new reader.XlsxViewer(mount, {
+          ...common, showZoomSlider: false,
+          onSheetChange: (sheet, count) => {
+            if (signal.aborted) return
+            setCell(undefined)
+            visible(sheet, count)
+            if (ready() && viewer) void fitView(viewer).catch(fail)
+          },
+          minCols: 1, minRows: 1, marginCols: 0, marginRows: 0,
+        })
         viewer = active
         await active.load(buffer)
       }
@@ -248,7 +302,9 @@ export function OfficePreview(props: {
           : { index: index() }
         setOfficeReadingPosition(source.key, { ...position, zoom: fit() ?? active.getScale() }, source.authority)
       }
+      setWord(undefined)
       active?.destroy()
+      model?.destroy()
       const documentModel = presentation()
       setPresentation(undefined)
       documentModel?.destroy()
@@ -341,6 +397,12 @@ export function OfficePreview(props: {
         <div class="office-preview__toolbar">
           <Show when={props.source.format !== "xlsx"}>
             <div class="office-preview__group">
+              <Show when={word()}>
+                <Button ref={outlineButton} type="button" size="sm" variant="outline" tone={outline() ? "accent" : "neutral"}
+                  data-ui="docx-outline-toggle" aria-expanded={outline()} onClick={() => setOutline(!outline())}>
+                  {t("file_editor.contents")}
+                </Button>
+              </Show>
               <Show when={deck() && total() > 1}>
                 <Button type="button" size="icon" variant={overview() ? "outline" : "ghost"} tone="neutral"
                   aria-expanded={overview()} aria-label={t("artifact.presentation.overview")}
@@ -391,6 +453,14 @@ export function OfficePreview(props: {
           </div>
         </Show>
         <Show when={props.source.format === "xlsx"}><SpreadsheetCellBar cell={cell()} /></Show>
+        <Show when={linkError()}>
+          <Feedback tone="warning" actions={<Button type="button" size="sm" variant="ghost" tone="neutral"
+            onClick={() => setLinkError("")}>{t("common.close")}</Button>}>{t(linkError())}</Feedback>
+        </Show>
+        <Show when={outline() && word()} keyed>{model =>
+          <DocxOutline model={model} layout={layout()} pages={total()} current={index()} onSelect={move}
+            onClose={() => { setOutline(false); outlineButton?.focus({ preventScroll: true }) }} />
+        }</Show>
         <Show when={partial()}><Feedback tone="warning">{t("file_editor.partial_document")}</Feedback></Show>
       </Show>
       <div class="office-preview__stage" ref={host} tabindex="0" hidden={!!error()} />

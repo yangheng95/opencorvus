@@ -160,3 +160,29 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.docx-outline {
+  flex: 0 1 auto;
+  max-height: 32%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  font-size: var(--ui-font-secondary);
+}
+.docx-outline .oc-button {
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.docx-outline .oc-button span:last-child {
+  color: var(--text-soft);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.docx-outline .oc-button[aria-current] {
+  background: var(--surface-inset);
+}

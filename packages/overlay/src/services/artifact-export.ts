@@ -355,3 +355,8 @@ function rendererExports(payload: InteractiveArtifactPayload): ArtifactExportPla
     }
   }
 }
+
+export function documentHtmlFilename(title: string): string {
+  const stem = artifactLabelFilename(title).replace(/\.(?:md|markdown|mdown|mkd|mdx)$/i, "")
+  return artifactExportFilenames([stem + ".html"], { byteLimit: 255 })[0]!
+}

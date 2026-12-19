@@ -8,11 +8,13 @@ import MarkdownWorker from "./markdown-render.worker?worker&inline"
 // viewport. The same worker renders that source with normal Markdown rules.
 export type MarkdownOutput = string | { code: string; lines: number } | {
   html: string
+  images?: string[]
   source?: MarkdownBlockSource
   stats?: ReturnType<typeof readingStats>
 }
 
 export type MarkdownRenderRequest = {
+  output?: boolean
   document?: boolean
   deferCode: boolean
   owner: number
@@ -43,13 +45,18 @@ let completedCodeUnits = 0
 
 function completedResultKey(request: MarkdownRenderRequest): string {
   return JSON.stringify([
-    request.document, request.text, request.deferCode, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
+    request.output, request.document, request.text, request.deferCode, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
   ])
 }
 
 function retainCompletedResult(request: MarkdownRenderRequest, html: MarkdownOutput[]): void {
   const key = completedResultKey(request)
-  const codeUnits = key.length + html.reduce((size, block) => size + (typeof block === "string" ? block.length : "code" in block ? block.code.length : block.html.length + JSON.stringify(block.source ?? {}).length + 64), 0)
+  const codeUnits = key.length + html.reduce((size, block) => {
+    if (typeof block === "string") return size + block.length
+    if ("code" in block) return size + block.code.length
+    const images = block.images?.reduce((n, src) => n + src.length, 0) ?? 0
+    return size + block.html.length + images + JSON.stringify(block.source ?? {}).length + 64
+  }, 0)
   const previous = completedResults.get(key)
   if (previous) completedCodeUnits -= previous.codeUnits
   completedResults.delete(key)
@@ -138,12 +145,12 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
     }
   })
   return {
-    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean, deferCode: boolean, document = false): MarkdownRenderArtifact | undefined {
+    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean, deferCode: boolean, document = false, output = false): MarkdownRenderArtifact | undefined {
       const request: MarkdownRenderRequest = {
         owner,
         revision,
         deferCode,
-        document,
+        document, output,
         text,
         streaming,
         userInput,
@@ -183,5 +190,34 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
         workerFailure = ""
       }
     },
+  }
+}
+
+/** One full non-streaming render. Never consume an append-only prefix or deferred code. */
+export async function renderDocumentOutput(text: string, revision: number, localeSeq: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const blocks: MarkdownOutput[] = []
+  const result = Promise.withResolvers<readonly MarkdownOutput[]>()
+  const abort = () => result.reject(signal.reason)
+  const renderer = createMarkdownRenderer(reply => {
+    if (reply.error || reply.revision !== revision || reply.start !== blocks.length) {
+      result.reject(new Error(reply.error || "Incomplete Markdown render"))
+      return
+    }
+    blocks.push(...reply.html)
+    if (reply.done) result.resolve(blocks)
+  })
+  signal.addEventListener("abort", abort, { once: true })
+  try {
+    const cached = renderer.render(text, false, revision, localeSeq, false, false, true, true)
+    const completed = cached?.html ?? await result.promise
+    signal.throwIfAborted()
+    return completed.map(block => {
+      if (typeof block === "string" || "code" in block) throw new Error("Incomplete document block")
+      return block
+    })
+  } finally {
+    signal.removeEventListener("abort", abort)
+    renderer.dispose()
   }
 }
