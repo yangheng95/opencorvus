@@ -1067,6 +1067,14 @@ const SpreadsheetChart = z
       ctx.addIssue({ code: "custom", path: ["value_column"], message: "chart requires value_column or value_columns" })
     }
     if (chart.value_columns) {
+      if (chart.value_column !== undefined &&
+          (chart.value_columns.length !== 1 || chart.value_columns[0] !== chart.value_column)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["value_columns"],
+          message: "value_columns must equal [value_column] when both fields are supplied",
+        })
+      }
       if (chart.chart_type === "scatter" && chart.value_columns.length > 1) {
         ctx.addIssue({ code: "custom", path: ["value_columns"], message: "scatter chart accepts a single value column" })
       }
@@ -1562,6 +1570,33 @@ function officeChartNumericValuesMatch(value: unknown, expected: readonly number
   )
 }
 
+export function verifiedOfficeChartDataSeries(
+  chart: z.output<typeof NativeOfficeChart>,
+  line: z.output<typeof ChartReferenceLine> | undefined,
+  pointCount: number,
+) {
+  const refs = chart.children.filter(child => child.format.refLine === "true")
+  if (refs.length !== (line ? 1 : 0)) {
+    throw new WorkArtifactRuntimeError(`Office chart reference line count differs at ${chart.path}`, {
+      expected: line ? 1 : 0, actual: refs.length,
+    })
+  }
+  if (line) {
+    const { name, values } = refs[0]!.format
+    if (line.label !== undefined && name !== line.label) {
+      throw new WorkArtifactRuntimeError(`Office chart reference line label differs at ${chart.path}`, {
+        expected: line.label, actual: name,
+      })
+    }
+    if (!officeChartNumericValuesMatch(values, Array.from({ length: pointCount }, () => line.value))) {
+      throw new WorkArtifactRuntimeError(`Office chart reference line values differ at ${chart.path}`, {
+        expected: line.value, pointCount, actual: values,
+      })
+    }
+  }
+  return chart.children.filter(child => child.format.refLine !== "true")
+}
+
 function spreadsheetChartReferenceMatches(value: unknown, sheetName: string, column: number, startRow: number, endRow: number) {
   if (typeof value !== "string") return false
   const match = /^(?:'((?:[^']|'')+)'|([^!']+))!\$([A-Z])\$([1-9][0-9]*):\$([A-Z])\$([1-9][0-9]*)$/.exec(value)
@@ -1594,9 +1629,7 @@ function verifyDocumentCharts(
     })
   for (const [index, expected] of planned.entries()) {
     const chart = charts[index]!
-    const series = chart.children.filter((item) => item.format.refLine !== "true")
-    const refs = chart.children.filter((item) => item.format.refLine === "true")
-    const line = expected.reference_line
+    const series = verifiedOfficeChartDataSeries(chart, expected.reference_line, expected.categories.length)
     if (
       chart.format.chartType !== canonicalOfficeChartType(expected.chart_type) ||
       chart.format.title !== expected.title ||
@@ -1604,12 +1637,7 @@ function verifyDocumentCharts(
       series.length !== expected.series.length ||
       expected.series.some(({ name, values }, i) =>
         series[i]!.format.name !== name || !officeChartNumericValuesMatch(series[i]!.format.values, values)
-      ) ||
-      refs.length !== (line ? 1 : 0) ||
-      (line && (
-        (line.label !== undefined && refs[0]!.format.name !== line.label) ||
-        !officeChartNumericValuesMatch(refs[0]!.format.values, expected.categories.map(() => line.value))
-      ))
+      )
     )
       throw new WorkArtifactRuntimeError(`Office document chart differs from the typed plan at ${chart.path}`, {
         expected, actual: chart,
@@ -2890,15 +2918,13 @@ export async function authorOfficeArtifact(input: Operation) {
               const cell = cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + dataStartRow}`)
               return Number(cell?.computedValue ?? cell?.value)
             })
-            const dataSeries = chart.children.filter((child) => child.format.refLine !== "true")
-            const refLineSeries = chart.children.filter((child) => child.format.refLine === "true")
+            const dataSeries = verifiedOfficeChartDataSeries(chart, planned.reference_line, dataPointCount)
             if (
               chart.format.chartType !== canonicalOfficeChartType(planned.chart_type) ||
               chart.format.title !== planned.title ||
               chart.format["title.lang"] !== plan.locale ||
               chart.format.anchor !== planned.anchor ||
               dataSeries.length !== seriesCols.length ||
-              (planned.reference_line !== undefined && refLineSeries.length < 1) ||
               (planned.chart_type === "scatter"
                 ? chart.format.scatterStyle !== "marker" ||
                   !officeChartNumericValuesMatch(chart.format.categories, expectedX)

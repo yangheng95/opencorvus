@@ -1097,10 +1097,6 @@ async function readManifest(dir: string, root: string) {
   }
 }
 
-async function listSkillNamesInDir(dir: string) {
-  return dedupe((await validateSkillDirectory(dir)).map((definition) => definition.name))
-}
-
 type SkillImportFileInput = z.infer<typeof SkillManager.ImportBundleFile>
 type NormalizedSkillFile = {
   path: string

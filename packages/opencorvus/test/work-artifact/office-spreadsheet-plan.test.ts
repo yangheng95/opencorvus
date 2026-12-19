@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { AuthorOfficeSpreadsheetInput, spreadsheetBannerHeight } from "../../src/work-artifact/office-document"
+import { AuthorOfficeSpreadsheetInput, spreadsheetBannerHeight, verifiedOfficeChartDataSeries } from "../../src/work-artifact/office-document"
 import { countStoredExcelFunctions, validateSafeExcelFormula } from "../../src/work-artifact/office-formula-safety"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
@@ -1293,4 +1293,35 @@ test("author office spreadsheet plan accepts freeze_columns and chart major_unit
     ],
   }
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test("chart column spellings identify the same series or report the conflicting field", () => {
+  const plan = chartPlan()
+  const chart = plan.sheets[0]!.charts[0]!
+  Object.assign(chart, { value_columns: [2] })
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  for (const columns of [[1], [2, 3]]) {
+    Object.assign(chart, { value_columns: columns })
+    const parsed = AuthorOfficeSpreadsheetInput.safeParse(plan)
+    expect(parsed.error?.issues).toContainEqual(expect.objectContaining({
+      code: "custom",
+      path: ["sheets", 0, "charts", 0, "value_columns"],
+      message: "value_columns must equal [value_column] when both fields are supplied",
+    }))
+  }
+})
+
+test("native chart readback verifies the complete reference line before returning data series", () => {
+  const data = { type: "series" as const, format: { name: "Revenue", values: "10,11,12" } }
+  const target = { label: "Goal", value: 12 }
+  const verify = (...lines: Array<[string, string]>) => verifiedOfficeChartDataSeries({
+    path: "/Report/chart[1]", type: "chart", format: {},
+    children: [data, ...lines.map(([name, values]) => ({ type: "series" as const, format: { refLine: "true", name, values } }))],
+  }, target, 3)
+  expect(verify(["Goal", "12,12.0,12"])).toEqual([data])
+  expect(() => verify()).toThrow("reference line count differs")
+  expect(() => verify(["Goal", "12,12,12"], ["Goal", "12,12,12"])).toThrow("reference line count differs")
+  expect(() => verify(["Forecast", "12,12,12"])).toThrow("reference line label differs")
+  expect(() => verify(["Goal", "12,11,12"])).toThrow("reference line values differ")
+  expect(() => verify(["Goal", "12,12"])).toThrow("reference line values differ")
 })

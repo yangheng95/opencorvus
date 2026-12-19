@@ -1012,16 +1012,6 @@ export namespace PromptProfileResolver {
     return { serverName, toolName: itemName }
   }
 
-  function defaultMcpPromptPartsFromRef(ref: string): { serverName: string; promptName: string } {
-    const { serverName, itemName } = defaultMcpTypedPartsFromRef(ref, "prompt")
-    return { serverName, promptName: itemName }
-  }
-
-  function defaultMcpResourcePartsFromRef(ref: string): { serverName: string; resourceName: string } {
-    const { serverName, itemName } = defaultMcpTypedPartsFromRef(ref, "resource")
-    return { serverName, resourceName: itemName }
-  }
-
   function resolveDefaultMcpProjection(
     config: ConfigLike,
     grants: MaterializedExpertSquadCapabilities,
@@ -1928,6 +1918,7 @@ export namespace PromptProfileResolver {
     }
     const rawTool = await MCP.exactScopedTool({
       key: input.providerName,
+      credentialAuthority: { kind: "independent" },
       mcp: mcpConfigFromDefinition(input.prepared.declaration.definition),
       toolName: input.prepared.name,
       cwd: input.cwd,
@@ -1977,7 +1968,6 @@ export namespace PromptProfileResolver {
 
   async function defaultMcpToolFromConfig(input: {
     ref: string
-    providerName: string
     mcpServers: Record<string, Config.Mcp>
     cwd: string
     binding: ProjectedTaskToolRuntimeBinding
@@ -1988,7 +1978,8 @@ export namespace PromptProfileResolver {
     const mcp = input.mcpServers[serverName]
     if (!mcp) throw new Error(`Active expert squad projects missing default MCP server default/mcp/${serverName}.`)
     const rawTool = await MCP.exactScopedTool({
-      key: input.providerName,
+      key: serverName,
+      credentialAuthority: { kind: "project", serverID: serverName },
       mcp,
       toolName,
       cwd: input.cwd,
@@ -2142,7 +2133,6 @@ export namespace PromptProfileResolver {
     if (defaultMcp) {
       return (await defaultMcpToolFromConfig({
         ref: defaultMcp.ref,
-        providerName: defaultMcp.providerName,
         mcpServers: input.capability.defaultMcpServers,
         cwd: "scheduler" in input.capability ? input.projectDirectory : input.toolDirectory,
         binding: projectedTaskToolBinding({

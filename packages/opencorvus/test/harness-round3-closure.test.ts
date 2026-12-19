@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Identifier } from "../src/id/id"
@@ -97,59 +97,14 @@ describe("Harness Round 3: full closure verification", () => {
     }
   })
 
-  test("MemoryInjection.appendWorkspaceMemoryEntry writes redacted deduplicated lessons readable by readWorkspaceMemoryMarkdown", async () => {
-    await using project = await memoryProject("workspace-memory-writeback")
-    const first = await MemoryInjection.appendWorkspaceMemoryEntry({
-      entry: "Always run bun run check:module-topology; Authorization: Bearer SYNTHETIC_WRITEBACK_TOKEN",
-      section: "Lesson",
-      workspaceRoot: project.path,
-    })
-    expect(first.written).toBe(true)
-    expect(first.deduplicated).toBe(false)
-
-    const duplicate = await MemoryInjection.appendWorkspaceMemoryEntry({
-      entry: "Always run bun run check:module-topology; Authorization: Bearer SYNTHETIC_WRITEBACK_TOKEN",
-      section: "Lesson",
-      workspaceRoot: project.path,
-    })
-    expect(duplicate.written).toBe(false)
-    expect(duplicate.deduplicated).toBe(true)
-
-    const rendered = await MemoryInjection.readWorkspaceMemoryMarkdown(project.path)
-    expect(rendered).toContain("## Lesson")
-    expect(rendered).toContain("Always run bun run check:module-topology")
-    expect(rendered).toContain("Authorization: <redacted>")
-
-    // Exact section heading match (must not inject "## Bugs" under "## Bugs and Fixes")
-    // and serialized concurrent appends without losing any entry.
-    await MemoryInjection.appendWorkspaceMemoryEntry({
-      entry: "Existing detailed bug note",
-      section: "Bugs and Fixes",
-      workspaceRoot: project.path,
-    })
-    await Promise.all([
-      MemoryInjection.appendWorkspaceMemoryEntry({
-        entry: "Concise bug A",
-        section: "Bugs",
-        workspaceRoot: project.path,
-      }),
-      MemoryInjection.appendWorkspaceMemoryEntry({
-        entry: "Concise bug B",
-        section: "Bugs",
-        workspaceRoot: project.path,
-      }),
-      MemoryInjection.appendWorkspaceMemoryEntry({
-        entry: "Concise bug C",
-        section: "Bugs",
-        workspaceRoot: project.path,
-      }),
-    ])
-    const afterConcurrent = await MemoryInjection.readWorkspaceMemoryMarkdown(project.path)
-    expect(afterConcurrent).toContain("## Bugs and Fixes\n- Existing detailed bug note")
-    expect(afterConcurrent).toContain("## Bugs\n")
-    expect(afterConcurrent).toContain("- Concise bug A")
-    expect(afterConcurrent).toContain("- Concise bug B")
-    expect(afterConcurrent).toContain("- Concise bug C")
+  test("MemoryInjection reads user workspace notes and reports filesystem failures", async () => {
+    await using project = await memoryProject("workspace-memory-input")
+    const dir = path.join(project.path, ".opencorvus")
+    await mkdir(dir, { recursive: true })
+    const file = path.join(dir, "MEMORY.md")
+    await mkdir(file)
+    await expect(MemoryInjection.readWorkspaceMemoryMarkdown(project.path)).rejects.toMatchObject({ code: "EISDIR" })
+    await rm(file, { recursive: true })
 
     // Multi-byte UTF-8 CJK truncation stays strictly within the 25 KiB byte budget.
     const memoryFile = path.join(project.path, ".opencorvus", "MEMORY.md")
@@ -162,7 +117,7 @@ describe("Harness Round 3: full closure verification", () => {
       .replace(/^## Workspace \.opencorvus\/MEMORY\.md\n\n/, "")
       .split("\n\n[Truncated to first")[0]!
     expect(Buffer.byteLength(bodyOnly, "utf8")).toBeLessThanOrEqual(25 * 1024)
-    expect(bodyOnly.includes("\uFFFD")).toBe(false)
+    expect(bodyOnly).toBe(`${cjkLine}\n`.repeat(12).slice(0, bodyOnly.length))
   })
 
   test("SessionRewind.rewindAndFork reverts workspace files and forks a clean conversation at targetMessageID", async () => {

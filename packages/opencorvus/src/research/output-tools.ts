@@ -5,7 +5,9 @@ import { markdownList } from "@/util/markdown"
 import type { FactCheckItem } from "@/fact-check/schema"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import {
+  RESEARCH_BUNDLE_LIMITS,
   ResearchBriefSchema,
+  ResearchPartialBundleSchema,
   ResearchBundleCitationEntrySchema,
   ResearchBundleEvidenceNoteSchema,
   ResearchBundleInputSchema,
@@ -29,11 +31,9 @@ import {
   ResearchWebpageInteractionStateSchema,
   ResearchWebpageStyleRequirementSchema,
   ResearchWebpageVisualLayoutSchema,
-  researchRequestHash,
   researchSourceDigest,
   validateResearchBriefSemantics,
   type ResearchBrief,
-  type ResearchBundle,
   type ResearchBundleInput,
   type ResearchConstraint,
   type ResearchDocumentSection,
@@ -67,7 +67,9 @@ const ResearchBriefDraftSchema = ResearchBriefSchema.omit({
 }).extend({
   bundle: ResearchBundleInputSchema,
 })
-export const ResearchPartialDraftSchema = ResearchBriefDraftSchema.partial()
+export const ResearchPartialDraftSchema = ResearchBriefDraftSchema.partial().extend({
+  bundle: ResearchPartialBundleSchema.optional(),
+})
 
 export type ResearchDraft = z.infer<typeof ResearchBriefDraftSchema>
 export type ResearchPartialDraft = z.infer<typeof ResearchPartialDraftSchema>
@@ -100,7 +102,6 @@ export interface ResearchCollector {
   bundle: ResearchBundleInput
   draft?: ResearchDraft
   fact_check_items: FactCheckItem[]
-  semantic_error?: string
 }
 
 function emptyCollector(): ResearchCollector {
@@ -164,8 +165,9 @@ function parseResearchBriefWithCanonicalDigest(input: unknown): ResearchBrief {
   })
 }
 
-function validateResearchBundleInputSemantics(bundle: ResearchBundleInput, brief: ResearchBrief): string | undefined {
-  const evidenceIDs = new Set(brief.evidence_index.map((item) => item.id))
+function validateResearchBundleInputSemantics(draft: ResearchDraft): string | undefined {
+  const { bundle } = draft
+  const evidenceIDs = new Set(draft.evidence_index.map((item) => item.id))
   for (const section of bundle.full_markdown_sections) {
     const missing = section.evidence_ids.filter((id) => !evidenceIDs.has(id))
     if (missing.length > 0)
@@ -193,17 +195,8 @@ function renderResearchBundleMarkdown(bundle: ResearchBundleInput): string {
     .join("\n\n")
 }
 
-function materializeResearchBundle(bundle: ResearchBundleInput): ResearchBundle {
-  return ResearchBundleSchema.parse({
-    full_markdown: renderResearchBundleMarkdown(bundle),
-    evidence_json: JSON.stringify({ evidence_notes: bundle.evidence_notes }, null, 2),
-    citation_map_json: JSON.stringify({ citations: bundle.citation_map }, null, 2),
-  })
-}
-
-function webpageContractFromCollector(collector: ResearchCollector): ResearchDraft["webpage_contract"] | undefined {
-  if (!collector.webpage_contract_source) return undefined
-  return ResearchWebpageContractSchema.parse({
+function assemblePartialDraft(collector: ResearchCollector): ResearchPartialDraft {
+  const webpage = collector.webpage_contract_source && ResearchWebpageContractSchema.safeParse({
     ...collector.webpage_contract_source,
     functional_surfaces: collector.webpage_functional_surfaces,
     visual_layout: collector.webpage_visual_layout,
@@ -213,80 +206,23 @@ function webpageContractFromCollector(collector: ResearchCollector): ResearchDra
     fidelity_acceptance: collector.webpage_fidelity_acceptance,
     fidelity_risks: collector.webpage_fidelity_risks,
   })
-}
-
-function assembleDraft(collector: ResearchCollector): ResearchDraft {
-  return ResearchBriefDraftSchema.parse({
-    scope: collector.scope,
-    summary: collector.summary,
-    evidence_index: collector.evidence_index,
-    facts: collector.facts,
-    inferences: collector.inferences,
-    problem_statements: collector.problem_statements,
-    user_needs: collector.user_needs,
-    constraints: collector.constraints,
-    document_outline: collector.document_outline,
-    webpage_contract: webpageContractFromCollector(collector),
-    subpage_research_tasks: collector.subpage_research_tasks,
-    open_questions: collector.open_questions,
-    bundle: collector.bundle,
-  })
-}
-
-function assemblePartialDraft(collector: ResearchCollector): ResearchPartialDraft {
-  const webpageContract = collector.webpage_contract_source
-    ? ResearchWebpageContractSchema.safeParse({
-        ...collector.webpage_contract_source,
-        functional_surfaces: collector.webpage_functional_surfaces,
-        visual_layout: collector.webpage_visual_layout,
-        style_requirements: collector.webpage_style_requirements,
-        interaction_states: collector.webpage_interaction_states,
-        data_content_inventory: collector.webpage_data_content_inventory,
-        fidelity_acceptance: collector.webpage_fidelity_acceptance,
-        fidelity_risks: collector.webpage_fidelity_risks,
-      })
-    : undefined
-  const bundleComplete =
-    collector.bundle.full_markdown_sections.length > 0 &&
-    collector.bundle.evidence_notes.length > 0 &&
-    collector.bundle.citation_map.length > 0
+  const { full_markdown_sections, evidence_notes, citation_map } = collector.bundle
+  const bundle = {
+    ...(full_markdown_sections.length ? { full_markdown_sections } : {}),
+    ...(evidence_notes.length ? { evidence_notes } : {}),
+    ...(citation_map.length ? { citation_map } : {}),
+  }
   return ResearchPartialDraftSchema.parse({
-    scope: collector.scope,
-    summary: collector.summary,
-    evidence_index: collector.evidence_index,
-    facts: collector.facts,
-    inferences: collector.inferences,
-    problem_statements: collector.problem_statements,
-    user_needs: collector.user_needs,
-    constraints: collector.constraints,
-    document_outline: collector.document_outline,
-    webpage_contract: webpageContract?.success ? webpageContract.data : undefined,
-    subpage_research_tasks: collector.subpage_research_tasks,
-    open_questions: collector.open_questions,
-    bundle: bundleComplete ? collector.bundle : undefined,
+    ...collector,
+    webpage_contract: webpage?.success ? webpage.data : undefined,
+    bundle: Object.keys(bundle).length ? bundle : undefined,
   })
 }
 
 function validateDraftForSubmit(draft: ResearchDraft): string | undefined {
-  const metadata = {
-    research_session_id: "semantic-validation",
-    created_for_message_id: "semantic-validation",
-    request_hash: researchRequestHash("semantic-validation"),
-    created_at: new Date(0).toISOString(),
-  }
-  const paths = {
-    full_markdown_path: "semantic-validation/full.md",
-    evidence_json_path: "semantic-validation/evidence.json",
-    citation_map_path: "semantic-validation/citations.json",
-  }
-  const brief = parseResearchBriefWithCanonicalDigest({
-    ...draft,
-    metadata,
-    bundle: paths,
-  })
-  const semanticError = validateResearchBriefSemantics(brief)
+  const semanticError = validateResearchBriefSemantics(draft)
   if (semanticError) return `research brief failed semantic validation: ${semanticError}`
-  const bundleError = validateResearchBundleInputSemantics(draft.bundle, brief)
+  const bundleError = validateResearchBundleInputSemantics(draft)
   if (bundleError) return `research bundle failed semantic validation: ${bundleError}`
   return undefined
 }
@@ -339,24 +275,46 @@ function researchMissingActions(
   return actions
 }
 
+function researchSnapshot(collector: ResearchCollector, options: { expectedWebpageSourceUrl?: string }) {
+  const missing = researchMissingActions(collector, options)
+  const partial = assemblePartialDraft(collector)
+  const incomplete = (error?: string) => ({ ok: false as const, missing, error, draft: partial })
+  if (collector.bundle.full_markdown_sections.length > RESEARCH_BUNDLE_LIMITS.sections) {
+    return incomplete(`full_markdown_sections exceeds ${RESEARCH_BUNDLE_LIMITS.sections} sections. Consolidate existing sections.`)
+  }
+  const rendered = {
+    full_markdown: renderResearchBundleMarkdown(collector.bundle),
+    evidence_json: JSON.stringify({ evidence_notes: collector.bundle.evidence_notes }, null, 2),
+    citation_map_json: JSON.stringify({ citations: collector.bundle.citation_map }, null, 2),
+  }
+  const bundle = ResearchBundleSchema.safeParse(rendered)
+  if (!bundle.success) {
+    const issue = bundle.error.issues.find(item => item.code !== "too_small")
+    if (issue) return incomplete(`${issue.path.join(".")}: ${issue.message}`)
+    return incomplete()
+  }
+  if (missing.length) return incomplete()
+  const parsed = ResearchBriefDraftSchema.safeParse(partial)
+  if (!parsed.success) return incomplete(parsed.error.message)
+  const error = validateDraftForSubmit(parsed.data)
+  if (error) return incomplete(error)
+  return { ok: true as const, draft: parsed.data, bundle: bundle.data }
+}
+
 function researchResultStatus(
   collector: ResearchCollector,
   options: { expectedWebpageSourceUrl?: string } = {},
 ): string {
-  const missing = researchMissingActions(collector, options)
+  const snapshot = researchSnapshot(collector, options)
   const lines = [
-    `RESEARCH_RESULT_STATUS: ${missing.length > 0 ? "incomplete" : "complete_snapshot"}`,
+    `RESEARCH_RESULT_STATUS: ${snapshot.ok ? "complete_snapshot" : "incomplete"}`,
     `registered: evidence=${collector.evidence_index.length}, facts=${collector.facts.length}, inferences=${collector.inferences.length}, problems=${collector.problem_statements.length}, needs=${collector.user_needs.length}, constraints=${collector.constraints.length}, outline=${collector.document_outline.length}, bundle_sections=${collector.bundle.full_markdown_sections.length}, evidence_notes=${collector.bundle.evidence_notes.length}, citations=${collector.bundle.citation_map.length}, webpage_functional_surfaces=${collector.webpage_functional_surfaces.length}, webpage_visual_layout=${collector.webpage_visual_layout.length}, webpage_style_requirements=${collector.webpage_style_requirements.length}, webpage_data_inventory=${collector.webpage_data_content_inventory.length}, webpage_fidelity_acceptance=${collector.webpage_fidelity_acceptance.length}`,
   ]
-  if (collector.semantic_error) lines.push(`last_validation_error: ${collector.semantic_error}`)
-  if (missing.length > 0) {
-    lines.push("next_required_update_calls:", markdownList(missing))
+  if (!snapshot.ok) {
+    if (snapshot.error) lines.push(`validation_error: ${snapshot.error}`)
+    if (snapshot.missing.length) lines.push("next_required_update_calls:", markdownList(snapshot.missing))
   } else lines.push("next: finish with a visible summary; the Host will persist this fact snapshot")
   return lines.join("\n")
-}
-
-function markCollectorMutated(collector: ResearchCollector): void {
-  collector.semantic_error = undefined
 }
 
 function upsertByID<T extends { id: string }>(items: T[], item: T): "registered" | "overwritten" {
@@ -417,6 +375,9 @@ function upsertBundleSection(
     collector.bundle.full_markdown_sections[idx] = section
     return `OK: bundle section "${section.title}" overwritten (${collector.bundle.full_markdown_sections.length} total)`
   }
+  if (collector.bundle.full_markdown_sections.length >= RESEARCH_BUNDLE_LIMITS.sections) {
+    return `Error: full_markdown_sections allows ${RESEARCH_BUNDLE_LIMITS.sections} sections. Reuse an existing title to revise its points.`
+  }
   collector.bundle.full_markdown_sections.push(section)
   return `OK: bundle section "${section.title}" registered (${collector.bundle.full_markdown_sections.length} total)`
 }
@@ -431,7 +392,6 @@ export function createResearchOutputTools(
       inputSchema: ResearchScopeSchema,
       execute: async (input) => {
         const parsed = ResearchScopeSchema.parse(input)
-        markCollectorMutated(collector)
         collector.scope = parsed
         return "OK: research scope set"
       },
@@ -441,7 +401,6 @@ export function createResearchOutputTools(
       description: "Set or replace the compact research summary.",
       inputSchema: z.object({ summary: z.string().min(1) }),
       execute: async ({ summary }) => {
-        markCollectorMutated(collector)
         collector.summary = summary
         return "OK: research summary set"
       },
@@ -452,7 +411,6 @@ export function createResearchOutputTools(
       inputSchema: ResearchEvidenceRefSchema,
       execute: async (input) => {
         const parsed = ResearchEvidenceRefSchema.parse(input)
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.evidence_index, parsed)
         return `OK: evidence "${parsed.id}" ${mode} (${collector.evidence_index.length} total)`
       },
@@ -465,7 +423,6 @@ export function createResearchOutputTools(
         const parsed = ResearchFactSchema.parse(input)
         const evidenceErr = unknownEvidenceIDError(collector, `fact ${parsed.id}.evidence_ids`, parsed.evidence_ids)
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.facts, parsed)
         return `OK: fact "${parsed.id}" ${mode} (${collector.facts.length} total)`
       },
@@ -482,7 +439,6 @@ export function createResearchOutputTools(
           parsed.based_on_fact_ids,
         )
         if (factErr) return factErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.inferences, parsed)
         return `OK: inference "${parsed.id}" ${mode} (${collector.inferences.length} total)`
       },
@@ -495,7 +451,6 @@ export function createResearchOutputTools(
         const parsed = ResearchProblemStatementSchema.parse(input)
         const factErr = unknownFactIDError(collector, `problem "${parsed.id}".fact_ids`, parsed.fact_ids)
         if (factErr) return factErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.problem_statements, parsed)
         return `OK: problem "${parsed.id}" ${mode} (${collector.problem_statements.length} total)`
       },
@@ -508,7 +463,6 @@ export function createResearchOutputTools(
         const parsed = ResearchUserNeedSchema.parse(input)
         const factErr = unknownFactIDError(collector, `need "${parsed.id}".fact_ids`, parsed.fact_ids)
         if (factErr) return factErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.user_needs, parsed)
         return `OK: need "${parsed.id}" ${mode} (${collector.user_needs.length} total)`
       },
@@ -521,7 +475,6 @@ export function createResearchOutputTools(
         const parsed = ResearchConstraintSchema.parse(input)
         const factErr = unknownFactIDError(collector, `constraint "${parsed.id}".fact_ids`, parsed.fact_ids)
         if (factErr) return factErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.constraints, parsed)
         return `OK: constraint "${parsed.id}" ${mode} (${collector.constraints.length} total)`
       },
@@ -538,7 +491,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.document_outline, parsed)
         return `OK: document section "${parsed.id}" ${mode} (${collector.document_outline.length} total)`
       },
@@ -561,7 +513,6 @@ export function createResearchOutputTools(
           parsed.reference_image_evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         collector.webpage_contract_source = parsed
         return "OK: webpage contract source set"
       },
@@ -578,7 +529,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_functional_surfaces, parsed)
         return `OK: webpage functional surface "${parsed.id}" ${mode}`
       },
@@ -595,7 +545,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_visual_layout, parsed)
         return `OK: webpage visual layout "${parsed.id}" ${mode}`
       },
@@ -612,7 +561,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_style_requirements, parsed)
         return `OK: webpage style requirement "${parsed.id}" ${mode}`
       },
@@ -629,7 +577,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_interaction_states, parsed)
         return `OK: webpage interaction state "${parsed.id}" ${mode}`
       },
@@ -646,7 +593,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_data_content_inventory, parsed)
         return `OK: webpage data inventory "${parsed.id}" ${mode}`
       },
@@ -663,7 +609,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_fidelity_acceptance, parsed)
         return `OK: webpage fidelity acceptance "${parsed.id}" ${mode}`
       },
@@ -680,7 +625,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.webpage_fidelity_risks, parsed)
         return `OK: webpage fidelity risk "${parsed.id}" ${mode}`
       },
@@ -697,7 +641,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.subpage_research_tasks, parsed)
         return `OK: subpage research task "${parsed.id}" ${mode}`
       },
@@ -714,7 +657,6 @@ export function createResearchOutputTools(
           parsed.related_fact_ids,
         )
         if (factErr) return factErr
-        markCollectorMutated(collector)
         const mode = upsertByID(collector.open_questions, parsed)
         return `OK: open question "${parsed.id}" ${mode} (${collector.open_questions.length} total)`
       },
@@ -731,7 +673,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         return upsertBundleSection(collector, parsed)
       },
     }),
@@ -743,7 +684,6 @@ export function createResearchOutputTools(
         const parsed = ResearchBundleEvidenceNoteSchema.parse(input)
         const evidenceErr = unknownEvidenceIDError(collector, "evidence note.evidence_id", [parsed.evidence_id])
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const idx = collector.bundle.evidence_notes.findIndex((existing) => existing.evidence_id === parsed.evidence_id)
         if (idx >= 0) {
           collector.bundle.evidence_notes[idx] = parsed
@@ -765,7 +705,6 @@ export function createResearchOutputTools(
           parsed.evidence_ids,
         )
         if (evidenceErr) return evidenceErr
-        markCollectorMutated(collector)
         const idx = collector.bundle.citation_map.findIndex((existing) => existing.claim_id === parsed.claim_id)
         if (idx >= 0) {
           collector.bundle.citation_map[idx] = parsed
@@ -790,25 +729,7 @@ export function createResearchOutputTools(
     materializeExact: (toolID: string) =>
       materializeExactTool(toolFactories, toolID, options.onToolMaterialized),
     getCollector: () => collector,
-    snapshotDraft() {
-      const missing = researchMissingActions(collector, options)
-      if (missing.length > 0) return { ok: false as const, missing, draft: assemblePartialDraft(collector) }
-      try {
-        const draft = assembleDraft(collector)
-        const validationError = validateDraftForSubmit(draft)
-        if (validationError) {
-          return { ok: false as const, missing: [], error: validationError, draft: assemblePartialDraft(collector) }
-        }
-        return { ok: true as const, draft }
-      } catch (error) {
-        return {
-          ok: false as const,
-          missing: [],
-          error: error instanceof Error ? error.message : String(error),
-          draft: assemblePartialDraft(collector),
-        }
-      }
-    },
+    snapshotDraft: () => researchSnapshot(collector, options),
     async replayUpdateToolCalls(calls: Iterable<ResearchToolCallReplay>) {
       let replayed = 0
       for (const call of calls) {
@@ -826,8 +747,4 @@ export function createResearchOutputTools(
       return collector
     },
   }
-}
-
-export function researchBundleFromDraft(draft: ResearchDraft): ResearchBundle {
-  return materializeResearchBundle(draft.bundle)
 }

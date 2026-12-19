@@ -818,6 +818,9 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
           extra: { projectID: Instance.project.id },
           metadata() {},
         }
+        const workspaceFile = path.join(project.path, ".opencorvus", "MEMORY.md")
+        await fs.mkdir(path.dirname(workspaceFile), { recursive: true })
+        await fs.writeFile(workspaceFile, "# User notes\n")
         const rawPng = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ".repeat(4)
         const written = await tool.execute(
           {
@@ -826,7 +829,6 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
             content: `Observed screenshot ${rawPng} during run.`,
             kind: "note",
             key: "build-artifact-note",
-            workspace_markdown: true,
           },
           ctx,
         )
@@ -834,8 +836,8 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         const stored = Memory.readFileInProject({ fileId: payload.fileId, projectId: Instance.project.id })
         expect(stored).toBeDefined()
         expect(stored!.content).toContain("inline_binary_omitted(kind=data_url")
-        const wsMd = await fs.readFile(path.join(project.path, ".opencorvus", "MEMORY.md"), "utf8")
-        expect(wsMd).toContain("inline_binary_omitted(kind=data_url")
+        expect(await fs.readFile(workspaceFile, "utf8")).toBe("# User notes\n")
+        expect(await MemoryInjection.readWorkspaceMemoryMarkdown(project.path)).toBe("## Workspace .opencorvus/MEMORY.md\n\n# User notes")
       },
     })
   })

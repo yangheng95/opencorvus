@@ -1895,7 +1895,7 @@ export const GlobalRoutes = lazy(() =>
       async (c) => {
         const query = c.req.valid("query")
         return c.json(
-          WelcomeSuggestions.get({
+          await WelcomeSuggestions.get({
             directory: query.directory,
             locale: query.locale,
             launchMode: query.launchMode,

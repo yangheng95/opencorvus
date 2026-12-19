@@ -29,7 +29,7 @@ import {
   type BrowserWorkerResponse,
 } from "./protocol"
 import { evaluateExpression, inspectElement, performanceMetrics } from "./devtools"
-import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "./execution"
+import { acquireAttachedContext, releaseOwnedBrowserResources, activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { FifoPermitPool } from "../util/queue"
@@ -1133,12 +1133,7 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
     if (!tab.page.isClosed()) await releaseTab(session, tab).catch(() => {})
   }
 
-  if (session.ownsContext) {
-    await session.context.close().catch(() => {})
-  }
-  if (session.ownsBrowser) {
-    await session.browser.close().catch(() => {})
-  }
+  await releaseOwnedBrowserResources(session)
 
   writeMessage({
     type: "event",
@@ -1269,42 +1264,42 @@ async function handleSession(
         throw new BrowserUseError("BROWSER_ATTACH_FAILED", "The paired browser context is unavailable.")
       }
       ownsBrowser = true
-    } else if (runtimeMode === "attached_chrome") {
-      try {
-        browser = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
-      } catch (error) {
-        throw new BrowserUseError(
-          "BROWSER_ATTACH_FAILED",
-          error instanceof Error ? error.message : String(error),
-          { mode: "attached_chrome" },
-        )
-      }
-      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true }))
-      ownsContext = false
-      ownsBrowser = false
     } else {
-      if (!cdpEndpoint) {
-        throw new BrowserUseError(
-          "BROWSER_ATTACH_FAILED",
-          "cdp_endpoint mode requires browser.cdp_endpoint to be configured.",
-          { mode: "cdp_endpoint" },
-        )
+      if (runtimeMode === "attached_chrome") {
+        try {
+          browser = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
+        } catch (error) {
+          throw new BrowserUseError(
+            "BROWSER_ATTACH_FAILED",
+            error instanceof Error ? error.message : String(error),
+            { mode: "attached_chrome" },
+          )
+        }
+      } else {
+        if (!cdpEndpoint) {
+          throw new BrowserUseError(
+            "BROWSER_ATTACH_FAILED",
+            "cdp_endpoint mode requires browser.cdp_endpoint to be configured.",
+            { mode: "cdp_endpoint" },
+          )
+        }
+        try {
+          browser = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
+            endpointURL: cdpEndpoint,
+            target: "endpoint",
+          })
+        } catch (error) {
+          throw new BrowserUseError(
+            "BROWSER_ATTACH_FAILED",
+            error instanceof Error ? error.message : String(error),
+            { mode: "cdp_endpoint", cdpEndpoint },
+          )
+        }
       }
-      try {
-        browser = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
-          endpointURL: cdpEndpoint,
-          target: "endpoint",
-        })
-      } catch (error) {
-        throw new BrowserUseError(
-          "BROWSER_ATTACH_FAILED",
-          error instanceof Error ? error.message : String(error),
-          { mode: "cdp_endpoint", cdpEndpoint },
-        )
-      }
-      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true }))
-      ownsContext = false
-      ownsBrowser = false
+      const attached = await acquireAttachedContext(browser, viewport)
+      context = attached.context
+      ownsContext = attached.ownsContext
+      ownsBrowser = attached.ownsBrowser
     }
 
     const sessionId = `bs_${randomUUID().slice(0, 10)}`

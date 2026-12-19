@@ -15,7 +15,7 @@ const statePath = path.join(Global.Path.data, "external-asset-discovery-state.js
 
 async function resetGlobalMcp() {
   await updateGlobalConfigPatchAtomic(() => ({
-    mcp: {},
+    mcp: { global_docs: null },
   }))
   Config.global.reset()
   await Config.state.resetAll()
@@ -388,4 +388,35 @@ describe.serial("External cross-ecosystem MCP static discovery and controlled im
     },
     25_000,
   )
+})
+
+test("import reserves configured and batch names and diagnoses a repeated source", async () => {
+  await using project = await tmpdir({ git: true, config: {
+    mcp: { occupied: { type: "local", command: ["existing"], enabled: false } },
+  } })
+  await writeFile(path.join(project.path, ".mcp.json"), JSON.stringify({
+    mcpServers: { one: { command: "first" }, two: { command: "second" } },
+  }))
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const scope = "project" as const
+    const probe = { home: project.path, env: {}, projectDir: project.path }
+    const scanned = await McpDiscovery.scan({ scope, probe })
+    const id = (name: string) => scanned.items.find((item) => item.name === name)!.id
+    const result = await McpDiscovery.importItems({ scope, probe, request: {
+      targetScope: scope, items: [
+        { targetID: id("two"), targetName: "occupied" },
+        { targetID: id("one"), targetName: "free" },
+        { targetID: id("two"), targetName: "free" },
+      ],
+    } })
+    expect(result.skipped).toEqual(["occupied", "free"].map((name) => ({
+      targetID: id("two"), reason: `name_conflict: project MCP server '${name}' is already reserved`,
+    })))
+    expect(result.imported).toEqual([{ targetID: id("one"), targetScope: scope, name: "free" }])
+    expect((await Config.get()).mcp).toMatchObject({ occupied: { command: ["existing"] }, free: { command: ["first"] } })
+    const repeat = await McpDiscovery.importItems({ scope, probe, request: {
+      items: [{ targetID: id("one"), targetName: "renamed" }],
+    } })
+    expect(repeat.skipped).toEqual([{ targetID: id("one"), reason: "already_configured" }])
+  } })
 })

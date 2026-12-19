@@ -3,6 +3,10 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { MCP } from "@/mcp"
+import { McpAuth } from "@/mcp/auth"
+import { McpOAuthProvider } from "@/mcp/oauth-provider"
+import { PermissionAuthority } from "@/permission/authority"
+import { Session } from "@/session"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { Instance } from "@/project/instance"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -258,4 +262,129 @@ describe("scoped MCP connection owner recovery", () => {
       await server.stop(true)
     }
   }, 60_000)
+})
+
+test("project credentials follow the configured server through scoped and exact tool generations", async () => {
+  await using project = await memoryProject()
+  const token = crypto.randomUUID()
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      if (req.method !== "POST") return new Response(null, { status: 405 })
+      if (req.headers.get("authorization") !== `Bearer ${token}`) return new Response(null, { status: 401 })
+      const { id, method } = await req.json() as { id: number; method: string }
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id, result })
+      if (method === "initialize") {
+        return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } })
+      }
+      if (method === "tools/list") {
+        return reply({ tools: [{ name: req.headers.get("x-version") ?? "first", inputSchema: { type: "object" } }] })
+      }
+      if (method === "tools/call") {
+        started.resolve()
+        await release.promise
+        return reply({ content: [{ type: "text", text: "authorized" }] })
+      }
+      return new Response(null, { status: 202 })
+    },
+  })
+  try {
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const mcp = {
+          type: "remote" as const, transport: "streamable-http" as const,
+          url: `http://127.0.0.1:${server.port}/mcp`, oauth: false as const, credential: { type: "bearer" as const },
+        }
+        await MCP.configure("probe", mcp, token)
+        const config = await Config.get()
+        const session = (await Session.create({ kind: "assistant", title: "Scoped project credentials" })).id
+        const authority = MCP.hostProcessAuthority(Instance.directory)
+        await HostSessionMcpRuntime.prepareCatalog(config, session, ["probe"])
+        const scoped = await HostSessionMcpRuntime.exactTool(config, session, "probe_first")
+        expect(MCP.toolAuthorityBinding(scoped)?.serverID).toBe("probe")
+        const count = (await MCP.connectionStats()).remote
+        const active = PermissionAuthority.authorizeAndExecute(
+          {
+            projectID: Instance.project.id, sessionID: session, messageID: "msg_probe", toolCallID: "call_probe",
+            providerKind: "mcp", providerID: "probe", providerDigest: "scoped-probe-v1", toolName: "first", args: {},
+          },
+          async () => scoped.execute!({}, { toolCallId: "call_probe", messages: [] }),
+        )
+        await Promise.race([started.promise, active])
+        const rotation = HostSessionMcpRuntime.prepareCatalog(
+          { mcp: { probe: { ...mcp, headers: { "x-version": "second" } } } }, session, ["probe"],
+        )
+        release.resolve()
+        expect(await active).toMatchObject({ content: [{ type: "text", text: "authorized" }] })
+        await rotation
+        const [current] = HostSessionMcpRuntime.catalogSnapshots(session)
+        expect(current?.tool_ids).toEqual(["probe_second"])
+        expect(current?.owner.entries).toHaveLength(1)
+        expect((await MCP.connectionStats()).remote).toBe(count)
+        await expect(MCP.exactToolAssertion(scoped)!()).rejects.toThrow("is closed")
+        await HostSessionMcpRuntime.dispose(session)
+
+        const owner = MCP.createScopedConnectionOwner("default-tools")
+        try {
+          const scope = { key: "probe", mcp, cwd: Instance.directory, processAuthority: authority, connectionOwner: owner,
+            connectionIdentity: "default/mcp/probe", toolName: "first" }
+          const tool = await MCP.exactScopedTool({ ...scope, credentialAuthority: { kind: "project", serverID: "probe" } })
+          expect(MCP.toolAuthorityBinding(tool)?.serverID).toBe("probe")
+          await expect(MCP.exactScopedTool({ ...scope, credentialAuthority: { kind: "independent" } }))
+            .rejects.toThrow("Independent MCP declarations require their own credentials")
+        } finally {
+          await owner.close()
+        }
+        await MCP.connect("probe")
+        const binding = (await MCP.observedCatalogSnapshot(config)).tool_bindings.probe_first!
+        const exact = await MCP.exactCatalogTool({ config, binding, processAuthority: authority })
+        const check = MCP.exactToolAssertion(exact)!
+        await check()
+        await MCP.disconnect("probe")
+        await MCP.connect("probe")
+        await expect(check()).rejects.toBeInstanceOf(MCP.CatalogBindingStaleError)
+        await expect(exact.execute!({}, { toolCallId: "stale", messages: [] })).rejects.toBeInstanceOf(MCP.CatalogBindingStaleError)
+
+        const oauth = { issuer: new URL(mcp.url).origin, clientId: "test-client" }
+        const secured = { type: "remote" as const, transport: mcp.transport, url: mcp.url, oauth }
+        await Config.updateProjectPatchAtomic(() => ({ mcp: { secured } }))
+        const key = McpAuth.scopedKey({ projectID: Instance.project.id, mcpName: "secured" })
+        const identity = McpOAuthProvider.credentialIdentity(secured.url, oauth)
+        const revision = await McpAuth.beginCredentialLease(key, secured.url, identity)
+        await McpAuth.updateTokens(key, { issuer: oauth.issuer, accessToken: token }, secured.url, revision, identity)
+        await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session, ["secured"])
+        expect(HostSessionMcpRuntime.catalogSnapshots(session)[0]?.tool_ids).toEqual(["secured_first"])
+        await HostSessionMcpRuntime.dispose(session)
+      },
+    })
+  } finally {
+    release.resolve()
+    server.stop(true)
+  }
+})
+
+test("bounds empty MCP pages with distinct cursors", async () => {
+  let pages = 0
+  await expect(MCP.TestHooks.collectToolDefinitionPages(async () => ({ tools: [], nextCursor: String(++pages) })))
+    .rejects.toThrow("128 page limit")
+  expect(pages).toBe(128)
+})
+
+test("a transport failure on an OAuth-enabled server reports the transport diagnostic", async () => {
+  await using project = await memoryProject()
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("unavailable", { status: 503 }) })
+  try {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const remote = { type: "remote" as const, transport: "streamable-http" as const, url: `http://127.0.0.1:${server.port}/mcp` }
+      await Config.updateProjectPatchAtomic(() => ({ mcp: { unavailable: remote } }))
+      const result = await MCP.add("unavailable", remote)
+      expect(result.status.unavailable).toMatchObject({ status: "failed", error: expect.stringContaining("Error POSTing to endpoint: unavailable") })
+    } })
+  } finally {
+    server.stop(true)
+  }
 })

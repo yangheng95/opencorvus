@@ -564,17 +564,14 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Unified Memory Policy" })
-        await MemoryInjection.appendWorkspaceMemoryEntry({
-          entry: "Prefer deterministic unit tests",
-          workspaceRoot: project.path,
-        })
+        await fs.mkdir(path.join(project.path, ".opencorvus"), { recursive: true })
+        await fs.writeFile(path.join(project.path, ".opencorvus", "MEMORY.md"), "Prefer deterministic unit tests")
         const rendered = await MemoryInjection.systemPromptSection({
           projectID: Instance.project.id,
           sessionID: session.id,
           memoryToolAvailable: true,
           workspaceRoot: project.path,
         })
-        expect(rendered).not.toBeNull()
         const policyHeadingMatches = rendered!.match(/^## Memory Policy$/gm) ?? []
         expect(policyHeadingMatches).toHaveLength(1)
         expect(rendered!).toContain("Prefer deterministic unit tests")

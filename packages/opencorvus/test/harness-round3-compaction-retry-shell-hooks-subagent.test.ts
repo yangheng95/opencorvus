@@ -241,11 +241,10 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
         expect(bashInit.description.length).toBeLessThan(3_600)
         const memorySchemaText = JSON.stringify(asSchema(memoryInit.parameters as never).jsonSchema)
         expect(memorySchemaText.length).toBeLessThan(4_500)
-        expect(memoryInit.parameters.parse({ action: "write", title: "T", content: "C", workspace_markdown: true })).toEqual({
+        expect(memoryInit.parameters.parse({ action: "write", title: "T", content: "C" })).toEqual({
           action: "write",
           title: "T",
           content: "C",
-          workspace_markdown: true,
         })
       },
     })

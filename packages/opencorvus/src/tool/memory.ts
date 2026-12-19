@@ -5,7 +5,6 @@ import { SessionMemory } from "@/memory/session-memory"
 import { ProjectMemory } from "@/memory/project-memory"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 import { SessionRolloutMemory } from "@/memory/rollout-summary"
-import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Instance, runInstanceBackgroundWork } from "@/project/instance"
 import { Database } from "@/storage/db"
@@ -61,7 +60,6 @@ export const MemoryTool = Tool.define("memory", {
       content: z.string(),
       kind: z.enum(MemoryKinds).optional(),
       key: z.string().optional(),
-      workspace_markdown: z.boolean().optional().describe("Also append .opencorvus/MEMORY.md"),
     }),
     z.object({
       action: z.literal("history_search"),
@@ -256,13 +254,6 @@ export const MemoryTool = Tool.define("memory", {
           kind: params.kind,
           key: params.key,
         })
-        const workspaceMarkdown = params.workspace_markdown
-          ? await MemoryInjection.appendWorkspaceMemoryEntry({
-              entry: `${safeTitle}: ${safeContent}`,
-              section: params.kind ? params.kind[0]!.toUpperCase() + params.kind.slice(1) : undefined,
-              workspaceRoot: Instance.directory,
-            })
-          : undefined
         return {
           title: `Saved: ${safeTitle}`,
           output: JSON.stringify({
@@ -272,7 +263,6 @@ export const MemoryTool = Tool.define("memory", {
             key: file.key,
             importance: file.importance,
             confidence: file.confidence,
-            ...(workspaceMarkdown ? { workspaceMarkdown } : {}),
           }),
           metadata: {},
         }

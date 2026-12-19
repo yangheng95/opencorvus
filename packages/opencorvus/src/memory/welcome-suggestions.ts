@@ -3,6 +3,7 @@ import path from "node:path"
 import { visibleMentionDirectiveRanges } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
 import type { ModelMessage } from "ai"
+import { Config } from "@/config/config"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { ImplicitProject } from "@/project/implicit-project"
@@ -384,11 +385,26 @@ function latestAuthenticUserTextInSession(db: Database.TxOrDb, sessionID: string
   return cleanSingleLine(raw, 220)
 }
 
+async function welcomePolicy(resolved: ResolvedSuggestionScope) {
+  const config = resolved.scope === "project" && resolved.directory
+    ? await Instance.provideProjectIdentity({ directory: resolved.directory, fn: () => Config.get() })
+    : await Config.getGlobal()
+  const memory = config.experimental?.memory
+  return {
+    enabled: memory?.enabled !== false,
+    globalEnabled: memory?.global_enabled !== false,
+  }
+}
+
 function collectWelcomeEvidence(
   resolved: ResolvedSuggestionScope,
   locale: WelcomeSuggestionLocale,
+  policy: Awaited<ReturnType<typeof welcomePolicy>>,
 ): CollectedWelcomeEvidence {
-  const globalPrefs = GlobalUserMemory.readForPrompt()
+  if (!policy.enabled) {
+    return { resolved, locale, hasPersonalizationSignal: false, sourceDigest: "", renderedEvidence: "" }
+  }
+  const globalPrefs = policy.globalEnabled ? GlobalUserMemory.readForPrompt() : { content: "", revision: null }
   const safeGlobalPrefs = sanitizeMemoryText(globalPrefs.content).trim()
 
   if (resolved.scope === "project" && resolved.projectID) {
@@ -464,9 +480,7 @@ function collectWelcomeEvidence(
       `SCOPE: project`,
       `PROJECT_NAME: ${resolved.projectName ?? "workspace"}`,
       "",
-      "=== USER PERSONAL PREFERENCES ===",
-      safeGlobalPrefs || "(none recorded yet)",
-      "",
+      ...(policy.globalEnabled ? ["=== USER PERSONAL PREFERENCES ===", safeGlobalPrefs || "(none recorded yet)", ""] : []),
       "=== PROJECT ACTIVE MEMORY & CONTEXT ===",
       safeProjectMem || "(none recorded yet)",
       "",
@@ -577,9 +591,7 @@ function collectWelcomeEvidence(
     `UI_LOCALE: ${locale}`,
     `SCOPE: global`,
     "",
-    "=== USER PERSONAL PREFERENCES ===",
-    safeGlobalPrefs || "(none recorded yet)",
-    "",
+    ...(policy.globalEnabled ? ["=== USER PERSONAL PREFERENCES ===", safeGlobalPrefs || "(none recorded yet)", ""] : []),
     "=== RECENT WORKFLOW THEMES ACROSS SESSIONS (REPOSITORY-AGNOSTIC) ===",
     themeLines.length > 0 ? themeLines.join("\n") : "(none)",
   ]
@@ -668,16 +680,39 @@ function parseStoredSuggestions(raw: unknown): WelcomeSuggestionItem[] {
   return out
 }
 
+function starterResponse(
+  evidence: CollectedWelcomeEvidence,
+  launchMode?: WelcomeSuggestionLaunchMode,
+): WelcomeSuggestionsResponse {
+  const { resolved, locale, hasPersonalizationSignal } = evidence
+  if (!hasPersonalizationSignal) {
+    Database.immediateTransaction(db =>
+      db.delete(WelcomeSuggestionCacheTable).where(eq(WelcomeSuggestionCacheTable.scope_key, resolved.scopeKey)).run(),
+    )
+  }
+  return {
+    scope: resolved.scope,
+    locale,
+    source: "starter",
+    stale: hasPersonalizationSignal,
+    hasPersonalizationSignal,
+    updatedAt: null,
+    items: starterWelcomeSuggestions(locale, launchMode),
+  }
+}
+
 export namespace WelcomeSuggestions {
-  export function get(input?: {
+  export async function get(input?: {
     directory?: string | null
     locale?: string | null
     launchMode?: WelcomeSuggestionLaunchMode
-  }): WelcomeSuggestionsResponse {
+  }): Promise<WelcomeSuggestionsResponse> {
     const locale = normalizeWelcomeLocale(input?.locale)
     const resolved = resolveSuggestionScope(input?.directory)
-    const evidence = collectWelcomeEvidence(resolved, locale)
+    const policy = await welcomePolicy(resolved)
+    const evidence = collectWelcomeEvidence(resolved, locale, policy)
 
+    if (!evidence.hasPersonalizationSignal) return starterResponse(evidence, input?.launchMode)
     const cached = Database.use((db) =>
       db
         .select()
@@ -692,8 +727,8 @@ export namespace WelcomeSuggestions {
     )
 
     const storedItems = cached ? parseStoredSuggestions(cached.suggestions) : []
-    if (cached && storedItems.length >= 3) {
-      const stale = evidence.hasPersonalizationSignal && cached.source_digest !== evidence.sourceDigest
+    if (cached && storedItems.length >= 3 && (policy.globalEnabled || cached.source_digest === evidence.sourceDigest)) {
+      const stale = cached.source_digest !== evidence.sourceDigest
       return {
         scope: resolved.scope,
         locale,
@@ -705,15 +740,7 @@ export namespace WelcomeSuggestions {
       }
     }
 
-    return {
-      scope: resolved.scope,
-      locale,
-      source: "starter",
-      stale: evidence.hasPersonalizationSignal,
-      hasPersonalizationSignal: evidence.hasPersonalizationSignal,
-      updatedAt: null,
-      items: starterWelcomeSuggestions(locale, input?.launchMode),
-    }
+    return starterResponse(evidence, input?.launchMode)
   }
 
   export async function refresh(input?: {
@@ -732,10 +759,9 @@ export namespace WelcomeSuggestions {
       lockKey,
       async () => {
         input?.abort?.throwIfAborted()
-        const evidence = collectWelcomeEvidence(resolved, locale)
-        if (!evidence.hasPersonalizationSignal) {
-          return get({ directory: input?.directory, locale, launchMode: input?.launchMode })
-        }
+        const policy = await welcomePolicy(resolved)
+        const evidence = collectWelcomeEvidence(resolved, locale, policy)
+        if (!evidence.hasPersonalizationSignal) return starterResponse(evidence, input?.launchMode)
 
         const now = Date.now()
         const leaseID = randomUUID()
@@ -829,14 +855,17 @@ export namespace WelcomeSuggestions {
             import("@/llm/activity"),
           ])
 
+          const generationConfig = () => EffectiveConfig.effective(
+            evidence.ownerSessionID ? { sessionID: evidence.ownerSessionID } : undefined,
+          )
+          const permitsEvidence = (config: Config.Info) => config.experimental?.memory?.enabled !== false &&
+            (!policy.globalEnabled || config.experimental?.memory?.global_enabled !== false)
           let config!: Awaited<ReturnType<typeof EffectiveConfig.effective>>
           let helper!: Awaited<ReturnType<typeof HelperAgentRegistry.get>>
           let model!: Provider.Model
           try {
-            config = await EffectiveConfig.effective(
-              evidence.ownerSessionID ? { sessionID: evidence.ownerSessionID } : undefined,
-            )
-            if (config.experimental?.memory?.enabled === false) {
+            config = await generationConfig()
+            if (!permitsEvidence(config)) {
               releaseWithFailure()
               return
             }
@@ -885,9 +914,21 @@ export namespace WelcomeSuggestions {
           input?.abort?.throwIfAborted()
 
           const generated = parseCandidateSuggestions(rawText)
-          Database.immediateTransaction((db) => {
+          const currentScope = resolveSuggestionScope(input?.directory)
+          if (currentScope.scopeKey !== resolved.scopeKey || !permitsEvidence(await generationConfig())) {
+            Database.immediateTransaction(db => db.delete(table).where(owned).run())
+            return
+          }
+          const currentPolicy = await welcomePolicy(currentScope)
+          input?.abort?.throwIfAborted()
+          const committed = Database.immediateTransaction((db) => {
+            const current = collectWelcomeEvidence(currentScope, locale, currentPolicy)
+            if (!current.hasPersonalizationSignal || current.sourceDigest !== evidence.sourceDigest) {
+              db.delete(table).where(owned).run()
+              return false
+            }
             const settledNow = Date.now()
-            db.update(table)
+            return db.update(table)
               .set({
                 suggestions: generated,
                 source_digest: evidence.sourceDigest,
@@ -898,8 +939,10 @@ export namespace WelcomeSuggestions {
                 time_updated: settledNow,
               })
               .where(and(owned, gt(table.lease_expires_at, settledNow)))
-              .run()
+              .returning({ scope: table.scope_key })
+              .get()
           })
+          if (!committed) return
           log.info("welcome page quick-start suggestions refreshed", {
             scopeKey: resolved.scopeKey,
             locale,
@@ -908,15 +951,8 @@ export namespace WelcomeSuggestions {
         }
 
         try {
-          let hasActiveInstance = false
-          try {
-            void Instance.directory
-            hasActiveInstance = true
-          } catch {
-            hasActiveInstance = false
-          }
-
-          if (!hasActiveInstance) {
+          const active = Instance.current()
+          if (!active || (resolved.projectID && active.project.id !== resolved.projectID)) {
             const execDir = resolved.directory ?? memoryDirectory(evidence.ownerSessionID)
             if (!execDir) {
               releaseWithFailure()
@@ -985,8 +1021,12 @@ export namespace WelcomeSuggestions {
           .get()?.worktree,
       )
 
+    const project = resolveSuggestionScope(projectDir)
+    if (project.projectID !== input.projectID) return
+    const policy = await welcomePolicy(project)
     for (const target of cachedTargets) {
       if (input.abort?.aborted) return
+      if (target.scopeKey === "global" && (!policy.enabled || !policy.globalEnabled)) continue
       const dir = target.scopeKey === "global" ? undefined : projectDir
       await refresh({
         directory: dir,

@@ -11,6 +11,31 @@ import {
   type BrowserWorkerRequest,
 } from "./protocol"
 
+export async function acquireAttachedContext<Context>(
+  browser: {
+    contexts(): Context[]
+    newContext(options: { viewport: { width: number; height: number }; deviceScaleFactor: number; acceptDownloads: boolean }): Promise<Context>
+  },
+  viewport: { width: number; height: number },
+) {
+  const existing = browser.contexts()[0]
+  return {
+    context: existing ?? await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true }),
+    ownsContext: existing === undefined,
+    ownsBrowser: false,
+  }
+}
+
+export async function releaseOwnedBrowserResources(session: {
+  ownsContext: boolean
+  ownsBrowser: boolean
+  context: { close(): Promise<void> }
+  browser: { close(): Promise<void> }
+}) {
+  if (session.ownsContext) await session.context.close().catch(() => {})
+  if (session.ownsBrowser) await session.browser.close().catch(() => {})
+}
+
 // Capturing the viewport can advance a render frame. Read actionable data
 // last so we don't hand out references retired by our own capture.
 export async function readBrowserObservation<Image, Data>(input: {

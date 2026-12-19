@@ -1796,23 +1796,6 @@ export namespace ExpertSquadRegistry {
     return (await Filesystem.readText(selectorPath)).trim()
   }
 
-  async function publicMetadata(metadata: ParsedPackageMetadata): Promise<PackageCatalogEntry> {
-    const installationMetadata = await readExpertSquadInstallationMetadata(metadata.root)
-    return {
-      id: metadata.id,
-      namespace: metadata.namespace,
-      root: metadata.root,
-      manifestPath: metadata.manifestPath,
-      readmePath: metadata.readmePath,
-      name: metadata.name,
-      label: metadata.label,
-      description: metadata.description,
-      version: metadata.version,
-      selector: metadata.selector,
-      ...(installationMetadata ? { generation: installationMetadata.generation } : {}),
-    }
-  }
-
   export async function readSelectorInstructions(
     pkg: Pick<PackageCatalogEntry, "root" | "id" | "selector">,
   ): Promise<string> {

@@ -3,14 +3,14 @@ import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
 import { Identifier } from "../../src/id/id"
 import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/global-user-memory"
-import { MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
+import { MemoryRolloutSummaryTable, GlobalUserMemoryTable, WelcomeSuggestionCacheTable } from "../../src/memory/memory.sql"
 import { ProjectMemory } from "../../src/memory/project-memory"
 import {
   STAGE_ONE_SYSTEM_PROMPT,
   SessionRolloutMemory,
   serializeTieredSessionRollout,
 } from "../../src/memory/rollout-summary"
-import { WELCOME_SUGGESTIONS_SYSTEM_PROMPT, WelcomeSuggestions } from "../../src/memory/welcome-suggestions"
+import { WELCOME_SUGGESTIONS_SYSTEM_PROMPT, WelcomeSuggestions, starterWelcomeSuggestions } from "../../src/memory/welcome-suggestions"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
@@ -147,8 +147,14 @@ function makeCompletedAssistantMessage(
   return { info, parts: [part] }
 }
 
-function stubMemoryModel() {
+function welcomeStream() {
+  const suggestions = starterWelcomeSuggestions("en-US").slice(0, 3).map(item => ({ ...item, category: "personalized" }))
+  return textOnlyLLMStream(JSON.stringify({ suggestions }))
+}
+
+function stubMemoryModel(memory?: { global_enabled: boolean }) {
   const cfg = {
+    ...(memory ? { experimental: { memory } } : {}),
     model: `${testModelRef.providerID}/${testModelRef.modelID}`,
     small_model: `${testModelRef.providerID}/${testModelRef.modelID}`,
   } as Config.Info
@@ -168,6 +174,135 @@ describe("Personal Preferences lifecycle, CAS direct editing, and Welcome Page q
   afterEach(async () => {
     await Instance.disposeAll()
     await resetMemoryDatabase()
+  })
+
+  test("a project with global memory disabled generates project-only evidence and rollouts", async () => {
+    const restore = stubMemoryModel({ global_enabled: false })
+    const prompts: string[] = []
+    using stream = spyOn(LLM, "stream").mockImplementation(async input => {
+      if (input.agent.prompt === WELCOME_SUGGESTIONS_SYSTEM_PROMPT) {
+        prompts.push(String(input.messages[0]?.content))
+        return welcomeStream()
+      }
+      return textOnlyLLMStream(JSON.stringify({
+        slug: "task", title: "Project handoff", outcome: "completed", handoffSummary: "Ready for review",
+        rolloutSummary: "Checked the local contract.", globalPreferenceSignals: ["Write short answers"],
+      }))
+    })
+    await using project = await memoryProject("project-only-preferences")
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        GlobalUserMemory.updateContent({ content: "Use long answers", expectedRevision: 0 })
+        const target = { directory: project.path, locale: "en-US" }
+        expect(await WelcomeSuggestions.get(target)).toMatchObject({ scope: "project", source: "starter", stale: false })
+        const session = await Session.create({ kind: "assistant", title: "Review" })
+        const user = makeHumanUserMessage(session.id, "Review this project contract", Date.now() - 2000)
+        await Session.persistMessage(user)
+        await Session.persistMessage(makeCompletedAssistantMessage(session.id, user.info.id, Instance.directory, "Reviewed.", Date.now() - 1000))
+        const result = await SessionRolloutMemory.extractEligibleForProject({ minIdleMs: 0 })
+        expect(result).toMatchObject({ ready: 1, hasGlobalSignals: false })
+        const table = MemoryRolloutSummaryTable
+        const row = Database.use(db => db.select().from(table).where(eq(table.session_id, session.id)).get())
+        expect(row).toMatchObject({ handoff_summary: "Ready for review", global_preference_signals: [] })
+        const projectID = Instance.project.id
+        Database.immediateTransaction(db => db.insert(WelcomeSuggestionCacheTable).values([
+          { scope_key: "global", locale: target.locale, suggestions: [] },
+          { scope_key: `project:${projectID}`, project_id: projectID, locale: target.locale, suggestions: [] },
+        ]).run())
+        await WelcomeSuggestions.warmExistingCachesForProject({ projectID })
+        expect(await WelcomeSuggestions.get(target)).toMatchObject({ source: "personalized", stale: false })
+        expect(prompts.map(prompt => prompt.split("\n")[1])).toEqual(["SCOPE: project"])
+        expect(prompts[0]?.split("\n").slice(1, 5)).toEqual([
+          "SCOPE: project", expect.stringMatching(/^PROJECT_NAME: /), "", "=== PROJECT ACTIVE MEMORY & CONTEXT ===",
+        ])
+      } })
+    } finally {
+      restore()
+    }
+  })
+
+  test("clearing welcome evidence revokes cached and in-flight suggestions", async () => {
+    const restore = stubMemoryModel()
+    let replace = false
+    using stream = spyOn(LLM, "stream").mockImplementation(async () => {
+      if (replace) GlobalUserMemory.updateContent({ content: "Replacement source", expectedRevision: 3 })
+      return welcomeStream()
+    })
+    await using project = await memoryProject("revoke-welcome-evidence")
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const target = { directory: project.path, locale: "en-US" }
+        GlobalUserMemory.updateContent({ content: "First source", expectedRevision: 0 })
+        expect((await WelcomeSuggestions.refresh(target)).source).toBe("personalized")
+        GlobalUserMemory.updateContent({ content: "", expectedRevision: 1 })
+        expect(await WelcomeSuggestions.get(target)).toMatchObject({ source: "starter", stale: false, updatedAt: null })
+        GlobalUserMemory.updateContent({ content: "New source", expectedRevision: 2 })
+        expect(await WelcomeSuggestions.get(target)).toMatchObject({ source: "starter", stale: true })
+        replace = true
+        const result = await WelcomeSuggestions.refresh(target)
+        expect(GlobalUserMemory.read().revision).toBe(4)
+        expect(result).toMatchObject({ source: "starter", stale: true, updatedAt: null })
+      } })
+    } finally {
+      restore()
+    }
+  })
+
+  test("a policy change during generation revokes the pending welcome publication", async () => {
+    const memory = { global_enabled: true }
+    const restore = stubMemoryModel(memory)
+    using stream = spyOn(LLM, "stream").mockImplementation(async () => {
+      memory.global_enabled = false
+      return welcomeStream()
+    })
+    await using project = await memoryProject("welcome-policy-change")
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        GlobalUserMemory.updateContent({ content: "Personal source", expectedRevision: 0 })
+        const target = { directory: project.path, locale: "en-US" }
+        const session = await Session.create({ kind: "assistant", title: "Policy" })
+        await Session.persistMessage(makeHumanUserMessage(session.id, "Review this local policy", Date.now()))
+        expect(await WelcomeSuggestions.refresh(target)).toMatchObject({ source: "starter", stale: true })
+        expect(stream.mock.calls).toHaveLength(1)
+        memory.global_enabled = true
+        expect(await WelcomeSuggestions.get(target)).toMatchObject({ source: "starter", stale: true, updatedAt: null })
+      } })
+    } finally {
+      restore()
+    }
+  })
+
+  test("97 live rollouts retain a manual baseline through reranking and detect real removal", async () => {
+    const restore = stubMemoryModel()
+    using stream = spyOn(LLM, "stream").mockImplementation(async () =>
+      textOnlyLLMStream(JSON.stringify({ baseRevision: 1, disposition: "unchanged" })))
+    await using project = await memoryProject("preference-window")
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const table = MemoryRolloutSummaryTable
+        const sessions = Database.immediateTransaction(db => Array.from({ length: 97 }, (_, i) => {
+          const session = Session.prepareRootNext({ kind: "assistant", directory: project.path, title: `Review ${i}` })
+          Session.persistPreparedNextInTransaction(db, session)
+          db.insert(table).values({
+            session_id: session.id, project_id: session.projectID, directory: session.directory,
+            extraction_status: "noop", keywords: [], pointers: [], global_preference_signals: [`Signal ${i}`], usage_count: i,
+          }).run()
+          return session
+        }))
+        expect(GlobalUserMemory.read().pendingChanges).toBe(96)
+        GlobalUserMemory.updateContent({ content: "Reviewed by hand", expectedRevision: 0 })
+        Database.immediateTransaction(db => db.update(table).set({ usage_count: 100 }).where(eq(table.session_id, sessions[0]!.id)).run())
+        expect(GlobalUserMemory.read()).toMatchObject({ revision: 1, pendingChanges: 0 })
+        GlobalUserMemory.addNote({ content: "One new note" })
+        expect(await GlobalUserMemory.organize({ sessionID: sessions[0]!.id })).toEqual({ status: "idle", revision: 2 })
+        const envelope = Database.use(db => JSON.parse(db.select().from(GlobalUserMemoryTable).get()!.content))
+        expect(envelope.manualBaselineSources).toHaveLength(97)
+        Database.immediateTransaction(db => db.delete(table).where(eq(table.session_id, sessions[1]!.id)).run())
+        expect(GlobalUserMemory.read().pendingChanges).toBe(1)
+      } })
+    } finally {
+      restore()
+    }
   })
 
   test("classifies human vs runtime-control user messages accurately in tiered rollout serialization", () => {

@@ -3,7 +3,8 @@ import { z } from "zod"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 
 export const RESEARCH_VOLATILE_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
-const RESEARCH_BUNDLE_LIMITS = {
+export const RESEARCH_BUNDLE_LIMITS = {
+  sections: 80,
   fullMarkdownChars: 200_000,
   evidenceJsonChars: 100_000,
   citationMapJsonChars: 100_000,
@@ -195,7 +196,10 @@ export const ResearchBriefSchema = z.object({
 export type ResearchBrief = z.infer<typeof ResearchBriefSchema>
 
 export const ResearchBundleSchema = z.object({
-  full_markdown: z.string().min(1).max(RESEARCH_BUNDLE_LIMITS.fullMarkdownChars),
+  full_markdown: z.string().min(1).max(
+    RESEARCH_BUNDLE_LIMITS.fullMarkdownChars,
+    `Exceeds ${RESEARCH_BUNDLE_LIMITS.fullMarkdownChars} characters. Shorten existing sections by reusing their titles.`,
+  ),
   evidence_json: z.string().min(1).max(RESEARCH_BUNDLE_LIMITS.evidenceJsonChars),
   citation_map_json: z.string().min(1).max(RESEARCH_BUNDLE_LIMITS.citationMapJsonChars),
 })
@@ -229,8 +233,15 @@ export const ResearchBundleCitationEntrySchema = z.object({
   usage: ResearchBundleLine(1200),
 })
 
+// Preserve registered fragments for revision even if the assembled publication exceeds a limit.
+export const ResearchPartialBundleSchema = z.object({
+  full_markdown_sections: z.array(ResearchBundleMarkdownSectionSchema).optional(),
+  evidence_notes: z.array(ResearchBundleEvidenceNoteSchema).optional(),
+  citation_map: z.array(ResearchBundleCitationEntrySchema).optional(),
+})
+
 export const ResearchBundleInputSchema = z.object({
-  full_markdown_sections: z.array(ResearchBundleMarkdownSectionSchema).min(1).max(80),
+  full_markdown_sections: z.array(ResearchBundleMarkdownSectionSchema).min(1).max(RESEARCH_BUNDLE_LIMITS.sections),
   evidence_notes: z.array(ResearchBundleEvidenceNoteSchema).min(1).max(160),
   citation_map: z.array(ResearchBundleCitationEntrySchema).min(1).max(240),
 })
@@ -261,7 +272,7 @@ function collectRefError(errors: string[], ids: string[], known: Set<string>, la
   if (err) errors.push(err)
 }
 
-export function validateResearchBriefSemantics(brief: ResearchBrief): string | undefined {
+export function validateResearchBriefSemantics(brief: Omit<ResearchBrief, "metadata" | "bundle">): string | undefined {
   const evidenceIDs = new Set(brief.evidence_index.map((item) => item.id))
   const factIDs = new Set(brief.facts.map((item) => item.id))
   const errors: string[] = []

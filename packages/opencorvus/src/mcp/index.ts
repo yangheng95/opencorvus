@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
 import { getDefaultEnvironment, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js"
+import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
 import {
   type CallToolResult,
@@ -326,9 +327,9 @@ export namespace MCP {
     }
   }
 
-  async function convertMcpTool(
+  function convertMcpTool(
     mcpTool: MCPToolDef,
-    client: MCPClient,
+    currentClient: () => MCPClient,
     timeout: number,
     source: {
       serverID: string
@@ -336,7 +337,7 @@ export namespace MCP {
       type: Config.Mcp["type"]
       processAuthority: ProcessAuthority
     },
-  ): Promise<Tool> {
+  ): Tool {
     const schema = inputSchemaForMcpTool(mcpTool)
 
     const tool = dynamicTool({
@@ -345,7 +346,7 @@ export namespace MCP {
       execute: async (args: unknown, options) => {
         assertMcpCapability(`MCP ${source.serverID}/${mcpTool.name}`, source.type, source.processAuthority)
         return callToolWithTaskRecovery({
-          client,
+          client: currentClient(),
           tool: mcpTool,
           args: (args || {}) as Record<string, unknown>,
           timeout,
@@ -443,7 +444,10 @@ export namespace MCP {
     return binding.withClient ? binding.withClient(run) : withAppClient(binding, run)
   }
 
+  type CredentialAuthority = { kind: "project"; serverID: string } | { kind: "independent" }
+
   export interface ScopedConnectionInput {
+    credentialAuthority?: CredentialAuthority
     key: string
     mcp: Config.Mcp
     cwd: string
@@ -576,12 +580,13 @@ export namespace MCP {
     close?: () => Promise<void>
   }
 
-  function scopedConnectionOwnerKey(input: ScopedConnectionInput, identity: string): string {
+  export function scopedConnectionGeneration(input: ScopedConnectionInput): string {
     return createHash("sha256")
       .update(
         JSON.stringify(
           canonicalConfigValue({
-            identity,
+            identity: input.connectionIdentity?.trim(),
+            credentialAuthority: input.credentialAuthority ?? { kind: "independent" },
             cwd: input.cwd,
             processAuthority: input.processAuthority,
             mcp: input.mcp,
@@ -649,6 +654,7 @@ export namespace MCP {
     const registerOwnerState = async () => {
       if (ownerState.projectState) return ownerState.projectState
       const projectState = await state()
+      if (closed) throw new ScopedConnectionOwnerClosedError(normalizedID)
       projectState.scopedOwners.add(ownerState)
       ownerState.projectState = projectState
       return projectState
@@ -736,7 +742,8 @@ export namespace MCP {
             throw new Error(`Scoped MCP connection owner ${normalizedID} requires connectionIdentity`)
           }
           await registerOwnerState()
-          const ownerKey = scopedConnectionOwnerKey(input, identity)
+          if (closed) throw new ScopedConnectionOwnerClosedError(normalizedID)
+          const ownerKey = scopedConnectionGeneration(input)
           let entry = entries.get(ownerKey)
           const reused = entry?.connection !== undefined
           const catalogKey = createHash("sha256")
@@ -767,7 +774,7 @@ export namespace MCP {
             const connecting = createSafely(identity, input.mcp, {
               processAuthority: input.processAuthority,
               cwd: input.cwd,
-              authKey: false,
+              credentialAuthority: input.credentialAuthority ?? { kind: "independent" },
               globalTimeout: input.globalTimeout,
               onCleanupPending: (connection) => cleanupPending.add(connection),
               catalogOwnerRef: `scoped-mcp:${normalizedID}`,
@@ -895,7 +902,9 @@ export namespace MCP {
             }
             const closeResults = await Promise.allSettled(
               [...cleanupPending].map(async (connection) => {
-                await closeConnection(connection.key, connection)
+                const projectState = ownerState.projectState
+                if (projectState) await settleConnectionCleanup(projectState, connection.key, connection)
+                else await closeConnection(connection.key, connection)
                 cleanupPending.delete(connection)
               }),
             )
@@ -950,6 +959,7 @@ export namespace MCP {
   }
 
   const SCOPED_CAPABILITY_LIMIT = 2_048
+  const SCOPED_CAPABILITY_PAGE_LIMIT = 128
   const SCOPED_INVENTORY_STABILITY_ATTEMPTS = 8
 
   async function collectScopedCapabilityPages<T>(input: {
@@ -960,6 +970,9 @@ export namespace MCP {
     const cursors = new Set<string>()
     let cursor: string | undefined
     do {
+      if (cursors.size >= SCOPED_CAPABILITY_PAGE_LIMIT) {
+        throw new Error(`Scoped MCP ${input.kind} inventory exceeds the ${SCOPED_CAPABILITY_PAGE_LIMIT} page limit`)
+      }
       const page = await input.list(cursor)
       result.push(...page.items)
       if (result.length > SCOPED_CAPABILITY_LIMIT) {
@@ -1238,16 +1251,7 @@ export namespace MCP {
     if (!binding) {
       throw new CatalogBindingStaleError([`tool_binding.${runtimeToolName(input.key, input.toolName)}.tool_digest`])
     }
-    return exactScopedCatalogTool({
-      key: input.key,
-      mcp: input.mcp,
-      cwd: input.cwd,
-      globalTimeout: input.globalTimeout,
-      connectionOwner: input.connectionOwner,
-      connectionIdentity: input.connectionIdentity,
-      processAuthority: input.processAuthority,
-      binding,
-    })
+    return exactScopedCatalogTool({ ...input, binding })
   }
 
   export async function scopedToolInfo(input: ScopedToolInput): Promise<MCPToolDef> {
@@ -1339,7 +1343,7 @@ export namespace MCP {
     const result = await createSafely(input.key, input.mcp, {
       processAuthority: input.processAuthority,
       cwd: input.cwd,
-      authKey: false,
+      credentialAuthority: input.credentialAuthority ?? { kind: "independent" },
       globalTimeout: input.globalTimeout,
       onCleanupPending: (connection) => cleanupPending.add(connection),
       ...options,
@@ -1482,7 +1486,7 @@ export namespace MCP {
     const connecting = createSafely(input.key, input.mcp, {
       processAuthority: input.processAuthority,
       cwd: input.cwd,
-      authKey: false,
+      credentialAuthority: input.credentialAuthority ?? { kind: "independent" },
       globalTimeout: input.globalTimeout,
       onCleanupPending: (connection) => pool.cleanupPending.add(connection),
       ...options,
@@ -2017,8 +2021,6 @@ export namespace MCP {
   }
   type ClosableTransportWithStdioProcess = ClosableTransport & {
     _process?: StdioChildProcess
-    __opencorvusProcessToClose?: StdioChildProcess
-    start?: () => Promise<void>
   }
   const closedStdioProcesses = new WeakSet<StdioChildProcess>()
 
@@ -2034,7 +2036,6 @@ export namespace MCP {
     cwd?: string
     createdAt: number
     lastUsedAt: number
-    sharedProjectScoped: boolean
     configIdentity: string
     ownerGeneration?: number
   }
@@ -2116,7 +2117,6 @@ export namespace MCP {
       cwd,
       createdAt: Date.now(),
       lastUsedAt: Date.now(),
-      sharedProjectScoped: false,
       configIdentity: mcpConfigIdentity(mcp),
     }
   }
@@ -2146,7 +2146,7 @@ export namespace MCP {
   interface CreateOptions {
     processAuthority: ProcessAuthority
     cwd?: string
-    authKey?: string | false
+    credentialAuthority: CredentialAuthority
     credentialOwnerIdentity?: string
     globalTimeout?: number
     skipToolListVerification?: boolean
@@ -2156,7 +2156,7 @@ export namespace MCP {
 
   function stdioProcessForTransport(transport: ClosableTransport): StdioChildProcess | undefined {
     const tracked = transport as ClosableTransportWithStdioProcess
-    return tracked.__opencorvusProcessToClose ?? tracked._process
+    return tracked._process
   }
 
   function stdioProcessHasExited(processToClose: StdioChildProcess | undefined) {
@@ -2165,38 +2165,6 @@ export namespace MCP {
 
   function stdioProcessHasClosed(processToClose: StdioChildProcess | undefined) {
     return !processToClose || closedStdioProcesses.has(processToClose)
-  }
-
-  function trackStdioProcessClose(processToClose: StdioChildProcess | undefined) {
-    if (!processToClose || stdioProcessHasClosed(processToClose)) return
-    processToClose.once("close", () => {
-      closedStdioProcesses.add(processToClose)
-    })
-  }
-
-  function trackStdioTransportProcess<T extends ClosableTransport>(transport: T): T {
-    const tracked = transport as ClosableTransportWithStdioProcess
-    const originalStart = tracked.start?.bind(transport)
-    if (originalStart) {
-      tracked.start = async () => {
-        try {
-          await originalStart()
-        } finally {
-          if (tracked._process) {
-            tracked.__opencorvusProcessToClose = tracked._process
-            trackStdioProcessClose(tracked._process)
-          }
-        }
-      }
-    }
-    const originalClose = tracked.close.bind(transport)
-    let closePromise: Promise<void> | undefined
-    tracked.close = async () => {
-      if (tracked._process) tracked.__opencorvusProcessToClose = tracked._process
-      closePromise ??= Promise.resolve(originalClose())
-      await closePromise
-    }
-    return transport
   }
 
   async function terminateStdioProcessTree(processToClose: StdioChildProcess | undefined, label: string) {
@@ -2209,7 +2177,10 @@ export namespace MCP {
     try {
       await ProcessSupervisor.awaitWithTimeout(
         new Promise<void>((resolve) => {
-          processToClose?.once("close", () => resolve())
+          processToClose?.once("close", () => {
+            closedStdioProcesses.add(processToClose)
+            resolve()
+          })
         }),
         ProcessSupervisor.TERMINATION_EXIT_TIMEOUT_MS,
         `MCP stdio process ${processToClose?.pid ?? "unknown"} did not close after transport cleanup`,
@@ -2505,6 +2476,7 @@ export namespace MCP {
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       const result = await createSafely(key, mcp, {
         processAuthority: { kind: "host", cwd: directory },
+        credentialAuthority: { kind: "project", serverID: key },
         credentialOwnerIdentity: ownerIdentity,
         onCleanupPending: (cleanup) => {
           cleanup.ownerGeneration = ownerGeneration
@@ -2776,8 +2748,7 @@ export namespace MCP {
       }
       return await collectMcpPromptPages(client, timeout)
     } catch (error) {
-      await failClientList(state, clientName, "prompts", error, connection)
-      return []
+      return failClientList(state, clientName, "prompts", error, connection)
     }
   }
 
@@ -2796,8 +2767,7 @@ export namespace MCP {
       }
       return await collectMcpResourcePages(client, timeout)
     } catch (error) {
-      await failClientList(state, clientName, "resources", error, connection)
-      return []
+      return failClientList(state, clientName, "resources", error, connection)
     }
   }
 
@@ -2815,6 +2785,7 @@ export namespace MCP {
     const existing = s.connections[name]
     const result = await createSafely(name, mcp, {
       processAuthority: { kind: "host", cwd: Instance.directory },
+      credentialAuthority: { kind: "project", serverID: name },
       credentialOwnerIdentity: durableIdentity,
       onCleanupPending: (cleanup) => {
         cleanup.ownerGeneration = durableGeneration
@@ -3004,7 +2975,6 @@ export namespace MCP {
     const s = await state()
     const effectiveMcp = ((await Config.get()).mcp ?? {}) as NonNullable<Config.Info["mcp"]>
     const committedDefinitions = new Set<string>()
-    const retryNames = new Set<string>()
     const updated = await Config.updateProjectPatchAtomic(async (currentProject) => {
       const projectMcp = (currentProject.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
       for (const name of names) {
@@ -3013,11 +2983,9 @@ export namespace MCP {
           continue
         }
         if (s.cleanupPending.has(name)) {
-          retryNames.add(name)
           continue
         }
         if (!Object.hasOwn(effectiveMcp, name) && (await McpAuth.get(mcpAuthKey(name)))) {
-          retryNames.add(name)
           continue
         }
         throw mcpNotFound(name)
@@ -3415,28 +3383,27 @@ export namespace MCP {
       // OAuth is enabled by default for remote servers unless explicitly disabled with oauth: false
       const oauthDisabled = mcp.oauth === false
       const oauthConfig = typeof mcp.oauth === "object" ? mcp.oauth : undefined
-      const authKey = oauthDisabled
-        ? undefined
-        : options.authKey === false
-          ? undefined
-          : (options.authKey ?? mcpAuthKey(key))
+      const serverID = options.credentialAuthority.kind === "project" ? options.credentialAuthority.serverID : undefined
+      const credentialKey = serverID === undefined ? undefined : mcpAuthKey(serverID)
+      const authKey = oauthDisabled ? undefined : credentialKey
       let authProvider: McpOAuthProvider | undefined
       let staticCredentialSecret: string | undefined
 
       if (mcp.credential) {
-        const { credentials } = await McpAuth.readForUrl(mcpAuthKey(key), mcp.url, configuredCredentialIdentity(mcp))
+        if (!credentialKey) throw new Error("Independent MCP declarations require their own credentials")
+        const { credentials } = await McpAuth.readForUrl(credentialKey, mcp.url, configuredCredentialIdentity(mcp))
         staticCredentialSecret = credentials?.staticCredential?.secret
-        if (!staticCredentialSecret) throw new Error(`MCP server ${key} static credential is not configured`)
+        if (!staticCredentialSecret) throw new Error(`MCP server ${serverID} static credential is not configured`)
       }
 
-      if (authKey) {
+      if (authKey && serverID !== undefined) {
         const correlationID = crypto.randomUUID()
-        const admit = () => admitCredentialRuntimeDefinition(key, mcp, options.credentialOwnerIdentity)
+        const admit = () => admitCredentialRuntimeDefinition(serverID, mcp, options.credentialOwnerIdentity)
         void McpOAuthCallback.ensureRunning().catch(() => {
           log.warn("mcp oauth callback broker maintenance is temporarily unavailable", { key })
         })
         authProvider = new McpOAuthProvider(
-          key,
+          serverID,
           authKey,
           mcp.url,
           {
@@ -3452,7 +3419,7 @@ export namespace MCP {
               log.info(
                 "oauth redirect requested",
                 oauthAuthorizationLogFields({
-                  mcpName: key,
+                  mcpName: serverID,
                   authorizationUrl: url,
                   correlationID,
                 }),
@@ -3499,13 +3466,16 @@ export namespace MCP {
         status = { status: "connected" }
       } catch (error) {
         const oauthFailure =
-          authProvider !== undefined && (!(error instanceof UnauthorizedError) || authProvider.usedStoredTokens())
+          authProvider !== undefined &&
+          (error instanceof OAuthError ||
+            error instanceof McpOAuthTokenCommitUncertainError ||
+            (error instanceof UnauthorizedError && authProvider.usedStoredTokens()))
         const lastError = new Error(
           oauthFailure ? "MCP OAuth connection failed" : credentialSafeErrorMessage(error, staticCredentialSecret),
         )
 
         // Handle OAuth-specific errors
-        if (!oauthFailure && error instanceof UnauthorizedError && authKey) {
+        if (!oauthFailure && error instanceof UnauthorizedError && authKey && serverID !== undefined) {
           log.info("mcp server requires authentication", { key, transport: transportName })
 
           // Check if this is a "needs registration" error
@@ -3515,15 +3485,15 @@ export namespace MCP {
               error: "Server does not support dynamic client registration. Please provide clientId in config.",
             }
             Bus.publishOwned(AuthRequired, {
-              name: key,
-              message: `Server "${key}" requires a pre-registered client ID. Add clientId to your config.`,
+              name: serverID,
+              message: `Server "${serverID}" requires a pre-registered client ID. Add clientId to your config.`,
               reason: "needs_client_registration",
             })
           } else {
             status = { status: "needs_auth" as const }
             Bus.publishOwned(AuthRequired, {
-              name: key,
-              message: `Server "${key}" requires authentication. Run: opencorvus mcp auth ${key}`,
+              name: serverID,
+              message: `Server "${serverID}" requires authentication. Run: opencorvus mcp auth ${serverID}`,
               reason: "needs_auth",
             })
           }
@@ -3702,7 +3672,6 @@ export namespace MCP {
       cwd: connectionCwd,
       createdAt: Date.now(),
       lastUsedAt: Date.now(),
-      sharedProjectScoped: false,
       configIdentity: mcpConfigIdentity(mcp),
     }
     registerNotificationHandlers(mcpClient, key, directory, mcpConnection, requestTimeout)
@@ -4010,6 +3979,7 @@ export namespace MCP {
     if (input.processAuthority.kind === "task") {
       const tool = await exactScopedCatalogTool({
         key: binding.server_id,
+        credentialAuthority: { kind: "project", serverID: binding.server_id },
         mcp: configured,
         binding,
         cwd: input.processAuthority.cwd,
@@ -4039,9 +4009,15 @@ export namespace MCP {
     if (!definition || toolDefinitionDigest(definition) !== binding.tool_digest) {
       throw new CatalogBindingStaleError([`tool_binding.${binding.runtime_name}.tool_digest`])
     }
+    const currentClient = () => {
+      if (exactConnectedRuntime(s, binding.server_id, configured)?.connection !== runtime.connection) {
+        throw new CatalogBindingStaleError([`tool_binding.${binding.runtime_name}.connection`])
+      }
+      return runtime.client
+    }
     const tool = convertMcpTool(
       definition,
-      runtime.client,
+      currentClient,
       effectiveTimeout(runtime.mcp, input.config.experimental?.mcp_timeout),
       {
         serverID: binding.server_id,
@@ -4051,6 +4027,7 @@ export namespace MCP {
       },
     )
     await assertOwnerRevision()
+    currentClient()
     bindExactToolAssertion(tool, async () => {
       const currentConfig = (input.config.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
       const currentConfigured = requireMcpEntry(currentConfig, binding.server_id)
@@ -4064,8 +4041,8 @@ export namespace MCP {
       const currentState = await state()
       await ensureConfiguredConnections(currentState, { [binding.server_id]: currentConfigured })
       const currentRuntime = exactConnectedRuntime(currentState, binding.server_id, currentConfigured)
-      if (!currentRuntime) {
-        throw new CatalogBindingStaleError([`tool_binding.${binding.runtime_name}.server_enabled`])
+      if (currentRuntime?.connection !== runtime.connection) {
+        throw new CatalogBindingStaleError([`tool_binding.${binding.runtime_name}.connection`])
       }
       await refreshConnectionCapabilityInventory(
         currentRuntime.connection,
@@ -4079,6 +4056,7 @@ export namespace MCP {
         throw new CatalogBindingStaleError([`tool_binding.${binding.runtime_name}.tool_digest`])
       }
       await assertOwnerRevision()
+      currentClient()
     })
     return tool
   }

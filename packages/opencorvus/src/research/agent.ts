@@ -1,4 +1,5 @@
-import fs from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { Filesystem } from "@/util/filesystem"
 import path from "node:path"
 import { createAiSdkToolFromInfo } from "@/tool/ai-sdk-adapter"
 import { agentCoordinationHandoffResult, runAgentSession, type AgentCoordinationHandoffResult } from "@/agent/runner"
@@ -10,7 +11,6 @@ import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { requireTask } from "@/engine/store"
 import { Log } from "@/util/log"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
-import { Session } from "@/session"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import type { FactCheckItem } from "@/fact-check/schema"
 import { clarificationTranscriptSection } from "@/engine/helpers"
@@ -18,9 +18,7 @@ import { WebpageCompileTool, WebpageExtractTool, WebpageRuntimeStateTool } from 
 import {
   buildResearchBriefFromDraft,
   createResearchOutputTools,
-  researchBundleFromDraft,
   type ResearchCollector,
-  type ResearchToolCallReplay,
 } from "./output-tools"
 import {
   RESEARCH_VOLATILE_STALE_AFTER_MS,
@@ -155,7 +153,6 @@ export async function runResearchSession(
   const coordinationHandoff = agentCoordinationHandoffResult(out)
   if (coordinationHandoff) return coordinationHandoff
 
-  const collector = out.collector
   const snapshot = outputToolKit.snapshotDraft()
   if (!snapshot.ok) {
     return {
@@ -168,7 +165,7 @@ export async function runResearchSession(
     }
   }
 
-  const bundle = researchBundleFromDraft(snapshot.draft)
+  const { bundle } = snapshot
   const bundlePaths = await writeResearchBundle({
     taskID: input.taskID,
     sessionID: out.session.id,
@@ -222,20 +219,6 @@ export async function runResearchSession(
   }
 }
 
-async function completedResearchOutputToolCalls(sessionID: string): Promise<ResearchToolCallReplay[]> {
-  const messages = await Session.messages({ sessionID })
-  const calls: ResearchToolCallReplay[] = []
-  for (const message of messages) {
-    if (message.info.role !== "assistant") continue
-    for (const part of message.parts) {
-      if (part.type !== "tool") continue
-      if (part.state.status !== "completed") continue
-      calls.push({ toolName: part.tool, input: part.state.input })
-    }
-  }
-  return calls
-}
-
 export async function createResearchWebpageEvidenceToolExact(
   toolID: string,
   agentID: string,
@@ -277,7 +260,7 @@ function buildUserPrompt(input: DeepResearchAgent.RunInput, config: ResearchSess
   return sections.join("\n\n")
 }
 
-async function writeResearchBundle(input: {
+export async function writeResearchBundle(input: {
   taskID?: string
   sessionID: string
   bundle: ResearchBundle
@@ -291,17 +274,18 @@ async function writeResearchBundle(input: {
     input.kind === "frontend-research"
       ? ProjectRuntimePaths.frontendResearchPaths(projectDir, input.taskID, input.sessionID)
       : ProjectRuntimePaths.deepResearchPaths(projectDir, input.taskID, input.sessionID)
-  await fs.mkdir(paths.absoluteDir, { recursive: true })
-  await Promise.all([
-    fs.writeFile(paths.fullMarkdownAbsolute, input.bundle.full_markdown, "utf8"),
-    fs.writeFile(paths.evidenceJsonAbsolute, input.bundle.evidence_json, "utf8"),
-    fs.writeFile(paths.citationMapAbsolute, input.bundle.citation_map_json, "utf8"),
-  ])
-  return {
-    full_markdown_path: path.relative(projectDir, paths.fullMarkdownAbsolute).replaceAll("\\", "/"),
-    evidence_json_path: path.relative(projectDir, paths.evidenceJsonAbsolute).replaceAll("\\", "/"),
-    citation_map_path: path.relative(projectDir, paths.citationMapAbsolute).replaceAll("\\", "/"),
+  const publication = randomUUID()
+  const write = async (target: string, content: string) => {
+    const file = path.join(paths.absoluteDir, publication, path.basename(target))
+    await Filesystem.writeAtomic(file, content)
+    return path.relative(projectDir, file).replaceAll("\\", "/")
   }
+  const [full_markdown_path, evidence_json_path, citation_map_path] = await Promise.all([
+    write(paths.fullMarkdownAbsolute, input.bundle.full_markdown),
+    write(paths.evidenceJsonAbsolute, input.bundle.evidence_json),
+    write(paths.citationMapAbsolute, input.bundle.citation_map_json),
+  ])
+  return { full_markdown_path, evidence_json_path, citation_map_path }
 }
 
 function researchTaskProjectRoot(taskID: string): string {

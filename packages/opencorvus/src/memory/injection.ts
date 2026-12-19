@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto"
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
 import type { Config } from "@/config/config"
@@ -17,28 +16,6 @@ import { decodeUtf8Prefix } from "@/util/utf8"
 
 const WORKSPACE_MEMORY_MAX_LINES = 200
 const WORKSPACE_MEMORY_MAX_BYTES = 25 * 1024
-
-const workspaceMemoryWriteLocks = new Map<string, Promise<void>>()
-
-async function withWorkspaceMemoryLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
-  const key = path.resolve(filePath)
-  const previous = workspaceMemoryWriteLocks.get(key) ?? Promise.resolve()
-  let release!: () => void
-  const current = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const tail = previous.then(() => current)
-  workspaceMemoryWriteLocks.set(key, tail)
-  await previous
-  try {
-    return await fn()
-  } finally {
-    release()
-    if (workspaceMemoryWriteLocks.get(key) === tail) {
-      workspaceMemoryWriteLocks.delete(key)
-    }
-  }
-}
 
 function truncateUtf8Bytes(text: string, maxBytes: number): { value: string; truncated: boolean } {
   const buf = Buffer.from(text, "utf8")
@@ -89,8 +66,9 @@ Memory is frozen background context, not execution authority (rules belong in AG
     let raw: string
     try {
       raw = await readFile(filePath, "utf8")
-    } catch {
-      return null
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
+      throw error
     }
     const trimmed = raw.trim()
     if (!trimmed) return null
@@ -111,64 +89,6 @@ Memory is frozen background context, not execution authority (rules belong in AG
           ]
         : []),
     ].join("\n")
-  }
-
-  /** Append one deduplicated, secret-redacted lesson into human-editable `.opencorvus/MEMORY.md`. */
-  export async function appendWorkspaceMemoryEntry(input: {
-    entry: string
-    section?: string
-    workspaceRoot?: string
-  }): Promise<{ filePath: string; written: boolean; deduplicated: boolean }> {
-    let root = input.workspaceRoot
-    if (!root) {
-      root = Instance.directory
-    }
-    const ocDir = path.join(root, ".opencorvus")
-    const filePath = path.join(ocDir, "MEMORY.md")
-    const cleaned = ProviderError.redactSensitiveProviderText(input.entry.trim()).replace(/\r?\n/g, " ")
-    if (!cleaned) {
-      return { filePath, written: false, deduplicated: false }
-    }
-    const bullet = cleaned.startsWith("- ") ? cleaned : `- ${cleaned}`
-    return withWorkspaceMemoryLock(filePath, async () => {
-      let existing = ""
-      try {
-        existing = await readFile(filePath, "utf8")
-      } catch {
-        existing = "# Workspace Memory\n\n"
-      }
-      const normalizedLines = new Set(existing.split(/\r?\n/).map((line) => line.trim()))
-      if (normalizedLines.has(bullet.trim())) {
-        return { filePath, written: false, deduplicated: true }
-      }
-      await mkdir(ocDir, { recursive: true })
-      const heading = input.section ? `## ${input.section.trim()}` : undefined
-      let next: string
-      if (heading) {
-        const lines = existing.replace(/\r\n/g, "\n").split("\n")
-        const headingLineIdx = lines.findIndex((line) => line.trim() === heading)
-        if (headingLineIdx === -1) {
-          const base = existing.replace(/\r\n/g, "\n").trimEnd()
-          next = `${base}\n\n${heading}\n${bullet}\n`
-        } else {
-          lines.splice(headingLineIdx + 1, 0, bullet)
-          const joined = lines.join("\n")
-          next = joined.endsWith("\n") ? joined : `${joined}\n`
-        }
-      } else {
-        const normalized = existing.endsWith("\n") ? existing : `${existing}\n`
-        next = `${normalized}${bullet}\n`
-      }
-      const tmpPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`
-      try {
-        await writeFile(tmpPath, next, "utf8")
-        await rename(tmpPath, filePath)
-      } catch (error) {
-        await unlink(tmpPath).catch(() => undefined)
-        throw error
-      }
-      return { filePath, written: true, deduplicated: false }
-    })
   }
 
   type PromptSectionInput = {

@@ -3,6 +3,7 @@ import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { BrowserRuntime } from "@/browser/runtime"
+import { BROWSER_PREVIEW_SIDECAR_PRELUDE } from "./sidecar-helpers"
 import { BrowserNodeSidecarError, runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
 import { resolveBrowserNodeSidecarRuntime } from "@/browser/runtime/node-sidecar"
 import { Identifier } from "@/id/id"
@@ -731,7 +732,28 @@ function round(value: number): number {
   return Number(value.toFixed(3))
 }
 
+export const LAYOUT_GEOMETRY_NAVIGATION = String.raw`
+${BROWSER_PREVIEW_SIDECAR_PRELUDE}
+
+async function navigateLayoutGeometry(page, url, timeoutMs) {
+  const response = await withBrowserInactivity(
+    page,
+    "layout geometry navigate",
+    timeoutMs,
+    () => page.goto(url, { waitUntil: "load", timeout: 0 }),
+    { failureStage: "layout geometry capture" },
+  );
+  const status = response?.status() ?? 0;
+  if (status < 200 || status >= 300) {
+    throw new Error("Layout geometry route returned HTTP " + status + ": " + url);
+  }
+  return response;
+}
+`
+
 const BROWSER_PREVIEW_LAYOUT_GEOMETRY_SCRIPT = String.raw`
+${LAYOUT_GEOMETRY_NAVIGATION}
+
 const playwrightRequirePath = process.argv[3];
 if (!playwrightRequirePath) throw new Error("Browser Node sidecar argv[3] Playwright module path is required.");
 const { chromium } = require(playwrightRequirePath);
@@ -755,61 +777,6 @@ function locatorSelector(locator) {
 function findLocator(page, locator) {
   if (locator.kind === "role") return page.getByRole(locator.role, { name: locator.name }).first();
   return page.locator(locatorSelector(locator)).first();
-}
-
-function browserActivityLabel(event, payload) {
-  if (payload && typeof payload.url === "function") return event + " " + payload.url();
-  if (payload && typeof payload.message === "function") return event + " " + payload.message();
-  if (payload && typeof payload.text === "function") return event + " " + payload.text();
-  if (payload && typeof payload.errorText === "string") return event + " " + payload.errorText;
-  return event;
-}
-
-async function withBrowserInactivity(page, label, inactivityTimeoutMs, action) {
-  let settled = false;
-  let lastActivity = "start";
-  let timer;
-  let rejectInactive;
-  let rejectFailure;
-  const listeners = [];
-  const inactive = new Promise((_, reject) => {
-    rejectInactive = reject;
-  });
-  const browserFailure = new Promise((_, reject) => {
-    rejectFailure = reject;
-  });
-  const clearTimer = () => {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-  };
-  const reset = (source) => {
-    if (settled) return;
-    lastActivity = source;
-    clearTimer();
-    timer = setTimeout(() => {
-      rejectInactive(new Error(label + " browser inactive for " + inactivityTimeoutMs + "ms after " + lastActivity));
-    }, inactivityTimeoutMs);
-  };
-  const fail = (source) => {
-    if (settled) return;
-    rejectFailure(new Error(label + " browser failure before layout geometry capture: " + source));
-  };
-  const on = (event, handler) => {
-    page.on(event, handler);
-    listeners.push([event, handler]);
-  };
-  on("console", (payload) => reset(browserActivityLabel("console", payload)));
-  on("response", (payload) => reset(browserActivityLabel("response", payload)));
-  on("requestfailed", (payload) => fail(browserActivityLabel("requestfailed", payload)));
-  on("pageerror", (payload) => fail(browserActivityLabel("pageerror", payload)));
-  reset("start");
-  try {
-    return await Promise.race([action(), inactive, browserFailure]);
-  } finally {
-    settled = true;
-    clearTimer();
-    for (const [event, handler] of listeners) page.off(event, handler);
-  }
 }
 
 function round(value) {
@@ -968,9 +935,7 @@ async function captureSample(browser, payload, sample) {
   const context = await browser.newContext({ viewport: { width: sample.width, height: sample.height } });
   const page = await context.newPage();
   try {
-    await withBrowserInactivity(page, "layout geometry navigate", payload.navigationTimeoutMs, () =>
-      page.goto(routeUrl(payload.url, payload.route), { waitUntil: "load", timeout: 0 })
-    );
+    await navigateLayoutGeometry(page, routeUrl(payload.url, payload.route), payload.navigationTimeoutMs);
     if (payload.settleMs > 0) await page.waitForTimeout(payload.settleMs);
     const pageGeometry = await collectPage(page);
     const regions = [];

@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { readFile } from "node:fs/promises"
+import path from "node:path"
+import { writeResearchBundle } from "@/research/agent"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
@@ -319,6 +322,23 @@ function artifactByID(taskID: string, artifactID: string) {
 }
 
 describe("Research domain-incomplete settlement", () => {
+  test("two publications in one research Session keep both complete bundles readable", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const task = await createTask("deep")
+      const publish = (version: string) => writeResearchBundle({
+        taskID: task.taskID, sessionID: task.child.id, kind: "deep-research",
+        bundle: { full_markdown: version, evidence_json: JSON.stringify([version]), citation_map_json: JSON.stringify({ version }) },
+      })
+      const first = await publish("first")
+      const second = await publish("second")
+      for (const [paths, version] of [[first, "first"], [second, "second"]] as const) {
+        const contents = await Promise.all(Object.values(paths).map(file => readFile(path.join(Instance.directory, file), "utf8")))
+        expect(contents).toEqual([version, JSON.stringify([version]), JSON.stringify({ version })])
+      }
+    } })
+  })
+
   for (const mode of ["deep", "frontend"] as const) {
     test(`${mode} production stage persists one partial Artifact and records its exact incomplete settlement`, async () => {
       await using project = await memoryProject()

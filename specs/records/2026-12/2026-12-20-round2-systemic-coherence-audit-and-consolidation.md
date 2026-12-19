@@ -145,7 +145,18 @@
 - **主代理独立复核与验证证据**：
   - `packages/opencorvus` 5 组核心测试（`worktree-merge-safety`、`shell-execution-contract`、`provider-credential-generation`、`installation-upgrade-verification`、`cli/config-display`）：**22 pass, 0 fail**（83 断言；Astra 另验证全套 45 项定向单测、`bash -n install` 与 `check:control-lease-owners` 通过）。
   - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
+  - 提交：`826a81530`（41 files changed）。
   - 注：`check:module-topology` 当前仅报受保护并行提交 `d22d8ebfe` 在 `src/rsi/conversation.ts` ↔ `src/rsi/operation-store.ts` 引入的双模块环，Wave 6 改动 0 违规。
+
+### Wave 7 验收记录（2026-12-20）
+
+- **交付范围（31 个代码/测试文件 + 本方案记录，含修改 29 个、新增 2 个）**：
+  - **MCP 凭据身份、同步工具绑定、会话配置换代与导入安全（`R2C-P1-01`～`03` + `R2C-P2-01` + `R2C-P2-03` + `R2C-P2-04` + 死代码清理）**：在 `src/mcp/{index,host-session-runtime,discovery}.ts` 与 `src/expert-squad/prompt-profile-resolver.ts` 分离 `connectionIdentity` 与 `credentialAuthority`，项目级会话/专家团 MCP 连接按真实 `serverID` 穿透静态凭据与 OAuth 授权；将 `convertMcpTool()` 改为同步构造并对真实工具对象绑定代际复核；同名服务器配置变更时按代际替换 owner、清理旧目录并等待活跃调用排空；外部 MCP 导入在配置修改锁内预留既有与同批名称、跳过 `already_configured` 并诊断冲突；为目录分页加 128 页上限并区分 OAuth 授权失败与普通传输故障；清理 `mcp/index.ts`、`skill/manager.ts`、`expert-squad/{prompt-profile-resolver,registry}.ts` 零调用死代码。
+  - **记忆系统单一写入源与真实遗忘闭环（`R2C-P1-04`～`07`）**：`src/tool/memory.ts` 与 `src/memory/injection.ts` 移除 `workspace_markdown` 双写参数及追加写锁，数据库 `memory_file` 作为语义笔记唯一写入源、`.opencorvus/MEMORY.md` 保持用户只读输入且真实读取故障向上传递；`src/memory/{welcome-suggestions,rollout-summary}.ts` 与 `src/server/routes/global.ts` 严格遵守 `memory.global_enabled` 并在清空来源或策略变化时立即撤销缓存与在途发布；`src/memory/global-user-memory.ts` 分离全量有效来源集合（真实删除检测与手动基线保护）与 96 条有界证据窗口。
+  - **研究收集器完整性、Office 图表契约与浏览器预览/附着所有权（`R2C-P1-08`～`10` + `R2C-P1-12` + `R2C-P2-12` + `R2C-P2-13`）**：`src/research/{schema,output-tools,agent}.ts` 独立保留三类部分草稿，建立统一快照构建与 80 章 / 200,000 字符渲染校验并支持修订重提，研究产出按唯一运行子目录加 `Filesystem.writeAtomic` 原子写入避免同 Session 互相覆盖，清理未用回放与空字段维护；`src/work-artifact/office-document.ts` 拒绝矛盾 `value_column`/`value_columns` 并统一文档与电子表格参考线完整读回校验；`src/browser-preview/layout-geometry-diagnostic.ts` 复用 `sidecar-helpers.ts` 共享活动观察器并核对导航响应；`src/browser-use/{execution,worker-entry}.ts` 准确标记附着模式新建上下文 `ownsContext = true`（保留 `ownsBrowser = false`）。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
+  - `packages/opencorvus` 8 组核心测试（`mcp-discovery`、`scoped-connection-owner-recovery`、`personal-preferences-and-welcome-suggestions`、`research-domain-incomplete-settlement`、`research-runtime-path-contract`、`office-spreadsheet-plan`、`layout-navigation`、`attached-context`）：**186 pass, 0 fail**（364 断言；Astra 另验证全套 72 项聚焦单测 342 断言通过）。
 
 ### Wave 9 验收记录（2026-12-20）
 

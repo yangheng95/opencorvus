@@ -1364,11 +1364,17 @@ export namespace McpDiscovery {
     })
   }
 
-  export async function importItems(input: {
+  type ImportOptions = {
     scope: Scope
     request: z.input<typeof ImportInput>
     probe?: McpDiscoveryProbeEnv
-  }): Promise<ImportResult> {
+  }
+
+  export async function importItems(input: ImportOptions): Promise<ImportResult> {
+    return Config.withMutationOwner(() => importUnderOwner(input))
+  }
+
+  async function importUnderOwner(input: ImportOptions): Promise<ImportResult> {
     const parsedRequest = ImportInput.parse(input.request)
     const { candidates } = await scanInternal({ scope: input.scope, probe: input.probe })
     const byId = new Map(candidates.map((item) => [item.id, item]))
@@ -1396,10 +1402,15 @@ export namespace McpDiscovery {
     }> = []
     const committedFingerprints: string[] = []
 
-    const reservedNames = new Set<string>()
+    const reservedNames = new Map<Scope, Set<string>>()
+    const allocated = new Set<string>()
 
     for (const reqItem of parsedRequest.items) {
       const candidate = byId.get(reqItem.targetID)!
+      if (candidate.status === "already_configured") {
+        skipped.push({ targetID: candidate.id, reason: "already_configured" })
+        continue
+      }
       if (!candidate.config) {
         skipped.push({
           targetID: reqItem.targetID,
@@ -1419,11 +1430,21 @@ export namespace McpDiscovery {
           ? candidate.suggestedTargetName
           : sanitizeSafeName(candidate.name)
 
+      let names = reservedNames.get(desiredScope)
+      if (!names) {
+        const target = desiredScope === "global" ? await Config.getGlobal() : await Config.get()
+        names = new Set(Object.keys(target.mcp ?? {}))
+        reservedNames.set(desiredScope, names)
+      }
       let finalName = baseTargetName
-      if (reservedNames.has(finalName)) {
+      if ((names.has(finalName) || allocated.has(finalName)) && !reqItem.targetName) {
         finalName = sanitizeSafeName(`${candidate.ecosystem}-${baseTargetName}`)
       }
-      reservedNames.add(finalName)
+      if (names.has(finalName) || allocated.has(finalName)) {
+        skipped.push({ targetID: candidate.id, reason: `name_conflict: ${desiredScope} MCP server '${finalName}' is already reserved` })
+        continue
+      }
+      allocated.add(finalName)
 
       if (desiredScope === "global") {
         // When writing to user-global config, if a remote static secret was extracted without a user-scoped McpAuth project key,
