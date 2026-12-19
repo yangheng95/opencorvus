@@ -1,69 +1,54 @@
 # OpenCorvus 自进化（RSI）产品概念宣传片方案与交付记录
 
 > 日期：2026-12-20
-> 状态：`v4-real-webui-rendered-and-verified`（已完成 v4 100% 基于真实 OpenCorvus Web UI 实拍的 60 秒 1080p60 成片与声画验收待用户试看；大体积视频母版待用户认可后再决定是否合入仓库或发布）
-> 关联规格：[2026-12-19-rsi-right-dock-and-animated-bubbles.md](2026-12-19-rsi-right-dock-and-animated-bubbles.md)、[2026-12-19-rsi-systematic-algorithm-audit-and-docs.md](2026-12-19-rsi-systematic-algorithm-audit-and-docs.md)
+> 状态：`v5-astra-viral-verified`（已完成中文产品术语全量校准 + 重建 Web UI + 委托 Astra `gpt-6.3-astra` 创作并实拍渲染 v5《第 17 次》更具传播力 50 秒 1080p60 成片，并经主 agent 独立声画验收通过；大体积视频母版留存本地待用户试看决定是否入库）
+> 关联规格：[2026-12-19-rsi-right-dock-and-animated-bubbles.md](2026-12-19-rsi-right-dock-and-animated-bubbles.md)、[2026-12-19-rsi-systematic-algorithm-audit-and-docs.md](2026-12-19-rsi-systematic-algorithm-audit-and-docs.md)、[2026-12-20-rsi-panel-plain-minimal-redesign.md](2026-12-20-rsi-panel-plain-minimal-redesign.md)
 
 ## Recall
 
 - **用户原始要求**：
   > 做个视频，用类似于产品概念宣传，我们的主打就是RSI，气泡提示和长程任务的进化（例如工作流优化等）。先思考方案
-- **迭代演进与三轮关键用户纠偏**：
-  1. **v1 驳回（90 秒黑白混切双语版）**：用户指出「中英混杂，风格不同，乱七八糟」——废弃。
-  2. **v2 预审驳回（60 秒纯中文暗色流程图版）**：用户指出「开始还是毫无意义，毫无场景，毫无吸睛点」——废弃抽象节点流程图。
-  3. **v3 驳回（60 秒自绘暗色界面《第 17 次》版）**：用户认可《第 17 次》叙事与纯拟音配乐方向，但指出「你这个跟UI界面完全没有关系，你做的这些东西应该基于WEBUI做」——彻底摒弃自绘假界面。
-  4. **v4 实拍 Web UI 版（当前交付）**：启动真实隔离 OpenCorvus 服务（`http://127.0.0.1:<port>/ui`），按真实时间线创建中文发版会话、触发真实自进化演化并生成真实 Git Diff，以 `1280×720 @ 2×`（`2560×1440` Retina）直接从运行中的 **真实 OpenCorvus Web UI** 实拍全套界面与 3 组实时动态气泡序列帧（`RsiEvolutionBubbleHost` + `RsiRightDock`），再在统一素瓷浅色影棚中做 60fps 电影推拉运镜与帧同步拟音配乐合成。
-- **硬约束与事实边界**：
-  - 全片所有产品画面均为真实 OpenCorvus Web UI 实拍像素（含真实左侧边栏、真实对话流、真实右下角动态气泡、真实右侧自进化停靠栏、真实 Git Diff）；
-  - 全片统一 OpenCorvus 默认素瓷浅色视觉语言（`0:00 → 1:00` 零黑白跳切）与纯简体中文；
-  - 全部声明 100% 对齐当前源码与官网公开文档；用户试看确认前不将大体积 MP4 推送入库。
+- **四轮迭代演进与关键用户反馈**：
+  1. **v1 驳回（90s 双语混切）**：中英混杂、风格不一、堆砌杂乱 → 废弃。
+  2. **v2 预审驳回（60s 暗色流程图）**：抽象节点流程缺乏具体场景与吸睛钩子 → 废弃。
+  3. **v3 驳回（60s 自绘暗色《第 17 次》）**：叙事方向成立，但界面与真实 Web UI 脱节 → 废弃自绘假界面。
+  4. **v4 实拍 Web UI 版（60s）**：100% 实拍真实 OpenCorvus Web UI（素瓷浅色），用户反馈：
+     - 「基本复核要求了，让astra复刻一个更可能viral的版本出来」
+     - 「把基因组，出厂这些莫名其妙的术语校准到常规中文产品术语」
+  5. **v5 术语校准 + Astra 爆款实拍版（当前交付，50s）**：
+     - 先在 `packages/overlay/src/i18n/zh-CN.json` 与 `packages/web/src/content/docs/zh-cn/concepts/self-evolution-algorithm.mdx` 全面校准生僻词（`基因组` → `自进化 / 当前项目 / 全局范围 / 可进化配置层`、`出厂基线 / 重置为出厂基线` → `初始版本 / 恢复初始配置`、`消融减法剪枝` → `清理低效技能`、`版本谱系与 Diff` → `版本历史与变更`、`留出集胶囊` → `独立验证样本`、`行为精英` → `历史优选`、`复用 Skill` → `复用技能` 等，残留扫描为 `0`），重建 `packages/overlay/dist-vite`（包含最新 commit `8bf56992a` 极简通俗右侧停靠栏）；
+     - 委托 Astra（`gpt-6.3-astra`）独立实拍校准后的最新极简真实 Web UI（含 454 帧数据库实时信号触发的三套主动动态气泡帧、最新「现在可以进化」通俗理由面板、中文「版本变更：初始版本 → dc2608d7」、内置工具保护与下周一单句四步自动交付），制作并渲染更具传播力的 50 秒 1080p60 成片。
 
 ---
 
-## 一、v4 真实 Web UI 实拍片冻结 Brief 与 Claim Ledger（事实核对台账）
+## 一、中文产品术语校准改动与验证（2026-12-20）
 
-- **片名与核心定位**：《第 17 次（真实 Web UI 概念片）》——OpenCorvus RSI（Recursive Self-Improvement，递归自进化）原生自进化工作台产品概念发布片
-- **输出规格**：`1920×1080`，`60fps`，`60.00s`（3,600 帧），H.264（`yuv420p`），48kHz 立体声 AAC，流媒体响度规范（实测 `-14.5 LUFS` / `-1.3 dBFS` True Peak）
-- **行动号召（CTA）**：`opencorvus.com` · `github.com/yangheng95/opencorvus`
-
-| 编号 | 真实 Web UI 实拍画面与声明 | 真实源码/界面依据 |
-| --- | --- | --- |
-| C01 | 真实 OpenCorvus Web UI 左侧边栏与项目会话流（`版本发布平台`），按时间顺序呈现周一、周三、周四、周五重复踩坑与下周一自动交付 | `WorkLedger.tsx`、`ProjectLedgerGroup.tsx`、`POST /coding/work/session` |
-| C02 | 真实右侧专属停靠栏 `RsiRightDock`（`自进化与基因组`）：展示资源授权开关、模型能力建议与「`bash`、`read` 和 `edit` 等内置工具的提示词默认受保护」、当前生效 Git 版本 `d2fc311f` | `RsiRightDock.tsx`、`RsiGenomePanel.tsx`、`operator-policy.ts` |
-| C03 | 真实右下角工作时主动气泡 `RsiEvolutionBubbleHost` 三套实拍动画序列帧：`技能沉淀 (orbit-crystal)`、`工作流优化 (workflow-stream)`、`制作专家团 (squad-constellation)`，点击「在停靠栏查看」直达右侧停靠栏 | `RsiEvolutionBubbleHost.tsx`、`rsi-proactive-bubbles.ts` |
-| C04 | 真实右侧停靠栏展开 `Git Diff: 出厂基线 → d2fc311f`，清晰展示沉淀的专属发布专家团与前置本地迁移校验规则，支持完整版本化审计与一键回退 | `RsiLineageView.tsx`、`genome-repo.ts`、`revert.ts` |
-| C05 | 进化生效后的下周一会话仅需一句话「把这周的发布走完。」，由专属发布专家团与前置迁移技能全自动 0 打断完成交付 | `effective-genome.ts`、`session-pin.ts`、`expert-squad-bridge.ts` |
+- **修改文件**：
+  - `packages/overlay/src/i18n/zh-CN.json`（19 处 RSI 相关生僻术语全部校准为常规中文产品用语）；
+  - `packages/web/src/content/docs/zh-cn/concepts/self-evolution-algorithm.mdx`（同步校准文档中面向用户的停靠栏名称、初始版本与可进化配置层用语）。
+- **验证结果**：
+  - 禁用生僻词正则扫描（`基因组|出厂|消融|胶囊|谱系|正则化|行为精英|快回路`）：`zh-CN.json` 残留 `0` 处；
+  - `bun run --cwd packages/overlay check:i18n`：通过（2 语言、5236 键完整对齐）；
+  - `bun run --cwd packages/overlay test:unit test/rsi-presentation.test.ts`：通过（5 pass, 0 fail, 21 expect() calls）；
+  - `bun run --cwd packages/overlay build`（含 `check:renderer-surface`）：通过，产物 `packages/overlay/dist-vite` 已更新；
+  - `bun run --cwd packages/web astro check`：通过。
 
 ---
 
-## 二、五幕真实 Web UI 运镜与声画时间轴（0.00s – 60.00s）
+## 二、v5 Astra 爆款实拍版（50.00s）核心升级与独立验收
 
-| 幕次 | 时间范围 | 帧范围 (60fps) | 真实 Web UI 实拍素材与电影运镜 | 声效与配乐节奏 |
-| --- | --- | --- | --- | --- |
-| **Act 1 · 第 17 次（真实 Web UI 鬼打墙）** | `0.00s – 13.00s` | `0 – 779` | `0–3.55s` 实拍 `01_mon_chat.png`（`周一 · 23:14`），镜头从全窗推近至真实对话流与「好的，我完全记住了！」；`3.55–6.80s` 闪切实拍 `02_wed_chat.png`（`周三 · 19:40` · `第 2 次重复犯错`）；`6.80–9.20s` 闪切实拍 `03_fri_17th.png`（`周五 · 01:08` · 飙升至 `第 17 次重复犯错`）；`9.20–13.00s` 素瓷影棚骤静大字：「你调教了它一百天，它每天还是第一天上班。」 | 深夜低频底噪 + 机械键盘拟音 + 轻脆 AI 气泡音 + 报错重击 → `9.10s` 真空骤静 → `9.20s` 深低音落点 |
-| **Act 2 · 原生自进化与右侧停靠栏全景** | `13.00s – 21.50s` | `780 – 1289` | `13.0–16.0s` 素瓷转场「OpenCorvus · 原生自进化工作台 / 现在，它会自己进化。」；`16.0–21.5s` 推入实拍 `07_dock_governance.png`，右侧完整展示真实 `RsiRightDock`（资源授权、内置工具默认受保护、当前生效 Git 版本 `d2fc311f`），左上角素瓷卡片零遮挡点题。 | Dmaj7 温暖氛围和弦渐起 + 停靠栏滑入微风声 |
-| **Act 3 · 三套真实动态气泡 + 停靠栏真实 Git Diff** | `21.50s – 39.50s` | `1290 – 2369` | `21.5–33.8s` 从完整工作台平滑推进至 `1.84×` Retina 微距，依次实帧播放 3 套各 20 帧真实 `RsiEvolutionBubbleHost` 动画气泡序列（`技能沉淀` → `工作流优化` → `制作专家团`）；`32.6s` 光标精准落于气泡真实按钮「在停靠栏查看」并触发翡翠涟漪；`33.8–39.5s` 切换实拍 `08_dock_lineage_diff.png`，右侧无遮挡完整呈现展开的真实 `Git Diff: 出厂基线 → d2fc311f`。 | 三枚递增玻璃水滴提示音（`21.60s / 25.58s / 29.58s`）+ 精准点击音（`32.60s`）+ 停靠栏展开风声与和弦共鸣 |
-| **Act 4 · 下周一 14:02 真实 Web UI 放手交付** | `39.50s – 53.20s` | `2370 – 3191` | `39.5–49.0s` 镜像切回实拍 `09_next_mon_hands_off.png`（`下周一 · 14:02`），镜头聚焦真实对话框中唯一一句「把这周的发布走完。」与 4 步绿灯自动交付记录（`0 次人工打断 · 0 次返工`），翡翠高亮依次扫过 4 步；`49.0–53.2s` 素瓷收束大字：「算法全透明 · 完整版本化 · 随时一键回退 / 不是换一个更聪明的模型，而是让你的 AI，真正跟着你长大。」 | 轻松短句敲击音 + 4 声递增温润马林巴确认音（`42.10s / 43.60s / 45.00s / 46.40s`） |
-| **Act 5 · 素瓷品牌定格** | `53.20s – 60.00s` | `3192 – 3599` | 统一素瓷白底影棚，官方深墨矢量乌鸦图标与 `OpenCorvus` 字标严格水平居中定格，下方呈现「会进化的 AI 工作台。」与 `opencorvus.com · github.com/yangheng95/opencorvus`。 | 澄澈 Dmaj9 终结和弦与微光余韵淡出至静默 |
-
----
-
-## 三、v4 真实 Web UI 采集与成片验收证据（2026-12-20）
-
-- **真实 Web UI 实拍与合成管线**（会话 scratch 目录，未污染仓库）：
-  - 实时采集脚本：`capture_real_webui.mjs`（启动隔离 `bun run packages/opencorvus/src/index.ts serve`，调用真实 `/coding/work/session`、`/global/rsi/evolve` 与 `/global/rsi/rollback`，经 Playwright `1280×720 @ deviceScaleFactor: 2` 实拍 `2560×1440` 静态图与 60 帧真实气泡 CSS 动画帧）；
-  - 运镜合成引擎：`cinema_v4_webui.html` + `render_v4.mjs`（4 路并行渲染 3,600 帧直连 `ffmpeg libx264 -crf 15 -pix_fmt yuv420p`）；
-  - 帧同步音频引擎：`synth_audio_v4.py`（48kHz 立体声物理拟音与环境乐谱 + `ffmpeg loudnorm` 母带处理）。
-- **母版流信息（`ffprobe` 实测）**：
-  - 成片文件：`opencorvus-rsi-webui-17th-time-1080p60.mp4`
-  - 封装大小：`24,287,750 bytes`（约 `23.16 MB`，含 `+faststart`）
-  - 视频流：`H.264 (yuv420p)`，`1920×1080`，`60/1 fps`，总计 `3,600` 帧，精确时长 `60.000000s`，码率 `3,238,366 bps`
-  - 音频流：`AAC`，`48,000 Hz`，立体声（`2 ch`）
-- **声学响度验收（`ffmpeg ebur128` 实测）**：
-  - 综合响度（Integrated Loudness）：`-14.5 LUFS`，响度范围（LRA）：`3.5 LU`
-  - 真实峰值（True Peak）：`-1.3 dBFS`（零削波）
-- **视觉人工复核**：
-  - 全套 9 组原始 `2560×1440` 真实 Web UI 实拍素材均逐张 `read_file` 复核（确认时间线递增、无加载占位、无误弹 toast）；
-  - 10 格分镜初审后完成 4 处构图精修（右侧停靠栏与 Git Diff 镜头右置避让、左上角素瓷柔和雾层、顶部时间戳留白、安全策略高亮精准对齐卡片边框）；
-  - 编码 MP4 混流后直接抽帧拼合 `v4_encoded_verify_sheet.png` 并经 `read_file` 逐格复核确认清晰无瑕疵。
-- **交付状态**：成片、封面图与 10 格高清分镜图存放于本地会话 scratch 目录供用户试看；用户认可后再决定是否合入仓库官网媒体目录。
+- **交付路径**（本地会话 scratch 目录 `v5_astra_viral/`，未修改仓库任何已跟踪文件）：
+  - 成片：`opencorvus-rsi-viral-astra-1080p60.mp4`
+  - 高清封面：`opencorvus-rsi-viral-astra-poster.png`
+  - 八帧验收总览：`v5_encoded_verify_sheet.png`（及主 agent 独立直抽 6 帧复核图 `independent_verify/independent_6frame.png`）
+- **核心传播力（Viral）升级**：
+  1. **0.0s 首帧强冲突停滑钩子**：直接切入真实 Web UI 报错特写「发布中断 漏了本地迁移。」+ 周一 / 周三 / 周五凌晨 01:08 逐级加速快剪（`第 7 → 12 → 17 次`）；
+  2. **7.5s 骤静反转金句**：`0.708s` 真空骤静 + 深低音落点砸出「你教了它一百遍，它明天还是**第一天上班。**」；
+  3. **真实最新极简 Web UI 全程出镜**：通过隔离 SQLite 数据库真实触发（非预览模式）三组主动动画气泡（`技能沉淀` / `优化工作流` / `制作专家团`，共 454 帧实时帧），完整展示最新极简「自进化」停靠栏（「现在可以进化」+ 3 条人话原因 + 4 个单行标签 + 中文「版本变更：初始版本 → dc2608d7」+ 内置系统工具默认受保护 + 恢复入口）；
+  4. **下周一反转收官**：下周一仅发出一句「把这周的发布走完。」（标注「本地发布演示」保持严格事实边界），4 步完成配合递增确认音，定格官方矢量乌鸦图标与 `opencorvus.com · github.com/yangheng95/opencorvus`。
+- **主 agent 独立技术与视觉复核实测**：
+  - 封装体积：`46,126,005 bytes`（约 `46.13 MB`，含 `+faststart`）；
+  - 视频流（`ffprobe`）：`H.264 High (yuv420p)`，`1920×1080`，恒定 `60/1 fps`，总计 `3,000` 帧，精确时长 `50.000000s`，码率 `7,380,160 bps`；
+  - 音频流（`ffprobe`）：`AAC-LC`，`48,000 Hz`，立体声（`2 ch`），`2,345` 帧；
+  - 声学响度（`ffmpeg ebur128`）：综合响度 `-14.4 LUFS`，响度范围 `2.8 LU`，True Peak `-1.5 dBFS`（零削波）；
+  - 视觉抽帧人工 `read_file` 复核：完整核查 8 帧总览、封面帧与主 agent 独立抽取的 6 个时间点（`0.50s / 8.60s / 16.50s / 24.50s / 31.50s / 48.00s`），确认界面 100% 为校准后的最新极简 Web UI，零「基因组 / 出厂 / 消融 / 谱系 / Skill 混排」残留，排版锐利零遮挡。

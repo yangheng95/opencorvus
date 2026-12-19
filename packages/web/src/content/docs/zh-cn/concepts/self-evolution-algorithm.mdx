@@ -3,22 +3,22 @@ title: 自进化算法与安全边界
 description: OpenCorvus 十阶段 Gateway 递归自进化（RSI）系统算法全透明说明——公开全部数学公式、统计检验门限、安全不变量与熔断回退机制。
 ---
 
-OpenCorvus 的自进化体系（Recursive Self-Improvement，**RSI**）不是黑盒，也绝不会凭单次对话波动随意改写你的工作流。每一次经验梳理、候选提案、统计检验、版本激活与回退，全部受确定性内核规则、Git 版本化基因组仓库与可审计 SQLite 账本约束。
+OpenCorvus 的自进化体系（Recursive Self-Improvement，**RSI**）不是黑盒，也绝不会凭单次对话波动随意改写你的工作流。每一次经验梳理、候选提案、统计检验、版本激活与回退，全部受确定性内核规则、Git 版本化配置仓库与可审计 SQLite 账本约束。
 
 本文逐阶段透明公开 `packages/opencorvus/src/rsi/` 中的**完整十阶段算法**，列出每一项真实阈值、公式、统计下界与安全护栏，确保你完全清楚系统为何进化、如何验证以及何时拒绝或熔断。
 
-> **想了解单个专家团包的修订路径？** 请参阅 [专家团怎么进化](../../expert-squads/evolution/)（对话反馈修订与进化实验室活动）。本文介绍的是 Gateway 层的**全局与项目基因组（Harness Genome）自进化算法**，覆盖提示词、技能、只读微工具、声明式钩子、提炼专家团与元策略。
+> **想了解单个专家团包的修订路径？** 请参阅 [专家团怎么进化](../../expert-squads/evolution/)（对话反馈修订与进化实验室活动）。本文介绍的是网关层的**全局与项目级自进化配置算法**，覆盖提示词、技能、只读微工具、声明式钩子、提炼专家团与元策略。
 
 ---
 
-## 核心边界：不可变内核 vs. 可变基因组
+## 核心边界：不可变内核 vs. 可进化配置层
 
-OpenCorvus 在架构层严格隔离「绝不可变的安全内核」与「版本化受控演进的行为基因组」：
+OpenCorvus 在架构层严格隔离「绝不可变的安全内核」与「版本化受控演进的可进化配置层」：
 
 | 层次 | 职责 | 自进化能否修改？ | 具体范围 |
 | --- | --- | --- | --- |
-| **不可变内核（Immutable Kernel）** | 安全、权限、计费、校验器与事实库 | **绝不允许** | 权限仲裁（`PermissionAuthority`）、操作系统工作区与网络沙箱、QuickJS WebAssembly 内存/CPU 限额、凭据脱敏、只追加 SQLite 运行事实表、留出集隔离、预算账本与发布租约 |
-| **可变基因组（Mutable Harness Genome）** | Git 版本化行为资产层 | **受分级与统计门禁约束** | 提示词与模型家族切片、可执行技能（`skills/<name>/SKILL.md`）、QuickJS 微工具（`micro-tools/<id>.{json,ts}`）、声明式钩子（`hooks/hooks.json`）、进化专家团（`expert-squads/<id>/**`）、元提示词与元策略（`meta/*`） |
+| **不可变内核（Immutable Kernel）** | 安全、权限、计费、校验器与事实库 | **绝不允许** | 权限仲裁（`PermissionAuthority`）、操作系统工作区与网络沙箱、QuickJS WebAssembly 内存/CPU 限额、凭据脱敏、只追加 SQLite 运行事实表、独立验证集隔离、预算账本与发布租约 |
+| **可进化配置层（Mutable Harness Config）** | Git 版本化行为配置层 | **受分级与统计门禁约束** | 提示词与模型家族切片、可执行技能（`skills/<name>/SKILL.md`）、QuickJS 微工具（`micro-tools/<id>.{json,ts}`）、声明式钩子（`hooks/hooks.json`）、进化专家团（`expert-squads/<id>/**`）、元提示词与元策略（`meta/*`） |
 
 ### 四层确定性叠加解析与会话固定（Session Pin）
 
@@ -29,10 +29,10 @@ resolve(assetKey)
   = ProjectGenome(pin.projectCommit)
     ∘ GlobalModelFamilySlice(pin.globalCommit, modelFamily)
     ∘ GlobalGenome(pin.globalCommit)
-    ∘ FactoryBuiltin(编译内置出厂基线 @ pin.factoryRevision)
+    ∘ FactoryBuiltin(编译内置初始版本 @ pin.factoryRevision)
 ```
 
-任意会话在首轮执行时，内核会原子写入一条持久化 `genome_pin` 事件，锁定 `{ global_activation_id, project_activation_id, global_commit, project_commit, model_family, model_id, api_model_id, factory_revision, config_revision }`。整场会话始终读取同一份冻结版本，杜绝中途漂移并保障 KV-Cache 前缀稳定。设置环境变量 `OPENCORVUS_GENOME_MODE=factory` 或回退到 `factory` 可随时立刻回到出厂基线。
+任意会话在首轮执行时，内核会原子写入一条持久化 `genome_pin` 事件，锁定 `{ global_activation_id, project_activation_id, global_commit, project_commit, model_family, model_id, api_model_id, factory_revision, config_revision }`。整场会话始终读取同一份冻结版本，杜绝中途漂移并保障 KV-Cache 前缀稳定。设置环境变量 `OPENCORVUS_GENOME_MODE=factory` 或回退到 `factory` 可随时立刻恢复初始默认版本。
 
 ### 风险分级（T1–T4）与硬性保护
 
@@ -45,7 +45,7 @@ resolve(assetKey)
 | **T3** | 系统/模式/工具提示词、模型家族切片 | **绝不允许** | 始终需要 |
 | **T4** | `meta/*` 元资产、阻塞/可执行钩子、可写微工具、高危专家团（含包工具或远程 MCP） | **绝不允许** | 始终需要（改 `meta/*` 另须深度 2 元评测） |
 
-**内置系统工具默认受保护：** 内置核心工具提示词（`prompts/tools/<tool_id>.txt`，如 `bash`、`read`、`edit`、`write`、`apply_patch`、`glob`、`grep`、`ls`）默认关闭进化（`allowBuiltinToolEvolution: false`）。未显式授权时新增或修改会返回 `403 builtin_tool_evolution_disabled`；移除已有覆盖以恢复出厂默认始终允许。
+**内置系统工具默认受保护：** 内置核心工具提示词（`prompts/tools/<tool_id>.txt`，如 `bash`、`read`、`edit`、`write`、`apply_patch`、`glob`、`grep`、`ls`）默认关闭进化（`allowBuiltinToolEvolution: false`）。未显式授权时新增或修改会返回 `403 builtin_tool_evolution_disabled`；移除已有覆盖以恢复初始默认始终允许。
 
 **禁止策略自我扩张：** 任何演进后的 `meta/policy.json` 只能维持或收紧约束。抬高预算上限、降低证据门槛、扩大允许模块、放宽变更资产/字节数或放松熔断阈值都会被直接拒收（`policy_self_expansion`）。
 
@@ -295,7 +295,7 @@ UCB1(e) = f(e) + sqrt( 2 × ln(N + 2) / (n(e) + 1) )
 ### 1. 辅助发布（L2 人工审批）
 
 - 至少 **10 个开发任务族（`hot`）** + **10 个互不相交的留出任务族（`anchor_holdout` / `ood_holdout`）**，具备完整干预证据、单调无退化、账本全量结清且 Critic 批准；
-- 候选进入 `staged` 状态，在右侧「自进化与基因组」停靠栏等待操作者审阅 Diff 后点击批准。期间任何部署、策略或模型配置变动都会自动令旧待审批单失效（`superseded`）。
+- 候选进入 `staged` 状态，在右侧「自进化」停靠栏等待操作者审阅 Diff 后点击批准。期间任何部署、策略或模型配置变动都会自动令旧待审批单失效（`superseded`）。
 
 ### 2. 项目自动激活（仅限显式授权的 T1–T2 项目级候选）
 
@@ -415,10 +415,10 @@ wilsonLower  = ( p̂ + z²/(2n) - z × sqrt( p̂(1-p̂)/n + z²/(4n²) ) ) / (1 
 
 ## 面向用户的透明控制与可观测性
 
-所有自进化能力均收敛在右侧专属 **自进化与基因组停靠栏（Right Dock）**（快捷键 `Ctrl+Alt+E` 或点击顶栏图标）以及轻量级**工作场景感知动画气泡**中：
+所有自进化能力均收敛在右侧专属 **自进化停靠栏（Right Dock）**（快捷键 `Ctrl+Alt+E` 或点击顶栏图标）以及轻量级**工作场景感知动画气泡**中：
 
-- **全程可查可审计：** 查看全部有效资产、逐版本统一 Git Diff、操作详情与计费明细、回放运行收据、摩擦聚类与技能因果归因；
-- **随时一键接管：** 暂停自动学习、调整时间窗/信号/预算门槛、关闭主动气泡、拒绝待审批候选、选择性 `/revert` 某个版本、一键回退至最近已知良好版本或重置为出厂基线。
+- **全程可查可审计：** 查看全部有效资产、逐版本统一 Git Diff、操作详情与计费明细、回放运行收据、高频问题线索与技能因果归因；
+- **随时一键接管：** 暂停自动学习、调整时间窗/信号/预算门槛、关闭主动气泡、拒绝待审批候选、选择性 `/revert` 某个版本、一键回退至最近稳定版本或恢复初始配置。
 
 ## 相关文档
 
