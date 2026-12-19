@@ -1,5 +1,8 @@
 # Specs Storage Index
 
+- [自进化系统独立验收清单与可用性报告](records/2026-12/2026-12-19-rsi-independent-acceptance.md)
+- [自进化系统独立验收的脱敏运行明细](artifacts/2026-12-19-rsi-independent-results.json)
+
 - [HUD Token 生成速率（`token/s`）精确计量、流式实时估算与全链路展示方案](records/2026-12/2026-12-19-hud-token-throughput.md)
 
 - [个人偏好自动抽取整理、上下文占用透明归因与欢迎页个性化快速启动建议方案](records/2026-12/2026-12-18-personal-preferences-context-attribution-and-welcome-suggestions.md)
