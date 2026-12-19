@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test"
-import type { RsiOverviewResponse, RsiPointerSummary } from "../src/services/rsi-genome"
-import type { RsiProactiveOpportunity } from "../src/services/rsi-proactive-bubbles"
-import { resolvePanelTab, summarizeRsiReadiness } from "../src/components/settings/rsi-presentation"
+import type { RsiConversationSummary, RsiOverviewResponse, RsiPointerSummary } from "../src/services/rsi-genome"
+import { detectProactiveOpportunities, type RsiProactiveOpportunity } from "../src/services/rsi-proactive-bubbles"
+import {
+  findConversationForGeneration,
+  isManualWindowReady,
+  recommendedSkillAction,
+  resolveDockTarget,
+  summarizeRsiReadiness,
+} from "../src/components/settings/rsi-presentation"
 
 function basePointer(overrides: Partial<RsiPointerSummary> = {}): RsiPointerSummary {
   return {
     scope: "global",
     scopeKey: "global",
     projectID: null,
+    repoPath: "d:/demo",
     activeCommit: "factory",
     lastKnownGoodCommit: "factory",
     stagedCommit: null,
@@ -57,7 +64,7 @@ function basePointer(overrides: Partial<RsiPointerSummary> = {}): RsiPointerSumm
       windowRequiredHours: 24,
       cooldownHours: 24,
       lastAutoEvolutionAt: null,
-      nextEligibleAt: 1_700_080_000_000,
+      nextEligibleAt: null,
     },
     ...overrides,
   }
@@ -103,18 +110,27 @@ function baseOverview(pointer: RsiPointerSummary, overrides: Partial<RsiOverview
 }
 
 describe("rsi-presentation", () => {
-  test("maps all legacy dock sub-tabs to the streamlined 4-tab layout", () => {
-    expect(resolvePanelTab("friction")).toEqual({ tab: "insights" })
-    expect(resolvePanelTab("skills")).toEqual({ tab: "capabilities" })
-    expect(resolvePanelTab("expert_squads")).toEqual({ tab: "capabilities" })
-    expect(resolvePanelTab("generations")).toEqual({ tab: "history" })
-    expect(resolvePanelTab("operations")).toEqual({ tab: "history", disclosure: "operations" })
-    expect(resolvePanelTab("logs")).toEqual({ tab: "history", disclosure: "logs" })
-    expect(resolvePanelTab("assets")).toEqual({ tab: "settings", disclosure: "assets" })
-    expect(resolvePanelTab("skills", true)).toEqual({ tab: "settings", disclosure: "assets" })
+  test("routes user sections to the main feed and developer tools into settings", () => {
+    expect(resolveDockTarget()).toEqual({ view: "main" })
+    expect(resolveDockTarget("friction")).toEqual({ view: "main", section: "insights" })
+    expect(resolveDockTarget("skills")).toEqual({ view: "main", section: "capabilities" })
+    expect(resolveDockTarget("expert_squads")).toEqual({ view: "main", section: "capabilities" })
+    expect(resolveDockTarget("generations")).toEqual({ view: "main", section: "history" })
+    expect(resolveDockTarget("operations")).toEqual({ view: "settings", devTool: "operations" })
+    expect(resolveDockTarget("logs")).toEqual({ view: "settings", devTool: "logs" })
+    expect(resolveDockTarget("assets")).toEqual({ view: "settings", devTool: "assets" })
+    expect(resolveDockTarget("skills", true)).toEqual({ view: "settings", devTool: "assets" })
   })
 
-  test("prioritizes staged approval and links the matching candidate generation", () => {
+  test("picks one intuitive single-click action for each skill lifecycle", () => {
+    expect(recommendedSkillAction({ scope: "global", lifecycle: "prune_candidate" })).toBe("archive")
+    expect(recommendedSkillAction({ scope: "project", lifecycle: "candidate_global" })).toBe("promote_global")
+    expect(recommendedSkillAction({ scope: "global", lifecycle: "experimental" })).toBe("activate")
+    expect(recommendedSkillAction({ scope: "global", lifecycle: "archived" })).toBe("activate")
+    expect(recommendedSkillAction({ scope: "global", lifecycle: "active" })).toBe("archive")
+  })
+
+  test("prioritizes one-click approval for staged candidates", () => {
     const pointer = basePointer({ stagedCommit: "abc12345def", stagedOperationID: "op-stage" })
     const overview = baseOverview(pointer, {
       recentGenerations: [
@@ -146,7 +162,7 @@ describe("rsi-presentation", () => {
     expect(summary.stagedGeneration?.title).toBe("Streamline build prompt")
   })
 
-  test("explains concrete reasons why evolution is ready from real signals", () => {
+  test("maps ready state to one-click evolve with concrete plain-language reasons", () => {
     const pointer = basePointer({
       scope: "project",
       scopeKey: "project:demo",
@@ -202,34 +218,85 @@ describe("rsi-presentation", () => {
     ]
 
     const summary = summarizeRsiReadiness({ overview, pointer, scope: "project", opportunities })
+    expect(isManualWindowReady(pointer)).toBe(true)
+    expect(summary.autoEvolveEnabled).toBe(true)
     expect(summary.state).toBe("ready")
-    expect(summary.primaryAction).toBe("curate")
+    expect(summary.primaryAction).toBe("evolve")
     expect(summary.reasons.map((r) => r.kind)).toEqual(["prune_skills", "friction_clusters", "crystallize_skill"])
   })
 
-  test("explains why evolution is waiting during observation window accumulation", () => {
+  test("opens the live conversation throughout an operation", () => {
     const pointer = basePointer()
-    const overview = baseOverview(pointer)
-
-    const summary = summarizeRsiReadiness({ overview, pointer, scope: "global", opportunities: [] })
-    expect(summary.state).toBe("collecting")
-    expect(summary.primaryAction).toBe("curate")
-    expect(summary.reasons).toEqual([
-      { kind: "waiting_window", nextEligibleAt: 1_700_080_000_000 },
-      { kind: "need_more_runs", remaining: 12, current: 3, required: 15 },
-    ])
+    for (const state of ["queued", "running", "cancelling", "reconciling"] as const) {
+      const operation = {
+        state,
+        activationID: null,
+        auditID: null,
+        candidateCommit: null,
+        correlationID: "correlation-1",
+        costMicro: 1500,
+        evaluation: null,
+        eventSeq: null,
+        evidence: null,
+        operationID: "op-1",
+        pendingMicro: 0,
+        phase: state,
+        reasonCode: state,
+        scopeKey: pointer.scopeKey,
+      }
+      const overview = baseOverview(pointer, { operations: [operation] })
+      expect(summarizeRsiReadiness({ overview, pointer, scope: "global", opportunities: [] })).toMatchObject({
+        state: "running",
+        activeOperation: operation,
+        primaryAction: "open_conversation",
+      })
+    }
   })
 
-  test("reflects paused and factory-locked states distinctly", () => {
-    const pausedPtr = basePointer({ autoEvolveEnabled: false })
-    const paused = summarizeRsiReadiness({
-      overview: baseOverview(pausedPtr),
-      pointer: pausedPtr,
+  test("keeps the current scope and the gateway observation period authoritative across refreshes", () => {
+    const opportunity: RsiProactiveOpportunity = {
+      id: "crystallize_skill",
+      signature: "project:demo:skill:18:5:0",
+      scope: "project",
+      scopeKey: "project:demo",
+      projectID: "demo",
+      projectDirectory: "d:/demo",
+      metrics: { occurrences: 18, signals: 5, frictionCount: 0, pruneCount: 0 },
+    }
+    const summarize = (pointer: RsiPointerSummary) =>
+      summarizeRsiReadiness({
+        overview: baseOverview(pointer),
+        pointer,
+        scope: pointer.scope,
+        opportunities: [opportunity],
+      })
+
+    expect(summarize(basePointer())).toMatchObject({ state: "collecting", primaryAction: "check" })
+    const project = basePointer({ scope: "project", scopeKey: opportunity.scopeKey, projectID: "demo" })
+    const during = (reason: "cooldown_active" | "operation_in_flight") =>
+      summarize({ ...project, triggerReadiness: { ...project.triggerReadiness, reason } })
+    expect(during("cooldown_active")).toMatchObject({
+      state: "cooling",
+      primaryAction: "check",
+      reasons: [{ kind: "cooldown", nextEligibleAt: project.triggerReadiness.nextEligibleAt }],
+    })
+    expect(during("operation_in_flight")).toMatchObject({ state: "running", primaryAction: "open_conversation" })
+  })
+
+  test("maps collecting and locked states to single clear actions", () => {
+    const collectingPtr = basePointer()
+    const collecting = summarizeRsiReadiness({
+      overview: baseOverview(collectingPtr),
+      pointer: collectingPtr,
       scope: "global",
       opportunities: [],
     })
-    expect(paused.state).toBe("paused")
-    expect(paused.canTriggerDirectly).toBe(true)
+    expect(collecting.state).toBe("collecting")
+    expect(collecting.primaryAction).toBe("check")
+    expect(collecting.reasons).toEqual([
+      { kind: "waiting_window", nextEligibleAt: null },
+      { kind: "need_more_runs", remaining: 12, current: 3, required: 15 },
+    ])
 
     const lockedPtr = basePointer({ factoryMode: true })
     const locked = summarizeRsiReadiness({
@@ -240,5 +307,81 @@ describe("rsi-presentation", () => {
     })
     expect(locked.state).toBe("locked")
     expect(locked.primaryAction).toBe("none")
+  })
+
+  function manual(stats: Partial<RsiPointerSummary["triggerReadiness"]> = {}) {
+    return basePointer({
+      autoEvolveEnabled: false,
+      triggerReadiness: {
+        ...basePointer().triggerReadiness,
+        reason: "auto_evolve_disabled",
+        newOccurrences: 15,
+        activeDays: 2,
+        windowElapsedHours: 24,
+        qualifyingProjects: 5,
+        recurringSignals: 4,
+        ...stats,
+      },
+    })
+  }
+
+  test("offers manual confirmation from the measured window and project opportunities", () => {
+    const pointer = {
+      ...manual({ qualifyingProjects: 1 }),
+      scope: "project" as const,
+      scopeKey: "project:p",
+      projectID: "p",
+    }
+    const overview = baseOverview(pointer)
+    const opportunities = detectProactiveOpportunities(overview, pointer.scope, "d:/p")
+    expect(isManualWindowReady(pointer)).toBe(true)
+    expect(opportunities.map((item) => item.id)).toEqual(["crystallize_skill"])
+    expect(summarizeRsiReadiness({ overview, pointer, scope: pointer.scope, opportunities })).toMatchObject({
+      state: "ready",
+      autoEvolveEnabled: false,
+      primaryAction: "evolve",
+      reasons: [
+        { kind: "crystallize_skill", signals: 4 },
+        { kind: "window_ready", runs: 15, days: 2 },
+      ],
+    })
+    expect(isManualWindowReady(manual({ nextEligibleAt: 100 }), false, 100)).toBe(true)
+    expect(isManualWindowReady(manual({ recurringSignals: 0, freshSignals: 0 }), true)).toBe(true)
+  })
+
+  test("keeps manual checks available while explaining each unmet threshold", () => {
+    const nextEligibleAt = Date.now() + 3600_000
+    const summarize = (pointer: RsiPointerSummary) =>
+      summarizeRsiReadiness({ overview: baseOverview(pointer), pointer, scope: "global", opportunities: [] })
+    expect(summarize(manual({ nextEligibleAt, newOccurrences: 0 }))).toMatchObject({
+      state: "cooling",
+      primaryAction: "check",
+      reasons: [{ kind: "cooldown", nextEligibleAt }],
+    })
+    for (const [pointer, kind] of [
+      [manual({ nextEligibleAt }), "waiting_window"],
+      [manual({ activeDays: 1 }), "waiting_window"],
+      [manual({ windowElapsedHours: 23 }), "waiting_window"],
+      [manual({ newOccurrences: 10 }), "need_more_runs"],
+      [manual({ qualifyingProjects: 4 }), "need_more_projects"],
+      [manual({ freshSignals: 0 }), "no_recurring_signal"],
+      [manual({ recurringSignals: 3 }), "no_recurring_signal"],
+    ] as const) {
+      expect(summarize(pointer)).toMatchObject({ state: "collecting", primaryAction: "check", reasons: [{ kind }] })
+    }
+  })
+
+  test("matches an activation before a shared commit and a staged generation by commit", () => {
+    const conversations = [
+      { correlationID: "other", activationID: null, commitSha: "other" },
+      { correlationID: "stage", activationID: null, commitSha: "abc" },
+      { correlationID: "live", activationID: "act", commitSha: "abc" },
+    ] as RsiConversationSummary[]
+    expect(findConversationForGeneration({ activationID: "act", commitSha: "abc" }, conversations)?.correlationID).toBe(
+      "live",
+    )
+    expect(findConversationForGeneration({ activationID: null, commitSha: "abc" }, conversations)?.correlationID).toBe(
+      "stage",
+    )
   })
 })

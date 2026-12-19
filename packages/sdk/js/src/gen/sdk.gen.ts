@@ -264,6 +264,13 @@ import type {
   GatewayRsiAssetResponses,
   GatewayRsiCancelOperationErrors,
   GatewayRsiCancelOperationResponses,
+  GatewayRsiConversationErrors,
+  GatewayRsiConversationResponses,
+  GatewayRsiConversationsErrors,
+  GatewayRsiConversationsResponses,
+  GatewayRsiConversationStreamErrors,
+  GatewayRsiConversationStreamResponse,
+  GatewayRsiConversationStreamResponses,
   GatewayRsiEditAssetErrors,
   GatewayRsiEditAssetResponses,
   GatewayRsiEventsErrors,
@@ -388,6 +395,13 @@ import type {
   GlobalRsiAssetResponses,
   GlobalRsiCancelOperationErrors,
   GlobalRsiCancelOperationResponses,
+  GlobalRsiConversationErrors,
+  GlobalRsiConversationResponses,
+  GlobalRsiConversationsErrors,
+  GlobalRsiConversationsResponses,
+  GlobalRsiConversationStreamErrors,
+  GlobalRsiConversationStreamResponse,
+  GlobalRsiConversationStreamResponses,
   GlobalRsiEditAssetErrors,
   GlobalRsiEditAssetResponses,
   GlobalRsiEventsErrors,
@@ -7145,6 +7159,84 @@ export class Rsi extends HeyApiClient {
   }
 
   /**
+   * List Gateway evolution conversations
+   */
+  public conversations<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      projectID?: string
+      scope?: "global" | "project"
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GatewayRsiConversationsResponses,
+      GatewayRsiConversationsErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/conversations",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a Gateway evolution conversation and its current deployment actions
+   */
+  public conversation<ThrowOnError extends boolean = false>(
+    parameters: {
+      correlationID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "correlationID" }] }])
+    return (options?.client ?? this.client).get<
+      GatewayRsiConversationResponses,
+      GatewayRsiConversationErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/conversations/{correlationID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Stream a Gateway evolution conversation
+   */
+  public conversationStream<ThrowOnError extends boolean = false>(
+    parameters: {
+      correlationID: string
+    },
+    options?: Options<never, ThrowOnError, GatewayRsiConversationStreamResponse>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "correlationID" }] }])
+    return (options?.client ?? this.client).sse.get<
+      GatewayRsiConversationStreamResponses,
+      GatewayRsiConversationStreamErrors,
+      ThrowOnError
+    >({
+      url: "/gateway/rsi/conversations/{correlationID}/stream",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Read ordered RSI audit events
    */
   public events<ThrowOnError extends boolean = false>(
@@ -7188,6 +7280,7 @@ export class Rsi extends HeyApiClient {
       idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
       mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+      note?: string
       occurrenceID?: string
       projectID: string | null
       qualification?: {
@@ -7243,6 +7336,7 @@ export class Rsi extends HeyApiClient {
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
+            { in: "body", key: "note" },
             { in: "body", key: "occurrenceID" },
             { in: "body", key: "projectID" },
             { in: "body", key: "qualification" },
@@ -9177,6 +9271,84 @@ export class Rsi2 extends HeyApiClient {
   }
 
   /**
+   * List Gateway evolution conversations
+   */
+  public conversations<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      projectID?: string
+      scope?: "global" | "project"
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+            { in: "query", key: "scope" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      GlobalRsiConversationsResponses,
+      GlobalRsiConversationsErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/conversations",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a Gateway evolution conversation and its current deployment actions
+   */
+  public conversation<ThrowOnError extends boolean = false>(
+    parameters: {
+      correlationID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "correlationID" }] }])
+    return (options?.client ?? this.client).get<
+      GlobalRsiConversationResponses,
+      GlobalRsiConversationErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/conversations/{correlationID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Stream a Gateway evolution conversation
+   */
+  public conversationStream<ThrowOnError extends boolean = false>(
+    parameters: {
+      correlationID: string
+    },
+    options?: Options<never, ThrowOnError, GlobalRsiConversationStreamResponse>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "correlationID" }] }])
+    return (options?.client ?? this.client).sse.get<
+      GlobalRsiConversationStreamResponses,
+      GlobalRsiConversationStreamErrors,
+      ThrowOnError
+    >({
+      url: "/global/rsi/conversations/{correlationID}/stream",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Read ordered RSI audit events
    */
   public events<ThrowOnError extends boolean = false>(
@@ -9220,6 +9392,7 @@ export class Rsi2 extends HeyApiClient {
       idempotencyKey: string
       maxTier?: 1 | 2 | 3 | 4
       mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+      note?: string
       occurrenceID?: string
       projectID: string | null
       qualification?: {
@@ -9275,6 +9448,7 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "maxTier" },
             { in: "body", key: "mode" },
+            { in: "body", key: "note" },
             { in: "body", key: "occurrenceID" },
             { in: "body", key: "projectID" },
             { in: "body", key: "qualification" },
@@ -17174,6 +17348,7 @@ export class Session4 extends HeyApiClient {
       ...params,
     })
   }
+
 
   private _config?: Config3
   get config(): Config3 {

@@ -17,25 +17,24 @@ function loadRsiGenomePanel() {
   return import("./settings/RsiGenomePanel")
 }
 
-function shortGatewayStatus(reason: string | undefined, online: boolean, connection: string): { label: string; tone: BadgeTone } {
-  if (!online) return { label: t(`titlebar.connection.${connection}`), tone: "neutral" }
+function shortGatewayStatus(connection: string): { label: string; tone: BadgeTone } {
+  if (connection !== "online") return { label: t(`titlebar.connection.${connection}`), tone: "neutral" }
+  const { reason, hasStagedApproval, hasRunningOperation, activeOpportunityCount } = rsiDockLiveStatus()
+  if (hasStagedApproval || reason === "staged_approval_pending") return { label: t("rsi.gateway.review"), tone: "warn" }
+  if (hasRunningOperation || reason === "operation_in_flight") return { label: t("rsi.operation.running"), tone: "accent" }
   switch (reason) {
     case "factory_mode":
       return { label: t("rsi.gateway.locked"), tone: "warn" }
     case "auto_evolve_disabled":
-      return { label: t("rsi.gateway.paused"), tone: "neutral" }
-    case "operation_in_flight":
-      return { label: t("rsi.operation.running"), tone: "accent" }
-    case "staged_approval_pending":
-      return { label: t("rsi.gateway.review"), tone: "warn" }
-    case "ready":
-      return { label: t("rsi.gateway.ready"), tone: "ok" }
+      return activeOpportunityCount > 0
+        ? { label: t("rsi.gateway.ready"), tone: "ok" }
+        : { label: t("rsi.gateway.manual"), tone: "neutral" }
     case "cooldown_active":
       return { label: t("rsi.gateway.cooling"), tone: "neutral" }
-    case "window_accumulating":
-      return { label: t("rsi.gateway.collecting"), tone: "neutral" }
     default:
-      return { label: t("rsi.gateway.collecting"), tone: "neutral" }
+      return reason === "ready" || activeOpportunityCount > 0
+        ? { label: t("rsi.gateway.ready"), tone: "ok" }
+        : { label: t("rsi.gateway.collecting"), tone: "neutral" }
   }
 }
 
@@ -50,8 +49,7 @@ export function RsiRightDock() {
   })
   const [panel, { refetch }] = createResource(shouldLoad, (active) => (active ? loadRsiGenomePanel() : undefined))
   const connection = createMemo(() => connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status)
-  const online = () => connection() === "online"
-  const badge = createMemo(() => shortGatewayStatus(rsiDockLiveStatus().reason, online(), connection()))
+  const badge = createMemo(() => shortGatewayStatus(connection()))
   const target = createMemo(() => {
     const scope = rsiDockLiveStatus().scope
     if (scope === "global") return t("rsi.scope.global_short")

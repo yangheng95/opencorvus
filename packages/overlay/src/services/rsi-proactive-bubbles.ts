@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { isManualWindowReady, pending, summarizeRsiReadiness } from "../components/settings/rsi-presentation"
 import {
   rsiDockLiveStatus,
   rsiDockOpen,
@@ -6,7 +7,7 @@ import {
   setRsiDockLiveStatus,
   type RsiDockSubTab,
 } from "../store/rsi-dock"
-import type { RsiOverviewResponse, RsiScope } from "./rsi-genome"
+import type { RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "./rsi-genome"
 
 export type RsiProactiveScenarioId =
   | "crystallize_skill"
@@ -30,6 +31,7 @@ export interface RsiProactiveScenarioSpec {
   primaryActionKey: string
   secondaryActionKey: string
   targetSubTab: RsiDockSubTab
+  request: Pick<Parameters<typeof triggerRsiEvolution>[0], "mode" | "maxTier" | "targetModules">
 }
 
 /**
@@ -48,6 +50,7 @@ const RSI_PROACTIVE_SCENARIOS: readonly RsiProactiveScenarioSpec[] = [
     primaryActionKey: "rsi.proactive.crystallize_skill.action",
     secondaryActionKey: "rsi.proactive.open_dock",
     targetSubTab: "skills",
+    request: { mode: "crystallize" },
   },
   {
     id: "distill_expert_squad",
@@ -59,6 +62,7 @@ const RSI_PROACTIVE_SCENARIOS: readonly RsiProactiveScenarioSpec[] = [
     primaryActionKey: "rsi.proactive.distill_expert_squad.action",
     secondaryActionKey: "rsi.proactive.open_dock",
     targetSubTab: "expert_squads",
+    request: { mode: "curate", maxTier: 4, targetModules: ["expert_squad"] },
   },
   {
     id: "optimize_workflow",
@@ -70,6 +74,7 @@ const RSI_PROACTIVE_SCENARIOS: readonly RsiProactiveScenarioSpec[] = [
     primaryActionKey: "rsi.proactive.optimize_workflow.action",
     secondaryActionKey: "rsi.proactive.open_dock",
     targetSubTab: "friction",
+    request: { mode: "curate", maxTier: 2, targetModules: ["prompt", "hook", "micro_tool"] },
   },
   {
     id: "prune_degraded_skill",
@@ -81,6 +86,7 @@ const RSI_PROACTIVE_SCENARIOS: readonly RsiProactiveScenarioSpec[] = [
     primaryActionKey: "rsi.proactive.prune_degraded_skill.action",
     secondaryActionKey: "rsi.proactive.open_dock",
     targetSubTab: "skills",
+    request: { mode: "prune" },
   },
 ] as const
 
@@ -108,8 +114,6 @@ export interface RsiProactiveOpportunity {
   }
 }
 
-const PENDING_STATES = new Set(["queued", "running", "cancelling", "reconciling"])
-
 export function detectProactiveOpportunities(
   overview: RsiOverviewResponse,
   preferredScope: RsiScope,
@@ -118,13 +122,14 @@ export function detectProactiveOpportunities(
   const scope: RsiScope = preferredScope === "project" && overview.project ? "project" : "global"
   const pointer = scope === "project" ? overview.project : overview.global
   if (!pointer) return []
-  if (pointer.factoryMode || !pointer.autoEvolveEnabled || pointer.stagedOperationID) return []
-  if (overview.operations.some((op) => PENDING_STATES.has(op.state))) return []
+  if (pointer.factoryMode || pointer.stagedCommit || pointer.stagedOperationID) return []
+  if (overview.operations.some((op) => op.scopeKey === pointer.scopeKey && pending(op))) return []
 
   const readiness = pointer.triggerReadiness
   if (readiness.reason === "cooldown_active") return []
   const frictionClusters = overview.frictionClusters
   const pruneSkills = overview.skills.filter((skill) => skill.lifecycle === "prune_candidate")
+  const windowReady = readiness.ready || isManualWindowReady(pointer, pruneSkills.length > 0)
 
   const base = {
     scope,
@@ -142,7 +147,7 @@ export function detectProactiveOpportunities(
 
   const detected: RsiProactiveOpportunity[] = []
 
-  if (pruneSkills.length > 0) {
+  if (pruneSkills.length > 0 && (windowReady || pointer.autoEvolveEnabled)) {
     detected.push({
       ...base,
       id: "prune_degraded_skill",
@@ -152,7 +157,7 @@ export function detectProactiveOpportunities(
 
   // Historical clusters span more than the current window. Only the gateway
   // knows which distinct runs still count toward a new recommendation.
-  if (!readiness.ready || readiness.recurringSignals < readiness.requiredSignals) return detected
+  if (!windowReady || readiness.recurringSignals < readiness.requiredSignals) return detected
 
   const workflowIssue = frictionClusters.some(
     (cluster) =>
@@ -219,11 +224,12 @@ export function syncLiveProactiveOverview(
   setLiveOpportunities(opportunities)
   const dismissed = dismissedSignatures()
   const visibleCount = opportunities.filter((item) => !dismissed.has(item.signature)).length
+  const summary = pointer && summarizeRsiReadiness({ overview, pointer, scope, opportunities })
   setRsiDockLiveStatus({
     scope,
-    reason: pointer?.triggerReadiness.reason,
-    hasRunningOperation: overview.operations.some((op) => PENDING_STATES.has(op.state)),
-    hasStagedApproval: Boolean(pointer?.stagedOperationID),
+    reason: summary?.state === "ready" ? "ready" : pointer?.triggerReadiness.reason,
+    hasRunningOperation: summary?.state === "running",
+    hasStagedApproval: summary?.state === "staged",
     activeOpportunityCount: visibleCount,
     updatedAt: Date.now(),
   })

@@ -1,8 +1,8 @@
-import { parsePatch } from "diff"
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { openRsiDock } from "../services/rsi-dock-control"
+import { openRsiGatewayConversation } from "../services/rsi-gateway-conversation"
 import {
   acknowledgeGap,
   dismissRsiEvents,
@@ -24,6 +24,7 @@ import {
 } from "../services/rsi-genome"
 import {
   activeProactiveOpportunity,
+  detectProactiveOpportunities,
   dismissProactiveOpportunity,
   proactiveScenarioSpec,
   syncLiveProactiveOverview,
@@ -35,6 +36,7 @@ import { messageStore } from "../store/messages"
 import { rsiDockExpanded, rsiDockOpen } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { localeTag, t } from "../utils/i18n"
+import { RsiGatewayConversationModal } from "./RsiGatewayConversationModal"
 import RsiLineageView from "./settings/RsiLineageView"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge } from "./ui/Badge"
@@ -90,14 +92,13 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
     }, BUBBLE_EXIT_MS)
   }
 
-  function openInDock() {
+  function openInDock(showDetails = false) {
     const opp = props.opportunity
-    const s = spec()
     dismissProactiveOpportunity(opp)
     void openRsiDock({
       scope: opp.scope,
       projectDirectory: opp.projectDirectory || activeProjectDirectory().trim() || undefined,
-      subTab: s.targetSubTab,
+      subTab: showDetails ? spec().targetSubTab : undefined,
     })
   }
 
@@ -116,27 +117,27 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
       })
       const pointer = opp.scope === "project" ? overview.project : overview.global
       if (!isApiAuthorityCurrent(authority) || activeProjectDirectory().trim() !== opp.projectDirectory) return
-      if (!pointer || pointer.scopeKey !== opp.scopeKey) {
+      const current = detectProactiveOpportunities(overview, opp.scope, opp.projectDirectory)
+      if (!pointer || !current.some((candidate) => candidate.signature === opp.signature)) {
         openInDock()
         return
       }
-      const base = {
+      const op = await triggerRsiEvolution({
         scope: pointer.scope,
         projectID: pointer.projectID,
         expected: pointer.deployment,
         authority,
-      }
-      if (opp.id === "crystallize_skill" && pointer.scope === "project") {
-        await triggerRsiEvolution({ ...base, mode: "crystallize" })
-      } else if (opp.id === "distill_expert_squad") {
-        await triggerRsiEvolution({ ...base, mode: "curate", maxTier: 4, targetModules: ["expert_squad"] })
-      } else if (opp.id === "optimize_workflow") {
-        await triggerRsiEvolution({ ...base, mode: "curate", maxTier: 2, targetModules: ["prompt", "hook", "micro_tool"] })
-      } else if (opp.id === "prune_degraded_skill") {
-        await triggerRsiEvolution({ ...base, mode: "prune" })
-      }
+        ...proactiveScenarioSpec(opp.id).request,
+      })
+      if (!isApiAuthorityCurrent(authority) || activeProjectDirectory().trim() !== opp.projectDirectory) return
+      dismissProactiveOpportunity(opp)
       wakeInbox()
-      if (isApiAuthorityCurrent(authority) && activeProjectDirectory().trim() === opp.projectDirectory) openInDock()
+      openRsiGatewayConversation({
+        correlationID: op.correlationID,
+        scope: pointer.scope,
+        projectID: pointer.projectID,
+        projectDirectory: opp.projectDirectory || undefined,
+      })
     } catch {
       setErrorText(t("rsi.action_failed"))
     } finally {
@@ -144,21 +145,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
     }
   }
 
-  const metricLine = createMemo(() => {
-    const opp = props.opportunity
-    if (opp.id === "prune_degraded_skill") {
-      return t("rsi.proactive.metrics.prune", {
-        count: opp.metrics.pruneCount.toLocaleString(localeTag()),
-        name: opp.metrics.skillName ?? "skill",
-      })
-    }
-    return t("rsi.proactive.metrics.window", {
-      runs: opp.metrics.occurrences.toLocaleString(localeTag()),
-      signals: opp.metrics.signals.toLocaleString(localeTag()),
-      friction: opp.metrics.frictionCount.toLocaleString(localeTag()),
-    })
-  })
-
+  const metrics = () => props.opportunity.metrics
   return (
     <article
       class="rsi-evolution-bubble rsi-proactive-bubble"
@@ -179,12 +166,26 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               <Badge tone="neutral" size="sm">
                 {props.opportunity.scope === "project" ? t("rsi.scope.project_short") : t("rsi.scope.global_short")}
               </Badge>
+              <RsiInfoIcon
+                label={t("rsi.info.overview_label")}
+                heading={t(spec().titleKey)}
+                entries={[
+                  { label: t("rsi.gateway.runs"), value: metrics().occurrences.toLocaleString(localeTag()) },
+                  { label: t("rsi.gateway.signals"), value: metrics().signals.toLocaleString(localeTag()) },
+                  { label: t("rsi.info.issues"), value: metrics().frictionCount.toLocaleString(localeTag()) },
+                  {
+                    label: t("rsi.skill.lifecycle.prune_candidate"),
+                    value: metrics().pruneCount.toLocaleString(localeTag()),
+                  },
+                ]}
+              />
             </div>
             <Button
               type="button"
               size="sm"
               variant="ghost"
               tone="neutral"
+              disabled={busy()}
               data-ui="rsi-proactive-dismiss"
               onClick={finishDismiss}
             >
@@ -192,8 +193,11 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
             </Button>
           </div>
           <strong class="rsi-evolution-bubble-title">{t(spec().titleKey)}</strong>
-          <p class="rsi-evolution-bubble-notes-body">{t(spec().bodyKey)}</p>
-          <span class="rsi-genome-stat-meta">{metricLine()}</span>
+          <p class="rsi-evolution-bubble-notes-body">
+            {props.opportunity.id === "prune_degraded_skill" && metrics().skillName
+              ? t("rsi.proactive.prune_degraded_skill.named", { name: metrics().skillName })
+              : t(spec().bodyKey)}
+          </p>
           <Show when={errorText()}>
             <Feedback tone="error">{errorText()}</Feedback>
           </Show>
@@ -205,7 +209,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               tone="neutral"
               disabled={busy()}
               data-ui="rsi-proactive-open-dock"
-              onClick={openInDock}
+              onClick={() => openInDock(true)}
             >
               {t(spec().secondaryActionKey)}
             </Button>
@@ -234,7 +238,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   const [exiting, setExiting] = createSignal(false)
   const [notice, setNotice] = createSignal("")
   const [history, setHistory] = createSignal(false)
-  const [full, setFull] = createSignal(false)
+  const [changesOpen, setChangesOpen] = createSignal(false)
   const [comparison, setComparison] = createSignal<{ commitSha: string; baseCommitSha: string }>()
   let exitTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(exitTimer))
@@ -251,24 +255,17 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
     () => (history() ? item() : null),
     (e) => fetchRsiOverview({ ...e.scope, authority: captureApiAuthority() }),
   )
-  const [diff] = createResource(() => {
-    const e = item(),
-      a = e.deploymentBefore,
-      b = e.deploymentAfter
-    const head = b?.commitSha ?? e.generationCommit
-    const pair = comparison() ?? (a && head ? { commitSha: head, baseCommitSha: a.commitSha } : null)
-    return pair ? { ...e.scope, ...pair, authority: captureApiAuthority() } : null
-  }, fetchRsiGenerationDiff)
-  const preview = createMemo(() => {
-    if (diff.error || diff.loading || !diff()?.diffText.trim()) return []
-    return parsePatch(diff()!.diffText)
-      .map((p) => ({
-        file: p.newFileName?.replace(/^[ab]\//, ""),
-        lines: p.hunks.flatMap((h) => h.lines.filter((l) => l.startsWith("+") || l.startsWith("-"))).slice(0, 8),
-      }))
-      .filter((p) => Boolean(p.file) && p.lines.length > 0)
-      .slice(0, 3)
+  const changePair = createMemo(() => {
+    const event = item()
+    const baseCommitSha = event.deploymentBefore?.commitSha
+    const commitSha =
+      event.kind === "stage" ? event.generationCommit : (event.deploymentAfter?.commitSha ?? event.generationCommit)
+    return comparison() ?? (baseCommitSha && commitSha ? { baseCommitSha, commitSha } : null)
   })
+  const [diff] = createResource(() => {
+    const pair = changePair()
+    return changesOpen() && pair ? { ...item().scope, ...pair, authority: captureApiAuthority() } : null
+  }, fetchRsiGenerationDiff)
   const label = () =>
     item().reasonCode === "quote_overrun" ? t("rsi.operation.overrun") : t(`rsi.event.${item().kind}`)
   async function act(action: "approve" | "rollback" | "reject") {
@@ -312,17 +309,23 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
       <div class="rsi-evolution-bubble-head">
         <div class="rsi-evolution-bubble-badges">
           <Badge tone={pinned(item()) ? "warn" : "ok"}>{label()}</Badge>
-          <Badge tone="neutral">{item().scope.projectID ?? t("rsi.scope.global_short")}</Badge>
+          <Badge tone="neutral">
+            {item().scope.scope === "project" ? t("rsi.scope.project_label") : t("rsi.scope.global_short")}
+          </Badge>
           <RsiInfoIcon
             label={t("rsi.info.bubble_details")}
             heading={t("rsi.info.bubble_details")}
             entries={[
               ...(item().effectiveTier ? [{ label: t("rsi.info.tier"), value: `T${item().effectiveTier}` }] : []),
-              ...(diff()
+              { label: t("rsi.info.scope"), value: item().scope.projectID ?? t("rsi.scope.global_short"), mono: true },
+              { label: t("rsi.info.operation_id"), value: item().operationID ?? "", mono: true },
+              { label: t("rsi.info.reason_code"), value: item().reasonCode, mono: true },
+              { label: t("rsi.info.correlation_id"), value: item().correlationID ?? "", mono: true },
+              ...(changePair()
                 ? [
                     {
                       label: t("rsi.info.commit_change"),
-                      value: `${diff()!.baseCommitSha.slice(0, 8)} → ${diff()!.commitSha.slice(0, 8)}`,
+                      value: `${changePair()!.baseCommitSha.slice(0, 8)} → ${changePair()!.commitSha.slice(0, 8)}`,
                       mono: true,
                     },
                   ]
@@ -364,11 +367,11 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
                   setIndex(i())
                   setComparison()
                   setNotice("")
-                  setFull(false)
+                  setChangesOpen(false)
                   setHistory(false)
                 }}
               >
-                #{event.seq} · {event.title}
+                {event.title}
               </Button>
             )}
           </For>
@@ -382,83 +385,117 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           ? label()
           : item().title}
       </strong>
-      <span class="rsi-genome-stat-meta">
-        {new Date(item().createdAt).toLocaleString(localeTag())}
-      </span>
+      <span class="rsi-genome-stat-meta">{new Date(item().createdAt).toLocaleString(localeTag())}</span>
       <Show when={item().versionNotes && ["activate", "stage"].includes(item().kind)}>
         <p class="rsi-evolution-bubble-notes-body">{item().versionNotes}</p>
       </Show>
-      <Show when={diff.error}>
-        <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
-      </Show>
-      <Show when={!diff.error && !diff.loading && diff()}>
-        {(d) => (
-          <Show when={d().diffText.trim().length > 0}>
-            <div class="rsi-evolution-bubble-expand">
-              <div class="rsi-evolution-bubble-preview">
-                <Show
-                  when={full()}
-                  fallback={
-                    <For each={preview()}>
-                      {(p) => (
-                        <div>
-                          <strong>{p.file}</strong>
-                          <pre class="rsi-genome-code-block">{p.lines.join("\n")}</pre>
-                        </div>
-                      )}
-                    </For>
-                  }
-                >
-                  <pre class="rsi-genome-code-block">{d().diffText}</pre>
-                </Show>
-              </div>
-              <Button size="sm" variant="ghost" tone="neutral" onClick={() => setFull(!full())}>
-                {full() ? t("rsi.bubble.hide_changes") : t("rsi.generation.view_diff")}
-              </Button>
-            </div>
+      <Show when={changesOpen() && changePair()}>
+        <div class="rsi-evolution-bubble-expand">
+          <Show when={diff.loading}>
+            <Feedback>{t("rsi.generation.diff_loading")}</Feedback>
           </Show>
-        )}
+          <Show when={diff.error}>
+            <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
+          </Show>
+          <Show when={!diff.error && !diff.loading && diff()}>
+            {(result) => (
+              <div class="rsi-evolution-bubble-preview">
+                <pre class="rsi-genome-code-block">{result().diffText.trim() || t("rsi.generation.diff_empty")}</pre>
+              </div>
+            )}
+          </Show>
+        </div>
       </Show>
       <Show when={notice()}>
         <Feedback tone="warning">{notice()}</Feedback>
       </Show>
       <div class="rsi-evolution-bubble-actions">
+        <Show when={item().correlationID}>
+          {(id) => (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              tone="neutral"
+              data-ui="rsi-bubble-open-conversation"
+              onClick={() =>
+                openRsiGatewayConversation({
+                  correlationID: id(),
+                  scope: item().scope.scope,
+                  projectID: item().scope.projectID,
+                  projectDirectory:
+                    item().scope.scope === "project" ? activeProjectDirectory().trim() || undefined : undefined,
+                })
+              }
+            >
+              {t("rsi.chat.view")}
+            </Button>
+          )}
+        </Show>
         <Show when={item().kind === "stage"}>
-          <Button size="sm" variant="solid" tone="accent" disabled={busy()} onClick={() => void act("approve")}>
+          <Button
+            size="sm"
+            variant="solid"
+            tone="accent"
+            disabled={busy() || !item().deploymentBefore || !item().generationCommit || !item().operationID}
+            onClick={() => void act("approve")}
+          >
             {t("rsi.staged.approve_promote")}
           </Button>
-          <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("reject")}>
+        </Show>
+        <Show when={changePair()}>
+          <Button
+            size="sm"
+            variant="outline"
+            tone="neutral"
+            aria-expanded={changesOpen()}
+            onClick={() => {
+              setChangesOpen(!changesOpen())
+              if (!changesOpen()) setComparison()
+            }}
+          >
+            {changesOpen() ? t("rsi.bubble.hide_changes") : t("rsi.generation.view_diff")}
+          </Button>
+        </Show>
+        <Show when={item().kind === "stage"}>
+          <Button
+            size="sm"
+            variant="ghost"
+            tone="neutral"
+            disabled={busy() || !item().deploymentBefore || !item().operationID}
+            onClick={() => void act("reject")}
+          >
             {t("rsi.event.reject")}
           </Button>
         </Show>
         <Show when={item().kind === "activate" && item().changedAssets.length > 0 && item().deploymentBefore}>
-          {(a) => (
-            <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("rollback")}>
-              {t("rsi.bubble.rollback_prev", { sha: a().commitSha.slice(0, 8) })}
-            </Button>
-          )}
-        </Show>
-        <Show when={item().deploymentAfter}>
-          <Button size="sm" variant="ghost" tone="neutral" onClick={() => setHistory(!history())}>
-            {t("rsi.lineage.title")}
+          <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("rollback")}>
+            {t("rsi.bubble.rollback_prev")}
           </Button>
         </Show>
-        <Button
-          size="sm"
-          variant="ghost"
-          tone="neutral"
-          data-ui="rsi-bubble-open-dock"
-          onClick={() => {
-            const dir = item().scope.scope === "project" ? activeProjectDirectory().trim() : ""
-            void openRsiDock({
-              scope: item().scope.scope,
-              projectDirectory: dir || undefined,
-              subTab: "generations",
-            })
-          }}
-        >
-          {t("rsi.bubble.open_genome")}
-        </Button>
+        <Show when={item().kind !== "stage"}>
+          <Show when={item().deploymentAfter}>
+            <Button size="sm" variant="ghost" tone="neutral" onClick={() => setHistory(!history())}>
+              {t("rsi.lineage.title")}
+            </Button>
+          </Show>
+          <Button
+            size="sm"
+            variant="ghost"
+            tone="neutral"
+            data-ui="rsi-bubble-open-dock"
+            onClick={() => {
+              const dir = item().scope.scope === "project" ? activeProjectDirectory().trim() : ""
+              void openRsiDock({
+                scope: item().scope.scope,
+                projectDirectory: dir || undefined,
+                subTab: "generations",
+              })
+            }}
+          >
+            {t("rsi.bubble.open_genome")}
+          </Button>
+        </Show>
       </div>
       <Show when={history() && overview.error}>
         <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
@@ -472,7 +509,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
               focus={item().deploymentAfter?.activationID}
               compare={(commitSha, baseCommitSha) => {
                 setComparison({ commitSha, baseCommitSha })
-                setFull(true)
+                setChangesOpen(true)
               }}
               refresh={() => void refetch()}
             />
@@ -525,57 +562,61 @@ export function RsiEvolutionBubbleHost() {
   })
 
   return (
-    <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length || proactive()}>
-      <section
-        class="rsi-evolution-bubble-stack"
-        aria-label={t("rsi.bubble.region_label")}
-        data-expanded={String(rsiDockExpanded())}
-      >
-        <Show when={rsiSyncError()}>
-          <div class="rsi-evolution-bubble">{t("rsi.event.retry")}</div>
-        </Show>
-        <Show when={rsiInbox().gap}>
-          {(gap) => (
-            <div class="rsi-evolution-bubble">
-              <span class="rsi-bubble-sheen" aria-hidden="true" />
-              <strong>
-                {t("rsi.event.gap", {
-                  from: gap().from.toLocaleString(localeTag()),
-                  to: gap().to.toLocaleString(localeTag()),
-                })}
-              </strong>
-              <For each={gap().recovery}>
-                {(r) => (
-                  <code>
-                    {r.deployment.scopeKey} · {r.deployment.commitSha.slice(0, 8)}{" "}
-                    {r.stagedOperationID && t("rsi.operation.staged") + " " + r.stagedOperationID}
-                  </code>
-                )}
-              </For>
-              <Button
-                size="sm"
-                variant="solid"
-                tone="accent"
-                onClick={() => {
-                  acknowledgeGap()
-                  void openRsiDock({ scope: "global", subTab: "generations" })
-                }}
-              >
-                {t("rsi.bubble.open_genome")}
-              </Button>
-            </div>
-          )}
-        </Show>
-        <Show when={critical().length}>
-          <aside class="rsi-pinned" aria-label={t("rsi.event.critical")}>
-            <For each={critical()}>{(e) => <EvolutionBubbleCard items={[e]} />}</For>
-          </aside>
-        </Show>
-        <For each={groups()}>{(items) => <EvolutionBubbleCard items={items} />}</For>
-        <Show when={proactive()} keyed>
-          {(opportunity) => <ProactiveBubbleCard opportunity={opportunity} />}
-        </Show>
-      </section>
-    </Show>
+    <>
+      <Show when={rsiInbox().gap || rsiSyncError() || critical().length || groups().length || proactive()}>
+        <section
+          class="rsi-evolution-bubble-stack"
+          aria-label={t("rsi.bubble.region_label")}
+          data-expanded={String(rsiDockExpanded())}
+        >
+          <Show when={rsiSyncError()}>
+            <div class="rsi-evolution-bubble">{t("rsi.event.retry")}</div>
+          </Show>
+          <Show when={rsiInbox().gap}>
+            {(gap) => (
+              <div class="rsi-evolution-bubble">
+                <span class="rsi-bubble-sheen" aria-hidden="true" />
+                <strong>{t("rsi.event.gap")}</strong>
+                <RsiInfoIcon
+                  label={t("rsi.info.bubble_details")}
+                  entries={[
+                    {
+                      label: t("rsi.info.sequence"),
+                      value: `${gap().from.toLocaleString(localeTag())}–${gap().to.toLocaleString(localeTag())}`,
+                    },
+                    ...gap().recovery.flatMap((r) => [
+                      { label: t("rsi.info.scope"), value: r.deployment.scopeKey, mono: true },
+                      { label: t("rsi.info.commit"), value: r.deployment.commitSha, mono: true },
+                      { label: t("rsi.info.operation_id"), value: r.stagedOperationID ?? "", mono: true },
+                    ]),
+                  ]}
+                />
+                <Button
+                  size="sm"
+                  variant="solid"
+                  tone="accent"
+                  onClick={() => {
+                    acknowledgeGap()
+                    void openRsiDock({ scope: "global", subTab: "generations" })
+                  }}
+                >
+                  {t("rsi.bubble.open_genome")}
+                </Button>
+              </div>
+            )}
+          </Show>
+          <Show when={critical().length}>
+            <aside class="rsi-pinned" aria-label={t("rsi.event.critical")}>
+              <For each={critical()}>{(e) => <EvolutionBubbleCard items={[e]} />}</For>
+            </aside>
+          </Show>
+          <For each={groups()}>{(items) => <EvolutionBubbleCard items={items} />}</For>
+          <Show when={proactive()} keyed>
+            {(opportunity) => <ProactiveBubbleCard opportunity={opportunity} />}
+          </Show>
+        </section>
+      </Show>
+      <RsiGatewayConversationModal />
+    </>
   )
 }

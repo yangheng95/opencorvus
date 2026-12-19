@@ -4847,6 +4847,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.MemoryRolloutSummaryTable,
   ApplicationSchema.WelcomeSuggestionCacheTable,
   ApplicationSchema.RsiOperationTable,
+  ApplicationSchema.RsiConversationMessageTable,
   ApplicationSchema.RsiActivationTable,
   ApplicationSchema.RsiBudgetReservationTable,
   ApplicationSchema.RsiUsageLinkTable,
@@ -4929,6 +4930,7 @@ export const WELCOME_SUGGESTION_CACHE_DDL = renderTable(ApplicationSchema.Welcom
 import { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL } from "./migrations/rsi-history-v15-v16"
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./migrations/rsi-replay-ownership-v19"
 import { BUS_RETENTION_V20_DDL } from "./migrations/bus-retention-v20"
+import { RSI_CONVERSATION_V22_DDL } from "./migrations/rsi-conversation-v22"
 import { RSI_EVALUATION_V18_DDL } from "./migrations/rsi-evaluation-v18"
 import { RSI_AUTHORITY_V17_DDL } from "./migrations/rsi-authority-v17"
 export { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL }
@@ -4940,4 +4942,5 @@ export const SCHEMA_DDL = [
   TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL, WELCOME_SUGGESTION_CACHE_DDL, RSI_GENOME_DDL,
   RSI_AUDIT_AND_NOTES_DDL, RSI_AUTHORITY_V17_DDL, RSI_EVALUATION_V18_DDL, RSI_REPLAY_OWNERSHIP_V19_DDL,
   BUS_RETENTION_V20_DDL,
+  RSI_CONVERSATION_V22_DDL,
 ].join("\n\n")

@@ -1,3 +1,4 @@
+import { RsiConversation } from "./conversation"
 import { RsiBudgetLedger } from "./budget-ledger"
 import type { ModelMessage } from "ai"
 import z from "zod"
@@ -139,7 +140,7 @@ export namespace RsiEvolutionEngine {
   }
 
   export async function propose(
-    input: RsiEvolveRequest,
+    input: RsiEvolveRequest & { conversation?: RsiConversation.Context },
     abort: AbortSignal,
     modelFamily: string,
     admitted?: ObservationWindow,
@@ -175,6 +176,8 @@ export namespace RsiEvolutionEngine {
         const [source] = evidence
         if (!source) return null
         const result = await SkillCrystallizer.propose({
+          conversation: input.conversation,
+          note: input.note,
           allowedModules: targetModules,
           projectID,
           sessionID: source.sessionID,
@@ -186,6 +189,8 @@ export namespace RsiEvolutionEngine {
         return result ? { ...result, evidenceRefs: refs } : null
       }
       const response = await streamMetaProposal({
+        conversation: input.conversation,
+        note: input.note,
         scope,
         projectID,
         maxTier,
@@ -221,6 +226,8 @@ export namespace RsiEvolutionEngine {
   }
 
   export async function streamMetaProposal(input: {
+    conversation?: RsiConversation.Context
+    note?: string
     training: ReturnType<typeof developmentEvidence>
     genome?: EffectiveGenome.Compiled
     scope: RsiScope
@@ -316,6 +323,7 @@ export namespace RsiEvolutionEngine {
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
       moduleConstraint,
       builtinToolConstraint,
+      ...(input.note ? ["", "## Operator Guidance", input.note, ""] : []),
       ...(allowExpertSquad ? ["", EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE] : []),
       ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
       "Return ONLY valid JSON matching either:",
@@ -367,48 +375,52 @@ export namespace RsiEvolutionEngine {
       maxModelCalls: decisionLimits.maxModelCalls,
       deadlineMs: Date.now() + KernelLimits.timeout,
     }
-    const raw = input.genome
-      ? await collectLLMText({
-          context,
-          external,
-          start: (run) =>
-            LLM.stream({
-              ...request,
-              rsiAccounting: accounting,
-              toolChoice: "none",
-              activity: { id: run.id, attempt: run.attempt },
-              abort: run.signal,
-            }),
-        })
-      : await collectDecisionStream({
-          context,
-          external,
-          maxSteps: decision.maxModelCalls,
-          start: (run, stopWhen) =>
-            LLM.stream({
-              ...request,
-              rsiAccounting: { ...accounting, decision },
-              toolsPreResolved: true,
-              toolChoice: "auto",
-              stopWhen,
-              activity: { id: run.id, attempt: run.attempt },
-              abort: run.signal,
-            }),
-        })
+    return RsiConversation.observeDecision(input.conversation, "proposer", model, async (observer) => {
+      const raw = input.genome
+        ? await collectLLMText({
+            ...observer,
+            context,
+            external,
+            start: (run) =>
+              LLM.stream({
+                ...request,
+                rsiAccounting: accounting,
+                toolChoice: "none",
+                activity: { id: run.id, attempt: run.attempt },
+                abort: run.signal,
+              }),
+          })
+        : await collectDecisionStream({
+            ...observer,
+            context,
+            external,
+            maxSteps: decision.maxModelCalls,
+            start: (run, stopWhen) =>
+              LLM.stream({
+                ...request,
+                rsiAccounting: { ...accounting, decision },
+                toolsPreResolved: true,
+                toolChoice: "auto",
+                stopWhen,
+                activity: { id: run.id, attempt: run.attempt },
+                abort: run.signal,
+              }),
+          })
 
-    let parsed: ProposerDecision
-    try {
-      parsed = ProposerResponseSchema.parse(parseJsonBlock(raw))
-    } catch (error) {
-      log.warn("meta-proposer returned non-conforming JSON", {
-        error: error instanceof Error ? error.message : String(error),
-      })
-      throw new RsiDomainError("invalid_genome")
-    }
-    const refs = new Set(snapshot.evidence.flatMap((row) => [row.id, row.occurrenceID]))
-    if (parsed.action === "propose" && parsed.evidenceRefs?.some((ref) => !refs.has(ref)))
-      throw new RsiDomainError("insufficient_evidence")
-    return parsed
+      let parsed: ProposerDecision
+      try {
+        parsed = ProposerResponseSchema.parse(parseJsonBlock(raw))
+      } catch (error) {
+        log.warn("meta-proposer returned non-conforming JSON", {
+          error: error instanceof Error ? error.message : String(error),
+        })
+        throw new RsiDomainError("invalid_genome")
+      }
+      const refs = new Set(snapshot.evidence.flatMap((row) => [row.id, row.occurrenceID]))
+      if (parsed.action === "propose" && parsed.evidenceRefs?.some((ref) => !refs.has(ref)))
+        throw new RsiDomainError("insufficient_evidence")
+      return parsed
+    })
   }
 
   /**
@@ -418,6 +430,8 @@ export namespace RsiEvolutionEngine {
    */
   export async function streamIndependentCritic(
     input: {
+      conversation?: RsiConversation.Context
+      note?: string
       scope: RsiScope
       projectID: string | null
       proposal: Extract<ProposerDecision, { action: "propose" }>
@@ -503,33 +517,42 @@ export namespace RsiEvolutionEngine {
 
     const external = input.abort ?? new AbortController().signal
     const criticSessionID = `rsi-critic:${rsiScopeKey(input.scope, input.projectID)}:${crypto.randomUUID()}`
-    const raw = await collectLLMText({
-      context: { sessionID: criticSessionID, provider: model.providerID, model: model.id },
-      external,
-      start: (run) =>
-        LLM.stream({
-          rsiAccounting: RsiBudgetLedger.current(),
-          activity: { id: run.id, attempt: run.attempt },
-          sessionID: criticSessionID,
-          agentID: "memory",
-          agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: criticSystem }),
-          requestID: crypto.randomUUID(),
-          system: [criticSystem],
-          systemPrecomposed: true,
-          globalScope: input.scope === "global",
-          small: true,
-          tools: {},
-          model,
-          abort: run.signal,
-          config,
-          messages,
-          toolChoice: "none",
-        }),
-    })
-
+    let validationFailed = false
     try {
-      return CriticResponseSchema.parse(parseJsonBlock(raw))
+      return await RsiConversation.observeDecision(input.conversation, "critic", model, async (observer) => {
+        const raw = await collectLLMText({
+          ...observer,
+          context: { sessionID: criticSessionID, provider: model.providerID, model: model.id },
+          external,
+          start: (run) =>
+            LLM.stream({
+              rsiAccounting: RsiBudgetLedger.current(),
+              activity: { id: run.id, attempt: run.attempt },
+              sessionID: criticSessionID,
+              agentID: "memory",
+              agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: criticSystem }),
+              requestID: crypto.randomUUID(),
+              system: [criticSystem],
+              systemPrecomposed: true,
+              globalScope: input.scope === "global",
+              small: true,
+              tools: {},
+              model,
+              abort: run.signal,
+              config,
+              messages,
+              toolChoice: "none",
+            }),
+        })
+        try {
+          return CriticResponseSchema.parse(parseJsonBlock(raw))
+        } catch (error) {
+          validationFailed = true
+          throw error
+        }
+      })
     } catch (error) {
+      if (!validationFailed) throw error
       // Fail-closed: NEVER manufacture approval on malformed Critic output!
       return {
         verdict: "inconclusive",

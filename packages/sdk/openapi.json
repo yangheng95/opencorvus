@@ -20567,6 +20567,620 @@
         ],
         "type": "object"
       },
+      "RsiConversationListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/RsiConversationSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversations"
+        ],
+        "type": "object"
+      },
+      "RsiConversationMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "correlationID": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "request",
+              "assistant_turn",
+              "tool_call",
+              "evaluation",
+              "outcome"
+            ],
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "operationID": {
+            "type": "string"
+          },
+          "participant": {
+            "enum": [
+              "user",
+              "curator",
+              "proposer",
+              "crystallizer",
+              "critic",
+              "tool",
+              "gateway"
+            ],
+            "type": "string"
+          },
+          "reasoning": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant",
+              "tool",
+              "gateway"
+            ],
+            "type": "string"
+          },
+          "scopeKey": {
+            "type": "string"
+          },
+          "seq": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "streaming",
+              "completed",
+              "error"
+            ],
+            "type": "string"
+          },
+          "timeCreated": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "timeUpdated": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "id",
+          "correlationID",
+          "operationID",
+          "scopeKey",
+          "role",
+          "participant",
+          "kind",
+          "status",
+          "content",
+          "reasoning",
+          "metadata",
+          "timeCreated",
+          "timeUpdated"
+        ],
+        "type": "object"
+      },
+      "RsiConversationRollbackTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "activationID": {
+            "type": "string"
+          },
+          "currentCommitSha": {
+            "type": "string"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/RsiDeploymentRef"
+          },
+          "targetActivationID": {
+            "type": "string"
+          },
+          "targetCommitSha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "activationID",
+          "targetActivationID",
+          "targetCommitSha",
+          "currentCommitSha",
+          "deployment"
+        ],
+        "type": "object"
+      },
+      "RsiConversationSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "activationID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "activeOperationID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "automatic": {
+            "type": "boolean"
+          },
+          "baseCommitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canRollback": {
+            "type": "boolean"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "correlationID": {
+            "type": "string"
+          },
+          "costMicro": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "latestOperation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RsiOperation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messageCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/RsiConversationMessage"
+            },
+            "type": "array"
+          },
+          "projectID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "rollbackTarget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RsiConversationRollbackTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "project"
+            ],
+            "type": "string"
+          },
+          "scopeKey": {
+            "type": "string"
+          },
+          "stagedOperation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RsiConversationStagedInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stagedOperationID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "running",
+              "staged",
+              "activated",
+              "noop",
+              "rejected",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "correlationID",
+          "scope",
+          "scopeKey",
+          "projectID",
+          "status",
+          "automatic",
+          "title",
+          "summary",
+          "reasonCode",
+          "commitSha",
+          "baseCommitSha",
+          "activationID",
+          "canRollback",
+          "stagedOperationID",
+          "messageCount",
+          "costMicro",
+          "createdAt",
+          "updatedAt",
+          "activeOperationID",
+          "stagedOperation",
+          "rollbackTarget",
+          "latestOperation",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "RsiConversationStagedInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "baseCommitSha": {
+            "type": "string"
+          },
+          "candidateCommit": {
+            "type": "string"
+          },
+          "changedAssets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "added",
+                    "modified",
+                    "deleted"
+                  ],
+                  "type": "string"
+                },
+                "bytesDelta": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "key": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "prompt",
+                    "skill",
+                    "micro_tool",
+                    "hook",
+                    "meta",
+                    "expert_squad"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "action",
+                "bytesDelta"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/RsiDeploymentRef"
+          },
+          "operationID": {
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "number"
+              },
+              {
+                "const": 2,
+                "type": "number"
+              },
+              {
+                "const": 3,
+                "type": "number"
+              },
+              {
+                "const": 4,
+                "type": "number"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "versionNotes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationID",
+          "candidateCommit",
+          "baseCommitSha",
+          "title",
+          "versionNotes",
+          "tier",
+          "changedAssets",
+          "deployment"
+        ],
+        "type": "object"
+      },
+      "RsiConversationStreamEvent": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "snapshot": {
+                "$ref": "#/components/schemas/RsiConversationSnapshot"
+              },
+              "type": {
+                "const": "conversation.connected",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "snapshot"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/RsiConversationMessage"
+              },
+              "type": {
+                "const": "message.upsert",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "message"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "correlationID": {
+                "type": "string"
+              },
+              "delta": {
+                "type": "string"
+              },
+              "field": {
+                "enum": [
+                  "content",
+                  "reasoning"
+                ],
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "timeUpdated": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "message.delta",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "correlationID",
+              "field",
+              "delta",
+              "timeUpdated"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "snapshot": {
+                "$ref": "#/components/schemas/RsiConversationSnapshot"
+              },
+              "type": {
+                "const": "state.updated",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "snapshot"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RsiConversationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "activationID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "automatic": {
+            "type": "boolean"
+          },
+          "baseCommitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canRollback": {
+            "type": "boolean"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "correlationID": {
+            "type": "string"
+          },
+          "costMicro": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "messageCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "projectID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "project"
+            ],
+            "type": "string"
+          },
+          "scopeKey": {
+            "type": "string"
+          },
+          "stagedOperationID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "running",
+              "staged",
+              "activated",
+              "noop",
+              "rejected",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "correlationID",
+          "scope",
+          "scopeKey",
+          "projectID",
+          "status",
+          "automatic",
+          "title",
+          "summary",
+          "reasonCode",
+          "commitSha",
+          "baseCommitSha",
+          "activationID",
+          "canRollback",
+          "stagedOperationID",
+          "messageCount",
+          "costMicro",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "RsiCurationBrief": {
         "additionalProperties": false,
         "properties": {
@@ -55321,6 +55935,408 @@
         ]
       }
     },
+    "/gateway/rsi/conversations": {
+      "get": {
+        "operationId": "gateway.rsi.conversations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "enum": [
+                "global",
+                "project"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiConversationListResponse"
+                }
+              }
+            },
+            "description": "Recent evolution conversations ordered by activity"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "List Gateway evolution conversations",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.gateway.rsi.conversations({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/gateway/rsi/conversations/{correlationID}": {
+      "get": {
+        "operationId": "gateway.rsi.conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "correlationID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiConversationSnapshot"
+                }
+              }
+            },
+            "description": "Evolution conversation snapshot"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "Read a Gateway evolution conversation and its current deployment actions",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.gateway.rsi.conversation({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/gateway/rsi/conversations/{correlationID}/stream": {
+      "get": {
+        "operationId": "gateway.rsi.conversationStream",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "correlationID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiConversationStreamEvent"
+                }
+              }
+            },
+            "description": "RSI Gateway conversation event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "Stream a Gateway evolution conversation",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.gateway.rsi.conversationStream({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/gateway/rsi/events": {
       "get": {
         "operationId": "gateway.rsi.events",
@@ -55587,6 +56603,11 @@
                       "qualify",
                       "ablate"
                     ],
+                    "type": "string"
+                  },
+                  "note": {
+                    "maxLength": 1000,
+                    "minLength": 1,
                     "type": "string"
                   },
                   "occurrenceID": {
@@ -66047,6 +67068,408 @@
         ]
       }
     },
+    "/global/rsi/conversations": {
+      "get": {
+        "operationId": "global.rsi.conversations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "enum": [
+                "global",
+                "project"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiConversationListResponse"
+                }
+              }
+            },
+            "description": "Recent evolution conversations ordered by activity"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "List Gateway evolution conversations",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.rsi.conversations({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/rsi/conversations/{correlationID}": {
+      "get": {
+        "operationId": "global.rsi.conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "correlationID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiConversationSnapshot"
+                }
+              }
+            },
+            "description": "Evolution conversation snapshot"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "Read a Gateway evolution conversation and its current deployment actions",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.rsi.conversation({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/rsi/conversations/{correlationID}/stream": {
+      "get": {
+        "operationId": "global.rsi.conversationStream",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "correlationID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiConversationStreamEvent"
+                }
+              }
+            },
+            "description": "RSI Gateway conversation event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsiDomainError"
+                }
+              }
+            },
+            "description": "RSI domain error"
+          }
+        },
+        "summary": "Stream a Gateway evolution conversation",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.rsi.conversationStream({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/global/rsi/events": {
       "get": {
         "operationId": "global.rsi.events",
@@ -66313,6 +67736,11 @@
                       "qualify",
                       "ablate"
                     ],
+                    "type": "string"
+                  },
+                  "note": {
+                    "maxLength": 1000,
+                    "minLength": 1,
                     "type": "string"
                   },
                   "occurrenceID": {

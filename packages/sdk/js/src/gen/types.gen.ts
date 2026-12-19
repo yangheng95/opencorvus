@@ -5853,6 +5853,122 @@ export type RetryPart = {
   type: "retry"
 }
 
+export type RsiConversationListResponse = {
+  conversations: Array<RsiConversationSummary>
+}
+
+export type RsiConversationMessage = {
+  content: string
+  correlationID: string
+  id: string
+  kind: "request" | "assistant_turn" | "tool_call" | "evaluation" | "outcome"
+  metadata: {
+    [key: string]: unknown
+  }
+  operationID: string
+  participant: "user" | "curator" | "proposer" | "crystallizer" | "critic" | "tool" | "gateway"
+  reasoning: string
+  role: "user" | "assistant" | "tool" | "gateway"
+  scopeKey: string
+  seq: number
+  status: "streaming" | "completed" | "error"
+  timeCreated: number
+  timeUpdated: number
+}
+
+export type RsiConversationRollbackTarget = {
+  activationID: string
+  currentCommitSha: string
+  deployment: RsiDeploymentRef
+  targetActivationID: string
+  targetCommitSha: string
+}
+
+export type RsiConversationSnapshot = {
+  activationID: string | null
+  activeOperationID: string | null
+  automatic: boolean
+  baseCommitSha: string | null
+  canRollback: boolean
+  commitSha: string | null
+  correlationID: string
+  costMicro: number
+  createdAt: number
+  latestOperation: RsiOperation | null
+  messageCount: number
+  messages: Array<RsiConversationMessage>
+  projectID: string | null
+  reasonCode: string
+  rollbackTarget: RsiConversationRollbackTarget | null
+  scope: "global" | "project"
+  scopeKey: string
+  stagedOperation: RsiConversationStagedInfo | null
+  stagedOperationID: string | null
+  status: "running" | "staged" | "activated" | "noop" | "rejected" | "failed" | "cancelled"
+  summary: string
+  title: string
+  updatedAt: number
+}
+
+export type RsiConversationStagedInfo = {
+  baseCommitSha: string
+  candidateCommit: string
+  changedAssets: Array<{
+    action: "added" | "modified" | "deleted"
+    bytesDelta: number
+    key: string
+    kind: "prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad"
+  }>
+  deployment: RsiDeploymentRef
+  operationID: string
+  tier: 1 | 2 | 3 | 4
+  title: string
+  versionNotes: string
+}
+
+export type RsiConversationStreamEvent =
+  | {
+      snapshot: RsiConversationSnapshot
+      type: "conversation.connected"
+    }
+  | {
+      message: RsiConversationMessage
+      type: "message.upsert"
+    }
+  | {
+      correlationID: string
+      delta: string
+      field: "content" | "reasoning"
+      id: string
+      timeUpdated: number
+      type: "message.delta"
+    }
+  | {
+      snapshot: RsiConversationSnapshot
+      type: "state.updated"
+    }
+
+export type RsiConversationSummary = {
+  activationID: string | null
+  automatic: boolean
+  baseCommitSha: string | null
+  canRollback: boolean
+  commitSha: string | null
+  correlationID: string
+  costMicro: number
+  createdAt: number
+  messageCount: number
+  projectID: string | null
+  reasonCode: string
+  scope: "global" | "project"
+  scopeKey: string
+  stagedOperationID: string | null
+  status: "running" | "staged" | "activated" | "noop" | "rejected" | "failed" | "cancelled"
+  summary: string
+  title: string
+  updatedAt: number
+}
+
 export type RsiCurationBrief = {
   activeDays: number
   curationOperationID: string
@@ -17302,6 +17418,188 @@ export type GatewayRsiEditAssetResponses = {
 
 export type GatewayRsiEditAssetResponse = GatewayRsiEditAssetResponses[keyof GatewayRsiEditAssetResponses]
 
+export type GatewayRsiConversationsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    projectID?: string
+    scope?: "global" | "project"
+    limit?: number
+  }
+  url: "/gateway/rsi/conversations"
+}
+
+export type GatewayRsiConversationsErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiConversationsError = GatewayRsiConversationsErrors[keyof GatewayRsiConversationsErrors]
+
+export type GatewayRsiConversationsResponses = {
+  /**
+   * Recent evolution conversations ordered by activity
+   */
+  200: RsiConversationListResponse
+}
+
+export type GatewayRsiConversationsResponse = GatewayRsiConversationsResponses[keyof GatewayRsiConversationsResponses]
+
+export type GatewayRsiConversationData = {
+  body?: never
+  path: {
+    correlationID: string
+  }
+  query?: never
+  url: "/gateway/rsi/conversations/{correlationID}"
+}
+
+export type GatewayRsiConversationErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiConversationError = GatewayRsiConversationErrors[keyof GatewayRsiConversationErrors]
+
+export type GatewayRsiConversationResponses = {
+  /**
+   * Evolution conversation snapshot
+   */
+  200: RsiConversationSnapshot
+}
+
+export type GatewayRsiConversationResponse = GatewayRsiConversationResponses[keyof GatewayRsiConversationResponses]
+
+export type GatewayRsiConversationStreamData = {
+  body?: never
+  path: {
+    correlationID: string
+  }
+  query?: never
+  url: "/gateway/rsi/conversations/{correlationID}/stream"
+}
+
+export type GatewayRsiConversationStreamErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GatewayRsiConversationStreamError =
+  GatewayRsiConversationStreamErrors[keyof GatewayRsiConversationStreamErrors]
+
+export type GatewayRsiConversationStreamResponses = {
+  /**
+   * RSI Gateway conversation event stream
+   */
+  200: RsiConversationStreamEvent
+}
+
+export type GatewayRsiConversationStreamResponse =
+  GatewayRsiConversationStreamResponses[keyof GatewayRsiConversationStreamResponses]
+
 export type GatewayRsiEventsData = {
   body?: never
   path?: never
@@ -17383,6 +17681,7 @@ export type GatewayRsiEvolveData = {
     idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
     mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+    note?: string
     occurrenceID?: string
     projectID: string | null
     qualification?: {
@@ -20814,6 +21113,188 @@ export type GlobalRsiEditAssetResponses = {
 
 export type GlobalRsiEditAssetResponse = GlobalRsiEditAssetResponses[keyof GlobalRsiEditAssetResponses]
 
+export type GlobalRsiConversationsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    projectID?: string
+    scope?: "global" | "project"
+    limit?: number
+  }
+  url: "/global/rsi/conversations"
+}
+
+export type GlobalRsiConversationsErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiConversationsError = GlobalRsiConversationsErrors[keyof GlobalRsiConversationsErrors]
+
+export type GlobalRsiConversationsResponses = {
+  /**
+   * Recent evolution conversations ordered by activity
+   */
+  200: RsiConversationListResponse
+}
+
+export type GlobalRsiConversationsResponse = GlobalRsiConversationsResponses[keyof GlobalRsiConversationsResponses]
+
+export type GlobalRsiConversationData = {
+  body?: never
+  path: {
+    correlationID: string
+  }
+  query?: never
+  url: "/global/rsi/conversations/{correlationID}"
+}
+
+export type GlobalRsiConversationErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiConversationError = GlobalRsiConversationErrors[keyof GlobalRsiConversationErrors]
+
+export type GlobalRsiConversationResponses = {
+  /**
+   * Evolution conversation snapshot
+   */
+  200: RsiConversationSnapshot
+}
+
+export type GlobalRsiConversationResponse = GlobalRsiConversationResponses[keyof GlobalRsiConversationResponses]
+
+export type GlobalRsiConversationStreamData = {
+  body?: never
+  path: {
+    correlationID: string
+  }
+  query?: never
+  url: "/global/rsi/conversations/{correlationID}/stream"
+}
+
+export type GlobalRsiConversationStreamErrors = {
+  /**
+   * RSI domain error
+   */
+  400: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  403: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  404: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  409: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  410: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  422: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  428: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  429: RsiDomainError
+  /**
+   * RSI domain error
+   */
+  503: RsiDomainError
+}
+
+export type GlobalRsiConversationStreamError =
+  GlobalRsiConversationStreamErrors[keyof GlobalRsiConversationStreamErrors]
+
+export type GlobalRsiConversationStreamResponses = {
+  /**
+   * RSI Gateway conversation event stream
+   */
+  200: RsiConversationStreamEvent
+}
+
+export type GlobalRsiConversationStreamResponse =
+  GlobalRsiConversationStreamResponses[keyof GlobalRsiConversationStreamResponses]
+
 export type GlobalRsiEventsData = {
   body?: never
   path?: never
@@ -20895,6 +21376,7 @@ export type GlobalRsiEvolveData = {
     idempotencyKey: string
     maxTier?: 1 | 2 | 3 | 4
     mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+    note?: string
     occurrenceID?: string
     projectID: string | null
     qualification?: {
@@ -32504,6 +32986,7 @@ export type SessionTurnArtifactsResponses = {
 }
 
 export type SessionTurnArtifactsResponse = SessionTurnArtifactsResponses[keyof SessionTurnArtifactsResponses]
+
 
 export type ServerShutdownData = {
   body?: never

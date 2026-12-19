@@ -851,6 +851,7 @@ export interface CollectLLMTextInput {
   policy?: LLMActivityPolicy
   sink?: (event: LLMActivityEvent) => void
   onTextDelta?: (delta: string) => void | Promise<void>
+  onReasoningDelta?: (delta: string) => void | Promise<void>
   /** Attach the owning message to an incomplete result when the caller has one. */
   incompleteError?: (finish: string | undefined) => Error | undefined
   options?: LLMActivityOptions
@@ -880,6 +881,8 @@ export async function collectLLMText(input: CollectLLMTextInput): Promise<string
         if (heartbeat) run.bump(heartbeat)
         if (chunk.type === "start-step") finish = undefined
         if (chunk.type === "finish-step") finish = typeof chunk.finishReason === "string" ? chunk.finishReason : undefined
+        if (chunk.type === "reasoning-delta" && typeof chunk.text === "string" && chunk.text.length > 0)
+          await input.onReasoningDelta?.(chunk.text)
         if (chunk.type !== "text-delta" || typeof chunk.text !== "string" || chunk.text.length === 0) continue
         text += chunk.text
         await input.onTextDelta?.(chunk.text)

@@ -23,7 +23,7 @@ export function SidebarEvolution() {
       case "factory_mode":
         return t("rsi.gateway.locked")
       case "auto_evolve_disabled":
-        return t("rsi.gateway.paused")
+        return t(current.activeOpportunityCount > 0 ? "rsi.gateway.ready" : "rsi.gateway.manual")
       case "ready":
         return t("rsi.gateway.ready")
       case "cooldown_active":

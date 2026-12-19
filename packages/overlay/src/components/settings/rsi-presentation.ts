@@ -1,31 +1,34 @@
 import type {
+  RsiConversationSummary,
   RsiEvolveResponse,
   RsiFrictionCluster,
   RsiGenerationItem,
   RsiOverviewResponse,
   RsiPointerSummary,
   RsiScope,
+  RsiSkillItem,
 } from "../../services/rsi-genome"
 import type { RsiProactiveOpportunity } from "../../services/rsi-proactive-bubbles"
 import type { RsiDockSubTab } from "../../store/rsi-dock"
 
-export type RsiPanelTab = "insights" | "capabilities" | "history" | "settings"
+export type RsiMainSection = "insights" | "capabilities" | "history"
+export type RsiDevToolSection = "assets" | "operations" | "logs"
 
-export type RsiPanelDisclosureTarget = "lineage" | "operations" | "logs" | "assets"
-
-export interface RsiPanelRoute {
-  tab: RsiPanelTab
-  disclosure?: RsiPanelDisclosureTarget
-}
+export type RsiDockRoute =
+  | { view: "main"; section?: RsiMainSection }
+  | { view: "settings"; devTool: RsiDevToolSection }
 
 export type RsiReadinessState =
   | "staged"
   | "running"
   | "locked"
-  | "paused"
   | "ready"
   | "cooling"
   | "collecting"
+
+export type RsiPrimaryAction = "approve" | "evolve" | "open_conversation" | "check" | "none"
+
+export type RsiSkillPrimaryAction = "activate" | "promote_global" | "archive"
 
 export type RsiEvolutionReason =
   | { kind: "prune_skills"; count: number; sampleName: string }
@@ -45,33 +48,74 @@ export type RsiEvolutionReason =
   | { kind: "cooldown"; nextEligibleAt: number | null }
 
 export interface RsiReadinessSummary {
+  autoEvolveEnabled: boolean
   state: RsiReadinessState
   reasons: RsiEvolutionReason[]
   stagedGeneration: RsiGenerationItem | null
   activeOperation: RsiEvolveResponse | null
-  canTriggerDirectly: boolean
-  primaryAction: "approve" | "cancel" | "curate" | "none"
+  primaryAction: RsiPrimaryAction
 }
 
 const PENDING_STATES = new Set<RsiEvolveResponse["state"]>(["queued", "running", "cancelling", "reconciling"])
+export const pending = (op: RsiEvolveResponse) => PENDING_STATES.has(op.state)
 
-export function resolvePanelTab(subTab?: RsiDockSubTab, hasAssetPath = false): RsiPanelRoute {
-  if (hasAssetPath || subTab === "assets") return { tab: "settings", disclosure: "assets" }
+export function resolveDockTarget(subTab?: RsiDockSubTab, hasAssetPath = false): RsiDockRoute {
+  if (hasAssetPath || subTab === "assets") return { view: "settings", devTool: "assets" }
   switch (subTab) {
     case "friction":
-      return { tab: "insights" }
+      return { view: "main", section: "insights" }
     case "skills":
     case "expert_squads":
-      return { tab: "capabilities" }
+      return { view: "main", section: "capabilities" }
     case "generations":
-      return { tab: "history" }
+      return { view: "main", section: "history" }
     case "operations":
-      return { tab: "history", disclosure: "operations" }
+      return { view: "settings", devTool: "operations" }
     case "logs":
-      return { tab: "history", disclosure: "logs" }
+      return { view: "settings", devTool: "logs" }
     default:
-      return { tab: "insights" }
+      return { view: "main" }
   }
+}
+
+export function recommendedSkillAction(skill: Pick<RsiSkillItem, "scope" | "lifecycle">): RsiSkillPrimaryAction {
+  if (skill.lifecycle === "prune_candidate") return "archive"
+  if (skill.scope === "project" && skill.lifecycle === "candidate_global") return "promote_global"
+  if (skill.lifecycle !== "active") return "activate"
+  return "archive"
+}
+
+export function findConversationForGeneration(
+  gen: Pick<RsiGenerationItem, "commitSha" | "activationID">,
+  conversations: readonly RsiConversationSummary[],
+): RsiConversationSummary | undefined {
+  return (
+    conversations.find((item) => gen.activationID !== null && item.activationID === gen.activationID) ??
+    conversations.find((item) => item.commitSha === gen.commitSha)
+  )
+}
+
+// Manual mode masks the patrol verdict, but the Gateway still supplies the window measurements.
+function windowReason(pointer: RsiPointerSummary, hasPruneCandidate: boolean, now: number) {
+  const tr = pointer.triggerReadiness
+  if (tr.ready) return "ready"
+  if (tr.reason !== "auto_evolve_disabled") return tr.reason
+  if (tr.nextEligibleAt !== null && tr.nextEligibleAt > now)
+    return tr.newOccurrences === 0 ? "cooldown_active" : "window_accumulating"
+  if (tr.activeDays < tr.requiredActiveDays || tr.windowElapsedHours < tr.windowRequiredHours)
+    return "window_accumulating"
+  if (tr.newOccurrences < tr.requiredOccurrences) return "insufficient_occurrences"
+  if (pointer.scope === "global" && tr.qualifyingProjects < tr.requiredProjects)
+    return "insufficient_cross_project_clusters"
+  if (!hasPruneCandidate && (tr.freshSignals < 1 || tr.recurringSignals < tr.requiredSignals))
+    return "insufficient_signal_confidence"
+  return "ready"
+}
+
+export function isManualWindowReady(pointer: RsiPointerSummary, hasPruneCandidate = false, now = Date.now()): boolean {
+  if (pointer.factoryMode || pointer.stagedCommit || pointer.stagedOperationID) return false
+  const tr = pointer.triggerReadiness
+  return tr.ready || (tr.reason === "auto_evolve_disabled" && windowReason(pointer, hasPruneCandidate, now) === "ready")
 }
 
 export function summarizeRsiReadiness(input: {
@@ -81,66 +125,34 @@ export function summarizeRsiReadiness(input: {
   opportunities: readonly RsiProactiveOpportunity[]
 }): RsiReadinessSummary {
   const { overview, pointer, scope, opportunities } = input
-  const activeOperation = overview.operations.find((op) => PENDING_STATES.has(op.state)) ?? null
+  const activeOperation = overview.operations.find((op) => op.scopeKey === pointer.scopeKey && pending(op)) ?? null
   const stagedGeneration = pointer.stagedCommit
     ? (overview.recentGenerations.find((gen) => gen.commitSha === pointer.stagedCommit) ?? null)
     : null
-
-  if (pointer.stagedCommit) {
-    return {
-      state: "staged",
-      reasons: [],
-      stagedGeneration,
-      activeOperation,
-      canTriggerDirectly: false,
-      primaryAction: "approve",
-    }
-  }
-
-  if (activeOperation) {
-    return {
-      state: "running",
-      reasons: [],
-      stagedGeneration: null,
-      activeOperation,
-      canTriggerDirectly: false,
-      primaryAction: activeOperation.state === "running" || activeOperation.state === "queued" ? "cancel" : "none",
-    }
-  }
-
-  if (pointer.factoryMode) {
-    return {
-      state: "locked",
-      reasons: [],
-      stagedGeneration: null,
-      activeOperation: null,
-      canTriggerDirectly: false,
-      primaryAction: "none",
-    }
-  }
-
-  if (!pointer.autoEvolveEnabled) {
-    return {
-      state: "paused",
-      reasons: [],
-      stagedGeneration: null,
-      activeOperation: null,
-      canTriggerDirectly: true,
-      primaryAction: "curate",
-    }
-  }
-
+  const base = { autoEvolveEnabled: pointer.autoEvolveEnabled, stagedGeneration, activeOperation, reasons: [] }
   const readiness = pointer.triggerReadiness
-  if (!readiness.ready) return waitingSummary(readiness)
+  if (pointer.stagedCommit || pointer.stagedOperationID) return { ...base, state: "staged", primaryAction: "approve" }
+  if (activeOperation || readiness.reason === "operation_in_flight")
+    return { ...base, state: "running", primaryAction: "open_conversation" }
+  if (pointer.factoryMode) return { ...base, state: "locked", primaryAction: "none" }
 
   const pruneSkills = overview.skills.filter((skill) => skill.lifecycle === "prune_candidate")
+  const now = Date.now()
+  const reason = windowReason(pointer, pruneSkills.length > 0, now)
+  if (reason === "cooldown_active") {
+    return {
+      ...base,
+      state: "cooling",
+      reasons: [{ kind: "cooldown", nextEligibleAt: readiness.nextEligibleAt }],
+      primaryAction: "check",
+    }
+  }
+
   const sortedFriction = [...overview.frictionClusters].sort((a, b) => {
     const rank = (s: RsiFrictionCluster["severity"]) => (s === "high" ? 3 : s === "medium" ? 2 : 1)
     return rank(b.severity) - rank(a.severity) || b.occurrences - a.occurrences
   })
-  const opportunityIds = new Set(
-    opportunities.filter((item) => item.scopeKey === pointer.scopeKey).map((item) => item.id),
-  )
+  const opportunityIds = new Set(opportunities.filter((item) => item.scopeKey === pointer.scopeKey).map((item) => item.id))
 
   const readyReasons: RsiEvolutionReason[] = []
   if (pruneSkills.length > 0) {
@@ -171,35 +183,20 @@ export function summarizeRsiReadiness(input: {
       runs: readiness.newOccurrences,
     })
   }
-  readyReasons.push({
-    kind: "window_ready",
-    runs: readiness.newOccurrences,
-    days: readiness.activeDays,
-  })
-  return {
-    state: "ready",
-    reasons: readyReasons.slice(0, 3),
-    stagedGeneration: null,
-    activeOperation: null,
-    canTriggerDirectly: true,
-    primaryAction: "curate",
+  if (reason === "ready") {
+    readyReasons.push({
+      kind: "window_ready",
+      runs: readiness.newOccurrences,
+      days: readiness.activeDays,
+    })
   }
-}
 
-function waitingSummary(readiness: RsiPointerSummary["triggerReadiness"]): RsiReadinessSummary {
-  if (readiness.reason === "cooldown_active") {
-    return {
-      state: "cooling",
-      reasons: [{ kind: "cooldown", nextEligibleAt: readiness.nextEligibleAt }],
-      stagedGeneration: null,
-      activeOperation: null,
-      canTriggerDirectly: true,
-      primaryAction: "curate",
-    }
+  if (reason === "ready" || (opportunityIds.size > 0 && readyReasons.length > 0)) {
+    return { ...base, state: "ready", reasons: readyReasons.slice(0, 3), primaryAction: "evolve" }
   }
 
   const waitingReasons: RsiEvolutionReason[] = []
-  switch (readiness.reason) {
+  switch (reason) {
     case "insufficient_occurrences": {
       const remaining = Math.max(1, readiness.requiredOccurrences - readiness.newOccurrences)
       waitingReasons.push({
@@ -226,7 +223,8 @@ function waitingSummary(readiness: RsiPointerSummary["triggerReadiness"]): RsiRe
     }
     case "window_accumulating":
     default: {
-      waitingReasons.push({ kind: "waiting_window", nextEligibleAt: readiness.nextEligibleAt })
+      const until = readiness.nextEligibleAt
+      waitingReasons.push({ kind: "waiting_window", nextEligibleAt: until && until > now ? until : null })
       if (readiness.newOccurrences < readiness.requiredOccurrences) {
         waitingReasons.push({
           kind: "need_more_runs",
@@ -239,12 +237,5 @@ function waitingSummary(readiness: RsiPointerSummary["triggerReadiness"]): RsiRe
     }
   }
 
-  return {
-    state: "collecting",
-    reasons: waitingReasons.slice(0, 3),
-    stagedGeneration: null,
-    activeOperation: null,
-    canTriggerDirectly: true,
-    primaryAction: "curate",
-  }
+  return { ...base, state: "collecting", reasons: waitingReasons.slice(0, 3), primaryAction: "check" }
 }

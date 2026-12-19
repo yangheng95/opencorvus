@@ -1,3 +1,4 @@
+import { RSI_CONVERSATION_V22_DDL } from "./rsi-conversation-v22"
 import { BUS_RETENTION_V20_DDL } from "./bus-retention-v20"
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./rsi-replay-ownership-v19"
 import { RSI_EVALUATION_V18_DDL } from "./rsi-evaluation-v18"
@@ -135,4 +136,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
         );
     `,
   },
+  { version: 22, name: "Add durable RSI Gateway evolution conversation transcript", sql: RSI_CONVERSATION_V22_DDL },
 ]

@@ -1,3 +1,4 @@
+import { RsiConversation } from "./conversation"
 import { RsiBudgetLedger } from "./budget-ledger"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { packContext } from "./context-packing"
@@ -133,6 +134,8 @@ export namespace SkillCrystallizer {
   }
 
   export async function propose(input: {
+    conversation?: RsiConversation.Context
+    note?: string
     allowedModules: readonly RsiAssetKind[]
     research?: { genome: EffectiveGenome.Compiled; training: readonly PublicDevelopmentEvidence[]; global: boolean }
     projectID: string
@@ -181,6 +184,8 @@ export namespace SkillCrystallizer {
 
     const usageSessionID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${crypto.randomUUID()}`
     const decision = await streamCrystallizeDecision({
+      conversation: input.conversation,
+      note: input.note,
       sessionID: input.sessionID,
       usageSessionID,
       global: input.research?.global,
@@ -234,6 +239,8 @@ export namespace SkillCrystallizer {
   }
 
   async function streamCrystallizeDecision(input: {
+    conversation?: RsiConversation.Context
+    note?: string
     global?: boolean
     sessionID: string
     usageSessionID: string
@@ -275,7 +282,7 @@ export namespace SkillCrystallizer {
       config,
       model,
       system: input.systemPrompt,
-      required: input.userPrompt,
+      required: input.note ? `${input.userPrompt}\n\n## Operator Guidance\n${input.note}` : input.userPrompt,
       groups: {
         evidence: { weight: 5, items: input.evidence },
         lessons: { weight: 1, items: input.lessons },
@@ -283,39 +290,42 @@ export namespace SkillCrystallizer {
       },
     })
 
-    const raw = await collectLLMText({
-      context: { sessionID: input.usageSessionID, provider: model.providerID, model: model.id },
-      external,
-      start: (run) =>
-        LLM.stream({
-          rsiAccounting: RsiBudgetLedger.current(),
-          activity: { id: run.id, attempt: run.attempt },
-          agentID: "memory",
-          agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: input.systemPrompt }),
-          requestID: `${input.usageSessionID}:${run.attempt}`,
-          system: [input.systemPrompt],
-          systemPrecomposed: true,
-          globalScope: input.global,
-          small: true,
-          tools: {},
-          model,
-          abort: run.signal,
-          sessionID: input.usageSessionID,
-          config,
-          messages,
-          toolChoice: "none",
-        }),
-    })
-
-    try {
-      return CrystallizeDecisionSchema.parse(parseJsonBlock(raw))
-    } catch (error) {
-      log.warn("skill crystallizer returned invalid JSON", {
-        sessionID: input.sessionID,
-        error: error instanceof Error ? error.message : String(error),
+    return RsiConversation.observeDecision(input.conversation, "crystallizer", model, async (observer) => {
+      const raw = await collectLLMText({
+        ...observer,
+        context: { sessionID: input.usageSessionID, provider: model.providerID, model: model.id },
+        external,
+        start: (run) =>
+          LLM.stream({
+            rsiAccounting: RsiBudgetLedger.current(),
+            activity: { id: run.id, attempt: run.attempt },
+            agentID: "memory",
+            agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: input.systemPrompt }),
+            requestID: `${input.usageSessionID}:${run.attempt}`,
+            system: [input.systemPrompt],
+            systemPrecomposed: true,
+            globalScope: input.global,
+            small: true,
+            tools: {},
+            model,
+            abort: run.signal,
+            sessionID: input.usageSessionID,
+            config,
+            messages,
+            toolChoice: "none",
+          }),
       })
-      throw new RsiDomainError("invalid_genome")
-    }
+
+      try {
+        return CrystallizeDecisionSchema.parse(parseJsonBlock(raw))
+      } catch (error) {
+        log.warn("skill crystallizer returned invalid JSON", {
+          sessionID: input.sessionID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        throw new RsiDomainError("invalid_genome")
+      }
+    })
   }
 
   export function listSkills(input?: { projectID?: string | null }): RsiSkillItem[] {

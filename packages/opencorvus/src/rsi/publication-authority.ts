@@ -1,4 +1,5 @@
 import { automaticProjectBenefit } from "./generalization"
+import { RsiConversation } from "./conversation"
 import type { ObservationWindow } from "./trace-projection"
 import { RsiRuntimeCurator } from "./runtime-curator"
 import { SkillCrystallizer } from "./skill-crystallizer"
@@ -106,6 +107,7 @@ function activate(
     .where(eq(Pointer.scope_key, scopeKey))
     .run()
   Database.effect(() => Repo.emitPointerChanged(scopeKey, scope.scope, scope.projectID))
+  RsiConversation.notifyStateInTransaction(db, Store.row(db, prior.id).correlation_id)
   if (!changed) {
     Store.finish(db, op, "activated", "recovered_from_corruption", {
       event: op.kind === "rollback" ? "rollback" : "breaker",
@@ -203,7 +205,10 @@ async function proposalFor(
       }
     case "evolve":
       return RsiEvolutionEngine.propose(
-        { ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest,
+        {
+          ...({ ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest),
+          conversation: { correlationID: ctx.correlationID, operationID: ctx.operationID, scopeKey: ctx.scopeKey },
+        },
         ctx.signal,
         modelFamily,
         ctx.op.result?.window ? { ...ctx.op.result.window as ObservationWindow, operationID: ctx.operationID } : undefined,
@@ -364,6 +369,7 @@ export namespace RsiPublicationAuthority {
         if (op.kind === "policy") {
           const details = updatePolicy(db, req as RsiPolicyUpdateRequest)
           Store.supersede(db, scopeKey, "revision")
+          RsiConversation.notifyStateInTransaction(db, Store.row(db, expected.activationID).correlation_id)
           Store.finish(db, op, "done", "policy_updated", { details })
           return
         }
@@ -452,8 +458,11 @@ export namespace RsiPublicationAuthority {
       Database.immediateTransaction((db) => {
         Ledger.assertRunning(db, ctx)
         db.update(Ops).set({ phase: "curating", updated_ms: Date.now() }).where(eq(Ops.id, operationID)).run()
+        RsiConversation.notifyStateInTransaction(db, correlationID)
       })
       const outcome = await RsiRuntimeCurator.curate({
+        correlationID,
+        note: typeof req.note === "string" ? req.note : undefined,
         window: op.result?.window as ObservationWindow | undefined,
         now: op.created_ms,
         operationID,
@@ -491,6 +500,7 @@ export namespace RsiPublicationAuthority {
               expected: req.expected,
               idempotencyKey: childIdem,
               automatic: Boolean(req.automatic),
+              ...(typeof req.note === "string" ? { note: req.note } : {}),
               mode: outcome.mode,
               maxTier: outcome.maxTier,
               ...(outcome.targetModules ? { targetModules: outcome.targetModules } : {}),
@@ -504,6 +514,7 @@ export namespace RsiPublicationAuthority {
           })
           .returning()
           .get()
+        // The parent's finish schedules state.updated after the child insert commits.
         Store.finish(db, op, "done", "evolution_requested", {
           audit: {
             modules: outcome.targetModules,
@@ -712,6 +723,7 @@ export namespace RsiPublicationAuthority {
         })
         .where(eq(Ops.id, operationID))
         .run()
+      RsiConversation.notifyStateInTransaction(db, correlationID)
     })
     const {
       reports,
@@ -725,6 +737,20 @@ export namespace RsiPublicationAuthority {
       baseTreeOID:
         req.expected.commitSha === "factory" ? basis.factoryRevision : gitTreeOID(repo_path, req.expected.commitSha),
     })
+    Database.immediateTransaction((db) => {
+      Ledger.assertRunning(db, ctx)
+      RsiConversation.recordInTransaction(db, {
+        correlationID,
+        operationID,
+        scopeKey,
+        role: "gateway",
+        participant: "gateway",
+        kind: "evaluation",
+        status: "completed",
+        metadata: { replayPlanID, planState, planReason: planReason ?? null, reports, candidateCommit: sha },
+      })
+      RsiConversation.notifyStateInTransaction(db, correlationID)
+    })
     ctx.signal.throwIfAborted()
     const critic =
       deterministicAntiOverfittingCheck({
@@ -733,6 +759,8 @@ export namespace RsiPublicationAuthority {
       (planState === "passed" && reports.every((x) => x.total > 0)
         ? await RsiEvolutionEngine.streamIndependentCritic({
             ...scope,
+            conversation: { correlationID, operationID, scopeKey },
+            note: typeof req.note === "string" ? req.note : undefined,
             proposal: {
               ...proposal,
               action: "propose",
@@ -784,6 +812,7 @@ export namespace RsiPublicationAuthority {
         })
         .where(eq(Ops.id, operationID))
         .run()
+      RsiConversation.notifyStateInTransaction(db, correlationID)
     })
     const actualModel = await modelContext(scope)
     if (

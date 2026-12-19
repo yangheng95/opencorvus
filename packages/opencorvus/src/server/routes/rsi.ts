@@ -1,5 +1,7 @@
+import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
-import { Hono, type Context } from "hono"
+import { Hono, type Context, type Next } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { Instance } from "@/project/instance"
@@ -10,6 +12,10 @@ import { EffectiveGenome } from "@/rsi/effective-genome"
 import { SkillCrystallizer } from "@/rsi/skill-crystallizer"
 import {
   RsiDomainError,
+  RsiConversationListResponseSchema,
+  RsiConversationSnapshotSchema,
+  RsiConversationStreamEventSchema,
+  type RsiConversationStreamEvent,
   domainError,
   DeploymentRefSchema,
   RsiOperationSchema,
@@ -178,13 +184,179 @@ const SkillsListResponseSchema = z
   })
   .strict()
 
+const ConversationsQuery = OverviewQuerySchema.extend({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+})
+const ConversationParams = z.strictObject({ correlationID: z.string().min(1) })
+const streamResponses = {
+  200: {
+    description: "RSI Gateway conversation event stream",
+    content: { "text/event-stream": { schema: resolver(RsiConversationStreamEventSchema) } },
+  },
+  ...errors,
+}
+
+async function requireConversation(c: Context, next: Next) {
+  try {
+    RsiConversation.assertExists(c.req.param("correlationID")!)
+  } catch (err) {
+    return handleRsiDomainError(c, err)
+  }
+  c.header("X-Accel-Buffering", "no")
+  await next()
+}
+
+async function runConversationStream(
+  correlationID: string,
+  ...[stream, bind]: Parameters<Parameters<typeof streamGlobalSSE>[1]>
+) {
+  const finished = Promise.withResolvers<void>()
+  let heartbeat: ReturnType<typeof setInterval> | undefined
+  let pending: string[] | undefined = []
+  let bytes = 0
+  // Hono's writeSSE accepts data frames only. Queue comments through the same
+  // serialized writer, without introducing a fifth JSON event on the wire.
+  const writer = createSerializedSSEWriter(
+    {
+      get aborted() {
+        return stream.aborted
+      },
+      abort: () => stream.abort(),
+      async writeSSE(frame) {
+        if (frame.data === "") await stream.write(": keepalive\n\n")
+        else await stream.writeSSE(frame)
+      },
+    },
+    () => finished.resolve(),
+  )
+  const unsubscribe = RsiConversation.subscribe(
+    correlationID,
+    bind((event: RsiConversationStreamEvent) => {
+      const data = JSON.stringify(event)
+      if (pending) {
+        bytes += Buffer.byteLength(data)
+        if (writer.withinCapacity(pending.length + 2, bytes)) pending.push(data)
+      } else {
+        void writer.write(data)
+      }
+    }),
+  )
+  function cleanup() {
+    unsubscribe()
+    clearInterval(heartbeat)
+    writer.stop()
+    finished.resolve()
+  }
+  stream.onAbort(cleanup)
+  try {
+    const snapshot = RsiConversation.get(correlationID)
+    // The read is synchronous. Every event through this point is already in
+    // the snapshot, even if later deltas have the same millisecond timestamp.
+    pending.length = 0
+    bytes = 0
+    await writer.write(JSON.stringify({ type: "conversation.connected", snapshot }))
+    if (stream.aborted) return
+    for (const data of pending) void writer.write(data)
+    pending = undefined
+    heartbeat = setInterval(
+      bind(() => {
+        void writer.write("")
+      }),
+      15_000,
+    )
+    heartbeat.unref?.()
+    await finished.promise
+  } finally {
+    cleanup()
+  }
+}
+
 export function createRsiRoutes(surface: "global" | "gateway") {
   const op = (name: string) => `${surface}.rsi.${name}`
   const operation = {
     description: "Durable RSI operation",
     content: { "application/json": { schema: resolver(RsiOperationSchema) } },
   }
-  return new Hono()
+  const app = new Hono()
+  if (surface === "global") {
+    app.get(
+      "/conversations/:correlationID/stream",
+      describeRoute({
+        summary: "Stream a Gateway evolution conversation",
+        operationId: "global.rsi.conversationStream",
+        responses: streamResponses,
+      }),
+      validator("param", ConversationParams),
+      requireConversation,
+      (c) => {
+        const { correlationID } = c.req.valid("param")
+        return streamGlobalSSE(c, (stream, bind) => runConversationStream(correlationID, stream, bind))
+      },
+    )
+  } else {
+    app.get(
+      "/conversations/:correlationID/stream",
+      describeRoute({
+        summary: "Stream a Gateway evolution conversation",
+        operationId: "gateway.rsi.conversationStream",
+        responses: streamResponses,
+      }),
+      validator("param", ConversationParams),
+      requireConversation,
+      (c) => {
+        const { correlationID } = c.req.valid("param")
+        return streamGlobalSSE(c, (stream, bind) => runConversationStream(correlationID, stream, bind))
+      },
+    )
+  }
+  return app
+    .get(
+      "/conversations",
+      describeRoute({
+        summary: "List Gateway evolution conversations",
+        operationId: op("conversations"),
+        responses: {
+          200: {
+            description: "Recent evolution conversations ordered by activity",
+            content: { "application/json": { schema: resolver(RsiConversationListResponseSchema) } },
+          },
+          ...errors,
+        },
+      }),
+      validator("query", ConversationsQuery),
+      (c) => {
+        const query = c.req.valid("query")
+        try {
+          const scope = query.scope ?? (query.directory || query.projectID ? "project" : undefined)
+          const projectID = scope ? resolveAssetProjectID({ ...query, scope }) : null
+          return c.json(RsiConversation.list({ scope, projectID, limit: query.limit }))
+        } catch (err) {
+          return handleRsiDomainError(c, err)
+        }
+      },
+    )
+    .get(
+      "/conversations/:correlationID",
+      describeRoute({
+        summary: "Read a Gateway evolution conversation and its current deployment actions",
+        operationId: op("conversation"),
+        responses: {
+          200: {
+            description: "Evolution conversation snapshot",
+            content: { "application/json": { schema: resolver(RsiConversationSnapshotSchema) } },
+          },
+          ...errors,
+        },
+      }),
+      validator("param", ConversationParams),
+      (c) => {
+        try {
+          return c.json(RsiConversation.get(c.req.valid("param").correlationID))
+        } catch (err) {
+          return handleRsiDomainError(c, err)
+        }
+      },
+    )
     .get(
       "/overview",
       describeRoute({

@@ -1,4 +1,6 @@
 import type {
+  RsiConversationListResponse,
+  RsiConversationSnapshot,
   GlobalRsiEventsResponse,
   GlobalRsiOperationResponse,
   GlobalRsiRevertData,
@@ -16,6 +18,16 @@ import type {
   GlobalRsiCancelOperationData,
 } from "@opencorvus-ai/sdk"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
+
+export type {
+  RsiConversationListResponse,
+  RsiConversationSummary,
+  RsiConversationSnapshot,
+  RsiConversationMessage,
+  RsiConversationStagedInfo,
+  RsiConversationRollbackTarget,
+  RsiConversationStreamEvent,
+} from "@opencorvus-ai/sdk"
 
 export type RsiOverviewResponse = GlobalRsiOverviewResponse
 export type RsiPlanSummary = GlobalRsiOverviewResponse["plans"][number]
@@ -59,18 +71,50 @@ export function fetchRsiOperation(id: string, authority: ApiAuthority) {
   return apiJson<GlobalRsiOperationResponse>("global/rsi/operations/" + encodeURIComponent(id), { authority })
 }
 
-export async function fetchRsiOverview(input: {
-  scope: RsiScope
+interface RsiQuery {
+  scope?: RsiScope
   directory?: string
   projectID?: string | null
   authority?: ApiAuthority
   signal?: AbortSignal
-}): Promise<RsiOverviewResponse> {
-  const authority = input.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  const params = new URLSearchParams({ scope: input.scope })
+}
+
+export const RSI_CONVERSATION_HISTORY_LIMIT = 50
+
+function scopeQuery(input: RsiQuery) {
+  const params = new URLSearchParams()
+  if (input.scope) params.set("scope", input.scope)
   if (input.projectID) params.set("projectID", input.projectID)
   else if (input.directory?.trim()) params.set("directory", input.directory.trim())
+  return params
+}
+
+export async function fetchRsiConversations(
+  input: RsiQuery & { limit?: number },
+): Promise<RsiConversationListResponse> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  const params = scopeQuery(input)
+  if (input.limit !== undefined) params.set("limit", String(input.limit))
+  return apiJson<RsiConversationListResponse>(`global/rsi/conversations?${params}`, { authority, signal: input.signal })
+}
+
+export async function fetchRsiConversation(
+  correlationID: string,
+  input: Pick<RsiQuery, "authority" | "signal"> = {},
+): Promise<RsiConversationSnapshot> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson<RsiConversationSnapshot>(`global/rsi/conversations/${encodeURIComponent(correlationID)}`, {
+    authority,
+    signal: input.signal,
+  })
+}
+
+export async function fetchRsiOverview(input: RsiQuery & { scope: RsiScope }): Promise<RsiOverviewResponse> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  const params = scopeQuery(input)
   return apiJson<RsiOverviewResponse>(`global/rsi/overview?${params.toString()}`, {
     authority,
     signal: input.signal,

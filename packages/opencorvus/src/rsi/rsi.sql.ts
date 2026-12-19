@@ -2,6 +2,7 @@ import { sqliteTable, text, integer, real, index, primaryKey } from "drizzle-orm
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "../session/session.sql"
 import { Timestamps } from "@/storage/schema.sql"
+import type { RsiConversationMessage } from "./types"
 
 export type RsiScope = "global" | "project"
 export type RsiGenerationOrigin = "seed" | "fast_compile" | "slow_evolve" | "ablation_prune" | "manual" | "rollback"
@@ -53,6 +54,29 @@ export const RsiOperationTable = sqliteTable("rsi_operation", {
   created_ms: integer().notNull(),
   updated_ms: integer().notNull(),
 })
+
+export const RsiConversationMessageTable = sqliteTable(
+  "rsi_conversation_message",
+  {
+    seq: integer().primaryKey({ autoIncrement: true }),
+    id: text().notNull().unique(),
+    correlation_id: text().notNull(),
+    operation_id: text().notNull(),
+    scope_key: text().notNull(),
+    role: text().notNull().$type<RsiConversationMessage["role"]>(),
+    participant: text().notNull().$type<RsiConversationMessage["participant"]>(),
+    kind: text().notNull().$type<RsiConversationMessage["kind"]>(),
+    status: text().notNull().$type<RsiConversationMessage["status"]>(),
+    content: text().notNull().default(""),
+    reasoning: text().notNull().default(""),
+    metadata: text({ mode: "json" }).$type<Record<string, unknown>>(),
+    ...Timestamps,
+  },
+  (table) => [
+    index("rsi_conversation_corr_seq_idx").on(table.correlation_id, table.seq),
+    index("rsi_conversation_scope_time_idx").on(table.scope_key, table.time_updated),
+  ],
+)
 
 export const RsiActivationTable = sqliteTable("rsi_activation", {
   id: text().primaryKey().notNull(),

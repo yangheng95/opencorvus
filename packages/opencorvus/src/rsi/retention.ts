@@ -32,6 +32,12 @@ export const retentionDays = Object.freeze({ traces: 30, quarantined: 90, diagno
 export function applyRsiRetention(now = Date.now(), signal?: AbortSignal) {
   if (signal?.aborted) return
   return Database.immediateTransaction((db) => {
+    db.run(sql`DELETE FROM rsi_conversation_message WHERE seq IN (
+      SELECT m.seq FROM rsi_conversation_message m WHERE m.time_updated<${now - retentionDays.diagnostics * day}
+      AND NOT EXISTS (SELECT 1 FROM rsi_operation o WHERE o.correlation_id=m.correlation_id
+        AND o.state IN ('queued','running','cancelling','reconciling','staged'))
+      ORDER BY m.seq LIMIT 1000)`)
+    if (signal?.aborted) return
     db.run(sql`UPDATE rsi_capsule_run SET evidence_ref=json_remove(evidence_ref,'$.diff','$.transcriptRef','$.trace')
     WHERE rowid IN (SELECT r.rowid FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id
     JOIN rsi_operation o ON o.id=p.op_id WHERE o.state NOT IN ('queued','running','cancelling','reconciling')

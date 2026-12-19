@@ -1,3 +1,4 @@
+import { RsiConversation } from "./conversation"
 import { packContext } from "./context-packing"
 import { reflectiveLessons } from "./reflective-lessons"
 import z from "zod"
@@ -455,6 +456,8 @@ export namespace RsiRuntimeCurator {
 
   export async function curate(input: {
     operationID: string
+    correlationID?: string
+    note?: string
     scope: RsiScope
     projectID: string | null
     activeActivationID: string
@@ -514,6 +517,7 @@ export namespace RsiRuntimeCurator {
     const { pruneCandidateSkills, ...summary } = digest.summary
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
+      ...(input.note ? ["", "## Operator Guidance", input.note, ""] : []),
       `Authorized Modules: [${input.limits.allowedModules.join(", ")}]`,
       `allowBuiltinToolEvolution: ${input.limits.allowBuiltinToolEvolution}`,
       "",
@@ -558,40 +562,45 @@ export namespace RsiRuntimeCurator {
 
     const external = input.abort ?? new AbortController().signal
     const curateSessionID = `rsi-curate:${digest.summary.scopeKey}:${Date.now()}`
-    const raw = await collectLLMText({
-      context: { sessionID: curateSessionID, provider: model.providerID, model: model.id },
-      external,
-      start: (run) =>
-        LLM.stream({
-          rsiAccounting: RsiBudgetLedger.current(),
-          activity: { id: run.id, attempt: run.attempt },
-          sessionID: curateSessionID,
-          agentID: "memory",
-          agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: GATEWAY_RUNTIME_CURATOR_PROMPT }),
-          requestID: `rsi-curate:${input.operationID}:${run.attempt}`,
-          system: [GATEWAY_RUNTIME_CURATOR_PROMPT],
-          systemPrecomposed: true,
-          globalScope: input.scope === "global",
-          small: false,
-          tools: {},
-          model,
-          abort: run.signal,
-          config,
-          messages,
-          toolChoice: "none",
-        }),
-    })
-
-    let parsed: CuratorModelDecision
-    try {
-      parsed = CuratorResponseSchema.parse(parseJsonBlock(raw))
-    } catch (error) {
-      log.warn("gateway runtime curator returned non-conforming JSON", {
-        operationID: input.operationID,
-        error: error instanceof Error ? error.message : String(error),
+    const conversation = input.correlationID
+      ? { correlationID: input.correlationID, operationID: input.operationID, scopeKey: digest.summary.scopeKey }
+      : undefined
+    const parsed = await RsiConversation.observeDecision(conversation, "curator", model, async (observer) => {
+      const raw = await collectLLMText({
+        ...observer,
+        context: { sessionID: curateSessionID, provider: model.providerID, model: model.id },
+        external,
+        start: (run) =>
+          LLM.stream({
+            rsiAccounting: RsiBudgetLedger.current(),
+            activity: { id: run.id, attempt: run.attempt },
+            sessionID: curateSessionID,
+            agentID: "memory",
+            agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: GATEWAY_RUNTIME_CURATOR_PROMPT }),
+            requestID: `rsi-curate:${input.operationID}:${run.attempt}`,
+            system: [GATEWAY_RUNTIME_CURATOR_PROMPT],
+            systemPrecomposed: true,
+            globalScope: input.scope === "global",
+            small: false,
+            tools: {},
+            model,
+            abort: run.signal,
+            config,
+            messages,
+            toolChoice: "none",
+          }),
       })
-      throw new RsiDomainError("invalid_genome")
-    }
+
+      try {
+        return CuratorResponseSchema.parse(parseJsonBlock(raw))
+      } catch (error) {
+        log.warn("gateway runtime curator returned non-conforming JSON", {
+          operationID: input.operationID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        throw new RsiDomainError("invalid_genome")
+      }
+    })
 
     return enforceKernelCurationDecision({
       operationID: input.operationID,

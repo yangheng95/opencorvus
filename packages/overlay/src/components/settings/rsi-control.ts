@@ -16,6 +16,9 @@ import {
   type RsiTier,
 } from "../../services/rsi-genome"
 import { localeTag, t } from "../../utils/i18n"
+import { pending } from "./rsi-presentation"
+
+export { pending }
 
 type OverviewLoadState =
   | { status: "loading" }
@@ -43,7 +46,9 @@ function outcomeTone(res: RsiEvolveResponse): "info" | "warning" | "error" {
       : "info"
 }
 export function operationDetail(res: RsiEvolveResponse) {
-  return res.reasonCode === res.state ? "" : (reasonLabel(res.reasonCode) ?? t("rsi.reason.details"))
+  if (res.reasonCode === res.state) return ""
+  const detail = reasonLabel(res.reasonCode) ?? t("rsi.reason.details")
+  return detail === outcomeTitle(res.state) ? "" : detail
 }
 export function reasonLabel(reason: string) {
   switch (reason) {
@@ -162,8 +167,6 @@ export function triggerReadinessLabel(reason: string): string {
   return t(`rsi.trigger.status.${reason}`)
 }
 
-export const pending = (op: RsiEvolveResponse) => ["queued", "running", "cancelling", "reconciling"].includes(op.state)
-
 export function createRsiControl(projectDirectory: () => string, enabled: () => boolean = () => true) {
   const [scope, setScope] = createSignal<RsiScope>("global")
   let overviewSequence = 0
@@ -276,7 +279,10 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     return { scope: requested, projectID: ptr.projectID, expected: ptr.deployment }
   }
 
-  async function runAction(label: string, task: () => Promise<RsiEvolveResponse | void>) {
+  async function runAction(
+    label: string,
+    task: () => Promise<RsiEvolveResponse | void>,
+  ): Promise<RsiEvolveResponse | undefined> {
     if (busyAction()) return
     const action = ++actionSequence
     trackedOperation = undefined
@@ -287,7 +293,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
       if (action !== actionSequence) return
       if (outcome) showOperation(outcome)
       refresh()
-      return outcome
+      return outcome || undefined
     } catch (error) {
       if (action !== actionSequence) return
       if (error instanceof ApiError && error.status === 409) refresh()
@@ -304,7 +310,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   const setLearning = (checked: boolean) =>
     runAction("toggle-auto", () => updateRsiPolicy({ ...identity(), autoEvolveEnabled: checked }))
 
-  const curate = (maxTier: RsiTier = 2, targetModules?: RsiAssetKind[]) =>
+  const curate = (maxTier: RsiTier = 2, targetModules?: RsiAssetKind[]): Promise<RsiEvolveResponse | undefined> =>
     runAction("curate", () =>
       triggerRsiEvolution({
         ...identity(),

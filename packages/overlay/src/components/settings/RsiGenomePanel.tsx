@@ -6,6 +6,7 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../serv
 import { formatErrorDetails } from "../../services/diagnostics"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { openConfigDialog } from "../../services/config-dialog-control"
+import { openRsiGatewayConversation } from "../../services/rsi-gateway-conversation"
 import { liveProactiveOpportunities, syncLiveProactiveOverview } from "../../services/rsi-proactive-bubbles"
 import {
   rsiDockNavigation,
@@ -18,9 +19,11 @@ import {
   cancelRsiOperation,
   editRsiAsset,
   fetchRsiAssetContent,
+  fetchRsiConversations,
   fetchRsiGenerationDiff,
   fetchRsiLogs,
   promoteRsiCommit,
+  RSI_CONVERSATION_HISTORY_LIMIT,
   rollbackRsiGenome,
   triggerRsiEvolution,
   updateRsiPolicy,
@@ -29,7 +32,9 @@ import {
   type RsiAssetKind,
   type RsiAuditAction,
   type RsiAuditLogItem,
+  type RsiConversationSummary,
   type RsiEvolveOutcome,
+  type RsiEvolveResponse,
   type RsiExpertSquadItem,
   type RsiFrictionCluster,
   type RsiGenerationDiffResponse,
@@ -40,19 +45,13 @@ import {
   type RsiTier,
   type RsiViewIdentity,
 } from "../../services/rsi-genome"
+import { createRsiControl, formatTimestamp, operationDetail, outcomeTitle, pending, reasonLabel } from "./rsi-control"
 import {
-  createRsiControl,
-  formatTimestamp,
-  operationDetail,
-  outcomeTitle,
-  pending,
-  reasonLabel,
-} from "./rsi-control"
-import {
-  resolvePanelTab,
+  recommendedSkillAction,
+  findConversationForGeneration,
+  resolveDockTarget,
   summarizeRsiReadiness,
   type RsiEvolutionReason,
-  type RsiPanelTab,
 } from "./rsi-presentation"
 import { RsiInfoIcon, type RsiInfoEntry } from "./RsiInfoIcon"
 import RsiLineageView from "./RsiLineageView"
@@ -63,12 +62,10 @@ import { localeTag, t, tc } from "../../utils/i18n"
 import { Badge, type BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Disclosure } from "../ui/Disclosure"
-import { DropdownMenu } from "../ui/DropdownMenu"
 import { Feedback } from "../ui/Feedback"
 import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
 import { Switch } from "../ui/Switch"
-import { Tab, TabList, TabPanel, Tabs } from "../ui/Tabs"
 import { TextField } from "../ui/TextField"
 import { SettingsEmpty, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
 
@@ -326,7 +323,7 @@ function operationBadgeTone(state: RsiEvolveOutcome): BadgeTone {
   }
 }
 
-function revealSection(heading: HTMLDivElement) {
+function revealSection(heading: HTMLElement) {
   queueMicrotask(() => {
     if (heading.isConnected) heading.scrollIntoView({ block: "start" })
   })
@@ -341,10 +338,9 @@ function renderReasonText(reason: RsiEvolutionReason): string {
         name: reason.sampleName,
       })
     case "friction_clusters":
-      return tc("rsi.why.friction_clusters", reason.count, {
+      return tc("rsi.why.friction_clusters", reason.topOccurrences, {
         kind: frictionKindLabel(reason.topKind),
         occurrences: reason.topOccurrences.toLocaleString(locale),
-        count: reason.count.toLocaleString(locale),
       })
     case "crystallize_skill":
       return tc("rsi.why.crystallize_skill", reason.signals, {
@@ -355,8 +351,8 @@ function renderReasonText(reason: RsiEvolutionReason): string {
         runs: reason.runs.toLocaleString(locale),
       })
     case "window_ready":
-      return tc("rsi.why.window_ready", reason.days, {
-        days: reason.days.toLocaleString(locale),
+      return tc("rsi.why.window_ready", reason.runs, {
+        days: tc("rsi.why.days", reason.days, { count: reason.days.toLocaleString(locale) }),
         runs: reason.runs.toLocaleString(locale),
       })
     case "waiting_window":
@@ -398,8 +394,11 @@ export default function RsiGenomePanel() {
     curate,
   } = createRsiControl(projectDirectory, rsiDockOpen)
 
-  const [panelTab, setPanelTab] = createSignal<RsiPanelTab>("insights")
-  const [explorer, setExplorer] = createSignal<HTMLDivElement>()
+  let panelRoot!: HTMLDivElement
+  const [conversations, setConversations] = createSignal<RsiConversationSummary[]>([])
+  const [historyError, setHistoryError] = createSignal(false)
+  const [settingsOpen, setSettingsOpen] = createSignal(false)
+  const [devOpen, setDevOpen] = createSignal(false)
   const [operationsOpen, setOperationsOpen] = createSignal(false)
   const [logsOpen, setLogsOpen] = createSignal(false)
   const [assetsOpen, setAssetsOpen] = createSignal(false)
@@ -485,6 +484,8 @@ export default function RsiGenomePanel() {
     projectDirectory()
     effectiveScope()
     captureApiAuthority()
+    setConversations([])
+    setHistoryError(false)
     ++diffRequestSeq
     ++logsSequence
     setDiffState({ status: "idle" })
@@ -576,7 +577,7 @@ export default function RsiGenomePanel() {
   }
 
   createEffect(() => {
-    if (!activePointer() || panelTab() !== "history" || !logsOpen()) return
+    if (!activePointer() || !settingsOpen() || !devOpen() || !logsOpen()) return
     logActionFilter()
     setFilteredLogs([])
     setBeforeSeq(null)
@@ -601,7 +602,15 @@ export default function RsiGenomePanel() {
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
     const request = view(++diffRequestSeq)
-    setDiffState({ status: "loading", commitSha })
+    batch(() => {
+      setSettingsOpen(false)
+      setDiffState({ status: "loading", commitSha })
+    })
+    queueMicrotask(() => {
+      if (panelRoot.isConnected && request.requestSequence === diffRequestSeq) {
+        panelRoot.querySelector('[data-ui="rsi-diff-viewer"]')?.scrollIntoView({ block: "start" })
+      }
+    })
     void fetchRsiGenerationDiff({
       scope: activeScope,
       commitSha,
@@ -610,11 +619,13 @@ export default function RsiGenomePanel() {
       authority,
     })
       .then((diff) => {
-        if (!current(request, diffRequestSeq)) return
+        if (request.requestSequence !== diffRequestSeq) return
+        if (!current(request, diffRequestSeq)) return setDiffState({ status: "idle" })
         setDiffState({ status: "ready", diff })
       })
       .catch((error) => {
-        if (!current(request, diffRequestSeq)) return
+        if (request.requestSequence !== diffRequestSeq) return
+        if (!current(request, diffRequestSeq)) return setDiffState({ status: "idle" })
         setDiffState({ status: "error", commitSha, error })
       })
   }
@@ -760,28 +771,59 @@ export default function RsiGenomePanel() {
   })
 
   createEffect(() => {
+    const owner = activePointer()
+    if (!owner || !rsiDockOpen()) return
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const current = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
+    void fetchRsiConversations({
+      scope: owner.scope,
+      projectID: owner.projectID,
+      limit: RSI_CONVERSATION_HISTORY_LIMIT,
+      authority,
+      signal: controller.signal,
+    }).then(
+      (page) => {
+        if (!current()) return
+        setConversations(page.conversations)
+        setHistoryError(false)
+      },
+      () => {
+        if (current()) setHistoryError(true)
+      },
+    )
+  })
+
+  createEffect(() => {
     const nav = rsiDockNavigation()
     if (!nav || nav.nonce === lastHandledNavNonce) return
     const currentDir = projectDirectory()
-    if (nav.scope === "project" && (!currentDir || (nav.projectDirectory && nav.projectDirectory !== currentDir))) return
+    if (nav.scope === "project" && (!currentDir || (nav.projectDirectory && nav.projectDirectory !== currentDir)))
+      return
     if (nav.scope && nav.scope !== effectiveScope()) {
       switchScope(nav.scope)
       return
     }
-    const tabs = explorer()
-    if (!activePointer() || !tabs) return
+    if (!activePointer()) return
     lastHandledNavNonce = nav.nonce
-    const route = resolvePanelTab(nav.subTab, Boolean(nav.assetPath))
+    const route = resolveDockTarget(nav.subTab, Boolean(nav.assetPath))
+    batch(() => {
+      setSettingsOpen(route.view === "settings")
+      if (route.view === "settings") {
+        setDevOpen(true)
+        setAssetsOpen(route.devTool === "assets")
+        setOperationsOpen(route.devTool === "operations")
+        setLogsOpen(route.devTool === "logs")
+        if (nav.assetPath) openAssetEditor(nav.assetPath)
+      }
+    })
+    const section = route.view === "main" ? route.section : route.devTool
     queueMicrotask(() => {
-      if (!tabs.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
-      batch(() => {
-        setPanelTab(route.tab)
-        if (route.disclosure === "operations") setOperationsOpen(true)
-        if (route.disclosure === "logs") setLogsOpen(true)
-        if (route.disclosure === "assets") setAssetsOpen(true)
-      })
-      revealSection(tabs)
-      if (nav.assetPath) openAssetEditor(nav.assetPath)
+      if (!panelRoot.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
+      const destination = section ? panelRoot.querySelector(`#rsi-section-${section}`) : null
+      const target = destination ?? panelRoot
+      target.scrollIntoView({ block: "start" })
     })
   })
 
@@ -823,6 +865,11 @@ export default function RsiGenomePanel() {
         mono: true,
       },
       {
+        label: t("rsi.info.activation_id"),
+        value: pointer.deployment.activationID,
+        mono: true,
+      },
+      {
         label: t("rsi.info.mode"),
         value: pointer.factoryMode ? t("rsi.pointer.factory_mode") : t("rsi.pointer.git_backed"),
       },
@@ -838,19 +885,20 @@ export default function RsiGenomePanel() {
       {
         label: t("rsi.info.assets"),
         value: `${formatBytes(inventory.totalBytes)} · ${t("rsi.inventory.summary", {
-          prompts: inventory.prompts,
-          skills: inventory.skills,
-          expertSquads: inventory.expertSquads,
-          microTools: inventory.microTools,
-          hooks: inventory.hooks,
+          prompts: inventory.prompts.toLocaleString(locale),
+          skills: inventory.skills.toLocaleString(locale),
+          expertSquads: inventory.expertSquads.toLocaleString(locale),
+          microTools: inventory.microTools.toLocaleString(locale),
+          hooks: inventory.hooks.toLocaleString(locale),
+          meta: inventory.meta.toLocaleString(locale),
         })}`,
       },
       {
         label: t("rsi.info.samples"),
         value: `${data.evalBank.total.toLocaleString(locale)} (${t("rsi.eval_bank.breakdown", {
-          hot: data.evalBank.hot,
-          anchor: data.evalBank.anchorHoldout,
-          ood: data.evalBank.oodHoldout,
+          hot: data.evalBank.hot.toLocaleString(locale),
+          anchor: data.evalBank.anchorHoldout.toLocaleString(locale),
+          ood: data.evalBank.oodHoldout.toLocaleString(locale),
         })})`,
       },
       {
@@ -861,11 +909,1697 @@ export default function RsiGenomePanel() {
         label: t("rsi.info.budget"),
         value: `${usd().format(pointer.spentTodayUsd)} / ${usd().format(pointer.dailyBudgetUsd)}`,
       },
+      { label: t("rsi.info.reserved"), value: usd().format(pointer.reservedBudgetUsd) },
+      { label: t("rsi.info.unconfirmed"), value: usd().format(pointer.uncertainMicro / 1e6) },
     ]
   })
 
+  const currentReadiness = createMemo(() => {
+    const overview = readyData()
+    const pointer = activePointer()
+    if (!overview || !pointer) return
+    return summarizeRsiReadiness({
+      overview,
+      pointer,
+      scope: pointer.scope,
+      opportunities: liveProactiveOpportunities(),
+    })
+  })
+
+  const pointer = () => activePointer()!
+  const data = () => readyData()!
+  const targetModules = () => (selectedModules().length < ALL_MODULES.length ? selectedModules() : undefined)
+
+  function openConversation(correlationID?: string) {
+    const owner = activePointer()
+    if (!owner) return
+    openRsiGatewayConversation({
+      correlationID,
+      scope: owner.scope,
+      projectID: owner.projectID,
+      projectDirectory: projectDirectory() || undefined,
+    })
+  }
+
+  function openCurrentConversation() {
+    const stagedID = activePointer()?.stagedOperationID
+    const staged =
+      stagedID &&
+      (data().operations.find((op) => op.operationID === stagedID)?.correlationID ??
+        conversations().find((item) => item.stagedOperationID === stagedID)?.correlationID)
+    openConversation(
+      staged ||
+        currentReadiness()?.activeOperation?.correlationID ||
+        conversations().find((item) => item.status === "running" || item.status === "staged")?.correlationID ||
+        conversations()[0]?.correlationID,
+    )
+  }
+
+  async function confirmEvolution() {
+    const op = await curate(maxTier(), targetModules())
+    if (op && activePointer()?.scopeKey === op.scopeKey) openConversation(op.correlationID)
+  }
+
+  function approveStaged(candidateCommit: string) {
+    const { stagedOperationID, stagedCommit } = pointer()
+    if (stagedOperationID && candidateCommit === stagedCommit) {
+      void runAction("promote", () => promoteRsiCommit({ ...identity(), stagedOperationID, candidateCommit }))
+    }
+  }
+
+  function operationEntries(
+    op: Partial<Pick<RsiEvolveResponse, "operationID" | "reasonCode" | "costMicro">>,
+  ): RsiInfoEntry[] {
+    return [
+      { label: t("rsi.info.operation_id"), value: op.operationID ?? "", mono: true },
+      { label: t("rsi.info.reason_code"), value: op.reasonCode ?? "", mono: true },
+      { label: t("rsi.info.cost"), value: op.costMicro === undefined ? "" : usd().format(op.costMicro / 1e6) },
+    ]
+  }
+
+  function StatusCard() {
+    const readiness = () => currentReadiness()!
+    return (
+      <section
+        class="rsi-status-card"
+        data-state={readiness().state}
+        data-ui="rsi-status-card"
+        aria-label={t(`rsi.status.${readiness().state}_title`)}
+      >
+        <div class="rsi-status-card__head">
+          <span class="rsi-status-dot" data-state={readiness().state} aria-hidden="true" />
+          <strong class="rsi-status-card__title">{t(`rsi.status.${readiness().state}_title`)}</strong>
+          <Badge size="sm" tone="neutral">
+            {t(readiness().autoEvolveEnabled ? "rsi.policy.auto_evolve_label" : "rsi.gateway.manual")}
+          </Badge>
+        </div>
+
+        <Show when={readiness().stagedGeneration}>
+          {(gen) => (
+            <div class="rsi-status-card__staged">
+              <strong class="rsi-status-card__staged-title">{gen().title}</strong>
+              <Show when={gen().versionNotes}>
+                <p class="rsi-status-card__summary">{gen().versionNotes}</p>
+              </Show>
+            </div>
+          )}
+        </Show>
+        <p class="rsi-status-card__summary">{t(`rsi.status.${readiness().state}_summary`)}</p>
+
+        <Show when={readiness().reasons.length > 0}>
+          <ul class="rsi-reason-list" data-ui="rsi-reason-list">
+            <For each={readiness().reasons}>{(reason) => <li>{renderReasonText(reason)}</li>}</For>
+          </ul>
+        </Show>
+
+        <Show when={readiness().state === "running" && readiness().activeOperation}>
+          {(op) => (
+            <div class="rsi-status-card__running">
+              <span class="rsi-status-card__running-text">
+                {reasonLabel(op().reasonCode) || outcomeTitle(op().state)}
+              </span>
+              <RsiInfoIcon
+                label={t("rsi.info.operation_ids")}
+                heading={t("rsi.info.operation_ids")}
+                entries={operationEntries(op())}
+              />
+            </div>
+          )}
+        </Show>
+        <Show when={readiness().primaryAction !== "none"}>
+          <div class="rsi-status-card__actions">
+            <Show when={readiness().primaryAction === "approve" && pointer().stagedCommit}>
+              {(stagedSha) => (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="solid"
+                    tone="accent"
+                    disabled={!!busyAction() || !pointer().stagedOperationID}
+                    data-ui="rsi-promote-staged"
+                    onClick={() => approveStaged(stagedSha())}
+                  >
+                    {t("rsi.staged.approve_promote")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    tone="neutral"
+                    data-ui="rsi-open-conversation"
+                    onClick={openCurrentConversation}
+                  >
+                    {t("rsi.chat.view_evolution")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    tone="neutral"
+                    onClick={() => inspectGenerationDiff(stagedSha())}
+                  >
+                    {t("rsi.generation.view_diff")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    tone="neutral"
+                    disabled={!!busyAction() || !pointer().stagedOperationID}
+                    onClick={() => {
+                      const id = pointer().stagedOperationID
+                      if (id) void runAction("reject", () => cancelRsiOperation(id, identity()))
+                    }}
+                  >
+                    {t("rsi.event.reject")}
+                  </Button>
+                </>
+              )}
+            </Show>
+            <Show when={readiness().primaryAction === "open_conversation"}>
+              <Button
+                type="button"
+                size="sm"
+                variant="solid"
+                tone="accent"
+                data-ui="rsi-open-conversation"
+                onClick={openCurrentConversation}
+              >
+                {t("rsi.chat.open")}
+              </Button>
+            </Show>
+            <Show when={readiness().primaryAction === "open_conversation" && readiness().activeOperation}>
+              {(op) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  tone="neutral"
+                  disabled={!!busyAction() || !["queued", "running"].includes(op().state)}
+                  onClick={() => void runAction("cancel", () => cancelRsiOperation(op().operationID, identity()))}
+                >
+                  {t("rsi.chat.stop_short")}
+                </Button>
+              )}
+            </Show>
+            <Show when={readiness().primaryAction === "evolve" || readiness().primaryAction === "check"}>
+              <Button
+                type="button"
+                size="sm"
+                variant={readiness().primaryAction === "evolve" ? "solid" : "outline"}
+                tone={readiness().primaryAction === "evolve" ? "accent" : "neutral"}
+                disabled={Boolean(busyAction())}
+                data-ui="rsi-confirm-evolve"
+                onClick={() => void confirmEvolution()}
+              >
+                {readiness().primaryAction === "evolve" ? t("rsi.action.optimize_now") : t("rsi.action.check_now")}
+              </Button>
+              <Show when={!readiness().autoEvolveEnabled && readiness().primaryAction === "check"}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  tone="neutral"
+                  disabled={!!busyAction()}
+                  data-ui="rsi-enable-auto"
+                  onClick={() => void setLearning(true)}
+                >
+                  {t("rsi.action.enable_auto")}
+                </Button>
+              </Show>
+            </Show>
+          </div>
+        </Show>
+      </section>
+    )
+  }
+
+  function DiffDrawer() {
+    const diff = createMemo(() => {
+      const state = diffState()
+      return state.status === "ready" ? state.diff : undefined
+    })
+    const title = () => {
+      const state = diffState()
+      if (state.status === "idle") return
+      const commit = state.status === "ready" ? state.diff.commitSha : state.commitSha
+      return readyData()?.recentGenerations.find((gen) => gen.commitSha === commit)?.title
+    }
+    const error = createMemo(() => {
+      const state = diffState()
+      return state.status === "error" ? state : undefined
+    })
+    return (
+      <div class="rsi-genome-drawer" data-ui="rsi-diff-viewer">
+        <div class="rsi-genome-drawer-head">
+          <div class="rsi-genome-item-title">
+            <strong>{title() || t("rsi.generation.diff_heading")}</strong>
+            <Show when={diff()}>
+              {(result) => (
+                <RsiInfoIcon
+                  label={t("rsi.info.version_details")}
+                  entries={[
+                    {
+                      label: t("rsi.info.commit_change"),
+                      value: `${shortSha(result().baseCommitSha)} → ${shortSha(result().commitSha)}`,
+                      mono: true,
+                    },
+                  ]}
+                />
+              )}
+            </Show>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            tone="neutral"
+            onClick={() => {
+              ++diffRequestSeq
+              setDiffState({ status: "idle" })
+            }}
+          >
+            {t("common.close")}
+          </Button>
+        </div>
+        <Show when={diffState().status === "loading"}>
+          <Feedback>{t("rsi.generation.diff_loading")}</Feedback>
+        </Show>
+        <Show when={error()}>
+          {(err) => (
+            <Feedback tone="error" details={formatErrorDetails(err().error)}>
+              {t("rsi.action_failed")}
+            </Feedback>
+          )}
+        </Show>
+        <Show when={diff()}>
+          {(result) => (
+            <pre class="rsi-genome-code-block">{result().diffText.trim() || t("rsi.generation.diff_empty")}</pre>
+          )}
+        </Show>
+      </div>
+    )
+  }
+
+  function EvolutionFeed() {
+    const previous = createMemo(() => {
+      const owner = activePointer()
+      if (!owner || owner.activeCommit === "factory") return
+      const current = readyData()?.lineage.find((item) => item.id === owner.deployment.activationID)
+      if (current) return current.priorID ?? "factory"
+    })
+    const hasCapabilities = () => data().skills.length > 0 || data().expertSquads.length > 0
+    return (
+      <>
+        <Show when={data().frictionClusters.length > 0}>
+          <section id="rsi-section-insights" class="rsi-subsection">
+            <h3 class="rsi-section-title">{t("rsi.feed.insights")}</h3>
+            <div class="rsi-genome-card-list" data-ui="rsi-friction-list">
+              <For each={data().frictionClusters}>
+                {(cluster: RsiFrictionCluster) => (
+                  <article class="rsi-clean-item">
+                    <div class="rsi-genome-item-head">
+                      <div class="rsi-genome-item-title">
+                        <strong>{frictionKindLabel(cluster.kind)}</strong>
+                        <Show when={cluster.severity === "high"}>
+                          <Badge tone="bad" size="sm">
+                            {frictionSeverityLabel(cluster.severity)}
+                          </Badge>
+                        </Show>
+                      </div>
+                      <div class="rsi-clean-item__meta">
+                        <span class="rsi-genome-stat-meta">
+                          {tc("rsi.insights.recent_count", cluster.occurrences, {
+                            count: cluster.occurrences.toLocaleString(localeTag()),
+                          })}
+                        </span>
+                        <RsiInfoIcon
+                          label={t("rsi.info.friction_details")}
+                          heading={frictionKindLabel(cluster.kind)}
+                          entries={[
+                            {
+                              label: t("rsi.info.severity"),
+                              value: frictionSeverityLabel(cluster.severity),
+                            },
+                            {
+                              label: t("rsi.gateway.runs"),
+                              value: tc("rsi.friction.occurrences", cluster.occurrences, {
+                                count: cluster.occurrences.toLocaleString(localeTag()),
+                              }),
+                            },
+                            {
+                              label: t("rsi.gateway.projects"),
+                              value: tc("rsi.friction.projects", cluster.projectCount, {
+                                count: cluster.projectCount.toLocaleString(localeTag()),
+                              }),
+                            },
+                            {
+                              label: t("rsi.info.latest_seen"),
+                              value: formatTimestamp(cluster.latestAt),
+                            },
+                            {
+                              label: t("rsi.info.fingerprint"),
+                              value: cluster.fingerprint,
+                              mono: true,
+                            },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                    <p class="rsi-genome-item-summary">
+                      {cluster.summary && cluster.summary !== cluster.kind
+                        ? cluster.summary
+                        : t(`rsi.friction.summary.${cluster.kind}`)}
+                    </p>
+                  </article>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+        <Show when={hasCapabilities()}>
+          <section id="rsi-section-capabilities" class="rsi-subsection">
+            <h3 class="rsi-section-title">{t("rsi.feed.capabilities")}</h3>
+            <Show when={data().skills.length > 0}>
+              <div class="rsi-genome-card-list" data-ui="rsi-skills-list">
+                <For each={data().skills}>
+                  {(item: RsiSkillItem) => {
+                    const action = recommendedSkillAction(item)
+                    return (
+                      <article class="rsi-clean-item" data-skill={item.skillName}>
+                        <div class="rsi-genome-item-head">
+                          <div class="rsi-genome-item-title">
+                            <strong>{item.skillName}</strong>
+                            <Badge tone={lifecycleTone(item.lifecycle)} size="sm">
+                              {lifecycleLabel(item.lifecycle)}
+                            </Badge>
+                          </div>
+                          <div class="rsi-clean-item__meta">
+                            <RsiInfoIcon
+                              label={t("rsi.info.skill_details")}
+                              heading={item.skillName}
+                              entries={[
+                                {
+                                  label: t("rsi.info.scope"),
+                                  value:
+                                    item.scope === "global"
+                                      ? t("rsi.scope.global_short")
+                                      : t("rsi.scope.project_short"),
+                                },
+                                {
+                                  label: t("rsi.skill.invocations"),
+                                  value: item.invocations.toLocaleString(localeTag()),
+                                },
+                                {
+                                  label: t("rsi.skill.win_rate"),
+                                  value: formatPercent(item.winRate),
+                                },
+                                {
+                                  label: t("rsi.info.review_status"),
+                                  value: t("rsi.skill.outcomes", {
+                                    helped: item.helpedCount.toLocaleString(localeTag()),
+                                    failed: item.failedCount.toLocaleString(localeTag()),
+                                  }),
+                                },
+                                {
+                                  label: t("rsi.info.pairs"),
+                                  value: tc("rsi.skill.paired", item.pairedSamples, {
+                                    count: item.pairedSamples.toLocaleString(localeTag()),
+                                    delta:
+                                      item.contribution === null
+                                        ? t("rsi.skill.unmeasured")
+                                        : new Intl.NumberFormat(localeTag(), {
+                                            style: "percent",
+                                            signDisplay: "exceptZero",
+                                            maximumFractionDigits: 1,
+                                          }).format(item.contribution),
+                                  }),
+                                },
+                                {
+                                  label: t("rsi.info.bundle_id"),
+                                  value: item.bundleOID,
+                                  mono: true,
+                                },
+                              ]}
+                            />
+                          </div>
+                        </div>
+
+                        <Show when={item.description}>
+                          <p class="rsi-genome-item-summary">{item.description}</p>
+                        </Show>
+
+                        <div class="rsi-genome-item-actions">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={item.lifecycle === "active" ? "ghost" : "outline"}
+                            tone={action === "promote_global" ? "accent" : "neutral"}
+                            disabled={Boolean(busyAction())}
+                            onClick={() =>
+                              void runAction(`skill-${action}-${item.skillName}`, () =>
+                                applyRsiSkillAction({
+                                  ...(action === "promote_global"
+                                    ? { ...identity("global"), source: identity("project").expected }
+                                    : identity(item.scope)),
+                                  skillName: item.skillName,
+                                  action,
+                                }),
+                              )
+                            }
+                          >
+                            {item.lifecycle === "prune_candidate" ? t("rsi.skill.clean_up") : t(`rsi.skill.${action}`)}
+                          </Button>
+                        </div>
+                      </article>
+                    )
+                  }}
+                </For>
+              </div>
+            </Show>
+            <Show when={data().expertSquads.length > 0}>
+              <div class="rsi-genome-card-list" data-ui="rsi-expert-squads-list">
+                <For each={data().expertSquads}>
+                  {(squad: RsiExpertSquadItem) => (
+                    <article class="rsi-clean-item" data-expert-squad={squad.id}>
+                      <div class="rsi-genome-item-head">
+                        <div class="rsi-genome-item-title">
+                          <strong>{squad.name}</strong>
+                          <span class="rsi-genome-stat-meta">
+                            {tc("rsi.capabilities.members", squad.agentCount, {
+                              count: squad.agentCount.toLocaleString(localeTag()),
+                            })}
+                            {" · "}
+                            {tc("rsi.capabilities.workflows", squad.workflowCount, {
+                              count: squad.workflowCount.toLocaleString(localeTag()),
+                            })}
+                          </span>
+                        </div>
+                        <div class="rsi-clean-item__meta">
+                          <RsiInfoIcon
+                            label={t("rsi.info.squad_details")}
+                            heading={squad.name}
+                            entries={[
+                              {
+                                label: t("rsi.info.identifier"),
+                                value: `${squad.namespace}/${squad.id} · v${squad.version}`,
+                                mono: true,
+                              },
+                              { label: t("rsi.info.tier"), value: tierLabel(squad.tier) },
+                              {
+                                label: t("rsi.info.scope"),
+                                value:
+                                  squad.scope === "global" ? t("rsi.scope.global_short") : t("rsi.scope.project_short"),
+                              },
+                              ...(squad.productPillars.length > 0
+                                ? [
+                                    {
+                                      label: t("rsi.info.pillars"),
+                                      value: squad.productPillars
+                                        .map((p) =>
+                                          p === "code"
+                                            ? t("rsi.expert_squad.pillar_code")
+                                            : t("rsi.expert_squad.pillar_work"),
+                                        )
+                                        .join(" · "),
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: t("rsi.info.composition"),
+                                value: t("rsi.expert_squad.metrics", {
+                                  agents: squad.agentCount.toLocaleString(localeTag()),
+                                  workflows: squad.workflowCount.toLocaleString(localeTag()),
+                                  capabilitySets: squad.capabilitySetCount.toLocaleString(localeTag()),
+                                  configFields: squad.configurationFieldCount.toLocaleString(localeTag()),
+                                  publishers: squad.artifactPublisherCount.toLocaleString(localeTag()),
+                                  skills: squad.skillCount.toLocaleString(localeTag()),
+                                  tools: squad.toolCount.toLocaleString(localeTag()),
+                                  mcp: squad.mcpCount.toLocaleString(localeTag()),
+                                }),
+                              },
+                              { label: t("rsi.info.size"), value: formatBytes(squad.totalBytes) },
+                              {
+                                label: t("rsi.info.digest"),
+                                value: squad.packageDigest,
+                                mono: true,
+                              },
+                            ]}
+                          />
+                        </div>
+                      </div>
+
+                      <Show when={squad.description}>
+                        <p class="rsi-genome-item-summary">{squad.description}</p>
+                      </Show>
+
+                      <Show when={squad.selectorSummary}>
+                        <p class="rsi-genome-item-summary">{squad.selectorSummary}</p>
+                      </Show>
+
+                      <div class="rsi-genome-item-actions">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          tone="neutral"
+                          data-ui={`rsi-squad-open-catalog-${squad.id}`}
+                          onClick={() => void openConfigDialog("expert-squad")}
+                        >
+                          {t("rsi.expert_squad.open_catalog")}
+                        </Button>
+                      </div>
+                    </article>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </section>
+        </Show>
+        <Show when={data().recentGenerations.length || conversations().length || previous() || historyError()}>
+          <section id="rsi-section-history" class="rsi-subsection">
+            <div class="rsi-settings-head">
+              <h3 class="rsi-section-title">{t("rsi.feed.history")}</h3>
+              <Show when={previous()}>
+                {(target) => (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    tone="neutral"
+                    data-ui="rsi-rollback-previous"
+                    disabled={!!busyAction()}
+                    onClick={() =>
+                      void runAction("rollback-previous", () =>
+                        rollbackRsiGenome({
+                          ...identity(),
+                          targetActivationID: target(),
+                          reason: t("rsi.lineage.reason", { id: pointer().deployment.activationID }),
+                        }),
+                      )
+                    }
+                  >
+                    {t("rsi.bubble.rollback_prev")}
+                  </Button>
+                )}
+              </Show>
+            </div>
+            <Show when={historyError()}>
+              <Feedback tone="warning">{t("rsi.chat.history_error")}</Feedback>
+            </Show>
+            <Show when={!data().recentGenerations.length && conversations()[0]}>
+              {(latest) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  tone="neutral"
+                  onClick={() => openConversation(latest().correlationID)}
+                >
+                  {t("rsi.chat.latest")}
+                </Button>
+              )}
+            </Show>
+            <div class="rsi-genome-card-list" data-ui="rsi-generations-list">
+              <For each={data().recentGenerations}>
+                {(gen: RsiGenerationItem) => {
+                  const statusBadge = () => {
+                    if (gen.isActive) return { tone: "ok" as BadgeTone, text: t("rsi.generation.active") }
+                    if (gen.isStaged) return { tone: "warn" as BadgeTone, text: t("rsi.staged.badge") }
+                    return { tone: generationStatusTone(gen.status), text: generationStatusLabel(gen.status) }
+                  }
+                  return (
+                    <article class="rsi-clean-item" data-commit={gen.commitSha}>
+                      <div class="rsi-genome-item-head">
+                        <div class="rsi-genome-item-title">
+                          <strong>{gen.title}</strong>
+                          <Badge tone={statusBadge().tone} size="sm">
+                            {statusBadge().text}
+                          </Badge>
+                        </div>
+                        <div class="rsi-clean-item__meta">
+                          <span class="rsi-genome-stat-meta">{formatTimestamp(gen.timeCreated)}</span>
+                          <RsiInfoIcon
+                            label={t("rsi.info.version_details")}
+                            heading={gen.title}
+                            entries={[
+                              { label: t("rsi.info.commit"), value: gen.commitSha, mono: true },
+                              { label: t("rsi.info.activation_id"), value: gen.activationID ?? "", mono: true },
+                              { label: t("rsi.info.origin"), value: originLabel(gen.origin) },
+                              { label: t("rsi.info.tier"), value: tierLabel(gen.tier) },
+                              ...(gen.modules.length > 0
+                                ? [
+                                    {
+                                      label: t("rsi.info.modules"),
+                                      value: gen.modules.map(moduleLabel).join(" · "),
+                                    },
+                                  ]
+                                : []),
+                              { label: t("rsi.generation.dev_pass"), value: formatPercent(gen.passRate) },
+                              {
+                                label: t("rsi.generation.holdout_pass"),
+                                value: formatPercent(gen.holdoutPassRate),
+                              },
+                              { label: t("rsi.info.size"), value: formatBytes(gen.genomeBytes) },
+                              {
+                                label: t("rsi.info.review_status"),
+                                value:
+                                  gen.evaluationStatus === "unevaluated"
+                                    ? t("rsi.generation.unevaluated")
+                                    : t(`rsi.generation.critic_${gen.criticVerdict}`),
+                              },
+                            ]}
+                          />
+                        </div>
+                      </div>
+
+                      <Show when={gen.versionNotes || gen.hypothesis}>
+                        <p class="rsi-genome-item-summary">{gen.versionNotes || gen.hypothesis}</p>
+                      </Show>
+
+                      <div class="rsi-genome-item-actions">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          tone="neutral"
+                          onClick={() => inspectGenerationDiff(gen.commitSha)}
+                        >
+                          {t("rsi.generation.view_diff")}
+                        </Button>
+
+                        <Show when={findConversationForGeneration(gen, conversations())}>
+                          {(conversation) => (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              tone="neutral"
+                              onClick={() => openConversation(conversation().correlationID)}
+                            >
+                              {t("rsi.chat.view")}
+                            </Button>
+                          )}
+                        </Show>
+                        <Show
+                          when={gen.isStaged && gen.commitSha === pointer().stagedCommit && pointer().stagedOperationID}
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="solid"
+                            tone="accent"
+                            disabled={Boolean(busyAction())}
+                            onClick={() => approveStaged(gen.commitSha)}
+                          >
+                            {t("rsi.staged.approve_promote")}
+                          </Button>
+                        </Show>
+
+                        <Show when={!gen.isActive && gen.activationID}>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            tone="neutral"
+                            disabled={Boolean(busyAction())}
+                            data-ui={`rsi-rollback-commit-${gen.commitSha.slice(0, 8)}`}
+                            onClick={() =>
+                              void runAction(`switch-${gen.commitSha}`, () =>
+                                rollbackRsiGenome({
+                                  ...identity(),
+                                  targetActivationID: gen.activationID!,
+                                  reason: t("rsi.generation.restore", { version: shortSha(gen.commitSha) }),
+                                }),
+                              )
+                            }
+                          >
+                            {t("rsi.generation.switch_to")}
+                          </Button>
+                        </Show>
+                      </div>
+                    </article>
+                  )
+                }}
+              </For>
+            </div>
+          </section>
+        </Show>
+        <Show
+          when={
+            !data().frictionClusters.length &&
+            !hasCapabilities() &&
+            !data().recentGenerations.length &&
+            !conversations().length
+          }
+        >
+          <ol class="rsi-simple-guide" data-ui="rsi-simple-guide">
+            <li>{t("rsi.guide.work")}</li>
+            <li>{t("rsi.guide.notice")}</li>
+            <li>{t("rsi.guide.confirm")}</li>
+          </ol>
+        </Show>
+      </>
+    )
+  }
+
+  function Preferences() {
+    return (
+      <>
+        <SettingsSurface>
+          <SettingsRow
+            title={t("rsi.policy.auto_evolve_label")}
+            desc={t("rsi.settings.auto_desc")}
+            align="center"
+            actions={
+              <Switch
+                checked={pointer().autoEvolveEnabled}
+                disabled={!!busyAction() || pointer().factoryMode}
+                data-ui="rsi-toggle-auto"
+                aria-label={t("rsi.policy.auto_evolve_label")}
+                onChange={(checked) => void setLearning(checked)}
+              />
+            }
+          />
+          <SettingsRow
+            title={t("rsi.settings.proactive_label")}
+            desc={t("rsi.settings.proactive_desc")}
+            align="center"
+            actions={
+              <Switch
+                checked={rsiProactiveBubblesEnabled()}
+                data-ui="rsi-proactive-bubbles-toggle"
+                aria-label={t("rsi.settings.proactive_label")}
+                onChange={setRsiProactiveBubblesEnabled}
+              />
+            }
+          />
+
+          <Show when={pointer().scope === "project"}>
+            <SettingsRow
+              title={
+                <span class="rsi-row-title-inline">
+                  <span>{t("rsi.policy.projectActivation")}</span>
+                  <RsiInfoIcon
+                    label={t("rsi.info.auto_activation_details")}
+                    heading={t("rsi.policy.projectActivation")}
+                    entries={[
+                      {
+                        label: t("rsi.info.dev_families"),
+                        value: data().evalBank.automaticDevelopment.toLocaleString(localeTag()),
+                      },
+                      {
+                        label: t("rsi.info.holdout_families"),
+                        value: data().evalBank.automaticHoldout.toLocaleString(localeTag()),
+                      },
+                    ]}
+                    note={t("rsi.gateway.revoke")}
+                  />
+                </span>
+              }
+              desc={t("rsi.settings.auto_activation_desc")}
+              align="center"
+              actions={
+                <Switch
+                  checked={pointer().projectAutoActivation}
+                  disabled={!!busyAction() || !pointer().autoEvolveEnabled}
+                  aria-label={t("rsi.policy.projectActivation")}
+                  onChange={(checked) =>
+                    void runAction("project-activation", () =>
+                      updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked }),
+                    )
+                  }
+                />
+              }
+            />
+          </Show>
+
+          <SettingsRow
+            title={t("rsi.policy.builtin_tools_label")}
+            desc={t("rsi.settings.builtin_desc")}
+            align="center"
+            actions={
+              <Switch
+                checked={pointer().allowBuiltinToolEvolution}
+                disabled={Boolean(busyAction())}
+                data-ui="rsi-toggle-builtin-tools"
+                aria-label={t("rsi.policy.builtin_tools_label")}
+                onChange={(checked) =>
+                  void runAction("toggle-builtin-tools", () =>
+                    updateRsiPolicy({ ...identity(), allowBuiltinToolEvolution: checked }),
+                  )
+                }
+              />
+            }
+          />
+
+          <SettingsRow
+            data-stack-narrow="true"
+            title={
+              <span class="rsi-row-title-inline">
+                <span>{t("rsi.settings.budget_label")}</span>
+                <RsiInfoIcon
+                  label={t("rsi.info.budget_details")}
+                  heading={t("rsi.info.budget")}
+                  entries={[
+                    { label: t("rsi.info.spent"), value: usd().format(pointer().spentTodayUsd) },
+                    { label: t("rsi.info.reserved"), value: usd().format(pointer().reservedBudgetUsd) },
+                    {
+                      label: t("rsi.info.unconfirmed"),
+                      value: usd().format(pointer().uncertainMicro / 1e6),
+                    },
+                  ]}
+                />
+              </span>
+            }
+            desc={t("rsi.settings.budget_desc")}
+            align="center"
+            actions={
+              <div class="rsi-trigger-controls">
+                <div class="rsi-genome-inline-control rsi-budget-control">
+                  <TextField.Root size="sm" class="rsi-budget-input" invalid={budgetValue() === undefined}>
+                    <TextField.Input
+                      inputMode="decimal"
+                      disabled={busyAction() === "save-budget"}
+                      value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
+                      aria-label={t("rsi.settings.budget_label")}
+                      onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
+                    />
+                  </TextField.Root>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    tone="neutral"
+                    disabled={Boolean(busyAction()) || budgetValue() === undefined}
+                    data-ui="rsi-save-budget"
+                    onClick={() =>
+                      void runAction("save-budget", async () => {
+                        const key = budgetKey()
+                        const parsed = budgetValue()
+                        if (parsed === undefined) return
+                        const op = await updateRsiPolicy({
+                          ...identity(effectiveScope()),
+                          dailyBudgetUsd: parsed,
+                        })
+                        if (op.state === "done") setBudget(key, undefined)
+                        return op
+                      })
+                    }
+                  >
+                    {t("common.save")}
+                  </Button>
+                </div>
+                <Show when={budgetValue() === undefined}>
+                  <span class="rsi-qualify-error" role="alert">
+                    {t("rsi.policy.invalid_budget")}
+                  </span>
+                </Show>
+              </div>
+            }
+          />
+          <SettingsRow
+            title={t("rsi.settings.recovery")}
+            align="center"
+            data-stack-narrow="true"
+            actions={
+              <div class="rsi-genome-item-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  tone="neutral"
+                  size="sm"
+                  disabled={!!busyAction() || pointer().activeCommit === pointer().lastKnownGoodCommit}
+                  data-ui="rsi-rollback-lkg"
+                  onClick={() =>
+                    void runAction("rollback-lkg", () =>
+                      rollbackRsiGenome({
+                        ...identity(),
+                        targetActivationID: "last_known_good",
+                        reason: t("rsi.rollback.to_lkg"),
+                      }),
+                    )
+                  }
+                >
+                  {t("rsi.rollback.to_lkg")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  tone="neutral"
+                  size="sm"
+                  disabled={!!busyAction() || pointer().activeCommit === "factory"}
+                  data-ui="rsi-rollback-factory"
+                  onClick={() =>
+                    void runAction("rollback-factory", () =>
+                      rollbackRsiGenome({
+                        ...identity(),
+                        targetActivationID: "factory",
+                        reason: t("rsi.rollback.to_factory"),
+                      }),
+                    )
+                  }
+                >
+                  {t("rsi.rollback.to_factory")}
+                </Button>
+              </div>
+            }
+          />
+        </SettingsSurface>
+
+        <p class="rsi-quiet-note" data-ui="rsi-model-advisory">
+          <Icon name="model-metadata" size="compact" />
+          <span>{t("rsi.settings.model_note")}</span>
+        </p>
+      </>
+    )
+  }
+
+  function DeveloperOptions() {
+    const unavailable = () => {
+      const state = currentReadiness()?.state
+      return !!busyAction() || state === "locked" || state === "staged" || state === "running"
+    }
+    return (
+      <Disclosure.Root
+        variant="surface"
+        size="sm"
+        class="rsi-sub-disclosure"
+        open={devOpen()}
+        onOpenChange={setDevOpen}
+        data-ui="rsi-dev-options"
+      >
+        <Disclosure.Trigger indicatorPosition="end">
+          <span>{t("rsi.settings.developer")}</span>
+        </Disclosure.Trigger>
+        <Disclosure.Content class="rsi-sub-disclosure__body">
+          <div class="rsi-options-group">
+            <span class="rsi-options-label">{t("rsi.settings.manual")}</span>
+            <div class="rsi-genome-item-actions">
+              <Button
+                type="button"
+                variant="outline"
+                tone="neutral"
+                size="sm"
+                disabled={unavailable()}
+                data-ui="rsi-trigger-evolve"
+                onClick={() =>
+                  void runAction("evolve", () =>
+                    triggerRsiEvolution({
+                      ...identity(),
+                      mode: "evolve",
+                      maxTier: maxTier(),
+                      targetModules: targetModules(),
+                    }),
+                  )
+                }
+              >
+                {t("rsi.action.evolve")}
+              </Button>
+              <Show when={pointer().scope === "project"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  tone="neutral"
+                  size="sm"
+                  disabled={unavailable()}
+                  data-ui="rsi-trigger-crystallize"
+                  onClick={() =>
+                    void runAction("crystallize", () => triggerRsiEvolution({ ...identity(), mode: "crystallize" }))
+                  }
+                >
+                  {t("rsi.action.crystallize")}
+                </Button>
+              </Show>
+              <Button
+                type="button"
+                variant="outline"
+                tone="neutral"
+                size="sm"
+                disabled={unavailable()}
+                data-ui="rsi-trigger-prune"
+                onClick={() => void runAction("prune", () => triggerRsiEvolution({ ...identity(), mode: "prune" }))}
+              >
+                {t("rsi.action.prune")}
+              </Button>
+            </div>
+          </div>
+          <div class="rsi-options-group" data-ui="rsi-module-selector">
+            <span class="rsi-options-label">{t("rsi.action.target_modules")}</span>
+            <div class="rsi-chip-group" role="group" aria-label={t("rsi.action.target_modules")}>
+              <For each={ALL_MODULES}>
+                {(mod) => {
+                  const active = () => selectedModules().includes(mod)
+                  return (
+                    <button
+                      type="button"
+                      class="rsi-filter-chip"
+                      data-active={active() ? "true" : "false"}
+                      data-ui={`rsi-module-${mod}`}
+                      aria-pressed={active()}
+                      onClick={() => toggleTargetModule(mod)}
+                    >
+                      <Show when={active()}>
+                        <Icon name="check" size="compact" />
+                      </Show>
+                      <span>{moduleLabel(mod)}</span>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+          </div>
+
+          <div class="rsi-options-group">
+            <span class="rsi-options-label">{t("rsi.controls.max_tier_label")}</span>
+            <div class="rsi-segmented rsi-segmented--compact" role="group" aria-label={t("rsi.action.max_tier_aria")}>
+              <For each={[1, 2, 3, 4] as const}>
+                {(tierOpt) => (
+                  <button
+                    type="button"
+                    class="rsi-segmented__item"
+                    data-active={maxTier() === tierOpt ? "true" : "false"}
+                    aria-pressed={maxTier() === tierOpt}
+                    title={tierLabel(tierOpt)}
+                    data-ui={`rsi-tier-${tierOpt}`}
+                    onClick={() => setMaxTier(tierOpt)}
+                  >
+                    {`T${tierOpt}`}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+
+          <div class="rsi-trigger-settings" data-ui="rsi-trigger-cadence-row">
+            <span class="rsi-options-label">{t("rsi.policy.trigger_cadence_label")}</span>
+            <div class="rsi-trigger-fields">
+              <For each={triggerFields}>
+                {(field) => (
+                  <label class="rsi-trigger-field">
+                    <span>{t(field.label)}</span>
+                    <TextField.Root
+                      size="sm"
+                      class="rsi-trigger-input"
+                      invalid={triggerAmount(field.key) === undefined}
+                    >
+                      <TextField.Input
+                        inputMode="numeric"
+                        disabled={busyAction() === "save-trigger-policy"}
+                        value={triggerText(field.key)}
+                        aria-label={t(field.label)}
+                        data-ui={field.control}
+                        onInput={(e) => setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })}
+                      />
+                    </TextField.Root>
+                  </label>
+                )}
+              </For>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                tone="neutral"
+                disabled={Boolean(busyAction()) || triggerValues() === undefined}
+                data-ui="rsi-save-trigger-policy"
+                onClick={() =>
+                  void runAction("save-trigger-policy", async () => {
+                    const key = triggerKey()
+                    const parsed = triggerValues()
+                    if (!parsed) return
+                    const op = await updateRsiPolicy({
+                      ...identity(effectiveScope()),
+                      minTriggerOccurrences: parsed.minOccurrences,
+                      minTriggerSignals: parsed.minSignals,
+                      cooldownHours: parsed.cooldownHours,
+                    })
+                    if (op.state === "done") setTriggerDrafts(key, undefined)
+                    return op
+                  })
+                }
+              >
+                {t("common.save")}
+              </Button>
+            </div>
+            <For each={triggerFields}>
+              {(field) => (
+                <Show when={triggerAmount(field.key) === undefined}>
+                  <span class="rsi-qualify-error" role="alert">
+                    {t("rsi.policy.trigger_invalid", {
+                      field: t(field.label),
+                      minimum: pointer().triggerLimits.minimum[field.key].toLocaleString(localeTag()),
+                      maximum: pointer().triggerLimits.maximum[field.key].toLocaleString(localeTag()),
+                    })}
+                  </span>
+                </Show>
+              )}
+            </For>
+          </div>
+          <div class="rsi-disclosure-stack">
+            <Show when={pointer().scope === "project"}>
+              <RsiQualification
+                sources={data().replaySources}
+                operations={data().operations}
+                scope={effectiveScope()}
+                busyAction={busyAction()}
+                submit={(qualification) =>
+                  runAction("qualify", () => triggerRsiEvolution({ ...identity(), mode: "qualify", qualification }))
+                }
+              />
+            </Show>
+
+            <Disclosure.Root
+              variant="surface"
+              size="sm"
+              class="rsi-sub-disclosure"
+              id="rsi-section-assets"
+              open={assetsOpen()}
+              onOpenChange={setAssetsOpen}
+              data-ui="rsi-assets-disclosure"
+            >
+              <Disclosure.Trigger indicatorPosition="end">
+                <span>
+                  {t("rsi.settings.editable_files", {
+                    count: data().assets.length.toLocaleString(localeTag()),
+                  })}
+                </span>
+              </Disclosure.Trigger>
+              <Disclosure.Content class="rsi-sub-disclosure__body">
+                <div class="rsi-assets-toolbar">
+                  <div class="rsi-genome-filter-bar">
+                    <SearchField
+                      clearable
+                      size="sm"
+                      value={assetFilter()}
+                      placeholder={t("rsi.assets.search_placeholder")}
+                      ariaLabel={t("rsi.assets.search_placeholder")}
+                      onValueChange={setAssetFilter}
+                    />
+                  </div>
+                  <Show when={!pointer().allowBuiltinToolEvolution}>
+                    <p class="rsi-assets-policy-note" data-ui="rsi-builtin-tools-excluded-note">
+                      <Icon name="permission-workspace-auto" size="compact" />
+                      <span>{t("rsi.settings.builtin_protected")}</span>
+                    </p>
+                  </Show>
+                </div>
+
+                <div class="rsi-genome-asset-list" data-ui="rsi-assets-list">
+                  <For each={filteredAssets()}>
+                    {(entry: RsiAssetFileEntry) => (
+                      <div class="rsi-genome-asset-row" data-asset-path={entry.path}>
+                        <div class="rsi-genome-asset-meta">
+                          <code>{entry.path}</code>
+                          <Show when={entry.effectiveSource !== "factory"}>
+                            <Badge tone="accent" size="sm">
+                              {assetSourceLabel(entry.effectiveSource)}
+                            </Badge>
+                          </Show>
+                        </div>
+                        <div class="rsi-clean-item__meta">
+                          <RsiInfoIcon
+                            label={t("rsi.info.asset_details")}
+                            heading={entry.path}
+                            entries={[
+                              { label: t("rsi.info.scope"), value: assetSourceLabel(entry.effectiveSource) },
+                              { label: t("rsi.info.tier"), value: tierLabel(entry.tier) },
+                              { label: t("rsi.info.size"), value: formatBytes(entry.bytes) },
+                            ]}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            tone="neutral"
+                            onClick={() => openAssetEditor(entry.path)}
+                          >
+                            {t("rsi.assets.inspect_edit")}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </For>
+                </div>
+
+                <Show when={assetState().status !== "idle"}>
+                  <div class="rsi-genome-drawer" ref={revealSection} data-ui="rsi-asset-editor">
+                    <Show when={assetState().status === "loading"}>
+                      <Feedback>{t("rsi.loading")}</Feedback>
+                    </Show>
+                    <Show
+                      when={
+                        assetState().status === "error"
+                          ? (assetState() as { status: "error"; path: string; error: unknown })
+                          : null
+                      }
+                    >
+                      {(err) => (
+                        <Feedback tone="error" details={formatErrorDetails(err().error)}>
+                          {t("rsi.action_failed")}
+                        </Feedback>
+                      )}
+                    </Show>
+                    <Show
+                      when={
+                        assetState().status === "ready"
+                          ? (assetState() as { status: "ready"; asset: RsiAssetContentResponse }).asset
+                          : null
+                      }
+                    >
+                      {(asset) => {
+                        const protectedBuiltinPrompt = () =>
+                          !pointer().allowBuiltinToolEvolution &&
+                          /(?:^|\/)prompts\/tools\/[^/]+\.txt$/.test(asset().path)
+                        return (
+                          <>
+                            <div ref={revealSection} class="rsi-genome-drawer-head">
+                              <div class="rsi-genome-item-title">
+                                <code>{asset().path}</code>
+                                <RsiInfoIcon
+                                  label={t("rsi.info.asset_details")}
+                                  heading={asset().path}
+                                  entries={[
+                                    {
+                                      label: t("rsi.info.scope"),
+                                      value: assetSourceLabel(asset().effectiveSource),
+                                    },
+                                    { label: t("rsi.info.tier"), value: tierLabel(asset().tier) },
+                                  ]}
+                                />
+                              </div>
+                              <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={closeEditor}>
+                                {t("common.close")}
+                              </Button>
+                            </div>
+
+                            <Show when={protectedBuiltinPrompt()}>
+                              <Feedback tone="warning" data-ui="rsi-builtin-editor-protected">
+                                {t("rsi.reason.builtinToolDisabled")}
+                              </Feedback>
+                            </Show>
+
+                            <TextField.Root size="sm">
+                              <TextField.Input
+                                disabled={!!saving() || protectedBuiltinPrompt()}
+                                value={assetCommitTitle()}
+                                aria-label={t("rsi.assets.commit_title_label")}
+                                placeholder={t("rsi.assets.commit_title_label")}
+                                onInput={(e) => {
+                                  setAssetCommitTitle(e.currentTarget.value)
+                                  rememberDraft(asset())
+                                }}
+                              />
+                            </TextField.Root>
+
+                            <textarea
+                              disabled={!!saving()}
+                              readOnly={protectedBuiltinPrompt()}
+                              class="rsi-genome-textarea"
+                              aria-label={asset().path}
+                              value={assetDraftContent()}
+                              onInput={(e) => {
+                                if (protectedBuiltinPrompt()) return
+                                setAssetDraftContent(e.currentTarget.value)
+                                rememberDraft(asset())
+                              }}
+                            />
+
+                            <Show when={conflict()}>
+                              {(latest) => (
+                                <div class="rsi-genome-drawer">
+                                  <Feedback tone="warning">{t("rsi.draft.conflict")}</Feedback>
+                                  <strong>
+                                    {t("rsi.draft.current")} · {shortSha(latest().baseCommit)}
+                                  </strong>
+                                  <pre class="rsi-genome-code-block">{latest().content}</pre>
+                                  <pre class="rsi-genome-code-block">
+                                    {createTwoFilesPatch(
+                                      t("rsi.draft.base"),
+                                      t("rsi.draft.current"),
+                                      asset().content,
+                                      latest().content,
+                                    )}
+                                  </pre>
+                                  <pre class="rsi-genome-code-block">
+                                    {createTwoFilesPatch(
+                                      t("rsi.draft.base"),
+                                      t("rsi.draft.mine"),
+                                      asset().content,
+                                      assetDraftContent(),
+                                    )}
+                                  </pre>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    tone="neutral"
+                                    onClick={() => {
+                                      const latestAsset = latest()
+                                      const baseView = view(++assetRequestSeq)
+                                      editorView = {
+                                        ...baseView,
+                                        activationID: latestAsset.deployment.activationID,
+                                        revision: latestAsset.deployment.revision,
+                                      }
+                                      setAssetState({ status: "ready", asset: latestAsset })
+                                      setConflict()
+                                      rememberDraft(latestAsset)
+                                    }}
+                                  >
+                                    {t("rsi.draft.reviewed")}
+                                  </Button>
+                                </div>
+                              )}
+                            </Show>
+
+                            <div class="rsi-genome-item-actions">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="solid"
+                                tone="accent"
+                                disabled={
+                                  !!busyAction() ||
+                                  !!conflict() ||
+                                  !!saving() ||
+                                  protectedBuiltinPrompt() ||
+                                  !assetCommitTitle().trim()
+                                }
+                                data-ui="rsi-commit-asset"
+                                onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}
+                              >
+                                {t("rsi.assets.commit_override")}
+                              </Button>
+
+                              <Show when={asset().overriddenInScope}>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  tone="neutral"
+                                  disabled={!!busyAction() || !!saving() || !!conflict()}
+                                  onClick={() => void runAction("reset-asset", () => saveAsset(asset(), true))}
+                                >
+                                  {t("rsi.assets.restore_lower")}
+                                </Button>
+                              </Show>
+                            </div>
+                          </>
+                        )
+                      }}
+                    </Show>
+                  </div>
+                </Show>
+              </Disclosure.Content>
+            </Disclosure.Root>
+            <Show when={data().lineage.length > 0}>
+              <Disclosure.Root variant="surface" size="sm" class="rsi-sub-disclosure">
+                <Disclosure.Trigger indicatorPosition="end">
+                  <span>{t("rsi.history.advanced_lineage")}</span>
+                </Disclosure.Trigger>
+                <Disclosure.Content class="rsi-sub-disclosure__body">
+                  <RsiLineageView
+                    pointer={activePointer()!}
+                    lineage={data().lineage}
+                    compare={inspectGenerationDiff}
+                    refresh={refresh}
+                  />
+                </Disclosure.Content>
+              </Disclosure.Root>
+            </Show>
+
+            <Show when={data().plans.length > 0 || data().operations.length > 0}>
+              <Disclosure.Root
+                variant="surface"
+                size="sm"
+                class="rsi-sub-disclosure"
+                id="rsi-section-operations"
+                open={operationsOpen()}
+                onOpenChange={setOperationsOpen}
+              >
+                <Disclosure.Trigger indicatorPosition="end">
+                  <span>{t("rsi.history.advanced_runs")}</span>
+                </Disclosure.Trigger>
+                <Disclosure.Content class="rsi-sub-disclosure__body">
+                  <Show when={data().plans.length > 0}>
+                    <div class="rsi-genome-card-list" data-ui="rsi-plans-list">
+                      <Key each={data().plans} by="id">
+                        {(plan) => (
+                          <article class="rsi-clean-item">
+                            <div class="rsi-genome-item-head">
+                              <div class="rsi-genome-item-title">
+                                <strong>{t("rsi.plan.label")}</strong>
+                                <Badge tone={plan().state === "passed" ? "ok" : "neutral"} size="sm">
+                                  {t(`rsi.plan.${plan().state}`)}
+                                </Badge>
+                              </div>
+                              <RsiInfoIcon
+                                label={t("rsi.info.plan_details")}
+                                heading={t("rsi.plan.label")}
+                                entries={[
+                                  { label: t("rsi.info.plan_id"), value: plan().id, mono: true },
+                                  {
+                                    label: t("rsi.info.pairs"),
+                                    value: t("rsi.plan.pairs", {
+                                      base: plan().base.toLocaleString(localeTag()),
+                                      candidate: plan().candidate.toLocaleString(localeTag()),
+                                      total: plan().total.toLocaleString(localeTag()),
+                                    }),
+                                  },
+                                  ...(plan().verifiers.length > 0
+                                    ? [
+                                        {
+                                          label: t("rsi.info.verifiers"),
+                                          value: plan()
+                                            .verifiers.map((kind) => t(`rsi.verifier.${kind}`))
+                                            .join(" · "),
+                                        },
+                                      ]
+                                    : []),
+                                ]}
+                              />
+                            </div>
+                            <Show when={plan().reason && plan().reason !== plan().state}>
+                              <p class="rsi-genome-item-summary">
+                                {reasonLabel(plan().reason!) ?? t("rsi.reason.details")}
+                              </p>
+                            </Show>
+                            <RsiOperationDetails id={plan().operationID} planID={plan().id} revision={plan()} />
+                          </article>
+                        )}
+                      </Key>
+                    </div>
+                  </Show>
+
+                  <Show when={data().operations.length > 0}>
+                    <div class="rsi-genome-card-list" data-ui="rsi-operations-list">
+                      <Key each={data().operations} by="operationID">
+                        {(operation) => (
+                          <article class="rsi-clean-item">
+                            <div class="rsi-genome-item-head">
+                              <div class="rsi-genome-item-title">
+                                <Badge tone={operationBadgeTone(operation().state)} size="sm">
+                                  {outcomeTitle(operation().state)}
+                                </Badge>
+                                <span class="rsi-operation-row__detail">
+                                  {operationDetail(operation()) || outcomeTitle(operation().state)}
+                                </span>
+                              </div>
+                              <div class="rsi-clean-item__meta">
+                                <RsiInfoIcon
+                                  label={t("rsi.info.operation_ids")}
+                                  heading={outcomeTitle(operation().state)}
+                                  entries={operationEntries(operation())}
+                                />
+                                <Show when={operation().state === "running" || operation().state === "queued"}>
+                                  <Button
+                                    tone="neutral"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={!!busyAction()}
+                                    onClick={() =>
+                                      void runAction("cancel", () =>
+                                        cancelRsiOperation(operation().operationID, identity()),
+                                      )
+                                    }
+                                  >
+                                    {t("rsi.operation.cancel")}
+                                  </Button>
+                                </Show>
+                              </div>
+                            </div>
+                            <RsiOperationDetails id={operation().operationID} revision={operation()} />
+                          </article>
+                        )}
+                      </Key>
+                    </div>
+                  </Show>
+                </Disclosure.Content>
+              </Disclosure.Root>
+            </Show>
+
+            <Disclosure.Root
+              variant="surface"
+              size="sm"
+              class="rsi-sub-disclosure"
+              id="rsi-section-logs"
+              open={logsOpen()}
+              onOpenChange={setLogsOpen}
+            >
+              <Disclosure.Trigger indicatorPosition="end">
+                <span>{t("rsi.history.advanced_logs")}</span>
+              </Disclosure.Trigger>
+              <Disclosure.Content class="rsi-sub-disclosure__body">
+                <div class="rsi-chip-group" data-ui="rsi-logs-filter">
+                  <For
+                    each={
+                      [
+                        "all",
+                        "evolution_cycle",
+                        "skill_crystallize",
+                        "ablation_prune",
+                        "generation_commit",
+                        "daemon_maintenance",
+                        "policy_update",
+                        "asset_edit",
+                        "generation_promote",
+                        "generation_rollback",
+                        "circuit_breaker_rollback",
+                        "skill_action",
+                      ] as const
+                    }
+                  >
+                    {(actionOpt) => (
+                      <button
+                        type="button"
+                        class="rsi-filter-chip"
+                        data-active={logActionFilter() === actionOpt ? "true" : "false"}
+                        aria-pressed={logActionFilter() === actionOpt}
+                        onClick={() => setLogActionFilter(actionOpt)}
+                      >
+                        {actionOpt === "all" ? t("rsi.logs.filter.all") : auditActionLabel(actionOpt)}
+                      </button>
+                    )}
+                  </For>
+                </div>
+
+                <Show when={filteredLogs().length > 0} fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}>
+                  <div class="rsi-genome-card-list" data-ui="rsi-logs-list">
+                    <For each={filteredLogs()}>
+                      {(entry: RsiAuditLogItem) => {
+                        const detailsOpen = () => Boolean(expandedLogIds()[entry.id])
+                        return (
+                          <article class="rsi-clean-item" data-log-action={entry.action}>
+                            <div class="rsi-genome-item-head">
+                              <div class="rsi-genome-item-title">
+                                <strong>{entry.title}</strong>
+                              </div>
+                              <div class="rsi-clean-item__meta">
+                                <span class="rsi-genome-stat-meta">{formatTimestamp(entry.timeCreated)}</span>
+                                <RsiInfoIcon
+                                  label={t("rsi.info.log_details")}
+                                  heading={entry.title}
+                                  entries={[
+                                    {
+                                      label: t("rsi.info.sequence"),
+                                      value: `#${entry.seq.toLocaleString(localeTag())}`,
+                                      mono: true,
+                                    },
+                                    { label: t("rsi.info.action_type"), value: auditActionLabel(entry.action) },
+                                    { label: t("rsi.info.review_status"), value: auditStatusLabel(entry.status) },
+                                    { label: t("rsi.info.actor"), value: auditActorLabel(entry.actor) },
+                                    { label: t("rsi.info.operation_id"), value: entry.operationID ?? "", mono: true },
+                                    {
+                                      label: t("rsi.info.correlation_id"),
+                                      value: entry.correlationID ?? "",
+                                      mono: true,
+                                    },
+                                    ...(entry.modules.length > 0
+                                      ? [
+                                          {
+                                            label: t("rsi.info.modules"),
+                                            value: entry.modules.map(moduleLabel).join(" · "),
+                                          },
+                                        ]
+                                      : []),
+                                    ...(entry.previousCommitSha || entry.commitSha
+                                      ? [
+                                          {
+                                            label: t("rsi.info.commit_change"),
+                                            value: entry.previousCommitSha
+                                              ? `${shortSha(entry.previousCommitSha)} → ${shortSha(entry.commitSha ?? "")}`
+                                              : shortSha(entry.commitSha ?? ""),
+                                            mono: true,
+                                          },
+                                        ]
+                                      : []),
+                                    ...(entry.costUsd > 0
+                                      ? [{ label: t("rsi.info.cost"), value: usd().format(entry.costUsd) }]
+                                      : []),
+                                  ]}
+                                />
+                              </div>
+                            </div>
+
+                            <p class="rsi-genome-item-summary">{reasonLabel(entry.summary) ?? entry.summary}</p>
+
+                            <div class="rsi-genome-item-actions">
+                              <Show when={entry.operationID}>{(id) => <RsiOperationDetails id={id()} />}</Show>
+                              <Show when={Object.keys(entry.details ?? {}).length > 0}>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  tone="neutral"
+                                  onClick={() =>
+                                    setExpandedLogIds((prev) => ({
+                                      ...prev,
+                                      [entry.id]: !prev[entry.id],
+                                    }))
+                                  }
+                                >
+                                  {detailsOpen() ? t("rsi.logs.hide_details") : t("rsi.logs.show_details")}
+                                </Button>
+                              </Show>
+                            </div>
+
+                            <Show when={detailsOpen()}>
+                              <pre class="rsi-genome-code-block">{JSON.stringify(entry.details, null, 2)}</pre>
+                            </Show>
+                          </article>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
+
+                <Show when={logError()}>
+                  <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
+                </Show>
+
+                <Show when={beforeSeq()}>
+                  {(seq) => (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      tone="neutral"
+                      disabled={logsBusy()}
+                      onClick={() => void loadLogs(seq())}
+                    >
+                      {t("rsi.logs.older")}
+                    </Button>
+                  )}
+                </Show>
+              </Disclosure.Content>
+            </Disclosure.Root>
+          </div>
+        </Disclosure.Content>
+      </Disclosure.Root>
+    )
+  }
+
   return (
-    <SettingsPanel class="rsi-genome-panel" data-ui="rsi-genome-panel">
+    <SettingsPanel ref={panelRoot} class="rsi-genome-panel" data-ui="rsi-genome-panel">
       <div class="rsi-topbar" aria-label={t("rsi.header_title")}>
         <div class="rsi-segmented" role="group" aria-label={t("rsi.scope.aria")}>
           <button
@@ -898,6 +2632,21 @@ export default function RsiGenomePanel() {
             variant="ghost"
             tone="neutral"
             class="rsi-info-icon"
+            data-ui="rsi-open-gateway-chat"
+            data-active-dot={["running", "staged"].includes(currentReadiness()?.state ?? "") ? "true" : undefined}
+            title={t("rsi.chat.label")}
+            aria-label={t("rsi.chat.label")}
+            disabled={!activePointer()}
+            onClick={openCurrentConversation}
+          >
+            <Icon name="message" size="compact" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            tone="neutral"
+            class="rsi-info-icon"
             disabled={Boolean(busyAction())}
             title={t("common.refresh")}
             aria-label={t("common.refresh")}
@@ -905,6 +2654,20 @@ export default function RsiGenomePanel() {
             onClick={refresh}
           >
             <Icon name="refresh" size="compact" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            tone="neutral"
+            class="rsi-info-icon"
+            data-ui="rsi-settings-toggle"
+            title={t("rsi.settings.title")}
+            aria-label={t("rsi.settings.title")}
+            aria-pressed={settingsOpen()}
+            onClick={() => setSettingsOpen(!settingsOpen())}
+          >
+            <Icon name="config-general" size="compact" />
           </Button>
           <RsiInfoIcon
             dataUi="rsi-overview-metrics"
@@ -940,1733 +2703,53 @@ export default function RsiGenomePanel() {
         )}
       </Show>
 
-      <Show when={Boolean(readyData() && activePointer() && activeInventory())}>
-        {(() => {
-          const pointer = () => activePointer()!
-          const data = () => readyData()!
-          const readiness = createMemo(() =>
-            summarizeRsiReadiness({
-              overview: data(),
-              pointer: pointer(),
-              scope: effectiveScope(),
-              opportunities: liveProactiveOpportunities(),
-            }),
-          )
-
-          function approveStaged(candidateCommit: string) {
-            const stagedOperationID = pointer().stagedOperationID
-            if (stagedOperationID)
-              void runAction("promote", () => promoteRsiCommit({ ...identity(), stagedOperationID, candidateCommit }))
-          }
-
-          const capabilitiesCount = () => data().skills.length + data().expertSquads.length
-
-          return (
-            <>
-              <section
-                class="rsi-status-card"
-                data-state={readiness().state}
-                data-ui="rsi-status-card"
-                aria-label={t(`rsi.status.${readiness().state}_title`)}
-              >
-                <div class="rsi-status-card__head">
-                  <div class="rsi-status-card__title-group">
-                    <span class="rsi-status-dot" data-state={readiness().state} aria-hidden="true" />
-                    <strong class="rsi-status-card__title">{t(`rsi.status.${readiness().state}_title`)}</strong>
-                  </div>
-                  <Show when={!pointer().factoryMode}>
-                    <label class="rsi-inline-toggle">
-                      <span>{t("rsi.policy.auto_evolve_label")}</span>
-                      <Switch
-                        checked={pointer().autoEvolveEnabled}
-                        disabled={Boolean(busyAction())}
-                        aria-label={t("rsi.policy.auto_evolve_label")}
-                        onChange={(checked) => void setLearning(checked)}
-                      />
-                    </label>
-                  </Show>
-                </div>
-
-                <Show
-                  when={readiness().state === "staged" && pointer().stagedCommit}
-                  fallback={
-                    <p class="rsi-status-card__summary">{t(`rsi.status.${readiness().state}_summary`)}</p>
-                  }
-                >
-                  <div class="rsi-status-card__staged">
-                    <Show when={readiness().stagedGeneration}>
-                      {(gen) => (
-                        <>
-                          <strong class="rsi-status-card__staged-title">{gen().title}</strong>
-                          <Show when={gen().versionNotes || gen().hypothesis}>
-                            <p class="rsi-status-card__summary">{gen().versionNotes || gen().hypothesis}</p>
-                          </Show>
-                        </>
-                      )}
-                    </Show>
-                    <p class="rsi-status-card__summary">{t("rsi.status.staged_summary")}</p>
-                  </div>
-                </Show>
-
-                <Show when={readiness().reasons.length > 0}>
-                  <ul class="rsi-reason-list" data-ui="rsi-reason-list">
-                    <For each={readiness().reasons}>
-                      {(reason) => <li>{renderReasonText(reason)}</li>}
-                    </For>
-                  </ul>
-                </Show>
-
-                <Show when={readiness().state === "running" && readiness().activeOperation}>
-                  {(op) => (
-                    <div class="rsi-status-card__running">
-                      <span class="rsi-status-card__running-text">
-                        {operationDetail(op()) || outcomeTitle(op().state)}
-                      </span>
-                      <RsiInfoIcon
-                        label={t("rsi.info.operation_ids")}
-                        heading={t("rsi.info.operation_ids")}
-                        entries={[
-                          { label: t("rsi.info.operation_id"), value: op().operationID.slice(0, 12), mono: true },
-                          { label: t("rsi.info.reason_code"), value: op().reasonCode, mono: true },
-                          { label: t("rsi.info.cost"), value: usd().format(op().costMicro / 1e6) },
-                        ]}
-                      />
-                    </div>
-                  )}
-                </Show>
-
-                <div class="rsi-status-card__actions">
-                  <Show when={readiness().state === "staged" && pointer().stagedCommit}>
-                    {(stagedSha) => (
-                      <>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="solid"
-                          tone="accent"
-                          disabled={Boolean(busyAction())}
-                          data-ui="rsi-promote-staged"
-                          onClick={() => approveStaged(stagedSha())}
-                        >
-                          {t("rsi.staged.approve_promote")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          tone="neutral"
-                          onClick={() => {
-                            setPanelTab("history")
-                            inspectGenerationDiff(stagedSha())
-                          }}
-                        >
-                          {t("rsi.generation.view_diff")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          tone="neutral"
-                          disabled={Boolean(busyAction())}
-                          onClick={() => {
-                            const id = pointer().stagedOperationID
-                            if (id) void runAction("reject", () => cancelRsiOperation(id, identity()))
-                          }}
-                        >
-                          {t("rsi.event.reject")}
-                        </Button>
-                      </>
-                    )}
-                  </Show>
-
-                  <Show when={readiness().state === "running" && readiness().activeOperation}>
-                    {(op) => (
-                      <Show when={op().state === "running" || op().state === "queued"}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          tone="neutral"
-                          disabled={Boolean(busyAction())}
-                          onClick={() =>
-                            void runAction("cancel", () => cancelRsiOperation(op().operationID, identity()))
-                          }
-                        >
-                          {t("rsi.operation.cancel")}
-                        </Button>
-                      </Show>
-                    )}
-                  </Show>
-
-                  <Show when={readiness().canTriggerDirectly}>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={readiness().state === "ready" ? "solid" : "outline"}
-                      tone={readiness().state === "ready" ? "accent" : "neutral"}
-                      disabled={Boolean(busyAction())}
-                      data-ui="rsi-trigger-curate"
-                      onClick={() => {
-                        const mods = selectedModules()
-                        void curate(maxTier(), mods.length < ALL_MODULES.length ? mods : undefined)
-                      }}
-                    >
-                      {readiness().state === "ready" ? t("rsi.action.optimize_now") : t("rsi.action.check_now")}
-                    </Button>
-
-                    <DropdownMenu.Root placement="bottom-start" gutter={6}>
-                      <DropdownMenu.Trigger
-                        as={Button}
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        tone="neutral"
-                        disabled={Boolean(busyAction())}
-                        data-ui="rsi-more-actions"
-                      >
-                        <span>{t("rsi.action.more")}</span>
-                        <Icon name="chevron-down" size="compact" />
-                      </DropdownMenu.Trigger>
-                      <DropdownMenu.Portal>
-                        <DropdownMenu.Content>
-                          <DropdownMenu.Item
-                            data-ui="rsi-trigger-evolve"
-                            onSelect={() =>
-                              void runAction("evolve", async () => {
-                                const mods = selectedModules()
-                                return await triggerRsiEvolution({
-                                  ...identity(effectiveScope()),
-                                  mode: "evolve",
-                                  maxTier: maxTier(),
-                                  targetModules: mods.length < ALL_MODULES.length ? mods : undefined,
-                                })
-                              })
-                            }
-                          >
-                            {t("rsi.action.more_evolve")}
-                          </DropdownMenu.Item>
-                          <Show when={effectiveScope() === "project" && projectDirectory()}>
-                            <DropdownMenu.Item
-                              data-ui="rsi-trigger-crystallize"
-                              onSelect={() =>
-                                void runAction("crystallize", () =>
-                                  triggerRsiEvolution({ ...identity(), mode: "crystallize" }),
-                                )
-                              }
-                            >
-                              {t("rsi.action.more_crystallize")}
-                            </DropdownMenu.Item>
-                          </Show>
-                          <DropdownMenu.Item
-                            data-ui="rsi-trigger-prune"
-                            onSelect={() =>
-                              void runAction("prune", () =>
-                                triggerRsiEvolution({ ...identity(effectiveScope()), mode: "prune" }),
-                              )
-                            }
-                          >
-                            {t("rsi.action.more_prune")}
-                          </DropdownMenu.Item>
-                          <DropdownMenu.Separator />
-                          <DropdownMenu.Item
-                            disabled={pointer().activeCommit === pointer().lastKnownGoodCommit}
-                            data-ui="rsi-rollback-lkg"
-                            onSelect={() =>
-                              void runAction("rollback-lkg", () =>
-                                rollbackRsiGenome({
-                                  ...identity(),
-                                  reason: t("rsi.rollback.to_lkg"),
-                                  targetActivationID: "last_known_good",
-                                }),
-                              )
-                            }
-                          >
-                            {t("rsi.rollback.to_lkg")}
-                          </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            data-ui="rsi-rollback-factory"
-                            onSelect={() =>
-                              void runAction("rollback-factory", () =>
-                                rollbackRsiGenome({
-                                  ...identity(),
-                                  reason: t("rsi.rollback.to_factory"),
-                                  targetActivationID: "factory",
-                                }),
-                              )
-                            }
-                          >
-                            {t("rsi.rollback.to_factory")}
-                          </DropdownMenu.Item>
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Portal>
-                    </DropdownMenu.Root>
-                  </Show>
-                </div>
-              </section>
-
-              <Show when={actionBanner()}>
-                {(banner) => (
-                  <Feedback
-                    ref={(node) => {
-                      if (busyAction() === "qualify" || busyAction() === "reject") revealSection(node)
-                    }}
-                    tone={banner().tone}
-                    title={banner().message ? banner().title : undefined}
-                    details={banner().detail}
-                    actions={
-                      <Show when={banner().operationID}>
-                        <RsiInfoIcon
-                          label={t("rsi.info.operation_ids")}
-                          heading={t("rsi.info.operation_ids")}
-                          entries={[
-                            {
-                              label: t("rsi.info.operation_id"),
-                              value: banner().operationID!.slice(0, 12),
-                              mono: true,
-                            },
-                            ...(banner().reasonCode
-                              ? [{ label: t("rsi.info.reason_code"), value: banner().reasonCode!, mono: true }]
-                              : []),
-                          ]}
-                        />
-                      </Show>
-                    }
-                  >
-                    {banner().message || banner().title}
-                  </Feedback>
-                )}
-              </Show>
-
-              <section class="rsi-explorer" data-ui="rsi-explorer">
-                <Tabs value={panelTab()} onValueChange={(next) => setPanelTab(next as RsiPanelTab)}>
-                  <TabList ref={setExplorer} size="md" tone="neutral" class="rsi-main-tabs" data-ui="rsi-explorer-tabs">
-                    <Tab value="insights" size="md" tone="neutral" data-ui="rsi-tab-insights">
-                      <span>{t("rsi.tabs.insights")}</span>
-                      <Show when={data().frictionClusters.length > 0}>
-                        <span class="rsi-tab-count">{data().frictionClusters.length.toLocaleString(localeTag())}</span>
-                      </Show>
-                    </Tab>
-                    <Tab value="capabilities" size="md" tone="neutral" data-ui="rsi-tab-capabilities">
-                      <span>{t("rsi.tabs.capabilities")}</span>
-                      <Show when={capabilitiesCount() > 0}>
-                        <span class="rsi-tab-count">{capabilitiesCount().toLocaleString(localeTag())}</span>
-                      </Show>
-                    </Tab>
-                    <Tab value="history" size="md" tone="neutral" data-ui="rsi-tab-history">
-                      <span>{t("rsi.tabs.history")}</span>
-                      <Show when={data().recentGenerations.length > 0}>
-                        <span class="rsi-tab-count">
-                          {data().recentGenerations.length.toLocaleString(localeTag())}
-                        </span>
-                      </Show>
-                    </Tab>
-                    <Tab value="settings" size="md" tone="neutral" data-ui="rsi-tab-settings">
-                      <span>{t("rsi.tabs.settings")}</span>
-                    </Tab>
-                  </TabList>
-
-                  <TabPanel value="insights" class="rsi-genome-tabpanel">
-                    <Show
-                      when={data().frictionClusters.length > 0}
-                      fallback={<SettingsEmpty>{t("rsi.insights.empty")}</SettingsEmpty>}
-                    >
-                      <div class="rsi-genome-card-list" data-ui="rsi-friction-list">
-                        <For each={data().frictionClusters}>
-                          {(cluster: RsiFrictionCluster) => (
-                            <article class="rsi-clean-item">
-                              <div class="rsi-genome-item-head">
-                                <div class="rsi-genome-item-title">
-                                  <strong>{frictionKindLabel(cluster.kind)}</strong>
-                                  <Show when={cluster.severity === "high"}>
-                                    <Badge tone="bad" size="sm">
-                                      {frictionSeverityLabel(cluster.severity)}
-                                    </Badge>
-                                  </Show>
-                                </div>
-                                <div class="rsi-clean-item__meta">
-                                  <span class="rsi-genome-stat-meta">
-                                    {tc("rsi.insights.recent_count", cluster.occurrences, {
-                                      count: cluster.occurrences.toLocaleString(localeTag()),
-                                    })}
-                                  </span>
-                                  <RsiInfoIcon
-                                    label={t("rsi.info.friction_details")}
-                                    heading={frictionKindLabel(cluster.kind)}
-                                    entries={[
-                                      {
-                                        label: t("rsi.info.severity"),
-                                        value: frictionSeverityLabel(cluster.severity),
-                                      },
-                                      {
-                                        label: t("rsi.gateway.runs"),
-                                        value: tc("rsi.friction.occurrences", cluster.occurrences, {
-                                          count: cluster.occurrences.toLocaleString(localeTag()),
-                                        }),
-                                      },
-                                      {
-                                        label: t("rsi.gateway.projects"),
-                                        value: tc("rsi.friction.projects", cluster.projectCount, {
-                                          count: cluster.projectCount.toLocaleString(localeTag()),
-                                        }),
-                                      },
-                                      {
-                                        label: t("rsi.info.fingerprint"),
-                                        value: cluster.fingerprint.slice(0, 12),
-                                        mono: true,
-                                      },
-                                    ]}
-                                  />
-                                </div>
-                              </div>
-                              <span class="rsi-genome-stat-meta">
-                                {t("rsi.info.latest_seen")} {formatTimestamp(cluster.latestAt)}
-                              </span>
-                              <Show when={cluster.summary && cluster.summary !== cluster.kind}>
-                                <p class="rsi-genome-item-summary">{cluster.summary}</p>
-                              </Show>
-                            </article>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                  </TabPanel>
-
-                  <TabPanel value="capabilities" class="rsi-genome-tabpanel">
-                    <Show
-                      when={capabilitiesCount() > 0}
-                      fallback={<SettingsEmpty>{t("rsi.capabilities.empty")}</SettingsEmpty>}
-                    >
-                      <Show when={data().skills.length > 0}>
-                        <section class="rsi-subsection">
-                          <div class="rsi-subsection-head">
-                            <strong>{t("rsi.capabilities.skills_heading")}</strong>
-                          </div>
-                          <div class="rsi-genome-card-list" data-ui="rsi-skills-list">
-                            <For each={data().skills}>
-                              {(item: RsiSkillItem) => (
-                                <article class="rsi-clean-item" data-skill={item.skillName}>
-                                  <div class="rsi-genome-item-head">
-                                    <div class="rsi-genome-item-title">
-                                      <strong>{item.skillName}</strong>
-                                      <Badge tone={lifecycleTone(item.lifecycle)} size="sm">
-                                        {lifecycleLabel(item.lifecycle)}
-                                      </Badge>
-                                    </div>
-                                    <div class="rsi-clean-item__meta">
-                                      <RsiInfoIcon
-                                        label={t("rsi.info.skill_details")}
-                                        heading={item.skillName}
-                                        entries={[
-                                          {
-                                            label: t("rsi.info.scope"),
-                                            value:
-                                              item.scope === "global"
-                                                ? t("rsi.scope.global_short")
-                                                : t("rsi.scope.project_short"),
-                                          },
-                                          {
-                                            label: t("rsi.skill.invocations"),
-                                            value: item.invocations.toLocaleString(localeTag()),
-                                          },
-                                          {
-                                            label: t("rsi.skill.win_rate"),
-                                            value: formatPercent(item.winRate),
-                                          },
-                                          {
-                                            label: t("rsi.info.review_status"),
-                                            value: t("rsi.skill.outcomes", {
-                                              helped: item.helpedCount,
-                                              failed: item.failedCount,
-                                            }),
-                                          },
-                                          {
-                                            label: t("rsi.info.pairs"),
-                                            value: t("rsi.skill.paired", {
-                                              count: item.pairedSamples.toLocaleString(localeTag()),
-                                              delta:
-                                                item.contribution === null
-                                                  ? t("rsi.skill.unmeasured")
-                                                  : new Intl.NumberFormat(localeTag(), {
-                                                      style: "percent",
-                                                      signDisplay: "exceptZero",
-                                                      maximumFractionDigits: 1,
-                                                    }).format(item.contribution),
-                                            }),
-                                          },
-                                          {
-                                            label: t("rsi.info.bundle_id"),
-                                            value: item.bundleOID.slice(0, 10),
-                                            mono: true,
-                                          },
-                                        ]}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <Show when={item.description}>
-                                    <p class="rsi-genome-item-summary">{item.description}</p>
-                                  </Show>
-
-                                  <div class="rsi-genome-item-actions">
-                                    <Show when={item.lifecycle !== "active"}>
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        tone="neutral"
-                                        disabled={Boolean(busyAction())}
-                                        onClick={() =>
-                                          void runAction(`skill-activate-${item.skillName}`, () =>
-                                            applyRsiSkillAction({
-                                              ...identity(item.scope),
-                                              skillName: item.skillName,
-                                              action: "activate",
-                                            }),
-                                          )
-                                        }
-                                      >
-                                        {t("rsi.skill.activate")}
-                                      </Button>
-                                    </Show>
-                                    <Show when={item.scope === "project" && item.lifecycle === "candidate_global"}>
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        tone="accent"
-                                        disabled={Boolean(busyAction())}
-                                        onClick={() =>
-                                          void runAction(`skill-promote-${item.skillName}`, () =>
-                                            applyRsiSkillAction({
-                                              ...identity("global"),
-                                              source: identity("project").expected,
-                                              skillName: item.skillName,
-                                              action: "promote_global",
-                                            }),
-                                          )
-                                        }
-                                      >
-                                        {t("rsi.skill.promote_global")}
-                                      </Button>
-                                    </Show>
-                                    <Show when={item.lifecycle !== "archived"}>
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="ghost"
-                                        tone="neutral"
-                                        disabled={Boolean(busyAction())}
-                                        onClick={() =>
-                                          void runAction(`skill-archive-${item.skillName}`, () =>
-                                            applyRsiSkillAction({
-                                              ...identity(item.scope),
-                                              skillName: item.skillName,
-                                              action: "archive",
-                                            }),
-                                          )
-                                        }
-                                      >
-                                        {t("rsi.skill.archive")}
-                                      </Button>
-                                    </Show>
-                                  </div>
-                                </article>
-                              )}
-                            </For>
-                          </div>
-                        </section>
-                      </Show>
-
-                      <Show when={data().expertSquads.length > 0}>
-                        <section class="rsi-subsection">
-                          <div class="rsi-subsection-head">
-                            <strong>{t("rsi.capabilities.squads_heading")}</strong>
-                          </div>
-                          <div class="rsi-genome-card-list" data-ui="rsi-expert-squads-list">
-                            <For each={data().expertSquads}>
-                              {(squad: RsiExpertSquadItem) => (
-                                <article class="rsi-clean-item" data-expert-squad={squad.id}>
-                                  <div class="rsi-genome-item-head">
-                                    <div class="rsi-genome-item-title">
-                                      <strong>{squad.name}</strong>
-                                      <span class="rsi-genome-stat-meta">
-                                        {t("rsi.capabilities.squad_summary", {
-                                          agents: squad.agentCount.toLocaleString(localeTag()),
-                                          workflows: squad.workflowCount.toLocaleString(localeTag()),
-                                        })}
-                                      </span>
-                                    </div>
-                                    <div class="rsi-clean-item__meta">
-                                      <RsiInfoIcon
-                                        label={t("rsi.info.squad_details")}
-                                        heading={squad.name}
-                                        entries={[
-                                          {
-                                            label: t("rsi.info.identifier"),
-                                            value: `${squad.namespace}/${squad.id} · v${squad.version}`,
-                                            mono: true,
-                                          },
-                                          { label: t("rsi.info.tier"), value: tierLabel(squad.tier) },
-                                          {
-                                            label: t("rsi.info.scope"),
-                                            value:
-                                              squad.scope === "global"
-                                                ? t("rsi.scope.global_short")
-                                                : t("rsi.scope.project_short"),
-                                          },
-                                          ...(squad.productPillars.length > 0
-                                            ? [
-                                                {
-                                                  label: t("rsi.info.pillars"),
-                                                  value: squad.productPillars
-                                                    .map((p) =>
-                                                      p === "code"
-                                                        ? t("rsi.expert_squad.pillar_code")
-                                                        : t("rsi.expert_squad.pillar_work"),
-                                                    )
-                                                    .join(" · "),
-                                                },
-                                              ]
-                                            : []),
-                                          {
-                                            label: t("rsi.info.composition"),
-                                            value: t("rsi.expert_squad.metrics", {
-                                              agents: squad.agentCount.toLocaleString(localeTag()),
-                                              workflows: squad.workflowCount.toLocaleString(localeTag()),
-                                              capabilitySets: squad.capabilitySetCount.toLocaleString(localeTag()),
-                                              configFields: squad.configurationFieldCount.toLocaleString(localeTag()),
-                                              publishers: squad.artifactPublisherCount.toLocaleString(localeTag()),
-                                              skills: squad.skillCount.toLocaleString(localeTag()),
-                                              tools: squad.toolCount.toLocaleString(localeTag()),
-                                              mcp: squad.mcpCount.toLocaleString(localeTag()),
-                                            }),
-                                          },
-                                          { label: t("rsi.info.size"), value: formatBytes(squad.totalBytes) },
-                                          {
-                                            label: t("rsi.info.digest"),
-                                            value: squad.packageDigest.slice(0, 10),
-                                            mono: true,
-                                          },
-                                        ]}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <Show when={squad.description}>
-                                    <p class="rsi-genome-item-summary">{squad.description}</p>
-                                  </Show>
-
-                                  <Show when={squad.selectorSummary}>
-                                    <p class="rsi-genome-item-summary">{squad.selectorSummary}</p>
-                                  </Show>
-
-                                  <div class="rsi-genome-item-actions">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      tone="neutral"
-                                      data-ui={`rsi-squad-manifest-${squad.id}`}
-                                      onClick={() => {
-                                        setPanelTab("settings")
-                                        setAssetsOpen(true)
-                                        openAssetEditor(`expert-squads/${squad.id}/expert-squad.jsonc`)
-                                      }}
-                                    >
-                                      {t("rsi.expert_squad.inspect_manifest")}
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      tone="neutral"
-                                      data-ui={`rsi-squad-files-${squad.id}`}
-                                      onClick={() => {
-                                        setAssetFilter(`expert-squads/${squad.id}/`)
-                                        setPanelTab("settings")
-                                        setAssetsOpen(true)
-                                      }}
-                                    >
-                                      {t("rsi.expert_squad.browse_files", {
-                                        count: squad.fileCount.toLocaleString(localeTag()),
-                                      })}
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      tone="accent"
-                                      data-ui={`rsi-squad-open-catalog-${squad.id}`}
-                                      onClick={() => void openConfigDialog("expert-squad")}
-                                    >
-                                      {t("rsi.expert_squad.open_catalog")}
-                                    </Button>
-                                  </div>
-
-                                  <Show when={squad.agents.length > 0 || squad.workflows.length > 0}>
-                                    <Disclosure.Root variant="plain" size="sm" class="rsi-inline-disclosure">
-                                      <Disclosure.Trigger>{t("rsi.capabilities.squad_structure")}</Disclosure.Trigger>
-                                      <Disclosure.Content class="rsi-squad-detail-grid">
-                                        <div class="rsi-squad-sublist">
-                                          <strong>{t("rsi.expert_squad.agents_heading")}</strong>
-                                          <div class="rsi-squad-chip-row">
-                                            <For each={squad.agents}>
-                                              {(agent) => (
-                                                <span class="rsi-squad-detail-item" title={agent.description ?? agent.id}>
-                                                  <span>{agent.label}</span>
-                                                  <span class="rsi-genome-stat-meta">{agent.baseRole}</span>
-                                                </span>
-                                              )}
-                                            </For>
-                                          </div>
-                                        </div>
-                                        <Show when={squad.workflows.length > 0}>
-                                          <div class="rsi-squad-sublist">
-                                            <strong>{t("rsi.expert_squad.workflows_heading")}</strong>
-                                            <div class="rsi-squad-chip-row">
-                                              <For each={squad.workflows}>
-                                                {(workflow) => (
-                                                  <span class="rsi-squad-detail-item" title={workflow.description}>
-                                                    <span>{workflow.label}</span>
-                                                    <span class="rsi-genome-stat-meta">
-                                                      {t("rsi.expert_squad.nodes_count", {
-                                                        count: workflow.nodeCount.toLocaleString(localeTag()),
-                                                      })}
-                                                    </span>
-                                                  </span>
-                                                )}
-                                              </For>
-                                            </div>
-                                          </div>
-                                        </Show>
-                                      </Disclosure.Content>
-                                    </Disclosure.Root>
-                                  </Show>
-                                </article>
-                              )}
-                            </For>
-                          </div>
-                        </section>
-                      </Show>
-                    </Show>
-                  </TabPanel>
-
-                  <TabPanel value="history" class="rsi-genome-tabpanel">
-                    <Show
-                      when={data().recentGenerations.length > 0}
-                      fallback={<SettingsEmpty>{t("rsi.generation.empty")}</SettingsEmpty>}
-                    >
-                      <div class="rsi-genome-card-list" data-ui="rsi-generations-list">
-                        <For each={data().recentGenerations}>
-                          {(gen: RsiGenerationItem) => {
-                            const statusBadge = () => {
-                              if (gen.isActive) return { tone: "ok" as BadgeTone, text: t("rsi.generation.active") }
-                              if (gen.isStaged) return { tone: "warn" as BadgeTone, text: t("rsi.staged.badge") }
-                              return { tone: generationStatusTone(gen.status), text: generationStatusLabel(gen.status) }
-                            }
-                            return (
-                              <article class="rsi-clean-item" data-commit={gen.commitSha}>
-                                <div class="rsi-genome-item-head">
-                                  <div class="rsi-genome-item-title">
-                                    <strong>{gen.title}</strong>
-                                    <Badge tone={statusBadge().tone} size="sm">
-                                      {statusBadge().text}
-                                    </Badge>
-                                  </div>
-                                  <div class="rsi-clean-item__meta">
-                                    <span class="rsi-genome-stat-meta">{formatTimestamp(gen.timeCreated)}</span>
-                                    <RsiInfoIcon
-                                      label={t("rsi.info.version_details")}
-                                      heading={gen.title}
-                                      entries={[
-                                        { label: t("rsi.info.commit"), value: shortSha(gen.commitSha), mono: true },
-                                        { label: t("rsi.info.origin"), value: originLabel(gen.origin) },
-                                        { label: t("rsi.info.tier"), value: tierLabel(gen.tier) },
-                                        ...(gen.modules.length > 0
-                                          ? [
-                                              {
-                                                label: t("rsi.info.modules"),
-                                                value: gen.modules.map(moduleLabel).join(" · "),
-                                              },
-                                            ]
-                                          : []),
-                                        { label: t("rsi.generation.dev_pass"), value: formatPercent(gen.passRate) },
-                                        {
-                                          label: t("rsi.generation.holdout_pass"),
-                                          value: formatPercent(gen.holdoutPassRate),
-                                        },
-                                        { label: t("rsi.info.size"), value: formatBytes(gen.genomeBytes) },
-                                        ...(gen.evaluationStatus === "unevaluated"
-                                          ? [
-                                              {
-                                                label: t("rsi.info.review_status"),
-                                                value: t("rsi.generation.unevaluated"),
-                                              },
-                                            ]
-                                          : gen.criticVerdict === "inconclusive"
-                                            ? [
-                                                {
-                                                  label: t("rsi.info.review_status"),
-                                                  value: t("rsi.generation.critic_inconclusive"),
-                                                },
-                                              ]
-                                            : []),
-                                      ]}
-                                    />
-                                  </div>
-                                </div>
-
-                                <Show when={gen.versionNotes || gen.hypothesis}>
-                                  <p class="rsi-genome-item-summary">{gen.versionNotes || gen.hypothesis}</p>
-                                </Show>
-
-                                <div class="rsi-genome-item-actions">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    tone="neutral"
-                                    onClick={() => inspectGenerationDiff(gen.commitSha)}
-                                  >
-                                    {t("rsi.generation.view_diff")}
-                                  </Button>
-
-                                  <Show when={gen.isStaged}>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="solid"
-                                      tone="accent"
-                                      disabled={Boolean(busyAction())}
-                                      onClick={() => approveStaged(gen.commitSha)}
-                                    >
-                                      {t("rsi.staged.approve_promote")}
-                                    </Button>
-                                  </Show>
-
-                                  <Show when={!gen.isActive && gen.activationID}>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      tone="neutral"
-                                      disabled={Boolean(busyAction())}
-                                      data-ui={`rsi-rollback-commit-${gen.commitSha.slice(0, 8)}`}
-                                      onClick={() =>
-                                        void runAction(`switch-${gen.commitSha}`, () =>
-                                          rollbackRsiGenome({
-                                            ...identity(),
-                                            targetActivationID: gen.activationID!,
-                                            reason: t("rsi.generation.restore", { version: shortSha(gen.commitSha) }),
-                                          }),
-                                        )
-                                      }
-                                    >
-                                      {t("rsi.generation.switch_to")}
-                                    </Button>
-                                  </Show>
-                                </div>
-                              </article>
-                            )
-                          }}
-                        </For>
-                      </div>
-
-                      <Show when={diffState().status !== "idle"}>
-                        <div class="rsi-genome-drawer" data-ui="rsi-diff-viewer">
-                          <Show when={diffState().status === "loading"}>
-                            <Feedback>{t("rsi.generation.diff_loading")}</Feedback>
-                          </Show>
-                          <Show
-                            when={
-                              diffState().status === "error"
-                                ? (diffState() as { status: "error"; commitSha: string; error: unknown })
-                                : null
-                            }
-                          >
-                            {(err) => (
-                              <Feedback tone="error" details={formatErrorDetails(err().error)}>
-                                {t("rsi.action_failed")}
-                              </Feedback>
-                            )}
-                          </Show>
-                          <Show
-                            when={
-                              diffState().status === "ready"
-                                ? (diffState() as { status: "ready"; diff: RsiGenerationDiffResponse }).diff
-                                : null
-                            }
-                          >
-                            {(diff) => (
-                              <>
-                                <div ref={revealSection} class="rsi-genome-drawer-head">
-                                  <strong>
-                                    {t("rsi.generation.diff_heading", {
-                                      base: shortSha(diff().baseCommitSha),
-                                      head: shortSha(diff().commitSha),
-                                    })}
-                                  </strong>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    tone="neutral"
-                                    onClick={() => {
-                                      diffRequestSeq++
-                                      setDiffState({ status: "idle" })
-                                    }}
-                                  >
-                                    {t("common.close")}
-                                  </Button>
-                                </div>
-                                <pre class="rsi-genome-code-block">
-                                  {diff().diffText.trim() || t("rsi.generation.diff_empty")}
-                                </pre>
-                              </>
-                            )}
-                          </Show>
-                        </div>
-                      </Show>
-                    </Show>
-
-                    <div class="rsi-disclosure-stack">
-                      <Show when={data().lineage.length > 0}>
-                        <Disclosure.Root variant="surface" size="sm" class="rsi-sub-disclosure">
-                          <Disclosure.Trigger indicatorPosition="end">
-                            <span>{t("rsi.history.advanced_lineage")}</span>
-                          </Disclosure.Trigger>
-                          <Disclosure.Content class="rsi-sub-disclosure__body">
-                            <RsiLineageView
-                              pointer={activePointer()!}
-                              lineage={data().lineage}
-                              compare={inspectGenerationDiff}
-                              refresh={refresh}
-                            />
-                          </Disclosure.Content>
-                        </Disclosure.Root>
-                      </Show>
-
-                      <Show when={data().plans.length > 0 || data().operations.length > 0}>
-                        <Disclosure.Root
-                          variant="surface"
-                          size="sm"
-                          class="rsi-sub-disclosure"
-                          open={operationsOpen()}
-                          onOpenChange={setOperationsOpen}
-                        >
-                          <Disclosure.Trigger indicatorPosition="end">
-                            <span>{t("rsi.history.advanced_runs")}</span>
-                          </Disclosure.Trigger>
-                          <Disclosure.Content class="rsi-sub-disclosure__body">
-                            <Show when={data().plans.length > 0}>
-                              <div class="rsi-genome-card-list" data-ui="rsi-plans-list">
-                                <Key each={data().plans} by="id">
-                                  {(plan) => (
-                                    <article class="rsi-clean-item">
-                                      <div class="rsi-genome-item-head">
-                                        <div class="rsi-genome-item-title">
-                                          <strong>{t("rsi.plan.label")}</strong>
-                                          <Badge tone={plan().state === "passed" ? "ok" : "neutral"} size="sm">
-                                            {t(`rsi.plan.${plan().state}`)}
-                                          </Badge>
-                                        </div>
-                                        <RsiInfoIcon
-                                          label={t("rsi.info.plan_details")}
-                                          heading={t("rsi.plan.label")}
-                                          entries={[
-                                            { label: t("rsi.info.plan_id"), value: plan().id.slice(0, 12), mono: true },
-                                            {
-                                              label: t("rsi.info.pairs"),
-                                              value: t("rsi.plan.pairs", {
-                                                base: plan().base.toLocaleString(localeTag()),
-                                                candidate: plan().candidate.toLocaleString(localeTag()),
-                                                total: plan().total.toLocaleString(localeTag()),
-                                              }),
-                                            },
-                                            ...(plan().verifiers.length > 0
-                                              ? [
-                                                  {
-                                                    label: t("rsi.info.verifiers"),
-                                                    value: plan()
-                                                      .verifiers.map((kind) => t(`rsi.verifier.${kind}`))
-                                                      .join(" · "),
-                                                  },
-                                                ]
-                                              : []),
-                                          ]}
-                                        />
-                                      </div>
-                                      <Show when={plan().reason && plan().reason !== plan().state}>
-                                        <p class="rsi-genome-item-summary">
-                                          {reasonLabel(plan().reason!) ?? t("rsi.reason.details")}
-                                        </p>
-                                      </Show>
-                                      <RsiOperationDetails id={plan().operationID} planID={plan().id} revision={plan()} />
-                                    </article>
-                                  )}
-                                </Key>
-                              </div>
-                            </Show>
-
-                            <Show when={data().operations.length > 0}>
-                              <div class="rsi-genome-card-list" data-ui="rsi-operations-list">
-                                <Key each={data().operations} by="operationID">
-                                  {(operation) => (
-                                    <article class="rsi-clean-item">
-                                      <div class="rsi-genome-item-head">
-                                        <div class="rsi-genome-item-title">
-                                          <Badge tone={operationBadgeTone(operation().state)} size="sm">
-                                            {outcomeTitle(operation().state)}
-                                          </Badge>
-                                          <span class="rsi-operation-row__detail">
-                                            {operationDetail(operation()) || outcomeTitle(operation().state)}
-                                          </span>
-                                        </div>
-                                        <div class="rsi-clean-item__meta">
-                                          <RsiInfoIcon
-                                            label={t("rsi.info.operation_ids")}
-                                            heading={outcomeTitle(operation().state)}
-                                            entries={[
-                                              {
-                                                label: t("rsi.info.operation_id"),
-                                                value: operation().operationID.slice(0, 12),
-                                                mono: true,
-                                              },
-                                              {
-                                                label: t("rsi.info.reason_code"),
-                                                value: operation().reasonCode,
-                                                mono: true,
-                                              },
-                                              {
-                                                label: t("rsi.info.cost"),
-                                                value: usd().format(operation().costMicro / 1e6),
-                                              },
-                                            ]}
-                                          />
-                                          <Show when={operation().state === "running" || operation().state === "queued"}>
-                                            <Button
-                                              tone="neutral"
-                                              size="sm"
-                                              variant="outline"
-                                              onClick={() =>
-                                                void runAction("cancel", () =>
-                                                  cancelRsiOperation(operation().operationID, identity()),
-                                                )
-                                              }
-                                            >
-                                              {t("rsi.operation.cancel")}
-                                            </Button>
-                                          </Show>
-                                        </div>
-                                      </div>
-                                      <RsiOperationDetails id={operation().operationID} revision={operation()} />
-                                    </article>
-                                  )}
-                                </Key>
-                              </div>
-                            </Show>
-                          </Disclosure.Content>
-                        </Disclosure.Root>
-                      </Show>
-
-                      <Disclosure.Root
-                        variant="surface"
-                        size="sm"
-                        class="rsi-sub-disclosure"
-                        open={logsOpen()}
-                        onOpenChange={setLogsOpen}
-                      >
-                        <Disclosure.Trigger indicatorPosition="end">
-                          <span>{t("rsi.history.advanced_logs")}</span>
-                        </Disclosure.Trigger>
-                        <Disclosure.Content class="rsi-sub-disclosure__body">
-                          <div class="rsi-chip-group" data-ui="rsi-logs-filter">
-                            <For
-                              each={
-                                [
-                                  "all",
-                                  "evolution_cycle",
-                                  "skill_crystallize",
-                                  "policy_update",
-                                  "asset_edit",
-                                  "generation_promote",
-                                  "generation_rollback",
-                                  "circuit_breaker_rollback",
-                                  "skill_action",
-                                ] as const
-                              }
-                            >
-                              {(actionOpt) => (
-                                <button
-                                  type="button"
-                                  class="rsi-filter-chip"
-                                  data-active={logActionFilter() === actionOpt ? "true" : "false"}
-                                  aria-pressed={logActionFilter() === actionOpt}
-                                  onClick={() => setLogActionFilter(actionOpt)}
-                                >
-                                  {actionOpt === "all" ? t("rsi.logs.filter.all") : auditActionLabel(actionOpt)}
-                                </button>
-                              )}
-                            </For>
-                          </div>
-
-                          <Show
-                            when={filteredLogs().length > 0}
-                            fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}
-                          >
-                            <div class="rsi-genome-card-list" data-ui="rsi-logs-list">
-                              <For each={filteredLogs()}>
-                                {(entry: RsiAuditLogItem) => {
-                                  const detailsOpen = () => Boolean(expandedLogIds()[entry.id])
-                                  return (
-                                    <article class="rsi-clean-item" data-log-action={entry.action}>
-                                      <div class="rsi-genome-item-head">
-                                        <div class="rsi-genome-item-title">
-                                          <strong>{entry.title}</strong>
-                                        </div>
-                                        <div class="rsi-clean-item__meta">
-                                          <span class="rsi-genome-stat-meta">{formatTimestamp(entry.timeCreated)}</span>
-                                          <RsiInfoIcon
-                                            label={t("rsi.info.log_details")}
-                                            heading={entry.title}
-                                            entries={[
-                                              {
-                                                label: t("rsi.info.sequence"),
-                                                value: `#${entry.seq.toLocaleString(localeTag())}`,
-                                                mono: true,
-                                              },
-                                              { label: t("rsi.info.action_type"), value: auditActionLabel(entry.action) },
-                                              { label: t("rsi.info.review_status"), value: auditStatusLabel(entry.status) },
-                                              { label: t("rsi.info.actor"), value: auditActorLabel(entry.actor) },
-                                              ...(entry.modules.length > 0
-                                                ? [
-                                                    {
-                                                      label: t("rsi.info.modules"),
-                                                      value: entry.modules.map(moduleLabel).join(" · "),
-                                                    },
-                                                  ]
-                                                : []),
-                                              ...(entry.previousCommitSha || entry.commitSha
-                                                ? [
-                                                    {
-                                                      label: t("rsi.info.commit_change"),
-                                                      value: entry.previousCommitSha
-                                                        ? `${shortSha(entry.previousCommitSha)} → ${shortSha(entry.commitSha ?? "")}`
-                                                        : shortSha(entry.commitSha ?? ""),
-                                                      mono: true,
-                                                    },
-                                                  ]
-                                                : []),
-                                              ...(entry.costUsd > 0
-                                                ? [{ label: t("rsi.info.cost"), value: usd().format(entry.costUsd) }]
-                                                : []),
-                                            ]}
-                                          />
-                                        </div>
-                                      </div>
-
-                                      <p class="rsi-genome-item-summary">
-                                        {reasonLabel(entry.summary) ?? entry.summary}
-                                      </p>
-
-                                      <div class="rsi-genome-item-actions">
-                                        <Show when={entry.operationID}>{(id) => <RsiOperationDetails id={id()} />}</Show>
-                                        <Show when={Object.keys(entry.details ?? {}).length > 0}>
-                                          <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="ghost"
-                                            tone="neutral"
-                                            onClick={() =>
-                                              setExpandedLogIds((prev) => ({
-                                                ...prev,
-                                                [entry.id]: !prev[entry.id],
-                                              }))
-                                            }
-                                          >
-                                            {detailsOpen() ? t("rsi.logs.hide_details") : t("rsi.logs.show_details")}
-                                          </Button>
-                                        </Show>
-                                      </div>
-
-                                      <Show when={detailsOpen()}>
-                                        <pre class="rsi-genome-code-block">{JSON.stringify(entry.details, null, 2)}</pre>
-                                      </Show>
-                                    </article>
-                                  )
-                                }}
-                              </For>
-                            </div>
-                          </Show>
-
-                          <Show when={logError()}>
-                            <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
-                          </Show>
-
-                          <Show when={beforeSeq()}>
-                            {(seq) => (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                tone="neutral"
-                                disabled={logsBusy()}
-                                onClick={() => void loadLogs(seq())}
-                              >
-                                {t("rsi.logs.older")}
-                              </Button>
-                            )}
-                          </Show>
-                        </Disclosure.Content>
-                      </Disclosure.Root>
-                    </div>
-                  </TabPanel>
-
-                  <TabPanel value="settings" class="rsi-genome-tabpanel">
-                    <SettingsSurface>
-                      <SettingsRow
-                        title={t("rsi.settings.proactive_label")}
-                        desc={t("rsi.settings.proactive_desc")}
-                        align="center"
-                        actions={
-                          <Switch
-                            checked={rsiProactiveBubblesEnabled()}
-                            data-ui="rsi-proactive-bubbles-toggle"
-                            aria-label={t("rsi.settings.proactive_label")}
-                            onChange={setRsiProactiveBubblesEnabled}
-                          />
-                        }
-                      />
-
-                      <Show when={pointer().scope === "project"}>
-                        <SettingsRow
-                          title={
-                            <span class="rsi-row-title-inline">
-                              <span>{t("rsi.policy.projectActivation")}</span>
-                              <RsiInfoIcon
-                                label={t("rsi.info.auto_activation_details")}
-                                heading={t("rsi.policy.projectActivation")}
-                                entries={[
-                                  {
-                                    label: t("rsi.info.dev_families"),
-                                    value: data().evalBank.automaticDevelopment.toLocaleString(localeTag()),
-                                  },
-                                  {
-                                    label: t("rsi.info.holdout_families"),
-                                    value: data().evalBank.automaticHoldout.toLocaleString(localeTag()),
-                                  },
-                                ]}
-                                note={t("rsi.gateway.revoke")}
-                              />
-                            </span>
-                          }
-                          desc={t("rsi.settings.auto_activation_desc")}
-                          align="center"
-                          actions={
-                            <Switch
-                              checked={pointer().projectAutoActivation}
-                              disabled={!!busyAction() || !pointer().autoEvolveEnabled}
-                              aria-label={t("rsi.policy.projectActivation")}
-                              onChange={(checked) =>
-                                void runAction("project-activation", () =>
-                                  updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked }),
-                                )
-                              }
-                            />
-                          }
-                        />
-                      </Show>
-
-                      <SettingsRow
-                        title={t("rsi.policy.builtin_tools_label")}
-                        desc={t("rsi.settings.builtin_desc")}
-                        align="center"
-                        actions={
-                          <Switch
-                            checked={pointer().allowBuiltinToolEvolution}
-                            disabled={Boolean(busyAction())}
-                            data-ui="rsi-toggle-builtin-tools"
-                            aria-label={t("rsi.policy.builtin_tools_label")}
-                            onChange={(checked) =>
-                              void runAction("toggle-builtin-tools", () =>
-                                updateRsiPolicy({ ...identity(), allowBuiltinToolEvolution: checked }),
-                              )
-                            }
-                          />
-                        }
-                      />
-
-                      <SettingsRow
-                        data-stack-narrow="true"
-                        title={
-                          <span class="rsi-row-title-inline">
-                            <span>{t("rsi.settings.budget_label")}</span>
-                            <RsiInfoIcon
-                              label={t("rsi.info.budget_details")}
-                              heading={t("rsi.info.budget")}
-                              entries={[
-                                { label: t("rsi.info.spent"), value: usd().format(pointer().spentTodayUsd) },
-                                { label: t("rsi.info.reserved"), value: usd().format(pointer().reservedBudgetUsd) },
-                                {
-                                  label: t("rsi.info.unconfirmed"),
-                                  value: usd().format(pointer().uncertainMicro / 1e6),
-                                },
-                              ]}
-                            />
-                          </span>
-                        }
-                        desc={t("rsi.settings.budget_desc", {
-                          spent: usd().format(pointer().spentTodayUsd),
-                          limit: usd().format(pointer().dailyBudgetUsd),
-                        })}
-                        align="center"
-                        actions={
-                          <div class="rsi-trigger-controls">
-                            <div class="rsi-genome-inline-control rsi-budget-control">
-                              <TextField.Root size="sm" class="rsi-budget-input" invalid={budgetValue() === undefined}>
-                                <TextField.Input
-                                  inputMode="decimal"
-                                  disabled={busyAction() === "save-budget"}
-                                  value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
-                                  aria-label={t("rsi.settings.budget_label")}
-                                  onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
-                                />
-                              </TextField.Root>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                tone="neutral"
-                                disabled={Boolean(busyAction()) || budgetValue() === undefined}
-                                data-ui="rsi-save-budget"
-                                onClick={() =>
-                                  void runAction("save-budget", async () => {
-                                    const key = budgetKey()
-                                    const parsed = budgetValue()
-                                    if (parsed === undefined) return
-                                    const op = await updateRsiPolicy({
-                                      ...identity(effectiveScope()),
-                                      dailyBudgetUsd: parsed,
-                                    })
-                                    if (op.state === "done") setBudget(key, undefined)
-                                    return op
-                                  })
-                                }
-                              >
-                                {t("common.save")}
-                              </Button>
-                            </div>
-                            <Show when={budgetValue() === undefined}>
-                              <span class="rsi-qualify-error" role="alert">
-                                {t("rsi.policy.invalid_budget")}
-                              </span>
-                            </Show>
-                          </div>
-                        }
-                      />
-                    </SettingsSurface>
-
-                    <p class="rsi-quiet-note" data-ui="rsi-model-advisory">
-                      <Icon name="model-metadata" size="compact" />
-                      <span>{t("rsi.settings.model_note")}</span>
-                    </p>
-
-                    <div class="rsi-disclosure-stack">
-                      <Disclosure.Root variant="surface" size="sm" class="rsi-sub-disclosure">
-                        <Disclosure.Trigger indicatorPosition="end">
-                          <span>{t("rsi.settings.advanced_tuning")}</span>
-                        </Disclosure.Trigger>
-                        <Disclosure.Content class="rsi-sub-disclosure__body">
-                          <div class="rsi-options-group" data-ui="rsi-module-selector">
-                            <span class="rsi-options-label">{t("rsi.action.target_modules")}</span>
-                            <div class="rsi-chip-group" role="group" aria-label={t("rsi.action.target_modules")}>
-                              <For each={ALL_MODULES}>
-                                {(mod) => {
-                                  const active = () => selectedModules().includes(mod)
-                                  return (
-                                    <button
-                                      type="button"
-                                      class="rsi-filter-chip"
-                                      data-active={active() ? "true" : "false"}
-                                      data-ui={`rsi-module-${mod}`}
-                                      aria-pressed={active()}
-                                      onClick={() => toggleTargetModule(mod)}
-                                    >
-                                      <Show when={active()}>
-                                        <Icon name="check" size="compact" />
-                                      </Show>
-                                      <span>{moduleLabel(mod)}</span>
-                                    </button>
-                                  )
-                                }}
-                              </For>
-                            </div>
-                          </div>
-
-                          <div class="rsi-options-group">
-                            <span class="rsi-options-label">{t("rsi.controls.max_tier_label")}</span>
-                            <div
-                              class="rsi-segmented rsi-segmented--compact"
-                              role="group"
-                              aria-label={t("rsi.action.max_tier_aria")}
-                            >
-                              <For each={[1, 2, 3, 4] as const}>
-                                {(tierOpt) => (
-                                  <button
-                                    type="button"
-                                    class="rsi-segmented__item"
-                                    data-active={maxTier() === tierOpt ? "true" : "false"}
-                                    aria-pressed={maxTier() === tierOpt}
-                                    title={tierLabel(tierOpt)}
-                                    data-ui={`rsi-tier-${tierOpt}`}
-                                    onClick={() => setMaxTier(tierOpt)}
-                                  >
-                                    {`T${tierOpt}`}
-                                  </button>
-                                )}
-                              </For>
-                            </div>
-                          </div>
-
-                          <div class="rsi-trigger-settings" data-ui="rsi-trigger-cadence-row">
-                            <span class="rsi-options-label">{t("rsi.policy.trigger_cadence_label")}</span>
-                            <div class="rsi-trigger-fields">
-                              <For each={triggerFields}>
-                                {(field) => (
-                                  <label class="rsi-trigger-field">
-                                    <span>{t(field.label)}</span>
-                                    <TextField.Root
-                                      size="sm"
-                                      class="rsi-trigger-input"
-                                      invalid={triggerAmount(field.key) === undefined}
-                                    >
-                                      <TextField.Input
-                                        inputMode="numeric"
-                                        disabled={busyAction() === "save-trigger-policy"}
-                                        value={triggerText(field.key)}
-                                        aria-label={t(field.label)}
-                                        data-ui={field.control}
-                                        onInput={(e) =>
-                                          setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })
-                                        }
-                                      />
-                                    </TextField.Root>
-                                  </label>
-                                )}
-                              </For>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                tone="neutral"
-                                disabled={Boolean(busyAction()) || triggerValues() === undefined}
-                                data-ui="rsi-save-trigger-policy"
-                                onClick={() =>
-                                  void runAction("save-trigger-policy", async () => {
-                                    const key = triggerKey()
-                                    const parsed = triggerValues()
-                                    if (!parsed) return
-                                    const op = await updateRsiPolicy({
-                                      ...identity(effectiveScope()),
-                                      minTriggerOccurrences: parsed.minOccurrences,
-                                      minTriggerSignals: parsed.minSignals,
-                                      cooldownHours: parsed.cooldownHours,
-                                    })
-                                    if (op.state === "done") setTriggerDrafts(key, undefined)
-                                    return op
-                                  })
-                                }
-                              >
-                                {t("common.save")}
-                              </Button>
-                            </div>
-                            <For each={triggerFields}>
-                              {(field) => (
-                                <Show when={triggerAmount(field.key) === undefined}>
-                                  <span class="rsi-qualify-error" role="alert">
-                                    {t("rsi.policy.trigger_invalid", {
-                                      field: t(field.label),
-                                      minimum: pointer().triggerLimits.minimum[field.key].toLocaleString(localeTag()),
-                                      maximum: pointer().triggerLimits.maximum[field.key].toLocaleString(localeTag()),
-                                    })}
-                                  </span>
-                                </Show>
-                              )}
-                            </For>
-                          </div>
-                        </Disclosure.Content>
-                      </Disclosure.Root>
-
-                      <Show when={data().project}>
-                        <RsiQualification
-                          sources={data().replaySources}
-                          operations={data().operations}
-                          scope={effectiveScope()}
-                          busyAction={busyAction()}
-                          submit={(qualification) =>
-                            runAction("qualify", () =>
-                              triggerRsiEvolution({ ...identity(), mode: "qualify", qualification }),
-                            )
-                          }
-                        />
-                      </Show>
-
-                      <Disclosure.Root
-                        variant="surface"
-                        size="sm"
-                        class="rsi-sub-disclosure"
-                        open={assetsOpen()}
-                        onOpenChange={setAssetsOpen}
-                        data-ui="rsi-assets-disclosure"
-                      >
-                        <Disclosure.Trigger indicatorPosition="end">
-                          <span>
-                            {t("rsi.settings.editable_files", {
-                              count: data().assets.length.toLocaleString(localeTag()),
-                            })}
-                          </span>
-                        </Disclosure.Trigger>
-                        <Disclosure.Content class="rsi-sub-disclosure__body">
-                          <div class="rsi-assets-toolbar">
-                            <div class="rsi-genome-filter-bar">
-                              <SearchField
-                                clearable
-                                size="sm"
-                                value={assetFilter()}
-                                placeholder={t("rsi.assets.search_placeholder")}
-                                ariaLabel={t("rsi.assets.search_placeholder")}
-                                onValueChange={setAssetFilter}
-                              />
-                            </div>
-                            <Show when={!pointer().allowBuiltinToolEvolution}>
-                              <p class="rsi-assets-policy-note" data-ui="rsi-builtin-tools-excluded-note">
-                                <Icon name="permission-workspace-auto" size="compact" />
-                                <span>{t("rsi.settings.builtin_desc")}</span>
-                              </p>
-                            </Show>
-                          </div>
-
-                          <div class="rsi-genome-asset-list" data-ui="rsi-assets-list">
-                            <For each={filteredAssets()}>
-                              {(entry: RsiAssetFileEntry) => (
-                                <div class="rsi-genome-asset-row" data-asset-path={entry.path}>
-                                  <div class="rsi-genome-asset-meta">
-                                    <code>{entry.path}</code>
-                                    <Show when={entry.effectiveSource !== "factory"}>
-                                      <Badge tone="accent" size="sm">
-                                        {assetSourceLabel(entry.effectiveSource)}
-                                      </Badge>
-                                    </Show>
-                                  </div>
-                                  <div class="rsi-clean-item__meta">
-                                    <RsiInfoIcon
-                                      label={t("rsi.info.asset_details")}
-                                      heading={entry.path}
-                                      entries={[
-                                        { label: t("rsi.info.scope"), value: assetSourceLabel(entry.effectiveSource) },
-                                        { label: t("rsi.info.tier"), value: tierLabel(entry.tier) },
-                                        { label: t("rsi.info.size"), value: formatBytes(entry.bytes) },
-                                      ]}
-                                    />
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      tone="neutral"
-                                      onClick={() => openAssetEditor(entry.path)}
-                                    >
-                                      {t("rsi.assets.inspect_edit")}
-                                    </Button>
-                                  </div>
-                                </div>
-                              )}
-                            </For>
-                          </div>
-
-                          <Show when={assetState().status !== "idle"}>
-                            <div class="rsi-genome-drawer" data-ui="rsi-asset-editor">
-                              <Show when={assetState().status === "loading"}>
-                                <Feedback>{t("rsi.loading")}</Feedback>
-                              </Show>
-                              <Show
-                                when={
-                                  assetState().status === "error"
-                                    ? (assetState() as { status: "error"; path: string; error: unknown })
-                                    : null
-                                }
-                              >
-                                {(err) => (
-                                  <Feedback tone="error" details={formatErrorDetails(err().error)}>
-                                    {t("rsi.action_failed")}
-                                  </Feedback>
-                                )}
-                              </Show>
-                              <Show
-                                when={
-                                  assetState().status === "ready"
-                                    ? (assetState() as { status: "ready"; asset: RsiAssetContentResponse }).asset
-                                    : null
-                                }
-                              >
-                                {(asset) => {
-                                  const protectedBuiltinPrompt = () =>
-                                    !pointer().allowBuiltinToolEvolution &&
-                                    /(?:^|\/)prompts\/tools\/[^/]+\.txt$/.test(asset().path)
-                                  return (
-                                    <>
-                                      <div ref={revealSection} class="rsi-genome-drawer-head">
-                                        <div class="rsi-genome-item-title">
-                                          <code>{asset().path}</code>
-                                          <RsiInfoIcon
-                                            label={t("rsi.info.asset_details")}
-                                            heading={asset().path}
-                                            entries={[
-                                              {
-                                                label: t("rsi.info.scope"),
-                                                value: assetSourceLabel(asset().effectiveSource),
-                                              },
-                                              { label: t("rsi.info.tier"), value: tierLabel(asset().tier) },
-                                            ]}
-                                          />
-                                        </div>
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          variant="ghost"
-                                          tone="neutral"
-                                          onClick={closeEditor}
-                                        >
-                                          {t("common.close")}
-                                        </Button>
-                                      </div>
-
-                                      <Show when={protectedBuiltinPrompt()}>
-                                        <Feedback tone="warning" data-ui="rsi-builtin-editor-protected">
-                                          {t("rsi.reason.builtinToolDisabled")}
-                                        </Feedback>
-                                      </Show>
-
-                                      <TextField.Root size="sm">
-                                        <TextField.Input
-                                          disabled={!!saving() || protectedBuiltinPrompt()}
-                                          value={assetCommitTitle()}
-                                          aria-label={t("rsi.assets.commit_title_label")}
-                                          placeholder={t("rsi.assets.commit_title_label")}
-                                          onInput={(e) => {
-                                            setAssetCommitTitle(e.currentTarget.value)
-                                            rememberDraft(asset())
-                                          }}
-                                        />
-                                      </TextField.Root>
-
-                                      <textarea
-                                        disabled={!!saving()}
-                                        readOnly={protectedBuiltinPrompt()}
-                                        class="rsi-genome-textarea"
-                                        aria-label={asset().path}
-                                        value={assetDraftContent()}
-                                        onInput={(e) => {
-                                          if (protectedBuiltinPrompt()) return
-                                          setAssetDraftContent(e.currentTarget.value)
-                                          rememberDraft(asset())
-                                        }}
-                                      />
-
-                                      <Show when={conflict()}>
-                                        {(latest) => (
-                                          <div class="rsi-genome-drawer">
-                                            <Feedback tone="warning">{t("rsi.draft.conflict")}</Feedback>
-                                            <strong>
-                                              {t("rsi.draft.current")} · {shortSha(latest().baseCommit)}
-                                            </strong>
-                                            <pre class="rsi-genome-code-block">{latest().content}</pre>
-                                            <pre class="rsi-genome-code-block">
-                                              {createTwoFilesPatch(
-                                                t("rsi.draft.base"),
-                                                t("rsi.draft.current"),
-                                                asset().content,
-                                                latest().content,
-                                              )}
-                                            </pre>
-                                            <pre class="rsi-genome-code-block">
-                                              {createTwoFilesPatch(
-                                                t("rsi.draft.base"),
-                                                t("rsi.draft.mine"),
-                                                asset().content,
-                                                assetDraftContent(),
-                                              )}
-                                            </pre>
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              tone="neutral"
-                                              onClick={() => {
-                                                const latestAsset = latest()
-                                                const baseView = view(++assetRequestSeq)
-                                                editorView = {
-                                                  ...baseView,
-                                                  activationID: latestAsset.deployment.activationID,
-                                                  revision: latestAsset.deployment.revision,
-                                                }
-                                                setAssetState({ status: "ready", asset: latestAsset })
-                                                setConflict()
-                                                rememberDraft(latestAsset)
-                                              }}
-                                            >
-                                              {t("rsi.draft.reviewed")}
-                                            </Button>
-                                          </div>
-                                        )}
-                                      </Show>
-
-                                      <div class="rsi-genome-item-actions">
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          variant="solid"
-                                          tone="accent"
-                                          disabled={
-                                            !!busyAction() ||
-                                            !!conflict() ||
-                                            !!saving() ||
-                                            protectedBuiltinPrompt() ||
-                                            !assetCommitTitle().trim()
-                                          }
-                                          data-ui="rsi-commit-asset"
-                                          onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}
-                                        >
-                                          {t("rsi.assets.commit_override")}
-                                        </Button>
-
-                                        <Show when={asset().overriddenInScope}>
-                                          <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            tone="neutral"
-                                            disabled={!!busyAction() || !!saving() || !!conflict()}
-                                            onClick={() =>
-                                              void runAction("reset-asset", () => saveAsset(asset(), true))
-                                            }
-                                          >
-                                            {t("rsi.assets.restore_lower")}
-                                          </Button>
-                                        </Show>
-                                      </div>
-                                    </>
-                                  )
-                                }}
-                              </Show>
-                            </div>
-                          </Show>
-                        </Disclosure.Content>
-                      </Disclosure.Root>
-                    </div>
-                  </TabPanel>
-                </Tabs>
-              </section>
-            </>
-          )
-        })()}
+      <Show when={currentReadiness() && activeInventory()}>
+        <Show when={settingsOpen()} fallback={<StatusCard />}>
+          <div class="rsi-settings-head">
+            <h3 class="rsi-section-title">{t("rsi.settings.title")}</h3>
+            <Button
+              type="button"
+              variant="ghost"
+              tone="accent"
+              size="sm"
+              data-ui="rsi-settings-back"
+              onClick={() => setSettingsOpen(false)}
+            >
+              {t("rsi.settings.done")}
+            </Button>
+          </div>
+        </Show>
+        <Show when={actionBanner()}>
+          {(banner) => (
+            <Feedback
+              ref={(node) => {
+                if (busyAction() === "qualify" || busyAction() === "reject") revealSection(node)
+              }}
+              tone={banner().tone}
+              title={banner().message ? banner().title : undefined}
+              details={banner().detail}
+              actions={
+                <RsiInfoIcon
+                  label={t("rsi.info.operation_ids")}
+                  heading={t("rsi.info.operation_ids")}
+                  entries={operationEntries(banner())}
+                />
+              }
+            >
+              {banner().message || banner().title}
+            </Feedback>
+          )}
+        </Show>
+        <Show when={!settingsOpen()}>
+          <Show when={diffState().status !== "idle"}>
+            <DiffDrawer />
+          </Show>
+          <EvolutionFeed />
+        </Show>
+        <Show when={settingsOpen()}>
+          <Preferences />
+          <DeveloperOptions />
+        </Show>
       </Show>
     </SettingsPanel>
   )

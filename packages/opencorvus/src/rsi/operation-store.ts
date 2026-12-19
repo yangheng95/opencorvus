@@ -11,6 +11,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
 import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
+import { RsiConversation } from "./conversation"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { daemonLimits } from "./kernel-limits"
 import { EvaluationPlan } from "./evaluation-plan"
@@ -78,6 +79,39 @@ export async function withRsiLease<T>(
     clearInterval(timer)
     releaseControlLease(fence)
   }
+}
+
+function recordEvolutionRequest(db: Database.TxOrDb, op: Operation) {
+  const request = op.request
+  const participant = request.automatic ? "gateway" : "user"
+  RsiConversation.recordInTransaction(db, {
+    correlationID: op.correlation_id,
+    operationID: op.id,
+    scopeKey: op.scope_key,
+    role: participant,
+    participant,
+    kind: "request",
+    status: "completed",
+    content: typeof request.note === "string" ? request.note : "",
+    metadata: {
+      automatic: Boolean(request.automatic),
+      mode: request.mode ?? "evolve",
+      maxTier: request.maxTier ?? 2,
+      targetModules: request.targetModules ?? null,
+      scope: request.scope,
+    },
+  })
+}
+
+// scheduleGatewayCuration admits a patrol directly in the window transaction.
+// Its first claim (or cancellation before claim) owns the actual Gateway request.
+function recordPatrolRequest(db: Database.TxOrDb, op: Operation) {
+  if (
+    op.kind === "evolve" &&
+    op.request.automatic &&
+    !op.request.curation &&
+    !RsiConversation.hasMessages(db, op.correlation_id)
+  ) recordEvolutionRequest(db, op)
 }
 
 export namespace RsiOperationStore {
@@ -174,10 +208,8 @@ export namespace RsiOperationStore {
           throw new RsiDomainError("idempotency_conflict")
         return { op: prior, created: false }
       }
-      if (kind === "cancel") {
-        const target = row(db, String(request.operationID))
-        if (target.scope_key !== scope_key) throw new RsiDomainError("operation_not_found")
-      }
+      const target = kind === "cancel" ? row(db, String(request.operationID)) : undefined
+      if (target && target.scope_key !== scope_key) throw new RsiDomainError("operation_not_found")
       if (kind === "approve") {
         const staged = row(db, String(request.stagedOperationID))
         correlationID = staged.correlation_id
@@ -208,6 +240,24 @@ export namespace RsiOperationStore {
         .get()
       if (kind === "evolve" && (request.mode === "curate" || request.automatic === true))
         op.result = { window: admitWindow(db, op) }
+      if (kind === "evolve") recordEvolutionRequest(db, op)
+      if (target) recordPatrolRequest(db, target)
+      if (kind === "approve" || (target && RsiConversation.hasMessages(db, target.correlation_id))) {
+        const conversationID = target?.correlation_id ?? op.correlation_id
+        RsiConversation.recordInTransaction(db, {
+          correlationID: conversationID,
+          operationID: op.id,
+          scopeKey: op.scope_key,
+          role: "user",
+          participant: "user",
+          kind: "request",
+          status: "completed",
+          metadata: target
+            ? { action: target.state === "staged" ? "reject" : "cancel", targetOperationID: target.id }
+            : { action: "approve", stagedOperationID: request.stagedOperationID, candidateCommit: request.candidateCommit },
+        })
+        RsiConversation.notifyStateInTransaction(db, conversationID)
+      }
       return { op, created: true }
     })
   }
@@ -256,6 +306,36 @@ export namespace RsiOperationStore {
           : request.mode === "prune"
             ? "ablation_prune"
             : "evolution_cycle")
+    const costMicro = RsiBudgetLedger.totals(db, { operationID: op.id }).cost
+    const status = ["failed", "cancelled", "conflict"].includes(state) ? "error" : "completed"
+    recordPatrolRequest(db, op)
+    RsiConversation.settleStreamingInTransaction(db, op.id, status, op.correlation_id)
+    if (op.kind === "evolve" || op.kind === "approve" || RsiConversation.hasMessages(db, op.correlation_id)) {
+      RsiConversation.recordInTransaction(db, {
+        correlationID: op.correlation_id,
+        operationID: op.id,
+        scopeKey: op.scope_key,
+        role: "gateway",
+        participant: "gateway",
+        kind: "outcome",
+        status,
+        metadata: {
+          state,
+          reasonCode,
+          commitSha: commit ?? null,
+          baseCommitSha: request.expected?.commitSha ?? null,
+          activationID: state === "activated" ? op.id : null,
+          title: options.audit?.title ?? null,
+          versionNotes: options.audit?.summary ?? null,
+          tier: options.details?.tier ?? null,
+          changedAssets: options.details?.changedAssets ?? null,
+          requestedOperationID: options.details?.requestedOperationID ?? null,
+          requestedMode: options.details?.requestedMode ?? null,
+          costMicro,
+        },
+      })
+      RsiConversation.notifyStateInTransaction(db, op.correlation_id)
+    }
     return RsiAuditLog.recordInTransaction(
       db,
       {
@@ -278,7 +358,7 @@ export namespace RsiOperationStore {
         title: op.kind,
         summary: reasonCode,
         details: { ...options.details, state, reasonCode },
-        costUsd: RsiBudgetLedger.totals(db, { operationID: op.id }).cost / 1e6,
+        costUsd: costMicro / 1e6,
         ...options.audit,
       },
       op.id,
@@ -316,6 +396,8 @@ export namespace RsiOperationStore {
           ? "cancelled"
           : domainError(error).code
     if (bill.blocking) {
+      RsiConversation.settleStreamingInTransaction(db, op.id, "error", op.correlation_id)
+      RsiConversation.notifyStateInTransaction(db, op.correlation_id)
       db.update(Ops)
         .set({
           state: "reconciling",
@@ -350,6 +432,7 @@ export namespace RsiOperationStore {
         .where(eq(Ops.id, id))
         .run()
       if (op.state !== "running") interrupt(db, row(db, id), new Error("cancel"))
+      else RsiConversation.notifyStateInTransaction(db, op.correlation_id)
       Database.effect(() => jobs.get(id)?.abort.abort())
     }
   }
@@ -398,7 +481,7 @@ export namespace RsiOperationStore {
           // Recovery and direct automatic requests share the same cross-process limit.
           if (op.kind === "evolve" && op.request.automatic === true && automaticCapacity(db, false) <= 0)
             throw new RsiDomainError("lease_busy")
-          return db
+          const running = db
             .update(Ops)
             .set({
               state: "running",
@@ -411,6 +494,13 @@ export namespace RsiOperationStore {
             .where(sql`id=${op.id} AND state='queued'`)
             .returning()
             .get()
+          if (running) {
+            recordPatrolRequest(db, running)
+            if (running.attempt > 1)
+              RsiConversation.settleStreamingInTransaction(db, running.id, "error", running.correlation_id)
+            RsiConversation.notifyStateInTransaction(db, running.correlation_id)
+          }
+          return running
         })
         if (!claimed) return
         job.fence = operationFence
