@@ -303,6 +303,6 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
       updated_ms: at,
     })
     .run()
-  if (successful && signals.length) enqueueLearning(db, id)
+  if (successful) enqueueLearning(db, x.projectID, opID)
   return opID
 }

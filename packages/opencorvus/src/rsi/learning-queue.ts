@@ -12,6 +12,11 @@ import {
 
 const HOUR_MS = 3_600_000
 
+// Parent rotation, pruning and the operator view count the same completed cycles.
+export const completedEvolutionCycle = sql`${RsiOperationTable.kind}='evolve'
+  AND json_extract(${RsiOperationTable.request},'$.mode') IN ('evolve','crystallize')
+  AND ${RsiOperationTable.state} IN ('activated','promoted','noop','rejected')`
+
 export function assessAutoEvolutionTrigger(
   db: Database.TxOrDb,
   scopeKey: string,
@@ -19,7 +24,6 @@ export function assessAutoEvolutionTrigger(
 ): RsiTriggerReadiness {
   const now = options?.now ?? Date.now()
   const isGlobal = scopeKey === "global"
-  const projectID = isGlobal ? null : scopeKey.startsWith("project:") ? scopeKey.slice("project:".length) : null
   const row = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()
   const policy = (row?.policy ?? { autoEvolveEnabled: false, revision: 1 }) as unknown as OperatorPolicy
   const trigger = resolveTriggerPolicy(policy)
@@ -58,92 +62,41 @@ export function assessAutoEvolutionTrigger(
     `),
   )
 
-  const newOccurrencesRow = isGlobal
-    ? db.get<{ n: number }>(sql`
-        SELECT count(DISTINCT o.idem) AS n
-        FROM rsi_operation o
-        JOIN project p ON o.scope_key = 'project:' || p.id
-        WHERE o.kind = 'observe'
-          AND o.state = 'done'
-          AND o.created_ms > ${sinceMs}
-          AND p.replay_run_id IS NULL
-          AND coalesce(json_extract(o.result, '$.terminal'), 'completed') IN ('completed', 'resolved', 'accepted')
-      `)
-    : db.get<{ n: number }>(sql`
-        SELECT count(DISTINCT idem) AS n
-        FROM rsi_operation
-        WHERE scope_key = ${scopeKey}
-          AND kind = 'observe'
-          AND state = 'done'
-          AND created_ms > ${sinceMs}
-          AND coalesce(json_extract(result, '$.terminal'), 'completed') IN ('completed', 'resolved', 'accepted')
-      `)
-  const newOccurrences = Number(newOccurrencesRow?.n ?? 0)
-
-  const recurringSignalsRow = db.get<{ n: number }>(sql`
-    SELECT count(DISTINCT e.occurrence_id) AS n
-    FROM rsi_capsule_revision r
-    JOIN rsi_family f ON f.id = r.family_id
-    JOIN json_each(r.spec_ref, '$.sourceOccurrenceIDs') j
-    JOIN rsi_friction_event e ON e.occurrence_id = j.value
-    WHERE r.scope_key = ${scopeKey}
-      AND f.bucket = 'hot'
-      AND r.state = 'eligible'
-      AND r.expires_ms > ${now}
-      AND e.kind IN (
-        'verified_error_recovery',
-        'verifier_rejection_recovery',
-        'repeat_execution',
-        'post_edit_correction',
-        'skill_contract_failure',
-        'prefix_cache_regression'
-      )
-  `)
-  const recurringSignals = Number(recurringSignalsRow?.n ?? 0)
-
-  const freshSignalsRow = isGlobal
-    ? db.get<{ n: number }>(sql`
-        SELECT count(DISTINCT e.occurrence_id) AS n
-        FROM rsi_friction_event e
-        JOIN project p ON p.id = e.project_id AND p.replay_run_id IS NULL
-        JOIN rsi_operation o
-          ON o.idem = e.occurrence_id
-         AND o.kind = 'observe'
-         AND o.scope_key = 'project:' || e.project_id
-        WHERE e.occurrence_id IS NOT NULL
-          AND o.created_ms > ${sinceMs}
-      `)
-    : db.get<{ n: number }>(sql`
-        SELECT count(DISTINCT e.occurrence_id) AS n
-        FROM rsi_friction_event e
-        JOIN rsi_operation o
-          ON o.idem = e.occurrence_id
-         AND o.kind = 'observe'
-         AND o.scope_key = ${scopeKey}
-        WHERE e.project_id = ${projectID}
-          AND e.occurrence_id IS NOT NULL
-          AND o.created_ms > ${sinceMs}
-      `)
-  const freshSignals = Number(freshSignalsRow?.n ?? 0)
-
-  let qualifyingProjects = newOccurrences > 0 ? 1 : 0
-  if (isGlobal) {
-    const topFreshCluster = db.get<{ projectCount: number }>(sql`
-      SELECT count(DISTINCT e.project_id) AS projectCount
-      FROM rsi_friction_event e
-      JOIN project p ON p.id = e.project_id AND p.replay_run_id IS NULL
-      JOIN rsi_operation o
-        ON o.idem = e.occurrence_id
-       AND o.kind = 'observe'
-       AND o.scope_key = 'project:' || e.project_id
-      WHERE e.occurrence_id IS NOT NULL
-      GROUP BY e.fingerprint
-      HAVING max(o.created_ms) > ${sinceMs}
-      ORDER BY count(DISTINCT e.project_id) DESC, count(DISTINCT e.occurrence_id) DESC
-      LIMIT 1
-    `)
-    qualifyingProjects = Number(topFreshCluster?.projectCount ?? 0)
-  }
+  const { newOccurrences, recurringSignals, freshSignals, qualifyingProjects } = db.get<{
+    newOccurrences: number
+    recurringSignals: number
+    freshSignals: number
+    qualifyingProjects: number
+  }>(sql`
+    WITH observed AS (
+      SELECT o.idem occurrence, p.id project, o.created_ms at_ms
+      FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
+      WHERE o.kind='observe' AND o.state='done' AND p.replay_run_id IS NULL
+        AND ${isGlobal ? sql`1` : sql`o.scope_key=${scopeKey}`}
+        AND json_extract(o.result,'$.terminal') IN ('completed','resolved','accepted')
+    ), signals AS (
+      SELECT o.occurrence, o.project, o.at_ms, e.fingerprint
+      FROM observed o JOIN rsi_friction_event e
+        ON e.occurrence_id=o.occurrence AND e.project_id=o.project
+      WHERE e.kind IN ('verified_error_recovery','verifier_rejection_recovery',
+        'repeat_execution','post_edit_correction','skill_contract_failure','prefix_cache_regression')
+    ), eligible AS (
+      SELECT DISTINCT j.value occurrence
+      FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
+      JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j
+      WHERE r.scope_key=${scopeKey} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${now}
+    )
+    SELECT (SELECT count(DISTINCT occurrence) FROM observed WHERE at_ms>${sinceMs}) newOccurrences,
+      (SELECT count(DISTINCT occurrence) FROM signals JOIN eligible USING(occurrence)) recurringSignals,
+      (SELECT count(DISTINCT occurrence) FROM signals WHERE at_ms>${sinceMs}) freshSignals,
+      ${
+        isGlobal
+          ? sql`(SELECT coalesce(max(n),0) FROM (
+        SELECT count(DISTINCT project) n FROM signals GROUP BY fingerprint HAVING max(at_ms)>${sinceMs}
+      ))`
+          : sql`EXISTS(SELECT 1 FROM observed WHERE at_ms>${sinceMs})`
+      } qualifyingProjects
+  `)!
 
   let reason: RsiTriggerReadinessReason = "ready"
   if (GenomeTreeCache.isFactoryMode()) reason = "factory_mode"
@@ -226,22 +179,8 @@ export function scheduleAutomaticEvolution(
   return { scheduled: scheduled ?? null, readiness }
 }
 
-// The observation and the source authorization may arrive in either order.
-// Automatic learning fires only after multi-occurrence volume, recurring signal
-// confidence, and scope cooldown thresholds are all satisfied.
-export function enqueueLearning(db: Database.TxOrDb, id: string, now?: number) {
-  const obs = db.get<{ opID: string; scope: string; projectID: string }>(sql`
-    SELECT o.id AS opID, o.scope_key AS scope, json_extract(o.request, '$.projectID') AS projectID
-    FROM rsi_operation o
-    WHERE o.kind = 'observe' AND o.idem = ${id}
-    LIMIT 1
-  `)
-  if (!obs || !obs.projectID) return null
-  return scheduleAutomaticEvolution(db, {
-    scope: "project",
-    projectID: obs.projectID,
-    mode: "crystallize",
-    correlationID: obs.opID,
-    now,
-  })
+// Either settlement or authorization can supply the final missing fact.
+// Run the decision after persisting that fact, before the transaction commits.
+export function enqueueLearning(db: Database.TxOrDb, projectID: string, correlationID: string, now?: number) {
+  return scheduleAutomaticEvolution(db, { scope: "project", projectID, mode: "crystallize", correlationID, now })
 }

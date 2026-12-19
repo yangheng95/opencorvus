@@ -9,7 +9,7 @@ import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
 import { RsiBudgetLedger } from "./budget-ledger"
 import { deployment, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
-import { assessAutoEvolutionTrigger } from "./learning-queue"
+import { assessAutoEvolutionTrigger, completedEvolutionCycle } from "./learning-queue"
 import { RsiOperationTable, RsiActivationTable } from "./rsi.sql"
 import { changedHookRisk, DeclarativeHooksFileSchema } from "@/hooks/matcher"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
@@ -29,6 +29,7 @@ import {
   GenomeRepositoryCorruptError,
   RsiGenerationItemSchema,
   RsiPointerSummarySchema,
+  triggerLimits,
   classifyGenomeAssetPath,
   rsiScopeKey,
   type GenomeManifest,
@@ -686,7 +687,7 @@ export namespace GenomeRepository {
       )
       const budget = RsiBudgetLedger.totals(db, { scopeKey, day: new Date().toISOString().slice(0, 10) })
       const stats = db.get<{ n: number; t: number }>(
-        sql`SELECT count(*) FILTER(WHERE kind='evolve') n,max(updated_ms) t FROM rsi_operation WHERE scope_key=${scopeKey}`,
+        sql`SELECT count(*) FILTER(WHERE ${completedEvolutionCycle}) n,max(updated_ms) t FROM rsi_operation WHERE scope_key=${scopeKey}`,
       )!
       const health = healthStats(db, current.activationID)
       return RsiPointerSummarySchema.parse({
@@ -705,6 +706,7 @@ export namespace GenomeRepository {
         autoEvolveEnabled: row.policy.autoEvolveEnabled,
         projectAutoActivation: row.policy.projectAutoActivation === true,
         allowBuiltinToolEvolution: row.policy.allowBuiltinToolEvolution === true,
+        triggerLimits,
         triggerPolicy: resolveTriggerPolicy(row.policy as unknown as OperatorPolicy),
         triggerReadiness: assessAutoEvolutionTrigger(db, scopeKey),
         dailyBudgetUsd: row.daily_micro / 1e6,

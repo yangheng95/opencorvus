@@ -1,5 +1,4 @@
 import { releaseRequirements } from "./operator-policy"
-import { enqueueLearning } from "./learning-queue"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
 import { RsiDomainError, rsiScopeKey, type RsiEvalBucket, type RsiScope } from "./types"
@@ -377,7 +376,7 @@ export namespace EvalBank {
       sql`UPDATE rsi_capsule_revision SET state='retired' WHERE family_id=${capsule.familyID} AND scope_key=${capsule.scopeKey} AND state='eligible'`,
     )
     db.run(sql`UPDATE rsi_capsule_revision SET state='eligible' WHERE id=${id}`)
-    if (capsule.bucket === "hot") for (const source of capsule.sourceOccurrenceIDs) enqueueLearning(db, source)
+    return capsule
   }
   export function retire(db: Database.TxOrDb, id: string) {
     db.run(sql`UPDATE rsi_capsule_revision SET state='retired' WHERE id=${id}`)

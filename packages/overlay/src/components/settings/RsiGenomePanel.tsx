@@ -412,6 +412,13 @@ function reasonLabel(reason: string) {
   }
 }
 
+const triggerFields = [
+  { key: "minOccurrences", label: "rsi.policy.trigger_min_occurrences", control: "rsi-trigger-min-occurrences" },
+  { key: "minSignals", label: "rsi.policy.trigger_min_signals", control: "rsi-trigger-min-signals" },
+  { key: "cooldownHours", label: "rsi.policy.trigger_cooldown_hours", control: "rsi-trigger-cooldown-hours" },
+] as const
+type TriggerKey = (typeof triggerFields)[number]["key"]
+
 function triggerReadinessTone(reason: string): BadgeTone {
   switch (reason) {
     case "ready":
@@ -503,7 +510,7 @@ export default function RsiGenomePanel() {
   const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
   const budgetKey = () => draftKey(view(0), "dailyBudgetUsd")
   const [triggerDrafts, setTriggerDrafts] = createStore<
-    Record<string, { minOccurrences?: string; minSignals?: string; cooldownHours?: string } | undefined>
+    Record<string, Partial<Record<TriggerKey, string>> | undefined>
   >({})
   const triggerKey = () => draftKey(view(0), "triggerPolicy")
   const usd = createMemo(
@@ -653,22 +660,21 @@ export default function RsiGenomePanel() {
     if (Number.isFinite(amount)) return amount
   })
 
+  function triggerText(key: TriggerKey) {
+    return triggerDrafts[triggerKey()]?.[key] ?? String(activePointer()!.triggerPolicy[key])
+  }
+  function triggerAmount(key: TriggerKey) {
+    const bounds = activePointer()!.triggerLimits
+    const raw = triggerText(key).trim()
+    if (!/^\d+$/.test(raw)) return
+    const n = Number(raw)
+    if (Number.isSafeInteger(n) && n >= bounds.minimum[key] && n <= bounds.maximum[key]) return n
+  }
   const triggerValues = createMemo(() => {
-    const pointer = activePointer()
-    if (!pointer) return
-    const draft = triggerDrafts[triggerKey()]
-    const rawOcc = (draft?.minOccurrences ?? String(pointer.triggerPolicy.minOccurrences)).trim()
-    const rawSig = (draft?.minSignals ?? String(pointer.triggerPolicy.minSignals)).trim()
-    const rawCd = (draft?.cooldownHours ?? String(pointer.triggerPolicy.cooldownHours)).trim()
-    const parseIntStrict = (v: string, min: number, max: number) => {
-      if (!/^\d+$/.test(v)) return
-      const n = Number(v)
-      if (!Number.isSafeInteger(n) || n < min || n > max) return
-      return n
-    }
-    const minOccurrences = parseIntStrict(rawOcc, 3, 200)
-    const minSignals = parseIntStrict(rawSig, 2, 100)
-    const cooldownHours = parseIntStrict(rawCd, 1, 168)
+    if (!activePointer()) return
+    const minOccurrences = triggerAmount("minOccurrences")
+    const minSignals = triggerAmount("minSignals")
+    const cooldownHours = triggerAmount("cooldownHours")
     if (minOccurrences === undefined || minSignals === undefined || cooldownHours === undefined) return
     return { minOccurrences, minSignals, cooldownHours }
   })
@@ -1240,7 +1246,9 @@ export default function RsiGenomePanel() {
                 <article class="rsi-kpi-card">
                   <div class="rsi-kpi-card__head">
                     <span class="rsi-genome-stat-label">{t("rsi.inventory.title")}</span>
-                    <Badge tone="neutral">{t("rsi.pointer.cycles", { count: pointer().cycleCounter })}</Badge>
+                    <Badge tone="neutral">
+                      {t("rsi.pointer.cycles", { count: pointer().cycleCounter.toLocaleString(localeTag()) })}
+                    </Badge>
                   </div>
                   <div class="rsi-kpi-card__value">
                     <strong>{formatBytes(inventory().totalBytes)}</strong>
@@ -1258,9 +1266,7 @@ export default function RsiGenomePanel() {
                 <article class="rsi-kpi-card">
                   <div class="rsi-kpi-card__head">
                     <span class="rsi-genome-stat-label">{t("rsi.eval_bank.title")}</span>
-                    <Badge
-                      tone={data().evalBank.anchorHoldout + data().evalBank.oodHoldout > 0 ? "accent" : "neutral"}
-                    >
+                    <Badge tone={data().evalBank.anchorHoldout + data().evalBank.oodHoldout > 0 ? "accent" : "neutral"}>
                       {data().evalBank.anchorHoldout + data().evalBank.oodHoldout > 0
                         ? t("rsi.eval_bank.holdout_shielded")
                         : t("rsi.eval_bank.holdout_empty")}
@@ -1355,10 +1361,7 @@ export default function RsiGenomePanel() {
                           }
                         >
                           {(nextAt) => (
-                            <span>
-                              {" "}
-                              · {t("rsi.trigger.next_eligible", { when: formatTimestamp(nextAt()) })}
-                            </span>
+                            <span> · {t("rsi.trigger.next_eligible", { when: formatTimestamp(nextAt()) })}</span>
                           )}
                         </Show>
                       </span>
@@ -1367,68 +1370,29 @@ export default function RsiGenomePanel() {
                     actions={
                       <div class="rsi-trigger-controls">
                         <div class="rsi-trigger-fields">
-                          <label class="rsi-trigger-field">
-                            <span>{t("rsi.policy.trigger_min_occurrences")}</span>
-                            <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerValues() === undefined}>
-                              <TextField.Input
-                                inputMode="numeric"
-                                disabled={busyAction() === "save-trigger-policy"}
-                                value={
-                                  triggerDrafts[triggerKey()]?.minOccurrences ??
-                                  String(pointer().triggerPolicy.minOccurrences)
-                                }
-                                aria-label={t("rsi.policy.trigger_min_occurrences")}
-                                data-ui="rsi-trigger-min-occurrences"
-                                onInput={(e) =>
-                                  setTriggerDrafts(triggerKey(), {
-                                    ...triggerDrafts[triggerKey()],
-                                    minOccurrences: e.currentTarget.value,
-                                  })
-                                }
-                              />
-                            </TextField.Root>
-                          </label>
-                          <label class="rsi-trigger-field">
-                            <span>{t("rsi.policy.trigger_min_signals")}</span>
-                            <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerValues() === undefined}>
-                              <TextField.Input
-                                inputMode="numeric"
-                                disabled={busyAction() === "save-trigger-policy"}
-                                value={
-                                  triggerDrafts[triggerKey()]?.minSignals ?? String(pointer().triggerPolicy.minSignals)
-                                }
-                                aria-label={t("rsi.policy.trigger_min_signals")}
-                                data-ui="rsi-trigger-min-signals"
-                                onInput={(e) =>
-                                  setTriggerDrafts(triggerKey(), {
-                                    ...triggerDrafts[triggerKey()],
-                                    minSignals: e.currentTarget.value,
-                                  })
-                                }
-                              />
-                            </TextField.Root>
-                          </label>
-                          <label class="rsi-trigger-field">
-                            <span>{t("rsi.policy.trigger_cooldown_hours")}</span>
-                            <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerValues() === undefined}>
-                              <TextField.Input
-                                inputMode="numeric"
-                                disabled={busyAction() === "save-trigger-policy"}
-                                value={
-                                  triggerDrafts[triggerKey()]?.cooldownHours ??
-                                  String(pointer().triggerPolicy.cooldownHours)
-                                }
-                                aria-label={t("rsi.policy.trigger_cooldown_hours")}
-                                data-ui="rsi-trigger-cooldown-hours"
-                                onInput={(e) =>
-                                  setTriggerDrafts(triggerKey(), {
-                                    ...triggerDrafts[triggerKey()],
-                                    cooldownHours: e.currentTarget.value,
-                                  })
-                                }
-                              />
-                            </TextField.Root>
-                          </label>
+                          <For each={triggerFields}>
+                            {(field) => (
+                              <label class="rsi-trigger-field">
+                                <span>{t(field.label)}</span>
+                                <TextField.Root
+                                  size="sm"
+                                  class="rsi-trigger-input"
+                                  invalid={triggerAmount(field.key) === undefined}
+                                >
+                                  <TextField.Input
+                                    inputMode="numeric"
+                                    disabled={busyAction() === "save-trigger-policy"}
+                                    value={triggerText(field.key)}
+                                    aria-label={t(field.label)}
+                                    data-ui={field.control}
+                                    onInput={(e) =>
+                                      setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })
+                                    }
+                                  />
+                                </TextField.Root>
+                              </label>
+                            )}
+                          </For>
                           <Button
                             type="button"
                             size="sm"
@@ -1455,11 +1419,19 @@ export default function RsiGenomePanel() {
                             {t("common.save")}
                           </Button>
                         </div>
-                        <Show when={triggerValues() === undefined}>
-                          <span class="rsi-qualify-error" role="alert">
-                            {t("rsi.policy.trigger_invalid")}
-                          </span>
-                        </Show>
+                        <For each={triggerFields}>
+                          {(field) => (
+                            <Show when={triggerAmount(field.key) === undefined}>
+                              <span class="rsi-qualify-error" role="alert">
+                                {t("rsi.policy.trigger_invalid", {
+                                  field: t(field.label),
+                                  minimum: pointer().triggerLimits.minimum[field.key].toLocaleString(localeTag()),
+                                  maximum: pointer().triggerLimits.maximum[field.key].toLocaleString(localeTag()),
+                                })}
+                              </span>
+                            </Show>
+                          )}
+                        </For>
                       </div>
                     }
                   />

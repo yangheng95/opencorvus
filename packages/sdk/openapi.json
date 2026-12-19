@@ -54252,6 +54252,22 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "triggerLimits": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "maximum": {
+                              "$ref": "#/components/schemas/RsiTriggerPolicy"
+                            },
+                            "minimum": {
+                              "$ref": "#/components/schemas/RsiTriggerPolicy"
+                            }
+                          },
+                          "required": [
+                            "minimum",
+                            "maximum"
+                          ],
+                          "type": "object"
+                        },
                         "triggerPolicy": {
                           "$ref": "#/components/schemas/RsiTriggerPolicy"
                         },
@@ -54280,6 +54296,7 @@
                         "projectAutoActivation",
                         "allowBuiltinToolEvolution",
                         "triggerPolicy",
+                        "triggerLimits",
                         "triggerReadiness",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
@@ -54527,6 +54544,22 @@
                               "minimum": -9007199254740991,
                               "type": "integer"
                             },
+                            "triggerLimits": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maximum": {
+                                  "$ref": "#/components/schemas/RsiTriggerPolicy"
+                                },
+                                "minimum": {
+                                  "$ref": "#/components/schemas/RsiTriggerPolicy"
+                                }
+                              },
+                              "required": [
+                                "minimum",
+                                "maximum"
+                              ],
+                              "type": "object"
+                            },
                             "triggerPolicy": {
                               "$ref": "#/components/schemas/RsiTriggerPolicy"
                             },
@@ -54555,6 +54588,7 @@
                             "projectAutoActivation",
                             "allowBuiltinToolEvolution",
                             "triggerPolicy",
+                            "triggerLimits",
                             "triggerReadiness",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
@@ -64716,6 +64750,22 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "triggerLimits": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "maximum": {
+                              "$ref": "#/components/schemas/RsiTriggerPolicy"
+                            },
+                            "minimum": {
+                              "$ref": "#/components/schemas/RsiTriggerPolicy"
+                            }
+                          },
+                          "required": [
+                            "minimum",
+                            "maximum"
+                          ],
+                          "type": "object"
+                        },
                         "triggerPolicy": {
                           "$ref": "#/components/schemas/RsiTriggerPolicy"
                         },
@@ -64744,6 +64794,7 @@
                         "projectAutoActivation",
                         "allowBuiltinToolEvolution",
                         "triggerPolicy",
+                        "triggerLimits",
                         "triggerReadiness",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
@@ -64991,6 +65042,22 @@
                               "minimum": -9007199254740991,
                               "type": "integer"
                             },
+                            "triggerLimits": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maximum": {
+                                  "$ref": "#/components/schemas/RsiTriggerPolicy"
+                                },
+                                "minimum": {
+                                  "$ref": "#/components/schemas/RsiTriggerPolicy"
+                                }
+                              },
+                              "required": [
+                                "minimum",
+                                "maximum"
+                              ],
+                              "type": "object"
+                            },
                             "triggerPolicy": {
                               "$ref": "#/components/schemas/RsiTriggerPolicy"
                             },
@@ -65019,6 +65086,7 @@
                             "projectAutoActivation",
                             "allowBuiltinToolEvolution",
                             "triggerPolicy",
+                            "triggerLimits",
                             "triggerReadiness",
                             "dailyBudgetUsd",
                             "spentTodayUsd",

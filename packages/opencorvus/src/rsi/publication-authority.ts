@@ -1,3 +1,4 @@
+import { enqueueLearning } from "./learning-queue"
 import { automaticProjectBenefit } from "./generalization"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { evaluateMeta, metaQualified } from "./meta-evaluation"
@@ -486,11 +487,13 @@ export namespace RsiPublicationAuthority {
       )
       return publish(ctx, (db) => {
         checkBasis(db, basis)
-        if (experiment.purpose === "qualification" && result.state === "passed")
-          EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!)
+        const qualified = experiment.purpose === "qualification" && result.state === "passed"
+          ? EvalBank.calibrate(db, result.capsuleRevisionIDs[0]!) : undefined
         Store.finish(db, op, result.state === "passed" ? "done" : "rejected", result.reason ?? result.state, {
           details: { ...result },
         })
+        if (scope.scope === "project" && scope.projectID && qualified?.bucket === "hot")
+          enqueueLearning(db, scope.projectID, operationID)
       })
     }
     const resumed =

@@ -392,6 +392,11 @@ export const RsiTriggerPolicySchema = z
   .meta({ ref: "RsiTriggerPolicy" })
 export type RsiTriggerPolicy = z.infer<typeof RsiTriggerPolicySchema>
 
+export const triggerLimits = Object.freeze({
+  minimum: Object.freeze({ minOccurrences: 3, minSignals: 2, cooldownHours: 1 }),
+  maximum: Object.freeze({ minOccurrences: 200, minSignals: 100, cooldownHours: 168 }),
+})
+
 export const RsiTriggerReadinessReasonSchema = z.enum([
   "ready",
   "auto_evolve_disabled",
@@ -442,6 +447,7 @@ export const RsiPointerSummarySchema = z
     projectAutoActivation: z.boolean(),
     allowBuiltinToolEvolution: z.boolean(),
     triggerPolicy: RsiTriggerPolicySchema,
+    triggerLimits: z.strictObject({ minimum: RsiTriggerPolicySchema, maximum: RsiTriggerPolicySchema }),
     triggerReadiness: RsiTriggerReadinessSchema,
     dailyBudgetUsd: z.number().nonnegative(),
     spentTodayUsd: z.number().nonnegative(),
@@ -845,9 +851,9 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   autoEvolveEnabled: z.boolean().optional(),
   projectAutoActivation: z.boolean().optional(),
   allowBuiltinToolEvolution: z.boolean().optional(),
-  minTriggerOccurrences: z.number().int().min(0).max(200).optional(),
-  minTriggerSignals: z.number().int().min(0).max(100).optional(),
-  cooldownHours: z.number().int().min(0).max(168).optional(),
+  minTriggerOccurrences: z.number().int().min(0).max(triggerLimits.maximum.minOccurrences).optional(),
+  minTriggerSignals: z.number().int().min(0).max(triggerLimits.maximum.minSignals).optional(),
+  cooldownHours: z.number().int().min(0).max(triggerLimits.maximum.cooldownHours).optional(),
   dailyBudgetUsd: limit.optional(),
   operationLimitUsd: limit.nullable().optional(),
   planLimitUsd: limit.nullable().optional(),

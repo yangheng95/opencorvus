@@ -127,7 +127,25 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
   const t0 = Date.now()
   const expiresAt = t0 + 86_400_000
 
-  // 1 occurrence + 1 friction signal is strictly below threshold.
+  // A terminal observation must explicitly establish a successful outcome.
+  Database.immediateTransaction((db) => {
+    for (const [occurrenceID, terminal] of [
+      ["stopped", "cancelled"],
+      ["unknown", null],
+    ] as const) {
+      seedObservation(db, {
+        projectID: idA,
+        occurrenceID,
+        kind: "task",
+        createdAt: t0,
+        friction: { fingerprint: "fp-build-err", kind: "verified_error_recovery" },
+      })
+      db.run(
+        sql`UPDATE rsi_operation SET result=${JSON.stringify({ terminal })} WHERE scope_key=${scopeA} AND idem=${occurrenceID}`,
+      )
+    }
+  })
+  // 1 successful occurrence + 1 friction signal is below threshold.
   Database.immediateTransaction((db) => {
     seedObservation(db, {
       projectID: idA,
@@ -138,8 +156,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
       hotCapsule: { scopeKey: scopeA, familyID: "fam-a-1", expiresAt },
     })
   })
-  const afterOne = Database.use((db) => enqueueLearning(db, "occ-1", t0 + 1000))
-  expect(afterOne?.scheduled).toBeNull()
+  const afterOne = Database.use((db) => enqueueLearning(db, idA, "obs-1", t0 + 1000))
   expect(afterOne?.readiness).toMatchObject({
     ready: false,
     reason: "insufficient_occurrences",
@@ -188,7 +205,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
   })
 
   const triggerTime = t0 + 9000
-  const triggered = Database.immediateTransaction((db) => enqueueLearning(db, "occ-7", triggerTime))
+  const triggered = Database.immediateTransaction((db) => enqueueLearning(db, idA, "obs-7", triggerTime))
   expect(triggered?.readiness).toMatchObject({
     ready: true,
     reason: "ready",
@@ -201,7 +218,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
     state: "queued",
     scope_key: scopeA,
   })
-  // Multi-run automatic crystallization must NOT pin to a single sessionID or occurrenceID.
+  // The automatic request addresses the full project evidence set.
   expect(triggered?.scheduled?.request).toEqual({
     scope: "project",
     projectID: idA,
@@ -213,8 +230,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
   })
 
   // Concurrent / repeat settlement while queued is blocked as operation_in_flight.
-  const whileInFlight = Database.immediateTransaction((db) => enqueueLearning(db, "occ-7", triggerTime + 500))
-  expect(whileInFlight?.scheduled).toBeNull()
+  const whileInFlight = Database.immediateTransaction((db) => enqueueLearning(db, idA, "obs-7", triggerTime + 500))
   expect(whileInFlight?.readiness).toMatchObject({
     ready: false,
     reason: "operation_in_flight",
@@ -222,7 +238,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
 
   // Settle automatic op and verify cooldown window + project B isolation.
   Database.immediateTransaction((db) => {
-    db.run(sql`UPDATE rsi_operation SET state = 'done', phase = 'done' WHERE id = ${triggered!.scheduled!.id}`)
+    db.run(sql`UPDATE rsi_operation SET state = 'noop', phase = 'noop' WHERE id = ${triggered!.scheduled!.id}`)
   })
   const duringCooldown = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + HOUR_MS }))
   expect(duringCooldown).toMatchObject({
@@ -240,6 +256,11 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
     lastAutoEvolutionAt: null,
   })
 
+  Database.immediateTransaction((db) => {
+    db.run(sql`INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+      VALUES(${crypto.randomUUID()},${scopeA},'calibration','qualification-only','evolve','{"mode":"qualify"}','done','done',${t0},${t0},${t0})`)
+  })
+  expect(GenomeRepository.getPointerSync("project", idA)?.cycleCounter).toBe(1)
   // After cooldown expires with zero new runtime observations, still waits for new runs.
   const postCooldownIdle = Database.use((db) =>
     assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + 7 * HOUR_MS }),
@@ -270,9 +291,7 @@ test("automatic learning requires multi-occurrence volume, multi-run signal conf
       })
       .run()
   })
-  const whileStaged = Database.use((db) =>
-    assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + 8 * HOUR_MS }),
-  )
+  const whileStaged = Database.use((db) => assessAutoEvolutionTrigger(db, scopeA, { now: triggerTime + 8 * HOUR_MS }))
   expect(whileStaged).toMatchObject({
     ready: false,
     reason: "staged_approval_pending",
@@ -357,6 +376,10 @@ test("global automatic evolution ignores stale historical clusters and requires 
 
 test("trigger policy enforces Kernel floors and persists valid operator cadence settings", async () => {
   const initial = await GenomeRepository.ensureInitialized({ scope: "global" })
+  expect(initial.triggerLimits).toEqual({
+    minimum: { minOccurrences: 3, minSignals: 2, cooldownHours: 1 },
+    maximum: { minOccurrences: 200, minSignals: 100, cooldownHours: 168 },
+  })
   expect(initial.triggerPolicy).toEqual({ minOccurrences: 5, minSignals: 3, cooldownHours: 6 })
   expect(initial.triggerReadiness).toMatchObject({
     ready: false,

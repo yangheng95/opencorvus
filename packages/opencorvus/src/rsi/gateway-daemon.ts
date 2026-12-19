@@ -13,7 +13,7 @@ import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
 import { evolutionLimits, pointer } from "./operator-policy"
-import { assessAutoEvolutionTrigger, scheduleAutomaticEvolution } from "./learning-queue"
+import { assessAutoEvolutionTrigger, completedEvolutionCycle, scheduleAutomaticEvolution } from "./learning-queue"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
@@ -116,11 +116,10 @@ export namespace GatewayRsiDaemon {
     const scopes = Database.use((db) =>
       db.all<{ key: string; projectID: string | null; cycles: number }>(querySQL`
       SELECT p.scope_key key,p.project_id projectID,count(*) cycles FROM rsi_genome_pointer p
-      JOIN rsi_operation o ON o.scope_key=p.scope_key
+      JOIN rsi_operation ON rsi_operation.scope_key=p.scope_key
       LEFT JOIN project pr ON pr.id=p.project_id
       WHERE json_extract(p.policy,'$.autoEvolveEnabled')=1 AND pr.replay_run_id IS NULL
-      AND o.kind='evolve' AND json_extract(o.request,'$.mode') IN ('evolve','crystallize')
-      AND o.state IN ('activated','promoted','noop','rejected') GROUP BY p.scope_key`),
+      AND ${completedEvolutionCycle} GROUP BY p.scope_key`),
     )
     for (const { key, projectID, cycles } of scopes) {
       const scope = projectID ? "project" : "global"

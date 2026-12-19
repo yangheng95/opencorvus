@@ -16985,6 +16985,10 @@ export type GatewayRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerLimits: {
+        maximum: RsiTriggerPolicy
+        minimum: RsiTriggerPolicy
+      }
       triggerPolicy: RsiTriggerPolicy
       triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
@@ -17047,6 +17051,10 @@ export type GatewayRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerLimits: {
+        maximum: RsiTriggerPolicy
+        minimum: RsiTriggerPolicy
+      }
       triggerPolicy: RsiTriggerPolicy
       triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
@@ -20331,6 +20339,10 @@ export type GlobalRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerLimits: {
+        maximum: RsiTriggerPolicy
+        minimum: RsiTriggerPolicy
+      }
       triggerPolicy: RsiTriggerPolicy
       triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
@@ -20393,6 +20405,10 @@ export type GlobalRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerLimits: {
+        maximum: RsiTriggerPolicy
+        minimum: RsiTriggerPolicy
+      }
       triggerPolicy: RsiTriggerPolicy
       triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
