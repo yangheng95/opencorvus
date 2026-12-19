@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [自进化能否改善未见任务表现的预注册对照实验](2026-12-19-rsi-learning-study.md)
+
 - [Platform Bug #13 超长对话水合与交互性能](2026-12-19-ultra-long-conversation-ui-hydration-perf.md)
 
 - [Gateway 中枢可配置时间窗经验梳理与按需发起进化架构方案](2026-12-19-rsi-gateway-window-curation.md)
