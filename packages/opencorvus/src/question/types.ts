@@ -1,6 +1,8 @@
 import z from "zod"
 import { Identifier } from "@/id/id"
 
+export const QUESTION_UNAVAILABLE = "QuestionUnavailableError"
+
 /**
  * Pure zod schemas for question data shapes — extracted from
  * `question/index.ts` so that consumers who only need the schemas (e.g.

@@ -3,7 +3,7 @@ import { Database, sql } from "@/storage/db"
 import { Sandbox } from "@/sandbox"
 import { EffectiveGenome } from "./effective-genome"
 import { coordinate } from "./replay-coordination"
-import { type ReplayReceipt, type FrozenPlan, type Run } from "./evaluation-plan"
+import { EvaluationPlan, type ReplayReceipt, type FrozenPlan, type Run } from "./evaluation-plan"
 import type { CapsuleRevision } from "./eval-bank"
 import { RsiDomainError } from "./types"
 import { verifyWorkspace } from "./verifiers/workspace"
@@ -11,6 +11,7 @@ import { verifyMicroTool } from "./verifiers/micro-tool"
 import { verifyRubric } from "./verifiers/rubric"
 import type { Message } from "@/session/message"
 import { CapabilityRules } from "@/capability/rules"
+import { QUESTION_UNAVAILABLE } from "@/question/types"
 import type { PrefixMeasurement } from "./invariant-verifier"
 
 // A durable reply can be delivered while its physical loop is still on
@@ -45,6 +46,18 @@ async function settleReplaySessions(runID: string) {
 }
 
 export namespace ReplayHarness {
+  // The task or mission can delegate the question to another session. Bind
+  // the evidence to the whole isolated run, including those children.
+  function unavailableInput(db: Database.TxOrDb, runID: string) {
+    return db.get<{ sessionID: string; requestID: string; outcomeID: string }>(sql`
+      SELECT s.id sessionID, q.id requestID, o.id outcomeID
+      FROM project p JOIN session s ON s.project_id=p.id JOIN message m ON m.session_id=s.id
+      JOIN tool_part_request q ON q.message_id=m.id JOIN tool_part_outcome o ON o.request_part_id=q.id
+      WHERE p.replay_run_id=${runID} AND json_extract(o.data,'$.outcome')='failed'
+        AND json_extract(o.data,'$.failure.name')=${QUESTION_UNAVAILABLE}
+      ORDER BY o.time_created,o.id LIMIT 1`)
+  }
+
   export function assertIsolation(root: string) {
     const report = Sandbox.describeEnforcement(Sandbox.replayPolicy(root))
     if (
@@ -134,7 +147,26 @@ export namespace ReplayHarness {
                 const transcript = await Session.messages({ sessionID: sessionID })
                 const tools = transcript.flatMap((m) => m.parts.filter((p): p is Message.ToolPart => p.type === "tool"))
                 const final = await workspace.finish()
+                const evidence = {
+                  executionSessionID: sessionID,
+                  transcriptRef: sessionID,
+                  toolOutcomeRefs: tools.map((t) => t.id),
+                  microTools: microToolExposure(plan.basis, genome, tools),
+                  skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionID, tools)),
+                  coordination,
+                  ...final,
+                }
                 const spec = capsule.verifier
+                if (spec.kind === "workspace") {
+                  const question = Database.use((db) => unavailableInput(db, row.id))
+                  if (question)
+                    return {
+                      ...evidence,
+                      result: "infra",
+                      reason: EvaluationPlan.inputUnavailable,
+                      verificationRef: { checker: "interaction", ...question },
+                    }
+                }
                 const verification =
                   spec.kind === "workspace"
                     ? await verifyWorkspace(root, spec)
@@ -159,15 +191,9 @@ export namespace ReplayHarness {
                     .map((r) => JSON.parse(r.payload) as PrefixMeasurement),
                 )
                 return {
-                  microTools: microToolExposure(plan.basis, genome, tools),
-                  skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionID, tools)),
-                  coordination,
-                  executionSessionID: sessionID,
-                  transcriptRef: sessionID,
-                  toolOutcomeRefs: tools.map((t) => t.id),
+                  ...evidence,
                   verificationRef: verification,
                   prefixes,
-                  ...final,
                   result: verification.pass && (!coordination || coordination.accepted) ? "pass" : "fail",
                 }
               } finally {

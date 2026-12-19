@@ -11,6 +11,57 @@ import {
   schemaVersion,
 } from "../../src/storage/schema-migration"
 
+test("v20 upgrade separates unavailable input from genuine workspace failure evidence", async () => {
+  await using temp = await memoryDirectory()
+  const file = path.join(temp.path, "v20.sqlite")
+  const db = new SQLite(file)
+  try {
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; BEGIN")
+    for (const m of DATABASE_MIGRATIONS.slice(0, 20)) db.exec(m.ddl ?? m.sql!)
+    db.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=20;
+      INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms)
+        VALUES('op','global','one','one','evolve','{}','done','done',1,1,1);
+      INSERT INTO rsi_family VALUES('missing','hot'),('reproducible','hot');
+      INSERT INTO rsi_capsule_revision VALUES
+        ('a','global','missing',1,'{}','{"kind":"workspace"}','eligible',999),
+        ('b','global','reproducible',1,'{}','{"kind":"workspace"}','eligible',999);
+      INSERT INTO rsi_evaluation_plan VALUES('plan','op','qualification','{}',100,0,'passed');
+      INSERT INTO rsi_plan_member VALUES('plan','missing','a','{}',1),('plan','reproducible','b','{}',1);
+      INSERT INTO rsi_capsule_run VALUES
+        ('r1','plan','missing','base',1,1,'root','fail','{"result":"fail"}',1,10),
+        ('r2','plan','reproducible','base',1,1,NULL,'fail','{"result":"fail"}',1,10);
+      INSERT INTO project(id,generation,worktree,sandboxes,time_created,time_updated,replay_run_id)
+        VALUES('trial','${crypto.randomUUID()}','/trial','[]',1,1,'r1');
+      INSERT INTO session(id,project_id,slug,directory,title,version,kind,time_created,time_updated)
+        VALUES('root','trial','root','/trial','Original task','1','assistant',1,1),
+              ('child','trial','child','/trial','Worker','1','assistant',1,1);
+      INSERT INTO message(id,session_id,time_created,time_updated,data)
+        VALUES('m','child',1,1,'{"role":"assistant","time":{"created":1},"author":"work","agent":"work"}');
+      INSERT INTO tool_part_request(id,message_id,data,time_created)
+        VALUES('question','m','{"type":"tool-request","tool":"question","callID":"c","input":{},"time":{"start":2}}',2);
+      INSERT INTO tool_part_outcome(id,request_part_id,data,time_created)
+        VALUES('answer','question','{"outcome":"failed","failure":{"kind":"tool-execution","name":"QuestionUnavailableError","message":"Unavailable"},"time":{"end":3}}',3);
+      COMMIT`)
+    expect(upgrade(db, file)).toMatchObject({ from: 20, action: "migrated", backupPath: expect.any(String) })
+  } finally {
+    db.close()
+  }
+  const reopened = new SQLite(file)
+  try {
+    expect(upgrade(reopened, file).action).toBe("validated")
+    expect(reopened.query("SELECT id,state FROM rsi_capsule_revision ORDER BY id").all()).toEqual([
+      { id: "a", state: "quarantined" },
+      { id: "b", state: "eligible" },
+    ])
+    expect(reopened.query("SELECT state,evidence_ref FROM rsi_capsule_run WHERE id='r1'").get()).toEqual({
+      state: "fail",
+      evidence_ref: '{"result":"fail"}',
+    })
+  } finally {
+    reopened.close()
+  }
+})
+
 function upgrade(sqlite: SQLite, databasePath: string) {
   return migrateSchema({
     sqlite,

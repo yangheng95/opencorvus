@@ -11,7 +11,7 @@ import { inArray } from "drizzle-orm"
 import { Log } from "@/util/log"
 import z from "zod"
 import { values as objectValues } from "@/util/object"
-import { Answer as _Answer, Expiry as _Expiry, Info as _Info, Option as _Option, Request as _Request } from "./types"
+import { Answer as _Answer, Expiry as _Expiry, Info as _Info, Option as _Option, Request as _Request, QUESTION_UNAVAILABLE } from "./types"
 import type {
   Answer as _AnswerType,
   Expiry as _ExpiryType,
@@ -680,7 +680,7 @@ export namespace Question {
   export class UnavailableError extends Error {
     constructor() {
       super("No user is connected to answer questions in this session.")
-      this.name = "QuestionUnavailableError"
+      this.name = QUESTION_UNAVAILABLE
     }
   }
 

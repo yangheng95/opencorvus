@@ -88,6 +88,8 @@ export function reasonLabel(reason: string) {
       return t("rsi.reason.promotion")
     case "stable_failure_sample":
       return t("rsi.reason.stableFailure")
+    case "replay_input_unavailable":
+      return t("rsi.reason.inputUnavailable")
     case "passed":
       return t("rsi.reason.calibrated")
     case "insufficient_evidence":

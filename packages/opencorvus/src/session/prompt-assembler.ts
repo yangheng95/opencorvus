@@ -89,9 +89,6 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
     }
   })
 
-  const budget = SystemPrompt.replayBudget(executionSessionID)
-  if (budget) volatileCallerSystem.push(budget)
-
   const sideChatBlocks = await sideChatSystem(executionSessionID)
   const continuousGoalBlocks = goalContext.blocks
 

@@ -406,7 +406,13 @@ export namespace LLM {
         const result = streamText({
           reservationForStep: accounting ? (step) => reservations.get(step) : undefined,
           prepareStep: async (step) => {
-            const prepared = await input.prepareStep?.(step)
+            let prepared = await input.prepareStep?.(step)
+            // One streamed response can span multiple provider calls and worker
+            // handoffs. Rebuild only the volatile allowance for this exact step.
+            if (accounting?.runID && accounting.stepRoot && !HelperAgentRegistry.isID(input.agentID)) {
+              const blocks = SystemPrompt.replayStepInstructions(input.sessionID, prepared?.instructions ?? instructions)
+              if (blocks) prepared = { ...prepared, instructions: blocks }
+            }
             const activeTools = prepared?.activeTools
               ? Object.fromEntries(
                   prepared.activeTools

@@ -1,7 +1,7 @@
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { createHash } from "node:crypto"
 import os from "os"
-import { asSchema, jsonSchema, type Tool as AITool } from "ai"
+import { asSchema, jsonSchema, type Instructions, type SystemModelMessage, type Tool as AITool } from "ai"
 import z from "zod"
 import { Instance } from "../project/instance"
 import { ProjectInstanceContext, ProjectReplayContext } from "../project/instance-context"
@@ -283,18 +283,22 @@ export namespace SystemPrompt {
     ]
   }
 
-  export function replayBudget(sessionID?: string) {
-    if (!sessionID || !ProjectReplayContext.current()) return
+  export function replayStepInstructions(sessionID: string, instructions: Instructions | undefined) {
     const budget = RsiBudgetLedger.replayStepBudgetForSession(sessionID)
     if (!budget) return
     const seconds = Math.max(0, Math.floor((budget.deadlineMs - Date.now()) / 1000))
-    const available = budget.limit - budget.used
-    return [
+    const available = Math.max(0, budget.limit - budget.used)
+    const content = [
       `Shared replay budget: ${available} of ${budget.limit} model calls remaining including this request. At most ${Math.max(0, available - 1)} further calls after this response.`,
       "This root session, all its workers, retries and later wakes spend the same allowance. A worker's max_steps only caps its share.",
-      "Multiple tool calls in one response cost one model call. Reading the results and giving a final answer requires another call. Leave room for verification and final responses across the team.",
+      "Independent tool calls can share one response. Reading results and giving a final answer costs another call. Leave time for verification, handoff and final acceptance.",
       `Time remaining for the entire replay across all sessions and tasks: ${seconds} seconds.`,
     ].join(" ")
+    const blocks: SystemModelMessage[] = []
+    if (typeof instructions === "string") blocks.push({ role: "system", content: instructions })
+    else if (instructions) blocks.push(...(Array.isArray(instructions) ? instructions : [instructions]))
+    blocks.push({ role: "system", content })
+    return blocks
   }
 
   export async function environment(model: Provider.Model, opts?: { sessionID?: string; config?: Config.Info }) {

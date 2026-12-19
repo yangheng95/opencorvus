@@ -113,4 +113,26 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   },
   { version: 19, name: "Bind isolated replay projects to their durable run", sql: RSI_REPLAY_OWNERSHIP_V19_DDL },
   { version: 20, name: "Scope projection retention and peer change cursors", sql: BUS_RETENTION_V20_DDL },
+  {
+    version: 21,
+    name: "Quarantine workspace qualifications interrupted by unavailable user input",
+    sql: `
+      UPDATE rsi_capsule_revision SET state='quarantined'
+      WHERE state='eligible' AND json_extract(verifier_ref,'$.kind')='workspace'
+        AND id IN (
+          SELECT member.revision_id
+          FROM rsi_evaluation_plan plan
+          JOIN rsi_plan_member member ON member.plan_id=plan.id
+          JOIN rsi_capsule_run run ON run.plan_id=plan.id AND run.pair_id=member.pair_id
+          JOIN project p ON p.replay_run_id=run.id
+          JOIN session s ON s.project_id=p.id
+          JOIN message m ON m.session_id=s.id
+          JOIN tool_part_request q ON q.message_id=m.id
+          JOIN tool_part_outcome o ON o.request_part_id=q.id
+          WHERE plan.purpose='qualification' AND plan.state='passed' AND run.state IN ('pass','fail')
+            AND json_extract(o.data,'$.outcome')='failed'
+            AND json_extract(o.data,'$.failure.name')='QuestionUnavailableError'
+        );
+    `,
+  },
 ]

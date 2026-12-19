@@ -1,5 +1,4 @@
 import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
-import { ProjectReplayContext } from "../../src/project/instance-context"
 import { SystemPrompt } from "../../src/session/system"
 import { memoryDirectory, memorySession } from "../../src/memory/global-source"
 import { GlobalUserMemory } from "../../src/memory/global-user-memory"
@@ -18,6 +17,18 @@ import { RsiRecovery } from "../../src/rsi/recovery"
 import { RsiOperationStore, withRsiLease } from "../../src/rsi/operation-store"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 import type { ScopeRef } from "../../src/rsi/types"
+
+const freeQuote = {
+  providerID: "p",
+  modelID: "m",
+  apiModelID: "api",
+  priceRevision: "price",
+  maxInputTokens: 50,
+  maxOutputTokens: 10,
+  maxCacheReadTokens: 0,
+  maxCacheWriteTokens: 0,
+  maxMicroUsd: 0,
+}
 
 function execute(plan: FrozenPlan, signal: AbortSignal, run: Parameters<typeof EvaluationPlan.execute>[2]) {
   const operationID = plan.operationID
@@ -170,6 +181,30 @@ test("a shared family qualifies independently in global and project scopes", asy
     expect(active).toMatchObject({ id: plan.capsuleRevisionIDs[0], scopeKey: key, revision: 1 })
   }
 }, 30000)
+test("an unanswered offline clarification stops qualification as insufficient and preserves its evidence", async () => {
+  const plan = await seal(true)
+  const verificationRef = { checker: "interaction", requestID: "request", outcomeID: "outcome", sessionID: "child" }
+  expect(
+    await execute(plan, new AbortController().signal, async () => ({
+      result: "infra",
+      reason: EvaluationPlan.inputUnavailable,
+      verificationRef,
+    })),
+  ).toBe("insufficient")
+  Database.close()
+  Database.use((db) => {
+    expect(EvaluationPlan.outcome(db, plan)).toBe("insufficient")
+    expect(EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state).toBe("quarantined")
+    const first = EvaluationPlan.results(db, plan.id)[0]!
+    expect(JSON.parse(first.evidence_ref!)).toMatchObject({
+      result: "infra",
+      reason: "replay_input_unavailable",
+      verificationRef,
+    })
+    expect(() => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!)).toThrow("evaluation_incomplete")
+  })
+})
+
 test("a reproducible failed check with a proven transition retains all six failures", async () => {
   const plan = await seal(true)
   expect(
@@ -389,11 +424,16 @@ test("the global ledger and mission list page only registered projects, while ev
         limit: 1,
         deadlineMs: plan.deadlineMs,
       })
-      ProjectReplayContext.provide(isolated.path, run.id, () => {
-        const budget = SystemPrompt.replayBudget(other.id)
-        expect(budget).toContain("1 of 1 model calls remaining including this request. At most 0 further calls")
-        expect(budget).toMatch(/across all sessions and tasks: \d+ seconds/)
-      })
+      const instructions = [{ role: "system" as const, content: "Current task" }]
+      const firstStep = SystemPrompt.replayStepInstructions(other.id, instructions)!
+      expect(firstStep).toHaveLength(2)
+      expect(firstStep[0]).toEqual(instructions[0]!)
+      expect(firstStep[1]!.content).toContain("1 of 1 model calls remaining including this request. At most 0 further calls")
+      expect(firstStep[1]!.content).toMatch(/across all sessions and tasks: \d+ seconds/)
+      RsiBudgetLedger.reserve(RsiBudgetLedger.forSession(other.id)!, "worker", 1, freeQuote)
+      const nextStep = SystemPrompt.replayStepInstructions(other.id, instructions)!
+      expect(nextStep).toHaveLength(2)
+      expect(nextStep[1]!.content).toContain("0 of 1 model calls remaining")
     })
   })
   expect(() => RsiBudgetLedger.forSession(other.id)).toThrow("evaluation_incomplete")
@@ -419,17 +459,7 @@ test("the frozen step ceiling is shared by workers of a task even for a free mod
       stepRoot: "task",
       stopReplay,
     }
-    const price = {
-      providerID: "p",
-      modelID: "m",
-      apiModelID: "api",
-      priceRevision: "price",
-      maxInputTokens: 50,
-      maxOutputTokens: 10,
-      maxCacheReadTokens: 0,
-      maxCacheWriteTokens: 0,
-      maxMicroUsd: 0,
-    }
+    const price = freeQuote
     const initial = { used: 0, limit: 1, deadlineMs: plan.deadlineMs }
     expect(RsiBudgetLedger.replayStepBudget(ctx)).toEqual(initial)
     const held = RsiBudgetLedger.reserve(ctx, "orchestrator", 1, price)

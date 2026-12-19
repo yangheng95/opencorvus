@@ -15,7 +15,7 @@ import type { OperationContext } from "./operation-store"
 import { pointer } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
-export const verifierRevision = "4"
+export const verifierRevision = "5"
 type Tree = ReadonlyMap<string, string>
 export namespace RsiEvaluator {
   export async function evaluateGeneration(
@@ -163,14 +163,15 @@ export namespace RsiEvaluator {
         }
       }),
     )
-    const reason =
-      plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail")
-        ? "stable_failure_sample"
-        : state === "insufficient" && !intervention(plan, rows).complete
-          ? basis.effectiveModules.includes("micro_tool")
-            ? "micro_tool_intervention_unproven"
-            : "skill_intervention_unproven"
-          : rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
+    let reason: string | undefined
+    if (plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail"))
+      reason = "stable_failure_sample"
+    else if (state === "insufficient" && rows.some((r) => r.state === "infra")) reason = EvaluationPlan.inputUnavailable
+    else if (state === "insufficient" && !intervention(plan, rows).complete)
+      reason = basis.effectiveModules.includes("micro_tool")
+        ? "micro_tool_intervention_unproven"
+        : "skill_intervention_unproven"
+    else reason = rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
     return { reports, replayPlanID: plan.id, state, reason, capsuleRevisionIDs: plan.capsuleRevisionIDs }
   }
   export function qualifiedFamilies(db: Database.TxOrDb, operationID: string, planID: string, basis: GenerationBasis) {

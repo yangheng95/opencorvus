@@ -4903,6 +4903,7 @@
   "rsi.qualify.project": "授权给当前项目并验证",
   "rsi.qualify.global": "授权全局使用并验证",
   "rsi.reason.stableFailure": "样本可稳定复现。两侧任务均未完成，已保留为待改进样本。",
+  "rsi.reason.inputUnavailable": "回放中助手发起了提问，但无法获得用户答复。本次证据不足，未计作任务失败。",
   "rsi.reason.stepLimit": "已达到该任务的模型步数上限。编排、委派和重新唤醒共用此额度。",
   "rsi.reason.preparing": "正在准备评测。",
   "rsi.reason.evaluating": "正在执行回放，可展开查看各次结果。",

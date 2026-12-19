@@ -35,6 +35,7 @@ export interface FrozenPlan {
 }
 export interface Run {
   id: string
+  started_ms?: number | null
   arm: Arm
   pair_id: string
   rep: number
@@ -58,6 +59,8 @@ export interface ReplayReceipt {
   prefixes?: PrefixMeasurement[]
 }
 export namespace EvaluationPlan {
+  export const inputUnavailable = "replay_input_unavailable"
+
   export function repetitions(plan: Pick<FrozenPlan, "purpose" | "basis">, capsule: CapsuleRevision) {
     return plan.basis.effectiveTier >= 3 || plan.purpose === "meta" || capsule.state === "quarantined"
       ? KernelLimits.riskRepeats
@@ -147,8 +150,16 @@ export namespace EvaluationPlan {
   }
   export function outcome(db: Database.TxOrDb, plan: FrozenPlan, forced?: PlanOutcome): PlanOutcome {
     const rows = results(db, plan.id)
-    for (const state of ["cancelled", "timeout", "budget", "infra"] as const)
+    for (const state of ["cancelled", "timeout", "budget"] as const)
       if (forced === state || rows.some((r) => r.state === state)) return state
+    // Queued slots inherit the stop state but have no attempt or receipt.
+    const interrupted = rows.filter((r) => r.state === "infra" && r.started_ms != null)
+    if (forced === "infra" || interrupted.length) {
+      const missingInput = interrupted.every(
+        (r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason === inputUnavailable,
+      )
+      return interrupted.length && missingInput ? "insufficient" : "infra"
+    }
     const expected = db.get<{ n: number }>(
       sql`SELECT coalesce(sum(repeats*2),0) n FROM rsi_plan_member WHERE plan_id=${plan.id}`,
     )!.n
@@ -323,7 +334,11 @@ export namespace EvaluationPlan {
             sql`UPDATE rsi_capsule_run SET state=${receipt.result},ended_ms=${Date.now()},evidence_ref=${JSON.stringify({ ...receipt, costMicro: bill.cost })} WHERE id=${row.id}`,
           )
           db.run(sql`INSERT INTO rsi_evidence_edge VALUES(${plan.operationID},${id},'run',${row.id})`)
-          if (receipt.reason === "workspace_unreproducible") EvalBank.quarantine(db, capsule.id)
+          if (
+            receipt.reason === "workspace_unreproducible" ||
+            (plan.purpose === "qualification" && receipt.reason === inputUnavailable)
+          )
+            EvalBank.quarantine(db, capsule.id)
           if (receipt.result === "infra" && receipt.retryable && !stop && !bill.blocking && retry(db, id, row)) return
           if (receipt.result !== "pass" && receipt.result !== "fail") stop = receipt.result
         })
@@ -343,7 +358,7 @@ export namespace EvaluationPlan {
       const state = outcome(db, plan, terminal)
       if (terminal)
         db.run(
-          sql`UPDATE rsi_capsule_run SET state=${state},ended_ms=${Date.now()} WHERE plan_id=${id} AND state='queued'`,
+          sql`UPDATE rsi_capsule_run SET state=${state === "insufficient" ? terminal : state},ended_ms=${Date.now()} WHERE plan_id=${id} AND state='queued'`,
         )
       db.run(sql`UPDATE rsi_evaluation_plan SET state=${state} WHERE id=${id}`)
       return state

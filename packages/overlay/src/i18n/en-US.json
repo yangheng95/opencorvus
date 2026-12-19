@@ -4903,6 +4903,7 @@
   "rsi.qualify.project": "Authorize for this project and verify",
   "rsi.qualify.global": "Authorize for global use and verify",
   "rsi.reason.stableFailure": "The sample is reproducible. Both arms failed the task. It is retained for improvement.",
+  "rsi.reason.inputUnavailable": "The assistant asked a question during replay, but no user was available. There is too little evidence to score the task.",
   "rsi.reason.stepLimit": "This task reached its model step limit. Orchestration, delegated work and wake-ups share this limit.",
   "rsi.reason.preparing": "Preparing evaluation.",
   "rsi.reason.evaluating": "Replay in progress. Expand the plan for individual results.",
