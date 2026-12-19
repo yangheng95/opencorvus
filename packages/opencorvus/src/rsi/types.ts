@@ -398,6 +398,7 @@ export const RsiPointerSummarySchema = z
     consecutiveBootFailures: z.number().int().nonnegative(),
     activeCommitVerifiedRuns: z.number().int().nonnegative(),
     autoEvolveEnabled: z.boolean(),
+    projectAutoActivation: z.boolean(),
     dailyBudgetUsd: z.number().nonnegative(),
     spentTodayUsd: z.number().nonnegative(),
     reservedBudgetUsd: z.number().nonnegative(),
@@ -434,6 +435,9 @@ export type RsiFrictionCluster = z.infer<typeof RsiFrictionClusterSchema>
 
 export const RsiEvalBankSummarySchema = z
   .object({
+    assistedPerGroup: z.number().int().positive(),
+    automaticDevelopment: z.number().int().positive(),
+    automaticHoldout: z.number().int().positive(),
     hot: z.number().int().nonnegative(),
     anchorHoldout: z.number().int().nonnegative(),
     oodHoldout: z.number().int().nonnegative(),
@@ -795,6 +799,7 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   allowedModules: z.array(RsiAssetKindSchema).nonempty().optional(),
   minEvidence: z.number().int().positive().optional(),
   autoEvolveEnabled: z.boolean().optional(),
+  projectAutoActivation: z.boolean().optional(),
   dailyBudgetUsd: limit.optional(),
   operationLimitUsd: limit.nullable().optional(),
   planLimitUsd: limit.nullable().optional(),

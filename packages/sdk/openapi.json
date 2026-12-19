@@ -53932,6 +53932,21 @@
                           "minimum": 0,
                           "type": "integer"
                         },
+                        "assistedPerGroup": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "automaticDevelopment": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "automaticHoldout": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
                         "hot": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -53949,6 +53964,9 @@
                         }
                       },
                       "required": [
+                        "assistedPerGroup",
+                        "automaticDevelopment",
+                        "automaticHoldout",
                         "hot",
                         "anchorHoldout",
                         "oodHoldout",
@@ -54056,6 +54074,9 @@
                         "lastKnownGoodCommit": {
                           "type": "string"
                         },
+                        "projectAutoActivation": {
+                          "type": "boolean"
+                        },
                         "projectID": {
                           "type": [
                             "string",
@@ -54119,6 +54140,7 @@
                         "consecutiveBootFailures",
                         "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
+                        "projectAutoActivation",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
                         "reservedBudgetUsd",
@@ -54315,6 +54337,9 @@
                             "lastKnownGoodCommit": {
                               "type": "string"
                             },
+                            "projectAutoActivation": {
+                              "type": "boolean"
+                            },
                             "projectID": {
                               "type": [
                                 "string",
@@ -54378,6 +54403,7 @@
                             "consecutiveBootFailures",
                             "activeCommitVerifiedRuns",
                             "autoEvolveEnabled",
+                            "projectAutoActivation",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
                             "reservedBudgetUsd",
@@ -55224,6 +55250,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "projectAutoActivation": {
+                    "type": "boolean"
                   },
                   "projectID": {
                     "anyOf": [
@@ -64325,6 +64354,21 @@
                           "minimum": 0,
                           "type": "integer"
                         },
+                        "assistedPerGroup": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "automaticDevelopment": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "automaticHoldout": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
                         "hot": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -64342,6 +64386,9 @@
                         }
                       },
                       "required": [
+                        "assistedPerGroup",
+                        "automaticDevelopment",
+                        "automaticHoldout",
                         "hot",
                         "anchorHoldout",
                         "oodHoldout",
@@ -64449,6 +64496,9 @@
                         "lastKnownGoodCommit": {
                           "type": "string"
                         },
+                        "projectAutoActivation": {
+                          "type": "boolean"
+                        },
                         "projectID": {
                           "type": [
                             "string",
@@ -64512,6 +64562,7 @@
                         "consecutiveBootFailures",
                         "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
+                        "projectAutoActivation",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
                         "reservedBudgetUsd",
@@ -64708,6 +64759,9 @@
                             "lastKnownGoodCommit": {
                               "type": "string"
                             },
+                            "projectAutoActivation": {
+                              "type": "boolean"
+                            },
                             "projectID": {
                               "type": [
                                 "string",
@@ -64771,6 +64825,7 @@
                             "consecutiveBootFailures",
                             "activeCommitVerifiedRuns",
                             "autoEvolveEnabled",
+                            "projectAutoActivation",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
                             "reservedBudgetUsd",
@@ -65617,6 +65672,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "projectAutoActivation": {
+                    "type": "boolean"
                   },
                   "projectID": {
                     "anyOf": [

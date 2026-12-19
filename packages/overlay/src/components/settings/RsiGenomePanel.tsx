@@ -1231,7 +1231,9 @@ export default function RsiGenomePanel() {
                 <SettingsSurface>
                   <SettingsRow
                     title={t("rsi.policy.auto_evolve_label")}
-                    desc={t("rsi.policy.auto_evolve_description")}
+                    desc={t("rsi.policy.auto_evolve_description", {
+                      count: data().evalBank.assistedPerGroup.toLocaleString(localeTag()),
+                    })}
                     align="center"
                     actions={
                       <Switch
@@ -1251,6 +1253,29 @@ export default function RsiGenomePanel() {
                     }
                   />
 
+                  <Show when={pointer().scope === "project"}>
+                    <SettingsRow
+                      title={t("rsi.policy.projectActivation")}
+                      desc={t("rsi.policy.requirements", {
+                        development: data().evalBank.automaticDevelopment.toLocaleString(localeTag()),
+                        holdout: data().evalBank.automaticHoldout.toLocaleString(localeTag()),
+                      })}
+                      align="center"
+                      actions={
+                        <Switch
+                          checked={pointer().projectAutoActivation}
+                          disabled={!!busyAction() || !pointer().autoEvolveEnabled}
+                          ariaLabel={t("rsi.policy.projectActivation")}
+                          onChange={(checked) =>
+                            void runAction("project-activation", async () => {
+                              await updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked })
+                              return t("rsi.policy.saved")
+                            })
+                          }
+                        />
+                      }
+                    />
+                  </Show>
                   <SettingsRow
                     title={t("rsi.policy.daily_budget_label")}
                     desc={t("rsi.policy.daily_budget_description", {

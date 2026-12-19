@@ -21,14 +21,24 @@ export interface OperatorPolicy {
   allowedModules?: RsiAssetKind[]
   minEvidence?: number
   autoEvolveEnabled: boolean
+  projectAutoActivation?: boolean
   revision: number
   operationLimitMicro?: number | null
   planLimitMicro?: number | null
   gatewayDailyLimitMicro?: number | null
 }
+// Blueprint §4.3. A repetition is a measurement, never another family.
+export const releaseRequirements = Object.freeze({
+  assistedPerGroup: 10,
+  automaticDevelopment: 40,
+  automaticHoldout: 30,
+  minimumGain: 0.03,
+  maxCostGrowth: 0.05,
+  minimumSavings: 0.1,
+})
 export const evolutionLimits = Object.freeze({
   maxCost: 100_000 * 1e6,
-  minEvidence: 2,
+  minEvidence: releaseRequirements.assistedPerGroup * 2,
   allowedModules: Object.freeze([...RsiAssetKindSchema.options]),
   minProjects: 5,
 })
@@ -105,7 +115,16 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
   const policy = { ...row.policy, revision: row.policy.revision + 1 }
   if (input.allowedModules) policy.allowedModules = input.allowedModules
   if (input.minEvidence) policy.minEvidence = input.minEvidence
-  if (input.autoEvolveEnabled !== undefined) policy.autoEvolveEnabled = input.autoEvolveEnabled
+  if (input.projectAutoActivation !== undefined) {
+    if (input.scope !== "project") throw new RsiDomainError("operator_policy_denied")
+    if (input.projectAutoActivation) policy.projectAutoActivation = true
+    else delete policy.projectAutoActivation
+  }
+  if (input.autoEvolveEnabled !== undefined) {
+    policy.autoEvolveEnabled = input.autoEvolveEnabled
+    if (!input.autoEvolveEnabled) delete policy.projectAutoActivation
+  }
+  if (policy.projectAutoActivation && !policy.autoEvolveEnabled) throw new RsiDomainError("operator_policy_denied")
   if (input.gatewayDailyLimitUsd !== undefined && input.scope !== "global")
     throw new RsiDomainError("operator_policy_denied")
   for (const [field, value] of [

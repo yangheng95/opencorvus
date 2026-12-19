@@ -1,6 +1,6 @@
+import { automaticProjectBenefit } from "./generalization"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { evaluateMeta, metaQualified } from "./meta-evaluation"
-import { evolutionPolicy } from "./operator-policy"
 import { revertEdits } from "./revert"
 import { EffectiveGenome } from "./effective-genome"
 import { EvalBank } from "./eval-bank"
@@ -9,7 +9,7 @@ import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { Database, eq, sql } from "@/storage/db"
 import { RsiOperationStore as Store, withRsiLease, type OperationContext, type Command } from "./operation-store"
-import { assertDeployment, deployment, pointer, updatePolicy } from "./operator-policy"
+import { assertDeployment, deployment, pointer, updatePolicy, evolutionPolicy } from "./operator-policy"
 import {
   manualAssetEdits,
   prepareCandidate,
@@ -23,7 +23,6 @@ import {
   computeChangedAssets,
   createGitCommitPlumbing,
   totalTreeBytes,
-  diffGenomeTrees,
   buildDefaultVersionNotes,
   gitTreeOID,
 } from "./genome-repo"
@@ -603,7 +602,7 @@ export namespace RsiPublicationAuthority {
               evidenceRefs: [...proposal.evidenceRefs],
             },
             aggregate: { reports, review: changes.review },
-            unifiedDiff: diffGenomeTrees(active, candidate.tree),
+            inspection: candidate.inspection,
             abort: ctx.signal,
           })
         : { verdict: "skipped" as const })
@@ -663,7 +662,14 @@ export namespace RsiPublicationAuthority {
       Repo.verifyGitCommitReadable(scopeKey, repo_path, sha)
       if (gitTreeOID(repo_path, sha) !== basis.candidateTreeOID) throw new RsiDomainError("genome_corrupt")
       const eligible = decide(db, operationID, basis)
-      const stage = eligible && (scope.scope === "global" || basis.effectiveTier >= 3 || !policy.autoEvolveEnabled)
+      const automatic =
+        eligible &&
+        scope.scope === "project" &&
+        basis.effectiveTier <= 2 &&
+        policy.autoEvolveEnabled &&
+        policy.projectAutoActivation === true &&
+        automaticProjectBenefit(db, replayPlanID)
+      const stage = eligible && !automatic
       db.insert(Generation)
         .values({
           ...scope,

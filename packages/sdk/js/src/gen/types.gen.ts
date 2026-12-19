@@ -16908,6 +16908,9 @@ export type GatewayRsiOverviewResponses = {
     eliteCommits: Array<string>
     evalBank: {
       anchorHoldout: number
+      assistedPerGroup: number
+      automaticDevelopment: number
+      automaticHoldout: number
       hot: number
       oodHoldout: number
       total: number
@@ -16940,6 +16943,7 @@ export type GatewayRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -16998,6 +17002,7 @@ export type GatewayRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -17129,6 +17134,7 @@ export type GatewayRsiUpdatePolicyData = {
     minEvidence?: number
     operationLimitUsd?: number | null
     planLimitUsd?: number | null
+    projectAutoActivation?: boolean
     projectID: string | null
     scope: "global" | "project"
   }
@@ -20238,6 +20244,9 @@ export type GlobalRsiOverviewResponses = {
     eliteCommits: Array<string>
     evalBank: {
       anchorHoldout: number
+      assistedPerGroup: number
+      automaticDevelopment: number
+      automaticHoldout: number
       hot: number
       oodHoldout: number
       total: number
@@ -20270,6 +20279,7 @@ export type GlobalRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -20328,6 +20338,7 @@ export type GlobalRsiOverviewResponses = {
       deployment: RsiDeploymentRef
       factoryMode: boolean
       lastKnownGoodCommit: string
+      projectAutoActivation: boolean
       projectID: string | null
       repoPath: string
       reservedBudgetUsd: number
@@ -20459,6 +20470,7 @@ export type GlobalRsiUpdatePolicyData = {
     minEvidence?: number
     operationLimitUsd?: number | null
     planLimitUsd?: number | null
+    projectAutoActivation?: boolean
     projectID: string | null
     scope: "global" | "project"
   }

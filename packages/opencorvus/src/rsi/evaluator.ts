@@ -1,6 +1,6 @@
 import { intervention } from "./skill-exposure"
 import { isDeepStrictEqual } from "node:util"
-import { globalEvidence } from "./generalization"
+import { assistedCoverage, globalEvidence } from "./generalization"
 import { Database, sql } from "@/storage/db"
 import { runtimeProfileID } from "@/snapshot/materialize"
 import type { MetaEvaluationPlan } from "./meta-evaluation"
@@ -200,9 +200,7 @@ export namespace RsiEvaluator {
           c.expiresAt > Date.now() &&
           c.modelFamily === basis.modelFamily &&
           c.bucket !== "meta_holdout",
-      ) ||
-      !members.some((c) => c.bucket === "hot") ||
-      !members.some((c) => c.bucket !== "hot")
+      )
     )
       return false
     if (
@@ -232,8 +230,10 @@ export namespace RsiEvaluator {
         return false
     }
     const rows = EvaluationPlan.results(db, planID)
+    const measured = intervention(frozen, rows)
     return (
-      intervention(frozen, rows).complete &&
+      measured.complete &&
+      assistedCoverage(members.filter((m) => measured.families.has(m.familyID))) === "sufficient" &&
       rows.length > 0 &&
       rows.every((r) => {
         const evidence = JSON.parse(r.evidence_ref ?? "{}")

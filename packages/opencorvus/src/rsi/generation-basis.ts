@@ -5,6 +5,7 @@ import { FactoryGenomeAssets } from "./factory-assets"
 import { InvariantVerifier } from "./invariant-verifier"
 import {
   computeChangedAssets,
+  diffGenomeTrees,
   verifyGenomeSmokeBoot,
   buildDefaultVersionNotes,
   GenomeSmokeBootError,
@@ -195,9 +196,25 @@ export function prepareCandidate(input: {
     const netBytesDelta = Math.max(physical.netBytesDelta, behavior.netBytesDelta)
     if (logicalAssetCount > policy.max_changed_assets_per_cycle || netBytesDelta > policy.max_net_byte_growth)
       throw new RsiDomainError("invalid_genome")
+    const tools = new Set([...before.microTools.keys(), ...after.microTools.keys()])
+    const microTools = [...tools]
+      .filter((id) =>
+        behavior.changed.some((a) => a.key === "micro-tools/" + id + ".ts" || a.key === "micro-tools/" + id + ".json"),
+      )
+      .map((id) => ({ id, before: before.microTools.get(id) ?? null, after: after.microTools.get(id) ?? null }))
     return {
       tree,
       manifest,
+      inspection: {
+        storedDiff: diffGenomeTrees(active, tree),
+        effectiveDiff: diffGenomeTrees(before.files, after.files),
+        layers: behavior.changed.map(({ key }) => ({
+          key,
+          before: before.sources.get(key) ?? null,
+          after: after.sources.get(key) ?? null,
+        })),
+        microTools,
+      },
       changes: {
         review,
         logicalAssetCount,

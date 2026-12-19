@@ -1,7 +1,7 @@
 import { sql, type Database } from "@/storage/db"
-import { evolutionLimits } from "./operator-policy"
+import { evolutionLimits, releaseRequirements } from "./operator-policy"
 import type { CapsuleRevision } from "./eval-bank"
-import type { FrozenPlan } from "./evaluation-plan"
+import { KernelLimits, type FrozenPlan } from "./evaluation-plan"
 
 export interface GeneralizationSample {
   projectID: string
@@ -15,13 +15,14 @@ export interface GeneralizationSample {
 
 // Each project gets equal weight. Resample projects and families, never the
 // repeated executions of an individual task as independent observations.
-function lowerBound(groups: number[][]) {
+function lowerBound(groups: number[][], confidence: 95 | 99) {
   let seed = 17
   function draw(n: number) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return Math.floor((n * seed) / 4294967296)
   }
-  const values = Array.from({ length: 10000 }, () => {
+  const resamples = 10_000
+  const values = Array.from({ length: resamples }, () => {
     let total = 0
     for (let i = 0; i < groups.length; i++) {
       const families = groups[draw(groups.length)]!
@@ -29,7 +30,7 @@ function lowerBound(groups: number[][]) {
     }
     return total / groups.length
   })
-  return values.sort((a, b) => a - b)[99]!
+  return values.sort((a, b) => a - b)[(resamples * (100 - confidence)) / 100 - 1]!
 }
 export function generalization(
   samples: GeneralizationSample[],
@@ -74,7 +75,7 @@ export function generalization(
     return [...project.values()].map(mean)
   })
   const gain = groups.length ? mean(groups.map(mean)) : 0
-  const lower99 = groups.length ? lowerBound(groups) : 0
+  const lower99 = groups.length ? lowerBound(groups, 99) : 0
   const qualified =
     valid &&
     projectIDs.length >= Math.max(minProjects, evolutionLimits.minProjects) &&
@@ -117,4 +118,56 @@ export function globalEvidence(db: Database.TxOrDb, plan: FrozenPlan, minProject
     }
   }
   return generalization(samples, plan.candidateTreeOID, minProjects, trained)
+}
+
+type Group = Pick<CapsuleRevision, "familyID" | "bucket">
+export function assistedCoverage(members: readonly Group[]) {
+  const development = new Set(members.filter((m) => m.bucket === "hot").map((m) => m.familyID))
+  const holdout = new Set(
+    members.filter((m) => m.bucket === "anchor_holdout" || m.bucket === "ood_holdout").map((m) => m.familyID),
+  )
+  const minimum = releaseRequirements.assistedPerGroup
+  return development.size >= minimum && holdout.size >= minimum && [...development].every((k) => !holdout.has(k))
+    ? "sufficient"
+    : "insufficient_evidence"
+}
+
+type FamilyResult = Group & { base: number; candidate: number; repeats: number }
+export function projectBenefit(members: readonly FamilyResult[], cost: { base: number; candidate: number }) {
+  const policy = releaseRequirements
+  const hot = members.filter((m) => m.bucket === "hot")
+  const holdout = members.filter((m) => m.bucket === "anchor_holdout" || m.bucket === "ood_holdout")
+  if (
+    hot.length < policy.automaticDevelopment ||
+    holdout.length < policy.automaticHoldout ||
+    new Set(members.map((m) => m.familyID)).size !== members.length ||
+    members.some(
+      (m) => m.repeats < KernelLimits.regularRepeats || m.candidate !== m.repeats || m.base < 0 || m.base > m.repeats,
+    )
+  )
+    return "insufficient"
+  // Upstream requires every candidate check to pass, so no domain can
+  // regress. Count completed repetitions only in the cost denominator.
+  const passed = (arm: "base" | "candidate") => members.reduce((sum, m) => sum + m[arm], 0)
+  if (!passed("base")) return "insufficient"
+  const before = cost.base / passed("base"),
+    after = cost.candidate / passed("candidate")
+  const gains = holdout.map((m) => (m.candidate - m.base) / m.repeats)
+  const mean = gains.reduce((a, b) => a + b, 0) / gains.length
+  if (mean >= policy.minimumGain && after <= before * (1 + policy.maxCostGrowth) && lowerBound([gains], 95) > 0)
+    return "quality"
+  if (before > 0 && after <= before * (1 - policy.minimumSavings)) return "efficiency"
+  return "insufficient"
+}
+
+export function automaticProjectBenefit(db: Database.TxOrDb, planID: string) {
+  const members =
+    db.all<FamilyResult>(sql`SELECT m.pair_id familyID,json_extract(m.context_ref,'$.bucket') bucket,m.repeats,
+ count(*) FILTER(WHERE r.arm='base' AND r.state='pass') base,count(*) FILTER(WHERE r.arm='candidate' AND r.state='pass') candidate
+ FROM rsi_plan_member m JOIN rsi_capsule_run r USING(plan_id,pair_id)
+ WHERE m.plan_id=${planID} GROUP BY m.pair_id`)
+  const cost = db.get<{ base: number; candidate: number }>(sql`SELECT sum(u.micro) FILTER(WHERE r.arm='base') base,
+ sum(u.micro) FILTER(WHERE r.arm='candidate') candidate FROM rsi_capsule_run r
+ JOIN rsi_budget_reservation b ON b.run_id=r.id JOIN rsi_usage_link u USING(call_id) WHERE r.plan_id=${planID}`)
+  return !!cost && cost.base !== null && cost.candidate !== null && projectBenefit(members, cost) !== "insufficient"
 }

@@ -6,7 +6,7 @@ import { RsiEvaluator } from "./evaluator"
 import type { FrozenPlan } from "./evaluation-plan"
 import { RsiEvolutionEngine } from "./evolution-engine"
 import { prepareCandidate, type GenerationBasis, type Proposal } from "./generation-basis"
-import { computeChangedAssets, createGitCommitPlumbing, diffGenomeTrees, gitTreeOID } from "./genome-repo"
+import { computeChangedAssets, createGitCommitPlumbing, gitTreeOID } from "./genome-repo"
 import { BadCandidateRegressionSuite, measureCritic } from "./meta-regression-suite"
 import type { OperationContext } from "./operation-store"
 import { SkillCrystallizer } from "./skill-crystallizer"
@@ -227,7 +227,7 @@ export async function evaluateMeta(
             abort: ctx.signal,
             aggregate: { depth },
             proposal: { action: "propose", ...response, tier: next.manifest.tier },
-            unifiedDiff: diffGenomeTrees(parent.tree, next.tree),
+            inspection: next.inspection,
           })
           if (verdict.verdict !== "approved") throw new RsiDomainError("evaluation_incomplete")
         }

@@ -1,3 +1,5 @@
+import { rsiProject } from "./project"
+import { Instance } from "../../src/project/instance"
 import { test, expect, beforeEach, afterAll } from "bun:test"
 import { prepareCandidate, type Proposal } from "../../src/rsi/generation-basis"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
@@ -106,3 +108,42 @@ test("manual asset without replay evidence is a reviewable draft", async () => {
     modules: ["prompt"],
   })
 })
+
+test("a global policy update returns a typed scope error for project activation authority", async () => {
+  const expected = (await GenomeRepository.ensureInitialized(scope)).deployment
+  await expect(
+    Daemon.submit(
+      "policy",
+      { ...scope, expected, idempotencyKey: "global-activation", projectAutoActivation: true },
+      true,
+    ),
+  ).rejects.toMatchObject({ status: 403, code: "operator_policy_denied" })
+})
+
+test("a project operator grants low risk activation independently and revokes it by stopping learning", async () => {
+  await using project = await rsiProject("publication consent")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const target = { scope: "project" as const, projectID: Instance.project.id }
+      const first = await GenomeRepository.ensureInitialized(target)
+      expect(first).toMatchObject({ autoEvolveEnabled: true, projectAutoActivation: false })
+      await Daemon.submit(
+        "policy",
+        { ...target, expected: first.deployment, idempotencyKey: "grant", projectAutoActivation: true },
+        true,
+      )
+      const approved = GenomeRepository.getPointerSync(target.scope, target.projectID)!
+      expect(approved).toMatchObject({ projectAutoActivation: true, autoEvolveEnabled: true })
+      await Daemon.submit(
+        "policy",
+        { ...target, expected: approved.deployment, idempotencyKey: "pause", autoEvolveEnabled: false },
+        true,
+      )
+      expect(GenomeRepository.getPointerSync(target.scope, target.projectID)).toMatchObject({
+        autoEvolveEnabled: false,
+        projectAutoActivation: false,
+      })
+    },
+  })
+}, 30000)

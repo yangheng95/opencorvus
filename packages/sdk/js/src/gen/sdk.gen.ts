@@ -6816,6 +6816,7 @@ export class Rsi extends HeyApiClient {
       minEvidence?: number
       operationLimitUsd?: number | null
       planLimitUsd?: number | null
+      projectAutoActivation?: boolean
       projectID: string | null
       scope: "global" | "project"
     },
@@ -6835,6 +6836,7 @@ export class Rsi extends HeyApiClient {
             { in: "body", key: "minEvidence" },
             { in: "body", key: "operationLimitUsd" },
             { in: "body", key: "planLimitUsd" },
+            { in: "body", key: "projectAutoActivation" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],
@@ -8703,6 +8705,7 @@ export class Rsi2 extends HeyApiClient {
       minEvidence?: number
       operationLimitUsd?: number | null
       planLimitUsd?: number | null
+      projectAutoActivation?: boolean
       projectID: string | null
       scope: "global" | "project"
     },
@@ -8722,6 +8725,7 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "minEvidence" },
             { in: "body", key: "operationLimitUsd" },
             { in: "body", key: "planLimitUsd" },
+            { in: "body", key: "projectAutoActivation" },
             { in: "body", key: "projectID" },
             { in: "body", key: "scope" },
           ],

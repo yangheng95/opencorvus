@@ -1,3 +1,4 @@
+import { releaseRequirements } from "./operator-policy"
 import { enqueueLearning } from "./learning-queue"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
@@ -399,11 +400,13 @@ export namespace EvalBank {
   }
   export function summary(input: { scope: RsiScope; projectID?: string | null }) {
     const key = rsiScopeKey(input.scope, input.projectID)
-    return Database.use(
+    const counts = Database.use(
       (db) =>
         db.get<{ hot: number; anchorHoldout: number; oodHoldout: number; total: number }>(
           sql`SELECT count(*) FILTER(WHERE bucket='hot') hot,count(*) FILTER(WHERE bucket='anchor_holdout') anchorHoldout,count(*) FILTER(WHERE bucket='ood_holdout') oodHoldout,count(*) total FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE scope_key=${key} AND state='eligible' AND expires_ms>${Date.now()} AND bucket!='meta_holdout'`,
         )!,
     )
+    const { assistedPerGroup, automaticDevelopment, automaticHoldout } = releaseRequirements
+    return { ...counts, assistedPerGroup, automaticDevelopment, automaticHoldout }
   }
 }

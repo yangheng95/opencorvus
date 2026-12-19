@@ -19,7 +19,7 @@ function prepare(active: Map<string, string>, edits: GenomeEdit[]) {
       searchParent: "factory",
       evidenceRefs: [],
       maxTier: 4,
-      targetModules: ["micro_tool", "skill", "hook"],
+      targetModules: ["micro_tool", "skill", "hook", "prompt"],
       title: "Test",
       hypothesis: "Tool contract",
     },
@@ -100,4 +100,27 @@ test("manual micro-tool creation supplies one complete compiled asset", () => {
   expect(result.changes.logicalAssetCount).toBe(1)
   expect(result.tree.get("micro-tools/inspect_doc.ts")).toBe("return args")
   expect(() => manualAssetEdits({ ...skill, microToolSource: "return args" })).toThrow("invalid_request")
+})
+
+test("the reviewer sees the enforced schema when just the implementation changes", () => {
+  const spec = {
+    id: "inspect_doc",
+    description: "Inspect document",
+    readonly: true,
+    parameters: { type: "object", properties: { n: { type: "integer" } }, required: ["n"] },
+  }
+  const tree = new Map([
+    ["micro-tools/inspect_doc.json", JSON.stringify(spec)],
+    ["micro-tools/inspect_doc.ts", "return args.n*2"],
+  ])
+  const inspected = prepare(tree, [{ path: "micro-tools/inspect_doc.ts", content: "return args.n+args.n" }]).inspection
+  expect(inspected.microTools).toMatchObject([
+    { id: spec.id, before: { spec, code: "return args.n*2" }, after: { spec, code: "return args.n+args.n" } },
+  ])
+})
+test("removing an override exposes the actual inherited source to review", () => {
+  const key = "prompts/tools/bash.txt"
+  const inspected = prepare(new Map([[key, "Check the saved artifact."]]), [{ path: key, content: null }]).inspection
+  expect(inspected.layers).toEqual([{ key, before: "global", after: "factory" }])
+  expect(inspected.effectiveDiff).toContain(FactoryGenomeAssets.get(key)!.split("\n")[0]!)
 })
