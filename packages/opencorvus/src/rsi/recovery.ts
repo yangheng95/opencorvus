@@ -16,6 +16,7 @@ export namespace RsiRecovery {
     const keys = Database.use((db) =>
       db.all<{ scope_key: string; repo_path: string }>(sql`SELECT scope_key,repo_path FROM rsi_genome_pointer`),
     )
+    const ready: Operation[] = []
     for (const { scope_key: key, repo_path } of keys) {
       try {
         const queued = await withRsiLease("recover", key, async (fence) =>
@@ -117,10 +118,19 @@ export namespace RsiRecovery {
             return pending
           }),
         )
-        for (const op of queued) await resume(op)
+        ready.push(...queued)
       } catch (error) {
         if (!(error instanceof RsiDomainError && error.code === "lease_busy")) throw error
       }
     }
+    // Start every independently fenced owner before awaiting long plans. A
+    // running plan may depend on capacity held by a later recovered scope.
+    const results = await Promise.allSettled(ready.map(resume))
+    const errors = results.flatMap((result) =>
+      result.status === "rejected" && !(result.reason instanceof RsiDomainError && result.reason.code === "lease_busy")
+        ? [result.reason]
+        : [],
+    )
+    if (errors.length) throw new AggregateError(errors, "RSI recovery failed")
   }
 }

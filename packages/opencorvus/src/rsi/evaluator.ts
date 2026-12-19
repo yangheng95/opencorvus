@@ -14,7 +14,7 @@ import type { OperationContext } from "./operation-store"
 import { pointer } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
-const verifierRevision = "2"
+const verifierRevision = "3"
 type Tree = ReadonlyMap<string, string>
 export namespace RsiEvaluator {
   export async function evaluateGeneration(
@@ -87,6 +87,7 @@ export namespace RsiEvaluator {
         runtimeProfileID: runtimeProfileID(),
         verifierRevision,
         priceRevision: basis.priceRevision,
+        stepLimits: { regular: KernelLimits.steps, long: KernelLimits.longSteps },
         randomizationSeed: crypto.randomUUID(),
         costCapMicroUsd,
         deadlineMs:
@@ -98,7 +99,7 @@ export namespace RsiEvaluator {
                 sum +
                 (c.long ? KernelLimits.longTimeout : KernelLimits.timeout) *
                   2 *
-                  (basis.effectiveTier >= 3 ? KernelLimits.riskRepeats : KernelLimits.regularRepeats),
+                  EvaluationPlan.repetitions({ purpose, basis }, c),
               0,
             ),
           ),
@@ -127,14 +128,22 @@ export namespace RsiEvaluator {
             replayRunID: row.id,
           },
         )
+        const stopReplay = new AbortController()
         return Ledger.run(
           {
             ...ctx,
             runID: row.id,
-            maxSteps: capsule.long ? KernelLimits.longSteps : KernelLimits.steps,
+            stopReplay,
             experiment: frozen.meta ? { arm: row.arm, cap: frozen.meta.perArmCostMicroUsd } : undefined,
           },
-          () => ReplayHarness.run(frozen, row, capsule, signal, genome),
+          async () => {
+            try {
+              return await ReplayHarness.run(frozen, row, capsule, AbortSignal.any([signal, stopReplay.signal]), genome)
+            } catch (error) {
+              stopReplay.signal.throwIfAborted()
+              throw error
+            }
+          },
         )
       }))
     const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
@@ -154,9 +163,11 @@ export namespace RsiEvaluator {
       }),
     )
     const reason =
-      state === "insufficient" && !intervention(plan, rows).complete
-        ? "skill_intervention_unproven"
-        : rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
+      plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail")
+        ? "stable_failure_sample"
+        : state === "insufficient" && !intervention(plan, rows).complete
+          ? "skill_intervention_unproven"
+          : rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
     return { reports, replayPlanID: plan.id, state, reason, capsuleRevisionIDs: plan.capsuleRevisionIDs }
   }
   export function qualified(db: Database.TxOrDb, operationID: string, planID: string, basis: GenerationBasis) {

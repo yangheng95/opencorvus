@@ -331,11 +331,14 @@ export namespace EvalBank {
         throw new RsiDomainError("holdout_family_exposed")
     }
     assign(db, input.familyID, input.bucket)
+    const prior = db.get<{ state: string }>(sql`SELECT state FROM rsi_capsule_revision
+      WHERE family_id=${input.familyID} AND scope_key=${input.scopeKey} ORDER BY rev DESC LIMIT 1`)
+    const state = prior?.state === "quarantined" ? "quarantined" : "draft"
     const { verifier, ...spec } = input
     const id = crypto.randomUUID(),
       expires = Date.now() + (input.bucket === "hot" ? 30 : 90) * 86400000
     db.run(
-      sql`INSERT INTO rsi_capsule_revision SELECT ${id},${input.scopeKey},${input.familyID},coalesce(max(rev),0)+1,${JSON.stringify(spec)},${JSON.stringify(verifier)},'draft',${expires} FROM rsi_capsule_revision WHERE family_id=${input.familyID} AND scope_key=${input.scopeKey}`,
+      sql`INSERT INTO rsi_capsule_revision SELECT ${id},${input.scopeKey},${input.familyID},coalesce(max(rev),0)+1,${JSON.stringify(spec)},${JSON.stringify(verifier)},${state},${expires} FROM rsi_capsule_revision WHERE family_id=${input.familyID} AND scope_key=${input.scopeKey}`,
     )
     return id
   }
@@ -361,20 +364,13 @@ export namespace EvalBank {
   }
   export function calibrate(db: Database.TxOrDb, id: string) {
     const capsule = read(db, id)
-    const required = capsule.state === "quarantined" ? 5 : 3
-    const samples = db.all<{
+    // EvaluationPlan has checked every final attempt in both arms. Never
+    // splice recent runs from different plans into a calibration.
+    const latest = db.get<{
       state: string
-    }>(sql`SELECT r.state FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id) JOIN rsi_evaluation_plan p ON p.id=m.plan_id
-   WHERE m.revision_id=${id} AND r.arm='base' AND p.purpose='qualification' AND r.ended_ms IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM rsi_capsule_run next WHERE next.plan_id=r.plan_id AND next.pair_id=r.pair_id
-      AND next.arm=r.arm AND next.rep=r.rep AND next.attempt>r.attempt)
-    ORDER BY r.ended_ms DESC,r.rowid DESC LIMIT ${required}`)
-    if (
-      capsule.state === "retired" ||
-      capsule.expiresAt <= Date.now() ||
-      samples.length < required ||
-      !samples.every((r) => r.state === "pass")
-    )
+    }>(sql`SELECT p.state FROM rsi_evaluation_plan p JOIN rsi_plan_member m ON m.plan_id=p.id
+       WHERE m.revision_id=${id} AND p.purpose='qualification' ORDER BY p.rowid DESC LIMIT 1`)
+    if (capsule.state === "retired" || capsule.expiresAt <= Date.now() || latest?.state !== "passed")
       throw new RsiDomainError("evaluation_incomplete")
     db.run(
       sql`UPDATE rsi_capsule_revision SET state='retired' WHERE family_id=${capsule.familyID} AND scope_key=${capsule.scopeKey} AND state='eligible'`,
@@ -387,7 +383,7 @@ export namespace EvalBank {
   }
   export function quarantine(db: Database.TxOrDb, id: string) {
     db.run(
-      sql`UPDATE rsi_capsule_revision SET state='quarantined',expires_ms=${Date.now() + 30 * 86400000} WHERE id=${id} AND state='eligible'`,
+      sql`UPDATE rsi_capsule_revision SET state='quarantined',expires_ms=${Date.now() + 30 * 86400000} WHERE id=${id} AND state IN ('draft','eligible')`,
     )
   }
   export function eligible(db: Database.TxOrDb, key: string, modelFamily: string) {

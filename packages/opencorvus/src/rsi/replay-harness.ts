@@ -78,9 +78,10 @@ export namespace ReplayHarness {
       fn: () => Snapshot.materialize(capsule.workspace, row.id, signal),
     })
     const root = workspace.root
+    const { runOutsideInstanceContext } = await import("@/project/instance")
     try {
       const init = capsule.execution ? (await import("@/project/bootstrap")).InstanceBootstrap : undefined
-      return await Sandbox.withReplayIsolation(root, () =>
+      return await Sandbox.withReplayIsolation(root, row.id, () =>
         EffectiveGenome.provide(genome, () =>
           Instance.provide({
             directory: root,
@@ -169,17 +170,23 @@ export namespace ReplayHarness {
                   result: verification.pass && (!coordination || coordination.accepted) ? "pass" : "fail",
                 }
               } finally {
-                try {
-                  await settleReplaySessions(row.id)
-                } finally {
-                  await Instance.dispose()
-                }
+                await settleReplaySessions(row.id)
               }
             },
           }),
         ),
       )
     } finally {
+      // Release the serving lease before closing admission. The controller,
+      // task workers and publication callbacks can own other serving leases.
+      const project = Database.use((db) =>
+        db.get<{ id: string }>(sql`SELECT id FROM project WHERE replay_run_id=${row.id} AND worktree=${root}`),
+      )
+      if (project)
+        await runOutsideInstanceContext(async () => {
+          using admission = await Instance.closeProjectAdmission({ projectID: project.id, directories: [root] })
+          await Instance.disposeProjectEntries(project.id)
+        })
       await workspace.dispose()
     }
   }

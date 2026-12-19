@@ -1,3 +1,4 @@
+import { ProjectReplayContext } from "@/project/instance-context"
 import { execFileSync } from "node:child_process"
 import fsSync from "node:fs"
 import path from "node:path"
@@ -152,11 +153,9 @@ export namespace GenomeTreeCache {
   }
 
   export function currentPin(): SessionGenomePin | undefined {
-    try {
-      return activePinContext.use()
-    } catch {
-      return undefined
-    }
+    const pin = activePinContext.tryUse()
+    if (pin?.replayRunID && pin.replayRunID !== ProjectReplayContext.current()?.runID) return
+    return pin
   }
 
   export function repoPath(scope: RsiScope, projectID?: string | null): string {

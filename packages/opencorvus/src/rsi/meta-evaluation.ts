@@ -5,7 +5,7 @@ import { EvalBank } from "./eval-bank"
 import { RsiEvaluator } from "./evaluator"
 import { RsiEvolutionEngine } from "./evolution-engine"
 import { prepareCandidate, type GenerationBasis, type Proposal } from "./generation-basis"
-import { createGitCommitPlumbing, diffGenomeTrees, gitTreeOID } from "./genome-repo"
+import { computeChangedAssets, createGitCommitPlumbing, diffGenomeTrees, gitTreeOID } from "./genome-repo"
 import { BadCandidateRegressionSuite, measureCritic } from "./meta-regression-suite"
 import type { OperationContext } from "./operation-store"
 import { SkillCrystallizer } from "./skill-crystallizer"
@@ -103,7 +103,9 @@ export async function evaluateMeta(
     const holdout = db
       .all<{
         id: string
-      }>(sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE r.scope_key=${ctx.scopeKey} AND r.state='eligible' AND r.expires_ms>${Date.now()} AND f.bucket='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${basis.modelFamily} ORDER BY r.family_id`)
+      }>(
+        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE r.scope_key=${ctx.scopeKey} AND r.state='eligible' AND r.expires_ms>${Date.now()} AND f.bucket='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${basis.modelFamily} ORDER BY r.family_id`,
+      )
       .map((r) => EvalBank.read(db, r.id))
     return { hot, holdout }
   })
@@ -245,9 +247,17 @@ export async function evaluateMeta(
       })
     },
     async (pair, depth) => {
+      const physical = computeChangedAssets(pair.base.tree, pair.candidate.tree)
+      const effective = computeChangedAssets(compile(pair.base.tree).files, compile(pair.candidate.tree).files)
       const result = await RsiEvaluator.evaluateGeneration(
         ctx,
-        { ...basis, candidateTreeOID: pair.candidate.oid },
+        {
+          ...basis,
+          candidateTreeOID: pair.candidate.oid,
+          deploymentChangedAssets: physical.changed,
+          effectiveChangedAssets: effective.changed,
+          effectiveModules: [...new Set(effective.changed.map((a) => a.kind))],
+        },
         { base: pair.base.tree, candidate: pair.candidate.tree, global: trees.global, baseTreeOID: pair.base.oid },
         { purpose: "meta", meta: plan, generation: depth, revisionIDs: (depth === 1 ? hot : holdout).map((c) => c.id) },
       )

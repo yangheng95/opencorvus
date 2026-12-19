@@ -223,7 +223,7 @@ export function bindReplaySession(
   if (!ctx || ctx.runID !== replay.runID || pin?.replayRunID !== replay.runID || replay.state !== "running")
     throw new RsiDomainError("evaluation_incomplete")
   RsiBudgetLedger.assertRunning(db, ctx)
-  session.metadata = { ...session.metadata, rsiRunID: replay.runID, rsiPlanID: replay.planID, maxSteps: ctx.maxSteps }
+  session.metadata = { ...session.metadata, rsiRunID: replay.runID, rsiPlanID: replay.planID }
   db.run(sql`UPDATE rsi_capsule_run SET session_id=${session.id} WHERE id=${replay.runID} AND session_id IS NULL`)
   return pin
 }

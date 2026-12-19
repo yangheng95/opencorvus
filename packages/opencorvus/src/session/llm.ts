@@ -79,6 +79,7 @@ export namespace LLM {
     stream?: TextHooks
     /** Persist the Session step boundary before the SDK starts its Provider request. */
     onPreparedPrefix?:(system:string[],tools:Record<string,Tool>,capacity:number)=>void
+    rsiAccounting?:import("@/rsi/budget-ledger").RsiAccountingContext
     accountingStep?: () => { stepKey: string; attempt: number }
     prepareStep?: PrepareStepFunction<ToolSet>
     runtimeSystemMode?: "complete"
@@ -400,7 +401,7 @@ export namespace LLM {
         }
 
         const { RsiBudgetLedger } = await import("@/rsi/budget-ledger")
-        const accounting = RsiBudgetLedger.current()
+        const accounting = input.rsiAccounting ?? RsiBudgetLedger.forSession(input.sessionID)
         const reservations = new Map<number, string>()
         const result = streamText({
           reservationForStep: accounting ? (step) => reservations.get(step) : undefined,

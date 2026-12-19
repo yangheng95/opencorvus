@@ -1947,7 +1947,6 @@ export namespace SessionLoop {
                   catalogFamily: model.family,
                   configRevision: canonicalWireSha256("rsi-config", config),
                 })
-                if (genomePin.replayRunID && stepInput.step > Number(session.metadata?.maxSteps)) throw new Error("Replay step limit reached")
                 const turnOccurrenceID = `${sessionID}:${activationID ?? activeOwnerGeneration}:${stepInput.step}:${stepInput.lastUser.id}`
                 // Keep the contract claim through streaming and tool execution.
                 return await GenomeTreeCache.providePin(genomePin, async () => {

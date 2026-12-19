@@ -41,6 +41,10 @@ export async function coordinate(
       while (true) {
         signal.throwIfAborted()
         const receipt = Database.readSnapshot((db) => {
+          const error = db.get<{ disposition: string }>(sql`SELECT json_extract(payload,'$.disposition') disposition
+            FROM engine_artifact WHERE task_id=${taskID} AND kind='task_root_ingress_disposition'
+            AND json_extract(payload,'$.disposition') IN ('exhausted','operator_abandoned','input_rejected') LIMIT 1`)
+          if (error) throw new RsiDomainError("task_execution_failed")
           if (taskWorkInTransaction(db, taskID) !== "settled") return
           return db.get<{ receiptID: string; sessionID: string }>(sql`
             SELECT e.id receiptID,a.session_id sessionID FROM engine_task_root_ingress i

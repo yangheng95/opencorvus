@@ -197,7 +197,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             {t("rsi.event.reject")}
           </Button>
         </Show>
-        <Show when={item().kind === "activate" && item().deploymentBefore}>
+        <Show when={item().kind === "activate" && item().changedAssets.length > 0 && item().deploymentBefore}>
           {(a) => (
             <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("rollback")}>
               {t("rsi.bubble.rollback_prev", { sha: a().commitSha.slice(0, 8) })}

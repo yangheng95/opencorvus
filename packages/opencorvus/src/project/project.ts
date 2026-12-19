@@ -1,3 +1,4 @@
+import {ProjectReplayContext} from "./instance-context"
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
@@ -840,6 +841,8 @@ export namespace Project {
         ProjectDirectoryAdmission.settleMany(registrations, (db) => {
           assertRegistryAdmissionOpen(db, data.id)
           const currentRow = db.select().from(ProjectTable).where(eq(ProjectTable.id, data.id)).get()
+          if(currentRow?.replay_run_id && ProjectReplayContext.current()?.runID!==currentRow.replay_run_id)
+            throw new Error("A replay project requires its owning execution")
           if (currentRow && options.replayRunID && currentRow.replay_run_id !== options.replayRunID) {
             throw new Error("A replay requires its own isolated project generation")
           }

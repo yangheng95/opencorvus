@@ -20333,6 +20333,7 @@
                   "lease_busy",
                   "operation_cancelled",
                   "operation_interrupted",
+                  "task_execution_failed",
                   "event_cursor_expired",
                   "invalid_genome",
                   "invalid_meta_policy",
@@ -54813,6 +54814,53 @@
                       },
                       "type": "array"
                     },
+                    "replaySources": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "delivery": {
+                            "type": "string"
+                          },
+                          "initialTree": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "enum": [
+                              "session",
+                              "task",
+                              "mission"
+                            ],
+                            "type": "string"
+                          },
+                          "occurrenceID": {
+                            "type": "string"
+                          },
+                          "time": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "occurrenceID",
+                          "title",
+                          "time",
+                          "kind",
+                          "initialTree",
+                          "delivery",
+                          "agent"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "skills": {
                       "items": {
                         "additionalProperties": false,
@@ -54973,6 +55021,7 @@
                     "projectInventory",
                     "frictionClusters",
                     "evalBank",
+                    "replaySources",
                     "skills",
                     "recentGenerations",
                     "recentLogs",
@@ -65147,6 +65196,53 @@
                       },
                       "type": "array"
                     },
+                    "replaySources": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "delivery": {
+                            "type": "string"
+                          },
+                          "initialTree": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "enum": [
+                              "session",
+                              "task",
+                              "mission"
+                            ],
+                            "type": "string"
+                          },
+                          "occurrenceID": {
+                            "type": "string"
+                          },
+                          "time": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "occurrenceID",
+                          "title",
+                          "time",
+                          "kind",
+                          "initialTree",
+                          "delivery",
+                          "agent"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "skills": {
                       "items": {
                         "additionalProperties": false,
@@ -65307,6 +65403,7 @@
                     "projectInventory",
                     "frictionClusters",
                     "evalBank",
+                    "replaySources",
                     "skills",
                     "recentGenerations",
                     "recentLogs",

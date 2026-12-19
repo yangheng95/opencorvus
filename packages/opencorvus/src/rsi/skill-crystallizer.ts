@@ -1,3 +1,4 @@
+import { RsiBudgetLedger } from "./budget-ledger"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import type { ModelMessage } from "ai"
 import z from "zod"
@@ -260,6 +261,7 @@ export namespace SkillCrystallizer {
       external,
       start: (run) =>
         LLM.stream({
+          rsiAccounting: RsiBudgetLedger.current(),
           activity: { id: run.id, attempt: run.attempt },
           agentID: "memory",
           agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: input.systemPrompt }),

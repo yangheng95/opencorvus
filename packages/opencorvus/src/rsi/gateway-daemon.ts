@@ -249,7 +249,9 @@ export namespace GatewayRsiDaemon {
        count(*) FILTER(WHERE r.arm='base' AND r.state IN ('pass','fail')) base,
        count(*) FILTER(WHERE r.arm='candidate' AND r.state IN ('pass','fail')) candidate,
        count(*) FILTER(WHERE r.arm='base' AND r.attempt=1) total,
-       max(json_extract(r.evidence_ref,'$.reason')) reason,
+       max(json_extract(r.evidence_ref,'$.reason')) FILTER(WHERE NOT EXISTS(
+        SELECT 1 FROM rsi_capsule_run retry WHERE retry.plan_id=r.plan_id AND retry.pair_id=r.pair_id
+        AND retry.arm=r.arm AND retry.rep=r.rep AND retry.attempt>r.attempt)) reason,
        json_group_array(distinct json_extract(m.context_ref,'$.verifier.kind')) FILTER(WHERE m.plan_id IS NOT NULL) verifiers
       FROM rsi_evaluation_plan p JOIN rsi_operation o ON p.op_id=o.id LEFT JOIN rsi_plan_member m ON m.plan_id=p.id LEFT JOIN rsi_capsule_run r ON r.plan_id=p.id AND r.pair_id=m.pair_id
       WHERE o.scope_key=${activeViewScope === "project" ? projectPtr!.scopeKey : "global"} GROUP BY p.id ORDER BY p.rowid DESC LIMIT 12`,
@@ -265,11 +267,34 @@ export namespace GatewayRsiDaemon {
         projectID: activeViewScope === "project" ? projectID : null,
         limit: 15,
       }),
+      replaySources: projectID
+        ? Database.use((db) =>
+            db.all(querySQL`
+        SELECT o.idem occurrenceID,coalesce(t.title,s.title) title,o.updated_ms time,
+          json_extract(o.request,'$.kind') kind,json_extract(o.request,'$.terminalAssistantMessageID') delivery,
+          json_extract(m.data,'$.agent') agent,
+          (SELECT json_extract(w.payload,'$.workspace.snapshotTreeOID') FROM session_event w
+            WHERE w.session_id=s.id AND w.kind='session_control' AND json_extract(w.payload,'$.control_kind')='rsi_workspace'
+              AND w.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq')
+              ORDER BY w.seq LIMIT 1) initialTree
+        FROM rsi_operation o JOIN session s ON s.id=json_extract(o.request,'$.sessionID')
+        JOIN message m ON m.session_id=s.id AND m.id=json_extract(o.request,'$.terminalAssistantMessageID')
+        LEFT JOIN engine_task t ON t.id=json_extract(o.request,'$.taskID')
+        WHERE o.kind='observe' AND o.scope_key=${"project:" + projectID} AND s.project_id=${projectID}
+        AND json_extract(o.result,'$.terminal') IN ('completed','accepted','resolved')
+        AND EXISTS (SELECT 1 FROM session_event e JOIN message u ON u.id=e.ref_id
+          WHERE e.session_id=s.id AND e.kind='user_input' AND json_extract(u.data,'$.author')='user'
+            AND e.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq'))
+        ORDER BY o.updated_ms DESC,o.id LIMIT 20`),
+          )
+        : [],
       evalBank: EvalBank.summary({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
       }),
-      skills: SkillCrystallizer.listSkills({ projectID }),
+      skills: SkillCrystallizer.listSkills({ projectID: activeViewScope === "project" ? projectID : null }).filter(
+        (skill) => skill.scopeKey === key,
+      ),
       recentGenerations,
       recentLogs: RsiEventFeed.logs({
         scope: activeViewScope,

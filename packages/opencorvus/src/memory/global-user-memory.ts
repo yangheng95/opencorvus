@@ -5,7 +5,7 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
-import { ProjectTable } from "@/project/project.sql"
+import { ProjectTable, registeredProject } from "@/project/project.sql"
 import type { Provider } from "@/provider/provider"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionTable } from "@/session/session.sql"
@@ -486,6 +486,7 @@ export namespace GlobalUserMemory {
       const latestProject = db
         .select({ worktree: ProjectTable.worktree })
         .from(ProjectTable)
+        .where(registeredProject)
         .orderBy(desc(ProjectTable.time_updated))
         .limit(1)
         .get()

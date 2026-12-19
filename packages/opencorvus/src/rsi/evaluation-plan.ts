@@ -35,6 +35,7 @@ export interface FrozenPlan {
   runtimeProfileID: string
   verifierRevision: string
   priceRevision: string
+  stepLimits: { regular: number; long: number }
   randomizationSeed: string
   deadlineMs: number
   costCapMicroUsd: number
@@ -66,12 +67,19 @@ export interface ReplayReceipt {
   prefixes?: PrefixMeasurement[]
 }
 export namespace EvaluationPlan {
+  export function repetitions(plan: Pick<FrozenPlan, "purpose" | "basis">, capsule: CapsuleRevision) {
+    return plan.basis.effectiveTier >= 3 || plan.purpose === "meta" || capsule.state === "quarantined"
+      ? KernelLimits.riskRepeats
+      : KernelLimits.regularRepeats
+  }
   export function seal(db: Database.TxOrDb, plan: FrozenPlan, capsules: CapsuleRevision[]) {
     if (
       JSON.stringify(capsules.map((x) => x.id)) !== JSON.stringify(plan.capsuleRevisionIDs) ||
       new Set(capsules.map((x) => x.familyID)).size !== capsules.length
     )
       throw new RsiDomainError("evaluation_incomplete")
+    if (plan.purpose === "qualification" && plan.candidateTreeOID !== plan.baseTreeOID)
+      throw new RsiDomainError("invalid_request")
     db.run(
       sql`INSERT INTO rsi_evaluation_plan VALUES(${plan.id},${plan.operationID},${plan.purpose},${JSON.stringify(plan)},${plan.deadlineMs},${plan.costCapMicroUsd},'sealed')`,
     )
@@ -96,10 +104,7 @@ export namespace EvaluationPlan {
               !plan.meta.sealedEvaluationFamilyIDs.includes(frozen.familyID)))
       )
         throw new RsiDomainError("holdout_family_exposed")
-      const repeats =
-        plan.basis.effectiveTier >= 3 || plan.purpose === "meta" || frozen.state === "quarantined"
-          ? KernelLimits.riskRepeats
-          : KernelLimits.regularRepeats
+      const repeats = repetitions(plan, frozen)
       for (const occurrenceID of frozen.sourceOccurrenceIDs) {
         db.run(
           sql`INSERT OR IGNORE INTO rsi_evidence_edge VALUES(${plan.operationID},${occurrenceID},'source',${frozen.id})`,
@@ -161,8 +166,32 @@ export namespace EvaluationPlan {
         flaky = true
       }
       if (new Set(candidate.map((r) => r.state)).size > 1) flaky = true
-      if (plan.purpose === "qualification" && base.some((r) => r.state === "fail")) regression = true
-      if (candidate.some((r) => r.state === "fail")) regression = true
+      if (plan.purpose === "qualification") {
+        // Both arms run the same deployment. Stability and task success are
+        // separate observations. Only an independently proven workspace
+        // transition can establish a reproducible failing example.
+        if (group.some((r) => r.state !== base[0]?.state)) flaky = true
+        else if (base[0]?.state === "fail") {
+          const proof = capsule.transition
+          if (
+            !proof?.success.pass ||
+            proof.failure.pass ||
+            capsule.verifier.kind !== "workspace" ||
+            capsule.verifier.proof !== "snapshot_transition" ||
+            !group.every((r) => {
+              const receipt: ReplayReceipt = JSON.parse(r.evidence_ref!)
+              const check = receipt.verificationRef as Partial<typeof proof.failure> | undefined
+              return (
+                receipt.executionSessionID &&
+                check?.pass === false &&
+                check.checker === proof.failure.checker &&
+                check.checks?.some((c) => !c.pass)
+              )
+            })
+          )
+            regression = true
+        }
+      } else if (candidate.some((r) => r.state === "fail")) regression = true
       const prefixes = (arm: Run[]) => arm.flatMap((r) => (JSON.parse(r.evidence_ref!) as ReplayReceipt).prefixes ?? [])
       if (plan.purpose === "publication" || plan.purpose === "meta") {
         try {
@@ -224,6 +253,9 @@ export namespace EvaluationPlan {
         )
           return false
         db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${id}`)
+        db.run(
+          sql`UPDATE rsi_operation SET phase='evaluating', updated_ms=${Date.now()} WHERE id=${plan.operationID} AND phase='preparing'`,
+        )
         return true
       })
       if (acquired) break
@@ -258,7 +290,9 @@ export namespace EvaluationPlan {
         } catch (e) {
           const reason = e instanceof RsiDomainError ? e.code : "execution_error"
           receipt = {
-            result: ["genome_budget_exhausted", "operation_cost_cap_exceeded"].includes(reason) ? "budget" : "infra",
+            result: ["genome_budget_exhausted", "operation_cost_cap_exceeded", "replay_step_limit"].includes(reason)
+              ? "budget"
+              : "infra",
             reason,
             retryable: reason === "provider_unavailable",
           }

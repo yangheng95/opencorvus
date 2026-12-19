@@ -5819,6 +5819,7 @@ export type RsiDomainError = {
       | "lease_busy"
       | "operation_cancelled"
       | "operation_interrupted"
+      | "task_execution_failed"
       | "event_cursor_expired"
       | "invalid_genome"
       | "invalid_meta_policy"
@@ -17080,6 +17081,15 @@ export type GatewayRsiOverviewResponses = {
       timeCreated: number
       title: string
     }>
+    replaySources: Array<{
+      agent: string
+      delivery: string
+      initialTree: string | null
+      kind: "session" | "task" | "mission"
+      occurrenceID: string
+      time: number
+      title: string
+    }>
     skills: Array<{
       associations: number
       bundleOID: string
@@ -20398,6 +20408,15 @@ export type GlobalRsiOverviewResponses = {
       status: "ok" | "staged" | "noop" | "rejected" | "error"
       summary: string
       timeCreated: number
+      title: string
+    }>
+    replaySources: Array<{
+      agent: string
+      delivery: string
+      initialTree: string | null
+      kind: "session" | "task" | "mission"
+      occurrenceID: string
+      time: number
       title: string
     }>
     skills: Array<{

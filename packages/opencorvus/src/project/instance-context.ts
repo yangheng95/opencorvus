@@ -22,6 +22,13 @@ interface InstanceContextScope {
 }
 
 const storage = Context.create<InstanceContextScope>("instance")
+const replay = Context.create<{directory:string;runID:string}>("isolated replay")
+export const ProjectReplayContext={
+  provide<T>(directory:string,runID:string,fn:()=>T) {
+    return replay.provide({directory:Filesystem.resolve(directory),runID},fn)
+  },
+  current:replay.tryUse,
+}
 
 export const ProjectInstanceContext = {
   use(): InstanceContext {
@@ -42,7 +49,10 @@ export function provideProjectInstanceContext<R>(
   authority: InstanceContextAuthority,
   fn: () => R,
 ): R {
-  return storage.provide({ value, authority }, fn)
+  const owner=replay.tryUse()
+  const run=()=>storage.provide({ value, authority }, fn)
+  if(owner && Filesystem.resolve(value.project.worktree)!==owner.directory)return replay.without(run)
+  return run()
 }
 
 export function withoutProjectInstanceContext<R>(fn: () => R): R {

@@ -1,3 +1,4 @@
+import { belongsToRegisteredProject } from "@/project/project.sql"
 import { actionableMissionProcessRecoveryWakeSql } from "./process-recovery-facts"
 import { Database, NotFoundError, and, desc, eq, isNull, like, or, sql } from "../storage/db"
 import fs from "node:fs/promises"
@@ -406,7 +407,7 @@ function missionSessionConditions(input?: MissionSessionListInput, projectID?: s
 
   if (projectID) {
     conditions.push(eq(SessionTable.project_id, projectID))
-  }
+  } else conditions.push(belongsToRegisteredProject(SessionTable.project_id))
   if (input?.search) {
     const term = `%${input.search}%`
     conditions.push(
@@ -513,6 +514,7 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
         and(
           eq(SessionTable.kind, "mission"),
           sessionNotDeletedSql(SessionTable.id),
+          belongsToRegisteredProject(SessionTable.project_id),
           input.scopeProjectID ? eq(SessionTable.project_id, input.scopeProjectID) : undefined,
           input.sessionID ? eq(SessionTable.id, input.sessionID) : undefined,
           input.afterSessionID ? sql`${SessionTable.id} > ${input.afterSessionID}` : undefined,

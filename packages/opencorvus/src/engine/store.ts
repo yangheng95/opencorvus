@@ -1,4 +1,4 @@
-import { ProjectTable } from "@/project/project.sql"
+import { ProjectTable, belongsToRegisteredProject } from "@/project/project.sql"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { PermissionLedgerTable } from "@/permission/permission.sql"
@@ -1053,7 +1053,7 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
       .from(EngineTaskTable)
       .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
       .where(and(
-        projectID === undefined ? undefined : eq(EngineTaskTable.project_id, projectID),
+        projectID === undefined ? belongsToRegisteredProject(EngineTaskTable.project_id) : eq(EngineTaskTable.project_id, projectID),
         input.taskID ? eq(EngineTaskTable.id, input.taskID) : isNull(EngineTaskTable.time_archived),
         taskNotDeleted,
         sessionDirectoryFilterCondition(db, input.directory, projectID),
@@ -1115,7 +1115,7 @@ export function listRecoverableTaskIDs(input?: { projectID?: string }): string[]
     const rows = db
       .select({ id: EngineTaskTable.id })
       .from(EngineTaskTable)
-      .where(and(isNull(EngineTaskTable.time_archived), ...(input?.projectID ? [eq(EngineTaskTable.project_id, input.projectID)] : [])))
+      .where(and(isNull(EngineTaskTable.time_archived), input?.projectID ? eq(EngineTaskTable.project_id, input.projectID) : belongsToRegisteredProject(EngineTaskTable.project_id)))
       .all()
     return rows
       .filter((row) => !taskDeletedInTransaction(db, row.id) && taskHasRecoverableWorkInTransaction(db, row.id))

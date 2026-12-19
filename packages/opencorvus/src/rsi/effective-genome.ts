@@ -12,7 +12,7 @@ import {
 import { InvariantVerifier, type ResolvedHook } from "./invariant-verifier"
 import { createHash } from "node:crypto"
 import { ConfigMarkdown } from "@/config/markdown"
-import { ProjectInstanceContext } from "@/project/instance-context"
+import { ProjectInstanceContext, ProjectReplayContext } from "@/project/instance-context"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import {
@@ -286,7 +286,9 @@ export namespace EffectiveGenome {
   }
   export function current(options: Options = {}): Compiled {
     const replay = ephemeral.getStore()
-    if (replay && !options.ignoreAmbientPin) return replay
+    const owner = ProjectReplayContext.current()
+    if (owner && replay?.identity.replayRunID !== owner.runID) throw new RsiDomainError("evaluation_incomplete")
+    if (owner && replay && !options.ignoreAmbientPin) return replay
     const ambient = options.ignoreAmbientPin ? undefined : GenomeTreeCache.currentPin()
     const projectID = options.projectID === undefined ? currentProjectID() : options.projectID
     let pin = options.pin

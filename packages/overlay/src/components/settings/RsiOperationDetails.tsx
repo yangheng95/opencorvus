@@ -1,14 +1,15 @@
+import { Key } from "@solid-primitives/keyed"
 import { For, Show, createResource, createSignal } from "solid-js"
-import { fetchRsiOperation } from "../../services/rsi-genome"
+import { fetchRsiOperation, type RsiEvolveResponse } from "../../services/rsi-genome"
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
 
-export default function RsiOperationDetails(props: { id: string }) {
+export default function RsiOperationDetails(props: { id: string; revision?: RsiEvolveResponse }) {
   const [open, setOpen] = createSignal(false)
   const [data] = createResource(
-    () => (open() ? { id: props.id, authority: captureApiAuthority() } : null),
+    () => (open() ? { id: props.id, authority: captureApiAuthority(), revision: props.revision } : null),
     (req) => fetchRsiOperation(req.id, req.authority),
   )
   const status = (s: string) =>
@@ -23,10 +24,14 @@ export default function RsiOperationDetails(props: { id: string }) {
         <Show when={data.error}>
           <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
         </Show>
-        <Show when={!data.error && !data.loading && data()}>
+        <Show when={!data.error && data.latest}>
           {(op) => (
             <div class="rsi-genome-drawer">
               <code>operationID · {op().operationID}</code>
+              <code>reasonCode · {op().reasonCode}</code>
+              <Show when={(op().evaluation?.review as { notes?: string } | undefined)?.notes}>
+                {(notes) => <p class="rsi-genome-item-summary">{notes()}</p>}
+              </Show>
               <code>correlationID · {op().correlationID}</code>
               <strong>
                 {op().charges.some((c) => ["held", "sent", "uncertain"].includes(c.state))
@@ -55,17 +60,17 @@ export default function RsiOperationDetails(props: { id: string }) {
                   )}
                 </For>
               </details>
-              <For each={op().plans}>
+              <Key each={op().plans} by="id">
                 {(plan) => (
                   <details>
                     <summary>
-                      {t("rsi.trace.plan")} · {t(`rsi.trace.${plan.purpose}`)} · {t(`rsi.plan.${plan.state}`)} ·{" "}
-                      {plan.id}
+                      {t("rsi.trace.plan")} · {t(`rsi.trace.${plan().purpose}`)} · {t(`rsi.plan.${plan().state}`)} ·{" "}
+                      {plan().id}
                     </summary>
                     <code>
-                      {plan.modelID} → {plan.apiModelID}
+                      {plan().modelID} → {plan().apiModelID}
                     </code>
-                    <For each={op().runs.filter((run) => run.planID === plan.id)}>
+                    <For each={op().runs.filter((run) => run.planID === plan().id)}>
                       {(run) => (
                         <div class="rsi-genome-version-notes">
                           <code>
@@ -80,7 +85,7 @@ export default function RsiOperationDetails(props: { id: string }) {
                     </For>
                   </details>
                 )}
-              </For>
+              </Key>
               <details>
                 <summary>
                   {t("rsi.trace.calls")} · {op().charges.length.toLocaleString(localeTag())}

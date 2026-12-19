@@ -12,7 +12,8 @@ export interface RsiAccountingContext {
   correlationID: string
   scopeKey: string
   runID?: string
-  maxSteps?: number
+  stepRoot?: string
+  stopReplay?: AbortController
   maxCost?: number
   experiment?: { arm: string; cap: number }
   model?: { modelProviderID: string; modelID: string; apiModelID: string; priceRevision: string }
@@ -36,6 +37,23 @@ export namespace RsiBudgetLedger {
   }
   export function current() {
     return accounting.getStore()
+  }
+  // A scheduler callback can outlive the async context which first armed it.
+  // Only a persisted replay session may inherit a run's reservation authority.
+  export function forSession(sessionID: string) {
+    const owner = Database.use((db) =>
+      db.get<{ runID: string; root: string | null }>(sql`
+      WITH RECURSIVE ancestry(id,parent_id,project_id,run_id) AS (
+        SELECT s.id,s.parent_id,p.id,p.replay_run_id FROM session s JOIN project p ON p.id=s.project_id
+          WHERE s.id=${sessionID} AND p.replay_run_id IS NOT NULL
+        UNION
+        SELECT s.id,s.parent_id,s.project_id,a.run_id FROM session s JOIN ancestry a ON s.id=a.parent_id AND s.project_id=a.project_id
+      ) SELECT run_id runID,max(id) FILTER(WHERE parent_id IS NULL) root FROM ancestry GROUP BY run_id`),
+    )
+    if (!owner?.runID) return
+    const ctx = current()
+    if (!owner.root || !ctx || ctx.runID !== owner.runID) throw new RsiDomainError("evaluation_incomplete")
+    return { ...ctx, stepRoot: owner.root }
   }
   export function quote(model: Provider.Model, maxOutput?: number): RsiCallQuote {
     const n = model.limit.input ?? model.limit.context
@@ -119,7 +137,7 @@ export namespace RsiBudgetLedger {
   ) {
     const cap = quote.maxMicroUsd
     if (!Number.isSafeInteger(cap) || cap < 0 || !quote.priceRevision) throw new RsiDomainError("pricing_unavailable")
-    return Database.immediateTransaction((db) => {
+    const reservation = Database.immediateTransaction((db) => {
       const at = now ?? Date.now()
       const day = new Date(at).toISOString().slice(0, 10)
       assertRunning(db, ctx)
@@ -143,11 +161,20 @@ export namespace RsiBudgetLedger {
       )
         throw new RsiDomainError("model_identity_mismatch")
       if (runID) {
-        const plan = db.get<{ id: string; cap_micro: number; frozen: string; deadline_ms: number }>(
-          sql`SELECT p.* FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE r.id=${runID} AND r.state='running' AND p.state='running' AND p.op_id=${operationID}`,
+        const plan = db.get<{ id: string; cap_micro: number; frozen: string; deadline_ms: number; long: number }>(
+          sql`SELECT p.*,json_extract(m.context_ref,'$.long') long FROM rsi_capsule_run r
+           JOIN rsi_evaluation_plan p ON p.id=r.plan_id JOIN rsi_plan_member m USING(plan_id,pair_id)
+           WHERE r.id=${runID} AND r.state='running' AND p.state='running' AND p.op_id=${operationID}`,
         )
         if (!plan || plan.deadline_ms <= at) throw new RsiDomainError("evaluation_incomplete")
-        const f = JSON.parse(plan.frozen)
+        const f = JSON.parse(plan.frozen) as import("./evaluation-plan").FrozenPlan
+        const limit = plan.long ? f.stepLimits.long : f.stepLimits.regular
+        if (!ctx.stepRoot || !Number.isSafeInteger(limit) || limit < 1)
+          throw new RsiDomainError("evaluation_incomplete")
+        // One task includes its orchestrator, every delegated worker and subsequent wake-ups.
+        const used = db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_budget_reservation
+          WHERE run_id=${runID} AND json_extract(quote,'$.stepRoot')=${ctx.stepRoot} AND state!='released'`)!.n
+        if (used >= limit) return
         if (quote.providerID !== f.modelProviderID || quote.modelID !== f.modelID || quote.apiModelID !== f.apiModelID)
           throw new RsiDomainError("model_identity_mismatch")
         if (quote.priceRevision !== f.priceRevision) throw new RsiDomainError("pricing_unavailable")
@@ -179,7 +206,7 @@ export namespace RsiBudgetLedger {
           day,
           cap_micro: cap,
           run_id: runID,
-          quote: { ...quote, metaArm: ctx.experiment?.arm },
+          quote: { ...quote, metaArm: ctx.experiment?.arm, stepRoot: ctx.stepRoot },
           state: "held",
           created_ms: at,
           updated_ms: at,
@@ -187,6 +214,10 @@ export namespace RsiBudgetLedger {
         .run()
       return callID
     })
+    if (reservation) return reservation
+    const error = new RsiDomainError("replay_step_limit")
+    ctx.stopReplay?.abort(error)
+    throw error
   }
   export function sent(ctx: RsiAccountingContext, callID: string) {
     Database.immediateTransaction((db) => {

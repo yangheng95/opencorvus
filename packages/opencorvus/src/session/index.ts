@@ -30,7 +30,7 @@ import {
   type PartData,
   type SessionKind,
 } from "./session.sql"
-import { ProjectTable } from "../project/project.sql"
+import { ProjectTable, belongsToRegisteredProject } from "../project/project.sql"
 import { Project } from "../project/project"
 import { sessionDirectoryFilterCondition } from "./directory-filter"
 import { Log } from "../util/log"
@@ -1733,7 +1733,7 @@ export namespace Session {
   }) {
     const conditions: SQL[] = [
       sessionNotDeletedSql(SessionTable.id),
-      sql`NOT EXISTS (SELECT 1 FROM ${ProjectTable} WHERE ${ProjectTable.id} = ${SessionTable.project_id} AND ${ProjectTable.replay_run_id} IS NOT NULL)`,
+      belongsToRegisteredProject(SessionTable.project_id),
     ]
 
     if (input?.roots) {

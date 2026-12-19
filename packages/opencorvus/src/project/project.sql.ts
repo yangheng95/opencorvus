@@ -1,5 +1,5 @@
 import { sqliteTable, text, integer, uniqueIndex, index, check } from "drizzle-orm/sqlite-core"
-import { isNull, sql } from "drizzle-orm"
+import { isNull, sql,type SQLWrapper } from "drizzle-orm"
 import { Timestamps } from "@/storage/schema.sql"
 import { randomUUID } from "node:crypto"
 
@@ -34,6 +34,9 @@ export const ProjectTable = sqliteTable(
 
 // Only durable user projects participate in directory enumeration and discovery.
 export const registeredProject = isNull(ProjectTable.replay_run_id)
+export function belongsToRegisteredProject(projectID: SQLWrapper) {
+  return sql`EXISTS (SELECT 1 FROM ${ProjectTable} WHERE ${ProjectTable.id} = ${projectID} AND ${registeredProject})`
+}
 
 export const ProjectMaintenanceFenceTable = sqliteTable(
   "project_maintenance_fence",

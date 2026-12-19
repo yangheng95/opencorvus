@@ -15,7 +15,7 @@ import { EngineTaskTable } from "@/engine/engine.sql"
 import { findTask, listTaskRows, missionTaskBinding, pendingInteractionCounts, taskUpdatedTimeSql } from "@/engine/store"
 import { missionRecord, type MissionTaskProjectionValue } from "@/mission/projection"
 import { missionSessionFromInfo } from "@/mission/session"
-import { ProjectTable, registeredProject } from "@/project/project.sql"
+import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
 import { Project } from "@/project/project"
 import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
@@ -231,6 +231,7 @@ function buildChatForkProjectionContext(
 export async function readWorkLedgerSelection(input: { kind: "task" | "session"; id: string; directory: string }): Promise<WorkLedgerArchiveRowValue> {
   const unavailable = () => new NotFoundError({ message: "Selected Work Ledger item is unavailable in this Project and directory." })
   return Database.transaction((db) => {
+    if (Project.isReplay(Instance.project.id)) throw unavailable()
     if (input.kind === "task") {
       const task = findTask(input.id)
       if (!task || task.project_id !== Instance.project.id) throw unavailable()
@@ -476,7 +477,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
     WHERE ${ProjectTable.id} = ${SessionTable.project_id}
       AND ${ProjectTable.name} GLOB ${search ?? null}
   )`
-  const sessionArchiveCondition = sql`${sessionNotDeletedSql(SessionTable.id)} AND
+  const sessionArchiveCondition = sql`${belongsToRegisteredProject(SessionTable.project_id)} AND ${sessionNotDeletedSql(SessionTable.id)} AND
     ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}`
   const taskNotDeletedCondition = sql`NOT EXISTS (
     SELECT 1
@@ -625,7 +626,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
         FROM ${EngineTaskTable}
         LEFT JOIN ${SessionTable} AS task_session ON ${EngineTaskTable.session_id} = task_session.id
         LEFT JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
-        WHERE ${taskArchiveCondition}
+        WHERE ${registeredProject} AND (${taskArchiveCondition})
           AND (${directory ?? null} IS NULL OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') = ${directory ?? null})
           AND (
             ${search ?? null} IS NULL

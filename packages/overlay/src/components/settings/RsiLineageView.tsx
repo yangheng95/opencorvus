@@ -47,7 +47,12 @@ export default function RsiLineageView(props: {
           : undefined
       setMessage({
         error: true,
-        text: info?.code === "revert_dependency_conflict" ? t("rsi.lineage.conflict") : t("rsi.operation.refresh"),
+        text:
+          info?.code === "no_changes"
+            ? t("rsi.reason.noChanges")
+            : info?.code === "revert_dependency_conflict"
+              ? t("rsi.lineage.conflict")
+              : t("rsi.operation.refresh"),
         detail: [...(info?.affectedAssets ?? []), ...(info?.subsequentActivations ?? [])].join("\n"),
       })
       props.refresh()
@@ -88,7 +93,9 @@ export default function RsiLineageView(props: {
                     </Button>
                   )}
                 </Show>
-                <Show when={a.priorID && a.id !== props.pointer.deployment.activationID}>
+                <Show
+                  when={a.priorID && a.priorCommit !== a.commitSha && a.id !== props.pointer.deployment.activationID}
+                >
                   <Button
                     size="sm"
                     variant="outline"

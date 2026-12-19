@@ -7,7 +7,7 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { ImplicitProject } from "@/project/implicit-project"
 import { Instance } from "@/project/instance"
-import { ProjectTable } from "@/project/project.sql"
+import { ProjectTable, registeredProject } from "@/project/project.sql"
 import type { Provider } from "@/provider/provider"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, SessionTable } from "@/session/session.sql"
@@ -282,6 +282,7 @@ function resolveSuggestionScope(directory?: string | null): ResolvedSuggestionSc
         name: ProjectTable.name,
       })
       .from(ProjectTable)
+      .where(registeredProject)
       .all()
     let best: { id: string; worktree: string; name: string | null } | undefined
     for (const row of allProjects) {
@@ -691,6 +692,7 @@ function resolveExecutionInstanceDirectory(preferredDirectory?: string | null, s
     const latestProject = db
       .select({ worktree: ProjectTable.worktree })
       .from(ProjectTable)
+      .where(registeredProject)
       .orderBy(desc(ProjectTable.time_updated))
       .limit(1)
       .get()

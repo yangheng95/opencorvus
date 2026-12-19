@@ -1,3 +1,9 @@
+import { rsiProject } from "./project"
+import { Instance } from "../../src/project/instance"
+import { Session } from "../../src/session"
+import { RsiBudgetLedger } from "../../src/rsi/budget-ledger"
+import { listGlobalMissionSessions, ensureMissionSession } from "../../src/mission/session"
+import { listWorkLedger } from "../../src/work-ledger/projection"
 import { test, expect } from "bun:test"
 import { Database, sql } from "../../src/storage/db"
 import { EvalBank } from "../../src/rsi/eval-bank"
@@ -19,10 +25,19 @@ function execute(plan: FrozenPlan, signal: AbortSignal, run: Parameters<typeof E
     )
   })
 }
-async function seal() {
+async function seal(proven = false) {
   const deployment = (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment
   const familyID = crypto.randomUUID()
   return Database.immediateTransaction((db) => {
+    const workspace = {
+      projectID: "p",
+      snapshotTreeOID: "tree",
+      runtimeProfileID: "runtime",
+      sourceOccurrenceID: "case-" + familyID,
+      capturedAt: 1,
+      dependencyLockRefs: [],
+      artifactRefs: [],
+    }
     const id = EvalBank.draft(db, {
       scopeKey: "global",
       familyID,
@@ -32,19 +47,20 @@ async function seal() {
       agentID: "coding",
       modelFamily: "openai",
       turns: [{ text: "Fix " + familyID }],
-      workspace: {
-        projectID: "p",
-        snapshotTreeOID: "tree",
-        runtimeProfileID: "runtime",
-        sourceOccurrenceID: "case-" + familyID,
-        capturedAt: 1,
-        dependencyLockRefs: [],
-        artifactRefs: [],
-      },
+      workspace,
+      transition: proven
+        ? {
+            before: workspace.snapshotTreeOID,
+            after: { ...workspace, snapshotTreeOID: "delivered" },
+            failure: { pass: false, checker: "artifact-content", checks: [{ path: familyID + ".json", pass: false }] },
+            success: { pass: true, checker: "artifact-content", checks: [{ path: familyID + ".json", pass: true }] },
+          }
+        : undefined,
       verifier: {
         kind: "workspace",
         checkerID: "artifact-content",
         checkerRevision: "1",
+        proof: proven ? "snapshot_transition" : undefined,
         expectedArtifactRefs: [JSON.stringify({ path: familyID + ".json", format: "json", content: { count: 1 } })],
         failureRef: "failure",
         successRef: "success",
@@ -63,11 +79,12 @@ async function seal() {
       apiModelID: "api",
       modelProviderID: "p",
       baseTreeOID: "base",
-      candidateTreeOID: "candidate",
+      candidateTreeOID: "base",
       capsuleRevisionIDs: [id],
       runtimeProfileID: "runtime",
       verifierRevision: "1",
       priceRevision: "price",
+      stepLimits: { regular: 1, long: 2 },
       randomizationSeed: "2",
       deadlineMs: Date.now() + 60000,
       costCapMicroUsd: 100,
@@ -88,6 +105,31 @@ test("both arms read one frozen revision and workspace across three repetitions"
     expect(seen.filter((s) => s === arm + "/" + plan.capsuleRevisionIDs[0] + "/tree")).toHaveLength(3)
   Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
   expect(Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state)).toBe("eligible")
+})
+test("a reproducible failed check with a proven transition retains all six failures", async () => {
+  const plan = await seal(true)
+  expect(
+    await execute(plan, new AbortController().signal, async (_, r, c) => ({
+      result: "fail",
+      executionSessionID: r.id,
+      verificationRef: c.transition!.failure,
+    })),
+  ).toBe("passed")
+  Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
+  expect(Database.use((db) => EvaluationPlan.results(db, plan.id).map((r) => r.state))).toEqual(Array(6).fill("fail"))
+  expect(Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state)).toBe("eligible")
+})
+test("a failed unproven workspace stays a regression", async () => {
+  const plan = await seal()
+  expect(await execute(plan, new AbortController().signal, async () => ({ result: "fail" }))).toBe("regressed")
+})
+test("identical deployments with opposite results have unstable qualification", async () => {
+  const plan = await seal()
+  expect(
+    await execute(plan, new AbortController().signal, async (_, row) => ({
+      result: row.arm === "base" ? "pass" : "fail",
+    })),
+  ).toBe("flaky")
 })
 test("cancellation retains the billed run", async () => {
   const plan = await seal(),
@@ -190,4 +232,83 @@ test("a completed run reconciles zero-quoted disconnects without consuming its s
   })
   expect(charges.states).toEqual([{ state: "uncertain" }, { state: "sent" }])
   expect(charges.bill).toMatchObject({ open: 1, blocking: 0, pending: 0 })
+})
+
+test("the global ledger and mission list page only registered projects, while evidence keeps its own run", async () => {
+  const plan = await seal()
+  const run = Database.use((db) => EvaluationPlan.results(db, plan.id)[0]!)
+  await using ordinary = await rsiProject("ordinary")
+  await using isolated = await rsiProject("replayed")
+  async function create(directory: string, missionID: string) {
+    return Instance.provide({
+      directory,
+      fn: async () => {
+        const mission = await ensureMissionSession({
+          missionID,
+          defaultCwd: directory,
+          productPillar: "work",
+          heldExpertSquadIDs: ["base"],
+        })
+        return { id: mission.id, missionID, projectID: Instance.project.id }
+      },
+    })
+  }
+  const first = await create(ordinary.path, "ordinary-source")
+  const other = await create(isolated.path, "isolated-source")
+  Database.immediateTransaction((db) => {
+    db.run(sql`UPDATE project SET replay_run_id=${run.id} WHERE id=${other.projectID}`)
+    db.run(sql`UPDATE rsi_capsule_run SET state='running',session_id=${other.id} WHERE id=${run.id}`)
+  })
+  const rows = await listWorkLedger({ search: "mission" })
+  expect(rows.rows.filter((x) => x.kind === "mission").map((x) => x.id)).toEqual([first.missionID])
+  const ids: string[] = []
+  for await (const item of listGlobalMissionSessions()) ids.push(item.id)
+  expect(ids).toEqual([first.id])
+  const operationID = plan.operationID
+  await withRsiLease("operation", operationID, async (operationFence) => {
+    const ctx = { operationID, scopeKey: "global", correlationID: operationID, operationFence, runID: run.id }
+    RsiBudgetLedger.run(ctx, () => {
+      const owners = [first.id, other.id].map((id) => RsiBudgetLedger.forSession(id)?.runID ?? "production")
+      expect(owners).toEqual(["production", run.id])
+      expect(RsiBudgetLedger.forSession(other.id)?.stepRoot).toBe(other.id)
+    })
+  })
+  expect(() => RsiBudgetLedger.forSession(other.id)).toThrow("evaluation_incomplete")
+}, 30000)
+
+test("the frozen step ceiling is shared by workers of a task even for a free model", async () => {
+  const plan = await seal()
+  const row = Database.use((db) => EvaluationPlan.results(db, plan.id)[0]!)
+  const operationID = plan.operationID
+  await withRsiLease("operation", operationID, async (operationFence) => {
+    Database.immediateTransaction((db) => {
+      db.run(sql`UPDATE rsi_operation SET lease_id=${operationFence.leaseID} WHERE id=${operationID}`)
+      db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${plan.id}`)
+      db.run(sql`UPDATE rsi_capsule_run SET state='running' WHERE id=${row.id}`)
+    })
+    const stopReplay = new AbortController()
+    const ctx = {
+      operationID,
+      correlationID: operationID,
+      runID: row.id,
+      scopeKey: "global",
+      operationFence,
+      stepRoot: "task",
+      stopReplay,
+    }
+    const price = {
+      providerID: "p",
+      modelID: "m",
+      apiModelID: "api",
+      priceRevision: "price",
+      maxInputTokens: 50,
+      maxOutputTokens: 10,
+      maxCacheReadTokens: 0,
+      maxCacheWriteTokens: 0,
+      maxMicroUsd: 0,
+    }
+    RsiBudgetLedger.reserve(ctx, "orchestrator", 1, price)
+    expect(() => RsiBudgetLedger.reserve({ ...ctx }, "worker", 1, price)).toThrow("replay_step_limit")
+    expect(stopReplay.signal.reason.code).toBe("replay_step_limit")
+  })
 })
