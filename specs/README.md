@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [右侧停靠栏文档操作体验调查与升级方案](records/2026-12/2026-12-19-right-dock-document-experience-upgrade.md)
+- [OpenCorvus 自进化（RSI）产品概念宣传片方案与交付记录](records/2026-12/2026-12-19-rsi-concept-promo-video.md)
 - [自进化（RSI）系统性算法审计、鲁棒性改进与全透明文档方案](records/2026-12/2026-12-19-rsi-systematic-algorithm-audit-and-docs.md)
 - [自进化（RSI）专属右侧停靠栏（Right Dock）与工作场景感知动画气泡方案](records/2026-12/2026-12-19-rsi-right-dock-and-animated-bubbles.md)
 - [自进化（RSI）全场景测试清单、Codex 审计修复与模拟用户 GUI 验收方案](records/2026-12/2026-12-19-rsi-comprehensive-test-checklist.md)
