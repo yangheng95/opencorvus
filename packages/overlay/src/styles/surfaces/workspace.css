@@ -747,9 +747,14 @@ code .file-link:focus-visible {
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
-  overflow: auto;
+  overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.file-editor-table-preview .msg-artifact-table__toolbar,
+.file-editor-table-preview .msg-artifact-table__pagination {
+  flex: 0 0 auto;
 }
 
 .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
@@ -761,6 +766,7 @@ code .file-link:focus-visible {
 }
 
 .file-editor-table-preview .msg-artifact-table__scroll {
+  flex: 1 1 0;
   max-height: none;
   min-height: 0;
   overscroll-behavior: contain;
@@ -1291,6 +1297,64 @@ code .file-link:focus-visible {
 
 .file-comparison-labels > :last-child {
   color: var(--good);
+}
+
+.file-comparison-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.comparison-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: clamp(16em, 46vh, 40em);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.comparison-version {
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  scrollbar-gutter: stable;
+}
+
+.comparison-version + .comparison-version {
+  border-inline-start: var(--oc-border-width) solid var(--border);
+}
+
+.comparison-image-label {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.comparison-version [data-review-current] {
+  --review-color: var(--diff-del-fg);
+  outline-offset: var(--ui-gap-3xs);
+}
+
+.comparison-version + .comparison-version [data-review-current] {
+  --review-color: var(--diff-add-fg);
+}
+
+.comparison-version [data-review-current="changed"] {
+  background: color-mix(in srgb, var(--review-color) 10%, transparent);
+  outline: var(--oc-border-width) solid var(--review-color);
+}
+
+.comparison-version [data-review-current="before"] {
+  box-shadow: 0 calc(-2px * var(--ui-scale)) var(--review-color);
+}
+
+.comparison-version [data-review-current="after"] {
+  box-shadow: 0 calc(2px * var(--ui-scale)) var(--review-color);
 }
 
 .file-comparison-diff {

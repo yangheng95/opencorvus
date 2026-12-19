@@ -39,3 +39,19 @@ test("reports an added ending on the same last line", () => {
     { firstLine: 2, lastLine: 2, before: null, after: "\n" },
   ])
 })
+
+test("ranges consume actual mixed separators, including a bare CR and an unterminated last line", () => {
+  const before = "a\r\nold\rb\nend", after = "a\r\nnew\r\nb\nend"
+  const parts = comparisonParts(before, after)!
+  expect(parts[1].left).toEqual({ from: 3, to: 7, line: 2, count: 1, text: "old\r" })
+  expect(parts[2].right).toEqual({ from: 3, to: 8, line: 2, count: 1, text: "new\r\n" })
+  expect(parts.at(-1)!.left).toEqual({ from: 7, to: 12, line: 3, count: 2, text: "b\nend" })
+  expect(parts.at(-1)!.right).toEqual({ from: 8, to: 13, line: 3, count: 2, text: "b\nend" })
+})
+
+test("whitespace alignment keeps independent source offsets", () => {
+  const parts = comparisonParts("  a\nold", "a\nnew", { ignoreWhitespace: true })!
+  expect(parts[0].left.text).toBe("  a\n")
+  expect(parts[0].right.text).toBe("a\n")
+  expect([parts[1].left.from, parts[2].right.from]).toEqual([4, 2])
+})

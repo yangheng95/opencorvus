@@ -52,6 +52,31 @@
   gap: var(--ui-gap-3xs);
 }
 
+.diff-pending {
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: var(--ui-gap-xs);
+}
+
+.diff-review-actions, .diff-review-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  margin: 0;
+  background: var(--surface-inset);
+  font-family: inherit;
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+  border-block: var(--oc-border-width) solid var(--border);
+}
+
+.diff-review-actions > span {
+  margin-inline-end: auto;
+}
+
 .diff-hunk-nav__count {
   color: var(--text-muted);
   font-family: var(--mono);

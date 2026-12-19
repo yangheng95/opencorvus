@@ -1,4 +1,4 @@
-import { diffLines } from "diff"
+import { diffArrays } from "diff"
 import { directLineReplacement, MAX_LINE_EDITS } from "@opencorvus-ai/util/line-comparison"
 import { readTextLineEndings, type LineSeparator } from "./text-line-endings"
 
@@ -38,21 +38,82 @@ export function compareLineEndings(before: string, after: string): LineEndingCha
   return ranges
 }
 
-export function comparisonParts(before: string, after: string, options?: { ignoreWhitespace?: boolean }) {
-  if (options?.ignoreWhitespace) {
-    return diffLines(before, after, { maxEditLength: MAX_LINE_EDITS, ignoreWhitespace: true })
-  }
-  const block = directLineReplacement(before, after)
-  if (!block) return diffLines(before, after, { maxEditLength: MAX_LINE_EDITS })
-  return [block.prefix, block.removed, block.inserted, block.suffix]
-    .filter(lines => lines.length > 0)
-    .map(lines => ({
-      value: lines.join(""),
-      count: lines.length,
-      removed: lines === block.removed,
-      added: lines === block.inserted,
-    }))
+export type ComparisonRange = { from: number; to: number; line: number; count: number; text: string }
+export type ComparisonHunk = { left: ComparisonRange; right: ComparisonRange }
+export type ComparisonPart = ComparisonHunk & {
+  added: boolean
+  removed: boolean
+  count: number
+  value: string
+  hunkIndex?: number
 }
+
+function rawLines(text: string) {
+  return text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []
+}
+
+// A context match in whitespace mode may have different lengths on each
+// side. Advance independently, taking every slice from its actual source.
+function cursor(source: string) {
+  let offset = 0, line = 1
+  return (count: number) => {
+    const from = offset
+    for (let n = 0; n < count; n++) {
+      while (offset < source.length && source[offset] !== "\r" && source[offset] !== "\n") offset++
+      if (source[offset] === "\r") offset++
+      if (source[offset] === "\n") offset++
+    }
+    const range = { from, to: offset, line, count, text: source.slice(from, offset) }
+    line += count
+    return range
+  }
+}
+
+export function comparisonParts(before: string, after: string, options?: { ignoreWhitespace?: boolean }): ComparisonPart[] | undefined {
+  const ignore = options?.ignoreWhitespace
+  // The shared fast path tokenizes at LF, so only use it for LF and CRLF files.
+  const block = !ignore && !/\r(?!\n)/.test(before) && !/\r(?!\n)/.test(after)
+    ? directLineReplacement(before, after) : undefined
+  const changes = block
+    ? [block.prefix, block.removed, block.inserted, block.suffix]
+        .filter(lines => lines.length > 0)
+        .map(lines => ({ count: lines.length, removed: lines === block.removed, added: lines === block.inserted }))
+    : diffArrays(rawLines(before), rawLines(after), {
+        maxEditLength: MAX_LINE_EDITS,
+        comparator: ignore ? (a, b) => a.trim() === b.trim() : undefined,
+      })
+  if (!changes) return
+  const takeLeft = cursor(before), takeRight = cursor(after)
+  let index = -1, changing = false
+  return changes.map(({ count, added, removed }) => {
+    const left = takeLeft(added ? 0 : count)
+    const right = takeRight(removed ? 0 : count)
+    if ((added || removed) && !changing) index++
+    changing = added || removed
+    return { count, added, removed, left, right, value: removed ? left.text : right.text,
+      hunkIndex: changing ? index : undefined }
+  })
+}
+
+export function compareText(before: string, after: string, ignoreWhitespace = false) {
+  const endings = compareLineEndings(before, after)
+  const parts = endings ? [] : comparisonParts(before, after, { ignoreWhitespace })
+  const hunks: ComparisonHunk[] = []
+  for (const part of parts ?? []) {
+    if (part.hunkIndex === undefined) continue
+    const current = hunks[part.hunkIndex]
+    if (!current) hunks.push({ left: part.left, right: part.right })
+    else {
+      // jsdiff emits adjacent removal/insertion runs for one replacement.
+      if (part.removed) current.left = part.left
+      if (part.added) current.right = part.right
+    }
+  }
+  const reason = endings ? "endings" : !parts ? "budget" : ignoreWhitespace ? "whitespace" : undefined
+  return { before, after, parts, endings, hunks, reason, ignoreWhitespace }
+}
+
+export type TextComparison = ReturnType<typeof compareText>
 
 export function textComparisonCounts(before: string, after: string) {
   const parts = comparisonParts(before, after)

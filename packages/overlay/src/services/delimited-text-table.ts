@@ -45,16 +45,15 @@ export function delimitedCellComparator(locale: string): (left: unknown, right: 
   }
 }
 
-/** Present explicitly delimited cells as text; downloads retain the original source. */
-export function delimitedArtifactTable(
-  title: string,
+export function parseDelimitedRecords(
   source: string,
   format: DelimitedTextFormat,
-  columnLabel: (position: number) => string,
   limits?: { columns: number; rows: number },
-): TablePayload {
-  const records = dsvFormat(format === "csv" ? "," : "\t").parseRows(
-    source.startsWith("\uFEFF") ? source.slice(1) : source,
+) {
+  const delimiter = format === "csv" ? "," : "\t"
+  const start = source.startsWith("\uFEFF") ? 1 : 0
+  const records = dsvFormat(delimiter).parseRows(
+    source.slice(start),
     (row, index) => {
       // Row zero holds labels. Check before filling in missing cells on ragged rows.
       if (limits && (row.length > limits.columns || index > limits.rows)) throw new DelimitedTableLimitError()
@@ -63,6 +62,14 @@ export function delimitedArtifactTable(
   )
   const header = records[0] ?? []
   const width = records.reduce((maximum, record) => Math.max(maximum, record.length), 1)
+  return { source, format, start, delimiter, records, header, width }
+}
+
+export function projectDelimitedTable(
+  title: string,
+  { header, records, width }: ReturnType<typeof parseDelimitedRecords>,
+  columnLabel: (position: number) => string,
+): TablePayload {
   const columns = Array.from({ length: width }, (_, index) => ({
     id: `column-${index}`,
     label: header[index] || columnLabel(index + 1),
@@ -77,4 +84,15 @@ export function delimitedArtifactTable(
       .slice(1)
       .map((record) => Object.fromEntries(columns.map((column, index) => [column.id, record[index] ?? ""]))),
   }
+}
+
+/** Shared and published tables receive only the presentation, never an editor. */
+export function delimitedArtifactTable(
+  title: string,
+  source: string,
+  format: DelimitedTextFormat,
+  columnLabel: (position: number) => string,
+  limits?: { columns: number; rows: number },
+): TablePayload {
+  return projectDelimitedTable(title, parseDelimitedRecords(source, format, limits), columnLabel)
 }

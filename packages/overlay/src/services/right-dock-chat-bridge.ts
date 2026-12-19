@@ -132,6 +132,11 @@ export function formatDocumentContextForChat(
   const header = [title]
   let body: string
   switch (selection.kind) {
+    case "delimited":
+      header.push(label("table_edit.record") + " " + number.format(selection.sourceRecord),
+        label("table_edit.column") + " " + number.format(selection.column))
+      body = selection.text
+      break
     case "markdown":
       if (selection.heading) header.push(escape(selection.heading))
       if (selection.lines) {

@@ -9,7 +9,9 @@ import {
   type PaginationState,
   type SortingState,
 } from "@tanstack/solid-table"
-import { For, Show, createEffect, createMemo, on } from "solid-js"
+import { For, Show, createEffect, createMemo, on, type JSX } from "solid-js"
+import type { TableCell } from "../../utils/delimited-text-edit"
+import { observeSelection, type DocumentSelectionController } from "../DocumentSelectionActions"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { artifactExportFilenames, artifactExports, artifactLabelFilename, artifactTableCSV, type ArtifactExport } from "../../services/artifact-export"
 import {
@@ -28,12 +30,23 @@ import { ArtifactFrame } from "./ArtifactFrame"
 type TablePayload = Extract<InteractiveArtifactPayload, { renderer: "table@1" }>
 type TableRow = TablePayload["rows"][number]
 
+export interface TableEditor {
+  readonly active?: TableCell
+  readonly ready: boolean
+  begin(cell: TableCell): void
+  append(): void
+  remove(record: number): Promise<void>
+  render(): JSX.Element
+}
+
 type TableArtifactProps = {
   payload: TablePayload
   stateKey: string
   exportFiles?: () => ArtifactExport[]
   compareCells?: (left: TableRow[string], right: TableRow[string]) => number
   embedded?: boolean
+  editor?: TableEditor
+  selection?: DocumentSelectionController
 }
 
 export function TableArtifact(props: TableArtifactProps) {
@@ -42,7 +55,7 @@ export function TableArtifact(props: TableArtifactProps) {
   const setDisplay = (value: Parameters<typeof setArtifactTableDisplayState>[1]) =>
     setArtifactTableDisplayState(props.stateKey, value, authority)
   const filter = createMemo(() => display()?.query ?? "")
-  const setFilter = (query: string) => setDisplay({ query })
+  const setFilter = (query: string) => setDisplay({ query, tablePageIndex: 0 })
   // Select retained fields before projecting immutable library inputs. Updating
   // the page also refreshes this cache entry; it must preserve the identities of
   // unchanged sorting and filtering inputs consumed by the pre-pagination model.
@@ -99,6 +112,7 @@ export function TableArtifact(props: TableArtifactProps) {
     },
     onSortingChange: (updater) => setDisplay({
       tableSorting: typeof updater === "function" ? updater(sorting()) : updater,
+      tablePageIndex: 0,
     }),
     onPaginationChange: (updater) => setDisplay({
       tablePageIndex: (typeof updater === "function" ? updater(pagination()) : updater).pageIndex,
@@ -114,11 +128,29 @@ export function TableArtifact(props: TableArtifactProps) {
     getPaginationRowModel: getPaginationRowModel(),
     autoResetPageIndex: false,
   })
-  // Mount restores the retained page within the native model's page count. Changes
-  // to data, filtering, sorting or locale start the resulting view on page one.
+  // User queries reset the page above. Draft edits only clamp a vanished page.
   createEffect(on(() => table.getPrePaginationRowModel(), (_model, previous) => {
-    table.setPageIndex(previous ? 0 : Math.min(pagination().pageIndex, Math.max(0, table.getPageCount() - 1)))
+    const last = Math.max(0, table.getPageCount() - 1)
+    const next = previous && !props.selection ? 0 : Math.min(pageIndex(), last)
+    if (next !== pageIndex()) table.setPageIndex(next)
   }))
+
+  const editor = () => props.embedded ? props.editor : undefined
+  const editing = () => !!editor()?.active
+  let region!: HTMLDivElement
+  createEffect(() => {
+    const selection = props.selection
+    if (!selection || editing()) return
+    table.getRowModel()
+    const name = props.payload.title
+    observeSelection(region, region, selection, (range, text) => {
+      const cell = (node: Node) => (node instanceof Element ? node : node.parentElement)
+        ?.closest<HTMLElement>("td[data-source-record]")
+      const first = cell(range.startContainer)
+      if (!first || cell(range.endContainer) !== first) return
+      return { kind: "delimited", name, text, sourceRecord: Number(first.dataset.sourceRecord), column: Number(first.dataset.column) }
+    })
+  })
 
   const hasView = () => !!filter().trim() || sorting().length > 0
   const files = (): ArtifactExport[] => {
@@ -141,6 +173,7 @@ export function TableArtifact(props: TableArtifactProps) {
       <div class="msg-artifact-table__toolbar">
         <SearchField
           clearable
+          disabled={editing()}
           value={filter()}
           placeholder={t("artifact.table.search")}
           size="sm"
@@ -148,15 +181,15 @@ export function TableArtifact(props: TableArtifactProps) {
         />
         <span>
           {t("artifact.table.rows", {
-            visible: table.getFilteredRowModel().rows.length,
-            total: props.payload.rows.length,
+            visible: table.getFilteredRowModel().rows.length.toLocaleString(localeTag()),
+            total: props.payload.rows.length.toLocaleString(localeTag()),
           })}
         </span>
         <Button
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={!filter() && sorting().length === 0 && pageIndex() === 0}
+          disabled={editing() || (!filter() && sorting().length === 0 && pageIndex() === 0)}
           aria-label={t("artifact.table.reset_view_hint")}
           onClick={() => setDisplay({
             query: "", tableSorting: [], tablePageIndex: 0,
@@ -164,6 +197,13 @@ export function TableArtifact(props: TableArtifactProps) {
         >
           {t("artifact.table.reset_view")}
         </Button>
+        <Show when={editor()}>
+          <Button type="button" variant="outline" tone="accent" size="sm" data-ui="table-add-row"
+            disabled={!editor()?.ready} onClick={() => editor()?.append()}>{t("table_edit.add")}</Button>
+          <p class="msg-artifact-table__download-note" data-ui="table-formula-hint">
+            {t(editing() ? "table_edit.keys" : "table_edit.start")} {t("table_edit.formula")}
+          </p>
+        </Show>
         <Show when={hasView()}>
           <p class="msg-artifact-table__download-note">
             {t(props.embedded ? "artifact.table.download_scope" : "artifact.table.view_download_scope")}
@@ -171,6 +211,7 @@ export function TableArtifact(props: TableArtifactProps) {
         </Show>
       </div>
       <div
+        ref={region}
         class="msg-artifact-table__scroll"
         role="region"
         tabIndex={0}
@@ -198,6 +239,7 @@ export function TableArtifact(props: TableArtifactProps) {
                           size="sm"
                           tone="neutral"
                           class="msg-artifact-table__sort"
+                          disabled={editing()}
                           onClick={header.column.getToggleSortingHandler()}
                           data-column-id={header.column.id}
                         >
@@ -213,6 +255,7 @@ export function TableArtifact(props: TableArtifactProps) {
                       </th>
                     )}
                   </For>
+                  <Show when={editor()}><th scope="col">{t("table_edit.record")}</th></Show>
                 </tr>
               )}
             </For>
@@ -222,15 +265,44 @@ export function TableArtifact(props: TableArtifactProps) {
               each={table.getRowModel().rows}
               fallback={
                 <tr>
-                  <td colspan={props.payload.columns.length}>{t("artifact.table.empty")}</td>
+                  <td colspan={props.payload.columns.length + (editor() ? 1 : 0)}>{t("artifact.table.empty")}</td>
                 </tr>
               }
             >
               {(row) => (
                 <tr>
                   <For each={row.getVisibleCells()}>
-                    {(cell) => <td>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>}
+                    {(cell) => {
+                      const sourceRecord = row.index + 1
+                      const column = cell.column.id
+                      const begin = () => editor()?.begin({ sourceRecord, column, originalValue: String(cell.getValue() ?? "") })
+                      return <td data-ui={props.selection ? "table-cell" : undefined}
+                        data-source-record={props.selection ? sourceRecord : undefined}
+                        data-column-id={props.selection ? column : undefined}
+                        data-column={props.selection ? cell.column.getIndex() + 1 : undefined}
+                        tabIndex={editor() ? 0 : undefined}
+                        onDblClick={event => { if (event.target === event.currentTarget) begin() }}
+                        onKeyDown={event => {
+                          if (event.target === event.currentTarget && editor()?.ready && event.key === "Enter" && !event.isComposing) {
+                            event.preventDefault()
+                            begin()
+                          }
+                        }}>
+                        <Show when={editor()?.active?.sourceRecord === sourceRecord && editor()?.active?.column === column}
+                          fallback={flexRender(cell.column.columnDef.cell, cell.getContext())}>
+                          {editor()?.render()}
+                        </Show>
+                      </td>
+                    }}
                   </For>
+                  <Show when={editor()}>
+                    <td class="msg-artifact-table__remove">
+                      <Button type="button" variant="ghost" tone="danger" size="sm" data-ui="table-delete-row"
+                        disabled={!editor()?.ready} onClick={() => void editor()?.remove(row.index + 1)}>
+                        {t("table_edit.remove", { record: (row.index + 1).toLocaleString(localeTag()) })}
+                      </Button>
+                    </td>
+                  </Show>
                 </tr>
               )}
             </For>
@@ -242,19 +314,19 @@ export function TableArtifact(props: TableArtifactProps) {
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={!table.getCanPreviousPage()}
+          disabled={editing() || !table.getCanPreviousPage()}
           onClick={() => table.previousPage()}
         >
           {t("artifact.table.previous")}
         </Button>
         <span>
-          {table.getState().pagination.pageIndex + 1} / {Math.max(table.getPageCount(), 1)}
+          {(table.getState().pagination.pageIndex + 1).toLocaleString(localeTag())} / {Math.max(table.getPageCount(), 1).toLocaleString(localeTag())}
         </span>
         <Button
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={!table.getCanNextPage()}
+          disabled={editing() || !table.getCanNextPage()}
           onClick={() => table.nextPage()}
         >
           {t("artifact.table.next")}

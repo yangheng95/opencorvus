@@ -15,9 +15,12 @@ import { reportError } from "../services/diagnostics"
 import { openAttachmentPreview } from "../services/attachment-preview"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { compareLineEndings } from "../utils/text-comparison"
+import { compareLineEndings, type ComparisonHunk, type TextComparison } from "../utils/text-comparison"
+import { pendingHunks, type DocumentReview } from "../utils/document-review"
+import { MarkdownComparison } from "./MarkdownComparison"
 import {
   buildRichDiffLines,
+  richDiffFromParts,
   buildSplitDiffRows,
   collapseRichDiffLines,
   collapseSplitDiffRows,
@@ -762,8 +765,48 @@ const lineEndingLabels = {
   none: "diff.line_ending_none",
 } as const
 
-/** Read-only comparison of actual text values, independent of persisted change receipts. */
+interface DocumentDiff {
+  data: TextComparison
+  rendered: boolean
+  setIgnoreWhitespace: (value: boolean) => void
+  review?: DocumentReview
+  disabled: boolean
+  decide?: (review: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace") => void
+}
+
+function HunkActions(props: { document: DocumentDiff; index: number }) {
+  const hunk = () => props.document.data.hunks[props.index]
+  const review = () => props.document.review
+  const disk = () => review()?.snapshot.mode === "disk-draft"
+  const kept = () => review()?.kept.has(hunk())
+  return <Show when={review() && hunk()} keyed>{block => {
+    const snapshot = review()!.snapshot
+    const decide = (choice: "keep" | "replace") => {
+      const current = review()
+      if (current && current.snapshot === snapshot) props.document.decide?.(current, block, choice)
+    }
+    return <div class="diff-review-actions" data-ui="review-hunk" data-review-index={props.index}>
+      <span>{t("diff.hunk_position", { current: (props.index + 1).toLocaleString(localeTag()),
+        total: props.document.data.hunks.length.toLocaleString(localeTag()) })}</span>
+      <Button type="button" variant="outline" size="sm" tone="accent"
+        disabled={props.document.disabled || (!disk() && kept())}
+        data-ui={disk() ? "review-hunk-adopt-disk" : "review-hunk-accept"}
+        onClick={() => decide(disk() ? "replace" : "keep")}>
+        {t(disk() ? "review.adopt" : kept() ? "review.accepted" : "review.accept")}
+      </Button>
+      <Button type="button" variant="ghost" size="sm" tone="neutral"
+        disabled={props.document.disabled || (disk() && kept())}
+        data-ui={disk() ? "review-hunk-keep-mine" : "review-hunk-reject"}
+        onClick={() => decide(disk() ? "keep" : "replace")}>
+        {t(disk() ? kept() ? "review.kept" : "review.keep" : "review.reject")}
+      </Button>
+    </div>
+  }}</Show>
+}
+
+/** File editors may supply a versioned review. Receipt and Git actions stay independent. */
 export function TextDiffView(props: {
+  document?: DocumentDiff
   git?: GitReviewActions
   gitScope?: GitScope
   gitPatch?: string
@@ -781,8 +824,10 @@ export function TextDiffView(props: {
   const [readerOpen, setReaderOpen] = createSignal(false)
   const viewMode = sharedDiffViewMode
   const setViewMode = setSharedDiffViewMode
-  const ignoreWhitespace = sharedDiffIgnoreWhitespace
-  const setIgnoreWhitespace = setSharedDiffIgnoreWhitespace
+  const file = () => props.gitPatch ? undefined : props.document
+  const rendered = () => file()?.rendered
+  const ignoreWhitespace = () => file()?.data.ignoreWhitespace ?? sharedDiffIgnoreWhitespace()
+  const setIgnoreWhitespace = (value: boolean) => (file()?.setIgnoreWhitespace ?? setSharedDiffIgnoreWhitespace)(value)
   const wordWrap = sharedDiffWordWrap
   const setWordWrap = setSharedDiffWordWrap
   const [expandAllContext, setExpandAllContext] = createSignal(false)
@@ -870,10 +915,11 @@ export function TextDiffView(props: {
       )}
     </Show>
   )
-  const endings = createMemo(() => props.gitPatch ? undefined : compareLineEndings(props.before, props.after))
+  const endings = createMemo(() => props.gitPatch ? undefined : file() ? file()!.data.endings : compareLineEndings(props.before, props.after))
   const richDiff = createMemo(() => {
     if (props.gitPatch) return gitLines()
     if (endings()) return { lines: [] as RichDiffLine[], hunkCount: 0 }
+    if (file()) return richDiffFromParts(file()!.data.parts)
     return buildRichDiffLines(props.before, props.after, { ignoreWhitespace: ignoreWhitespace() })
   })
   const collapsedOps = createMemo(() => {
@@ -904,13 +950,22 @@ export function TextDiffView(props: {
   const hasChanges = createMemo(() => hunkCount() > 0)
   const hiddenByWhitespaceOnly = createMemo(() => ignoreWhitespace() && !hasChanges() && props.before !== props.after)
   const number = (line: number) => line.toLocaleString(localeTag())
+  const selected = () => file() && hasChanges() ? Math.min(hunkCount() - 1, Math.max(0, activeHunkIndex())) : activeHunkIndex()
+  const reviewHeader = (line?: RichDiffLine) => {
+    const index = line?.hunkIndex
+    if (index === undefined || !line || !file()) return
+    const hunk = file()!.data.hunks[index]
+    if (!hunk || (hunk.left.count ? line.left !== hunk.left.line : line.right !== hunk.right.line)) return
+    return <HunkActions document={file()!} index={index} />
+  }
 
   const jumpToHunk = (delta: -1 | 1) => {
     const total = hunkCount()
     if (total === 0) return
-    const current = activeHunkIndex()
+    const current = selected()
     const next = current < 0 ? (delta > 0 ? 0 : total - 1) : (current + delta + total) % total
     setActiveHunkIndex(next)
+    if (rendered()) return
     queueMicrotask(() => {
       const target = diffContainerEl?.querySelector<HTMLElement>(`[data-hunk="${next}"]`)
       target?.scrollIntoView({ block: "center", behavior: "smooth" })
@@ -932,7 +987,13 @@ export function TextDiffView(props: {
       onKeyDown={handleKeyDown}
     >
       <div class="diff-text-comparison__toolbar">
+        <Show when={file()?.review}>{review =>
+          <span class="diff-pending" data-ui="review-pending-count" role="status">
+            {t("review.pending", { count: number(pendingHunks(review())) })}
+          </span>}
+        </Show>
         <Show when={hasChanges() && !endings()}>
+          <Show when={!rendered()}>
           <SegmentedControl<"unified" | "split">
             size="sm"
             value={viewMode()}
@@ -943,6 +1004,7 @@ export function TextDiffView(props: {
             ]}
             onChange={setViewMode}
           />
+          </Show>
           <div class="diff-hunk-nav">
             <Button
               type="button"
@@ -957,8 +1019,8 @@ export function TextDiffView(props: {
               <Icon name="chevron-up" size="compact" />
             </Button>
             <span class="diff-hunk-nav__count" role="status">
-              {activeHunkIndex() >= 0
-                ? t("diff.hunk_position", { current: number(activeHunkIndex() + 1), total: number(hunkCount()) })
+              {selected() >= 0
+                ? t("diff.hunk_position", { current: number(selected() + 1), total: number(hunkCount()) })
                 : t("diff.hunk_total", { total: number(hunkCount()) })}
             </span>
             <Button
@@ -992,7 +1054,7 @@ export function TextDiffView(props: {
             {t("diff.ignore_whitespace")}
           </Button>
         </Show>
-        <Show when={!endings() && hasChanges()}>
+        <Show when={!rendered() && !endings() && hasChanges()}>
           <Button
             type="button"
             variant={wordWrap() ? "outline" : "ghost"}
@@ -1006,7 +1068,7 @@ export function TextDiffView(props: {
             {t("diff.word_wrap")}
           </Button>
         </Show>
-        <Show when={!endings() && hasChanges() && hasSkippedContext()}>
+        <Show when={!rendered() && !endings() && hasChanges() && hasSkippedContext()}>
           <Button
             type="button"
             variant={expandAllContext() ? "outline" : "ghost"}
@@ -1027,6 +1089,13 @@ export function TextDiffView(props: {
           {t("diff.find_version_text")}
         </Button>
       </div>
+      <Show when={file()?.data.reason}>{reason =>
+        <p class="diff-review-note">{t("review." + reason())}</p>}
+      </Show>
+      <Show when={!rendered() && (richDiff() as { limited?: boolean })?.limited}>
+        <p class="diff-review-note">{t("review.inline_limit")}</p>
+      </Show>
+      <Show when={rendered() && file()?.data} keyed fallback={
       <Show when={endings()} fallback={
         <>
           <Show when={hasChanges()} fallback={
@@ -1063,10 +1132,10 @@ export function TextDiffView(props: {
                         line.kind === "skip" ? (
                           <DiffContext lines={line.lines} />
                         ) : (
-                          <>{gitHeader(line)}
+                          <>{gitHeader(line)}{reviewHeader(line)}
                           <DiffLineRow
                             line={line}
-                            activeHunk={line.hunkIndex !== undefined && line.hunkIndex === activeHunkIndex()}
+                            activeHunk={line.hunkIndex !== undefined && line.hunkIndex === selected()}
                             onOpenLine={props.onOpenLine}
                             canComment={Boolean(props.onCommentLine)}
                             activeCommentKey={activeCommentTarget()?.key}
@@ -1105,10 +1174,10 @@ export function TextDiffView(props: {
                     row.kind === "skip" ? (
                       <SplitDiffContext rows={row.rows} />
                     ) : (
-                      <>{gitHeader(row.left ?? row.right)}
+                      <>{gitHeader(row.left ?? row.right)}{reviewHeader(row.left ?? row.right)}
                       <SplitDiffRowView
                         row={row}
-                        activeHunk={row.hunkIndex !== undefined && row.hunkIndex === activeHunkIndex()}
+                        activeHunk={row.hunkIndex !== undefined && row.hunkIndex === selected()}
                         onOpenLine={props.onOpenLine}
                         canComment={Boolean(props.onCommentLine)}
                         activeCommentKey={activeCommentTarget()?.key}
@@ -1164,6 +1233,10 @@ export function TextDiffView(props: {
           </table>
         )}
       </Show>
+      }>{data => <>
+        <HunkActions document={file()!} index={selected()} />
+        <MarkdownComparison data={data} index={selected()} left={beforeLabel()} right={afterLabel()} />
+      </>}</Show>
       <Dialog open={readerOpen()} title={t("diff.find_version_text")} wide class="diff-version-dialog"
         onClose={() => setReaderOpen(false)}
         onOpenAutoFocus={(event) => event.preventDefault()}

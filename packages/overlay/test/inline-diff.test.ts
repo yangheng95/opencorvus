@@ -52,7 +52,7 @@ describe("inline and split diff engine", () => {
     expect(secondHunkRows[0]?.left?.text).toBe("const beta = 2")
     expect(secondHunkRows[0]?.right?.text).toBe("const beta = 20")
     expect(secondHunkRows[1]?.left?.text).toBe("const gamma = 3")
-    expect(secondHunkRows[1]?.right).toBeUndefined()
+    expect(secondHunkRows[1]).toMatchObject({ kind: "change", hunkIndex: 1, left: { kind: "del", left: 6 } })
   })
 
   test("collapses long unchanged context runs in both unified and split modes", () => {
@@ -67,4 +67,30 @@ describe("inline and split diff engine", () => {
     const split = collapseSplitDiffRows(buildSplitDiffRows(built.lines))
     expect(split.some((op) => op.kind === "skip" && op.rows.length === 8)).toBe(true)
   })
+})
+
+test.each([
+  ["计划今天上线。", "计划明天上线。", "今", "明"],
+  ["Now write a report.", "Now write the report.", "a", "the"],
+  ["Rate cafe\u0301,\tplease", "Rate cafe\u0300,\tplease", "e\u0301", "e\u0300"],
+  ["角色 👩🏽‍💻！", "角色 👨🏻‍💻！", "👩🏽‍💻", "👨🏻‍💻"],
+  ["版本： 旧。", "版本： 新。", "旧", "新"],
+  ["the proposal", "the proposals", "", "s"],
+])("word and grapheme highlights reassemble both original lines: %s", (a, b, before, after) => {
+  const pair = computeInlineHighlightPair(a, b)!
+  for (const [side, input, changed] of [[pair.before, a, before], [pair.after, b, after]] as const) {
+    expect(side.map(s => s.text).join("")).toBe(input)
+    expect(side.filter(s => s.changed).map(s => s.text).join("")).toBe(changed)
+  }
+})
+
+test("long paragraphs preserve common runs on grapheme boundaries and bound the unresolved middle", () => {
+  const prefix = "文字 ".repeat(1200), suffix = " done".repeat(500)
+  const pair = computeInlineHighlightPair(prefix + "👩‍💻" + suffix, prefix + "👩‍🔧" + suffix)!
+  expect(pair.before.map(s => s.text)).toEqual([prefix, "👩‍💻", suffix])
+  expect(pair.after.map(s => s.text)).toEqual([prefix, "👩‍🔧", suffix])
+  const long = computeInlineHighlightPair(prefix + "a".repeat(2000), prefix + "b".repeat(2000))!
+  expect(long.limited).toBe(true)
+  expect(long.after).toEqual([{ text: prefix, changed: false }, { text: "b".repeat(2000), changed: true }])
+  expect(buildRichDiffLines("a\n".repeat(41), "b\n".repeat(41))?.limited).toBe(true)
 })

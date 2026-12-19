@@ -2,6 +2,7 @@ import type { XlsxViewer } from "@silurus/ooxml/xlsx"
 
 type SheetRange = Extract<ReturnType<XlsxViewer["getSelectionContext"]>, { kind: "range" }>
 export type DocumentSelection = Readonly<{ name: string; truncated?: boolean } & (
+  | { kind: "delimited"; text: string; sourceRecord: number; column: number }
   | { kind: "markdown"; text: string; heading?: string; lines?: readonly [number, number] }
   | { kind: "pdf"; pages: readonly Readonly<{ page: number; text: string }>[] }
   | { kind: "docx" | "pptx"; pages: readonly number[]; text: string }

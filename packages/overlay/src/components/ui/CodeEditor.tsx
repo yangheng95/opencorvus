@@ -3,6 +3,7 @@ import { taskChange, type TaskMarker } from "../../utils/markdown-source-map"
 import { indentUnit } from "@codemirror/language"
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
+import { isolateHistory, redo, undo } from "@codemirror/commands"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { highlightTrailingWhitespace, highlightWhitespace, hoverTooltip, keymap, runScopeHandlers } from "@codemirror/view"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
@@ -105,6 +106,7 @@ function setSharedCodeEditorWhitespace(enabled: boolean): void {
 }
 
 export interface CodeEditorNavigation {
+  history(action: "undo" | "redo"): boolean
   applyMarkdownEdit(command: MarkdownCommand | { kind: "check"; task: TaskMarker }, expected: string): boolean
   focus(): void
   selectionKey(): string
@@ -403,6 +405,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     editor.dom.addEventListener("focusin", revealPanelFocus)
     onCleanup(() => editor.dom.removeEventListener("focusin", revealPanelFocus))
     local.onNavigationReady?.({
+      history: action => view === editor && !local.readOnly && !editor.composing &&
+        (action === "undo" ? undo(editor) : redo(editor)),
       focus: () => editor.focus(),
       selectionKey: () => JSON.stringify(editor.state.selection.toJSON()),
       scroller: editor.scrollDOM,
@@ -612,6 +616,7 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         insert: nextText.slice(change.fromB, change.toB),
       })),
       effects: codeEditorLineEndingEffects(next),
+      annotations: isolateHistory.of("full"),
     })
     applyingExternalValue = false
   })

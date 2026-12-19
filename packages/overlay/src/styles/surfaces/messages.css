@@ -2604,6 +2604,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-table__toolbar {
+  flex-shrink: 0;
   flex-wrap: wrap;
   border-bottom: var(--oc-border-width) solid var(--border);
 }
@@ -2618,6 +2619,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-table__pagination {
+  flex-shrink: 0;
   justify-content: center;
   border-top: var(--oc-border-width) solid var(--border);
 }
@@ -2771,6 +2773,34 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.msg-artifact-table td[data-source-record][tabindex]:focus-visible {
+  outline: calc(2px * var(--ui-scale)) solid var(--accent);
+  outline-offset: calc(-2px * var(--ui-scale));
+}
+
+.msg-artifact-table__editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  width: calc(236px * var(--ui-scale));
+}
+
+.msg-artifact-table__editor textarea {
+  width: 100%;
+  resize: vertical;
+  border: var(--oc-border-width) solid var(--accent);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  padding: var(--ui-gap-sm);
+  font: inherit;
+  color: var(--text-strong);
+}
+
+.msg-artifact-table td.msg-artifact-table__remove {
+  padding: var(--ui-gap-xs);
+  white-space: nowrap;
 }
 
 .msg-artifact-table tbody tr:hover td {

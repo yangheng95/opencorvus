@@ -38,6 +38,7 @@ import { artifactExportBlob, downloadBlob } from "../services/file-download"
 import { officeFormat } from "../utils/office-file"
 import { createDocumentSelection, DocumentSelectionActions, observeMarkdownSelection } from "./DocumentSelectionActions"
 import { documentName } from "../utils/document-selection"
+import { sameTableOwner, type TableOwner } from "../utils/delimited-text-edit"
 import { DocumentOutputActions } from "./DocumentOutputActions"
 import type { DocumentOutputSource } from "../services/document-output"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
@@ -108,6 +109,11 @@ import { Dialog, dialogOpeningFocusTarget } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { PreviewableImage } from "./ImagePreview"
 import { TextDiffView } from "./DiffView"
+import { compareText, type ComparisonHunk } from "../utils/text-comparison"
+import {
+  decideHunk, diskBaseForReview, migrateDecisions, ReviewConflict,
+  type ComparisonMode, type DocumentReview, type ReviewSnapshot,
+} from "../utils/document-review"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { isZipArchive } from "../services/zip-archive"
 import { ZipPreview } from "./ZipPreview"
@@ -254,8 +260,8 @@ function isReloadFailure(failure: FileEditorFailure | null): boolean {
 }
 
 type AcceptedFileContent = { value: FileContent; target: FileEditorTarget; readerAuthority: ApiAuthority }
-type ComparisonMode = "disk-draft" | "base-disk" | "base-draft"
 type FileComparison = {
+  generation: number
   target: FileEditorTarget
   authority: ApiAuthority
   controller: AbortController
@@ -318,6 +324,11 @@ export function FileEditorPane(props: {
   })
   const [comparison, setComparison] = createSignal<FileComparison | null>(null)
   const [comparisonMode, setComparisonMode] = createSignal<ComparisonMode>("disk-draft")
+  const [comparisonView, setComparisonView] = createSignal<"source" | "rendered">("source")
+  const [ignoreWhitespace, setIgnoreWhitespace] = createSignal(false)
+  const [progress, setProgress] = createSignal<DocumentReview>()
+  const [reviewError, setReviewError] = createSignal("")
+  const [adopting, setAdopting] = createSignal(false)
   let pendingLeaveDecision: Promise<number | null> | undefined
   let settleLeaveDecision: ((revision: number | null) => void) | undefined
   let leaveFocus: {
@@ -329,6 +340,8 @@ export function FileEditorPane(props: {
   let loadGeneration = 0
   let adoptedComparisonGeneration: number | undefined
   const [draftRevision, bumpDraftRevision] = createSignal(0)
+  const [pendingCell, setPendingCell] = createSignal<() => boolean>()
+  const commitCell = () => pendingCell()?.() ?? true
   let saveGeneration = 0
   let reloadGeneration = 0
   let activeTargetIdentity = ""
@@ -514,7 +527,9 @@ export function FileEditorPane(props: {
   })
   createEffect(() => {
     fileEditorRevealRevision()
-    if (target()?.range) setTextView("source")
+    if (target()?.range) {
+      if (!fileEditorReserved() && untrack(commitCell)) setTextView("source")
+    }
     else if (target()?.markdownSection || target()?.documentPosition) setTextView("preview")
   })
   const storedImageResource = createMemo(() => {
@@ -601,7 +616,7 @@ export function FileEditorPane(props: {
   })
   const storedHtmlPreview = () => Boolean(target()?.attachment && previewableFile() === "html" && previewVisible())
   const writable = createMemo(() => isEditableFileSnapshot(content()) && !target()?.attachment && !target()?.sourceAbsolutePath)
-  const dirty = createMemo(() => writable() && draft() !== savedBaseline()?.content)
+  const dirty = createMemo(() => writable() && (!!pendingCell() || draft() !== savedBaseline()?.content))
   const showFileLocation = () => !target()?.attachment && !target()?.sourceAbsolutePath && fileLocation() !== fileTitle()
   const folderTarget = () => {
     const file = target()
@@ -731,10 +746,31 @@ export function FileEditorPane(props: {
     else revealPreview.cancel()
   })
   const isBusy = () => !resourceReady() || saving() || reloading()
+  const ownsWritableProject = () => {
+    const loaded = acceptedContent()
+    return !!loaded && writable() && ownsFileTarget(loaded.target) && loaded.target.directory === activeDirectory().trim() &&
+      isApiAuthorityCurrent(loaded.readerAuthority) && loaded.value.resourceID === savedBaseline()?.resourceID
+  }
+  const activeEditor = () => props.active() && activeFileTabID() === props.tabID
+  const tableFile = () => JSON.stringify([props.tabID, identityOf(target()), savedBaseline()?.resourceID,
+    acceptedContent()?.readerAuthority.revision])
+  const tableOwner = (): TableOwner => ({ file: tableFile(), loadGeneration, draftRevision: draftRevision() })
+  const editTable = (next: string, owner: TableOwner) => {
+    if (!ownsWritableProject() || !sameTableOwner(owner, tableOwner()) || isBusy() || fileEditorReserved() ||
+      !editorNavigation() || comparison() || leaveDialogOpen() || (!activeEditor() && !pendingCell())) return false
+    if (next !== draft()) updateDraft(next)
+    return true
+  }
+  // Tabs remain mounted when hidden. Finish their own cell after any navigation
+  // reservation ends, retaining both the input and dirty flag on failure.
+  createEffect(on(() => !activeEditor() && !fileEditorReserved() && !isBusy(), hidden => {
+    if (hidden) commitCell()
+  }))
   const comparisonReading = () => comparison()?.status === "loading"
-  const comparisonUnavailable = () => comparisonReading() || isBusy() || fileEditorReserved()
+  const comparisonUnavailable = () => comparisonReading() || isBusy() || fileEditorReserved() || adopting()
   const pendingDiskUpdate = () => observationKey() !== null && observationKey() !== loadedObservationKey()
   const switchTextView = (view: "source" | "split" | "preview") => {
+    if (view !== "preview" && !commitCell()) return false
     if (view === "source" && markdownPreviewVisible()) {
       const preview = markdownPreview()
       if (preview && ownsRenderedPreview(preview)) {
@@ -742,6 +778,7 @@ export function FileEditorPane(props: {
       }
     }
     setTextView(view)
+    return true
   }
 
   const toggleDocumentOutline = () => {
@@ -757,7 +794,7 @@ export function FileEditorPane(props: {
   const jumpToDocumentSymbol = (symbol: DocumentSymbol) => {
     setOutlineOpen(false)
     if (textView() === "preview") {
-      switchTextView(previewableFile() === "markdown" ? "split" : "source")
+      if (!switchTextView(previewableFile() === "markdown" ? "split" : "source")) return
     }
     queueMicrotask(() => {
       editorNavigation()?.revealLine(symbol.line)
@@ -775,7 +812,7 @@ export function FileEditorPane(props: {
     const { file, navigation } = current
     const generation = loadGeneration
     const authority = captureApiAuthority()
-    if (textView() === "preview") switchTextView("source")
+    if (textView() === "preview" && !switchTextView("source")) return
     // Solid reveals the retained editor before its native panel claims focus.
     queueMicrotask(() => {
       if (
@@ -821,13 +858,14 @@ export function FileEditorPane(props: {
   const observeComparedDiskRevision = (file: FileEditorTarget, revision: string | null) => {
     setComparison((read) => {
       if (!read || read.status === "failed" || read.observedDiskRevision === revision ||
+        (read.status === "loaded" && read.observedDiskRevision === undefined && read.content?.revision === revision) ||
         !sameFileResourceTarget(read.target, file) || !isApiAuthorityCurrent(read.authority)) return read
       return { ...read, observedDiskRevision: revision }
     })
   }
   const comparisonPair = createMemo(() => {
     const baseline = savedBaseline()
-    if (!baseline) return undefined
+    if (!baseline || !comparison() || comparisonReading()) return undefined
     const mode = comparisonMode()
     if (mode === "base-draft") {
       return { before: baseline.content, after: draft(), left: "file_editor.compare_base", right: "file_editor.compare_draft" }
@@ -838,31 +876,107 @@ export function FileEditorPane(props: {
       ? { before: baseline.content, after: disk.content, left: "file_editor.compare_base", right: "file_editor.compare_disk" }
       : { before: disk.content, after: draft(), left: "file_editor.compare_disk", right: "file_editor.compare_draft" }
   })
+  const comparisonData = createMemo(() => {
+    const pair = comparisonPair()
+    if (pair) return compareText(pair.before, pair.after, ignoreWhitespace())
+  })
+  const snapshot = createMemo<ReviewSnapshot | undefined>(() => {
+    const read = comparison(), base = savedBaseline(), disk = comparisonDiskContent(), data = comparisonData()
+    if (!read || !base?.revision || !base.resourceID || !data || !ownsWritableProject() ||
+      read.controller.signal.aborted || !ownsFileTarget(read.target) || !isApiAuthorityCurrent(read.authority) ||
+      read.generation !== loadGeneration || comparisonOutdated()) return
+    if (comparisonMode() !== "base-draft" && (!isEditableFileSnapshot(disk) || disk.resourceID !== base.resourceID)) return
+    return {
+      session: read.controller, file: identityOf(read.target), authority: read.authority.revision,
+      resourceID: base.resourceID, loadGeneration, baselineRevision: base.revision, diskRevision: disk?.revision,
+      draftRevision: draftRevision(), mode: comparisonMode(), data,
+    }
+  })
+  const review = createMemo<DocumentReview | undefined>(() => {
+    const current = snapshot()
+    if (!current || current.mode === "base-disk") return
+    return progress()?.snapshot === current ? progress() : { snapshot: current, kept: new Set<ComparisonHunk>() }
+  })
+  createEffect(on(snapshot, current => {
+    if (progress()?.snapshot !== current) setProgress(undefined)
+    setReviewError("")
+  }))
+  const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !activeEditor() ||
+    !ownsWritableProject() || !editorNavigation() || !snapshot() || snapshot()!.loadGeneration !== loadGeneration
+  const decide = (prior: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace") => {
+    const current = snapshot()
+    if (reviewUnavailable() || !current || prior !== review() || current.draftRevision !== draftRevision() ||
+        current.data.after !== draft() || current.data.before !==
+          (current.mode === "base-draft" ? savedBaseline()?.content : comparisonDiskContent()?.content)) {
+      setReviewError("review.stale")
+      return
+    }
+    try {
+      const decision = decideHunk(prior, current, hunk, choice)
+      setReviewError("")
+      if (decision.kind === "keep") {
+        setProgress({ snapshot: current, kept: decision.kept })
+        return
+      }
+      batch(() => {
+        updateDraft(decision.draft)
+        const next = snapshot()
+        if (next) setProgress({ snapshot: next, kept: migrateDecisions(prior, hunk, next) })
+      })
+    } catch (error) {
+      if (!(error instanceof ReviewConflict)) throw error
+      setReviewError("review.stale")
+    }
+  }
+  const documentDiff = {
+    get data() { return comparisonData()! },
+    get rendered() { return comparisonView() === "rendered" },
+    get disabled() { return reviewUnavailable() },
+    get review() { return comparisonData()?.reason ? undefined : review() },
+    get decide() { return this.review ? decide : undefined },
+    setIgnoreWhitespace,
+  }
+  const changeMode = (mode: ComparisonMode) => batch(() => {
+    setComparisonMode(mode)
+    setIgnoreWhitespace(false)
+    setProgress(undefined)
+  })
   const retireComparison = () => {
     comparison()?.controller.abort()
+    setProgress(undefined)
+    setAdopting(false)
     setComparison(null)
   }
   const comparedDiskForBase = () => {
-    const read = comparison()
-    const disk = comparisonDiskContent()
-    if (
-      !read || !canEdit(disk) || !disk?.revision || !writable() || !dirty() ||
-      read.controller.signal.aborted ||
-      !ownsFileTarget(read.target) || !isApiAuthorityCurrent(read.authority) ||
-      disk.revision === savedBaseline()?.revision
-    ) return null
-    return disk
+    const current = review(), base = savedBaseline(), disk = comparisonDiskContent()
+    if (!current || !base?.revision || !base.resourceID || !isEditableFileSnapshot(disk)) return
+    return diskBaseForReview(current, disk, { content: base.content, revision: base.revision, resourceID: base.resourceID }, draft())
   }
-  const comparisonAdoptionUnavailable = () => isBusy() || fileEditorReserved() || comparisonOutdated()
-  const adoptComparedDiskBase = () => {
-    if (comparisonAdoptionUnavailable()) return
+  const adoptComparedDiskBase = async () => {
+    if (reviewUnavailable()) return
     const read = comparison()
     const disk = comparedDiskForBase()
-    const revision = disk?.revision
-    if (!read || !disk || !revision) return
+    const current = snapshot()
+    if (!read || !disk || !current) return
+    setAdopting(true)
+    try {
+      const latest = await readFileContent(read.target, read.authority, read.controller.signal)
+      if (read.controller.signal.aborted) return
+      if (!isEditableFileSnapshot(latest) || latest.resourceID !== disk.resourceID ||
+          latest.revision !== disk.revision || latest.content !== disk.content) {
+        observeComparedDiskRevision(read.target, null)
+        return
+      }
+    } catch {
+      if (!read.controller.signal.aborted) setReviewError("file_editor.compare_failed")
+      return
+    } finally {
+      if (!read.controller.signal.aborted) setAdopting(false)
+    }
+    if (reviewUnavailable() || current !== snapshot() || disk !== comparedDiskForBase()) return
     batch(() => {
       setAcceptedContent({ value: disk, target: read.target, readerAuthority: read.authority })
-      setSavedBaseline({ content: disk.content, revision, resourceID: disk.resourceID })
+      setSavedBaseline({ content: disk.content, revision: disk.revision, resourceID: disk.resourceID })
       setLoadedObservationKey(read.observationKey)
       // The adopted snapshot replaces the base that produced this conflict.
       if (needsDiskComparison()) setError(null)
@@ -872,18 +986,21 @@ export function FileEditorPane(props: {
   }
   const compareWithDisk = async (resetMode = true) => {
     const file = target()
-    if (!file || !writable() || !savedBaseline() || comparisonUnavailable()) return
+    if (!file || !writable() || !savedBaseline() || comparisonUnavailable() || !commitCell()) return
     adoptedComparisonGeneration = undefined
     comparison()?.controller.abort()
-    if (resetMode) setComparisonMode("disk-draft")
+    if (resetMode) {
+      changeMode("disk-draft")
+      setComparisonView("source")
+    }
     const authority = captureApiAuthority()
     const controller = new AbortController()
-    const request = { target: file, authority, controller, observationKey: observationKey() }
+    const request = { target: file, authority, controller, observationKey: observationKey(), generation: loadGeneration }
     setComparison({ ...request, status: "loading" })
     const current = () => {
       const read = comparison()
       if (read?.status !== "loading" || read.controller !== controller || controller.signal.aborted ||
-        !ownsFileTarget(file) || !isApiAuthorityCurrent(authority)) return undefined
+        request.generation !== loadGeneration || !ownsFileTarget(file) || !isApiAuthorityCurrent(authority)) return undefined
       return read
     }
     try {
@@ -905,7 +1022,7 @@ export function FileEditorPane(props: {
 
   async function saveDraftCopy(opener: HTMLButtonElement): Promise<void> {
     const file = target()
-    if (!file || !canSaveDraftCopy() || isBusy() || fileEditorReserved() || draftCopyDialog) return
+    if (!file || !canSaveDraftCopy() || isBusy() || fileEditorReserved() || draftCopyDialog || !commitCell()) return
     const authority = captureApiAuthority()
     const generation = loadGeneration
     const dialog = new AbortController()
@@ -1021,7 +1138,7 @@ export function FileEditorPane(props: {
   const downloadCurrentFile = async (linked?: { path: string; current: () => boolean }) => {
     const file = content()
     const resource = target()
-    if (!file || !resource || !downloadable() || isBusy() || fileEditorReserved() || downloading()) return
+    if (!file || !resource || !downloadable() || isBusy() || fileEditorReserved() || downloading() || !commitCell()) return
     const authority = captureApiAuthority()
     const filename = linked ? linked.path.split("/").at(-1)! : fileTitle()
     await withDownload(async controller => {
@@ -1100,6 +1217,10 @@ export function FileEditorPane(props: {
           setPendingDiskCheck({ file, authority })
           return
         }
+        if (comparison()) {
+          if (file && observed !== comparison()?.observationKey && !reloading()) setPendingDiskCheck({ file, authority })
+          return
+        }
         if (dirty() || saving() || reloading() || downloading() || admissionActive) return
         if (content() && observed === loadedObservationKey()) return
       }
@@ -1155,7 +1276,7 @@ export function FileEditorPane(props: {
 
   const save = async (): Promise<boolean> => {
     const file = target()
-    if (fileEditorReserved() || isBusy()) return false
+    if (fileEditorReserved() || isBusy() || !commitCell()) return false
     if (!file || !writable() || !dirty()) return !dirty()
     const baseline = savedBaseline()
     const expectedRevision = baseline?.revision
@@ -1227,7 +1348,7 @@ export function FileEditorPane(props: {
   }
 
   const decideBeforeNavigate = (reason: "leave" | "reload" = "leave"): Promise<number | null> => {
-    if (fileEditorReserved() || isBusy()) return Promise.resolve(null)
+    if (fileEditorReserved() || isBusy() || !commitCell()) return Promise.resolve(null)
     const file = target()
     if (!file || !dirty()) return Promise.resolve(draftRevision())
     if (pendingLeaveDecision) return pendingLeaveDecision
@@ -1326,8 +1447,8 @@ export function FileEditorPane(props: {
       if (checkingDisk) {
         const baseline = savedBaseline()
         const disk = isEditableFileSnapshot(next) ? next : null
-        observeComparedDiskRevision(file, disk?.revision ?? null)
         const sameResource = baseline && disk && disk.resourceID === baseline.resourceID
+        observeComparedDiskRevision(file, sameResource ? disk.revision : null)
         setError((failure) => {
           if (isReloadFailure(failure) || (sameResource && failure?.messageKey === "file_editor.save_missing")) return null
           return failure
@@ -1347,12 +1468,17 @@ export function FileEditorPane(props: {
           return
         }
       }
+      if (checkingDisk && comparison()) {
+        if (!pendingDiskUpdate()) observeFileEditorDiskChange(file.directory)
+        return
+      }
       if (draftRevision() !== requestedDraftRevision || (checkingDisk && dirty())) {
         if (checkingDisk) observeFileEditorDiskChange(file.directory)
         else setError({ messageKey: "file_editor.reload_edited" })
         return
       }
       setLoadFailure(null)
+      loadGeneration++
       applyContent(next && { value: next, target: file, readerAuthority: authority }, observed)
     } catch (cause) {
       if (generation === reloadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)) {
@@ -1609,6 +1735,7 @@ export function FileEditorPane(props: {
     }
   }
   async function revertDraft(opener: HTMLButtonElement): Promise<void> {
+    if (!commitCell()) return
     const base = savedBaseline()
     const file = target()
     if (!base || !file || !dirty() || isBusy() || fileEditorReserved()) return
@@ -1688,6 +1815,13 @@ export function FileEditorPane(props: {
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey)) return
         const key = event.key.toLowerCase()
+        if (tableFormat() && previewVisible() && !event.altKey && (key === "z" || key === "y") &&
+          !(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) &&
+          !pendingCell() && activeEditor() && ownsWritableProject() && !isBusy() && !fileEditorReserved() && !comparison()) {
+          event.preventDefault()
+          editorNavigation()?.history(key === "y" || event.shiftKey ? "redo" : "undo")
+          return
+        }
         if (event.shiftKey && !event.altKey && key === "l") {
           event.preventDefault()
           event.stopPropagation()
@@ -2394,7 +2528,13 @@ export function FileEditorPane(props: {
                             title={fileTitleLabel()}
                             draft={draft()}
                             format={format()}
-                            stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision()])}
+                            stateKey={JSON.stringify(["workspace-table", tableFile(), loadGeneration])}
+                            owner={tableOwner()}
+                            selection={selection}
+                            canStart={activeEditor() && !isBusy() && !!editorNavigation() && !comparison() &&
+                              !leaveDialogOpen() && fileEditorAdmissionPhase() === "idle"}
+                            onEdit={ownsWritableProject() ? editTable : undefined}
+                            onPending={commit => setPendingCell(() => commit)}
                           />
                         </Suspense>
                       )}</Match>
@@ -2546,7 +2686,7 @@ export function FileEditorPane(props: {
             </Button>
             <Show when={comparedDiskForBase()}>
               <Button type="button" variant="outline" size="md" tone="accent"
-                aria-disabled={comparisonAdoptionUnavailable() || undefined} onClick={adoptComparedDiskBase}>
+                disabled={reviewUnavailable()} aria-busy={adopting()} onClick={() => void adoptComparedDiskBase()}>
                 {t("file_editor.compare_adopt_disk")}
               </Button>
             </Show>
@@ -2564,6 +2704,9 @@ export function FileEditorPane(props: {
                   <bdi>{projectFileLocation(read().target)}</bdi>
                 </p>
                 <p class="file-comparison-hint">{t("file_editor.compare_hint")}</p>
+                <Show when={comparisonDiskContent()?.content === savedBaseline()?.content && savedBaseline()?.content === draft()}>
+                  <p class="file-comparison-hint">{t("review.current_only")}</p>
+                </Show>
               </div>
               <Show when={comparisonOutdated()} fallback={
                 <Show when={comparedDiskForBase()}>
@@ -2573,7 +2716,7 @@ export function FileEditorPane(props: {
                 <Feedback tone="warning">{t("file_editor.compare_disk_outdated")}</Feedback>
               </Show>
               <SegmentedControl<ComparisonMode>
-                value={comparisonMode()} onChange={setComparisonMode} ariaLabel={t("file_editor.compare_versions")}
+                value={comparisonMode()} onChange={changeMode} ariaLabel={t("file_editor.compare_versions")}
                 options={[
                   { value: "disk-draft", label: t("file_editor.compare_disk_draft") },
                   { value: "base-disk", label: t("file_editor.compare_base_disk") },
@@ -2596,14 +2739,33 @@ export function FileEditorPane(props: {
                   <Feedback tone="warning">{t("file_editor.compare_non_text")}</Feedback>
                 </Match>
               </Switch>
+              <Show when={comparisonMode() === "base-disk"}>
+                <div class="file-comparison-switch">
+                  <span>{t("review.external")}</span>
+                  <Button type="button" variant="outline" size="sm" tone="accent" data-ui="review-switch-disk-draft"
+                    onClick={() => changeMode("disk-draft")}>{t("review.switch")}</Button>
+                </div>
+              </Show>
+              <Show when={reviewError() || (comparisonPair() && !snapshot() && !comparisonOutdated())}>
+                <Feedback tone="warning">{t(reviewError() || "review.stale")}</Feedback>
+              </Show>
               <Show when={comparisonPair()}>
                 {(pair) => (
                   <>
+                    <Show when={previewableFile() === "markdown"}>
+                      <SegmentedControl<"source" | "rendered"> size="sm" value={comparisonView()}
+                        onChange={setComparisonView} ariaLabel={t("file_editor.view")}
+                        itemAttributes={option => ({ "data-ui": "comparison-view-" + option.value })}
+                        options={[
+                          { value: "source", label: t("file_editor.view_source") },
+                          { value: "rendered", label: t("review.rendered") },
+                        ]} />
+                    </Show>
                     <div class="file-comparison-labels">
                       <span>− {t(pair().left)}</span><span>+ {t(pair().right)}</span>
                     </div>
                     <div class="file-comparison-diff">
-                      <TextDiffView before={pair().before} after={pair().after} path={path()}
+                      <TextDiffView before={pair().before} after={pair().after} path={path()} document={documentDiff}
                         beforeLabel={t(pair().left)} afterLabel={t(pair().right)}
                         showLineHeader={pair().before !== pair().after} />
                     </div>

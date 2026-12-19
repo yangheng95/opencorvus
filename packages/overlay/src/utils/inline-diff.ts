@@ -1,5 +1,5 @@
-import { diffWordsWithSpace } from "diff"
-import { comparisonParts, splitComparisonLines } from "./text-comparison"
+import { diffArrays } from "diff"
+import { comparisonParts, splitComparisonLines, type ComparisonPart } from "./text-comparison"
 
 export interface InlineDiffSegment {
   text: string
@@ -30,131 +30,120 @@ const LONG_DIFF_RUN = 80
 const MAX_INLINE_DIFF_LINE_LENGTH = 1_500
 const MAX_PAIRED_INLINE_BLOCK = 40
 
-export function computeInlineHighlightPair(
-  beforeLine: string,
-  afterLine: string,
-): { before: InlineDiffSegment[]; after: InlineDiffSegment[] } | undefined {
-  if (!beforeLine || !afterLine || beforeLine === afterLine) return undefined
-  if (beforeLine.length > MAX_INLINE_DIFF_LINE_LENGTH || afterLine.length > MAX_INLINE_DIFF_LINE_LENGTH) {
-    return undefined
-  }
-  const parts = diffWordsWithSpace(beforeLine, afterLine)
-  const before: InlineDiffSegment[] = []
-  const after: InlineDiffSegment[] = []
-  let hasChangedBefore = false
-  let hasChangedAfter = false
-  let unchangedChars = 0
+const words = new Intl.Segmenter(undefined, { granularity: "word" })
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+const tokens = (segmenter: Intl.Segmenter, text: string) => Array.from(segmenter.segment(text), s => s.segment)
 
-  const push = (list: InlineDiffSegment[], text: string, changed: boolean) => {
-    if (!text) return
-    const last = list[list.length - 1]
-    if (last && last.changed === changed) {
-      last.text += text
-      return
-    }
-    list.push({ text, changed })
+function trimShared(a: string, b: string) {
+  let prefix = 0, suffix = 0
+  const max = Math.min(a.length, b.length)
+  while (prefix < max && a[prefix] === b[prefix]) prefix++
+  while (suffix < max - prefix && a.at(-1 - suffix) === b.at(-1 - suffix)) suffix++
+  // A shared sequence of code units can end inside a combined glyph, or
+  // begin on a regional indicator whose grouping depends on prior text.
+  const left = graphemes.segment(a), right = graphemes.segment(b)
+  const begin = (s: Intl.Segments, i: number) => s.containing(i)?.index ?? i
+  const end = (s: Intl.Segments, i: number) => {
+    const last = s.containing(i - 1)
+    return last ? last.index + last.segment.length : i
   }
-
-  for (const part of parts) {
-    if (part.removed) {
-      hasChangedBefore = true
-      push(before, part.value, true)
-    } else if (part.added) {
-      hasChangedAfter = true
-      push(after, part.value, true)
-    } else {
-      unchangedChars += part.value.length
-      push(before, part.value, false)
-      push(after, part.value, false)
-    }
+  while (prefix && (begin(left, prefix) !== prefix || begin(right, prefix) !== prefix))
+    prefix = Math.min(begin(left, prefix), begin(right, prefix))
+  while (suffix) {
+    const next = Math.min(a.length - end(left, a.length - suffix), b.length - end(right, b.length - suffix))
+    if (next === suffix) break
+    suffix = next
   }
-
-  // Skip intra-line highlighting when lines are completely dissimilar (avoids visual noise).
-  const minLen = Math.min(beforeLine.length, afterLine.length)
-  if ((!hasChangedBefore && !hasChangedAfter) || (minLen > 0 && unchangedChars / minLen < 0.15)) {
-    return undefined
-  }
-  return { before, after }
+  return { prefix, suffix }
 }
 
-export function buildRichDiffLines(
-  before: string,
-  after: string,
-  options?: { ignoreWhitespace?: boolean },
-): { lines: RichDiffLine[]; hunkCount: number } | undefined {
-  const parts = comparisonParts(before, after, options)
+export function computeInlineHighlightPair(beforeLine: string, afterLine: string) {
+  if (!beforeLine || !afterLine || beforeLine === afterLine) return undefined
+  const long = Math.max(beforeLine.length, afterLine.length) > MAX_INLINE_DIFF_LINE_LENGTH
+  const { prefix, suffix } = long ? trimShared(beforeLine, afterLine) : { prefix: 0, suffix: 0 }
+  const a = beforeLine.slice(prefix, beforeLine.length - suffix)
+  const b = afterLine.slice(prefix, afterLine.length - suffix)
+  const before: InlineDiffSegment[] = [], after: InlineDiffSegment[] = []
+  const push = (list: InlineDiffSegment[], text: string, changed: boolean) => {
+    if (!text) return
+    const last = list.at(-1)
+    if (last && last.changed === changed) last.text += text
+    else list.push({ text, changed })
+  }
+  let unchanged = 0
+  const same = (text: string) => {
+    push(before, text, false)
+    push(after, text, false)
+    unchanged += text.length
+  }
+  const change = (old: string, next: string) => {
+    push(before, old, true)
+    push(after, next, true)
+  }
+  const budget = { maxEditLength: MAX_INLINE_DIFF_LINE_LENGTH }
+  const parts = Math.max(a.length, b.length) <= MAX_INLINE_DIFF_LINE_LENGTH
+    ? diffArrays(tokens(words, a), tokens(words, b), budget) : undefined
+  let limited = !parts
+  same(beforeLine.slice(0, prefix))
+  if (!parts) change(a, b)
+  else for (let i = 0; i < parts.length; i++) {
+    const part = parts[i], text = part.value.join("")
+    if (!part.added && !part.removed) same(text)
+    else if (part.removed && parts[i + 1]?.added) {
+      const replacement = parts[++i].value.join("")
+      const inner = diffArrays(tokens(graphemes, text), tokens(graphemes, replacement), budget)
+      const shared = inner?.reduce((n, p) => n + (p.added || p.removed ? 0 : p.count), 0) ?? 0
+      // Keep unrelated English words and numeric literals readable as units.
+      if (!inner) limited = true
+      if (!inner || (/^\w+$/.test(text) && /^\w+$/.test(replacement) &&
+        (shared * 2 < Math.max(text.length, replacement.length) || /^\d+$/.test(text)))) change(text, replacement)
+      else for (const p of inner) {
+        const value = p.value.join("")
+        if (p.added || p.removed) change(p.removed ? value : "", p.added ? value : "")
+        else same(value)
+      }
+    } else change(part.removed ? text : "", part.added ? text : "")
+  }
+  same(beforeLine.slice(beforeLine.length - suffix))
+  if (!limited && unchanged / Math.min(beforeLine.length, afterLine.length) < 0.15) return undefined
+  return { before, after, limited }
+}
+
+export function buildRichDiffLines(before: string, after: string, options?: { ignoreWhitespace?: boolean }) {
+  return richDiffFromParts(comparisonParts(before, after, options))
+}
+
+export function richDiffFromParts(parts: readonly ComparisonPart[] | undefined) {
   if (!parts) return undefined
-  const ops: RichDiffLine[] = []
-  let leftLine = 1
-  let rightLine = 1
-
-  for (const part of parts) {
-    const lines = splitComparisonLines(part.value)
-    if (part.added) {
-      for (const text of lines) {
-        ops.push({ kind: "add", left: "", right: rightLine, text })
-        rightLine += 1
-      }
+  const lines: RichDiffLine[] = []
+  let hunkCount = 0, limited = false
+  for (const [i, part] of parts.entries()) {
+    const { hunkIndex, left, right } = part
+    const start = lines.length
+    if (hunkIndex !== undefined) hunkCount = hunkIndex + 1
+    splitComparisonLines(part.value).forEach((text, offset) => lines.push({
+      kind: part.added ? "add" : part.removed ? "del" : "context",
+      left: part.added ? "" : left.line + offset,
+      right: part.removed ? "" : right.line + offset,
+      text, hunkIndex,
+    }))
+    const previous = parts[i - 1]
+    if (!part.added || !previous?.removed) continue
+    if (Math.max(previous.count, part.count) > MAX_PAIRED_INLINE_BLOCK) {
+      limited = true
       continue
     }
-    if (part.removed) {
-      for (const text of lines) {
-        ops.push({ kind: "del", left: leftLine, right: "", text })
-        leftLine += 1
-      }
-      continue
-    }
-    for (const text of lines) {
-      ops.push({ kind: "context", left: leftLine, right: rightLine, text })
-      leftLine += 1
-      rightLine += 1
-    }
-  }
-
-  // Assign hunk indices & compute paired intra-line word/character diffs.
-  let hunkCount = 0
-  let i = 0
-  while (i < ops.length) {
-    if (ops[i]!.kind === "context") {
-      i += 1
-      continue
-    }
-    const currentHunk = hunkCount
-    hunkCount += 1
-    const blockStart = i
-    while (i < ops.length && ops[i]!.kind !== "context") {
-      ops[i]!.hunkIndex = currentHunk
-      i += 1
-    }
-    const blockEnd = i
-
-    // Within a contiguous change hunk, pair adjacent del-runs followed by add-runs.
-    let cursor = blockStart
-    while (cursor < blockEnd) {
-      const delStart = cursor
-      while (cursor < blockEnd && ops[cursor]!.kind === "del") cursor += 1
-      const delEnd = cursor
-      const addStart = cursor
-      while (cursor < blockEnd && ops[cursor]!.kind === "add") cursor += 1
-      const addEnd = cursor
-      const delCount = delEnd - delStart
-      const addCount = addEnd - addStart
-      if (delCount > 0 && addCount > 0 && delCount <= MAX_PAIRED_INLINE_BLOCK && addCount <= MAX_PAIRED_INLINE_BLOCK) {
-        const pairCount = Math.min(delCount, addCount)
-        for (let offset = 0; offset < pairCount; offset += 1) {
-          const delLine = ops[delStart + offset]!
-          const addLine = ops[addStart + offset]!
-          const inline = computeInlineHighlightPair(delLine.text, addLine.text)
-          if (inline) {
-            delLine.segments = inline.before
-            addLine.segments = inline.after
-          }
-        }
+    for (let j = 0; j < Math.min(previous.count, part.count); j++) {
+      const del = lines[start - previous.count + j], add = lines[start + j]
+      const pair = computeInlineHighlightPair(del.text, add.text)
+      if (pair) {
+        del.segments = pair.before
+        add.segments = pair.after
+        limited ||= pair.limited
       }
     }
   }
-
-  return { lines: ops, hunkCount }
+  return { lines, hunkCount, limited }
 }
 
 export function collapseRichDiffLines(

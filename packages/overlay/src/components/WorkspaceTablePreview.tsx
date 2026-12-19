@@ -1,9 +1,17 @@
-import { createMemo, Show } from "solid-js"
+import { batch, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { INTERACTIVE_TABLE_LIMITS } from "@opencorvus-ai/util/interactive-artifact-limits"
 import type { DelimitedTextFormat } from "@opencorvus-ai/util/mime"
-import { delimitedArtifactTable, delimitedCellComparator, DelimitedTableLimitError } from "../services/delimited-text-table"
+import { showAppDialog } from "../services/app-dialog"
+import { delimitedCellComparator, DelimitedTableLimitError, projectDelimitedTable } from "../services/delimited-text-table"
+import {
+  cellInputValue, DelimitedEditError, editDelimitedDocument, readDelimitedDocument, sameTableOwner,
+  type DelimitedDocument, type TableCell, type TableEdit, type TableOwner,
+} from "../utils/delimited-text-edit"
+import { graphemePrefix } from "../utils/document-selection"
 import { localeTag, t } from "../utils/i18n"
-import { TableArtifact } from "./interactive-artifact/TableArtifact"
+import type { DocumentSelectionController } from "./DocumentSelectionActions"
+import { TableArtifact, type TableEditor } from "./interactive-artifact/TableArtifact"
+import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 
 export function WorkspaceTablePreview(props: {
@@ -11,28 +19,170 @@ export function WorkspaceTablePreview(props: {
   draft: string
   format: DelimitedTextFormat
   stateKey: string
+  selection: DocumentSelectionController
+  owner: TableOwner
+  onEdit?: (next: string, owner: TableOwner) => boolean
+  onPending: (commit?: () => boolean) => void
+  canStart: boolean
 }) {
   const compare = createMemo(() => delimitedCellComparator(localeTag()))
-  const table = createMemo(() => {
+  const [editing, setEditing] = createSignal<TableCell & { owner: TableOwner; doc: DelimitedDocument }>()
+  const [failure, setFailure] = createSignal("")
+  const controller = new AbortController()
+  let input: HTMLTextAreaElement | undefined
+  let buffer = ""
+  let composing = false
+  const message = (error: unknown) => {
+    if (error instanceof DelimitedTableLimitError) return t("file_editor.table_limit", {
+      rows: INTERACTIVE_TABLE_LIMITS.rows.toLocaleString(localeTag()),
+      columns: INTERACTIVE_TABLE_LIMITS.columns.toLocaleString(localeTag()),
+    })
+    if (error instanceof DelimitedEditError && error.code === "format")
+      return t("table_edit.format", { record: error.record.toLocaleString(localeTag()) })
+    return t("table_edit.conflict")
+  }
+  // Hold the original projection during editing, even if the live draft is
+  // replaced. An invalidated cell must remain available to copy or cancel.
+  const parsed = createMemo(() => {
     try {
-      return delimitedArtifactTable(props.title, props.draft, props.format,
-        position => t("artifact.table.column", { position }), INTERACTIVE_TABLE_LIMITS)
+      return readDelimitedDocument(props.draft, props.format)
     } catch (error) {
-      if (!(error instanceof DelimitedTableLimitError)) throw error
-      return undefined
+      if (error instanceof DelimitedTableLimitError || error instanceof DelimitedEditError) return error
+      throw error
     }
   })
+  const document = createMemo(() => editing()?.doc ?? parsed())
+  const table = createMemo(() => {
+    const doc = document()
+    if (!(doc instanceof Error)) return projectDelimitedTable(props.title, doc,
+      position => t("artifact.table.column", { position: position.toLocaleString(localeTag()) }))
+  })
+  const stale = () => {
+    const cell = editing()
+    return cell && (!props.onEdit || !sameTableOwner(cell.owner, props.owner) || cell.doc.source !== props.draft)
+  }
+  function cancel() {
+    input = undefined
+    buffer = ""
+    composing = false
+    setFailure("")
+    setEditing(undefined)
+    props.onPending()
+  }
+  onCleanup(() => {
+    controller.abort()
+    props.onPending()
+  })
+
+  function apply(doc: DelimitedDocument, owner: TableOwner, edit: TableEdit) {
+    if (controller.signal.aborted) return false
+    try {
+      const next = editDelimitedDocument(doc, edit, owner, props.owner)
+      if (doc.source !== props.draft || !props.onEdit?.(next, owner)) {
+        setFailure(t("table_edit.conflict"))
+        return false
+      }
+      cancel()
+      return true
+    } catch (error) {
+      if (!(error instanceof DelimitedEditError || error instanceof DelimitedTableLimitError)) throw error
+      setFailure(message(error))
+      return false
+    }
+  }
+  function commit() {
+    const cell = editing()
+    if (!cell) return true
+    if (composing) setFailure(t("table_edit.composing"))
+    else if (batch(() => apply(cell.doc, cell.owner, { ...cell, kind: "set", value: buffer }))) return true
+    input?.focus()
+    return false
+  }
+
+  const editor: TableEditor = {
+    get active() { return editing() },
+    get ready() { return props.canStart && !editing() },
+    begin(cell) {
+      const doc = document()
+      if (doc instanceof Error || !editor.ready) return
+      props.selection.clear()
+      setFailure("")
+      buffer = cell.originalValue
+      setEditing({ ...cell, owner: props.owner, doc })
+      props.onPending(commit)
+    },
+    append() {
+      const doc = document()
+      if (!(doc instanceof Error) && editor.ready) apply(doc, props.owner, { kind: "append" })
+    },
+    async remove(sourceRecord) {
+      const doc = document()
+      if (doc instanceof Error || !editor.ready) return
+      const owner = props.owner
+      const original = doc.records[sourceRecord]
+      const preview = original.map(value => JSON.stringify(value)).join(" · ")
+      const result = await showAppDialog({
+        title: t("table_edit.delete"),
+        message: t("table_edit.confirm_delete", {
+          record: sourceRecord.toLocaleString(localeTag()),
+          preview: preview.length > 180 ? graphemePrefix(preview, 180) + "…" : preview,
+        }),
+        okLabel: t("common.delete"), okTone: "danger", cancel: true, signal: controller.signal,
+        openingGuard: () => editor.ready && sameTableOwner(owner, props.owner),
+      })
+      if (result.confirmed && !controller.signal.aborted) {
+        if (editor.ready) apply(doc, owner, { kind: "delete", sourceRecord, original })
+        else setFailure(t("table_edit.conflict"))
+      }
+    },
+    render() {
+      return <div class="msg-artifact-table__editor">
+        <textarea rows={3} data-ui="table-cell-editor" aria-label={t("table_edit.keys")}
+          ref={el => {
+            input = el
+            el.value = buffer
+            queueMicrotask(() => { if (el === input && el.isConnected) { el.focus(); el.select() } })
+          }}
+          onInput={event => { buffer = cellInputValue(buffer, event.currentTarget.value); setFailure("") }}
+          onCompositionStart={() => { composing = true }}
+          onCompositionEnd={() => { composing = false; setFailure("") }}
+          onKeyDown={event => {
+            if (event.isComposing || composing || event.keyCode === 229) return
+            if (event.key !== "Enter" && event.key !== "Tab" && event.key !== "Escape") return
+            event.preventDefault()
+            event.stopPropagation()
+            const el = event.currentTarget
+            if (event.key === "Enter" && (event.shiftKey || event.altKey)) {
+              el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end")
+              buffer = cellInputValue(buffer, el.value)
+              return
+            }
+            const td = el.closest("td")
+            const region = td?.closest<HTMLElement>('[role="region"]')
+            if (event.key === "Escape") cancel()
+            else if (!commit()) return
+            if (td && region) {
+              const selector = 'td[data-source-record="' + td.dataset.sourceRecord + '"][data-column="' + td.dataset.column + '"]'
+              const next = region.querySelector<HTMLElement>(selector) ?? region
+              next.focus({ preventScroll: true })
+            }
+          }} />
+        <Button type="button" size="sm" variant="outline" tone="accent" onClick={commit}>{t("table_edit.apply")}</Button>
+        <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={cancel}>{t("common.cancel")}</Button>
+      </div>
+    },
+  }
+
   return (
     <div class="file-editor-table-preview">
-      <Show when={table()} fallback={
-        <Feedback tone="info">
-          {t("file_editor.table_limit", {
-            rows: INTERACTIVE_TABLE_LIMITS.rows.toLocaleString(localeTag()),
-            columns: INTERACTIVE_TABLE_LIMITS.columns.toLocaleString(localeTag()),
-          })}
-        </Feedback>
-      }>
-        {payload => <TableArtifact embedded payload={payload()} compareCells={compare()} stateKey={props.stateKey} />}
+      <Show when={table()} fallback={<Feedback tone="info" data-ui="table-edit-error">{message(document())}</Feedback>}>
+        {payload => <>
+          <Show when={stale() || failure()}>
+            <Feedback tone="error" data-ui="table-edit-error">{stale() ? t("table_edit.conflict") : failure()}</Feedback>
+          </Show>
+          <TableArtifact embedded payload={payload()} compareCells={compare()} stateKey={props.stateKey}
+            selection={props.selection} editor={props.onEdit || editing() ? editor : undefined} />
+        </>}
       </Show>
     </div>
   )
