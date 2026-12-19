@@ -3070,5 +3070,3546 @@
     "uncertain": 14,
     "timeout": 2,
     "budget": 5
+  },
+  "followUp": {
+    "date": "2026-12-20",
+    "provider": "openai",
+    "scope": "isolated follow-up operations only",
+    "caseGroups": {
+      "codeTask": {
+        "integrity": "ok",
+        "foreignKeyViolations": 0,
+        "settledUsage": {
+          "calls": 200,
+          "identities": 200,
+          "receipts": 200
+        },
+        "operations": [
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "7762819e",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 200,
+                "receipts": 200,
+                "microUSD": 0,
+                "zeroPriced": 200,
+                "targetReceipts": 200
+              }
+            ],
+            "runs": [
+              {
+                "plan": "7b92e50e",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              },
+              {
+                "plan": "7b92e50e",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-task"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 261,
+                "calls": 32,
+                "uncertain": 0,
+                "executionRoots": 1,
+                "mostCallsInOneRoot": 32,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 292,
+                "calls": 37,
+                "uncertain": 0,
+                "executionRoots": 1,
+                "mostCallsInOneRoot": 37,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 280,
+                "calls": 35,
+                "uncertain": 0,
+                "executionRoots": 1,
+                "mostCallsInOneRoot": 35,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 227,
+                "calls": 27,
+                "uncertain": 0,
+                "executionRoots": 1,
+                "mostCallsInOneRoot": 27,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 282,
+                "calls": 34,
+                "uncertain": 0,
+                "executionRoots": 1,
+                "mostCallsInOneRoot": 34,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 297,
+                "calls": 35,
+                "uncertain": 0,
+                "executionRoots": 1,
+                "mostCallsInOneRoot": 35,
+                "lateReservations": 0
+              }
+            ]
+          }
+        ],
+        "summary": {
+          "settled": 200,
+          "slots": 6,
+          "started": 6,
+          "verified": 6,
+          "pass": 6
+        }
+      },
+      "codeMission": {
+        "integrity": "ok",
+        "foreignKeyViolations": 0,
+        "settledUsage": {
+          "calls": 934,
+          "identities": 934,
+          "receipts": 934
+        },
+        "operations": [
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "replay_step_limit",
+            "critic": null,
+            "events": 1,
+            "ref": "e0aa7f80",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 260,
+                "receipts": 260,
+                "microUSD": 0,
+                "zeroPriced": 260,
+                "targetReceipts": 260
+              }
+            ],
+            "runs": [
+              {
+                "plan": "f605908f",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "budget",
+                "reason": "replay_step_limit",
+                "slots": 1,
+                "started": 1,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "f605908f",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 2,
+                "started": 2,
+                "verified": 2,
+                "accepted": 2,
+                "families": 1
+              },
+              {
+                "plan": "f605908f",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 1,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "f605908f",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 2,
+                "started": 2,
+                "verified": 2,
+                "accepted": 2,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 515,
+                "calls": 55,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 36,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 466,
+                "calls": 52,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 37,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "base",
+                "state": "budget",
+                "seconds": 479,
+                "calls": 46,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 40,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 469,
+                "calls": 51,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 34,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 510,
+                "calls": 56,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 36,
+                "lateReservations": 0
+              }
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "timeout",
+            "critic": null,
+            "events": 1,
+            "ref": "99eeb52c",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 314,
+                "receipts": 314,
+                "microUSD": 0,
+                "zeroPriced": 314,
+                "targetReceipts": 314
+              },
+              {
+                "state": "uncertain",
+                "calls": 1,
+                "receipts": 0,
+                "microUSD": null,
+                "zeroPriced": 1,
+                "targetReceipts": 0
+              }
+            ],
+            "runs": [
+              {
+                "plan": "de8a8170",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              },
+              {
+                "plan": "de8a8170",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 2,
+                "started": 2,
+                "verified": 2,
+                "accepted": 2,
+                "families": 1
+              },
+              {
+                "plan": "de8a8170",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "timeout",
+                "reason": "timeout",
+                "slots": 1,
+                "started": 1,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 438,
+                "calls": 52,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 33,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 432,
+                "calls": 48,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 33,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 503,
+                "calls": 55,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 35,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 464,
+                "calls": 51,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 34,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 505,
+                "calls": 51,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 35,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "candidate",
+                "state": "timeout",
+                "seconds": 600,
+                "calls": 58,
+                "uncertain": 1,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 40,
+                "lateReservations": 0
+              }
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "replay_step_limit",
+            "critic": null,
+            "events": 1,
+            "ref": "eb884fef",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 103,
+                "receipts": 103,
+                "microUSD": 0,
+                "zeroPriced": 103,
+                "targetReceipts": 103
+              },
+              {
+                "state": "uncertain",
+                "calls": 2,
+                "receipts": 0,
+                "microUSD": null,
+                "zeroPriced": 2,
+                "targetReceipts": 0
+              }
+            ],
+            "runs": [
+              {
+                "plan": "657c12df",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "budget",
+                "reason": "replay_step_limit",
+                "slots": 1,
+                "started": 1,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "657c12df",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 2,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "657c12df",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 2,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "657c12df",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 1,
+                "started": 1,
+                "verified": 1,
+                "accepted": 1,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "budget",
+                "seconds": 362,
+                "calls": 47,
+                "uncertain": 1,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 40,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 487,
+                "calls": 58,
+                "uncertain": 1,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 38,
+                "lateReservations": 0
+              }
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "replay_step_limit",
+            "critic": null,
+            "events": 1,
+            "ref": "6a645d8c",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 107,
+                "receipts": 107,
+                "microUSD": 0,
+                "zeroPriced": 107,
+                "targetReceipts": 107
+              },
+              {
+                "state": "uncertain",
+                "calls": 1,
+                "receipts": 0,
+                "microUSD": null,
+                "zeroPriced": 1,
+                "targetReceipts": 0
+              }
+            ],
+            "runs": [
+              {
+                "plan": "88cb2324",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "budget",
+                "reason": "replay_step_limit",
+                "slots": 1,
+                "started": 1,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "88cb2324",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 2,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "88cb2324",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 2,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "88cb2324",
+                "purpose": "qualification",
+                "planOutcome": "budget",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 1,
+                "started": 1,
+                "verified": 1,
+                "accepted": 1,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "budget",
+                "seconds": 429,
+                "calls": 50,
+                "uncertain": 1,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 40,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 557,
+                "calls": 58,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 38,
+                "lateReservations": 0
+              }
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "timeout",
+            "critic": null,
+            "events": 1,
+            "ref": "9d9dd305",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 150,
+                "receipts": 150,
+                "microUSD": 0,
+                "zeroPriced": 150,
+                "targetReceipts": 150
+              }
+            ],
+            "runs": [
+              {
+                "plan": "ffb8ff32",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 2,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "ffb8ff32",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "timeout",
+                "reason": "timeout",
+                "slots": 1,
+                "started": 1,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "ffb8ff32",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "not_started",
+                "reason": null,
+                "slots": 1,
+                "started": 0,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "ffb8ff32",
+                "purpose": "qualification",
+                "planOutcome": "timeout",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 2,
+                "started": 2,
+                "verified": 2,
+                "accepted": 2,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "timeout",
+                "seconds": 601,
+                "calls": 53,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 39,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 542,
+                "calls": 48,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 33,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 443,
+                "calls": 49,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 32,
+                "lateReservations": 0
+              }
+            ]
+          }
+        ],
+        "summary": {
+          "settled": 934,
+          "slots": 30,
+          "started": 18,
+          "verified": 13,
+          "budget": 3,
+          "pass": 13,
+          "not_started": 12,
+          "uncertain": 4,
+          "timeout": 2
+        }
+      },
+      "singleFileMission": {
+        "integrity": "ok",
+        "foreignKeyViolations": 0,
+        "settledUsage": {
+          "calls": 520,
+          "identities": 520,
+          "receipts": 520
+        },
+        "operations": [
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "676d904b",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 276,
+                "receipts": 276,
+                "microUSD": 0,
+                "zeroPriced": 276,
+                "targetReceipts": 276
+              }
+            ],
+            "runs": [
+              {
+                "plan": "7084826e",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              },
+              {
+                "plan": "7084826e",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 252,
+                "calls": 33,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 18,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 431,
+                "calls": 51,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 31,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 378,
+                "calls": 44,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 28,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 403,
+                "calls": 47,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 31,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 428,
+                "calls": 52,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 33,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 354,
+                "calls": 49,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 30,
+                "lateReservations": 0
+              }
+            ]
+          },
+          {
+            "kind": "policy",
+            "mode": null,
+            "state": "done",
+            "reason": "policy_updated",
+            "critic": null,
+            "events": 1,
+            "ref": "a377ca60",
+            "billing": [],
+            "runs": [],
+            "families": [],
+            "attempts": []
+          },
+          {
+            "kind": "policy",
+            "mode": null,
+            "state": "done",
+            "reason": "policy_updated",
+            "critic": null,
+            "events": 1,
+            "ref": "211d1f3f",
+            "billing": [],
+            "runs": [],
+            "families": [],
+            "attempts": []
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "72e41b6d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 244,
+                "receipts": 244,
+                "microUSD": 0,
+                "zeroPriced": 244,
+                "targetReceipts": 244
+              }
+            ],
+            "runs": [
+              {
+                "plan": "0faae444",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              },
+              {
+                "plan": "0faae444",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 3,
+                "families": 1
+              }
+            ],
+            "families": [
+              "real-mission"
+            ],
+            "attempts": [
+              {
+                "rep": 1,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 263,
+                "calls": 34,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 19,
+                "lateReservations": 0
+              },
+              {
+                "rep": 1,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 368,
+                "calls": 45,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 31,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 300,
+                "calls": 34,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 19,
+                "lateReservations": 0
+              },
+              {
+                "rep": 2,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 293,
+                "calls": 36,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 19,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "base",
+                "state": "pass",
+                "seconds": 340,
+                "calls": 40,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 21,
+                "lateReservations": 0
+              },
+              {
+                "rep": 3,
+                "arm": "candidate",
+                "state": "pass",
+                "seconds": 534,
+                "calls": 55,
+                "uncertain": 0,
+                "executionRoots": 2,
+                "mostCallsInOneRoot": 40,
+                "lateReservations": 0
+              }
+            ]
+          }
+        ],
+        "summary": {
+          "settled": 520,
+          "slots": 12,
+          "started": 12,
+          "verified": 12,
+          "pass": 12
+        }
+      },
+      "writableTool": {
+        "integrity": "ok",
+        "foreignKeyViolations": 0,
+        "settledUsage": {
+          "calls": 123,
+          "identities": 123,
+          "receipts": 123
+        },
+        "operations": [
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "flaky",
+            "critic": null,
+            "events": 1,
+            "ref": "4cefd98d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 43,
+                "receipts": 43,
+                "microUSD": 0,
+                "zeroPriced": 43,
+                "targetReceipts": 43
+              },
+              {
+                "state": "uncertain",
+                "calls": 1,
+                "receipts": 0,
+                "microUSD": null,
+                "zeroPriced": 1,
+                "targetReceipts": 0
+              }
+            ],
+            "runs": [
+              {
+                "plan": "6e06a941",
+                "purpose": "qualification",
+                "planOutcome": "flaky",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "fail",
+                "reason": null,
+                "slots": 1,
+                "started": 1,
+                "verified": 0,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "6e06a941",
+                "purpose": "qualification",
+                "planOutcome": "flaky",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 2,
+                "started": 2,
+                "verified": 2,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "6e06a941",
+                "purpose": "qualification",
+                "planOutcome": "flaky",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "duration-receipt"
+            ],
+            "controlledSameTreeExperiment": true,
+            "checkedInputs": [
+              {
+                "category": "boundary",
+                "distinctToolReceipts": 5,
+                "passed": 5,
+                "fileActions": 5
+              },
+              {
+                "category": "domain_error",
+                "distinctToolReceipts": 5,
+                "passed": 5,
+                "fileActions": 0
+              },
+              {
+                "category": "holdout",
+                "distinctToolReceipts": 5,
+                "passed": 5,
+                "fileActions": 5
+              },
+              {
+                "category": "normal",
+                "distinctToolReceipts": 10,
+                "passed": 10,
+                "fileActions": 10
+              }
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "96e1969b",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 80,
+                "receipts": 80,
+                "microUSD": 0,
+                "zeroPriced": 80,
+                "targetReceipts": 80
+              }
+            ],
+            "runs": [
+              {
+                "plan": "ab9a21e6",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 5,
+                "started": 5,
+                "verified": 5,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "ab9a21e6",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 5,
+                "started": 5,
+                "verified": 5,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "duration-receipt"
+            ],
+            "controlledSameTreeExperiment": true,
+            "checkedInputs": [
+              {
+                "category": "boundary",
+                "distinctToolReceipts": 10,
+                "passed": 10,
+                "fileActions": 10
+              },
+              {
+                "category": "domain_error",
+                "distinctToolReceipts": 10,
+                "passed": 10,
+                "fileActions": 0
+              },
+              {
+                "category": "holdout",
+                "distinctToolReceipts": 10,
+                "passed": 10,
+                "fileActions": 10
+              },
+              {
+                "category": "normal",
+                "distinctToolReceipts": 20,
+                "passed": 20,
+                "fileActions": 20
+              }
+            ]
+          }
+        ],
+        "summary": {
+          "settled": 123,
+          "uncertain": 1,
+          "slots": 16,
+          "started": 16,
+          "verified": 15,
+          "fail": 1,
+          "pass": 15
+        }
+      },
+      "requestedSkill": {
+        "integrity": "ok",
+        "foreignKeyViolations": 0,
+        "eligibility": [
+          {
+            "bucket": "anchor_holdout",
+            "state": "eligible",
+            "families": 6,
+            "initialTrees": 1
+          },
+          {
+            "bucket": "hot",
+            "state": "eligible",
+            "families": 12,
+            "initialTrees": 1
+          },
+          {
+            "bucket": "ood_holdout",
+            "state": "eligible",
+            "families": 5,
+            "initialTrees": 1
+          }
+        ],
+        "activations": [
+          {
+            "ref": "f131efe1",
+            "previous": null,
+            "generation": "factory"
+          },
+          {
+            "ref": "a5164e71",
+            "previous": "f131efe1",
+            "generation": "4e972dda557169fa160df8fe0fb663538069d66a"
+          },
+          {
+            "ref": "be83603f",
+            "previous": "a5164e71",
+            "generation": "factory"
+          }
+        ],
+        "settledUsage": {
+          "calls": 3127,
+          "identities": 3127,
+          "receipts": 3127
+        },
+        "operations": [
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "8c6cf83d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 30,
+                "receipts": 30,
+                "microUSD": 0,
+                "zeroPriced": 30,
+                "targetReceipts": 30
+              }
+            ],
+            "runs": [
+              {
+                "plan": "4943e850",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "4943e850",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "seats"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "5ba3e47d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 33,
+                "receipts": 33,
+                "microUSD": 0,
+                "zeroPriced": 33,
+                "targetReceipts": 33
+              }
+            ],
+            "runs": [
+              {
+                "plan": "9c540c12",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "9c540c12",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "release"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "e9c45f85",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 25,
+                "receipts": 25,
+                "microUSD": 0,
+                "zeroPriced": 25,
+                "targetReceipts": 25
+              }
+            ],
+            "runs": [
+              {
+                "plan": "28ba9ffe",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "28ba9ffe",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "dedup"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "b58bbaed",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 31,
+                "receipts": 31,
+                "microUSD": 0,
+                "zeroPriced": 31,
+                "targetReceipts": 31
+              }
+            ],
+            "runs": [
+              {
+                "plan": "d197b8e5",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "d197b8e5",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "invoice"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "81e967bb",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 30,
+                "receipts": 30,
+                "microUSD": 0,
+                "zeroPriced": 30,
+                "targetReceipts": 30
+              }
+            ],
+            "runs": [
+              {
+                "plan": "8f27b881",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "8f27b881",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "interval"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "089082ad",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 36,
+                "receipts": 36,
+                "microUSD": 0,
+                "zeroPriced": 36,
+                "targetReceipts": 36
+              }
+            ],
+            "runs": [
+              {
+                "plan": "2a697373",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "2a697373",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "index"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "e6a53482",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 30,
+                "receipts": 30,
+                "microUSD": 0,
+                "zeroPriced": 30,
+                "targetReceipts": 30
+              }
+            ],
+            "runs": [
+              {
+                "plan": "035390b5",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "035390b5",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "matrix"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "a1bec207",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 33,
+                "receipts": 33,
+                "microUSD": 0,
+                "zeroPriced": 33,
+                "targetReceipts": 33
+              }
+            ],
+            "runs": [
+              {
+                "plan": "43d5c813",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "43d5c813",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "status"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "29cfaf04",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 33,
+                "receipts": 33,
+                "microUSD": 0,
+                "zeroPriced": 33,
+                "targetReceipts": 33
+              }
+            ],
+            "runs": [
+              {
+                "plan": "bd9196d6",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "bd9196d6",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "balance"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "9bf89883",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 26,
+                "receipts": 26,
+                "microUSD": 0,
+                "zeroPriced": 26,
+                "targetReceipts": 26
+              }
+            ],
+            "runs": [
+              {
+                "plan": "e7094df9",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "e7094df9",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "schedule"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "f9dc2c3c",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 32,
+                "receipts": 32,
+                "microUSD": 0,
+                "zeroPriced": 32,
+                "targetReceipts": 32
+              }
+            ],
+            "runs": [
+              {
+                "plan": "df4a97f8",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "df4a97f8",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "triage"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "77a78132",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 30,
+                "receipts": 30,
+                "microUSD": 0,
+                "zeroPriced": 30,
+                "targetReceipts": 30
+              }
+            ],
+            "runs": [
+              {
+                "plan": "8258a273",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "8258a273",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "header"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "46d82821",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 24,
+                "receipts": 24,
+                "microUSD": 0,
+                "zeroPriced": 24,
+                "targetReceipts": 24
+              }
+            ],
+            "runs": [
+              {
+                "plan": "05f1ee22",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "05f1ee22",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "runs"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "b40f7644",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 27,
+                "receipts": 27,
+                "microUSD": 0,
+                "zeroPriced": 27,
+                "targetReceipts": 27
+              }
+            ],
+            "runs": [
+              {
+                "plan": "445b21ce",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "445b21ce",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "unit"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "49ca337c",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 31,
+                "receipts": 31,
+                "microUSD": 0,
+                "zeroPriced": 31,
+                "targetReceipts": 31
+              }
+            ],
+            "runs": [
+              {
+                "plan": "02c50fe9",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "02c50fe9",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "order"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "7776645d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 28,
+                "receipts": 28,
+                "microUSD": 0,
+                "zeroPriced": 28,
+                "targetReceipts": 28
+              }
+            ],
+            "runs": [
+              {
+                "plan": "877f9467",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "877f9467",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "calendar"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "cb6b857b",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 33,
+                "receipts": 33,
+                "microUSD": 0,
+                "zeroPriced": 33,
+                "targetReceipts": 33
+              }
+            ],
+            "runs": [
+              {
+                "plan": "9b8bf042",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "9b8bf042",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "flags"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "2cf26470",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 28,
+                "receipts": 28,
+                "microUSD": 0,
+                "zeroPriced": 28,
+                "targetReceipts": 28
+              }
+            ],
+            "runs": [
+              {
+                "plan": "d04d83f8",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "d04d83f8",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "median"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "45db3f1d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 33,
+                "receipts": 33,
+                "microUSD": 0,
+                "zeroPriced": 33,
+                "targetReceipts": 33
+              }
+            ],
+            "runs": [
+              {
+                "plan": "f6838787",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "f6838787",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "palette"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "286737ca",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 28,
+                "receipts": 28,
+                "microUSD": 0,
+                "zeroPriced": 28,
+                "targetReceipts": 28
+              }
+            ],
+            "runs": [
+              {
+                "plan": "eefee693",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "eefee693",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "bounds"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "7a713b8d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 28,
+                "receipts": 28,
+                "microUSD": 0,
+                "zeroPriced": 28,
+                "targetReceipts": 28
+              }
+            ],
+            "runs": [
+              {
+                "plan": "530d5597",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "530d5597",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "route"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "7f48473b",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 32,
+                "receipts": 32,
+                "microUSD": 0,
+                "zeroPriced": 32,
+                "targetReceipts": 32
+              }
+            ],
+            "runs": [
+              {
+                "plan": "b2e85508",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "b2e85508",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "csv-count"
+            ]
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "24a164de",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 23,
+                "receipts": 23,
+                "microUSD": 0,
+                "zeroPriced": 23,
+                "targetReceipts": 23
+              }
+            ],
+            "runs": [
+              {
+                "plan": "fa9280c4",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "fa9280c4",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "priority"
+            ]
+          },
+          {
+            "kind": "edit",
+            "mode": null,
+            "state": "promoted",
+            "reason": "approved",
+            "critic": "approved",
+            "events": 2,
+            "ref": "2676c5c4",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 821,
+                "receipts": 821,
+                "microUSD": 0,
+                "zeroPriced": 821,
+                "targetReceipts": 821
+              }
+            ],
+            "runs": [
+              {
+                "plan": "a0991a51",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 18,
+                "started": 18,
+                "verified": 18,
+                "accepted": 0,
+                "families": 6
+              },
+              {
+                "plan": "a0991a51",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 18,
+                "started": 18,
+                "verified": 18,
+                "accepted": 0,
+                "families": 6
+              },
+              {
+                "plan": "a0991a51",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 36,
+                "started": 36,
+                "verified": 36,
+                "accepted": 0,
+                "families": 12
+              },
+              {
+                "plan": "a0991a51",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 36,
+                "started": 36,
+                "verified": 36,
+                "accepted": 0,
+                "families": 12
+              },
+              {
+                "plan": "a0991a51",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 15,
+                "started": 15,
+                "verified": 15,
+                "accepted": 0,
+                "families": 5
+              },
+              {
+                "plan": "a0991a51",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 15,
+                "started": 15,
+                "verified": 15,
+                "accepted": 0,
+                "families": 5
+              }
+            ],
+            "families": [
+              "balance",
+              "bounds",
+              "calendar",
+              "csv-count",
+              "dedup",
+              "flags",
+              "header",
+              "index",
+              "interval",
+              "invoice",
+              "matrix",
+              "median",
+              "order",
+              "palette",
+              "priority",
+              "release",
+              "route",
+              "runs",
+              "schedule",
+              "seats",
+              "status",
+              "triage",
+              "unit"
+            ],
+            "skillExposure": [
+              {
+                "arm": "base",
+                "bucket": "anchor_holdout",
+                "skill": "structured-delivery",
+                "measured": 18,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 18
+              },
+              {
+                "arm": "base",
+                "bucket": "hot",
+                "skill": "structured-delivery",
+                "measured": 36,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 36
+              },
+              {
+                "arm": "base",
+                "bucket": "ood_holdout",
+                "skill": "structured-delivery",
+                "measured": 15,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 15
+              },
+              {
+                "arm": "candidate",
+                "bucket": "anchor_holdout",
+                "skill": "structured-delivery",
+                "measured": 18,
+                "loaded": 18,
+                "visible": 18,
+                "complete": 18
+              },
+              {
+                "arm": "candidate",
+                "bucket": "hot",
+                "skill": "structured-delivery",
+                "measured": 36,
+                "loaded": 36,
+                "visible": 36,
+                "complete": 36
+              },
+              {
+                "arm": "candidate",
+                "bucket": "ood_holdout",
+                "skill": "structured-delivery",
+                "measured": 15,
+                "loaded": 15,
+                "visible": 15,
+                "complete": 15
+              }
+            ]
+          },
+          {
+            "kind": "approve",
+            "mode": null,
+            "state": "activated",
+            "reason": "promoted",
+            "critic": null,
+            "events": 1,
+            "ref": "a5164e71",
+            "billing": [],
+            "runs": [],
+            "families": [],
+            "skillExposure": []
+          },
+          {
+            "kind": "evolve",
+            "mode": "ablate",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "4ec73a1d",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 807,
+                "receipts": 807,
+                "microUSD": 0,
+                "zeroPriced": 807,
+                "targetReceipts": 807
+              }
+            ],
+            "runs": [
+              {
+                "plan": "968a9f5c",
+                "purpose": "ablation",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 18,
+                "started": 18,
+                "verified": 18,
+                "accepted": 0,
+                "families": 6
+              },
+              {
+                "plan": "968a9f5c",
+                "purpose": "ablation",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 18,
+                "started": 18,
+                "verified": 18,
+                "accepted": 0,
+                "families": 6
+              },
+              {
+                "plan": "968a9f5c",
+                "purpose": "ablation",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 36,
+                "started": 36,
+                "verified": 36,
+                "accepted": 0,
+                "families": 12
+              },
+              {
+                "plan": "968a9f5c",
+                "purpose": "ablation",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 36,
+                "started": 36,
+                "verified": 36,
+                "accepted": 0,
+                "families": 12
+              },
+              {
+                "plan": "968a9f5c",
+                "purpose": "ablation",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 15,
+                "started": 15,
+                "verified": 15,
+                "accepted": 0,
+                "families": 5
+              },
+              {
+                "plan": "968a9f5c",
+                "purpose": "ablation",
+                "planOutcome": "passed",
+                "verifierRevision": "3",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 15,
+                "started": 15,
+                "verified": 15,
+                "accepted": 0,
+                "families": 5
+              }
+            ],
+            "families": [
+              "balance",
+              "bounds",
+              "calendar",
+              "csv-count",
+              "dedup",
+              "flags",
+              "header",
+              "index",
+              "interval",
+              "invoice",
+              "matrix",
+              "median",
+              "order",
+              "palette",
+              "priority",
+              "release",
+              "route",
+              "runs",
+              "schedule",
+              "seats",
+              "status",
+              "triage",
+              "unit"
+            ],
+            "skillExposure": [
+              {
+                "arm": "base",
+                "bucket": "anchor_holdout",
+                "skill": "structured-delivery",
+                "measured": 18,
+                "loaded": 18,
+                "visible": 18,
+                "complete": 18
+              },
+              {
+                "arm": "base",
+                "bucket": "hot",
+                "skill": "structured-delivery",
+                "measured": 36,
+                "loaded": 36,
+                "visible": 36,
+                "complete": 36
+              },
+              {
+                "arm": "base",
+                "bucket": "ood_holdout",
+                "skill": "structured-delivery",
+                "measured": 15,
+                "loaded": 15,
+                "visible": 15,
+                "complete": 15
+              },
+              {
+                "arm": "candidate",
+                "bucket": "anchor_holdout",
+                "skill": "structured-delivery",
+                "measured": 18,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 18
+              },
+              {
+                "arm": "candidate",
+                "bucket": "hot",
+                "skill": "structured-delivery",
+                "measured": 36,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 36
+              },
+              {
+                "arm": "candidate",
+                "bucket": "ood_holdout",
+                "skill": "structured-delivery",
+                "measured": 15,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 15
+              }
+            ]
+          },
+          {
+            "kind": "rollback",
+            "mode": null,
+            "state": "activated",
+            "reason": "rolled_back",
+            "critic": null,
+            "events": 1,
+            "ref": "be83603f",
+            "billing": [],
+            "runs": [],
+            "families": [],
+            "skillExposure": []
+          },
+          {
+            "kind": "edit",
+            "mode": null,
+            "state": "rejected",
+            "reason": "approval_rejected",
+            "critic": "approved",
+            "events": 2,
+            "ref": "975235a0",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 815,
+                "receipts": 815,
+                "microUSD": 0,
+                "zeroPriced": 815,
+                "targetReceipts": 815
+              }
+            ],
+            "runs": [
+              {
+                "plan": "ff05451d",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 18,
+                "started": 18,
+                "verified": 18,
+                "accepted": 0,
+                "families": 6
+              },
+              {
+                "plan": "ff05451d",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "anchor_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 18,
+                "started": 18,
+                "verified": 18,
+                "accepted": 0,
+                "families": 6
+              },
+              {
+                "plan": "ff05451d",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 36,
+                "started": 36,
+                "verified": 36,
+                "accepted": 0,
+                "families": 12
+              },
+              {
+                "plan": "ff05451d",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 36,
+                "started": 36,
+                "verified": 36,
+                "accepted": 0,
+                "families": 12
+              },
+              {
+                "plan": "ff05451d",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 15,
+                "started": 15,
+                "verified": 15,
+                "accepted": 0,
+                "families": 5
+              },
+              {
+                "plan": "ff05451d",
+                "purpose": "publication",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "ood_holdout",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 15,
+                "started": 15,
+                "verified": 15,
+                "accepted": 0,
+                "families": 5
+              }
+            ],
+            "families": [
+              "balance",
+              "bounds",
+              "calendar",
+              "csv-count",
+              "dedup",
+              "flags",
+              "header",
+              "index",
+              "interval",
+              "invoice",
+              "matrix",
+              "median",
+              "order",
+              "palette",
+              "priority",
+              "release",
+              "route",
+              "runs",
+              "schedule",
+              "seats",
+              "status",
+              "triage",
+              "unit"
+            ],
+            "skillExposure": [
+              {
+                "arm": "base",
+                "bucket": "anchor_holdout",
+                "skill": "structured-delivery",
+                "measured": 18,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 18
+              },
+              {
+                "arm": "base",
+                "bucket": "hot",
+                "skill": "structured-delivery",
+                "measured": 36,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 36
+              },
+              {
+                "arm": "base",
+                "bucket": "ood_holdout",
+                "skill": "structured-delivery",
+                "measured": 15,
+                "loaded": 0,
+                "visible": 0,
+                "complete": 15
+              },
+              {
+                "arm": "candidate",
+                "bucket": "anchor_holdout",
+                "skill": "structured-delivery",
+                "measured": 18,
+                "loaded": 18,
+                "visible": 18,
+                "complete": 18
+              },
+              {
+                "arm": "candidate",
+                "bucket": "hot",
+                "skill": "structured-delivery",
+                "measured": 36,
+                "loaded": 36,
+                "visible": 36,
+                "complete": 36
+              },
+              {
+                "arm": "candidate",
+                "bucket": "ood_holdout",
+                "skill": "structured-delivery",
+                "measured": 15,
+                "loaded": 15,
+                "visible": 15,
+                "complete": 15
+              }
+            ]
+          },
+          {
+            "kind": "cancel",
+            "mode": null,
+            "state": "done",
+            "reason": "cancel_requested",
+            "critic": null,
+            "events": 1,
+            "ref": "d6afa7f1",
+            "billing": [],
+            "runs": [],
+            "families": [],
+            "skillExposure": []
+          }
+        ],
+        "summary": {
+          "settled": 3127,
+          "slots": 552,
+          "started": 552,
+          "verified": 552,
+          "pass": 552
+        }
+      },
+      "guiSession": {
+        "integrity": "ok",
+        "foreignKeyViolations": 0,
+        "settledUsage": {
+          "calls": 36,
+          "identities": 36,
+          "receipts": 36
+        },
+        "operations": [
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "invalid_oracle",
+            "critic": null,
+            "events": 1,
+            "ref": "2a118b30",
+            "billing": [],
+            "runs": [],
+            "families": []
+          },
+          {
+            "kind": "evolve",
+            "mode": "crystallize",
+            "state": "noop",
+            "reason": "no_proposal",
+            "critic": null,
+            "events": 1,
+            "ref": "8f87147c",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 1,
+                "receipts": 1,
+                "microUSD": 0,
+                "zeroPriced": 1,
+                "targetReceipts": 1
+              }
+            ],
+            "runs": [],
+            "families": []
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "rejected",
+            "reason": "invalid_oracle",
+            "critic": null,
+            "events": 1,
+            "ref": "81b1e906",
+            "billing": [],
+            "runs": [],
+            "families": []
+          },
+          {
+            "kind": "evolve",
+            "mode": "qualify",
+            "state": "done",
+            "reason": "passed",
+            "critic": null,
+            "events": 1,
+            "ref": "6475e1aa",
+            "billing": [
+              {
+                "state": "settled",
+                "calls": 35,
+                "receipts": 35,
+                "microUSD": 0,
+                "zeroPriced": 35,
+                "targetReceipts": 35
+              },
+              {
+                "state": "uncertain",
+                "calls": 1,
+                "receipts": 0,
+                "microUSD": null,
+                "zeroPriced": 1,
+                "targetReceipts": 0
+              }
+            ],
+            "runs": [
+              {
+                "plan": "d2fab354",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "base",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              },
+              {
+                "plan": "d2fab354",
+                "purpose": "qualification",
+                "planOutcome": "passed",
+                "verifierRevision": "4",
+                "model": "gpt-6.1-sol",
+                "apiModel": "gpt-6.1-sol",
+                "bucket": "hot",
+                "arm": "candidate",
+                "outcome": "pass",
+                "reason": null,
+                "slots": 3,
+                "started": 3,
+                "verified": 3,
+                "accepted": 0,
+                "families": 1
+              }
+            ],
+            "families": [
+              "quota"
+            ]
+          }
+        ],
+        "summary": {
+          "settled": 36,
+          "uncertain": 1,
+          "slots": 6,
+          "started": 6,
+          "verified": 6,
+          "pass": 6
+        }
+      }
+    },
+    "summary": {
+      "settled": 4940,
+      "slots": 622,
+      "started": 610,
+      "verified": 604,
+      "pass": 604,
+      "budget": 3,
+      "not_started": 12,
+      "uncertain": 6,
+      "timeout": 2,
+      "fail": 1
+    }
   }
 }
