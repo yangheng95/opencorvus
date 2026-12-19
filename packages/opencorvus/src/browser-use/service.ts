@@ -1,4 +1,5 @@
 import path from "node:path"
+import { z } from "zod"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
@@ -8,6 +9,11 @@ import {
   BrowserActParamsSchema,
   BrowserEvalParamsSchema,
   BrowserObserveParamsSchema,
+  BrowserOperatorOpen,
+  BrowserOperatorInput,
+  BrowserOperatorNewTab,
+  BrowserOperatorViewport,
+  BrowserOperatorScreenshot,
   BrowserSelectorProbeSchema,
   BrowserSessionParamsSchema,
   BrowserSnapshotObservationSchema,
@@ -19,13 +25,12 @@ import {
   DEFAULT_BROWSER_USE_CONFIG,
   type BrowserActParams,
   type BrowserEvalParams,
-  type BrowserMode,
   type BrowserObserveParams,
   type BrowserSessionParams,
   type BrowserUseConfig,
 } from "./protocol"
 import { parsePngDimensions } from "./execution"
-import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } from "./security"
+import { assertBrowserUrlAllowed, isLoopbackHost, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 
 export interface BrowserScreenshotMaterialized {
@@ -106,6 +111,30 @@ async function persistScreenshot(raw: BrowserScreenshot, signal: AbortSignal): P
   }
 }
 
+function operatorOrigins(url?: string) {
+  const parsed = url && URL.canParse(url) ? new URL(url) : undefined
+  return new Set(parsed && isLoopbackHost(parsed.hostname) ? [parsed.origin.toLowerCase()] : [])
+}
+
+const PageReceipt = z.object({ session_id: z.string(), tab_id: z.string(), url: z.string(), title: z.string() })
+const HistoryReceipt = z.object({ can_go_back: z.boolean(), can_go_forward: z.boolean() })
+const ViewportReceipt = z.object({ width: z.number().int().positive(), height: z.number().int().positive() })
+const TabsReceipt = HistoryReceipt.extend({
+  session_id: z.string(), active_tab_id: z.string(), mode: z.string(), viewport: ViewportReceipt,
+  tabs: z.array(z.object({ tab_id: z.string(), active: z.boolean(), url: z.string(), title: z.string() })),
+})
+const ScreenshotReceipt = PageReceipt.extend({
+  ...ViewportReceipt.shape, dataBase64: z.string().min(1), mimeType: z.literal("image/png"),
+})
+
+function pageInfo(page: z.infer<typeof PageReceipt>) {
+  return { sessionId: page.session_id, tabId: page.tab_id, url: page.url, title: page.title }
+}
+
+function historyInfo(history: z.infer<typeof HistoryReceipt>) {
+  return { canGoBack: history.can_go_back, canGoForward: history.can_go_forward }
+}
+
 export class BrowserUseService {
   // Opens have no browser session ID until the worker returns. Keep them
   // cancellable by their owning conversation during startup and navigation.
@@ -126,14 +155,56 @@ export class BrowserUseService {
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserSessionParamsSchema.parse(input)
     if (params.action !== "open") return this.executeSession(ownerSessionID, params, options)
+    const { result, resolvedMode } = await this.openSession(ownerSessionID, params, options)
+    const guidance = builtinGuidance("browser-use")
+    const payload = {
+      ...result,
+      guidance,
+    }
+    return {
+      title: `Browser session opened (${resolvedMode})`,
+      output: JSON.stringify(payload, null, 2),
+      metadata: {
+        browser: {
+          sessionId: result.session_id,
+          tabId: result.tab_id,
+          mode: resolvedMode,
+          url: result.url,
+          liveViewReady: true,
+        },
+      },
+    }
+  }
+
+  private async openSession(
+    ownerSessionID: string,
+    params: BrowserSessionParams,
+    options?: { config?: Config.Info; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string>
+      headless?: boolean; ownership?: BrowserOwnershipState["ownership"] },
+  ) {
     const controller = new AbortController()
     this.opening.set(controller, ownerSessionID)
+    const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
     try {
-      return await this.executeSession(ownerSessionID, params, {
-        config: options?.config,
-        trustedLoopbackOrigins: options?.trustedLoopbackOrigins,
-        signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
-      })
+      const config = await resolveBrowserConfig(options?.config)
+      this.assertEnabled(config)
+      if (params.url) assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
+      const ownerKey = ownerKeyForSession(ownerSessionID)
+      const resolvedMode = params.mode ?? config.mode
+      const result = await this.host.request(ownerKey, "session", {
+        ...params, _resolvedMode: resolvedMode, _cdpEndpoint: config.cdp_endpoint, _headless: options?.headless ?? config.headless,
+      }, signal)
+      if (typeof result.session_id !== "string") throw new BrowserUseError("BROWSER_WORKER_ERROR", "Missing browser session ID.")
+      if (signal.aborted) {
+        await this.host.request(ownerKey, "session", { action: "close", session_id: result.session_id })
+        signal.throwIfAborted()
+      }
+      this.host.registerSessionOwnership(result.session_id, ownerSessionID, ownerKey, {
+        mode: resolvedMode,
+        url: typeof result.url === "string" ? result.url : undefined,
+        title: typeof result.title === "string" ? result.title : undefined,
+      }, options?.ownership)
+      return { result, resolvedMode }
     } finally {
       this.opening.delete(controller)
     }
@@ -152,12 +223,11 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
-    if ((params.action === "open" || params.action === "new_tab") && params.url) {
+    if (params.action === "new_tab" && params.url) {
       assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const resolvedMode: BrowserMode = params.mode ?? config.mode
 
     if (params.action === "status") {
       if (params.session_id) {
@@ -181,12 +251,7 @@ export class BrowserUseService {
       }
     }
 
-    let result = await this.host.request(ownerKey, "session", {
-      ...params,
-      _resolvedMode: resolvedMode,
-      ...(config.cdp_endpoint ? { _cdpEndpoint: config.cdp_endpoint } : {}),
-      ...(typeof config.headless === "boolean" ? { _headless: config.headless } : {}),
-    }, signal)
+    let result = await this.host.request(ownerKey, "session", params, signal)
 
     if (params.action === "status" && params.session_id) {
       // Title reads can cross a takeover or a return. Pair the tabs only
@@ -206,37 +271,6 @@ export class BrowserUseService {
       })
     }
 
-    if (params.action === "open" && typeof result.session_id === "string") {
-      if (signal?.aborted) {
-        // The successful response can cross the cancellation on the pipe.
-        await this.host.request(ownerKey, "session", { action: "close", session_id: result.session_id })
-        signal.throwIfAborted()
-      }
-      this.host.registerSessionOwnership(result.session_id, ownerSessionID, ownerKey, {
-        mode: resolvedMode,
-        url: typeof result.url === "string" ? result.url : undefined,
-        title: typeof result.title === "string" ? result.title : undefined,
-      })
-      const guidance = builtinGuidance("browser-use")
-      const payload = {
-        ...result,
-        guidance,
-      }
-      return {
-        title: `Browser session opened (${resolvedMode})`,
-        output: JSON.stringify(payload, null, 2),
-        metadata: {
-          browser: {
-            sessionId: result.session_id,
-            tabId: result.tab_id,
-            mode: resolvedMode,
-            url: result.url,
-            liveViewReady: true,
-          },
-        },
-      }
-    }
-
     return {
       title: `Browser session ${params.action}`,
       output: JSON.stringify(result, null, 2),
@@ -247,6 +281,94 @@ export class BrowserUseService {
         },
       },
     }
+  }
+
+  private operatorTabsResult(raw: Record<string, unknown>) {
+    const result = TabsReceipt.parse(raw)
+    const state = this.host.getOwnership(result.session_id)
+    if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+    return {
+      sessionId: result.session_id, tabId: result.active_tab_id, ownership: state.ownership, mode: result.mode,
+      viewport: result.viewport, ...historyInfo(result),
+      tabs: result.tabs.map(({ tab_id, ...tab }) => ({ tabId: tab_id, ...tab })),
+    }
+  }
+
+  async operatorOpen(ownerSessionID: string, input: z.infer<typeof BrowserOperatorOpen>) {
+    const { headless = true, ownership = "human", mode = "isolated", url, viewport } = BrowserOperatorOpen.parse(input)
+    const { result } = await this.openSession(ownerSessionID, { action: "open", mode, url, viewport }, {
+      headless, ownership, trustedLoopbackOrigins: operatorOrigins(url),
+    })
+    return this.operatorTabsResult(result)
+  }
+
+  private async operatorRequest(
+    id: string, owner: string | undefined, method: "session" | "operator_input" | "set_viewport" | "capture_screenshot",
+    params: Record<string, unknown>, url?: string,
+  ) {
+    const key = this.host.ownerKeyForBrowserSession(id, owner)
+    const config = await resolveBrowserConfig()
+    this.assertEnabled(config)
+    if (url) assertBrowserUrlAllowed(url, config, { trustedLoopbackOrigins: operatorOrigins(url) })
+    const state = this.host.getOwnership(id)
+    if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+    const write = method !== "capture_screenshot" && !(method === "session" && params.action === "tabs")
+    if (write && state.ownership === "agent") await this.takeover(id)
+    // Bind to the human control period after takeover. Agent write checks
+    // remain exclusive to the agent tool entry points.
+    const signal = this.host.bindSession(id, state.ownerSessionID, false)
+    const raw = await this.host.request(key, method, { session_id: id, ...params }, signal)
+    if (raw.closed === true) this.host.unregisterSessionOwnership(id)
+    else signal.throwIfAborted()
+    return { raw, signal }
+  }
+
+  async operatorClose(id: string, owner?: string) {
+    const { raw } = await this.operatorRequest(id, owner, "session", { action: "close" })
+    return { sessionId: id, closed: z.literal(true).parse(raw.closed) }
+  }
+
+  async operatorTabs(id: string, owner?: string) {
+    return this.operatorTabsResult((await this.operatorRequest(id, owner, "session", { action: "tabs" })).raw)
+  }
+
+  async operatorNewTab(id: string, input: z.infer<typeof BrowserOperatorNewTab>, owner?: string) {
+    const { url } = BrowserOperatorNewTab.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "session", { action: "new_tab", url }, url)
+    return this.operatorTabsResult(raw)
+  }
+
+  async operatorSelectTab(id: string, tabId: string, owner?: string) {
+    const { raw } = await this.operatorRequest(id, owner, "session", { action: "select", tab_id: tabId })
+    return this.operatorTabsResult(raw)
+  }
+
+  async operatorCloseTab(id: string, tabId: string, owner?: string) {
+    const { raw } = await this.operatorRequest(id, owner, "session", { action: "close", tab_id: z.string().min(1).parse(tabId) })
+    if (raw.closed === true) return { sessionId: id, closed: true as const, tabs: [], viewport: ViewportReceipt.parse(raw.viewport) }
+    return this.operatorTabsResult(raw)
+  }
+
+  async operatorInput(id: string, input: z.infer<typeof BrowserOperatorInput>, owner?: string) {
+    const { tabId, action } = BrowserOperatorInput.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "operator_input", { tab_id: tabId, action },
+      action.kind === "navigate" ? action.url : undefined)
+    return { ...pageInfo(PageReceipt.parse(raw)), ...historyInfo(HistoryReceipt.parse(raw)), ownership: "human" as const }
+  }
+
+  async operatorViewport(id: string, input: z.infer<typeof BrowserOperatorViewport>, owner?: string) {
+    const { tabId, ...viewport } = BrowserOperatorViewport.parse(input)
+    const { raw } = await this.operatorRequest(id, owner, "set_viewport", { tab_id: tabId, viewport })
+    return { ...pageInfo(PageReceipt.parse(raw)), viewport: ViewportReceipt.parse(raw.viewport), ownership: "human" as const }
+  }
+
+  async operatorScreenshot(id: string, input: z.infer<typeof BrowserOperatorScreenshot>, owner?: string) {
+    const { tabId, fullPage } = BrowserOperatorScreenshot.parse(input)
+    const { raw, signal } = await this.operatorRequest(id, owner, "capture_screenshot", { tab_id: tabId, fullPage })
+    const shot = ScreenshotReceipt.parse(raw)
+    const attachment = await persistScreenshot(shot, signal)
+    signal.throwIfAborted()
+    return { sessionId: id, tabId: shot.tab_id, ...attachment, title: shot.title, dataBase64: shot.dataBase64 }
   }
 
   async observe(

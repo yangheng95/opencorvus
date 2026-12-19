@@ -63,7 +63,39 @@ export function normalizeRecentBrowserUrl(raw: string): string | null {
   }
 }
 
-function defaultStorage(): Storage | undefined {
+export const BROWSER_CUSTOM_VIEWPORT_MIN_WIDTH = 320
+export const BROWSER_CUSTOM_VIEWPORT_MAX_WIDTH = 3840
+export const BROWSER_CUSTOM_VIEWPORT_MIN_HEIGHT = 240
+export const BROWSER_CUSTOM_VIEWPORT_MAX_HEIGHT = 2160
+
+export function clampCustomBrowserViewport(width: number, height: number) {
+  const clamp = (value: number, min: number, max: number) =>
+    Math.max(min, Math.min(max, Number.isNaN(value) ? min : Math.round(value)))
+  return {
+    width: clamp(width, BROWSER_CUSTOM_VIEWPORT_MIN_WIDTH, BROWSER_CUSTOM_VIEWPORT_MAX_WIDTH),
+    height: clamp(height, BROWSER_CUSTOM_VIEWPORT_MIN_HEIGHT, BROWSER_CUSTOM_VIEWPORT_MAX_HEIGHT),
+  }
+}
+
+export function mapLiveCanvasPointToViewport(input: {
+  clientX: number
+  clientY: number
+  imageRect: { left: number; top: number; width: number; height: number }
+  viewportWidth: number
+  viewportHeight: number
+}) {
+  const { imageRect: rect, viewportWidth: width, viewportHeight: height } = input
+  const scale = Math.min(rect.width / width, rect.height / height)
+  if (!(scale > 0) || !Number.isFinite(scale)) return { x: 0, y: 0 }
+  const x = (input.clientX - rect.left - (rect.width - width * scale) / 2) / scale
+  const y = (input.clientY - rect.top - (rect.height - height * scale) / 2) / scale
+  return {
+    x: Math.min(width - 1, Math.max(0, Math.floor(x))),
+    y: Math.min(height - 1, Math.max(0, Math.floor(y))),
+  }
+}
+
+export function browserStorage(): Storage | undefined {
   try {
     return typeof localStorage === "undefined" ? undefined : localStorage
   } catch {
@@ -72,7 +104,7 @@ function defaultStorage(): Storage | undefined {
 }
 
 export function readRecentBrowserUrls(
-  storage: Pick<Storage, "getItem"> | undefined = defaultStorage(),
+  storage: Pick<Storage, "getItem"> | undefined = browserStorage(),
 ): string[] {
   if (!storage) return []
   try {
@@ -98,7 +130,7 @@ export function readRecentBrowserUrls(
 
 export function recordRecentBrowserUrl(
   rawUrl: string,
-  storage: Pick<Storage, "getItem" | "setItem"> | undefined = defaultStorage(),
+  storage: Pick<Storage, "getItem" | "setItem"> | undefined = browserStorage(),
 ): string[] {
   const current = readRecentBrowserUrls(storage)
   const normalized = normalizeRecentBrowserUrl(rawUrl)

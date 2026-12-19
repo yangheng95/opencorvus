@@ -44,6 +44,10 @@ try {
     const list = await routes.request("/browser/sessions?" + scope)
     const takeover = await routes.request("/browser/bs_alpha/takeover?" + scope, { method: "POST" })
     const remoteChange = await nextChange()
+    const input = await routes.request("/browser/bs_alpha/input?" + scope, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tabId: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } }),
+    })
     SessionEventLog.append({
       sessionID, kind: "session_control", refID: "desktop-notification",
       payload: { control: "computer_ownership_changed", ownership: "agent", computerSessionId: "cs_expired" },
@@ -71,7 +75,7 @@ try {
     const claim = SessionPromptOwner.acquire({ sessionID: retiring.id, projectID: retiring.projectID, directory })
     if (!claim.acquired) throw new Error("Expected peer to own the new session")
     return {
-      list: await list.json(), takeover: await takeover.json(),
+      list: await list.json(), takeover: await takeover.json(), input: await input.json(),
       mismatch: [mismatch.status, await mismatch.json()],
       computer: [computer.status, await computer.json()],
       frame, initial, remoteChange, localChange, retiredSessionID: retiring.id,

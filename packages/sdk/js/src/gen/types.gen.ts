@@ -8646,6 +8646,214 @@ export type BrowserSessionsResponses = {
 
 export type BrowserSessionsResponse = BrowserSessionsResponses[keyof BrowserSessionsResponses]
 
+export type BrowserOpenData = {
+  body: {
+    headless?: boolean
+    mode?: "isolated" | "attached_chrome" | "cdp_endpoint"
+    ownership?: "human" | "agent"
+    sessionID: string
+    url?: string
+    viewport?: {
+      height: number
+      width: number
+    }
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/browser/sessions/open"
+}
+
+export type BrowserOpenErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserOpenError = BrowserOpenErrors[keyof BrowserOpenErrors]
+
+export type BrowserOpenResponses = {
+  /**
+   * Open a browser session for a conversation
+   */
+  200: {
+    canGoBack: boolean
+    canGoForward: boolean
+    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    ownership: "agent" | "human"
+    sessionId: string
+    tabId: string
+    tabs: Array<{
+      active: boolean
+      tabId: string
+      title: string
+      url: string
+    }>
+    viewport: {
+      height: number
+      width: number
+    }
+  }
+}
+
+export type BrowserOpenResponse = BrowserOpenResponses[keyof BrowserOpenResponses]
+
+export type BrowserCloseData = {
+  body?: never
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/close"
+}
+
+export type BrowserCloseErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserCloseError = BrowserCloseErrors[keyof BrowserCloseErrors]
+
+export type BrowserCloseResponses = {
+  /**
+   * Close a browser session and its managed tabs
+   */
+  200: {
+    closed: true
+    sessionId: string
+  }
+}
+
+export type BrowserCloseResponse = BrowserCloseResponses[keyof BrowserCloseResponses]
+
+export type BrowserInputData = {
+  body: {
+    action:
+      | {
+          button?: "left" | "right" | "middle"
+          kind: "click"
+          modifiers?: Array<"Alt" | "Control" | "Meta" | "Shift">
+          x: number
+          y: number
+        }
+      | {
+          button?: "left" | "right" | "middle"
+          kind: "dblclick"
+          x: number
+          y: number
+        }
+      | {
+          kind: "move"
+          x: number
+          y: number
+        }
+      | {
+          button?: "left" | "right" | "middle"
+          kind: "mousedown"
+          x: number
+          y: number
+        }
+      | {
+          button?: "left" | "right" | "middle"
+          kind: "mouseup"
+          x: number
+          y: number
+        }
+      | {
+          deltaX: number
+          deltaY: number
+          kind: "wheel"
+          x: number
+          y: number
+        }
+      | {
+          kind: "type"
+          text: string
+        }
+      | {
+          key: string
+          kind: "key"
+          modifiers?: Array<"Alt" | "Control" | "Meta" | "Shift">
+        }
+      | {
+          kind: "navigate"
+          url: string
+        }
+      | {
+          kind: "back"
+        }
+      | {
+          kind: "forward"
+        }
+      | {
+          kind: "reload"
+        }
+    tabId?: string
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/input"
+}
+
+export type BrowserInputErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserInputError = BrowserInputErrors[keyof BrowserInputErrors]
+
+export type BrowserInputResponses = {
+  /**
+   * Take control and send browser input or navigation
+   */
+  200: {
+    canGoBack: boolean
+    canGoForward: boolean
+    ownership: "human"
+    sessionId: string
+    tabId: string
+    title: string
+    url: string
+  }
+}
+
+export type BrowserInputResponse = BrowserInputResponses[keyof BrowserInputResponses]
+
 export type BrowserReturnData = {
   body?: never
   path: {
@@ -8694,6 +8902,58 @@ export type BrowserReturnResponses = {
 
 export type BrowserReturnResponse = BrowserReturnResponses[keyof BrowserReturnResponses]
 
+export type BrowserScreenshotData = {
+  body?: {
+    fullPage?: boolean
+    tabId?: string
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/screenshot"
+}
+
+export type BrowserScreenshotErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserScreenshotError = BrowserScreenshotErrors[keyof BrowserScreenshotErrors]
+
+export type BrowserScreenshotResponses = {
+  /**
+   * Capture and store a PNG screenshot of a browser tab
+   */
+  200: {
+    attachmentUrl: string
+    dataBase64: string
+    filename: string
+    height: number
+    mime: "image/png"
+    sessionId: string
+    sha: string
+    tabId: string
+    title: string
+    url: string
+    width: number
+  }
+}
+
+export type BrowserScreenshotResponse = BrowserScreenshotResponses[keyof BrowserScreenshotResponses]
+
 export type BrowserStreamData = {
   body?: never
   path: {
@@ -8731,6 +8991,241 @@ export type BrowserStreamResponses = {
    */
   200: unknown
 }
+
+export type BrowserTabsData = {
+  body?: never
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/tabs"
+}
+
+export type BrowserTabsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserTabsError = BrowserTabsErrors[keyof BrowserTabsErrors]
+
+export type BrowserTabsResponses = {
+  /**
+   * List managed tabs, selection, viewport and navigation history
+   */
+  200: {
+    canGoBack: boolean
+    canGoForward: boolean
+    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    ownership: "agent" | "human"
+    sessionId: string
+    tabId: string
+    tabs: Array<{
+      active: boolean
+      tabId: string
+      title: string
+      url: string
+    }>
+    viewport: {
+      height: number
+      width: number
+    }
+  }
+}
+
+export type BrowserTabsResponse = BrowserTabsResponses[keyof BrowserTabsResponses]
+
+export type BrowserNewTabData = {
+  body?: {
+    url?: string
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/tabs"
+}
+
+export type BrowserNewTabErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserNewTabError = BrowserNewTabErrors[keyof BrowserNewTabErrors]
+
+export type BrowserNewTabResponses = {
+  /**
+   * Open and select a new browser tab
+   */
+  200: {
+    canGoBack: boolean
+    canGoForward: boolean
+    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    ownership: "agent" | "human"
+    sessionId: string
+    tabId: string
+    tabs: Array<{
+      active: boolean
+      tabId: string
+      title: string
+      url: string
+    }>
+    viewport: {
+      height: number
+      width: number
+    }
+  }
+}
+
+export type BrowserNewTabResponse = BrowserNewTabResponses[keyof BrowserNewTabResponses]
+
+export type BrowserCloseTabData = {
+  body?: never
+  path: {
+    browserSessionID: string
+    tabId: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/tabs/{tabId}"
+}
+
+export type BrowserCloseTabErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserCloseTabError = BrowserCloseTabErrors[keyof BrowserCloseTabErrors]
+
+export type BrowserCloseTabResponses = {
+  /**
+   * Close a browser tab and report the surviving selection
+   */
+  200:
+    | {
+        canGoBack: boolean
+        canGoForward: boolean
+        mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+        ownership: "agent" | "human"
+        sessionId: string
+        tabId: string
+        tabs: Array<{
+          active: boolean
+          tabId: string
+          title: string
+          url: string
+        }>
+        viewport: {
+          height: number
+          width: number
+        }
+      }
+    | {
+        closed: true
+        sessionId: string
+        tabs: Array<{
+          active: boolean
+          tabId: string
+          title: string
+          url: string
+        }>
+        viewport: {
+          height: number
+          width: number
+        }
+      }
+}
+
+export type BrowserCloseTabResponse = BrowserCloseTabResponses[keyof BrowserCloseTabResponses]
+
+export type BrowserSelectTabData = {
+  body?: never
+  path: {
+    browserSessionID: string
+    tabId: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/tabs/{tabId}/select"
+}
+
+export type BrowserSelectTabErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserSelectTabError = BrowserSelectTabErrors[keyof BrowserSelectTabErrors]
+
+export type BrowserSelectTabResponses = {
+  /**
+   * Select the active browser tab
+   */
+  200: {
+    canGoBack: boolean
+    canGoForward: boolean
+    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    ownership: "agent" | "human"
+    sessionId: string
+    tabId: string
+    tabs: Array<{
+      active: boolean
+      tabId: string
+      title: string
+      url: string
+    }>
+    viewport: {
+      height: number
+      width: number
+    }
+  }
+}
+
+export type BrowserSelectTabResponse = BrowserSelectTabResponses[keyof BrowserSelectTabResponses]
 
 export type BrowserTakeoverData = {
   body?: never
@@ -8779,6 +9274,57 @@ export type BrowserTakeoverResponses = {
 }
 
 export type BrowserTakeoverResponse = BrowserTakeoverResponses[keyof BrowserTakeoverResponses]
+
+export type BrowserViewportData = {
+  body: {
+    height: number
+    tabId?: string
+    width: number
+  }
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/viewport"
+}
+
+export type BrowserViewportErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserViewportError = BrowserViewportErrors[keyof BrowserViewportErrors]
+
+export type BrowserViewportResponses = {
+  /**
+   * Resize the browser viewport in CSS pixels
+   */
+  200: {
+    ownership: "human"
+    sessionId: string
+    tabId: string
+    title: string
+    url: string
+    viewport: {
+      height: number
+      width: number
+    }
+  }
+}
+
+export type BrowserViewportResponse = BrowserViewportResponses[keyof BrowserViewportResponses]
 
 export type ChannelListData = {
   body?: never

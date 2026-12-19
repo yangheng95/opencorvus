@@ -14,6 +14,26 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionStatus } from "@/session/status"
 import { createInProcessRequest, IN_PROCESS_BASE_URL } from "./in-process-client"
 
+import {
+  BROWSER_RPC_TIMEOUT_MS, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen,
+  BrowserOperatorScreenshot, BrowserOperatorViewport,
+} from "@/browser-use/protocol"
+
+export const BrowserSessionPath = z.strictObject({ browserSessionID: z.string().regex(/^[\w-]+$/) })
+export const BrowserTabPath = BrowserSessionPath.extend({ tabId: z.string().regex(/^[\w-]+$/) })
+const BrowserCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("open"), body: BrowserOperatorOpen }),
+  BrowserSessionPath.extend({ action: z.literal("close") }),
+  BrowserSessionPath.extend({ action: z.literal("tabs") }),
+  BrowserSessionPath.extend({ action: z.literal("newTab"), body: BrowserOperatorNewTab }),
+  BrowserTabPath.extend({ action: z.literal("selectTab") }),
+  BrowserTabPath.extend({ action: z.literal("closeTab") }),
+  BrowserSessionPath.extend({ action: z.literal("input"), body: BrowserOperatorInput }),
+  BrowserSessionPath.extend({ action: z.literal("viewport"), body: BrowserOperatorViewport }),
+  BrowserSessionPath.extend({ action: z.literal("screenshot"), body: BrowserOperatorScreenshot }),
+])
+export type BrowserCommand = z.infer<typeof BrowserCommand>
+
 const Control = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("abort"), sessionID: z.string().min(1),
@@ -21,6 +41,7 @@ const Control = z.discriminatedUnion("kind", [
     clearInbox: z.boolean(), inputMessageID: z.string().min(1).nullable(),
   }),
   z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("browserOperator"), sessionID: z.string().min(1), command: BrowserCommand }),
   z.strictObject({
     kind: z.literal("browser"), sessionID: z.string().min(1),
     browserSessionID: z.string().regex(/^[\w-]+$/),
@@ -59,8 +80,20 @@ function proof(key: Buffer, challenge: string, owner: Authority, control: Contro
   ])).digest()
 }
 
+function operatorPath(command: BrowserCommand) {
+  if (command.action === "open") return "browser/sessions/open"
+  const root = "browser/" + command.browserSessionID + "/"
+  switch (command.action) {
+    case "newTab": return root + "tabs"
+    case "selectTab": return root + "tabs/" + command.tabId + "/select"
+    case "closeTab": return root + "tabs/" + command.tabId
+    default: return root + command.action
+  }
+}
+
 function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
   const route = control.kind === "list" ? "browser/sessions"
+    : control.kind === "browserOperator" ? operatorPath(control.command)
     : control.kind === "browser" ? "browser/" + control.browserSessionID + "/" + control.action
     : control.kind === "computer" ? "computer/" + control.action
     : (control.surface === "session" ? "" : "coding/" + control.surface + "/") +
@@ -69,6 +102,18 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
   url.searchParams.set("directory", owner.directory)
   const headers = new Headers({ [ownerHeader]: owner.generation })
   let body: string | undefined
+  if (control.kind === "browserOperator") {
+    const { command, sessionID } = control
+    if (command.action !== "open") url.searchParams.set("sessionID", sessionID)
+    if ("body" in command) {
+      headers.set("content-type", "application/json")
+      body = JSON.stringify(command.action === "open" ? { sessionID, ...command.body } : command.body)
+    }
+    return createInProcessRequest(url, {
+      method: command.action === "tabs" ? "GET" : command.action === "closeTab" ? "DELETE" : "POST",
+      headers, body, signal,
+    })
+  }
   if (control.kind === "abort") {
     headers.set(inputHeader, control.inputMessageID ?? "")
     if (control.surface === "session") {
@@ -133,6 +178,7 @@ async function serve(socket: Socket, key: Buffer, dispatch: Dispatch) {
   const signature = Buffer.from(input.proof, "hex")
   if (signature.length !== 32 || !timingSafeEqual(signature, proof(key, challenge, owner, control))) return socket.destroy()
   socket.resume()
+  if (control.kind === "browserOperator") socket.setTimeout(BROWSER_RPC_TIMEOUT_MS + HANDSHAKE_MS)
   const response = await dispatch(requestFor(control, owner, abort.signal))
   socket.setTimeout(0)
   socket.write(JSON.stringify([response.status, response.headers.get("content-type")]) + "\n")
@@ -219,6 +265,7 @@ async function send(owner: Authority, control: Control, signal: AbortSignal) {
     const challenge = await line(socket)
     const signature = proof(key, challenge, owner, control)
     socket.write(JSON.stringify({ control, proof: signature.toString("hex") }) + "\n")
+    if (control.kind === "browserOperator") socket.setTimeout(BROWSER_RPC_TIMEOUT_MS + HANDSHAKE_MS)
     const [status, type] = JSON.parse(await line(socket))
     socket.setTimeout(0)
     const body = Readable.toWeb(socket, { strategy: { highWaterMark: 1 } }) as unknown as ReadableStream<Uint8Array>

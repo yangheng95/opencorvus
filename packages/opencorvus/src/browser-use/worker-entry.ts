@@ -8,6 +8,9 @@ import {
   BrowserActParamsSchema,
   BrowserEvalParamsSchema,
   BrowserObserveParamsSchema,
+  BrowserOperatorInputActionSchema,
+  BrowserViewportSchema,
+  type BrowserOperatorInputAction,
   BrowserSessionParamsSchema,
   BrowserUseError,
   browserCancellation,
@@ -99,8 +102,8 @@ const DEFAULT_VIEWPORT = { width: 1280, height: 800 }
 const calls = new BrowserWorkerCalls()
 const sessionsById = new Map<string, ManagedSession>()
 const ownerSessions = new Map<string, Set<string>>()
-let isolatedBrowser: PlaywrightBrowser | null = null
-let isolatedBrowserLaunch: Promise<PlaywrightBrowser> | null = null
+type BrowserSlot = { browser?: Browser; launch?: Promise<Browser> }
+const isolatedBrowsers: Record<"headless" | "headed", BrowserSlot> = { headless: {}, headed: {} }
 let snapshotCounter = 0
 let shuttingDown = false
 let shutdownPromise: Promise<void> | null = null
@@ -122,23 +125,24 @@ function shouldRunHeadless(explicit?: boolean): boolean {
 }
 
 async function ensureIsolatedBrowser(headlessOverride?: boolean): Promise<PlaywrightBrowser> {
-  if (isolatedBrowser && isolatedBrowser.isConnected?.()) return isolatedBrowser
-  if (isolatedBrowserLaunch) return isolatedBrowserLaunch
-  isolatedBrowserLaunch = (async () => {
-    const browser = await BrowserRuntime.launchPlaywrightBrowserInNodeProcess({
-      headless: shouldRunHeadless(headlessOverride),
-      args: BrowserRuntime.defaultLaunchArgs(),
+  const headless = shouldRunHeadless(headlessOverride)
+  const slot = isolatedBrowsers[headless ? "headless" : "headed"]
+  if (slot.browser?.isConnected()) return slot.browser
+  if (slot.launch) return slot.launch
+  slot.launch = BrowserRuntime.launchPlaywrightBrowserInNodeProcess({
+    headless,
+    args: BrowserRuntime.defaultLaunchArgs(),
+  }).then((browser) => {
+    browser.on("disconnected", () => {
+      if (slot.browser === browser) slot.browser = undefined
     })
-    browser.on?.("disconnected", () => {
-      if (isolatedBrowser === browser) isolatedBrowser = null
-    })
-    isolatedBrowser = browser
+    slot.browser = browser
     return browser
-  })()
+  })
   try {
-    return await isolatedBrowserLaunch
+    return await slot.launch
   } finally {
-    isolatedBrowserLaunch = null
+    slot.launch = undefined
   }
 }
 
@@ -478,6 +482,7 @@ async function captureViewportScreenshot(
   navigation: number,
   signal: AbortSignal,
   requested: boolean,
+  fullPage = false,
 ): Promise<{
   dataBase64: string
   width: number
@@ -490,7 +495,7 @@ async function captureViewportScreenshot(
   if (!requested) return
   const buffer: Buffer = await tab.page.screenshot({
     type: "png",
-    fullPage: false,
+    fullPage,
     animations: "disabled",
     scale: "css",
     signal,
@@ -866,7 +871,8 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
       return
     }
     cast.cdp = cdp
-    type Frame = { data: string; metadata: { deviceWidth?: number; deviceHeight?: number }; sessionId: number }
+    const viewport = await tabViewport(tab)
+    type Frame = { data: string; metadata?: { deviceWidth?: number; deviceHeight?: number } }
     let latest: Frame | undefined
     let lastSent = 0
     let sending = false
@@ -879,7 +885,6 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
       if (session.screencast !== cast) return
       const frame = latest
       latest = undefined
-      const viewport = tab.page.viewportSize() ?? tab.viewport ?? DEFAULT_VIEWPORT
       lastSent = Date.now()
       writeMessage({
         type: "event",
@@ -889,8 +894,8 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
           tabId: tab.tabId,
           mimeType: "image/jpeg",
           dataBase64: frame.data,
-          width: frame.metadata.deviceWidth ?? viewport.width,
-          height: frame.metadata.deviceHeight ?? viewport.height,
+          width: tab.page.viewportSize()?.width ?? frame.metadata?.deviceWidth ?? viewport.width,
+          height: tab.page.viewportSize()?.height ?? frame.metadata?.deviceHeight ?? viewport.height,
           url: tab.page.url(),
           title,
           timestamp: lastSent,
@@ -898,18 +903,29 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
       })
       sending = false
     }
-    cdp.on("Page.screencastFrame", (frame: Frame) => {
+    cdp.on("Page.screencastFrame", (frame: Frame & { sessionId: number }) => {
       void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
       if (session.screencast !== cast) return
       latest = frame
       if (sending || cast.timer) return
-      const delay = lastSent + 150 - Date.now()
+      const delay = lastSent + 75 - Date.now()
       if (delay > 0) cast.timer = setTimeout(flush, delay)
       else void flush()
     })
     await cdp.send("Page.startScreencast", {
-      format: "jpeg", quality: 70, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1,
+      format: "jpeg", quality: 75, everyNthFrame: 1,
+      maxWidth: Math.min(Math.max(viewport.width, 320), 1920),
+      maxHeight: Math.min(Math.max(viewport.height, 240), 1200),
     })
+    // A static target may never generate a compositor update. Never replace
+    // a newer frame or resurrect a cast retired during the capture.
+    if (!lastSent && !sending && session.screencast === cast) {
+      const still = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 75 })
+      if (!lastSent && !sending && session.screencast === cast) {
+        latest = still
+        await flush()
+      }
+    }
   } catch (error) {
     if (session.screencast !== cast) return
     await stopScreencast(session)
@@ -934,7 +950,7 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   if (session.ownsContext) {
     await session.context.close().catch(() => {})
   }
-  if (session.ownsBrowser && session.browser !== isolatedBrowser) {
+  if (session.ownsBrowser) {
     await session.browser.close().catch(() => {})
   }
 
@@ -943,6 +959,52 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
     event: "session.closed",
     payload: { ownerKey: session.ownerKey, sessionId: session.sessionId, reason },
   })
+}
+
+async function tabViewport(tab: ManagedTab) {
+  const viewport = await configureTabViewport(tab.page, { required: false })
+  if (!viewport) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Cannot read browser viewport.")
+  return viewport
+}
+
+async function navigationHistory(session: ManagedSession, tab: ManagedTab) {
+  const cast = session.screencast
+  const shared = cast?.tab === tab ? cast.cdp : undefined
+  let channel: CDPSession | undefined
+  try {
+    channel = shared ?? await (tab.page as Page).context().newCDPSession(tab.page)
+    const { currentIndex, entries } = await channel!.send("Page.getNavigationHistory")
+    return { can_go_back: currentIndex > 0, can_go_forward: currentIndex + 1 < entries.length }
+  } catch {
+    // Some attached targets do not implement navigation history.
+    return { can_go_back: false, can_go_forward: false }
+  } finally {
+    if (!shared) await channel?.detach().catch(() => {})
+  }
+}
+
+async function tabList(session: ManagedSession, signal: AbortSignal) {
+  await session.tabs.settled(signal)
+  const selected = requireTab(session)
+  const pages = [...session.tabs.values()]
+  const [tabs, viewport, history] = await Promise.all([
+    Promise.all(pages.map(async (tab) => ({
+      tab_id: tab.tabId,
+      ...(tab.openerTabId ? { opener_tab_id: tab.openerTabId } : {}),
+      active: tab === selected,
+      url: String(tab.page.url()),
+      title: String(await tab.page.title().catch(() => "")),
+      has_snapshot: Boolean(tab.latestSnapshotId),
+    }))),
+    tabViewport(selected),
+    navigationHistory(session, selected),
+  ])
+  signal.throwIfAborted()
+  const active = tabs.find((tab) => tab.active)!
+  return {
+    session_id: session.sessionId, mode: session.mode, active_tab_id: selected.tabId,
+    tabs, viewport, url: active.url, title: active.title, ...history,
+  }
 }
 
 async function openTab(
@@ -955,7 +1017,7 @@ async function openTab(
   try {
     signal.throwIfAborted()
     const requestedViewport = session.ownsContext
-      ? (params.action === "new_tab" ? params.viewport : undefined)
+      ? (params.action === "new_tab" ? params.viewport ?? session.viewport : undefined)
       : (params.viewport ?? session.viewport)
     const viewport = await configureTabViewport(page, {
       requested: requestedViewport,
@@ -966,13 +1028,9 @@ async function openTab(
     const tab = registerTab(session, page, viewport)
     signal.throwIfAborted()
     if (params.url) await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
-    const title = String((await page.title?.().catch(() => "")) ?? "")
     signal.throwIfAborted()
     requireTab(session, tab.tabId)
-    return {
-      session_id: session.sessionId, tab_id: tab.tabId, url: String(page.url()), title,
-      ...(tab.viewport ? { viewport: tab.viewport } : {}),
-    }
+    return { ...await tabList(session, signal), tab_id: tab.tabId }
   } catch (error) {
     await page.close().catch(() => {})
     throw error
@@ -1082,26 +1140,7 @@ async function handleSession(
   const session = requireSession(ownerKey, sessionId)
 
   if (params.action === "tabs" || params.action === "status") {
-    await session.tabs.settled(signal)
-    // Take membership and selection at the same instant, before title
-    // reads yield to a page opening, closing or changing selection.
-    const selected = session.tabs.activeId
-    const tabs = await Promise.all(
-      [...session.tabs.values()].map(async (tab) => ({
-        tab_id: tab.tabId,
-        ...(tab.openerTabId ? { opener_tab_id: tab.openerTabId } : {}),
-        active: tab.tabId === selected,
-        url: String(tab.page.url?.() ?? "about:blank"),
-        title: String((await tab.page.title?.().catch(() => "")) ?? ""),
-        has_snapshot: Boolean(tab.latestSnapshotId),
-      })),
-    )
-    return {
-      session_id: session.sessionId,
-      mode: session.mode,
-      active_tab_id: selected,
-      tabs,
-    }
+    return tabList(session, signal)
   }
 
   if (params.action === "new_tab") {
@@ -1111,13 +1150,9 @@ async function handleSession(
   if (params.action === "select") {
     const tab = requireTab(session, params.tab_id)
     await tab.page.bringToFront()
+    signal.throwIfAborted()
     session.tabs.select(tab)
-    return {
-      session_id: session.sessionId,
-      active_tab_id: tab.tabId,
-      url: String(tab.page.url?.() ?? "about:blank"),
-      title: String((await tab.page.title?.().catch(() => "")) ?? ""),
-    }
+    return tabList(session, signal)
   }
 
   if (params.action === "storage") {
@@ -1152,19 +1187,11 @@ async function handleSession(
   const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
   if (target && session.tabs.size > 1) {
     await target.page.close()
-    await session.tabs.settled(signal)
-    const active = requireTab(session)
-    return {
-      session_id: session.sessionId,
-      closed_tab_id: target.tabId,
-      remaining_tabs: session.tabs.size,
-      active_tab_id: active.tabId,
-      url: active.page.url(),
-      title: await active.page.title().catch(() => ""),
-    }
+    return { ...await tabList(session, signal), closed_tab_id: target.tabId, remaining_tabs: session.tabs.size }
   }
+  const viewport = target && await tabViewport(target)
   await closeSession(session, "closed_by_tool")
-  return { session_id: session.sessionId, closed: true }
+  return { session_id: session.sessionId, closed: true, ...(target && { closed_tab_id: target.tabId, tabs: [], viewport }) }
 }
 
 async function readPageData(tab: ManagedTab, params: BrowserObserveParams, first?: Locator) {
@@ -1389,6 +1416,92 @@ async function handleEval(
   }, signal)
 }
 
+async function handleOperatorInput(session: ManagedSession, tab: ManagedTab, action: BrowserOperatorInputAction, signal: AbortSignal) {
+  const { mouse, keyboard } = tab.page as Page
+  invalidateSnapshot(tab)
+  switch (action.kind) {
+    case "navigate":
+    case "back":
+    case "forward":
+    case "reload":
+      await executeSingleAction(tab, action, signal, undefined)
+      break
+    case "click": {
+      const pressed: string[] = []
+      try {
+        for (const key of new Set(action.modifiers)) {
+          await keyboard.down(key)
+          pressed.push(key)
+        }
+        signal.throwIfAborted()
+        await mouse.click(action.x, action.y, { button: action.button })
+      } finally {
+        for (const key of pressed.reverse()) await keyboard.up(key)
+      }
+      break
+    }
+    case "dblclick":
+      await mouse.dblclick(action.x, action.y, { button: action.button })
+      break
+    case "move":
+    case "mousedown":
+    case "mouseup":
+    case "wheel":
+      await mouse.move(action.x, action.y)
+      signal.throwIfAborted()
+      if (action.kind === "mousedown") await mouse.down({ button: action.button })
+      if (action.kind === "mouseup") await mouse.up({ button: action.button })
+      if (action.kind === "wheel") await mouse.wheel(action.deltaX, action.deltaY)
+      break
+    case "type":
+      await keyboard.insertText(action.text)
+      break
+    case "key":
+      await keyboard.press([...(action.modifiers ?? []), action.key].join("+"))
+      break
+  }
+  signal.throwIfAborted()
+  const [title, history] = await Promise.all([tab.page.title().catch(() => ""), navigationHistory(session, tab)])
+  signal.throwIfAborted()
+  if (action.kind !== "move" && action.kind !== "wheel") publishSelectedPage(session, tab)
+  return { url: tab.page.url(), title, ...history }
+}
+
+async function handleSetViewport(session: ManagedSession, tab: ManagedTab, input: unknown, signal: AbortSignal) {
+  const viewport = BrowserViewportSchema.parse(input)
+  await configureTabViewport(tab.page, { requested: viewport, required: true })
+  tab.viewport = session.viewport = viewport
+  invalidateSnapshot(tab)
+  if (session.screencast?.tab === tab) await startScreencast(session, tab)
+  signal.throwIfAborted()
+  return { viewport, url: tab.page.url(), title: await tab.page.title() }
+}
+
+async function handleCaptureScreenshot(tab: ManagedTab, fullPage: boolean, signal: AbortSignal) {
+  const navigation = tab.navigation
+  const shot = await captureViewportScreenshot(tab, navigation, signal, true, fullPage)
+  const title = await tab.page.title()
+  assertCaptureStillCurrent(tab, navigation)
+  return { ...shot, title }
+}
+
+async function handleOperator(req: BrowserWorkerRequest, signal: AbortSignal) {
+  const params = req.params ?? {}
+  const session = requireSession(req.ownerKey, String(params.session_id))
+  if (!params.tab_id) await session.tabs.settled(signal)
+  const tab = requireTab(session, typeof params.tab_id === "string" ? params.tab_id : undefined)
+  return tab.operations.run(async () => {
+    signal.throwIfAborted()
+    requireTab(session, tab.tabId)
+    const result = req.method === "operator_input"
+      ? await handleOperatorInput(session, tab, BrowserOperatorInputActionSchema.parse(params.action), signal)
+      : req.method === "set_viewport"
+        ? await handleSetViewport(session, tab, params.viewport, signal)
+        : await handleCaptureScreenshot(tab, params.fullPage === true, signal)
+    return { session_id: session.sessionId, tab_id: tab.tabId, ...result }
+  }, signal)
+}
+
 async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
   if (shuttingDown && req.method !== "shutdown") {
     writeMessage({
@@ -1417,6 +1530,11 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         break
       case "eval":
         result = await calls.run(req, (signal) => handleEval(req.ownerKey, req.params ?? {}, signal))
+        break
+      case "operator_input":
+      case "set_viewport":
+      case "capture_screenshot":
+        result = await calls.run(req, (signal) => handleOperator(req, signal))
         break
       case "sync_selection": {
         const sessionId = String(req.params?.session_id ?? "")
@@ -1482,11 +1600,10 @@ async function shutdownAll(reason: string): Promise<void> {
     for (const session of all) {
       await closeSession(session, reason).catch((err) => logStderr(`closeSession error: ${String(err)}`))
     }
-    if (isolatedBrowser) {
-      const b = isolatedBrowser
-      isolatedBrowser = null
-      await b.close().catch((err: unknown) => logStderr(`isolatedBrowser close error: ${String(err)}`))
-    }
+    await Promise.all(Object.values(isolatedBrowsers).map(async (slot) => {
+      await slot.launch?.catch(() => {})
+      await slot.browser?.close().catch((err) => logStderr(`isolated browser close error: ${String(err)}`))
+    }))
   })()
   await shutdownPromise
 }

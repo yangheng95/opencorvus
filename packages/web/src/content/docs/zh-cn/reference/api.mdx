@@ -447,9 +447,18 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/browser/sessions` | List active native Browser Use sessions for a conversation 错误: `BadRequestError`, `UnknownError`. | `browser.sessions` |
+| POST | `/browser/sessions/open` | Open a browser session for a conversation 请求体: `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `UnknownError`. | `browser.open` |
+| POST | `/browser/{browserSessionID}/close` | Close a browser session and its managed tabs 错误: `BadRequestError`, `UnknownError`. | `browser.close` |
+| POST | `/browser/{browserSessionID}/input` | Take control and send browser input or navigation 请求体: `action`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.input` |
 | POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control 错误: `BadRequestError`, `UnknownError`. | `browser.return` |
+| POST | `/browser/{browserSessionID}/screenshot` | Capture and store a PNG screenshot of a browser tab 请求体: `fullPage`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.screenshot` |
 | GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE 错误: `BadRequestError`, `UnknownError`. | `browser.stream` |
+| GET | `/browser/{browserSessionID}/tabs` | List managed tabs, selection, viewport and navigation history 错误: `BadRequestError`, `UnknownError`. | `browser.tabs` |
+| POST | `/browser/{browserSessionID}/tabs` | Open and select a new browser tab 请求体: `url`; 错误: `BadRequestError`, `UnknownError`. | `browser.newTab` |
+| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | Close a browser tab and report the surviving selection 错误: `BadRequestError`, `UnknownError`. | `browser.closeTab` |
+| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | Select the active browser tab 错误: `BadRequestError`, `UnknownError`. | `browser.selectTab` |
 | POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing 错误: `BadRequestError`, `UnknownError`. | `browser.takeover` |
+| POST | `/browser/{browserSessionID}/viewport` | Resize the browser viewport in CSS pixels 请求体: `height`, `tabId`, `width`; 错误: `BadRequestError`, `UnknownError`. | `browser.viewport` |
 
 ### Computer
 

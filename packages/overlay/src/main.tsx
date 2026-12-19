@@ -4462,6 +4462,7 @@ function OverlayRoot() {
           >
             <div id="solidBrowserPreviewMount" class="center-workbench-activity chat-browser-preview-activity">
               <BrowserPreviewPanel
+                sessionID={() => activeSessionID() || undefined}
                 tabID="browser"
                 active={() =>
                   !rightDockOverflowMenuOpen() && isRightDockTabVisible("browser")
@@ -4498,6 +4499,7 @@ function OverlayRoot() {
                 >
                   <div class="center-workbench-activity chat-browser-preview-activity">
                     <BrowserPreviewPanel
+                      sessionID={() => activeSessionID() || undefined}
                       tabID={tabID}
                       initialUrl={initialTab?.initialUrl}
                       active={() =>

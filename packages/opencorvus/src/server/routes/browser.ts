@@ -1,9 +1,12 @@
 import { Hono, type Context } from "hono"
-import { nativeControlPeer } from "../native-control-peer"
+import { BrowserSessionPath, BrowserTabPath, nativeControlPeer, type BrowserCommand } from "../native-control-peer"
 import { streamSSE } from "hono/streaming"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
-import { BrowserUseError, type BrowserScreencastFrameEvent } from "@/browser-use/protocol"
+import {
+  BrowserModeSchema, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen, BrowserOperatorScreenshot,
+  BrowserOperatorViewport, BrowserUseError, BrowserViewportSchema, type BrowserScreencastFrameEvent,
+} from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { badRequestBody, errors } from "../error"
 import { validator } from "../validator"
@@ -11,6 +14,50 @@ import { validator } from "../validator"
 const BrowserScope = z.object({
   sessionID: z.string().trim().min(1).optional().describe("Conversation owning the browser, including on another local service. Omit for this instance only."),
 })
+
+const OperatorScope = z.strictObject({ ...BrowserScope.shape, directory: z.string().optional() })
+const OpenRequest = BrowserOperatorOpen.extend({ sessionID: z.string().trim().min(1) })
+const PageResponse = z.strictObject({ sessionId: z.string(), tabId: z.string(), url: z.string(), title: z.string() })
+const History = { canGoBack: z.boolean(), canGoForward: z.boolean() }
+const MeasuredViewport = z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() })
+const TabsResponse = z.strictObject({
+  sessionId: z.string(), tabId: z.string(), mode: BrowserModeSchema, ownership: z.enum(["agent", "human"]),
+  viewport: MeasuredViewport, ...History,
+  tabs: z.array(z.strictObject({ tabId: z.string(), active: z.boolean(), url: z.string(), title: z.string() })),
+})
+const CloseResponse = z.strictObject({ sessionId: z.string(), closed: z.literal(true) })
+const CloseTabResponse = z.union([TabsResponse, CloseResponse.extend({ tabs: TabsResponse.shape.tabs.max(0), viewport: MeasuredViewport })])
+const InputResponse = PageResponse.extend({ ...History, ownership: z.literal("human") })
+const ViewportResponse = PageResponse.extend({ viewport: BrowserViewportSchema, ownership: z.literal("human") })
+const ScreenshotResponse = PageResponse.extend({
+  ...MeasuredViewport.shape, attachmentUrl: z.string(), sha: z.string(), filename: z.string(),
+  mime: z.literal("image/png"), dataBase64: z.string().min(1),
+})
+
+async function operate(c: Context, owner: string | undefined, command: BrowserCommand) {
+  if (owner) {
+    const peer = await nativeControlPeer(c.req.raw, { kind: "browserOperator", sessionID: owner, command })
+    if (peer) return peer
+  }
+  const service = getBrowserUseService()
+  try {
+    if (command.action === "open") return c.json(await service.operatorOpen(owner!, command.body))
+    const id = command.browserSessionID
+    switch (command.action) {
+      case "close": return c.json(await service.operatorClose(id, owner))
+      case "tabs": return c.json(await service.operatorTabs(id, owner))
+      case "newTab": return c.json(await service.operatorNewTab(id, command.body, owner))
+      case "selectTab": return c.json(await service.operatorSelectTab(id, command.tabId, owner))
+      case "closeTab": return c.json(await service.operatorCloseTab(id, command.tabId, owner))
+      case "input": return c.json(await service.operatorInput(id, command.body, owner))
+      case "viewport": return c.json(await service.operatorViewport(id, command.body, owner))
+      case "screenshot": return c.json(await service.operatorScreenshot(id, command.body, owner))
+    }
+  } catch (error) {
+    if (error instanceof BrowserUseError) return c.json(badRequestBody(error.message), 400)
+    throw error
+  }
+}
 
 const BrowserOwnershipResponse = z
   .object({
@@ -41,6 +88,170 @@ async function control(c: Context, browserSessionID: string, action: "takeover" 
 
 export function BrowserRoutes() {
   return new Hono()
+    .post(
+      "/sessions/open",
+      describeRoute({
+        summary: "Open a browser session for a conversation",
+        operationId: "browser.open",
+        responses: {
+          200: { description: "Open a browser session for a conversation", content: { "application/json": { schema: resolver(TabsResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", OpenRequest),
+      (c) => {
+        const { sessionID, ...body } = c.req.valid("json")
+        return operate(c, sessionID, { action: "open", body })
+      },
+    )
+    .post(
+      "/:browserSessionID/close",
+      describeRoute({
+        summary: "Close a browser session and its managed tabs",
+        operationId: "browser.close",
+        responses: {
+          200: { description: "Close a browser session and its managed tabs", content: { "application/json": { schema: resolver(CloseResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "close", ...c.req.valid("param"),
+        })
+      },
+    )
+    .get(
+      "/:browserSessionID/tabs",
+      describeRoute({
+        summary: "List managed tabs, selection, viewport and navigation history",
+        operationId: "browser.tabs",
+        responses: {
+          200: { description: "List managed tabs, selection, viewport and navigation history", content: { "application/json": { schema: resolver(TabsResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "tabs", ...c.req.valid("param"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/tabs",
+      describeRoute({
+        summary: "Open and select a new browser tab",
+        operationId: "browser.newTab",
+        responses: {
+          200: { description: "Open and select a new browser tab", content: { "application/json": { schema: resolver(TabsResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserOperatorNewTab),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "newTab", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/tabs/:tabId/select",
+      describeRoute({
+        summary: "Select the active browser tab",
+        operationId: "browser.selectTab",
+        responses: {
+          200: { description: "Select the active browser tab", content: { "application/json": { schema: resolver(TabsResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserTabPath),
+      validator("query", OperatorScope),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "selectTab", ...c.req.valid("param"),
+        })
+      },
+    )
+    .delete(
+      "/:browserSessionID/tabs/:tabId",
+      describeRoute({
+        summary: "Close a browser tab and report the surviving selection",
+        operationId: "browser.closeTab",
+        responses: {
+          200: { description: "Close a browser tab and report the surviving selection", content: { "application/json": { schema: resolver(CloseTabResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserTabPath),
+      validator("query", OperatorScope),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "closeTab", ...c.req.valid("param"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/input",
+      describeRoute({
+        summary: "Take control and send browser input or navigation",
+        operationId: "browser.input",
+        responses: {
+          200: { description: "Take control and send browser input or navigation", content: { "application/json": { schema: resolver(InputResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserOperatorInput),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "input", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/viewport",
+      describeRoute({
+        summary: "Resize the browser viewport in CSS pixels",
+        operationId: "browser.viewport",
+        responses: {
+          200: { description: "Resize the browser viewport in CSS pixels", content: { "application/json": { schema: resolver(ViewportResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserOperatorViewport),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "viewport", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
+    .post(
+      "/:browserSessionID/screenshot",
+      describeRoute({
+        summary: "Capture and store a PNG screenshot of a browser tab",
+        operationId: "browser.screenshot",
+        responses: {
+          200: { description: "Capture and store a PNG screenshot of a browser tab", content: { "application/json": { schema: resolver(ScreenshotResponse) } } },
+          ...errors(400, 500),
+        },
+      }),
+      validator("param", BrowserSessionPath),
+      validator("query", OperatorScope),
+      validator("json", BrowserOperatorScreenshot),
+      (c) => {
+        return operate(c, c.req.valid("query").sessionID, {
+          action: "screenshot", ...c.req.valid("param"), body: c.req.valid("json"),
+        })
+      },
+    )
     .get(
       "/sessions",
       describeRoute({

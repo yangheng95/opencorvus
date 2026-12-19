@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import path from "node:path"
 import { getBrowserUseService } from "@/browser-use/service"
@@ -89,6 +89,16 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
     const host = getBrowserUseService().host
     host.registerSessionOwnership("bs_alpha", session.id, "session:" + session.id, { title: "排序" })
     host.registerSessionOwnership("bs_other", "other", "session:other")
+    const operator = spyOn(host, "request").mockImplementation(async (owner, method, params = {}) => {
+      expect({ owner, method, params }).toEqual({
+        owner: "session:" + session.id, method: "operator_input",
+        params: { session_id: "bs_alpha", tab_id: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } },
+      })
+      return {
+        session_id: "bs_alpha", tab_id: "tab_docs", title: "文档", url: "http://localhost:5173/文档",
+        can_go_back: true, can_go_forward: false,
+      }
+    })
     const cancelled = Promise.withResolvers<void>()
     const routes = new Hono().route("/browser", BrowserRoutes()).route("/computer", ComputerRoutes())
     const dispatch = (request: Request) => Instance.provide({ directory: project.path, fn: async () => {
@@ -108,6 +118,7 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       expect(reply).toMatchObject({
         list: { sessions: [{ sessionId: "bs_alpha", title: "排序", ownership: "agent" }] },
         takeover: { sessionId: "bs_alpha", ownership: "human" },
+        input: { sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", ownership: "human", canGoBack: true },
         mismatch: [400, { data: { message: "Browser session not found in this conversation." } }],
         computer: [400, { error: [{ code: "COMPUTER_SESSION_NOT_FOUND" }] }],
         frame: "event: ready\ndata: first\n\n",
@@ -137,6 +148,7 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       })
       expect(await stale.json()).toMatchObject({ error: [{ code: "NATIVE_CONTROL_UNAVAILABLE" }] })
     } finally {
+      operator.mockRestore()
       second()
       SessionPromptOwner.release(acquired.authority)
     }

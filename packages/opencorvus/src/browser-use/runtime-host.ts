@@ -308,11 +308,12 @@ export class BrowserRuntimeHost {
     ownerSessionID: string,
     ownerKey: string,
     meta?: { mode?: string; url?: string; title?: string },
+    initialOwnership: BrowserOwnershipState["ownership"] = "agent",
   ): void {
     this.ownership.set(browserSessionId, {
       ownerKey,
       control: new AbortController(),
-      state: { sessionId: browserSessionId, ownerSessionID, ownership: "agent", ...meta },
+      state: { sessionId: browserSessionId, ownerSessionID, ownership: initialOwnership, ...meta },
     })
   }
 
@@ -344,6 +345,14 @@ export class BrowserRuntimeHost {
 
   listSessionsForConversation(ownerSessionID: string): BrowserOwnershipState[] {
     return this.listAllSessions().filter((state) => state.ownerSessionID === ownerSessionID)
+  }
+
+  ownerKeyForBrowserSession(browserSessionId: string, ownerSessionID?: string): string {
+    const entry = this.ownership.get(browserSessionId)
+    if (!entry || (ownerSessionID !== undefined && entry.state.ownerSessionID !== ownerSessionID)) {
+      throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+    }
+    return entry.ownerKey
   }
 
   bindSession(browserSessionId: string, ownerSessionID: string, write: boolean, signal?: AbortSignal): AbortSignal {

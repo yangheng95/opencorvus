@@ -1,22 +1,23 @@
-import { apiJson, captureApiAuthority } from "./api"
+import type {
+  BrowserOpenData, BrowserOpenResponse, BrowserCloseResponse, BrowserTabsResponse,
+  BrowserNewTabData, BrowserNewTabResponse, BrowserSelectTabResponse, BrowserCloseTabResponse,
+  BrowserInputData, BrowserInputResponse, BrowserViewportData, BrowserViewportResponse,
+  BrowserScreenshotData, BrowserScreenshotResponse, BrowserTakeoverResponse,
+} from "@opencorvus-ai/sdk"
+import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
 import type { StreamHandle } from "./host-transport"
 
-export type BrowserOwnership = {
-  sessionId: string
-  ownerSessionID: string
-  ownership: "agent" | "human"
-  freshObservationRequired?: boolean
-  mode?: string
-  url?: string
-  title?: string
-}
+export type BrowserOwnership = BrowserTakeoverResponse
+export type BrowserTabs = BrowserTabsResponse
+export type BrowserOperatorInputAction = BrowserInputData["body"]["action"]
+export type BrowserScreenshot = BrowserScreenshotResponse
 
 export type BrowserScreencastFrame = {
   sessionId: string
   tabId: string
   dataBase64: string
-  format: "jpeg" | "png"
+  format: "jpeg" | "png" | "webp"
   width: number
   height: number
   url: string
@@ -30,21 +31,70 @@ export async function listBrowserSessions(sessionID?: string): Promise<BrowserOw
   return Array.isArray(response?.sessions) ? response.sessions : []
 }
 
-type BrowserTarget = { sessionID: string; browserSessionID: string }
+export type BrowserTarget = { sessionID: string; browserSessionID: string; authority?: ApiAuthority; directory?: string }
 
-function controlPath(target: BrowserTarget, action: "takeover" | "return" | "stream") {
-  return `browser/${encodeURIComponent(target.browserSessionID)}/${action}?sessionID=${encodeURIComponent(target.sessionID)}`
+function post<T>(path: string, input: object, authority?: ApiAuthority) {
+  return apiJson<T>(path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), authority,
+    timeoutMilliseconds: null,
+  })
+}
+
+export function openBrowserSession(input: BrowserOpenData["body"], authority?: ApiAuthority, directory?: string) {
+  return post<BrowserOpenResponse>("browser/sessions/open" + (directory ? "?directory=" + encodeURIComponent(directory) : ""), input, authority)
+}
+
+export function closeBrowserSession(target: BrowserTarget) {
+  return apiJson<BrowserCloseResponse>(controlPath(target, "close"), { method: "POST", authority: target.authority })
+}
+
+export function listBrowserTabs(target: BrowserTarget) {
+  return apiJson<BrowserTabsResponse>(controlPath(target, "tabs"), { method: "GET", authority: target.authority })
+}
+
+export function createBrowserTab(target: BrowserTarget, input: BrowserNewTabData["body"] = {}) {
+  return post<BrowserNewTabResponse>(controlPath(target, "tabs"), input, target.authority)
+}
+
+export function selectBrowserTab(target: BrowserTarget, tabId: string) {
+  return apiJson<BrowserSelectTabResponse>(controlPath(target, `tabs/${encodeURIComponent(tabId)}/select`), {
+    method: "POST", authority: target.authority,
+  })
+}
+
+export function closeBrowserTab(target: BrowserTarget, tabId: string) {
+  return apiJson<BrowserCloseTabResponse>(controlPath(target, `tabs/${encodeURIComponent(tabId)}`), {
+    method: "DELETE", authority: target.authority,
+  })
+}
+
+export function sendBrowserInput(target: BrowserTarget, action: BrowserOperatorInputAction, tabId?: string) {
+  return post<BrowserInputResponse>(controlPath(target, "input"), { tabId, action }, target.authority)
+}
+
+export function setBrowserViewport(target: BrowserTarget, input: BrowserViewportData["body"]) {
+  return post<BrowserViewportResponse>(controlPath(target, "viewport"), input, target.authority)
+}
+
+export function captureBrowserScreenshot(target: BrowserTarget, input: BrowserScreenshotData["body"] = {}) {
+  return post<BrowserScreenshotResponse>(controlPath(target, "screenshot"), input, target.authority)
+}
+
+function controlPath(target: BrowserTarget, action: string) {
+  const query = new URLSearchParams({ sessionID: target.sessionID })
+  if (target.directory) query.set("directory", target.directory)
+  return `browser/${encodeURIComponent(target.browserSessionID)}/${action}?${query}`
 }
 
 export function takeOverBrowser(target: BrowserTarget): Promise<BrowserOwnership> {
   return apiJson<BrowserOwnership>(controlPath(target, "takeover"), {
-    method: "POST",
+    method: "POST", authority: target.authority,
   })
 }
 
 export function returnBrowserControl(target: BrowserTarget): Promise<BrowserOwnership> {
   return apiJson<BrowserOwnership>(controlPath(target, "return"), {
-    method: "POST",
+    method: "POST", authority: target.authority,
   })
 }
 
@@ -57,7 +107,7 @@ export function openBrowserScreencastStream(
     onClose?: (reason: string) => void
   },
 ): StreamHandle {
-  const authority = captureApiAuthority()
+  const authority = target.authority ?? captureApiAuthority()
   return getHostTransport().openStream(
     {
       authority,
@@ -68,13 +118,14 @@ export function openBrowserScreencastStream(
       onOpen: handlers.onOpen,
       onEvent(raw) {
         try {
-          const parsed = JSON.parse(raw) as Partial<BrowserScreencastFrame>
+          const parsed = JSON.parse(raw) as Partial<BrowserScreencastFrame> & { mimeType?: string }
+          const format = parsed.mimeType?.split("/")[1] ?? parsed.format
           if (typeof parsed.dataBase64 === "string" && parsed.dataBase64.length > 0) {
             handlers.onFrame({
               sessionId: parsed.sessionId ?? target.browserSessionID,
               tabId: parsed.tabId ?? "",
               dataBase64: parsed.dataBase64,
-              format: parsed.format === "png" ? "png" : "jpeg",
+              format: format === "png" || format === "webp" ? format : "jpeg",
               width: typeof parsed.width === "number" ? parsed.width : 0,
               height: typeof parsed.height === "number" ? parsed.height : 0,
               url: typeof parsed.url === "string" ? parsed.url : "",

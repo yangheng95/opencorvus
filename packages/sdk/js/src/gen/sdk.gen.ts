@@ -20,6 +20,16 @@ import type {
   AuthRemoveResponses,
   AuthSetErrors,
   AuthSetResponses,
+  BrowserCloseErrors,
+  BrowserCloseResponses,
+  BrowserCloseTabErrors,
+  BrowserCloseTabResponses,
+  BrowserInputErrors,
+  BrowserInputResponses,
+  BrowserNewTabErrors,
+  BrowserNewTabResponses,
+  BrowserOpenErrors,
+  BrowserOpenResponses,
   BrowserPreviewCaptureTaskTargetErrors,
   BrowserPreviewCaptureTaskTargetResponses,
   BrowserPreviewCompareTaskTargetRegionsErrors,
@@ -36,12 +46,20 @@ import type {
   BrowserPreviewTaskTargetResponses,
   BrowserReturnErrors,
   BrowserReturnResponses,
+  BrowserScreenshotErrors,
+  BrowserScreenshotResponses,
+  BrowserSelectTabErrors,
+  BrowserSelectTabResponses,
   BrowserSessionsErrors,
   BrowserSessionsResponses,
   BrowserStreamErrors,
   BrowserStreamResponses,
+  BrowserTabsErrors,
+  BrowserTabsResponses,
   BrowserTakeoverErrors,
   BrowserTakeoverResponses,
+  BrowserViewportErrors,
+  BrowserViewportResponses,
   ChannelAttachmentCreateErrors,
   ChannelAttachmentCreateResponses,
   ChannelAttachmentGetErrors,
@@ -1215,6 +1233,180 @@ export class Browser extends HeyApiClient {
   }
 
   /**
+   * Open a browser session for a conversation
+   */
+  public open<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      headless?: boolean
+      mode?: "isolated" | "attached_chrome" | "cdp_endpoint"
+      ownership?: "human" | "agent"
+      sessionID: string
+      url?: string
+      viewport?: {
+        height: number
+        width: number
+      }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "headless" },
+            { in: "body", key: "mode" },
+            { in: "body", key: "ownership" },
+            { in: "body", key: "sessionID" },
+            { in: "body", key: "url" },
+            { in: "body", key: "viewport" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserOpenResponses, BrowserOpenErrors, ThrowOnError>({
+      url: "/browser/sessions/open",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Close a browser session and its managed tabs
+   */
+  public close<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserCloseResponses, BrowserCloseErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/close",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Take control and send browser input or navigation
+   */
+  public input<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      action:
+        | {
+            button?: "left" | "right" | "middle"
+            kind: "click"
+            modifiers?: Array<"Alt" | "Control" | "Meta" | "Shift">
+            x: number
+            y: number
+          }
+        | {
+            button?: "left" | "right" | "middle"
+            kind: "dblclick"
+            x: number
+            y: number
+          }
+        | {
+            kind: "move"
+            x: number
+            y: number
+          }
+        | {
+            button?: "left" | "right" | "middle"
+            kind: "mousedown"
+            x: number
+            y: number
+          }
+        | {
+            button?: "left" | "right" | "middle"
+            kind: "mouseup"
+            x: number
+            y: number
+          }
+        | {
+            deltaX: number
+            deltaY: number
+            kind: "wheel"
+            x: number
+            y: number
+          }
+        | {
+            kind: "type"
+            text: string
+          }
+        | {
+            key: string
+            kind: "key"
+            modifiers?: Array<"Alt" | "Control" | "Meta" | "Shift">
+          }
+        | {
+            kind: "navigate"
+            url: string
+          }
+        | {
+            kind: "back"
+          }
+        | {
+            kind: "forward"
+          }
+        | {
+            kind: "reload"
+          }
+      tabId?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "action" },
+            { in: "body", key: "tabId" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserInputResponses, BrowserInputErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/input",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Return a Browser Use session to agent control
    */
   public return<ThrowOnError extends boolean = false>(
@@ -1241,6 +1433,45 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/return",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Capture and store a PNG screenshot of a browser tab
+   */
+  public screenshot<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      fullPage?: boolean
+      tabId?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "fullPage" },
+            { in: "body", key: "tabId" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserScreenshotResponses, BrowserScreenshotErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/screenshot",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -1275,6 +1506,137 @@ export class Browser extends HeyApiClient {
   }
 
   /**
+   * List managed tabs, selection, viewport and navigation history
+   */
+  public tabs<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<BrowserTabsResponses, BrowserTabsErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/tabs",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Open and select a new browser tab
+   */
+  public newTab<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      url?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "url" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserNewTabResponses, BrowserNewTabErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/tabs",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Close a browser tab and report the surviving selection
+   */
+  public closeTab<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      tabId: string
+      sessionID?: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "path", key: "tabId" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<BrowserCloseTabResponses, BrowserCloseTabErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/tabs/{tabId}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Select the active browser tab
+   */
+  public selectTab<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      tabId: string
+      sessionID?: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "path", key: "tabId" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserSelectTabResponses, BrowserSelectTabErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/tabs/{tabId}/select",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Take over a Browser Use session for human co-browsing
    */
   public takeover<ThrowOnError extends boolean = false>(
@@ -1301,6 +1663,47 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/takeover",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Resize the browser viewport in CSS pixels
+   */
+  public viewport<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      sessionID?: string
+      directory?: string
+      height: number
+      tabId?: string
+      width: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "height" },
+            { in: "body", key: "tabId" },
+            { in: "body", key: "width" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserViewportResponses, BrowserViewportErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/viewport",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 }

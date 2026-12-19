@@ -27,7 +27,7 @@ export interface BrowserLiveViewProps {
   url?: string
 }
 
-function createBrowserSessions(sessionID: () => string) {
+export function createBrowserSessions(sessionID: () => string) {
   const scope = createMemo(() => {
     const id = sessionID()
     return id ? { id, revision: captureApiAuthority().revision } : undefined

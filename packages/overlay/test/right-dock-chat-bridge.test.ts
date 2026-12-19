@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   appendToDraftText,
   cleanTerminalOutputForCopy,
+  formatBrowserScreenshotForChat,
   formatBrowserUrlForChat,
   formatDiffContextForChat,
   formatDiffLineCommentForChat,
@@ -15,6 +16,13 @@ import {
 } from "../src/services/right-dock-chat-bridge"
 
 describe("right dock chat bridge", () => {
+  test("inserts a stored screenshot and its source link into Markdown", () => {
+    expect(formatBrowserScreenshotForChat({
+      title: "Docs [1]", url: "https://example.org/a(b)", filename: "browser.png",
+      width: 640, height: 480, attachmentUrl: "attachment://project/browser.png",
+    })).toBe("![browser.png · 640 × 480](attachment://project/browser.png)\n[Docs \\[1\\]](https://example.org/a%28b%29)")
+  })
+
   test("formats file references with and without selected code ranges", () => {
     expect(formatFileContextForChat({ path: "src\\components\\App.tsx" })).toBe("`src/components/App.tsx`")
 

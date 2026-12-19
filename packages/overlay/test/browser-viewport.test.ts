@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
+  clampCustomBrowserViewport,
+  mapLiveCanvasPointToViewport,
   getWebEmbedViewportPreset,
   mergeBrowserQuickUrls,
   normalizeRecentBrowserUrl,
@@ -32,6 +34,23 @@ function createMemoryStorage(): Storage {
 }
 
 describe("browser-viewport", () => {
+  test("clamps and rounds custom dimensions independently", () => {
+    expect(clampCustomBrowserViewport(12, 2400)).toEqual({ width: 320, height: 2160 })
+    expect(clampCustomBrowserViewport(4000, 2)).toEqual({ width: 3840, height: 240 })
+    expect(clampCustomBrowserViewport(641.6, 799.1)).toEqual({ width: 642, height: 799 })
+  })
+
+  test("maps scaled and letterboxed frames into exact CSS pixels", () => {
+    const point = (width: number, height: number, clientX: number, clientY: number) =>
+      mapLiveCanvasPointToViewport({ clientX, clientY, imageRect: { left: 20, top: 10, width, height },
+        viewportWidth: 1280, viewportHeight: 800 })
+    expect(point(640, 400, 180, 110)).toEqual({ x: 320, y: 200 })
+    expect(point(640, 640, 180, 230)).toEqual({ x: 320, y: 200 })
+    expect(point(800, 400, 260, 110)).toEqual({ x: 320, y: 200 })
+    expect(point(800, 400, 820, 410)).toEqual({ x: 1279, y: 799 })
+    expect(point(640, 640, 20, 10)).toEqual({ x: 0, y: 0 })
+  })
+
   test("resolves viewport presets with accurate device widths", () => {
     expect(getWebEmbedViewportPreset("responsive").widthPx).toBeNull()
     expect(getWebEmbedViewportPreset("desktop").widthPx).toBe(1280)

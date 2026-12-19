@@ -44,7 +44,10 @@ import { nativeOpen } from "../utils/native"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { BrowserLiveCanvas, BrowserLiveChrome, createDockBrowser } from "./BrowserDockLive"
+import { isBrowserUrlBookmarked, normalizeBookmarkUrl, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark } from "../utils/browser-bookmarks"
 import {
+  clampCustomBrowserViewport,
   clampWebEmbedZoom,
   mergeBrowserQuickUrls,
   readRecentBrowserUrls,
@@ -159,6 +162,7 @@ function clampBrowserPreviewZoom(value: number): number {
 }
 
 export interface BrowserPreviewPanelProps {
+  sessionID: () => string | undefined
   tabID: string
   initialUrl?: string
   active: () => boolean
@@ -219,6 +223,8 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     return activeNativeLease
   }
   const panelActive = createMemo(() => props.active())
+  const [browserEngine, setBrowserEngine] = createSignal<"embed" | "live">("embed")
+  const isLive = () => browserEngine() === "live"
   const currentTarget = () => props.targetRead?.target()
   const targetLoading = () => props.targetRead?.loading() ?? false
   const canRetryTarget = () => props.targetRead?.retryable()
@@ -242,7 +248,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   }
   onCleanup(() => { retryFocus = undefined })
   const latestEvidenceScope = createMemo<BrowserPreviewLatestEvidenceScope | undefined>(() => {
-    if (!panelActive()) return undefined
+    if (!panelActive() || isLive()) return undefined
     const taskID = props.taskID()
     const targetID = currentTarget()?.id
     const evidenceID = currentTarget()?.latestEvidenceIDs?.[viewportID()]
@@ -308,8 +314,103 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [webPreviewUrl, setWebPreviewUrl] = createSignal("")
   const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
   const [webHistory, setWebHistory] = createSignal<BrowserHistoryState>(createBrowserHistory())
-  const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID>("responsive")
+  const live = createDockBrowser({ sessionID: props.sessionID, directory: props.directory, active: panelActive, enabled: isLive })
+  const [bookmarks, setBookmarks] = createSignal(readBrowserBookmarks())
+  const bookmarked = () => isBrowserUrlBookmarked(displayedAddress(), bookmarks())
+  createEffect(() => {
+    if (panelActive()) setBookmarks(readBrowserBookmarks())
+  })
+  function updateBookmarks(url: string, remove = false) {
+    try {
+      setBookmarks(remove ? removeBrowserBookmark(url) : toggleBrowserBookmark(url, pageTitle()))
+    } catch (cause) {
+      setBrowserMenuError(t("browser_preview.bookmark.failed", { error: browserPreviewErrorMessage(cause) }))
+    }
+  }
+  const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID | "custom">("responsive")
+  const [customViewport, setCustomViewport] = createSignal<{ width: number; height: number } | undefined>()
   const [viewportRotated, setViewportRotated] = createSignal(false)
+  const resolvedSize = createMemo(() => {
+    const preset = viewportPreset()
+    if (preset === "custom") {
+      const custom = customViewport()
+      return custom ? { widthPx: custom.width, heightPx: custom.height } : { widthPx: null, heightPx: null }
+    }
+    return resolveWebEmbedViewportSize(preset, viewportRotated())
+  })
+  let stageElement: HTMLDivElement | undefined
+  function requestedViewport() {
+    const { widthPx, heightPx } = resolvedSize()
+    return clampCustomBrowserViewport(widthPx ?? stageElement?.clientWidth ?? 1280, heightPx ?? stageElement?.clientHeight ?? 800)
+  }
+  // Fit the canvas after the live tabs, control strip and optional capture
+  // have taken their space. Observing another owner's browser is read-only.
+  const fitTab = createMemo(() => isLive() && panelActive() && live.owned() &&
+    viewportPreset() === "responsive" && live.state()?.ownership === "human" && live.state()?.tabId)
+  createEffect(() => {
+    if (!fitTab() || !stageElement) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!stageElement?.clientWidth || !stageElement.clientHeight) return
+        const size = requestedViewport()
+        const viewport = live.state()?.viewport
+        if (viewport && (viewport.width !== size.width || viewport.height !== size.height)) void live.resize(size)
+      }, 100)
+    })
+    observer.observe(stageElement)
+    onCleanup(() => {
+      clearTimeout(timer)
+      observer.disconnect()
+    })
+  })
+  const shownViewport = () => {
+    const custom = viewportPreset() === "custom" ? customViewport() : undefined
+    if (custom) return custom
+    return isLive() && live.state() ? live.state()!.viewport : requestedViewport()
+  }
+  function applySize(width: number, height: number) {
+    const size = clampCustomBrowserViewport(width, height)
+    setCustomViewport(size)
+    setViewportPreset("custom")
+    setViewportRotated(false)
+    if (isLive()) void live.resize(size)
+    return size
+  }
+  function commitDimension(input: HTMLInputElement, dimension: "width" | "height") {
+    const current = shownViewport()
+    const next = input.value === "" ? current[dimension] : input.valueAsNumber
+    const size = next === current[dimension] ? current : applySize(
+      dimension === "width" ? next : current.width, dimension === "height" ? next : current.height,
+    )
+    input.value = String(size[dimension])
+  }
+  function rotateViewport() {
+    const { width, height } = shownViewport()
+    if (viewportPreset() === "custom" || isLive()) {
+      applySize(height, width)
+      return
+    }
+    setViewportRotated((value) => !value)
+  }
+  function switchEngine(next: "live" | "embed", explicitUrl?: string) {
+    const url = explicitUrl || displayedAddress()
+    setAddressFeedback(undefined)
+    setAddressDirty(false)
+    setBrowserEngine(next)
+    if (next === "embed") live.disconnect()
+    else if (url) requestAddressNavigation(url)
+    else addressInput?.focus()
+  }
+  function attachAgent(id: string) {
+    setAddressDirty(false)
+    setAddressFeedback(undefined)
+    setBrowserEngine("live")
+    setCustomViewport(undefined)
+    setViewportPreset("custom")
+    live.attach(id)
+  }
   const [webZoomFactor, setWebZoomFactor] = createSignal(1)
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
   const quickUrlEntries = createMemo(() =>
@@ -319,8 +420,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     ),
   )
   const selectViewportPreset = (next: WebEmbedViewportPresetID) => {
+    setCustomViewport(undefined)
     setViewportPreset(next)
     if (next === "responsive") setViewportRotated(false)
+    if (isLive() && (next !== "responsive" || !live.owned())) void live.resize(requestedViewport())
   }
   const adjustWebZoom = (delta: number) => {
     setWebZoomFactor((value) => clampWebEmbedZoom(value + delta))
@@ -357,7 +460,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [webProbeResult, { refetch: refetchWebProbe }] = createResource(
     () => {
       const url = activeWebPreviewUrl()
-      if (!webEmbedHostMode() || !url) return undefined
+      if (isLive() || !webEmbedHostMode() || !url) return undefined
       return {
         url,
         nonce: webPreviewNonce(),
@@ -398,6 +501,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   })
   let lastReadyTaskMountKey = ""
   createEffect(() => {
+    if (isLive()) return
     const taskID = props.taskID()
     const directory = props.directory()
     const resolved = currentTarget()
@@ -482,7 +586,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       const taskID = props.taskID()
       const directory = props.directory()
       const resolved = currentTarget()
-      if (!panelActive() || !browserPreviewNativeSurfaceAvailable()) {
+      if (isLive() || !panelActive() || !browserPreviewNativeSurfaceAvailable()) {
         return undefined
       }
       const taskTargetUrl =
@@ -548,12 +652,14 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     | { kind: "native-error"; error: string }
     | { kind: "evidence"; evidence: BrowserPreviewRenderedEvidence }
     | { kind: "native-preview"; scope: BrowserPreviewNativeScope }
+    | { kind: "live" }
     | { kind: "web-loading" }
     | { kind: "web-iframe"; probe: WebEmbedProbeResult }
     | { kind: "web-card"; probe: WebEmbedProbeResult }
     | { kind: "unavailable" }
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
+    if (isLive()) return { kind: live.state() || live.opening() ? "live" : "empty" }
     if (canRetryTarget()) return { kind: "target-failed" }
     if (targetLoading()) return { kind: "target-loading" }
     if (currentLatestEvidenceLoading()) return { kind: "evidence-loading" }
@@ -585,7 +691,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   let captureImageAbort: AbortController | undefined
   const [captureImage, { mutate: setCaptureImage }] = createResource(
     () => {
-      if (!panelActive()) return undefined
+      if (!panelActive() || isLive()) return undefined
       if (nativePreviewScope()) return undefined
       const evidence = renderedEvidence()
       if (!evidence?.captureAvailable || !evidence.id) {
@@ -1194,13 +1300,17 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   }
 
   const canNavigateBack = createMemo(() =>
-    webEmbedHostMode() ? canGoBack(webHistory()) : nativePreviewNavigationReady(),
+    isLive() ? !!live.state()?.canGoBack : webEmbedHostMode() ? canGoBack(webHistory()) : nativePreviewNavigationReady(),
   )
   const canNavigateForward = createMemo(() =>
-    webEmbedHostMode() ? canGoForward(webHistory()) : nativePreviewNavigationReady(),
+    isLive() ? !!live.state()?.canGoForward : webEmbedHostMode() ? canGoForward(webHistory()) : nativePreviewNavigationReady(),
   )
 
   function navigatePreview(action: BrowserPreviewNativeNavigationAction): void {
+    if (isLive()) {
+      void live.input({ kind: action })
+      return
+    }
     const nativeNavigationRequested = Boolean(nativePreviewScope() && browserPreviewNativeSurfaceAvailable())
     if (nativeNavigationRequested) {
       navigateNativePreview(action)
@@ -1259,8 +1369,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   // actively editing it. Prefer the live native webview URL (post-redirect
   // reality) when the surface is mounted; otherwise use the Web preview URL or
   // the resolved backend target URL.
+  const pageTitle = () => isLive() ? live.current()?.title || "" : nativeCurrentPage()?.title || webProbeResult()?.title || ""
   const displayedAddress = createMemo(
-    () =>
+    () => isLive() ? live.current()?.url || "" :
       nativeCurrentPage()?.url ||
       manualNavigationRequest()?.url ||
       (webEmbedHostMode() ? webProbeResult()?.finalUrl || webPreviewUrl() : "") ||
@@ -1280,6 +1391,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   })
 
   createEffect(() => {
+    if (isLive()) {
+      props.onPageTitleChange?.(pageTitle() || browserPreviewTabTitle(undefined, displayedAddress()))
+      return
+    }
     const page = nativeCurrentPage()
     if (page) {
       props.onPageTitleChange?.(browserPreviewTabTitle(page, page.url))
@@ -1338,7 +1453,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   })
 
   const addressNavigationSupported = createMemo(
-    () => (browserPreviewNativeSurfaceAvailable() && browserPreviewNativeUrlNavigationAvailable()) || webEmbedHostMode(),
+    () => isLive() || (browserPreviewNativeSurfaceAvailable() && browserPreviewNativeUrlNavigationAvailable()) || webEmbedHostMode(),
   )
   const addressExternalOpenSupported = createMemo(
     () => getHostTransport().capabilities.nativeCommands["open-url"] || typeof window !== "undefined",
@@ -1351,7 +1466,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const addressExternalOpenAvailable = createMemo(() => addressExternalOpenSupported() && !addressActionBusy())
   function readAddressInput(raw: string): string | undefined {
     try {
-      return normalizeBrowserPreviewNativeUrl(raw)
+      return isLive() && raw === "about:blank" ? raw : normalizeBrowserPreviewNativeUrl(raw)
     } catch (error) {
       setAddressFeedback({ key: "invalid", diagnostic: browserPreviewErrorMessage(error) })
     }
@@ -1359,9 +1474,18 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
   function requestAddressNavigation(url: string): void {
     setAddressFeedback(undefined)
+    // Protect the submitted address before switching away from an empty
+    // page. The live receipt will replace it with the final redirected URL.
+    setAddressDirty(isLive())
     setAddressDraft(url)
-    setAddressDirty(false)
     setRecentUrls(recordRecentBrowserUrl(url))
+    if (isLive()) {
+      setAddressSubmitting(false)
+      void live.navigate(url, requestedViewport()).then(() => {
+        if (addressDraft() === url && !live.error()) setAddressDirty(false)
+      })
+      return
+    }
     if (webEmbedHostMode()) {
       setWebHistory((current) => pushBrowserHistory(current, url))
       setWebPreviewUrl(url)
@@ -1454,7 +1578,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       return
     }
     const nativeActionsAvailable = nativePreviewZoomActive()
-    const webZoomAvailable = webEmbedHostMode() && Boolean(activeWebPreviewUrl())
+    const webZoomAvailable = !isLive() && webEmbedHostMode() && Boolean(activeWebPreviewUrl())
     const zoomAvailable = nativeActionsAvailable || webZoomAvailable
     const currentZoom = nativeActionsAvailable ? zoomFactor() : webZoomFactor()
     const minZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MIN : WEB_EMBED_ZOOM_MIN
@@ -1774,6 +1898,102 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </code>
           )}
         </Show>
+        <div class="browser-live-row browser-preview-engine">
+          <div data-ui="browser-preview-engine-toggle">
+            <SegmentedControl<"embed" | "live"> size="sm" value={browserEngine()}
+              ariaLabel={t("browser_preview.engine.label")}
+              options={[
+                { value: "embed", label: t(webEmbedHostMode() ? "browser_preview.engine.embed" : "browser_preview.engine.native") },
+                { value: "live", label: t("browser_preview.engine.live") },
+              ]}
+              onChange={(value) => switchEngine(value)}
+            />
+          </div>
+          <div class="browser-preview-chrome-actions" data-ui="browser-preview-chrome-actions">
+            <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="browser-preview-bookmark-toggle"
+              disabled={!normalizeBookmarkUrl(displayedAddress())} aria-pressed={bookmarked()}
+              title={t(bookmarked() ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add")}
+              aria-label={t(bookmarked() ? "browser_preview.bookmark.remove" : "browser_preview.bookmark.add")}
+              onClick={() => updateBookmarks(displayedAddress())}>
+              <span aria-hidden="true" class="browser-bookmark-star">{bookmarked() ? "★" : "☆"}</span>
+            </Button>
+            <Show when={isLive()}>
+              <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="browser-preview-screenshot"
+                disabled={!live.state()} title={t("browser_preview.live.capture")} aria-label={t("browser_preview.live.capture")}
+                onClick={() => void live.screenshot()}>
+                <Icon name="screenshots" size="compact" />
+              </Button>
+            </Show>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone={chromeUrlCopy.copied() ? "accent" : "neutral"}
+              data-ui="browser-preview-copy-url"
+              data-copied={chromeUrlCopy.copied() ? "true" : undefined}
+              disabled={!(displayedAddress() || addressDraft().trim()) || chromeUrlCopy.pending()}
+              title={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
+              aria-label={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
+              onClick={() => void chromeUrlCopy.copy()}
+            >
+              <Icon name={chromeUrlCopy.copied() ? "check" : "copy"} size="compact" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="browser-preview-send-chat"
+              disabled={!(displayedAddress() || addressDraft().trim())}
+              title={t("browser_preview.send_url_to_chat")}
+              aria-label={t("browser_preview.send_url_to_chat")}
+              onClick={() => {
+                const url = displayedAddress() || addressDraft().trim()
+                if (!url) return
+                const title = pageTitle()
+                const formatted = formatBrowserUrlForChat({ url, title })
+                if (formatted) sendContextToChat(formatted)
+              }}
+            >
+              <Icon name="quotation" size="compact" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="browser-preview-address-open-external"
+              disabled={!addressExternalOpenAvailable() || !addressDraft().trim()}
+              title={t("browser_preview.address.open")}
+              aria-label={t("browser_preview.address.open")}
+              onClick={() => void openAddressInDefaultBrowser()}
+            >
+              <Show when={!addressExternalOpening()} fallback={<span class="card__spinner" aria-hidden="true" />}>
+                <Icon name="open-external" />
+              </Show>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              class="browser-preview-more-button"
+              title={t("browser_preview.more")}
+              aria-label={t("browser_preview.more")}
+              aria-haspopup="menu"
+              aria-expanded={browserMenuOpen()}
+              onClick={(event) => void openBrowserMenu(event.currentTarget)}
+            >
+              <Icon name="more-vertical" />
+            </Button>
+          </div>
+        </div>
+        <Show when={live.agent()}>
+          {(agent) => <Button type="button" size="sm" tone="neutral" variant="outline" data-ui="browser-preview-agent-session-banner"
+            title={agent().title || agent().url} onClick={() => attachAgent(agent().sessionId)}>
+            {t("browser_preview.live.view_agent")}
+          </Button>}
+        </Show>
         <div class="browser-preview-chrome" data-ui="browser-preview-chrome">
           <div class="browser-preview-browser-controls" data-ui="browser-preview-navigation-controls">
             <Button
@@ -1810,7 +2030,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
               data-ui="browser-preview-reload"
               title={t("browser_preview.navigation.reload_title")}
               aria-label={t("browser_preview.navigation.reload_title")}
-              disabled={!nativePreviewNavigationReady() && !(webEmbedHostMode() && Boolean(activeWebPreviewUrl()))}
+              disabled={isLive() ? !live.state() : !nativePreviewNavigationReady() && !(webEmbedHostMode() && Boolean(activeWebPreviewUrl()))}
               onClick={() => navigatePreview("reload")}
             >
               <Icon name="refresh" />
@@ -1885,71 +2105,19 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </Button>
           </form>
 
-          <div class="browser-preview-chrome-actions" data-ui="browser-preview-chrome-actions">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone={chromeUrlCopy.copied() ? "accent" : "neutral"}
-              data-ui="browser-preview-copy-url"
-              data-copied={chromeUrlCopy.copied() ? "true" : undefined}
-              disabled={!(displayedAddress() || addressDraft().trim()) || chromeUrlCopy.pending()}
-              title={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
-              aria-label={chromeUrlCopy.copied() ? t("common.copied") : t("browser_preview.web.copy_url")}
-              onClick={() => void chromeUrlCopy.copy()}
-            >
-              <Icon name={chromeUrlCopy.copied() ? "check" : "copy"} size="compact" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="browser-preview-send-chat"
-              disabled={!(displayedAddress() || addressDraft().trim())}
-              title={t("browser_preview.send_url_to_chat")}
-              aria-label={t("browser_preview.send_url_to_chat")}
-              onClick={() => {
-                const url = displayedAddress() || addressDraft().trim()
-                if (!url) return
-                const title = nativeCurrentPage()?.title || webProbeResult()?.title || undefined
-                const formatted = formatBrowserUrlForChat({ url, title })
-                if (formatted) sendContextToChat(formatted)
-              }}
-            >
-              <Icon name="quotation" size="compact" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="browser-preview-address-open-external"
-              disabled={!addressExternalOpenAvailable() || !addressDraft().trim()}
-              title={t("browser_preview.address.open")}
-              aria-label={t("browser_preview.address.open")}
-              onClick={() => void openAddressInDefaultBrowser()}
-            >
-              <Show when={!addressExternalOpening()} fallback={<span class="card__spinner" aria-hidden="true" />}>
-                <Icon name="open-external" />
-              </Show>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              class="browser-preview-more-button"
-              title={t("browser_preview.more")}
-              aria-label={t("browser_preview.more")}
-              aria-haspopup="menu"
-              aria-expanded={browserMenuOpen()}
-              onClick={(event) => void openBrowserMenu(event.currentTarget)}
-            >
-              <Icon name="more-vertical" />
-            </Button>
-          </div>
         </div>
+        <Show when={bookmarks().length}>
+          <div class="browser-live-row browser-bookmarks" data-ui="browser-preview-bookmarks-bar">
+            <For each={bookmarks()}>
+              {(item) => <div class="browser-live-tab">
+                <button type="button" title={item.url} onClick={() => requestAddressNavigation(item.url)}>{item.title}</button>
+                <button type="button" aria-label={t("browser_preview.bookmark.delete", { title: item.title })}
+                  onClick={() => updateBookmarks(item.url, true)}><Icon name="close" size="compact" /></button>
+              </div>}
+            </For>
+          </div>
+        </Show>
+        <Show when={isLive()}><BrowserLiveChrome live={live} hasConversation={Boolean(props.sessionID())} /></Show>
         <Switch>
           <Match when={addressFeedback()?.key === "use_external"}>
             <div class="browser-preview-address-guidance" role="status">
@@ -1969,11 +2137,102 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         </Show>
       </div>
 
-      <div class="browser-preview-stage">
+      <Show when={stageKind() === "web-iframe" || (isLive() && live.state())}>
+        <div class="browser-preview-viewport-bar" data-ui="browser-preview-viewport-bar">
+          <SegmentedControl<WebEmbedViewportPresetID | "custom">
+            size="sm"
+            value={viewportPreset()}
+            ariaLabel={t("browser_preview.viewport.label")}
+            options={WEB_EMBED_VIEWPORT_PRESETS.map((preset) => ({
+              value: preset.id,
+              label: preset.shortLabel || t(preset.labelKey),
+              title: t(preset.labelKey),
+            }))}
+            onChange={(value) => { if (value !== "custom") selectViewportPreset(value) }}
+          />
+          <div class="browser-preview-viewport-bar__tools">
+            <Show when={isLive() || resolvedSize().widthPx !== null}>
+              <Button
+                type="button"
+                variant={viewportRotated() ? "outline" : "ghost"}
+                size="icon"
+                tone={viewportRotated() ? "accent" : "neutral"}
+                data-ui="browser-preview-rotate"
+                aria-pressed={viewportRotated()}
+                title={t("browser_preview.viewport.rotate")}
+                aria-label={t("browser_preview.viewport.rotate")}
+                onClick={rotateViewport}
+              >
+                <Icon name="rotate-right" size="compact" />
+              </Button>
+
+            </Show>
+            <div class="browser-viewport-custom">
+              <For each={["width", "height"] as const}>
+                {(dimension) => <>
+                  <Show when={dimension === "height"}><span aria-hidden="true">×</span></Show>
+                  <input type="number" step="1" data-ui={`browser-viewport-custom-${dimension}`}
+                    aria-label={t(dimension === "width" ? "browser_preview.viewport.width" : "browser_preview.viewport.height")}
+                    value={shownViewport()[dimension]}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }}
+                    onBlur={(event) => commitDimension(event.currentTarget, dimension)}
+                  />
+                </>}
+              </For>
+            </div>
+            <Show when={!isLive()}>
+              <div class="browser-preview-web-zoom" data-ui="browser-preview-web-zoom">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="browser-preview-zoom-out"
+                  disabled={webZoomFactor() <= WEB_EMBED_ZOOM_MIN}
+                  title={t("browser_preview.zoom.out_title")}
+                  aria-label={t("browser_preview.zoom.out_title")}
+                  onClick={() => adjustWebZoom(-WEB_EMBED_ZOOM_STEP)}
+                >
+                  <Icon name="zoom-out" size="compact" />
+                </Button>
+                <button
+                  type="button"
+                  class="browser-preview-web-zoom__value"
+                  data-ui="browser-preview-zoom-reset"
+                  disabled={webZoomFactor() === 1}
+                  title={t("browser_preview.zoom.reset_title")}
+                  aria-label={t("browser_preview.zoom.reset_title")}
+                  onClick={resetWebZoom}
+                >
+                  {webZoomPercentLabel()}
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  data-ui="browser-preview-zoom-in"
+                  disabled={webZoomFactor() >= WEB_EMBED_ZOOM_MAX}
+                  title={t("browser_preview.zoom.in_title")}
+                  aria-label={t("browser_preview.zoom.in_title")}
+                  onClick={() => adjustWebZoom(WEB_EMBED_ZOOM_STEP)}
+                >
+                  <Icon name="zoom-in" size="compact" />
+                </Button>
+              </div>
+            </Show>
+          </div>
+        </div>
+      </Show>
+      <div class="browser-preview-stage" ref={stageElement}>
         <Switch
           fallback={
             <div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab">
-              <Show when={webEmbedHostMode()}>
+              <Show when={isLive() || webEmbedHostMode()}>
                 <div class="right-dock-panel-empty">
                   <span class="right-dock-panel-empty__icon" aria-hidden="true">
                     <Icon name="web-search" size="medium" />
@@ -2002,6 +2261,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </div>
           }
         >
+          <Match when={stageKind() === "live"}>
+            <BrowserLiveCanvas live={live} />
+          </Match>
           <Match when={stageKind() === "target-failed"}>
             <div class="browser-preview-empty browser-preview-target-read" data-status="failed" data-ui="browser-preview-target-failed">
               <Feedback
@@ -2067,7 +2329,6 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           <Match when={stageKind() === "web-iframe"}>
             <Show when={webProbeResult()}>
               {(probe) => {
-                const resolvedSize = () => resolveWebEmbedViewportSize(viewportPreset(), viewportRotated())
                 const zoomed = () => webZoomFactor() !== 1
                 return (
                   <section
@@ -2076,78 +2337,6 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                     data-viewport-preset={viewportPreset()}
                     data-rotated={viewportRotated() ? "true" : undefined}
                   >
-                    <div class="browser-preview-viewport-bar" data-ui="browser-preview-viewport-bar">
-                      <SegmentedControl<WebEmbedViewportPresetID>
-                        size="sm"
-                        value={viewportPreset()}
-                        ariaLabel={t("browser_preview.viewport.label")}
-                        options={WEB_EMBED_VIEWPORT_PRESETS.map((preset) => ({
-                          value: preset.id,
-                          label: preset.shortLabel || t(preset.labelKey),
-                          title: t(preset.labelKey),
-                        }))}
-                        onChange={selectViewportPreset}
-                      />
-                      <div class="browser-preview-viewport-bar__tools">
-                        <Show when={resolvedSize().widthPx !== null}>
-                          <Button
-                            type="button"
-                            variant={viewportRotated() ? "outline" : "ghost"}
-                            size="icon"
-                            tone={viewportRotated() ? "accent" : "neutral"}
-                            data-ui="browser-preview-rotate"
-                            aria-pressed={viewportRotated()}
-                            title={t("browser_preview.viewport.rotate")}
-                            aria-label={t("browser_preview.viewport.rotate")}
-                            onClick={() => setViewportRotated((value) => !value)}
-                          >
-                            <Icon name="rotate-right" size="compact" />
-                          </Button>
-                          <span class="browser-preview-viewport-bar__badge" data-ui="browser-preview-viewport-badge">
-                            {`${resolvedSize().widthPx} × ${resolvedSize().heightPx}`}
-                          </span>
-                        </Show>
-                        <div class="browser-preview-web-zoom" data-ui="browser-preview-web-zoom">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            tone="neutral"
-                            data-ui="browser-preview-zoom-out"
-                            disabled={webZoomFactor() <= WEB_EMBED_ZOOM_MIN}
-                            title={t("browser_preview.zoom.out_title")}
-                            aria-label={t("browser_preview.zoom.out_title")}
-                            onClick={() => adjustWebZoom(-WEB_EMBED_ZOOM_STEP)}
-                          >
-                            <Icon name="zoom-out" size="compact" />
-                          </Button>
-                          <button
-                            type="button"
-                            class="browser-preview-web-zoom__value"
-                            data-ui="browser-preview-zoom-reset"
-                            disabled={!zoomed()}
-                            title={t("browser_preview.zoom.reset_title")}
-                            aria-label={t("browser_preview.zoom.reset_title")}
-                            onClick={resetWebZoom}
-                          >
-                            {webZoomPercentLabel()}
-                          </button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            tone="neutral"
-                            data-ui="browser-preview-zoom-in"
-                            disabled={webZoomFactor() >= WEB_EMBED_ZOOM_MAX}
-                            title={t("browser_preview.zoom.in_title")}
-                            aria-label={t("browser_preview.zoom.in_title")}
-                            onClick={() => adjustWebZoom(WEB_EMBED_ZOOM_STEP)}
-                          >
-                            <Icon name="zoom-in" size="compact" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
                     <div
                       class="browser-preview-web-frame-canvas"
                       data-constrained={resolvedSize().widthPx !== null ? "true" : undefined}
@@ -2159,6 +2348,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                           ...(resolvedSize().widthPx !== null
                             ? { "--browser-viewport-width": `${resolvedSize().widthPx}px` }
                             : {}),
+                          ...(viewportPreset() === "custom" ? { width: `${resolvedSize().widthPx}px`, height: `${resolvedSize().heightPx}px` } : {}),
                           ...(zoomed() ? { "--browser-viewport-zoom": String(webZoomFactor()) } : {}),
                         }}
                       >
@@ -2215,6 +2405,12 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                           variant="solid"
                           size="sm"
                           tone="accent"
+                          data-ui="browser-preview-open-live"
+                          onClick={() => switchEngine("live", probe().finalUrl)}
+                        >
+                          {t("browser_preview.live.open")}
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" tone="neutral"
                           data-ui="browser-preview-web-open-new-tab"
                           onClick={() => void openExternalUrl(probe().finalUrl)}
                         >

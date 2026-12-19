@@ -152,6 +152,37 @@ const BrowserPointSchema = z.object({
   y: z.number(),
 })
 
+const operatorButton = z.enum(["left", "right", "middle"]).optional()
+const operatorModifiers = z.array(z.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional()
+const pointer = { ...BrowserPointSchema.shape, button: operatorButton }
+export const BrowserOperatorInputActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("click"), ...pointer, modifiers: operatorModifiers }),
+  z.strictObject({ kind: z.literal("dblclick"), ...pointer }),
+  z.strictObject({ kind: z.literal("move"), ...BrowserPointSchema.shape }),
+  z.strictObject({ kind: z.literal("mousedown"), ...pointer }),
+  z.strictObject({ kind: z.literal("mouseup"), ...pointer }),
+  z.strictObject({ kind: z.literal("wheel"), ...BrowserPointSchema.shape, deltaX: z.number(), deltaY: z.number() }),
+  z.strictObject({ kind: z.literal("type"), text: z.string() }),
+  z.strictObject({ kind: z.literal("key"), key: z.string().min(1), modifiers: operatorModifiers }),
+  z.strictObject({ kind: z.literal("navigate"), url: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("back") }),
+  z.strictObject({ kind: z.literal("forward") }),
+  z.strictObject({ kind: z.literal("reload") }),
+])
+export type BrowserOperatorInputAction = z.infer<typeof BrowserOperatorInputActionSchema>
+
+export const BrowserOperatorNewTab = z.strictObject({ url: z.string().min(1).optional() })
+export const BrowserOperatorOpen = BrowserOperatorNewTab.extend({
+  viewport: BrowserViewportSchema.optional(),
+  mode: BrowserModeSchema.optional(),
+  headless: z.boolean().optional(),
+  ownership: z.enum(["human", "agent"]).optional(),
+})
+const operatorTab = z.string().min(1).optional()
+export const BrowserOperatorInput = z.strictObject({ tabId: operatorTab, action: BrowserOperatorInputActionSchema })
+export const BrowserOperatorViewport = BrowserViewportSchema.extend({ tabId: operatorTab })
+export const BrowserOperatorScreenshot = z.strictObject({ tabId: operatorTab, fullPage: z.boolean().optional() })
+
 export const BrowserActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -351,6 +382,9 @@ export interface BrowserWorkerRequest {
     | "observe"
     | "act"
     | "eval"
+    | "operator_input"
+    | "set_viewport"
+    | "capture_screenshot"
     | "sync_selection"
     | "start_screencast"
     | "stop_screencast"

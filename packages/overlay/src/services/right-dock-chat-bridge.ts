@@ -244,6 +244,18 @@ export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {
   return title ? `[${title}](${url})` : url
 }
 
+export function formatBrowserScreenshotForChat(input: BrowserUrlChatInput & {
+  filename: string
+  width: number
+  height: number
+  attachmentUrl: string
+}): string {
+  const label = (value: string) => value.trim().replace(/\s+/g, " ").replace(/[\\[\]]/g, "\\$&")
+  const link = (value: string) => value.replace(/[()<>\s]/g, (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase())
+  const source = formatBrowserUrlForChat({ title: label(input.title || ""), url: link(input.url) })
+  return `![${label(input.filename)} · ${input.width} × ${input.height}](${link(input.attachmentUrl)})\n${source}`
+}
+
 export function formatScreenshotContextForChat(input: ScreenshotChatContextInput): string {
   const title = input.title.trim()
   if (!title) return ""
