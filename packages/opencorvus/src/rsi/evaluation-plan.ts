@@ -1,3 +1,4 @@
+import { KernelLimits, replayDeadline } from "./kernel-limits"
 import { intervention, type SkillExposure, type MicroToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { EvalBank, type CapsuleRevision } from "./eval-bank"
@@ -7,17 +8,6 @@ import { RsiDomainError } from "./types"
 import type { GenerationBasis } from "./generation-basis"
 import { InvariantVerifier, type PrefixMeasurement } from "./invariant-verifier"
 
-export const KernelLimits = Object.freeze({
-  regularRepeats: 3,
-  riskRepeats: 5,
-  maxAttempts: 2,
-  steps: 20,
-  longSteps: 40,
-  timeout: 180000,
-  longTimeout: 600000,
-  parallelRuns: 2,
-  parallelPlans: 2,
-})
 export type RunResult = "pass" | "fail" | "infra" | "budget" | "timeout" | "cancelled"
 export type PlanOutcome = "passed" | "regressed" | "insufficient" | "flaky" | Exclude<RunResult, "pass" | "fail">
 export type Arm = "base" | "candidate"
@@ -267,7 +257,7 @@ export namespace EvaluationPlan {
         const row = Database.immediateTransaction((db) => {
           stop = stopped(db)
           if (stop) return
-          return db.get<Run>(
+          return db.get<Run & { started_ms: number }>(
             sql`UPDATE rsi_capsule_run SET state='running',started_ms=${Date.now()} WHERE rowid=(SELECT rowid FROM rsi_capsule_run WHERE plan_id=${id} AND state='queued' ORDER BY rowid LIMIT 1) RETURNING *`,
           )
         })
@@ -279,15 +269,14 @@ export namespace EvaluationPlan {
             )!.context_ref,
           ),
         )
-        const timeout = AbortSignal.timeout(
-          Math.max(
-            1,
-            Math.min(plan.deadlineMs - Date.now(), capsule.long ? KernelLimits.longTimeout : KernelLimits.timeout),
-          ),
-        )
+        const deadline = replayDeadline(plan.deadlineMs, row.started_ms, !!capsule.long)
+        const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now()))
         let receipt: ReplayReceipt
         try {
-          receipt = await run(plan, row, capsule, AbortSignal.any([timeout, signal]))
+          receipt =
+            Date.now() >= deadline
+              ? { result: "timeout", reason: "timeout" }
+              : await run(plan, row, capsule, AbortSignal.any([timeout, signal]))
         } catch (e) {
           const reason = e instanceof RsiDomainError ? e.code : "execution_error"
           receipt = {
@@ -299,7 +288,7 @@ export namespace EvaluationPlan {
           }
         }
         Database.immediateTransaction((db) => {
-          const terminal = stopped(db) ?? (timeout.aborted ? "timeout" : undefined)
+          const terminal = stopped(db) ?? (timeout.aborted || Date.now() >= deadline ? "timeout" : undefined)
           if (terminal) receipt = { ...receipt, result: terminal, reason: terminal, retryable: false }
           const bill = RsiBudgetLedger.reconcile(db, plan.operationID, row.id)
           if (bill.blocking && ["pass", "fail"].includes(receipt.result))

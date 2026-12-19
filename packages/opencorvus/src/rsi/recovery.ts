@@ -1,3 +1,4 @@
+import { KernelLimits } from "./kernel-limits"
 import {
   activeControlLeaseInTransaction,
   assertControlLeaseInTransaction,
@@ -8,7 +9,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiOperationStore as Store, withRsiLease, type Operation } from "./operation-store"
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
-import { EvaluationPlan, KernelLimits, type Run } from "./evaluation-plan"
+import { EvaluationPlan, type Run } from "./evaluation-plan"
 import { RsiDomainError } from "./types"
 import { pruneOrphanReferences } from "./genome-repo"
 export namespace RsiRecovery {

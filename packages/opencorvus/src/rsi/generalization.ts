@@ -1,8 +1,9 @@
+import { KernelLimits } from "./kernel-limits"
 import { sql, type Database } from "@/storage/db"
 import { evolutionLimits, releaseRequirements } from "./operator-policy"
 import type { CapsuleRevision } from "./eval-bank"
 import { intervention } from "./skill-exposure"
-import { KernelLimits, type FrozenPlan } from "./evaluation-plan"
+import { type FrozenPlan } from "./evaluation-plan"
 
 export interface GeneralizationSample {
   projectID: string

@@ -1,3 +1,4 @@
+import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
 import { rsiProject } from "./project"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -284,7 +285,7 @@ test("the frozen step ceiling is shared by workers of a task even for a free mod
     Database.immediateTransaction((db) => {
       db.run(sql`UPDATE rsi_operation SET lease_id=${operationFence.leaseID} WHERE id=${operationID}`)
       db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${plan.id}`)
-      db.run(sql`UPDATE rsi_capsule_run SET state='running' WHERE id=${row.id}`)
+      db.run(sql`UPDATE rsi_capsule_run SET state='running', started_ms=${Date.now()} WHERE id=${row.id}`)
     })
     const stopReplay = new AbortController()
     const ctx = {
@@ -307,8 +308,28 @@ test("the frozen step ceiling is shared by workers of a task even for a free mod
       maxCacheWriteTokens: 0,
       maxMicroUsd: 0,
     }
-    RsiBudgetLedger.reserve(ctx, "orchestrator", 1, price)
+    const held = RsiBudgetLedger.reserve(ctx, "orchestrator", 1, price)
+    expect(() => RsiBudgetLedger.reserve(ctx, "late", 1, price, plan.deadlineMs)).toThrow("Replay deadline exceeded")
+    const start = Date.now()
+    Database.immediateTransaction((db) =>
+      db.run(sql`UPDATE rsi_capsule_run SET started_ms=${start - KernelLimits.timeout} WHERE id=${row.id}`),
+    )
+    expect(() => RsiBudgetLedger.sent(ctx, held)).toThrow("Replay deadline exceeded")
+    expect(() => RsiBudgetLedger.reserve({ ...ctx, stepRoot: "mission" }, "new-task", 1, price)).toThrow(
+      "Replay deadline exceeded",
+    )
+    Database.immediateTransaction((db) =>
+      db.run(sql`UPDATE rsi_capsule_run SET started_ms=${start} WHERE id=${row.id}`),
+    )
+    RsiBudgetLedger.sent(ctx, held)
     expect(() => RsiBudgetLedger.reserve({ ...ctx }, "worker", 1, price)).toThrow("replay_step_limit")
     expect(stopReplay.signal.reason.code).toBe("replay_step_limit")
   })
+})
+
+test("retries and long tasks share the original plan deadline", () => {
+  const start = 1000
+  expect(replayDeadline(700000, start, false)).toBe(181000)
+  expect(replayDeadline(700000, start, true)).toBe(601000)
+  expect(replayDeadline(700000, 500000, true)).toBe(700000)
 })

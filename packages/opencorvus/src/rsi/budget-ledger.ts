@@ -1,3 +1,4 @@
+import { replayDeadline } from "./kernel-limits"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Decimal } from "decimal.js"
 import { assertControlLeaseInTransaction, type ControlLeaseFence } from "@/engine/control-lease"
@@ -120,8 +121,28 @@ export namespace RsiBudgetLedger {
     if (!op) throw new RsiDomainError("lease_busy")
     return op.state
   }
-  export function assertRunning(db: Database.TxOrDb, ctx: RsiAccountingContext) {
+  export function assertRunning(db: Database.TxOrDb, ctx: RsiAccountingContext, now?: number) {
     if (executionState(db, ctx) === "cancelling") throw new RsiDomainError("operation_cancelled")
+    if (!ctx.runID) return
+    ctx.stopReplay?.signal.throwIfAborted()
+    const plan = db.get<{
+      id: string
+      cap_micro: number
+      frozen: string
+      deadline_ms: number
+      long: number
+      started_ms: number | null
+    }>(
+      sql`SELECT p.id,p.cap_micro,p.frozen,p.deadline_ms,r.started_ms,json_extract(m.context_ref,'$.long') long FROM rsi_capsule_run r
+           JOIN rsi_evaluation_plan p ON p.id=r.plan_id JOIN rsi_plan_member m USING(plan_id,pair_id)
+           WHERE r.id=${ctx.runID} AND r.state='running' AND p.state='running' AND p.op_id=${ctx.operationID}`,
+    )
+    if (!plan || plan.started_ms === null) throw new RsiDomainError("evaluation_incomplete")
+    // A task can wake while the timer callback is waiting to run or while
+    // the mission is shutting down. Check the durable clock at admission.
+    if ((now ?? Date.now()) >= replayDeadline(plan.deadline_ms, plan.started_ms, !!plan.long))
+      throw new DOMException("Replay deadline exceeded", "TimeoutError")
+    return plan
   }
   export function overrun(db: Database.TxOrDb, scopeKey: string) {
     return !!db.get(
@@ -140,7 +161,7 @@ export namespace RsiBudgetLedger {
     const reservation = Database.immediateTransaction((db) => {
       const at = now ?? Date.now()
       const day = new Date(at).toISOString().slice(0, 10)
-      assertRunning(db, ctx)
+      const plan = assertRunning(db, ctx, at)
       const { scopeKey, operationID, runID } = ctx
       const { policy, daily_micro } = pointer(db, scopeKey)
       if (ctx.experiment) {
@@ -160,13 +181,7 @@ export namespace RsiBudgetLedger {
           quote.priceRevision !== ctx.model.priceRevision)
       )
         throw new RsiDomainError("model_identity_mismatch")
-      if (runID) {
-        const plan = db.get<{ id: string; cap_micro: number; frozen: string; deadline_ms: number; long: number }>(
-          sql`SELECT p.*,json_extract(m.context_ref,'$.long') long FROM rsi_capsule_run r
-           JOIN rsi_evaluation_plan p ON p.id=r.plan_id JOIN rsi_plan_member m USING(plan_id,pair_id)
-           WHERE r.id=${runID} AND r.state='running' AND p.state='running' AND p.op_id=${operationID}`,
-        )
-        if (!plan || plan.deadline_ms <= at) throw new RsiDomainError("evaluation_incomplete")
+      if (plan) {
         const f = JSON.parse(plan.frozen) as import("./evaluation-plan").FrozenPlan
         const limit = plan.long ? f.stepLimits.long : f.stepLimits.regular
         if (!ctx.stepRoot || !Number.isSafeInteger(limit) || limit < 1)
