@@ -105,6 +105,7 @@ export namespace RsiEvolutionEngine {
 
     const pruneSkills = SkillCrystallizer.listSkills({ projectID })
       .filter((s) => s.scopeKey === scopeKey && s.lifecycle === "prune_candidate")
+      .slice(0, EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true }).max_changed_assets_per_cycle)
       .map((s) => s.skillName)
     const draft = new Map(activeTree)
     const removedDescriptions: string[] = []
@@ -173,6 +174,7 @@ export namespace RsiEvolutionEngine {
         maxTier,
         targetModules,
         curation,
+        training: developmentEvidence(input),
         parentTree,
         allowBuiltinToolEvolution: pointer.allowBuiltinToolEvolution,
         abort,

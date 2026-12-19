@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [自进化（RSI）全场景测试清单、Codex 审计修复与模拟用户 GUI 验收方案](records/2026-12/2026-12-19-rsi-comprehensive-test-checklist.md)
 - [从日常工作流提炼全属性专家团（Expert Squad）的 RSI 基因组进化方案与模拟用户端到端验收](records/2026-12/2026-12-19-rsi-expert-squad-evolution.md)
 
 - [自进化系统全链路复验与审批依赖审计](records/2026-12/2026-12-19-rsi-system-acceptance.md)
@@ -46,6 +47,7 @@
 - [OpenCorvus 右侧栏（Right Dock）第六阶段 SOTA 深度分析与成熟重构方案](records/2026-12/2026-12-19-right-dock-sota-phase6.md)
 
 - [OpenCorvus 右侧栏核心组件深度能力升级与 Astra 分阶段实施验收方案](records/2026-12/2026-12-19-right-dock-deep-capabilities-astra.md)
+- [OpenCorvus 真实浏览器扩展插件（一键安装 + Chrome DevTools Protocol 中继）架构设计与 Astra 分阶段验收方案](records/2026-12/2026-12-19-real-browser-extension-plugin.md)
 
 - [Right Dock Gap Closure, File Explorer Git Status Badges, and Audit Hardening](records/2026-12/2026-12-18-right-dock-gap-closure-and-explorer-git-status.md)
 

@@ -150,7 +150,7 @@ export namespace RsiOperationStore {
     kind: string,
     request: Command,
     correlationID: string = crypto.randomUUID(),
-    validate?: (db: Database.TxOrDb) => void,
+    validate?: (db: Database.TxOrDb, now: number) => void,
   ) {
     if (stopping) throw new RsiDomainError("provider_unavailable")
     if (request.scope === "project" && !request.projectID) throw new RsiDomainError("project_identity_required")
@@ -180,8 +180,8 @@ export namespace RsiOperationStore {
           throw new RsiDomainError("generation_not_promotable")
       }
       assertDeployment(db, request.expected, kind === "rollback")
-      validate?.(db)
       const now = Date.now()
+      validate?.(db, now)
       const op = db
         .insert(Ops)
         .values({

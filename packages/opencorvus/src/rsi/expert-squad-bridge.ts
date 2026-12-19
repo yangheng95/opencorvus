@@ -44,10 +44,15 @@ export function ensureGenomeExpertSquadBridge(): void {
   registered = true
   ExpertSquadRegistry.registerGenomeProvider({
     list({ projectDirectory, scope }): readonly ExpertSquadRegistry.GenomeExpertSquadProviderEntry[] {
-      const projectID = scope === "global" && !projectDirectory ? null : resolveProjectID(projectDirectory)
+      // The registry needs both installations before it applies project precedence.
+      const projectID = scope === "global" ? null : resolveProjectID(projectDirectory)
       if (!hasActiveGenomeLayer(projectID)) return []
       try {
-        const squads = EffectiveGenome.resolveExpertSquads({ projectID })
+        const ambient = GenomeTreeCache.currentPin()
+        const pin = scope === "global" && ambient && (!projectDirectory || ambient.projectID === resolveProjectID(projectDirectory))
+          ? { ...ambient, projectID: null, projectCommit: "factory", projectActivationID: null }
+          : undefined
+        const squads = EffectiveGenome.resolveExpertSquads({ projectID, pin })
         return squads
           .filter((squad) => !scope || squad.source === scope)
           .map((squad) => ({

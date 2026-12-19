@@ -1,6 +1,6 @@
 import { type Database, sql } from "@/storage/db"
 import { EffectiveGenome } from "./effective-genome"
-import { GenomeRepository, computeChangedAssets } from "./genome-repo"
+import { GenomeRepository, computeChangedAssets, logicalAssetKey } from "./genome-repo"
 import { GenomeTreeCache } from "./tree-cache"
 import { deployment } from "./operator-policy"
 import { RsiDomainError, type ScopeRef, type DeploymentRef } from "./types"
@@ -8,18 +8,15 @@ import { RsiDomainError, type ScopeRef, type DeploymentRef } from "./types"
 type Tree = ReadonlyMap<string, string>
 type Snapshot = { id: string; tree: Tree }
 
-function logical(key: string) {
-  if (key.startsWith("skills/")) return key.split("/").slice(0, 2).join("/")
-  if (key.startsWith("expert-squads/")) return key.split("/").slice(0, 2).join("/")
-  if (key.startsWith("micro-tools/")) return key.replace(/\.(json|ts)$/, "")
-  return key.replace(/^overrides\/models\/[^/]+\//, "")
+function logical(asset: Parameters<typeof logicalAssetKey>[0]) {
+  return logicalAssetKey(asset).replace(/^overrides\/models\/[^/]+\//, "")
 }
 
 // A file is the smallest merge unit. Bundles and their transitive dependents
 // must remain coherent even if an intervening edit has since been undone.
 export function threeWayApply(before: Tree, base: Snapshot, later: Snapshot[], project?: { id: string; global: Tree }) {
   const inverse = computeChangedAssets(before, base.tree).changed
-  const closure = new Set(inverse.map((a) => logical(a.key)))
+  const closure = new Set(inverse.map(logical))
   const links = new Map<string, Set<string>>()
   const connect = (a: string, b: string) => {
     if (!links.has(a)) links.set(a, new Set())
@@ -52,7 +49,7 @@ export function threeWayApply(before: Tree, base: Snapshot, later: Snapshot[], p
     subsequentActivations: string[] = []
   let current = base.tree
   for (const next of later) {
-    const overlap = computeChangedAssets(current, next.tree).changed.filter((a) => closure.has(logical(a.key)))
+    const overlap = computeChangedAssets(current, next.tree).changed.filter((a) => closure.has(logical(a)))
     for (const a of overlap) affectedAssets.add(a.key)
     if (overlap.length) subsequentActivations.push(next.id)
     current = next.tree

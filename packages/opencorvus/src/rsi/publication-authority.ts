@@ -48,6 +48,7 @@ import {
   GenomeRepositoryCorruptError,
   RsiDomainError,
   RsiAssetKindSchema,
+  RsiAssetEditRequestSchema,
   normalizeModelFamily,
   type DeploymentRef,
   type ScopeRef,
@@ -197,12 +198,7 @@ async function proposalFor(
     case "edit":
       return {
         ...manual,
-        edits: manualAssetEdits({
-          path: String(req.path),
-          content: req.content as string | null,
-          microToolSource: req.microToolSource as string | null | undefined,
-          extraEdits: req.extraEdits as Array<{ path: string; content: string | null }> | undefined,
-        }),
+        edits: manualAssetEdits(RsiAssetEditRequestSchema.parse(req)),
       }
     case "evolve":
       return RsiEvolutionEngine.propose(
@@ -438,6 +434,8 @@ export namespace RsiPublicationAuthority {
     ctx.maxCost = limits.maxCost
     ctx.model = model
     if (op.kind === "evolve" && req.mode === "curate") {
+      const requested = (req as RsiEvolveRequest).targetModules
+      if (requested) limits.allowedModules = limits.allowedModules.filter((kind) => requested.includes(kind))
       Database.immediateTransaction((db) => {
         Ledger.assertRunning(db, ctx)
         db.update(Ops).set({ phase: "curating", updated_ms: Date.now() }).where(eq(Ops.id, operationID)).run()
@@ -616,11 +614,17 @@ export namespace RsiPublicationAuthority {
       model.modelFamily,
       limits,
     )
+    if (!candidate.changes.deploymentChangedAssets.length) {
+      return publish(ctx, "noop", (db) => {
+        assertDeployment(db, globalBase)
+        Store.finish(db, op, "noop", "no_changes")
+      })
+    }
     ensureGenomeExpertSquadBridge()
     if (candidate.changes.effectiveModules.includes("expert_squad")) {
       const changedSquadIDs = new Set(
         candidate.changes.deploymentChangedAssets
-          .filter((item) => item.kind === "expert_squad" && item.action !== "deleted")
+          .filter((item) => item.kind === "expert_squad")
           .map((item) => item.key.split("/")[1]!)
           .filter(Boolean),
       )

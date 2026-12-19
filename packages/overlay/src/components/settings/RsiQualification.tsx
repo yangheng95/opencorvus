@@ -35,11 +35,18 @@ export default function RsiQualification(props: {
       { value: "ood_holdout", label: t("rsi.qualify.ood") },
       { value: "meta_holdout", label: t("rsi.qualify.meta") },
     ] as const
+  const validRelativePath = createMemo(() => {
+    const raw = file().trim()
+    if (!raw || raw.includes("\0")) return false
+    if (raw.startsWith("/") || raw.startsWith("\\") || /^[A-Za-z]:/.test(raw)) return false
+    const segments = raw.split(/[\\/]+/)
+    return segments.every((seg) => seg !== "" && seg !== "." && seg !== "..")
+  })
   const artifact = createMemo(() => {
-    if (!expected().length) return
+    if (!validRelativePath() || !expected().length) return
     try {
       const content: unknown = format() === "json" ? JSON.parse(expected()) : expected()
-      return JSON.stringify({ path: file().trim(), format: format(), content })
+      return JSON.stringify({ path: file().trim().replaceAll("\\", "/"), format: format(), content })
     } catch {
       return
     }
@@ -47,7 +54,7 @@ export default function RsiQualification(props: {
   const request = createMemo((): Qualification | undefined => {
     const item = source()
     const ref = artifact()
-    if (!item?.initialTree || !family().trim() || !file().trim() || !ref) return
+    if (!item?.initialTree || !family().trim() || !validRelativePath() || !ref) return
     return {
       sourceOccurrenceIDs: [item.occurrenceID],
       authorized: true,
@@ -108,7 +115,7 @@ export default function RsiQualification(props: {
                       }}
                     />
                   </div>
-                  <TextField.Root size="sm">
+                  <TextField.Root size="sm" invalid={Boolean(file().trim()) && !validRelativePath()}>
                     <TextField.Label>{t("rsi.qualify.path")}</TextField.Label>
                     <TextField.Input value={file()} onInput={(e) => setFile(e.currentTarget.value)} />
                   </TextField.Root>

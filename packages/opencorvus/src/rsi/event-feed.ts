@@ -28,7 +28,8 @@ interface Logs extends Filter {
   correlationID?: string
 }
 function scopeKey(input: Filter) {
-  if (input.scope === "project" && !input.projectID) throw new RsiDomainError("project_identity_required")
+  if ((input.scope === "project" || input.projectID != null) && !input.projectID?.trim())
+    throw new RsiDomainError("project_identity_required")
   if (input.scope === "global" && input.projectID) throw new RsiDomainError("invalid_request")
   return input.projectID ? rsiScopeKey("project", input.projectID) : input.scope
 }

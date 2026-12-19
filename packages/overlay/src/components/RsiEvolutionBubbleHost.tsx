@@ -2,6 +2,7 @@ import { parsePatch } from "diff"
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { ApiError, captureApiAuthority } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
+import { activeProjectDirectory } from "../services/project-directory"
 import {
   acknowledgeGap,
   dismissRsiEvents,
@@ -41,7 +42,8 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
     const e = item(),
       a = e.deploymentBefore,
       b = e.deploymentAfter
-    const pair = comparison() ?? (a && b ? { commitSha: b.commitSha, baseCommitSha: a.commitSha } : null)
+    const head = b?.commitSha ?? e.generationCommit
+    const pair = comparison() ?? (a && head ? { commitSha: head, baseCommitSha: a.commitSha } : null)
     return pair ? { ...e.scope, ...pair, authority: captureApiAuthority() } : null
   }, fetchRsiGenerationDiff)
   const preview = createMemo(() => {
@@ -211,7 +213,15 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             {t("rsi.lineage.title")}
           </Button>
         </Show>
-        <Button size="sm" variant="ghost" tone="neutral" onClick={() => void openConfigDialog("rsi")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          tone="neutral"
+          onClick={() => {
+            const dir = item().scope.scope === "project" ? activeProjectDirectory() : ""
+            void openConfigDialog(dir ? { tab: "rsi", projectDirectory: dir } : "rsi")
+          }}
+        >
           {t("rsi.bubble.open_genome")}
         </Button>
       </div>

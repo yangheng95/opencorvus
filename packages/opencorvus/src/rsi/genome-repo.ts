@@ -32,6 +32,7 @@ import {
   GenomeManifestSchema,
   GenomeMicroToolSpecSchema,
   GenomeRepositoryCorruptError,
+  RsiDomainError,
   RsiGenerationItemSchema,
   RsiPointerStateSchema,
   triggerLimits,
@@ -248,6 +249,12 @@ export function diffGenomeTrees(
   return patches.join("\n")
 }
 
+export function logicalAssetKey({ kind, key }: RsiChangedAssetRecord) {
+  if (kind === "micro_tool") return key.replace(/\.(json|ts)$/, "")
+  if (kind === "expert_squad" || kind === "skill") return key.split("/").slice(0, 2).join("/")
+  return key
+}
+
 export function computeChangedAssets(
   beforeTree: ReadonlyMap<string, string>,
   afterTree: ReadonlyMap<string, string>,
@@ -388,15 +395,7 @@ export function verifyGenomeSmokeBoot(input: {
   }
 
   {
-    const logicalAssets = new Set(
-      diffInfo.changed.map((item) =>
-        item.kind === "micro_tool"
-          ? item.key.replace(/\.(json|ts)$/, "")
-          : item.kind === "expert_squad"
-            ? item.key.split("/").slice(0, 2).join("/")
-            : item.key,
-      ),
-    )
+    const logicalAssets = new Set(diffInfo.changed.map(logicalAssetKey))
     if (logicalAssets.size > policy.max_changed_assets_per_cycle) {
       throw new GenomeSmokeBootError({
         scopeKey: input.scopeKey,
@@ -563,16 +562,9 @@ export function verifyGenomeSmokeBoot(input: {
 
   for (const [squadID, files] of expertSquadBundles.entries()) {
     try {
-      const resolved = validateGenomeExpertSquadBundle({ squadID, source: input.scope, files })
-      if (resolved.tier > input.manifest.tier) {
-        throw new GenomeSmokeBootError({
-          scopeKey: input.scopeKey,
-          code: "tier_exceeded",
-          message: `Expert Squad ${JSON.stringify(squadID)} requires Tier ${resolved.tier} but candidate declared Tier ${input.manifest.tier}`,
-        })
-      }
+      // Validate every bundle. computeChangedAssets already tiers changed bundles on both sides.
+      validateGenomeExpertSquadBundle({ squadID, source: input.scope, files })
     } catch (error) {
-      if (error instanceof GenomeSmokeBootError) throw error
       throw new GenomeSmokeBootError({
         scopeKey: input.scopeKey,
         code: "invalid_expert_squad",
@@ -885,6 +877,14 @@ export namespace GenomeRepository {
         .get(),
     )
     const baseCommitSha = input.baseCommitSha ?? genRow?.parent_commits[0] ?? "factory"
+    for (const sha of new Set([input.commitSha, baseCommitSha])) {
+      if (sha === "factory" || sha === genRow?.commit_sha || genRow?.parent_commits.includes(sha)) continue
+      const known = Database.use((db) => db.get(sql`
+        SELECT 1 FROM rsi_genome_generation WHERE scope_key=${scopeKey} AND commit_sha=${sha}
+        UNION ALL SELECT 1 FROM rsi_activation WHERE scope_key=${scopeKey} AND commit_sha=${sha} LIMIT 1
+      `))
+      if (!known) throw new RsiDomainError("generation_not_found", { scopeKey })
+    }
     const diffText = diffGenomeTrees(readTreeSync({ ...input, commitSha: baseCommitSha }), readTreeSync(input))
     return {
       baseCommitSha,

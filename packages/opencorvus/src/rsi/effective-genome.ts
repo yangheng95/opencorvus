@@ -330,6 +330,15 @@ export namespace EffectiveGenome {
     if (owner && replay && !options.ignoreAmbientPin) return replay
     const ambient = options.ignoreAmbientPin ? undefined : GenomeTreeCache.currentPin()
     const projectID = options.projectID === undefined ? currentProjectID() : options.projectID
+    if (GenomeTreeCache.isFactoryMode()) {
+      return compile(new Map(), new Map(), {
+        projectID,
+        globalCommit: "factory",
+        projectCommit: "factory",
+        modelFamily: normalizeModelFamily(options.catalogFamily),
+        factoryRevision: FactoryGenomeAssets.revision(),
+      })
+    }
     let pin = options.pin
     if (!pin && !options.sessionID && ambient && (options.projectID === undefined || ambient.projectID === projectID))
       pin = ambient
@@ -570,8 +579,9 @@ export namespace EffectiveGenome {
     if (!identity) throw new RsiDomainError("project_not_found")
     const genome = current({ projectID, ignoreAmbientPin: true })
     const { identity: pin, globalTree, projectTree } = genome
+    const content = genome.files.get(clean)
+    if (content === undefined) throw new RsiDomainError("invalid_genome", { affectedAssets: [clean] })
     const classified = describe(genome, clean)
-    const resolved = resolveText(clean, { projectID, pin })
     const scopeTree = input.scope === "project" ? projectTree : globalTree
     const baseCommit = input.scope === "project" ? pin.projectCommit : pin.globalCommit
     if (baseCommit !== identity.activeCommit) throw new RsiDomainError("genome_conflict")
@@ -583,9 +593,9 @@ export namespace EffectiveGenome {
       path: clean,
       kind: classified.kind,
       tier: classified.tier,
-      effectiveSource: resolved.source,
+      effectiveSource: genome.sources.get(clean),
       overriddenInScope: scopeTree.has(clean),
-      content: resolved.content,
+      content,
       factoryContent: GenomeTreeCache.factoryContent(clean),
     })
   }

@@ -59,7 +59,7 @@ export function developmentEvidence(input: {
  FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
  JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN rsi_friction_event e ON e.occurrence_id=j.value
  ${window ? sql`JOIN qualified_signals s ON s.id=e.id AND s.revision=r.id` : sql.empty()}
- WHERE r.scope_key=${key} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${Date.now()}
+ WHERE r.scope_key=${key} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${window?.throughMs ?? Date.now()}
  AND (${input.sessionID ?? null} IS NULL OR e.session_id=${input.sessionID ?? null})
  AND (${input.occurrenceID ?? null} IS NULL OR e.occurrence_id=${input.occurrenceID ?? null})
  AND (${input.projectID ?? null} IS NULL OR e.project_id=${input.projectID ?? null}) ORDER BY r.id LIMIT 20`,

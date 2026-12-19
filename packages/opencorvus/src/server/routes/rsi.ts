@@ -38,8 +38,11 @@ import { validator as validate } from "hono-openapi"
 import { RsiOperationStore as Store, type Command } from "@/rsi/operation-store"
 
 function resolveContextualProjectID(input?: { directory?: string; projectID?: string }): string | null {
+  if (input?.projectID !== undefined && !input.projectID.trim()) throw new RsiDomainError("project_identity_required")
   if (input?.projectID?.trim()) {
     const id = input.projectID.trim()
+    if (input.directory?.trim() && Project.findByRegisteredDirectory(input.directory.trim())?.project.id !== id)
+      throw new RsiDomainError("invalid_request")
     const known = Project.list().find((p) => p.id === id)
     if (known) return known.id
     const current = Instance.current()
@@ -51,6 +54,16 @@ function resolveContextualProjectID(input?: { directory?: string; projectID?: st
     return found ? found.project.id : null
   }
   return Instance.current()?.project?.id ?? null
+}
+
+function resolveAssetProjectID(query: { scope: "project" | "global"; directory?: string; projectID?: string }) {
+  if (query.scope === "global") {
+    if (query.projectID !== undefined) throw new RsiDomainError("invalid_request")
+    return null
+  }
+  const projectID = resolveContextualProjectID(query)
+  if (!projectID) throw new RsiDomainError("project_identity_required")
+  return projectID
 }
 
 function handleRsiDomainError(c: Context, err: unknown) {
@@ -222,13 +235,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID =
-            query.scope === "project"
-              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
-              : null
-          if (query.scope === "project" && !projectID) {
-            return c.json({ generations: [] })
-          }
+          const projectID = resolveAssetProjectID(query)
           const generations = await GenomeRepository.listGenerations({
             scope: query.scope,
             projectID,
@@ -259,10 +266,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID =
-            query.scope === "project"
-              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
-              : null
+          const projectID = resolveAssetProjectID(query)
           const diff = await GatewayRsiDaemon.generationDiff({
             scope: query.scope,
             directory: query.directory,
@@ -295,10 +299,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID =
-            query.scope === "project"
-              ? resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
-              : null
+          const projectID = resolveAssetProjectID(query)
+          await GenomeRepository.ensureInitialized({ scope: query.scope, projectID })
           return c.json(
             EffectiveGenome.readAssetContent({
               scope: query.scope,

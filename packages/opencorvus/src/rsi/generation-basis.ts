@@ -5,6 +5,7 @@ import { FactoryGenomeAssets } from "./factory-assets"
 import { InvariantVerifier } from "./invariant-verifier"
 import {
   computeChangedAssets,
+  logicalAssetKey,
   diffGenomeTrees,
   verifyGenomeSmokeBoot,
   buildDefaultVersionNotes,
@@ -23,6 +24,11 @@ import type { RsiChangedAssetRecord } from "./rsi.sql"
 export interface GenomeEdit {
   path: string
   content: string | null
+}
+export function assertToolPromptWrites(paths: string[], allowBuiltinToolEvolution?: boolean) {
+  if (allowBuiltinToolEvolution) return
+  const affectedAssets = paths.filter(FactoryGenomeAssets.isBuiltinToolPromptPath)
+  if (affectedAssets.length) throw new RsiDomainError("builtin_tool_evolution_disabled", { affectedAssets })
 }
 // A new micro-tool is one logical asset. Its descriptor determines the
 // companion path. The normal compiler validates both files before staging.
@@ -160,14 +166,10 @@ export function prepareCandidate(input: {
     const before = effective(active),
       after = effective(tree)
     const limits = input.limits ?? evolutionPolicy({ revision: 1, autoEvolveEnabled: false }, Infinity, before.policy)
-    if (!limits.allowBuiltinToolEvolution) {
-      const blocked = physical.changed
-        .filter((item) => item.action !== "deleted" && FactoryGenomeAssets.isBuiltinToolPromptPath(item.key))
-        .map((item) => item.key)
-      if (blocked.length) {
-        throw new RsiDomainError("builtin_tool_evolution_disabled", { affectedAssets: blocked })
-      }
-    }
+    assertToolPromptWrites(
+      physical.changed.filter((item) => item.action !== "deleted").map((item) => item.key),
+      limits.allowBuiltinToolEvolution,
+    )
     if (physical.changed.some((item) => item.key === "meta/policy.json"))
       assertPolicyNarrowing(before.policy, after.policy, limits)
     const behavior = computeChangedAssets(before.files, after.files)
@@ -205,16 +207,7 @@ export function prepareCandidate(input: {
       manifest,
       policy: before.policy,
     })
-    const count = (items: RsiChangedAssetRecord[]) =>
-      new Set(
-        items.map((item) =>
-          item.kind === "micro_tool"
-            ? item.key.replace(/\.(json|ts)$/, "")
-            : item.kind === "expert_squad"
-              ? item.key.split("/").slice(0, 2).join("/")
-              : item.key,
-        ),
-      ).size
+    const count = (items: RsiChangedAssetRecord[]) => new Set(items.map(logicalAssetKey)).size
     const logicalAssetCount = Math.max(count(physical.changed), count(behavior.changed))
     const netBytesDelta = Math.max(physical.netBytesDelta, behavior.netBytesDelta)
     if (logicalAssetCount > policy.max_changed_assets_per_cycle || netBytesDelta > policy.max_net_byte_growth)

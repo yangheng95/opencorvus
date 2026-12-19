@@ -205,7 +205,7 @@ export namespace GenomeTreeCache {
       return `factory:${factoryRevision()}:${projectID ?? "global"}`
     }
     const pin = currentPin()
-    if (pin && (pin.replayRunID || !projectID || !pin.projectID || pin.projectID === projectID)) {
+    if (pin && (pin.replayRunID || !projectID || pin.projectID === projectID)) {
       return `pin:${pin.replayRunID ?? "live"}:${pin.factoryRevision}:${pin.globalCommit}:${pin.projectID ?? "global"}:${pin.projectCommit}:${pin.modelFamily}`
     }
     const globalCommit = getPointerSync("global")?.activeCommit ?? "factory"

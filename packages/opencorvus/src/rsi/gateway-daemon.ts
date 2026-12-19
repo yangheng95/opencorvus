@@ -12,9 +12,9 @@ import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
-import { pointer } from "./operator-policy"
+import { evolutionPolicy, pointer } from "./operator-policy"
 import { assessAutoEvolutionTrigger, scheduleGatewayCuration } from "./learning-queue"
-import { FactoryGenomeAssets } from "./factory-assets"
+import { assertToolPromptWrites, manualAssetEdits } from "./generation-basis"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
 import { RsiEventFeed } from "./event-feed"
@@ -25,6 +25,8 @@ import { EffectiveGenome } from "./effective-genome"
 import { ensureGenomeExpertSquadBridge } from "./expert-squad-bridge"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import {
+  RsiAssetEditRequestSchema,
+  RsiQualificationSchema,
   RsiGenerationDiffResponseSchema,
   RsiOverviewResponseSchema,
   type RsiGenerationDiffResponse,
@@ -123,6 +125,8 @@ export namespace GatewayRsiDaemon {
     const { projectID, scopeKey } = ptr
     const policy = EffectiveGenome.resolveMetaPolicy({ projectID, ignoreAmbientPin: true })
     if (ptr.cycleCounter < policy.prune_every_n_cycles) return false
+    const operator = Database.use((db) => pointer(db, scopeKey))
+    if (!evolutionPolicy(operator.policy, operator.daily_micro, policy).allowedModules.includes("skill")) return false
     return SkillCrystallizer.listSkills({ projectID }).some(
       (s) => s.scopeKey === scopeKey && s.lifecycle === "prune_candidate",
     )
@@ -201,6 +205,7 @@ export namespace GatewayRsiDaemon {
       projectID: input?.projectID,
     })
     const projectID = resolvedProject?.id ?? null
+    if (input?.scope === "project" && !projectID) throw new RsiDomainError("project_identity_required")
     const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
     const globalTree = await GenomeRepository.readTree({
       scope: "global",
@@ -323,6 +328,7 @@ export namespace GatewayRsiDaemon {
       input.scope === "project"
         ? (resolveRegisteredProject({ directory: input.directory, projectID: input.projectID })?.id ?? null)
         : null
+    if (input.scope === "project" && !projectID) throw new RsiDomainError("project_identity_required")
     const diff = await GenomeRepository.diffCommit({
       scope: input.scope,
       projectID,
@@ -364,10 +370,27 @@ export namespace GatewayRsiDaemon {
     )
   }
   export async function submit(kind: string, request: Command, wait = false) {
-    if (request.scope === "project" && !request.projectID) throw new RsiDomainError("project_identity_required")
+    if (request.scope === "project" && !request.projectID?.trim()) throw new RsiDomainError("project_identity_required")
+    if (request.projectID && request.projectID !== request.projectID.trim()) throw new RsiDomainError("invalid_request")
     if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
     if (request.projectID) resolveRegisteredProject({ projectID: request.projectID })
     if (GenomeRepository.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
+    if (kind === "evolve") {
+      if (request.mode === "qualify") {
+        const qualification = RsiQualificationSchema.safeParse(request.qualification)
+        if (!qualification.success) throw new RsiDomainError("invalid_request")
+        EvalBank.validate(qualification.data.verifier)
+      } else if (request.qualification !== undefined) throw new RsiDomainError("invalid_request")
+      if (request.mode === "ablate" && !String(request.skillName ?? "").trim()) throw new RsiDomainError("invalid_request")
+      if (request.mode === "crystallize" && request.scope !== "project") throw new RsiDomainError("invalid_request")
+    }
+    if (kind === "skill") {
+      const source = request.source as { scopeKey: string } | undefined
+      if (request.action === "promote_global") {
+        if (request.scope !== "global" || !source?.scopeKey.startsWith("project:") || !source.scopeKey.slice(8).trim())
+          throw new RsiDomainError("invalid_request")
+      } else if (source) throw new RsiDomainError("invalid_request")
+    }
     ensureStarted()
     const { op, created } = Store.enqueue(
       kind,
@@ -384,21 +407,17 @@ export namespace GatewayRsiDaemon {
         : kind === "edit"
           ? (db) => {
               const current = pointer(db, request.expected.scopeKey)
-              const assetPath = String(request.path ?? "")
-              if (
-                request.content !== null &&
-                !current.policy.allowBuiltinToolEvolution &&
-                FactoryGenomeAssets.isBuiltinToolPromptPath(assetPath)
-              ) {
-                throw new RsiDomainError("builtin_tool_evolution_disabled", {
-                  affectedAssets: [assetPath],
-                })
-              }
+              const edits = manualAssetEdits(RsiAssetEditRequestSchema.parse(request))
+              assertToolPromptWrites(
+                edits.filter((edit) => edit.content !== null).map((edit) => edit.path),
+                current.policy.allowBuiltinToolEvolution,
+              )
             }
           : kind === "evolve" && request.automatic === true
-            ? (db) => {
+            ? (db, now) => {
                 const state = GenomeRepository.getPointerSync(request.scope, request.projectID)
                 const readiness = assessAutoEvolutionTrigger(db, request.expected.scopeKey, {
+                  now,
                   hasPruneCandidate: hasDuePruneCandidate(state),
                 })
                 if (!readiness.ready) {
@@ -415,11 +434,12 @@ export namespace GatewayRsiDaemon {
               }
             : undefined,
     )
-    if (created) {
-      if (wait) await resume(op)
-      else wake(op)
-    }
+    // A concurrent retry of a synchronous mutation must join the original owner.
+    if (wait && (op.state === "queued" || op.state === "running")) await resume(op)
+    else if (created) wake(op)
     const result = Store.get(op.id)
+    if (wait && ["queued", "running", "cancelling", "reconciling"].includes(result.state))
+      throw new RsiDomainError("lease_busy", { operationID: op.id, scopeKey: op.scope_key, correlationID: op.correlation_id })
     if (
       wait &&
       ["failed", "rejected", "conflict"].includes(result.state) &&

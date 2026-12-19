@@ -7,6 +7,7 @@ import {
   fetchRsiOverview,
   triggerRsiEvolution,
   updateRsiPolicy,
+  type RsiAssetKind,
   type RsiEvolveOutcome,
   type RsiEvolveResponse,
   type RsiOverviewResponse,
@@ -300,8 +301,15 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   const setLearning = (checked: boolean) =>
     runAction("toggle-auto", () => updateRsiPolicy({ ...identity(), autoEvolveEnabled: checked }))
 
-  const curate = (maxTier: RsiTier = 2) =>
-    runAction("curate", () => triggerRsiEvolution({ ...identity(), mode: "curate", maxTier }))
+  const curate = (maxTier: RsiTier = 2, targetModules?: RsiAssetKind[]) =>
+    runAction("curate", () =>
+      triggerRsiEvolution({
+        ...identity(),
+        mode: "curate",
+        maxTier,
+        ...(targetModules?.length ? { targetModules } : {}),
+      }),
+    )
 
   return {
     overviewState, readyData, activePointer, effectiveScope, setScope, refresh,

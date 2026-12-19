@@ -161,8 +161,10 @@ export namespace EvaluationPlan {
         // Both arms run the same deployment. Stability and task success are
         // separate observations. Only an independently proven workspace
         // transition can establish a reproducible failing example.
-        if (group.some((r) => r.state !== base[0]?.state)) flaky = true
-        else if (base[0]?.state === "fail") {
+        if (group.some((r) => r.state !== base[0]?.state)) {
+          EvalBank.quarantine(db, capsule.id)
+          flaky = true
+        } else if (base[0]?.state === "fail") {
           const proof = capsule.transition
           if (
             !proof?.success.pass ||

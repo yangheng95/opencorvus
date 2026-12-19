@@ -650,6 +650,26 @@ export default function RsiGenomePanel() {
     )
       return reviewLatest(asset)
     try {
+      let extraEdits: Array<{ path: string; content: string | null }> | undefined
+      if (restore) {
+        if (asset.kind === "micro_tool") {
+          const companion = asset.path.endsWith(".json")
+            ? asset.path.replace(/\.json$/, ".ts")
+            : asset.path.endsWith(".ts")
+              ? asset.path.replace(/\.ts$/, ".json")
+              : null
+          if (companion) extraEdits = [{ path: companion, content: null }]
+        } else if (asset.kind === "expert_squad") {
+          const parts = asset.path.split("/")
+          if (parts[0] === "expert-squads" && parts[1] && parts[2] === "expert-squad.jsonc") {
+            const prefix = `expert-squads/${parts[1]}/`
+            const siblings = (readyData()?.assets ?? [])
+              .filter((entry) => entry.overriddenInScope && entry.path.startsWith(prefix) && entry.path !== asset.path)
+              .map((entry) => ({ path: entry.path, content: null as string | null }))
+            if (siblings.length > 0) extraEdits = siblings
+          }
+        }
+      }
       const op = await editRsiAsset({
         scope: asset.scope,
         projectID: request.projectID,
@@ -657,6 +677,7 @@ export default function RsiGenomePanel() {
         authority: { revision: request.authorityRevision },
         path: asset.path,
         content: restore ? null : assetDraftContent(),
+        ...(extraEdits ? { extraEdits } : {}),
         title: restore ? t("rsi.assets.default_restore_title", { path: asset.path }) : assetCommitTitle().trim(),
       })
       if (request.requestSequence === assetRequestSeq) {
@@ -769,7 +790,10 @@ export default function RsiGenomePanel() {
               tone="neutral"
               disabled={Boolean(busyAction())}
               data-ui="rsi-trigger-curate"
-              onClick={() => void curate(maxTier())}
+              onClick={() => {
+                const mods = selectedModules()
+                void curate(maxTier(), mods.length < ALL_MODULES.length ? mods : undefined)
+              }}
             >
               <Icon name="check" size="compact" />
               <span>{t("rsi.action.curate")}</span>
@@ -1272,44 +1296,46 @@ export default function RsiGenomePanel() {
                     })}
                     align="center"
                     actions={
-                      <div class="rsi-genome-inline-control rsi-budget-control">
-                        <TextField.Root size="sm" class="rsi-budget-input" invalid={budgetValue() === undefined}>
-                          <TextField.Input
-                            inputMode="decimal"
-                            disabled={busyAction() === "save-budget"}
-                            value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
-                            aria-label={t("rsi.policy.daily_budget_label")}
-                            onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
-                          />
-                          <Show when={budgetValue() === undefined}>
-                            <TextField.ErrorMessage role="alert">
-                              {t("rsi.policy.invalid_budget")}
-                            </TextField.ErrorMessage>
-                          </Show>
-                        </TextField.Root>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          tone="neutral"
-                          disabled={Boolean(busyAction()) || budgetValue() === undefined}
-                          data-ui="rsi-save-budget"
-                          onClick={() =>
-                            void runAction("save-budget", async () => {
-                              const key = budgetKey()
-                              const parsed = budgetValue()
-                              if (parsed === undefined) return
-                              await updateRsiPolicy({
-                                ...identity(effectiveScope()),
-                                dailyBudgetUsd: parsed,
+                      <div class="rsi-trigger-controls">
+                        <div class="rsi-genome-inline-control rsi-budget-control">
+                          <TextField.Root size="sm" class="rsi-budget-input" invalid={budgetValue() === undefined}>
+                            <TextField.Input
+                              inputMode="decimal"
+                              disabled={busyAction() === "save-budget"}
+                              value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
+                              aria-label={t("rsi.policy.daily_budget_label")}
+                              onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
+                            />
+                          </TextField.Root>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            tone="neutral"
+                            disabled={Boolean(busyAction()) || budgetValue() === undefined}
+                            data-ui="rsi-save-budget"
+                            onClick={() =>
+                              void runAction("save-budget", async () => {
+                                const key = budgetKey()
+                                const parsed = budgetValue()
+                                if (parsed === undefined) return
+                                await updateRsiPolicy({
+                                  ...identity(effectiveScope()),
+                                  dailyBudgetUsd: parsed,
+                                })
+                                setBudget(key, undefined)
+                                return t("rsi.policy.saved")
                               })
-                              setBudget(key, undefined)
-                              return t("rsi.policy.saved")
-                            })
-                          }
-                        >
-                          {t("common.save")}
-                        </Button>
+                            }
+                          >
+                            {t("common.save")}
+                          </Button>
+                        </div>
+                        <Show when={budgetValue() === undefined}>
+                          <span class="rsi-qualify-error" role="alert">
+                            {t("rsi.policy.invalid_budget")}
+                          </span>
+                        </Show>
                       </div>
                     }
                   />
@@ -1960,116 +1986,133 @@ export default function RsiGenomePanel() {
                                 : null
                             }
                           >
-                            {(asset) => (
-                              <>
-                                <div class="rsi-genome-drawer-head">
-                                  <div class="rsi-genome-item-title">
-                                    <code>{asset().path}</code>
-                                    <Badge tone={tierTone(asset().tier)}>{tierLabel(asset().tier)}</Badge>
-                                    <Badge tone={asset().effectiveSource === "factory" ? "neutral" : "accent"}>
-                                      {assetSourceLabel(asset().effectiveSource)}
-                                    </Badge>
+                            {(asset) => {
+                              const protectedBuiltinPrompt = () =>
+                                !pointer().allowBuiltinToolEvolution &&
+                                /(?:^|\/)prompts\/tools\/[^/]+\.txt$/.test(asset().path)
+                              return (
+                                <>
+                                  <div class="rsi-genome-drawer-head">
+                                    <div class="rsi-genome-item-title">
+                                      <code>{asset().path}</code>
+                                      <Badge tone={tierTone(asset().tier)}>{tierLabel(asset().tier)}</Badge>
+                                      <Badge tone={asset().effectiveSource === "factory" ? "neutral" : "accent"}>
+                                        {assetSourceLabel(asset().effectiveSource)}
+                                      </Badge>
+                                    </div>
+                                    <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={closeEditor}>
+                                      {t("common.close")}
+                                    </Button>
                                   </div>
-                                  <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={closeEditor}>
-                                    {t("common.close")}
-                                  </Button>
-                                </div>
 
-                                <TextField.Root size="sm">
-                                  <TextField.Input
+                                  <Show when={protectedBuiltinPrompt()}>
+                                    <Feedback tone="warning" data-ui="rsi-builtin-editor-protected">
+                                      {t("rsi.reason.builtinToolDisabled")}
+                                    </Feedback>
+                                  </Show>
+
+                                  <TextField.Root size="sm">
+                                    <TextField.Input
+                                      disabled={!!saving() || protectedBuiltinPrompt()}
+                                      value={assetCommitTitle()}
+                                      aria-label={t("rsi.assets.commit_title_label")}
+                                      placeholder={t("rsi.assets.commit_title_label")}
+                                      onInput={(e) => {
+                                        setAssetCommitTitle(e.currentTarget.value)
+                                        rememberDraft(asset())
+                                      }}
+                                    />
+                                  </TextField.Root>
+
+                                  <textarea
                                     disabled={!!saving()}
-                                    value={assetCommitTitle()}
-                                    aria-label={t("rsi.assets.commit_title_label")}
-                                    placeholder={t("rsi.assets.commit_title_label")}
+                                    readOnly={protectedBuiltinPrompt()}
+                                    class="rsi-genome-textarea"
+                                    aria-label={asset().path}
+                                    value={assetDraftContent()}
                                     onInput={(e) => {
-                                      setAssetCommitTitle(e.currentTarget.value)
+                                      if (protectedBuiltinPrompt()) return
+                                      setAssetDraftContent(e.currentTarget.value)
                                       rememberDraft(asset())
                                     }}
                                   />
-                                </TextField.Root>
 
-                                <textarea
-                                  disabled={!!saving()}
-                                  class="rsi-genome-textarea"
-                                  aria-label={asset().path}
-                                  value={assetDraftContent()}
-                                  onInput={(e) => {
-                                    setAssetDraftContent(e.currentTarget.value)
-                                    rememberDraft(asset())
-                                  }}
-                                />
-
-                                <Show when={conflict()}>
-                                  {(latest) => (
-                                    <div class="rsi-genome-drawer">
-                                      <Feedback tone="warning">{t("rsi.draft.conflict")}</Feedback>
-                                      <strong>
-                                        {t("rsi.draft.current")} · {shortSha(latest().baseCommit)}
-                                      </strong>
-                                      <pre class="rsi-genome-code-block">{latest().content}</pre>
-                                      <pre class="rsi-genome-code-block">
-                                        {createTwoFilesPatch(
-                                          t("rsi.draft.base"),
-                                          t("rsi.draft.current"),
-                                          asset().content,
-                                          latest().content,
-                                        )}
-                                      </pre>
-                                      <pre class="rsi-genome-code-block">
-                                        {createTwoFilesPatch(
-                                          t("rsi.draft.base"),
-                                          t("rsi.draft.mine"),
-                                          asset().content,
-                                          assetDraftContent(),
-                                        )}
-                                      </pre>
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        tone="neutral"
-                                        onClick={() => {
-                                          const asset = latest()
-                                          editorView = view(++assetRequestSeq)
-                                          setAssetState({ status: "ready", asset })
-                                          setConflict()
-                                          rememberDraft(asset)
-                                        }}
-                                      >
-                                        {t("rsi.draft.reviewed")}
-                                      </Button>
-                                    </div>
-                                  )}
-                                </Show>
-                                <div class="rsi-genome-item-actions">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="solid"
-                                    tone="accent"
-                                    disabled={
-                                      !!busyAction() || !!conflict() || !!saving() || !assetCommitTitle().trim()
-                                    }
-                                    data-ui="rsi-commit-asset"
-                                    onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}
-                                  >
-                                    {t("rsi.assets.commit_override")}
-                                  </Button>
-
-                                  <Show when={asset().overriddenInScope}>
+                                  <Show when={conflict()}>
+                                    {(latest) => (
+                                      <div class="rsi-genome-drawer">
+                                        <Feedback tone="warning">{t("rsi.draft.conflict")}</Feedback>
+                                        <strong>
+                                          {t("rsi.draft.current")} · {shortSha(latest().baseCommit)}
+                                        </strong>
+                                        <pre class="rsi-genome-code-block">{latest().content}</pre>
+                                        <pre class="rsi-genome-code-block">
+                                          {createTwoFilesPatch(
+                                            t("rsi.draft.base"),
+                                            t("rsi.draft.current"),
+                                            asset().content,
+                                            latest().content,
+                                          )}
+                                        </pre>
+                                        <pre class="rsi-genome-code-block">
+                                          {createTwoFilesPatch(
+                                            t("rsi.draft.base"),
+                                            t("rsi.draft.mine"),
+                                            asset().content,
+                                            assetDraftContent(),
+                                          )}
+                                        </pre>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          tone="neutral"
+                                          onClick={() => {
+                                            const asset = latest()
+                                            editorView = view(++assetRequestSeq)
+                                            setAssetState({ status: "ready", asset })
+                                            setConflict()
+                                            rememberDraft(asset)
+                                          }}
+                                        >
+                                          {t("rsi.draft.reviewed")}
+                                        </Button>
+                                      </div>
+                                    )}
+                                  </Show>
+                                  <div class="rsi-genome-item-actions">
                                     <Button
                                       type="button"
                                       size="sm"
-                                      variant="outline"
-                                      tone="neutral"
-                                      disabled={!!busyAction() || !!saving() || !!conflict()}
-                                      onClick={() => void runAction("reset-asset", () => saveAsset(asset(), true))}
+                                      variant="solid"
+                                      tone="accent"
+                                      disabled={
+                                        !!busyAction() ||
+                                        !!conflict() ||
+                                        !!saving() ||
+                                        protectedBuiltinPrompt() ||
+                                        !assetCommitTitle().trim()
+                                      }
+                                      data-ui="rsi-commit-asset"
+                                      onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}
                                     >
-                                      {t("rsi.assets.restore_lower")}
+                                      {t("rsi.assets.commit_override")}
                                     </Button>
-                                  </Show>
-                                </div>
-                              </>
-                            )}
+
+                                    <Show when={asset().overriddenInScope}>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        tone="neutral"
+                                        disabled={!!busyAction() || !!saving() || !!conflict()}
+                                        onClick={() => void runAction("reset-asset", () => saveAsset(asset(), true))}
+                                      >
+                                        {t("rsi.assets.restore_lower")}
+                                      </Button>
+                                    </Show>
+                                  </div>
+                                </>
+                              )
+                            }}
                           </Show>
                         </div>
                       </Show>
@@ -2287,7 +2330,7 @@ export default function RsiGenomePanel() {
                                       </code>
                                     </Show>
                                     <Show when={entry.costUsd > 0}>
-                                      <span>{`$${entry.costUsd.toLocaleString(localeTag(), { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`}</span>
+                                      <span>{usd().format(entry.costUsd)}</span>
                                     </Show>
                                     <Show when={Object.keys(entry.details ?? {}).length > 0}>
                                       <Button

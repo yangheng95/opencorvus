@@ -398,28 +398,20 @@ export namespace RsiRuntimeCurator {
     const mode: "crystallize" | "evolve" | "prune" =
       input.scope === "global" && rawDecision.mode === "crystallize" ? "evolve" : rawDecision.mode
 
-    const requestedModules =
-      input.scope === "global" && rawDecision.mode === "crystallize" && !rawDecision.targetModules?.length
-        ? (["skill"] as RsiAssetKind[])
-        : rawDecision.targetModules
-
-    let targetModules: RsiAssetKind[] | undefined
-    if (mode === "evolve" && requestedModules?.length) {
-      const allowed = requestedModules.filter((m) => limits.allowedModules.includes(m))
-      if (!allowed.length) {
-        return {
-          action: "noop",
-          reasonCode: "curated_noop",
-          summary: "Curated target modules are disallowed by active operator or meta policy.",
-          digest: digest.summary,
-        }
-      }
-      targetModules = [...new Set(allowed)]
-    } else if (mode === "crystallize" && !limits.allowedModules.includes("skill") && !limits.allowedModules.includes("micro_tool")) {
+    const effectiveTier = Math.min(input.maxTier, rawDecision.recommendedTier ?? input.maxTier) as RsiTier
+    const targetModules = limits.allowedModules.filter((kind) => {
+      if (rawDecision.targetModules && !rawDecision.targetModules.includes(kind)) return false
+      if (mode === "prune") return kind === "skill"
+      if (rawDecision.mode === "crystallize") return kind === "skill" || kind === "micro_tool"
+      if (kind === "meta") return effectiveTier === 4
+      if (kind === "expert_squad" || kind === "hook") return effectiveTier >= 2
+      return true
+    })
+    if (!targetModules.length) {
       return {
         action: "noop",
         reasonCode: "curated_noop",
-        summary: "Skill crystallization is disallowed by active operator module policy.",
+        summary: "No requested modules are eligible for this mode, tier and policy.",
         digest: digest.summary,
       }
     }
@@ -429,7 +421,6 @@ export namespace RsiRuntimeCurator {
       ...digest.evidence.map((e) => e.fingerprint),
     ])
     const focusFingerprints = rawDecision.focusFingerprints?.filter((fp) => knownFingerprints.has(fp))
-    const effectiveTier = Math.max(1, Math.min(input.maxTier, rawDecision.recommendedTier ?? input.maxTier)) as RsiTier
 
     const curation = RsiCurationBriefSchema.parse({
       curationOperationID: input.operationID,
@@ -447,7 +438,7 @@ export namespace RsiRuntimeCurator {
       action: "request_evolution",
       mode,
       maxTier: effectiveTier,
-      ...(targetModules ? { targetModules } : {}),
+      targetModules,
       curation,
       digest: digest.summary,
     }
