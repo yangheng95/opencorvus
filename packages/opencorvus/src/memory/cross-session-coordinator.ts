@@ -3,6 +3,7 @@ import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Event as EngineEvent } from "@/engine/model"
 import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
+import { Project } from "@/project/project"
 import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
@@ -97,6 +98,7 @@ export namespace CrossSessionMemoryCoordinator {
     abort?: AbortSignal
   }): Promise<SyncResult> {
     const projectID = input?.projectID ?? Instance.project.id
+    if (Project.isReplay(projectID)) throw new Error("Cross-session memory requires a registered project")
     return withKeyedLock(
       syncLocks,
       projectID,
@@ -139,6 +141,7 @@ export namespace CrossSessionMemoryCoordinator {
     sessionID?: string
     excludeSessionID?: string
   }): void {
+    if (Project.isReplay(input.projectID)) return
     const existing = scheduledSyncs.get(input.projectID)
     if (existing) {
       existing.again = true
@@ -260,6 +263,7 @@ export namespace CrossSessionMemoryCoordinator {
   }
 
   export function init(): void {
+    if (Project.isReplay(Instance.project.id)) return
     const state = lifecycle()
     if (state.unsub) return
     const directory = Instance.directory

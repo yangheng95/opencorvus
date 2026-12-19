@@ -1,4 +1,6 @@
 import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
+import { memoryDirectory, memorySession } from "../../src/memory/global-source"
+import { GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { rsiProject } from "./project"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -260,6 +262,17 @@ test("the global ledger and mission list page only registered projects, while ev
     db.run(sql`UPDATE project SET replay_run_id=${run.id} WHERE id=${other.projectID}`)
     db.run(sql`UPDATE rsi_capsule_run SET state='running',session_id=${other.id} WHERE id=${run.id}`)
   })
+  Database.immediateTransaction((db) => {
+    db.run(sql`UPDATE session SET time_updated=${Date.now() + 10000} WHERE id=${first.id}`)
+    db.run(sql`UPDATE session SET time_updated=${Date.now() + 20000} WHERE id=${other.id}`)
+  })
+  expect(Database.use((db) => memorySession(db)?.id)).toBe(first.id)
+  expect(memoryDirectory()).toBe(ordinary.path)
+  const note = { content: "Prefer concise summaries", sourceProjectID: first.projectID, sourceSessionID: first.id }
+  expect(GlobalUserMemory.addNote(note)).toMatchObject(note)
+  expect(() =>
+    GlobalUserMemory.addNote({ ...note, sourceSessionID: other.id, sourceProjectID: other.projectID }),
+  ).toThrow("Global memory requires a live session in its registered project")
   const rows = await listWorkLedger({ search: "mission" })
   expect(rows.rows.filter((x) => x.kind === "mission").map((x) => x.id)).toEqual([first.missionID])
   const ids: string[] = []

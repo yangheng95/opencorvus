@@ -7,7 +7,8 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { ImplicitProject } from "@/project/implicit-project"
 import { Instance } from "@/project/instance"
-import { ProjectTable, registeredProject } from "@/project/project.sql"
+import { memoryDirectory } from "./global-source"
+import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
 import type { Provider } from "@/provider/provider"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, SessionTable } from "@/session/session.sql"
@@ -516,6 +517,7 @@ function collectWelcomeEvidence(
       .from(MemoryRolloutSummaryTable)
       .where(
         and(
+          belongsToRegisteredProject(MemoryRolloutSummaryTable.project_id),
           eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
           sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
         ),
@@ -535,6 +537,7 @@ function collectWelcomeEvidence(
       .where(
         and(
           isNull(SessionTable.parent_id),
+          belongsToRegisteredProject(SessionTable.project_id),
           sql`${SessionTable.kind} IN ('assistant', 'root', 'mission')`,
           sessionNotDeletedSql(SessionTable.id),
         ),
@@ -663,41 +666,6 @@ function parseStoredSuggestions(raw: unknown): WelcomeSuggestionItem[] {
     if (parsed.success) out.push(parsed.data)
   }
   return out
-}
-
-function resolveExecutionInstanceDirectory(preferredDirectory?: string | null, sessionID?: string): string | undefined {
-  if (preferredDirectory) return preferredDirectory
-  try {
-    return Instance.directory
-  } catch {
-    // Outside an active Instance context (e.g. /global/welcome-suggestions).
-  }
-  return Database.use((db) => {
-    if (sessionID) {
-      const s = db
-        .select({ directory: SessionTable.directory })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, sessionID))
-        .get()
-      if (s?.directory) return s.directory
-    }
-    const latestSession = db
-      .select({ directory: SessionTable.directory })
-      .from(SessionTable)
-      .where(sessionNotDeletedSql(SessionTable.id))
-      .orderBy(desc(SessionTable.time_updated))
-      .limit(1)
-      .get()
-    if (latestSession?.directory) return latestSession.directory
-    const latestProject = db
-      .select({ worktree: ProjectTable.worktree })
-      .from(ProjectTable)
-      .where(registeredProject)
-      .orderBy(desc(ProjectTable.time_updated))
-      .limit(1)
-      .get()
-    return latestProject?.worktree
-  })
 }
 
 export namespace WelcomeSuggestions {
@@ -949,7 +917,7 @@ export namespace WelcomeSuggestions {
           }
 
           if (!hasActiveInstance) {
-            const execDir = resolveExecutionInstanceDirectory(resolved.directory, evidence.ownerSessionID)
+            const execDir = resolved.directory ?? memoryDirectory(evidence.ownerSessionID)
             if (!execDir) {
               releaseWithFailure()
               return get({ directory: input?.directory, locale, launchMode: input?.launchMode })

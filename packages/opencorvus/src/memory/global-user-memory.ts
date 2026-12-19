@@ -5,7 +5,8 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
-import { ProjectTable, registeredProject } from "@/project/project.sql"
+import { memoryDirectory, memorySession } from "./global-source"
+import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
 import type { Provider } from "@/provider/provider"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionTable } from "@/session/session.sql"
@@ -159,6 +160,7 @@ function collectActiveGlobalSources(db: Database.TxOrDb) {
   const notes = db
     .select()
     .from(GlobalUserMemoryNoteTable)
+    .where(sql`${GlobalUserMemoryNoteTable.source_project_id} IS NULL OR ${belongsToRegisteredProject(GlobalUserMemoryNoteTable.source_project_id)}`)
     .orderBy(asc(GlobalUserMemoryNoteTable.time_created), asc(GlobalUserMemoryNoteTable.id))
     .all()
   for (const note of notes) {
@@ -183,6 +185,7 @@ function collectActiveGlobalSources(db: Database.TxOrDb) {
     .from(summary)
     .innerJoin(SessionTable, and(eq(SessionTable.id, summary.session_id), eq(SessionTable.project_id, summary.project_id)))
     .where(and(
+      belongsToRegisteredProject(summary.project_id),
       inArray(summary.extraction_status, ["ready", "noop"]),
       sql`json_array_length(${summary.global_preference_signals}) > 0`,
       sessionNotDeletedSql(summary.session_id),
@@ -245,13 +248,7 @@ function parseGlobalCandidate(rawText: string): z.infer<typeof GlobalCandidateSc
 
 function resolveFallbackOwnerSessionID(): { sessionID: string; taskID?: string } | undefined {
   return Database.use((db) => {
-    const latestSession = db
-      .select({ id: SessionTable.id })
-      .from(SessionTable)
-      .where(sessionNotDeletedSql(SessionTable.id))
-      .orderBy(desc(SessionTable.time_updated))
-      .limit(1)
-      .get()
+    const latestSession = memorySession(db)
     if (!latestSession) return undefined
     const task = db
       .select({ id: EngineTaskTable.id })
@@ -425,6 +422,12 @@ export namespace GlobalUserMemory {
     const id = Identifier.ascending("memory")
     const now = Date.now()
     Database.immediateTransaction((db) => {
+      const owner = input.sourceSessionID ? memorySession(db, input.sourceSessionID) : undefined
+      if (input.sourceSessionID && (!owner || (input.sourceProjectID && owner.projectID !== input.sourceProjectID)))
+        throw new Error("Global memory requires a live session in its registered project")
+      if (input.sourceProjectID && !owner && !db.select({ id: ProjectTable.id }).from(ProjectTable)
+        .where(and(eq(ProjectTable.id, input.sourceProjectID), registeredProject)).get())
+        throw new Error("Global memory requires a registered project")
       ensureEnvelopeInTransaction(db)
       db.insert(GlobalUserMemoryNoteTable)
         .values({
@@ -460,40 +463,6 @@ export namespace GlobalUserMemory {
     })
   }
 
-  function resolveGlobalInstanceDirectory(sessionID?: string): string | undefined {
-    try {
-      return Instance.directory
-    } catch {
-      // Running outside an Instance context (e.g. /global/user-memory/* HTTP routes).
-    }
-    return Database.use((db) => {
-      if (sessionID) {
-        const s = db
-          .select({ directory: SessionTable.directory })
-          .from(SessionTable)
-          .where(eq(SessionTable.id, sessionID))
-          .get()
-        if (s?.directory) return s.directory
-      }
-      const latestSession = db
-        .select({ directory: SessionTable.directory })
-        .from(SessionTable)
-        .where(sessionNotDeletedSql(SessionTable.id))
-        .orderBy(desc(SessionTable.time_updated))
-        .limit(1)
-        .get()
-      if (latestSession?.directory) return latestSession.directory
-      const latestProject = db
-        .select({ worktree: ProjectTable.worktree })
-        .from(ProjectTable)
-        .where(registeredProject)
-        .orderBy(desc(ProjectTable.time_updated))
-        .limit(1)
-        .get()
-      return latestProject?.worktree
-    })
-  }
-
   export async function organize(input?: {
     sessionID?: string
     taskID?: string
@@ -507,7 +476,7 @@ export namespace GlobalUserMemory {
       hasActiveInstance = false
     }
     if (!hasActiveInstance) {
-      const directory = resolveGlobalInstanceDirectory(input?.sessionID)
+      const directory = memoryDirectory(input?.sessionID)
       if (!directory) {
         const snap = read()
         return { status: snap.pendingChanges > 0 ? "unavailable" : "idle", revision: snap.revision }
