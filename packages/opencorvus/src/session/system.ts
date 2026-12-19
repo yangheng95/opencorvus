@@ -4,7 +4,7 @@ import os from "os"
 import { asSchema, jsonSchema, type Tool as AITool } from "ai"
 import z from "zod"
 import { Instance } from "../project/instance"
-import { ProjectInstanceContext } from "../project/instance-context"
+import { ProjectInstanceContext, ProjectReplayContext } from "../project/instance-context"
 import { createInstanceState } from "../project/instance-state"
 import { MemoryInjection } from "@/memory/injection"
 import { InstructionPrompt } from "./instruction"
@@ -307,6 +307,9 @@ export namespace SystemPrompt {
       `<env>`,
       `  Working directory: ${Instance.directory}`,
       `  Workspace root folder: ${Instance.worktree}`,
+      ...(ProjectReplayContext.current() ? [
+        "  Isolated workspace: edits are collected directly from the working tree. Git metadata is read-only. Network access and host escalation are unavailable, including for retries.",
+      ] : []),
       `  Is directory a git repo: ${Project.isGitRepo(Instance.directory) ? "yes" : "no"}`,
       `  Platform: ${platform} (${arch})`,
       `  Hostname: ${hostname}`,

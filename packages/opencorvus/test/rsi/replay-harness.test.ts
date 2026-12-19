@@ -2,10 +2,51 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../../src/project/instance"
+import { ProjectReplayContext } from "../../src/project/instance-context"
+import { PermissionAuthority } from "../../src/permission/authority"
+import { Session } from "../../src/session"
 import { Snapshot } from "../../src/snapshot"
 import { ReplayHarness } from "../../src/rsi/replay-harness"
 import { verifyWorkspace } from "../../src/rsi/verifiers/workspace"
 import { rsiProject } from "./project"
+
+test("isolated replay settles host escalation as a durable denial and keeps workspace execution available", async () => {
+  await using project = await rsiProject("permission boundary")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant" })
+      const invocation = {
+        projectID: Instance.project.id,
+        sessionID: session.id,
+        messageID: "msg_workspace",
+        providerKind: "builtin" as const,
+        providerID: "builtin",
+        toolName: "bash",
+      }
+      const args = { command: "echo ready", description: "Print the workspace readiness marker" }
+      await ProjectReplayContext.provide(Instance.worktree, crypto.randomUUID(), async () => {
+        await expect(
+          PermissionAuthority.authorizeAndExecute({
+            ...invocation,
+            toolCallID: "call_host",
+            args: { ...args, sandbox_permissions: "require_escalated", justification: "Request host execution" },
+          }, async () => "host"),
+        ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+        const allowed = await PermissionAuthority.authorizeAndExecute(
+          { ...invocation, toolCallID: "call_workspace", args },
+          async () => "workspace",
+        )
+        expect(allowed).toBe("workspace")
+      })
+      const history = await PermissionAuthority.history()
+      expect(history.find((row) => row.event_type === "denied")).toMatchObject({
+        actor_id: "replay-sandbox-policy",
+        decision_scope: "invocation",
+      })
+    },
+  })
+}, 30000)
 
 test("two isolated indexes materialize one durable tree and check the edited artifact", async () => {
   await using project = await rsiProject("materialize")

@@ -1044,7 +1044,13 @@ export namespace PermissionAuthority {
     if (rule.decision === "deny") return {
       event_type: "denied", actor_id: "permission-rule-policy", decision_scope: "invocation", reason: rule.reason,
     } as const
-    if (policy.escalationRequiresApproval) return
+    if (policy.escalationRequiresApproval) {
+      if (Sandbox.replayRoot()) return {
+        event_type: "denied", actor_id: "replay-sandbox-policy", decision_scope: "invocation",
+        reason: "Host execution is unavailable in an isolated replay. Workspace files remain writable and Git metadata is read-only.",
+      } as const
+      return
+    }
     if (mode === "full_access") return { event_type: "allowed_once", actor_id: "full-access-policy" } as const
     if (rule.decision === "allow") return {
       event_type: "allowed_once", actor_id: "permission-rule-policy", decision_scope: "invocation", reason: rule.reason,
