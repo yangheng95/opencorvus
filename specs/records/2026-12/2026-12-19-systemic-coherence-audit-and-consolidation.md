@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-19
 - **基线提交**：`1e72b3106`（四路只读 Astra 审计起止 `cb57ec179` → `edd3d843a`，主代理于 `1e72b3106` 复核落盘）
-- **状态**：实施中（Wave 1–5 逐波次实施、独立验收与选择性提交推送）
+- **状态**：已完成（Wave 1–5 全部完成独立验收与选择性提交；第 3 节延后收敛边界留档跟踪）
 
 ---
 
@@ -139,7 +139,7 @@
 以下经审计确认的问题因直接落在并行活跃文件或涉及历史持久化数据/产品决策，不在 Wave 1–5 中硬改，明确留档跟踪：
 
 1. **并行 RSI 边界 (`[parallel-dirty]`)**：`S1-P1-03`（`engine/task-root-fact-store.ts` / `control-lease.ts` 激活登记收敛）、`S2-P1-10`（`prompt-catalog.ts` 与 `session/system.ts` / `rsi/effective-genome.ts` 提示词解析统一）、`S3-P1-08`（`src/rsi/index.ts` 测试聚合文件移除）、`S3-P2-03`（`routes/rsi.ts` 校验器与统一错误架构融合）、`S4-P1-02`（RSI 事件流并入工作台账统一通道）、`S4-P1-03`（RSI 概览单源写入）、`S4-P2-06`（42 个 RSI 候选死 i18n 键与 14 个非 RSI 键同步在 `en-US.json`/`zh-CN.json` 无冲突时清理）。
-2. **并行 Right Dock 文档升级边界 (`[parallel-dirty]`)**：`S4-P1-01` & `S4-P1-04`（`main.tsx` 中 `3507-3537` 与 `3730-3760` 重复 `createEffect` 删除、右侧栏项目持久化控制器从 `main.tsx` 完整抽离）、`styles/surfaces/settings.css` 重复规则。
+2. **原并行 Right Dock 边界已于 Wave 4 收敛**：`S4-P1-01`（右侧栏项目持久化控制器抽离）、`S4-P1-04`（`main.tsx` 重复演化侧栏 `createEffect` 删除）与 `styles/surfaces/settings.css` 重复规则已在 Wave 4 窗口内随原并行改动干净合入后一并完成收敛。
 3. **需独立数据迁移与产品裁决项**：`S1-P1-05`（旧库重建精确身份识别）、`S1-P1-06`（`control_account`、`session_share`、`memory_embedding`、`quick_note`、`engine_progress_snapshot` 物理表退役与导出方案）、`S1-P1-09`（冻结 `OCV2` v1 不可变基线 DDL 资产）、`S2-P1-09`（语义记忆与 `.opencorvus/MEMORY.md` 双写产品语义）、`S3-P1-05`（公开接口 `task.inject` 外部消费者核查后正式退役）。
 
 ---
@@ -228,4 +228,15 @@
     1. 英文浅色：打开右侧栏 → 审阅 `Git` → 抽屉准确展示 `Commit staged changes only` → 仅提交已暂存 `app.ts`（`Committed 841ce26.`），实测 `git show --name-only HEAD` 仅含 `app.ts` 且 `README.md` 保持未暂存；
     2. 英文浅色：剩余未暂存 `README.md` 自动切至 `Commit all changes` → 点击 `Commit & Push`（指向不可达 `origin`）→ 实页严格呈现四态分离：`Committed locally, but push failed (68e2d26)` + 可展开错误详情 + `Push` 重试按钮，且 `git log` 确认本地提交 `68e2d26` 保留、工作区干净；
     3. 中文深色：审阅 `Git 工作区` 提交抽屉（`提交全部更改` / `AI 生成说明` / `提交` / `提交并推送`）与右侧栏浏览器标签页（`嵌入预览` / `实时 Chromium`）双语本地化与暗色令牌均无截断、错位或溢出；页面异常 0、控制台与网络非预期异常 0（唯一 HTTP 500 为主动构造不可达远端的 `/vcs/push` 负向探针）。
-  - 严格按并行边界拆块暂存，对 4 份共享活跃文件（`App.tsx`、`main.tsx`、`BrowserDockLive.tsx`、`inspector.css`）仅纳入 Wave 4 对应差异块，不混入任何并行改动。
+  - **提交**：`4099956a5`（64 文件，+1,687 / -2,684）。
+
+### Wave 5 验收记录（2026-12-20）
+
+- **交付范围（8 份架构与模块文档 + 本方案记录，零触碰并行活跃 `rsi-genome.md`）**：
+  - `specs/current/architecture/04-extensions.md`：统一内嵌专家团清单至 `EMBEDDED_EXPERT_SQUAD_IDS` 全部 5 包（默认任务动态包 `dynamic`、`base`、`advanced`、`research-studio`、`squad-sdk`）；更新内置全局 Skill 清单至 `src/skill/builtin-payload.ts` 全部 11 项；将普通 Skill 与 Mission Skill 冲突处理条款统一至当前代码的隔离加结构化诊断契约（`explicit_skill_shadowed` / `duplicate_explicit_skill` / `invalid_explicit_skill` / `duplicate_mission_skill`，内置重复路径保留 `SkillInvalidError`）；将 Office 组合工具修订更新至 `work-artifact-office@35`。
+  - `specs/current/architecture/capability-search-runtime.md`：明确区分现行运行期 MCP 绑定过期错误 `McpCatalogBindingStaleError`（`src/mcp/index.ts`、`src/session/processor.ts`、`src/capability/dispatcher.ts`）与历史只读消息错误变体 `StaleCatalogOccurrenceError`（`src/session/message.ts`，无运行期抛出方）。
+  - `specs/current/architecture/02-data.md`：标注 `engine_progress_snapshot` 与 `task_plan` 当前均无生产写入入口、仅保留历史只读投影与不可变结构；移除 `session` 域标题过期的 `（9 表）` 硬编码并指向 `src/session/session.sql.ts` 单一真源。
+  - `specs/current/architecture/task-control-plane.md` & `specs/current/architecture/03-control.md`：对齐前 `OCV2` 旧库在独占事务内自动归档 `legacy-backups/` 并原地重建的启动契约；将 `AgentProfileRegistry` 的消费边界精确描述为 `delegate_agent` 会话内委派子代理，固定角色与投影 Worker 继续由 `AgentRoleContract` / `RuntimeTemplateRegistry` 投影。
+  - `specs/current/architecture/07-panel.md` & `specs/current/architecture/07-panel-reactivity.md`：将色彩主题章节收敛至 `OVERLAY_THEME_IDS` 实际 3 项（`light`、`dark`、`system`）；补充 `TaskDirBar` 与 `ChangesPanel` 共用 `VcsCommitForm` / `createVcsCommitController` 显式 `stageAll` 与四态提交/推送反馈契约；移除已退役的前端 `panel/message/stream` 消费者描述。
+  - `packages/opencorvus/src/quicknote/README.md`：重写为与真实 5 文件模块、`POST /api/v1/notes` `{ code: 200, data: { note_id, summary } }` 响应、`createNote`/`deleteProjectNotes` 服务接口及 `round9-mcp-pty-status-quicknote.test.ts` 一致的准确文档。
+- **验收证据**：`bun run check:architecture-index` 通过（21 份当前文档索引有效、全部链接可达），9 份 Wave 5 文档 `git diff --check` 零空白/格式问题；`docs:check` 与 `api:routes-check` 受工作区并行在编的 `packages/opencorvus/src/rsi/types.ts:1041` 未提交字段 `note` 影响（仅报 `/global/rsi/evolve` 与 `/gateway/rsi/evolve` 与已跟踪 `openapi.json`/`api.mdx` 的 1 处差异），与 Wave 4/5 改动无关。

@@ -480,7 +480,7 @@ Goal Workload publication 使用 Task/dispatch 派生 compact Artifact ID，publ
 | 表                         | 关键字段 / 状态                                                                                                                                                   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `engine_artifact`          | **统一过程表**，`kind` 决定语义；替代旧的多表过程模型。`EngineArtifactKind` 的唯一真源是 `packages/opencorvus/src/engine/engine.sql.ts`，本文档禁止复制完整枚举。 |
-| `engine_progress_snapshot` | 进度快照（旧名 `orchestrator_progress_snapshot` 已重命名）                                                                                                        |
+| `engine_progress_snapshot` | 历史不可变进度快照表（旧名 `orchestrator_progress_snapshot` 已重命名；当前无生产写入者，仅保留历史只读投影与附件引用扫描） |
 
 ### 交互与绑定
 
@@ -495,8 +495,7 @@ Goal Workload publication 使用 Task/dispatch 派生 compact Artifact ID，publ
 `engine/artifact.ts`。所有 workflow selection、dispatch lineage、execution、证据、
 preview、review 与 Task completion artifact row 必须通过这个 writer 进入；生产源码中其他文件禁止直接
 `insert` / `update` / `delete` `EngineArtifactTable`。`engine_progress_snapshot`
-的唯一直接表写入文件是 `engine/progress.ts`；任务创建、任务状态更新、队列
-claim 和 git note 都只能通过这个 writer 记录 progress row。
+表上的不可变触发器与只读投影（`engine/store.ts`、`storage/attachment-store.ts`、`workbench/board.ts`）保持保留，但原 `engine/progress.ts` 写入入口已退役，当前无生产路径写入该表。
 `engine_interaction_request` 的唯一直接表写入文件是
 `engine/interaction-request.ts`；permission/question bridge 与 operator protocol
 interaction request 和 operator protocol interaction resolution 都只能通过这个
@@ -840,7 +839,9 @@ Evolution Comparison的`calculation_inputs.native_measurements`记录当前评�
 `engine_metric_spec`、`engine_metric_result` 和 `engine_iteration` 的唯一直接表写入文件
 是 `metrics/store.ts`。任务、agent、engine 或 UI 层不得直接写这些 metrics 表。
 
-## session 域（9 表）
+## session 域
+
+> 实际 `sqliteTable` 注册以 `packages/opencorvus/src/session/session.sql.ts` 为唯一真源（含核心会话/消息/分片表、工具请求/进度/终态表、Provider 活动表、控制记录与事件表、提示词所有权与收件箱表、Worker Turn 描述符表与 Todo 表，权限表位于 `permission/permission.sql.ts`）；本文档只概括核心职责，不复制完整表数量。
 
 Session 标题通过同一个事务 primitive 写入并发布真实 Updated 事件；已有事务的业务创建可直接使用它，异步调用继续使用 Session.setTitle。自动命名携带读取时的 expectedTitle，并在写事务内与当前值比较：匹配才提交生成名称，不匹配返回当前真实 Session，保留用户期间选择的名称。显式重命名不携带该条件。首次人类命名由持久化 Message 的 role=user 且 author=user 身份确定，允许其后已有其他输入；控制器/调度器的传输 user 角色不构成人类作者。流式标题生成沿用同一身份与条件写回，消息与模型请求仍保留真实参与者。
 共享自动标题投影通过公共引用词法范围识别连续开场引用；存在业务正文时由正文首个非空行命名并沿用80字符上限。正文内引用、仅含引用的请求及非法前缀保持原有文本语义；消息、Goal目标和Task请求不改写，历史或用户自定义标题不批量更新。
@@ -1095,11 +1096,7 @@ foreign attachment 来“修复”。Attachment bytes 的物理池在
 
 ## 辅助域
 
-`task_plan` 是按 Session 归属的计划记忆，不是 Engine 调度或执行终态事实。Planner 写入使用宿主
-上下文的 Session ID；get/update/remove 均以计划 ID 和该 Session ID 同时寻址。添加子计划时，
-同一事务验证父计划属于当前 Session 再插入；更新读取、写入和读回使用同一事务。其他 Session 的
-目标按既有未找到契约返回，父计划或精确删除目标无归属时发布 NotFoundError。列表和上下文树继续
-只读取当前 Session；历史计划格式和原始数据保持，不根据未知历史猜测恢复或重挂父子关系。
+`task_plan`（`src/memory/task-plan.ts`）目前为历史只读投影，用于按 Session 读取旧版本已持久化的计划行，不是 Engine 调度或执行终态事实，且当前无生产 Planner 写入入口；列表和上下文树只读取当前 Session，历史计划格式和原始数据保持原样，不根据未知历史猜测恢复或重挂父子关系。
 
 语义记忆的分块替换在同一写事务内先验证父文件 ID 与 Project ID 同时匹配；未知文件或其他
 Project 的文件按现有 NotFoundError 领域合同返回，随后才进入原有受保护文件校验及分块/全文

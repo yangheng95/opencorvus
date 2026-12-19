@@ -272,15 +272,27 @@ still establish a new read.
 While the environment panel or Git dialog is open, committed file notifications
 for the active project refresh the same metadata. File changes arriving during
 a read or Git action share one pending refresh, which keeps its directory and
-connection ownership. The Git dialog retains the written subject, and the
+connection ownership. Both the environment Git dialog (`TaskDirBar`) and the
+Right Dock Review commit drawer (`ChangesPanel`) share one commit form
+(`VcsCommitForm`) and one commit controller (`createVcsCommitController` in
+`services/vcs-commit-controller.ts`), requiring an explicit boolean `stageAll`
+parameter and binding the confirmed branch, staging scope, selection epoch, and
+API authority revision. The controller retains the written subject, and the
 commit button and shortcut require the current report of a dirty worktree.
-An accepted commit clears only the submitted revision of its subject. Edits made
-during the request keep their text through settlement and reopening. Reopening
-with an empty subject can generate a new draft, and Regenerate remains explicit.
-Generation previews stream in the subject field. Its successful terminal message
-replaces the editable subject. Failure or cancellation keeps the previous
-subject. Generation feedback is scoped to that attempt and cleared by typing
-manually. Git write feedback retains its own operation scope.
+An accepted commit clears only the submitted revision of its subject, refreshes
+empty-form scope confirmation once the prior commit settles, and locks commit
+submission when an external branch or scope shift occurs while an active draft
+or streaming generation exists. Edits made during the request keep their text
+through settlement and reopening. Reopening with an empty subject can generate
+a new draft, and Regenerate remains explicit. Commit and Push strictly separates
+local commit failure (`commit_failed`), local commit success (`committed`), push
+failure after an accepted local commit (`push_failed`, retaining the committed
+SHA and exposing an explicit Push retry), and full push success (`pushed`); a
+retired connection or selection after local commit cannot start a push under a
+new authority. Generation previews stream in the subject field. Its successful
+terminal message replaces the editable subject. Failure or cancellation keeps
+the previous subject. Generation feedback is scoped to that attempt and cleared
+by typing manually. Git write feedback retains its own operation scope.
 
 File Editor initial read failures retain one current original thrown value
 under the existing target, API authority and load/reload generations. Shared
@@ -6231,20 +6243,22 @@ names/counts, descriptions, role badges and search fields retain their semantics
 
 ## Color Themes
 
-Theme selection uses the existing persisted Overlay theme identifier. The named
-palettes are Light, Dark, VS Code Dark, Ivory, Sage, Mist Blue and Graphite Violet;
-System resolves through the operating-system preference. Every palette declares
-the complete semantic token set and its CSS color-scheme. Settings, command
-palette and web menu consume the theme registry; pre-module startup, native
-settings validation and native menu boundaries accept the same identifiers.
-Embedded diagram, spreadsheet and MCP app binary light/dark modes read the
-applied CSS color-scheme rather than comparing specific palette names. The static
-frosted material, primitive geometry and interaction semantics stay shared.
-Diagram palette changes render a replacement SVG before replacing the displayed
-one. The current SVG geometry and native scroll position remain owned by the
-reader throughout asynchronous generation; the latest generation alone may
-replace it. Mermaid's temporary error rendering is suppressed in favor of the
-existing local error feedback, and a failed generation retires its SVG export.
+Theme selection uses the existing persisted Overlay theme identifier
+(`OVERLAY_THEME_IDS` in `@opencorvus-ai/transport-protocol`: `light`, `dark`,
+and `system`, defaulting to `light` in `services/theme-registry.ts`). `system`
+resolves through the operating-system preference to either `light` or `dark`.
+Every palette declares the complete semantic token set and its CSS
+`color-scheme`. Settings, command palette and web menu consume the theme
+registry; pre-module startup, native settings validation and native menu
+boundaries accept the same identifiers. Embedded diagram, spreadsheet and MCP
+app binary light/dark modes read the applied CSS `color-scheme` rather than
+comparing specific palette names. The static frosted material, primitive
+geometry and interaction semantics stay shared. Diagram palette changes render a
+replacement SVG before replacing the displayed one. The current SVG geometry and
+native scroll position remain owned by the reader throughout asynchronous
+generation; the latest generation alone may replace it. Mermaid's temporary
+error rendering is suppressed in favor of the existing local error feedback, and
+a failed generation retires its SVG export.
 
 The Right Dock uses the same opaque `--chat-canvas` reading/editing surface as
 the conversation. Files, Browser chrome/new-tab/host canvas, editor, Review and
@@ -6253,7 +6267,7 @@ the standard dividers. Inset fills belong to controls, raised fills to cards.
 The Dock does not composite workspace glass beneath otherwise transparent tool
 panels. Guest web pages and captured images retain their own content colors.
 The effective palette owner is `html[data-theme]`; body-scoped dark interaction
-washes select descendants of that owner, including Graphite Violet.
+washes select descendants of that owner.
 
 ## Typography Hierarchy
 

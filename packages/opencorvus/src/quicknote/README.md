@@ -1,48 +1,25 @@
-# AI-QuickNote 模块
+# QuickNote 模块
 
-快速笔记模块，提供文本处理、笔记创建存储和当前已挂载的创建接口。
+快速笔记模块，提供纯文本标题提取与长度校验、笔记创建及按项目删除清理，以及当前已挂载的 HTTP（Hypertext Transfer Protocol，超文本传输协议）创建接口。
 
-## 功能特性
+## 模块能力
 
-### 1. 文本处理
+### 1. 文本处理（`text-processor.ts`）
 
-- **自动标题提取**: 从内容中自动提取前 15 个字符作为标题
-- **摘要生成**: 生成最多 100 字符的内容摘要
-- **内容验证**: 验证输入内容长度（最多 2000 字符）
-
-```typescript
-import { processText, extractTitle, generateSummary } from "@/quicknote"
-
-// 完整文本处理
-const result = processText("这是一个测试笔记内容")
-// result: { title: "这是一个测试笔记", summary: "这是一个测试笔记内容", valid: true }
-
-// 单独提取标题
-const title = extractTitle("这是一个很长的测试笔记内容")
-// title: "这是一个测试笔记"
-
-// 生成摘要
-const summary = generateSummary("很长的内容...")
-// summary: "很长的内容..." (最多 100 字符)
-```
-
-### 2. 数据对象结构
+- **`MAX_CONTENT_LENGTH`**：`2000`（输入内容最大字符数）。
+- **`extractTitle(content)`**：去除首尾空白后提取前 `15` 个字符作为笔记摘要/标题。
+- **`validateContent(content)`**：校验输入内容长度不超过 `2000` 个字符。
 
 ```typescript
-interface QuickNote {
-  note_id: string // UUID 格式：nte_xxxxx
-  content: string // 笔记内容（最多 2000 字符）
-  summary: string // 自动生成的摘要（最多 100 字符）
-  tags: string // 标签 JSON 字符串，当前创建流程写入 "[]"
-  status: string // 笔记状态，当前创建流程写入 "draft"
-  created_at: number // 创建时间戳
-  updated_at: number // 更新时间戳
-}
+import { extractTitle, validateContent, MAX_CONTENT_LENGTH } from "@/quicknote/text-processor"
+
+const valid = validateContent("这是一个测试笔记内容") // true
+const title = extractTitle("这是一个很长的测试笔记内容") // "这是一个很长的测试笔记内容" (最多 15 字符)
 ```
 
-### 3. API 接口
+### 2. HTTP 接口（`routes.ts`）
 
-#### 创建笔记
+由主服务在 `/api/v1` 前缀下挂载，当前仅提供创建接口：
 
 ```http
 POST /api/v1/notes
@@ -53,91 +30,63 @@ Content-Type: application/json
 }
 ```
 
-响应：
+成功响应（HTTP `200`）：
 
 ```json
 {
-  "note_id": "nte_abc123...",
-  "summary": "自动生成的摘要"
+  "code": 200,
+  "data": {
+    "note_id": "nte_abc123...",
+    "summary": "笔记内容"
+  }
 }
 ```
 
-当前 HTTP（Hypertext Transfer Protocol，超文本传输协议）只挂载创建接口。查询和删除能力只暴露在内部服务函数中，尚未定义 HTTP 路由。
+请求体校验失败时遵循通用错误契约返回 HTTP `400`。当前未挂载查询、列表或单条删除 HTTP 路由。
 
-### 4. 服务层 API
+### 3. 服务层接口（`service.ts`）
+
+当前服务层仅导出创建笔记与按项目清理两项操作：
 
 ```typescript
-import { createNote, getNote, listNotes, deleteNote } from "@/quicknote"
+import { createNote, deleteProjectNotes } from "@/quicknote/service"
 
-// 创建笔记
-const note = createNote({
+// 创建笔记（projectID 缺省时读取当前 ProjectInstanceContext）
+const created = createNote({
   content: "笔记内容",
 })
+// created: { note_id: "nte_...", summary: "笔记内容" }
 
-// 获取笔记
-const retrieved = getNote(note.note_id)
-
-// 删除笔记
-const deleted = deleteNote(note.note_id)
-
-// 获取所有笔记
-const notes = listNotes()
+// 删除项目时清理关联笔记（支持复用外层事务 db）
+deleteProjectNotes({ projectID: "prj_..." })
 ```
 
 ## 文件结构
 
-```
-src/quicknote/
-├── quicknote.sql.ts    # 数据库 Schema
-├── text-processor.ts   # 文本处理工具
-├── service.ts          # 服务层
-├── routes.ts           # API 路由
-├── index.ts            # 模块入口
-└── README.md           # 本文档
-
-test/quicknote/
-├── text-processor.test.ts  # 文本处理测试
-├── service.test.ts         # 服务层测试
-└── routes.test.ts          # API 路由测试
+```text
+packages/opencorvus/src/quicknote/
+├── quicknote.sql.ts   # quick_note 表与索引 Drizzle Schema
+├── text-processor.ts  # 标题提取与内容长度校验
+├── service.ts         # createNote 与 deleteProjectNotes
+├── routes.ts          # POST /api/v1/notes Hono OpenAPI 路由
+└── README.md          # 本说明文档
 ```
 
-## 数据库 Schema
+## 数据库 Schema（`quick_note`）
 
-```sql
-CREATE TABLE quick_note (
-  id TEXT PRIMARY KEY,           -- note_id (nte_xxxxx)
-  project_id TEXT,               -- 项目 ID
-  content TEXT NOT NULL,         -- 笔记内容
-  summary TEXT NOT NULL,         -- 摘要
-  tags TEXT NOT NULL DEFAULT [], -- 标签 (JSON)
-  status TEXT NOT NULL DEFAULT 'draft', -- 状态
-  user_id TEXT,                  -- 用户 ID
-  time_created INTEGER,          -- 创建时间
-  time_updated INTEGER           -- 更新时间
-)
-```
+`quick_note` 表的唯一真源为 `packages/opencorvus/src/quicknote/quicknote.sql.ts`，关键列包括：
 
-## 运行测试
+- `id`（主键，格式 `nte_...`）
+- `project_id`（可空项目标识，含索引 `quick_note_project_idx`）
+- `content`（非空正文，应用层限制 `<= 2000` 字符）
+- `summary`（非空摘要，当前由 `extractTitle` 写入前 15 字符）
+- `tags`（JSON 字符串，当前默认 `"[]"`）
+- `status`（状态字符串，当前默认 `"draft"`，含索引 `quick_note_status_idx`）
+- `user_id`（可空用户标识，含索引 `quick_note_user_idx`）
+- `time_created` / `time_updated`（非空整数时间戳）
+
+## 相关测试
 
 ```bash
-# 运行所有 QuickNote 测试
-bun test test/quicknote/
-
-# 运行特定测试文件
-bun test test/quicknote/text-processor.test.ts
-bun test test/quicknote/service.test.ts
-bun test test/quicknote/routes.test.ts
+bun test packages/opencorvus/test/round9-mcp-pty-status-quicknote.test.ts
 ```
-
-## 限制
-
-- 内容长度：最多 2000 字符
-- 标题长度：固定 15 字符
-- 摘要长度：最多 100 字符
-- 标签数量：无限制（但建议合理数量）
-
-## 状态说明
-
-- **draft**: 草稿状态，新创建的笔记默认状态
-- **published**: 已发布状态，表示笔记已完成
-- **archived**: 已归档状态，表示笔记已归档不再活跃

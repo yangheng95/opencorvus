@@ -501,16 +501,18 @@ enforces the identical rule.
 - Native and Task-projected exact MCP materializers verify frozen owner,
   configuration, and definition digests. They also re-read the exact inventory
   before final lifecycle input, the plugin hook, and business `tools/call`.
-  Drift becomes a typed `StaleCatalogOccurrenceError` before those final
-  boundaries. An MCP App partial-input participant may already have been
-  published; stale preflight settles that existing participant in its error
-  lifecycle with the source failure message, while the outer Tool/assistant
-  occurrence terminates with typed `StaleCatalogOccurrenceError`. Neither path
-  admits final input, the plugin hook, or `tools/call`. Re-entry reuses a
-  controller only when session/message, server/config, Tool definition digest,
-  resource URI, and configured or Expert Squad authority are identical. A
-  same-name identity conflict is typed at the controller registry and maps to
-  exact stale receipt evidence at the Session boundary.
+  Call-time MCP binding drift throws typed `McpCatalogBindingStaleError`
+  (`src/mcp/index.ts`, treated as fatal in `src/session/processor.ts` and
+  `src/capability/dispatcher.ts`) before those final boundaries. An MCP App
+  partial-input participant may already have been published; stale preflight
+  settles that existing participant in its error lifecycle with the source
+  failure message, while the outer Tool/assistant occurrence terminates with
+  that typed stale-binding error. Neither path admits final input, the plugin
+  hook, or `tools/call`. Re-entry reuses a controller only when
+  session/message, server/config, Tool definition digest, resource URI, and
+  configured or Expert Squad authority are identical. A same-name identity
+  conflict is typed at the controller registry and maps to exact stale receipt
+  evidence at the Session boundary.
   A `listChanged` notification after a call has begun advances the next
   snapshot without invalidating that already-authorized effect. Identical
   concurrent inventory reads converge on the existing immutable snapshot
@@ -549,8 +551,9 @@ are pending/running. Within one collected batch, search declares `after_siblings
 The executor waits for ordinary calls and their outcome writes, then runs
 searches in emission order. Results keep their original request positions.
 Separate occurrences and processes still verify revision continuity in the
-transaction. Historical `StaleCatalogOccurrenceError` records remain
-readable in `session/message.ts` without requiring a database migration.
+transaction. Live MCP call-time binding drift uses `McpCatalogBindingStaleError`;
+historical `StaleCatalogOccurrenceError` records remain readable in
+`session/message.ts` without live throwers or a database migration.
 
 All Language Model (LLM) calls continue through the single streaming Provider
 entry. Native OpenAI/Anthropic server-side Tool Search is not a second runtime

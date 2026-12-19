@@ -446,7 +446,7 @@ Task/validation introspection 复用同一 owner，metadata authority 不获得 
 Fixed native Host, Helper, and Primary Agent registries share one runtime-neutral materialization-cache authority. An explicit `Config.Info` snapshot is parsed once, canonicalized with a domain-separated SHA-256 source, and reused only after exact canonical-byte equality; SHA-256 is an index rather than identity. Recognized functions in schema-declared runtime option fields retain their exact references but disable cross-call reuse, while every other non-canonical value fails closed. Default materializations remain project-scoped, explicit snapshots are process-global because their complete config is the only build input, and one lifecycle owner returns exact detachment receipts for current-project or all-project reset.
 
 Expert squad 是 OpenCorvus 内部的 scenario / agent capability package，不是外部
-Codex skill。运行时内置 package 只保留默认便捷开发包 `base`、完整通用团队 `advanced`、研究交付团队 `research-studio` 与专家团生成包 `squad-sdk`；这四个 embedded package 是无需安装即可使用的完整默认集合。其他 squad 的分发形态是
+Codex skill。运行时内置 package（`EMBEDDED_EXPERT_SQUAD_IDS`）保留未手动选包时的默认动态任务包 `dynamic`、便捷开发包 `base`、完整通用团队 `advanced`、研究交付团队 `research-studio` 与专家团生成包 `squad-sdk`；这五个 embedded package 是无需安装即可使用的完整默认集合。其他 squad 的分发形态是
 payload，只进入 Squad Market，不由项目 bootstrap 写入安装目录。分发 payload 由
 `packages/opencorvus/script/generate-expert-squad-payload.ts` 在构建前从仓库作者源
 `expert-squads/<namespace>/<id>/` 明文包生成，禁止手写平行清单。运行时安装包仍只存在于
@@ -546,7 +546,7 @@ Base 的原始请求、真实修订、权限与适用来源定义交付义务。
 - manifest 的 `configuration.fields` 只声明 `text | boolean | secret` 字段形态，不包含值。值的唯一来源是 `Global.Path.data/expert-squad-configuration.json`，以 installation scope、project ID、namespace 与 manifest ID 组成的精确安装身份索引，并以原子 mode `0600` 写入；HTTP（Hypertext Transfer Protocol，超文本传输协议）和 Overlay 只返回字段声明、非 secret 值与 secret 的 `configured` 布尔状态。Resolver 只把精确 active package 的声明和安装身份带到其 package tool，工具调用时通过 `ToolContext.configuration` 读取；配置不得进入 prompt、隐藏消息、catalog secret、Bash、terminal 或进程环境。未投影 package tool 不存在调用面，因此 inactive package 不获得配置值；
 - `selector.md` 是 Orchestrator-visible selector skill 的完整说明来源；
 - Mission 的完整 stage graph 只声明可追溯到原请求、当前权威或明确前序产出契约的 semantic input；尚未执行的合法前序 Task 可声明 future Artifact role，依赖边仍在前序 accept 后才 dispatch。Mission 不把 audience、style、content、status、destination 等 outcome semantic 自行扩张为 taxonomy、结构字段、proof channel 或 platform control；
-- `getLoadedBuiltInPackages()` 是内置 package 的唯一加载面，只返回默认 `base`、完整 `advanced`、`research-studio` 与 `squad-sdk`；不存在
+- `getLoadedBuiltInPackages()` 是内置 package 的唯一加载面，只返回 `EMBEDDED_EXPERT_SQUAD_IDS` 声明的五个内嵌包（默认任务动态包 `dynamic`、`base`、`advanced`、`research-studio` 与 `squad-sdk`）；不存在
   flattened built-in profile facade。非通用 squad 即使随应用分发，也只有经操作者显式选择 `project | global`
   scope 安装为明文 package 后，才通过 package discovery / registry / resolver 进入 catalog；
 - 默认内置 `base` 的 `execution-verification` 由 Task 根负责者生产，唯一 worker node 是 `base-tester`，生产工具由包的 scheduler capability_refs 显式授予，普通文件/命令执行复用 Registry。`source-planned-execution-verification` 和 `planner-parallel-delivery` 只用于真实需要的专业来源调查或独立并行分工，保留其已声明依赖；不再因为动作不可逆就自动加一个 Planner。Researcher 从原请求和实际分工独立调查并在可见 final 交付发现与来源；只有已规划分区或真实下游合同需要时才读取 implementation plan，只有用户或下游合同要求持久报告时才发布 research report。Tester 从原请求和原始证据独立比较；当前可变状态或新矛盾需要新的有效观察，未变化事实可在原假设成立时复用。通用 shell/browser 工具不构成机械只读沙箱，不能以角色名称声称具备该保证。
@@ -805,15 +805,14 @@ manifest 的格式拒绝误判为文件清理了一半。没有旧格式执行�
 生成描述符保留每个 `SKILL.md`、supporting file、许可证和 provenance；运行时不联网下载。
 Skill frontmatter `name` 是身份准源，包含 `:` 的名字使用完整身份的 SHA-256（Secure Hash
 Algorithm 256-bit，256 位安全哈希算法）摘要作为 Windows-safe cache 目录名，摘要不构成别名。
-普通 Skill inventory 对来源采用一个明确的 authority 顺序：内置 Skill、OpenCorvus 自有
-`.opencorvus/{skill,skills}`、显式配置 path/URL 与显式安装来源保持严格校验；自动兼容发现只扫描
-`.claude/skills`、`.agents/skills` 与 `.codex/skills`，属于非权威可选输入。自动候选无法解析或读取时
-记录 `Skill.Warning` 和日志 warning 后忽略；多个自动候选声明同一 `name` 时全部隔离，禁止按扫描顺序
-任选一个；显式来源与一个自动候选同名时，显式来源成为唯一 catalog entry 并记录自动候选被遮蔽的
-warning。两个显式来源或显式来源与 builtin 冲突仍由 `SkillInvalidError` 失败。`Skill.warnings()` 与
+普通 Skill inventory 对来源采用一个明确的 authority 顺序：内置 Skill 拥有最高权威，OpenCorvus 自有
+`.opencorvus/{skill,skills}`、显式配置 path/URL 与显式安装来源保持严格 Schema 校验；自动兼容发现只扫描
+`.claude/skills`、`.agents/skills`、`.codex/skills` 与 `.dsh` 等外部目录，属于非权威可选输入。外部自动候选无法解析或读取时
+记录 `Skill.Warning` 和日志 warning 后忽略；同一作用域内多个自动候选声明同一 `name` 且无法确认同源时全部隔离（`duplicate_external_skill`），禁止按扫描顺序
+任选一个；显式来源与自动候选同名时，显式来源成为唯一 catalog entry 并记录 `external_skill_shadowed`
+warning。显式来源无法解析或读取时记录 `invalid_explicit_skill` warning 并忽略该文件；显式来源与内置 Skill 同名时由内置 Skill 保持权威并记录 `explicit_skill_shadowed` warning；多个显式来源声明同一 `name` 时隔离全部冲突显式定义并记录 `duplicate_explicit_skill` warning（仅内置随包资源出现重复规范路径时直接以 `SkillInvalidError` 失败）。`Skill.warnings()` 与
 `Skill.all()` 读取同一个 instance state，不形成第二份 inventory。项目 bootstrap 只在 Chat
-`skill_refs` 非空时枚举 inventory；未引用 Skill 的 Chat、Provider 与其他项目路由不会因为无关的显式
-Skill definition 错误而失败，真正访问 Skill catalog 时仍保留严格错误。
+`skill_refs` 非空时枚举 inventory；未引用 Skill 的 Chat、Provider 与其他项目路由不会因为无关的 Skill 目录解析而阻塞，真正访问 Skill catalog 时完整返回有效条目与诊断。
 普通 Skill 与专家团 package Skill 的 frontmatter 都只投影 OpenCorvus 已声明的字段；其他字段由
 同一 Zod object schema 在解析时 strip，不阻断 Skill inventory 或 expert-squad catalog，也不因此
 获得运行语义。`metadata` 只投影字符串值；对象、数组、数字、布尔值和 null 等不支持的 entry 被
@@ -822,8 +821,7 @@ Skill definition 错误而失败，真正访问 Skill catalog 时仍保留严格
 `platforms` 是 Hermes 可移植扩展，唯一公开值域是 `windows | macos | linux`；Node.js 的
 `win32 | darwin | linux` 只在 Skill mount eligibility 边界映射一次，不能写入或导出为 Skill metadata。
 
-当前全局内置 inventory 包含 `design-taste-frontend`、`grill-me`、`work-artifacts` 和
-`research-report`。inventory 本身不代表 Agent 可调用：
+当前全局内置 inventory（唯一真源为 `src/skill/builtin-payload.ts`）包含 11 个内置 Skill：`archify`、`browser-use`、`computer-use`、`design-taste-frontend`、`grill-me`、`nuwa`、`open-design`、`research-report`、`vision-toolkit`、`web-artifacts-builder` 与 `work-artifacts`。inventory 本身不代表 Agent 可调用：
 
 项目或 Session 的 `skill_mounts` 以 active Expert Squad ID、精确 Skill owner ID 和
 `default/skill/<name>` 为唯一 operator grant 坐标。canonical mount matrix 同时列出 package scheduler、
@@ -1166,7 +1164,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
   同一 renderer 的 PPTX 结果版本追加 pptx-layout@2，PPTX 收据仍以原 source/runtime/完整 render 引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@31。检查和验证在三类档案上共用平铺的
+  当前组合工具声明修订为 `work-artifact-office@35`（唯一真源为 `src/work-artifact/profile-registry.ts`）。检查和验证在三类档案上共用平铺的
   `profile` 和 `source_url`，模型直接检查与脚本只读检查的参数一致。
   paragraphs 的文字条目可选 page_break_before。
   三类 Office 计划中，cell_styles 的行号从数据首行 1 起算，列号从 1 起算。
@@ -1450,8 +1448,7 @@ Mission Skill 复用普通 Skill 的 `SKILL.md` definition、严格 identity、�
 - user-global 来源固定为 `Global.Path.config/mission-skills/<package>/SKILL.md`；
 - 随应用发布的 author source 位于 `src/mission-skill/builtin/**`，构建生成唯一
   `src/mission-skill/builtin-payload.ts`，精确加载时物化到独立 built-in cache；
-- 三类来源按 frontmatter `name` 合并成严格 catalog，重复 identity 直接失败，不存在 precedence、
-  alias 或 filename fallback；
+- 三类来源按 frontmatter `name` 合并成严格 catalog：内置随包重复规范路径直接以 `Skill.InvalidError` 失败；项目/全局等外部来源出现非法定义或重复 `name` 冲突时，将全部冲突候选隔离并在 `issues` 中记录结构化诊断（如 `duplicate_mission_skill`），不存在 precedence、alias 或 filename fallback；
 - 共享 owner classifier 只把上述 project/user-global canonical root 内的文件归给 Mission Skill；
   普通 `Skill.all()` 即使扫描更宽父目录也不会吸收这两棵树，而非 canonical 的同名
   `mission-skills` 路径仍按普通 Skill 处理，不会落入无 owner 区域。

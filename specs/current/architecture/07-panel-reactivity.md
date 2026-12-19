@@ -610,9 +610,12 @@ explicit `Content-Type` regardless of header name casing and sets a body-derived
 default only when that field is missing. JSON, text and binary carry one media
 type; Fetch still supplies the multipart boundary for form uploads.
 
-The browser and desktop HostTransport use the same WebSocket adapter for all six
-UI stream callers: selected Task/Mission/Session, global Work Ledger/Mailbox,
-Side Session, panel message POST, VCS commit message POST and MCP App. Each stream
+The browser and desktop HostTransport use the same WebSocket adapter for all
+active UI stream callers: selected Task/Mission/Session, global Work
+Ledger/Mailbox, Side Session, VCS commit message POST, and MCP App (the legacy
+frontend `panel/message/stream` consumer was retired in favor of the chat
+service path while the backend HTTP route remains available for external API
+consumers). Each stream
 first sends a short POST to `/global/transport/stream`, through the existing
 Basic Auth and Origin middleware, preserving its target method, relative path,
 query, headers and body. The single-use ticket expires after ten seconds and is
