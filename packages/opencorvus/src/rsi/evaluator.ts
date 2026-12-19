@@ -15,7 +15,7 @@ import type { OperationContext } from "./operation-store"
 import { pointer } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
-const verifierRevision = "3"
+export const verifierRevision = "3"
 type Tree = ReadonlyMap<string, string>
 export namespace RsiEvaluator {
   export async function evaluateGeneration(
@@ -237,6 +237,11 @@ export namespace RsiEvaluator {
     if (attempts.size) return
     const families = publicationFamilies(frozen, rows)
     if (!families) return
+    let demonstrated = false
+    for (const { pair, baseStable, candidateStable, delta } of EvaluationPlan.comparisons(rows)) {
+      if (!baseStable || !candidateStable || delta < 0) return
+      if (delta > 0 && families.has(pair) && revisions.get(pair)!.bucket !== "hot") demonstrated = true
+    }
     if (
       basis.scope.scope === "global" &&
       basis.effectiveModules.some((m) => m === "skill" || m === "prompt" || m === "expert_squad") &&
@@ -250,20 +255,13 @@ export namespace RsiEvaluator {
       // A shared change needs separate per-family evidence. A single slice
       // cannot certify it for other enabled models.
       if (slices.length !== changes.length) return
-      const demonstrated = rows.some(
-        (r) =>
-          families.has(r.pair_id) &&
-          r.arm === "base" &&
-          r.state === "fail" &&
-          JSON.parse(r.context_ref).bucket !== "hot",
-      )
       if (!demonstrated) return
     }
     if (
       rows.every((r) => {
         const evidence = JSON.parse(r.evidence_ref ?? "{}")
         return (
-          (r.arm === "base" ? ["pass", "fail"].includes(r.state) : r.state === "pass") &&
+          ["pass", "fail"].includes(r.state) &&
           evidence.executionSessionID &&
           evidence.verificationRef &&
           evidence.finalWorkspaceTreeOID &&

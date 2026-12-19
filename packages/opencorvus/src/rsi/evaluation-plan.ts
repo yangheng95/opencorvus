@@ -127,6 +127,24 @@ export namespace EvaluationPlan {
     >(sql`SELECT r.*,m.context_ref FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
   WHERE r.plan_id=${id} AND NOT EXISTS(SELECT 1 FROM rsi_capsule_run retry WHERE retry.plan_id=r.plan_id AND retry.pair_id=r.pair_id AND retry.arm=r.arm AND retry.rep=r.rep AND retry.attempt>r.attempt) ORDER BY r.rowid`)
   }
+  // Both settlement and approval compare the same final attempts, family by family.
+  export function* comparisons(rows: ReturnType<typeof results>) {
+    for (const [pair, group] of Map.groupBy(rows, (r) => r.pair_id)) {
+      const base = group.filter((r) => r.arm === "base")
+      const candidate = group.filter((r) => r.arm === "candidate")
+      const basePassed = base.filter((r) => r.state === "pass").length
+      const candPassed = candidate.filter((r) => r.state === "pass").length
+      yield {
+        pair,
+        group,
+        base,
+        candidate,
+        baseStable: new Set(base.map((r) => r.state)).size === 1,
+        candidateStable: new Set(candidate.map((r) => r.state)).size === 1,
+        delta: candPassed - basePassed,
+      }
+    }
+  }
   export function outcome(db: Database.TxOrDb, plan: FrozenPlan, forced?: PlanOutcome): PlanOutcome {
     const rows = results(db, plan.id)
     for (const state of ["cancelled", "timeout", "budget", "infra"] as const)
@@ -138,16 +156,22 @@ export namespace EvaluationPlan {
       return "insufficient"
     let regression = false,
       flaky = false
-    for (const pair of new Set(rows.map((r) => r.pair_id))) {
-      const group = rows.filter((r) => r.pair_id === pair)
-      const base = group.filter((r) => r.arm === "base"),
-        candidate = group.filter((r) => r.arm === "candidate")
+    for (const { group, base, candidate, baseStable, candidateStable, delta } of comparisons(rows)) {
       const capsule: CapsuleRevision = JSON.parse(group[0]!.context_ref)
       const calibration = db.all<{ state: string }>(
-        sql`SELECT r.state FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id) WHERE m.revision_id=${capsule.id} AND r.arm='base' AND r.state IN ('pass','fail') ORDER BY r.ended_ms DESC,r.rowid DESC LIMIT 10`,
+        sql`SELECT r.state FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
+          JOIN rsi_evaluation_plan p ON p.id=r.plan_id
+          WHERE m.revision_id=${capsule.id} AND r.arm='base' AND r.state IN ('pass','fail')
+            AND json_extract(p.frozen,'$.baseTreeOID')=${plan.baseTreeOID}
+            AND json_extract(p.frozen,'$.modelProviderID')=${plan.modelProviderID}
+            AND json_extract(p.frozen,'$.modelID')=${plan.modelID}
+            AND json_extract(p.frozen,'$.apiModelID')=${plan.apiModelID}
+            AND json_extract(p.frozen,'$.runtimeProfileID')=${plan.runtimeProfileID}
+            AND json_extract(p.frozen,'$.verifierRevision')=${plan.verifierRevision}
+          ORDER BY r.ended_ms DESC,r.rowid DESC LIMIT 10`,
       )
       if (
-        new Set(base.map((r) => r.state)).size > 1 ||
+        !baseStable ||
         Math.min(
           calibration.filter((r) => r.state === "pass").length,
           calibration.filter((r) => r.state === "fail").length,
@@ -156,7 +180,7 @@ export namespace EvaluationPlan {
         EvalBank.quarantine(db, capsule.id)
         flaky = true
       }
-      if (new Set(candidate.map((r) => r.state)).size > 1) flaky = true
+      if (!candidateStable) flaky = true
       if (plan.purpose === "qualification") {
         // Both arms run the same deployment. Stability and task success are
         // separate observations. Only an independently proven workspace
@@ -184,7 +208,7 @@ export namespace EvaluationPlan {
           )
             regression = true
         }
-      } else if (candidate.some((r) => r.state === "fail")) regression = true
+      } else if (delta < 0) regression = true
       const prefixes = (arm: Run[]) => arm.flatMap((r) => (JSON.parse(r.evidence_ref!) as ReplayReceipt).prefixes ?? [])
       if (plan.purpose === "publication" || plan.purpose === "meta") {
         try {

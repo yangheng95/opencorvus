@@ -46,7 +46,8 @@ export namespace RsiRuntimeHealth {
             projectID,
             ignoreAmbientPin: true,
           }).circuit_breaker_max_failures
-      if (GenomeRepository.healthStats(db, activationID).failures < max) return { outcome: inserted }
+      const stats = GenomeRepository.healthStats(db, activationID, max * 2)
+      if (stats.failures < max && stats.windowFailures < max) return { outcome: inserted }
       const ids = db
         .all<{
           occurrence_id: string

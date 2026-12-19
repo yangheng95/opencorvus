@@ -6,7 +6,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { RsiBudgetLedger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
-import { lastSettledCurationWatermarkMs } from "./learning-queue"
+import { activeDaysInWindow, lastSettledCurationWatermarkMs } from "./learning-queue"
 import type { evolutionPolicy } from "./operator-policy"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { developmentEvidence, observationWindow } from "./trace-projection"
@@ -24,6 +24,7 @@ import {
 
 const log = Log.create({ service: "rsi.runtime-curator" })
 const HOUR_MS = 3_600_000
+const HALF_LIFE_MS = 72 * HOUR_MS
 
 export const GATEWAY_RUNTIME_CURATOR_PROMPT = `# OpenCorvus Gateway Central RSI Runtime Curator
 
@@ -91,6 +92,7 @@ export interface WindowClusterEntry {
   fingerprint: string
   kind: string
   severity: string
+  recencyScore: number
   totalOccurrences: number
   distinctSessions: number
   spanHours: number
@@ -187,7 +189,7 @@ export namespace RsiRuntimeCurator {
           (SELECT count(DISTINCT occurrence) FROM successful) AS successfulOccurrences,
           count(DISTINCT CASE WHEN terminal IN ('failed', 'blocked') THEN occurrence END) AS failedOrBlockedOccurrences,
           (SELECT min(at_ms) FROM successful) AS firstAt,
-          (SELECT count(DISTINCT date(at_ms / 1000, 'unixepoch')) FROM successful) AS activeDays,
+          ${activeDaysInWindow} AS activeDays,
           (SELECT count(DISTINCT occurrence) FROM signals) AS freshSignalOccurrences,
           (SELECT count(DISTINCT revision) FROM qualified_signals) AS qualifiedEvidenceCount,
           (SELECT count(*) FROM (SELECT DISTINCT fingerprint, kind, severity FROM signals)) AS clusterCount
@@ -219,38 +221,45 @@ export namespace RsiRuntimeCurator {
         LIMIT 25
       `)
 
-      const clusters = db
-        .all<{
-          fingerprint: string
-          kind: string
-          severity: string
-          totalOccurrences: number
-          distinctSessions: number
-          spanMs: number
-          projectCount: number
-        }>(sql`
-          WITH ${window}
-          SELECT fingerprint, kind, severity,
-            count(DISTINCT occurrence) AS totalOccurrences,
-            count(DISTINCT session_id) AS distinctSessions,
-            max(at_ms) - min(at_ms) AS spanMs,
-            count(DISTINCT project) AS projectCount
-          FROM signals
-          GROUP BY fingerprint, kind, severity
-          ORDER BY totalOccurrences DESC, projectCount DESC, fingerprint
-          LIMIT 15
-        `)
-        .map(
-          (row): WindowClusterEntry => ({
-            fingerprint: row.fingerprint,
-            kind: row.kind,
-            severity: row.severity,
-            totalOccurrences: Number(row.totalOccurrences),
-            distinctSessions: Number(row.distinctSessions),
-            spanHours: Math.max(0, Math.floor(Number(row.spanMs) / HOUR_MS)),
-            projectCount: Number(row.projectCount),
-          }),
+      const signals = db.all<{
+        fingerprint: string
+        kind: string
+        severity: string
+        occurrence: string
+        session_id: string
+        project: string
+        at_ms: number
+      }>(sql`
+        WITH ${window}
+        SELECT DISTINCT fingerprint, kind, severity, occurrence, session_id, project, at_ms
+        FROM signals ORDER BY at_ms, occurrence
+      `)
+      const grouped = Map.groupBy(signals, (s) => JSON.stringify([s.fingerprint, s.kind, s.severity]))
+      const clusters = [...grouped.values()]
+        .map((rows): WindowClusterEntry => {
+          const { fingerprint, kind, severity, at_ms } = rows[0]!
+          const occurrences = new Map(rows.map((s) => [s.occurrence, s.at_ms]))
+          let score = 0
+          for (const at of occurrences.values()) score += Math.pow(0.5, Math.max(0, now - at) / HALF_LIFE_MS)
+          return {
+            fingerprint,
+            kind,
+            severity,
+            recencyScore: Number(score.toFixed(4)),
+            totalOccurrences: occurrences.size,
+            distinctSessions: new Set(rows.map((s) => s.session_id)).size,
+            spanHours: Math.floor((rows.at(-1)!.at_ms - at_ms) / HOUR_MS),
+            projectCount: new Set(rows.map((s) => s.project)).size,
+          }
+        })
+        .sort(
+          (a, b) =>
+            b.recencyScore - a.recencyScore ||
+            b.totalOccurrences - a.totalOccurrences ||
+            b.projectCount - a.projectCount ||
+            a.fingerprint.localeCompare(b.fingerprint),
         )
+        .slice(0, 15)
 
       const healthCounts = db.all<{ classification: string; count: number }>(sql`
         SELECT class AS classification, count(*) AS count

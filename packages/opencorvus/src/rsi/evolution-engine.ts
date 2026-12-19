@@ -4,6 +4,9 @@ import z from "zod"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { GenomeRepository } from "./genome-repo"
+import { GenomeTreeCache } from "./tree-cache"
+import { runtimeProfileID } from "@/snapshot/materialize"
+import { verifierRevision } from "./evaluator"
 import { EffectiveGenome } from "./effective-genome"
 import { EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE } from "./expert-squad-genome"
 import { FactoryGenomeAssets } from "./factory-assets"
@@ -172,10 +175,6 @@ export namespace RsiEvolutionEngine {
         const refs = [...new Set(evidence.flatMap((item) => [item.id, item.occurrenceID]))].slice(0, 16)
         return result ? { ...result, evidenceRefs: refs } : null
       }
-      searchParent = Database.transaction((db) =>
-        QualityDiversity.parent(db, pointer.scopeKey, modelFamily, pointer.cycleCounter, pointer.activeCommit),
-      )
-      const parentTree = GenomeRepository.readTreeSync({ scope, projectID, commitSha: searchParent })
       const response = await streamMetaProposal({
         scope,
         projectID,
@@ -183,7 +182,17 @@ export namespace RsiEvolutionEngine {
         targetModules,
         curation,
         training: developmentEvidence(input),
-        parentTree,
+        resolveParent(model) {
+          searchParent = Database.transaction((db) =>
+            QualityDiversity.parent(db, pointer.scopeKey, modelFamily, pointer.cycleCounter, pointer.activeCommit, {
+              ...model,
+              runtimeProfileID: runtimeProfileID(),
+              factoryRevision: GenomeTreeCache.factoryRevision(),
+              verifierRevision,
+            }),
+          )
+          return GenomeRepository.readTreeSync({ scope, projectID, commitSha: searchParent })
+        },
         allowBuiltinToolEvolution: pointer.allowBuiltinToolEvolution,
         abort,
       })
@@ -206,7 +215,7 @@ export namespace RsiEvolutionEngine {
     genome?: EffectiveGenome.Compiled
     scope: RsiScope
     projectID: string | null
-    parentTree: ReadonlyMap<string, string>
+    resolveParent(model: { modelProviderID: string; modelID: string; apiModelID: string }): ReadonlyMap<string, string>
     maxTier: RsiTier
     targetModules?: readonly RsiAssetKind[]
     curation?: RsiCurationBrief
@@ -260,7 +269,12 @@ export namespace RsiEvolutionEngine {
         }).content
 
     const allowBuiltinToolEvolution = input.allowBuiltinToolEvolution === true
-    const currentAssetsSummary = [...input.parentTree.entries()]
+    const parentTree = input.resolveParent({
+      modelProviderID: model.providerID,
+      modelID: model.id,
+      apiModelID: model.api.id,
+    })
+    const currentAssetsSummary = [...parentTree.entries()]
       .filter(([k]) => k !== "genome.json" && (allowBuiltinToolEvolution || !FactoryGenomeAssets.isBuiltinToolPromptPath(k)))
       .slice(0, 12)
       .map(([k, v]) => `### ${k}\n${sliceUtf16(v, 0, 1200)}`)

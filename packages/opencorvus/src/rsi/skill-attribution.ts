@@ -7,6 +7,14 @@ import type { ResolvedGenomeSkill } from "./effective-genome"
 import type { Outcome } from "./friction-collector"
 
 export namespace SkillAttribution {
+  export function wilsonLowerBound(wins: number, trials: number, z = 1.96): number {
+    if (trials <= 0 || wins <= 0) return 0
+    const p = Math.min(1, wins / trials)
+    const denom = 1 + (z * z) / trials
+    const center = p + (z * z) / (2 * trials)
+    const margin = z * Math.sqrt((p * (1 - p)) / trials + (z * z) / (4 * trials * trials))
+    return Math.max(0, (center - margin) / denom)
+  }
   export function record(db: Database.TxOrDb, tool: Message.ToolPart) {
     if (tool.state.status !== "completed" || !["skill", "mission_skill"].includes(tool.tool)) return
     const { genomeBundle, name, file } = tool.state.metadata
@@ -56,9 +64,11 @@ export namespace SkillAttribution {
         sql`UPDATE rsi_skill_usage_event SET occurrence_id=${occurrenceID} WHERE session_id=${sessionID} AND part_id=${row.part}`,
       )
       const tools: string[] = JSON.parse(load.evidence_ref).required ?? []
-      for (const use of rows.filter((x) => x.seq > row.seq && tools.includes(x.tool))) {
-        use.bundle = load.bundle_oid
-        const check = rows.find((x) => x.seq >= use.seq && x.verification)
+      // For procedural guidance the load itself is the use. Only a later receipt can verify it.
+      const uses = tools.length ? rows.filter((x) => x.seq > row.seq && tools.includes(x.tool)) : [row]
+      for (const use of uses) {
+        if (tools.length) use.bundle = load.bundle_oid
+        const check = rows.find((x) => x.seq > row.seq && x.seq >= use.seq && x.verification)
         if (check)
           links.push({
             bundle: load.bundle_oid,
@@ -118,3 +128,5 @@ export namespace SkillAttribution {
     }
   }
 }
+
+export const { wilsonLowerBound } = SkillAttribution

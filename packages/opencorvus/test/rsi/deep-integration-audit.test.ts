@@ -1031,7 +1031,7 @@ test("J5 cohorts isolate verifier, provider, wire model, environment, deployment
       })
       .run()
     expect(QualityDiversity.commits(db, "global")).toEqual(commits)
-    expect(QualityDiversity.parent(db, "global", "claude", 7, "factory")).toBe("runtimeProfileID")
+    expect(QualityDiversity.parent(db, "global", "claude", 7, "factory")).toBe("baseline")
   })
 })
 

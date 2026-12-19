@@ -17,6 +17,7 @@ test("five independent projects have two unseen holdouts, a paired benefit, and 
     holdouts: ["p3", "p4"],
     occurrences: 50,
     gain: 0.125,
+    holdoutGain: 0.125,
     lower99: 0.125,
   })
   expect(generalization(rows.slice(1), "bundle")).toMatchObject({ qualified: false, occurrences: 49 })
@@ -60,7 +61,7 @@ test("project automation separates measured quality and efficiency from neutral 
     ),
   ).toBe("quality")
   expect(projectBenefit(efficient, new Set([...families].slice(1)))).toBe("insufficient")
-  const unrelated = { ...members[0]!, familyID: "other", baseCost: 10000, candidateCost: 0 }
+  const unrelated = { ...members[40]!, familyID: "other", baseCost: 10000, candidateCost: 0 }
   expect(projectBenefit([...members, unrelated], families)).toBe("insufficient")
   expect(projectBenefit([...members, unrelated], new Set([...families, "other"]))).toBe("efficiency")
 })

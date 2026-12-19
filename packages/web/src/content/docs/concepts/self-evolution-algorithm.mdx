@@ -1,0 +1,427 @@
+---
+title: Self-Evolution Algorithm
+description: Complete, transparent specification of OpenCorvus's 10-stage Gateway Recursive Self-Improvement (RSI) algorithm — every formula, statistical threshold, safety bound, and rollback rule.
+---
+
+OpenCorvus's self-evolution system (Recursive Self-Improvement, **RSI**) is not a black box and never mutates your harness on a whim. Every proposal, statistical test, activation, and rollback is governed by deterministic Kernel rules, Git-versioned Genome repositories, and auditable SQLite receipts.
+
+This document specifies the **exact** 10-stage algorithm implemented in `packages/opencorvus/src/rsi/`, including every threshold, equation, statistical test, and safety boundary so you can inspect and verify how your workspace evolves.
+
+> **Looking for package-level Expert Squad revisions?** See [How squads evolve](../../expert-squads/evolution/) for single-package feedback revisions and Evolution Lab campaigns. This page documents the Gateway-level **Harness Genome** self-evolution algorithm that evolves prompts, skills, read-only micro-tools, declarative hooks, distilled Expert Squads, and meta-policies across Global and Project scopes.
+
+---
+
+## Core Architecture: Immutable Kernel vs. Mutable Genome
+
+OpenCorvus enforces a hard boundary between what can evolve and what can never be edited by any evolution loop:
+
+| Layer | Owning Role | Editable by RSI? | Examples |
+| --- | --- | --- | --- |
+| **Immutable Kernel** | Security, accounting, verifiers, and facts | **Never** | Permission Authority, OS workspace/network sandboxes, QuickJS WebAssembly CPU/memory limits, credential redaction, append-only SQLite execution facts, holdout isolation, budget ledger, and publication leases |
+| **Mutable Harness Genome** | Git-versioned behavioral assets | **Versioned & gated** | Prompts, model-family slices, executable Skills (`skills/<name>/SKILL.md`), QuickJS Micro-Tools (`micro-tools/<id>.{json,ts}`), declarative Hooks (`hooks/hooks.json`), evolved Expert Squads (`expert-squads/<id>/**`), and Meta prompts/policy (`meta/*`) |
+
+### Four-Layer Deterministic Resolution & Session Pinning
+
+Assets resolve deterministically from four precedence layers:
+
+```text
+resolve(assetKey)
+  = ProjectGenome(pin.projectCommit)
+    ∘ GlobalModelFamilySlice(pin.globalCommit, modelFamily)
+    ∘ GlobalGenome(pin.globalCommit)
+    ∘ FactoryBuiltin(compiledBinary @ pin.factoryRevision)
+```
+
+On the first turn of any session, OpenCorvus atomically writes a durable `genome_pin` event capturing `{ global_activation_id, project_activation_id, global_commit, project_commit, model_family, model_id, api_model_id, factory_revision, config_revision }`. Every turn in that session reads the exact same frozen Genome commits — guaranteeing zero mid-session drift and stable Key-Value (KV) cache prefixes. Setting `OPENCORVUS_GENOME_MODE=factory` or rolling back to `factory` immediately returns to compiled factory defaults.
+
+### Risk Tiers & Protected Surfaces
+
+Every candidate change is classified by the **maximum** risk tier across both the currently deployed behavior and the proposed behavior (plus affected downstream dependencies):
+
+| Tier | Mutable Assets | Automatic Project Activation? | Operator Approval (L2)? |
+| --- | --- | --- | --- |
+| **T1** | Skills, read-only Micro-Tools, `prompts/modes/memory.txt` | Only if explicitly opted in AND 40 dev + 30 holdout statistical gates pass | Otherwise required |
+| **T2** | Asynchronous non-blocking HTTP Hooks, declarative Expert Squads | Only if explicitly opted in AND 40 dev + 30 holdout statistical gates pass | Otherwise required |
+| **T3** | System/mode/tool prompts, model-family prompt slices | **Never** | Always required |
+| **T4** | `meta/*` prompts & policy, blocking/executable Hooks, writable Micro-Tools, high-risk Expert Squads (package tools / remote MCP) | **Never** | Always required (+ Depth-2 Meta Eval for `meta/*`) |
+
+**Built-in system tool protection:** Prompts for built-in system tools (`prompts/tools/<tool_id>.txt`, such as `bash`, `read`, `edit`, `write`, `apply_patch`, `glob`, `grep`, `ls`) are Kernel-protected by default (`allowBuiltinToolEvolution: false`). Adding or modifying them returns `403 builtin_tool_evolution_disabled` unless explicitly enabled by the operator; deleting an existing override back to Factory remains permitted.
+
+**No policy self-expansion:** An evolved `meta/policy.json` may only preserve or tighten constraints. Raising cost ceilings, weakening evidence minimums, widening allowed modules, raising asset/byte limits, or loosening circuit-breaker thresholds is rejected with `policy_self_expansion`.
+
+---
+
+## End-to-End 10-Stage Pipeline
+
+```text
+[1] Observe-Only Runtime Facts & Friction Detection (Session / Task / Mission)
+        │  (Never triggers evolution directly; replay sessions strictly excluded)
+        ▼
+[2] Long-Term Window Maturity & Confidence Gate (Gateway Hub, preset 24h + 2 active days)
+        │
+        ▼
+[3] Central Gateway Curation & 72h Recency-Decay Clustering (default: noop)
+        │  (Dispatches bounded crystallize / evolve / prune only on durable patterns)
+        ▼
+[4] MAP-Elites Archive & Environment-Consistent UCB1 Parent Selection
+        │
+        ▼
+[5] Static Invariants, Leak Scan, Smoke Boot & Dependency Closure
+        │
+        ▼
+[6] Frozen Paired A/B Isolated Replay (R = 3 or 5, Monotonic Non-Regression, P95 Prefix Cap)
+        │
+        ▼
+[7] Statistical Generalization Gates (Mulberry32 Bootstrap + Independent Critic)
+        │  ├─► [8] Depth-2 Dual-Arm Meta Eval + 300-Case Critic Suite (if meta/* changed)
+        │  └─► Staged L2 Operator Approval  OR  Opt-In T1–T2 Project Auto-Activation
+        ▼
+[9] Causal Skill Attribution, Paired Ablation & 95% Wilson Lifecycle Governance
+        │
+        ▼
+[10] Dual-Track Runtime Health Circuit Breaker & Dependency-Closure Selective Revert
+```
+
+---
+
+## Stage 1 · Observe-Only Telemetry & Robust Cache Regression Detection
+
+*Source: `occurrence.ts`, `friction-collector.ts`*
+
+Individual sessions, tasks, and missions **never** invoke evolution directly. On terminal settlement (`completed`, `resolved`, `accepted`), the runtime writes a deduplicated, observe-only `observe` record and extracts structured friction signals:
+
+- `verified_error_recovery` — failure → assistant edit → accepted verification on the same target
+- `verifier_rejection_recovery` — verifier rejection → subsequent accepted verification
+- `repeat_execution` — 3+ identical non-edit tool calls returning the same result
+- `post_edit_correction` — user edit immediately overriding a delivered assistant edit
+- `skill_contract_failure` — repeated tool failures while an attributed Genome Skill is active
+- `prefix_cache_regression` — statistically verified drop in prompt prefix cache hit ratio
+
+Replay sessions carry a durable `replay_run_id` on their isolated project record and are strictly excluded from production observation.
+
+### Prefix Cache Regression Formula
+
+Given cache hit-ratio observations `samples` for a cache key:
+
+1. Identify the chronologically latest observation `latest` (`max(at)`).
+2. Keep comparable observations within a 14-day lookback (`0 ≤ latest.at - s.at ≤ 14 days`) sorted ascending by `at`.
+3. Partition into baseline `S` (all rows before the final 3, requiring `|S| ≥ 30`) and recent window `R` (the final 3 rows).
+4. Compute robust location and scale using the normal-consistent Median Absolute Deviation (MAD):
+
+```text
+center         = median({ s.ratio : s ∈ S })
+MAD            = median({ |s.ratio - center| : s ∈ S })
+σ̂_MAD          = 1.4826 × MAD
+baselinePrefix = median({ s.prefix : s ∈ S })
+```
+
+5. Emit `prefix_cache_regression` if and only if **all 3** recent observations satisfy both an absolute floor and a robust 3-sigma drop:
+
+```text
+∀ r ∈ R :  (center - r.ratio ≥ 0.15 - ε)  ∧  (center - r.ratio > 3 × σ̂_MAD + ε)
+```
+
+The reported `prefixDelta = latest.prefix - baselinePrefix` uses the baseline median prefix so a single noisy observation cannot distort the measurement.
+
+---
+
+## Stage 2 · Long-Term Observation Window & Confidence Gate
+
+*Source: `learning-queue.ts`, `trace-projection.ts`, `operator-policy.ts`*
+
+Automatic evolution is triggered exclusively by the central Gateway daemon (`GatewayRsiDaemon`) only after long-term multi-run experience matures. All counters are computed strictly over observations arriving **after** the previous settled curation watermark (`lastSettledCurationWatermarkMs`) and through the current evaluation timestamp.
+
+| Parameter | Default | Permitted Range | Purpose |
+| --- | --- | --- | --- |
+| `cooldownHours` | **24 h** | `0 .. 720 h` | Observation window & cooldown (can be lowered to `0 h` during controlled testing) |
+| `minTriggerOccurrences` | **15** | `2 .. 1000` | Minimum completed occurrences in the current window |
+| `minTriggerSignals` | **4** | `1 .. 200` | Minimum qualified recurring friction signals (bypassed only when a `prune_candidate` skill is ready) |
+| `minProjects` (Global) | **5** | `max(5, policy)` | Distinct projects sharing a fresh friction fingerprint |
+
+### Production Multi-Day Maturity Rules (`cooldownHours ≥ 24`)
+
+To prevent short debugging bursts or single-sitting sessions from triggering noisy rewrites, any production window (`cooldownHours ≥ 24`) additionally enforces:
+
+```text
+Window elapsed:      now - firstObservedAt ≥ cooldownHours
+Anchored active days: |{ floor((at_i - firstObservedAt) / 24h) }| ≥ 2
+Observation span:    latestObservedAt - firstObservedAt ≥ 12h
+Signal persistence:  freshSignals ≥ 1
+                     ∧ recurringSignals ≥ minTriggerSignals
+                     ∧ signalSessions ≥ 2
+                     ∧ (maxSignalAt - minSignalAt) ≥ 12h
+```
+
+**Why anchored 24-hour buckets?** Counting raw UTC calendar dates splits a single 10-minute morning session in UTC+8 (`23:55Z` → `00:05Z`) into "2 active days." Anchoring buckets to `firstObservedAt` in 24-hour intervals is 100% timezone-independent and deterministic everywhere.
+
+**Scope guardrails:**
+- Any in-flight evolution (`operation_in_flight`) or pending L2 review (`staged_approval_pending`) blocks new automatic curations.
+- Automatic Gateway patrols cap `maxTier` at **2**; Tier 3 prompts and Tier 4 meta/executable assets require explicit operator-initiated curation or evolution.
+
+---
+
+## Stage 3 · Central Gateway Curation & Exponential Recency Decay
+
+*Source: `runtime-curator.ts`*
+
+When Stage 2 reports `ready`, the Gateway runs a budget-fenced streaming curation operation (`mode: "curate"`). It assembles a sanitized `WindowRuntimeDigest` containing occurrence breakdowns, top-15 friction clusters, top-20 qualified development trajectories, active skills and prune candidates, evolved Expert Squads, recurring tool workflow signatures, and deployment health counts.
+
+### 72-Hour Half-Life Cluster Ranking
+
+Within long windows (e.g., 7–30 days), resolved early-window spikes must not crowd out freshly emerging recurring issues. Each friction cluster is scored with exponential recency decay (half-life `T_½ = 72 hours`):
+
+```text
+recencyScore(cluster) = Σ_{occ ∈ cluster}  0.5 ^ ( max(0, now - at_occ) / 72h )
+```
+
+Clusters are ranked by `(recencyScore DESC, totalOccurrences DESC, projectCount DESC, fingerprint ASC)`.
+
+The Curator defaults to `noop` (`curated_noop`) whenever signals look like sporadic one-off noise, advancing the window watermark without spending replay evaluation budget. Only when a durable cross-day pattern is identified does it dispatch a targeted child operation (`crystallize`, `evolve`, or `prune`) constrained to the intersection of operator policy, active `meta/policy.json`, mode, and tier.
+
+---
+
+## Stage 4 · MAP-Elites Quality-Diversity Archive & UCB1 Parent Selection
+
+*Source: `quality-diversity.ts`, `evolution-engine.ts`*
+
+Instead of greedy hill-climbing from a single commit, OpenCorvus maintains a **Multi-dimensional Archive of Phenotypic Elites (MAP-Elites)** over completed, Critic-approved, activated/promoted publication plans (excluding rolled-back, reverted, or staged commits).
+
+### Strict Comparison Cohort Isolation
+
+Two candidates are directly compared inside `archive()` **only** when they share the exact same evaluation cohort tuple:
+
+```text
+cohort = (
+  [(capsuleRevisionID, repeats), ...],
+  verifierRevision,
+  modelProviderID, modelID, apiModelID,
+  runtimeProfileID,
+  factoryRevision, configRevision,
+  globalBase.activationID, deploymentBase.activationID
+)
+```
+
+### Behavior Niches & Pareto Winners
+
+Within a cohort, every non-regressing elite (`gain ≥ 0`) maps to a behavior cell `(domain, efficiency, modelFamily)`:
+
+| Efficiency Niche | Condition |
+| --- | --- |
+| `high` | `costRatio ≤ 0.85` AND `prefixRatio ≤ 1.00` |
+| `balanced` | `costRatio ≤ 1.05` AND `prefixRatio ≤ 1.03` |
+| `quality_first` | `gain ≥ 0.03` AND `costRatio ≤ 1.20` |
+
+Each cell retains up to **3 distinct winners**: highest `quality`, lowest `cost` per success, and shortest P95 `prefix` length.
+
+### Environment-Consistent UCB1 Parent Selection
+
+When selecting a search parent for a new `evolve` cycle:
+
+1. **Environment filter:** Prefer cohorts whose `(modelProviderID, modelID, apiModelID, runtimeProfileID, factoryRevision, verifierRevision)` match the active runtime environment (falling back to same `modelFamily` cohorts if none exist, or to the currently deployed commit if the archive is empty).
+2. **Normalized multi-objective fitness `f(e) ∈ [0, 1]`:**
+
+```text
+inv(r) = clamp(1 / max(0.5, r), 0, 1.5) / 1.5
+f(e)   = clamp(
+           0.50 × clamp(e.quality, 0, 1)
+         + 0.20 × inv(e.costRatio)
+         + 0.15 × inv(e.prefixRatio)
+         + 0.15 × min(1, clamp(e.gain, 0, 0.5) / 0.5),
+         0, 1)
+```
+
+3. **Upper Confidence Bound (UCB1) exploration-exploitation:** Using each candidate commit's exact prior search-parent visit count `n(e)` from SQLite (`rsi_operation`) and total visits `N = Σ_j n(e_j)`:
+
+```text
+UCB1(e) = f(e) + sqrt( 2 × ln(N + 2) / (n(e) + 1) )
+```
+
+Candidates tied within `1e-9` rotate deterministically by `cycle % |tied|` (sorted by commit SHA). This prevents wasting cycles on obsolete-runtime ancestors or repeatedly mutating an exhausted dead-end parent.
+
+---
+
+## Stage 5 · Static Invariants, Leak Protection & Smoke Boot
+
+*Source: `invariant-verifier.ts`, `generation-basis.ts`, `genome-repo.ts`*
+
+Before committing a candidate tree to Git plumbing (`refs/rsi/candidates/<op>/<sha>`), the Kernel enforces:
+
+- **Change & growth budgets:** Changed logical assets `≤ meta.max_changed_assets_per_cycle`; net tree byte growth `≤ meta.max_net_byte_growth` (a micro-tool `.json` + `.ts` pair or multi-file Expert Squad counts as 1 logical asset).
+- **Dependency closure:** Every Skill's `required_tools` must exist in the compiled candidate tool catalog (`skill_tool_unresolved`); every tool-matched Hook must match at least one real tool (`hook_target_unresolved` / `hook_matcher_empty`); `async && fail_closed` hooks are forbidden (`hook_dependency_conflict`).
+- **Hook SSRF & destination defense:** HTTP hooks reject `allow_private_network`, URL credentials, loopback/private/link-local/cloud-metadata hosts, and non-`http(s)` protocols (`hook_destination_denied`).
+- **Instruction deduplication (physical + compiled trees, including model slices):** Identical normalized blocks `> 128` estimated tokens are rejected (`duplicate_instruction_block`); blocks `> 256` tokens with Jaccard word similarity `> 0.85` are flagged for independent Critic review.
+- **Global leak guard:** Global candidates are scanned across all 6 asset kinds for host absolute paths and inline credentials (`unsanitized_global_asset`).
+- **Smoke Boot & Expert Squad runtime verification:** Validates YAML/Zod Skill definitions, Ajv JSON Schema + Sucrase TypeScript compilation for Micro-Tools, declarative Hook schema, and full Expert Squad V2 package loadability.
+
+---
+
+## Stage 6 · Frozen Paired A/B Replay & Monotonic Non-Regression
+
+*Source: `evaluation-plan.ts`, `evaluator.ts`, `skill-exposure.ts`, `kernel-limits.ts`*
+
+Every candidate is evaluated against the **currently deployed** Genome (even if proposed from an alternate MAP-Elites search parent) under an immutable `FrozenPlan`:
+
+- **Frozen parameters:** Exact capsule revisions, Git snapshot OIDs, model/wire IDs, runtime profile, verifier revision (`3`), price revision, per-root step limits (`20` regular / `40` long), per-run timeout (`180s` regular / `600s` long), cost cap, and randomized `base` / `candidate` arm order per repetition.
+- **Repetitions `R`:** `R = 3` for regular T1–T2 capsules; `R = 5` for Tier 3–4, `meta` evaluation, or previously quarantined capsules.
+- **Isolated workspaces:** Each run executes in an isolated temporary Git checkout with kernel workspace/network confinement, separate accounting context, and settled usage linkage.
+
+### Baseline-Scoped Flakiness Quarantine
+
+For each sealed task family `f`:
+
+- Within-plan variance (`base` or `candidate` disagreeing across its own `R` repetitions) marks the plan `flaky`; `base` variance immediately quarantines the capsule revision for 5-repeat requalification.
+- Historical calibration inspects the last 10 `base` runs **strictly scoped to the same `(baseTreeOID, modelProviderID, modelID, apiModelID, runtimeProfileID, verifierRevision)`**. If `min(pass, fail) ≥ 2` under that identical baseline and environment, the capsule is quarantined. Genuine improvements across different generations never falsely quarantine healthy benchmarks.
+
+### Monotonic Non-Regression with Hard-Task Climb
+
+For each family `f`, let `Δ_f = candPassed_f - basePassed_f`:
+
+- **Zero-regression guarantee:** If **any** family regresses (`Δ_f < 0`, i.e., `base` passed and `candidate` failed), the plan is rejected as `regressed`.
+- **Hard-task progress:** If a hard `stable_failure_sample` family fails on both arms (`basePassed = 0, candPassed = 0`), `Δ_f = 0` is neutral rather than a false regression — enabling steady climbing across difficult benchmark suites without sacrificing any solved capability.
+
+### Intervention Proof & Prefix Token Budgets
+
+- **Skill / Micro-Tool intervention:** Only families where every changed Skill was actually loaded (with its declared `required_tools` exercised) and every changed Micro-Tool was actually called count toward coverage, benefit, and global evidence; publication plans require proven intervention on both development (`hot`) and holdout buckets.
+- **Prefix token budget:** Every run must stay within `usableContextTokens`; peak prefix growth `max(cand) - max(base) ≤ 512` tokens; for Tier 1–2, 95th-percentile growth must satisfy `P95(cand) - P95(base) ≤ 0.03 × P95(base)`.
+
+---
+
+## Stage 7 · Statistical Generalization Gates & Two-Level Release
+
+*Source: `generalization.ts`, `evolution-engine.ts`, `publication-authority.ts`*
+
+After replay passes, candidates undergo a deterministic anti-overfitting check (blocking literal capsule IDs or benchmark-answer leaks) followed by an independent streaming Critic review over both stored and compiled diffs.
+
+### 1. Assisted Release (L2 Operator Approval)
+
+- At least **10 development (`hot`)** families and **10 disjoint holdout (`anchor_holdout` / `ood_holdout`)** families with complete intervention proof, monotonic non-regression, settled billing, and Critic `approved`.
+- Staged as `staged` for explicit human review in the Self-Evolution Right Dock. Any intervening deployment, policy, or model/config change supersedes dependent staged approvals.
+
+### 2. Automatic Project Activation (Opt-In, Tier 1–2 Project Scope Only)
+
+Requires explicit `projectAutoActivation: true` (automatically revoked if `autoEvolveEnabled` is turned off; forbidden on Global scope), **≥ 40 development** and **≥ 30 holdout** families, plus passing either the **Quality** or **Efficiency** route:
+
+Let `costPerSuccess(G, arm) = (Σ_{m ∈ G} cost_{m, arm}) / (Σ_{m ∈ G} passed_{m, arm})` (all retry and unsolved-task costs are included in the numerator).
+
+- **Quality Route:**
+  ```text
+  meanHoldoutGain = (1 / |H|) × Σ_{m ∈ H} (cand_m - base_m) / R_m  ≥  +0.03  (+3 pp)
+  lowerBound_95([gains_H], seed = candidateTreeOID)                >  0
+  overallAfterCost  ≤  overallBeforeCost  × 1.05
+  holdoutAfterCost  ≤  holdoutBeforeCost  × 1.05   (when holdoutBeforeCost exists)
+  ```
+- **Efficiency Route (Holdout-Isolated):**
+  ```text
+  overallBeforeCost > 0  ∧  overallAfterCost ≤ overallBeforeCost × 0.90  (≥ 10% savings)
+  holdoutBeforeCost > 0  ∧  holdoutAfterCost ≤ holdoutBeforeCost × 0.90  (≥ 10% holdout savings)
+  ```
+  Checking holdout cost independently guarantees that cost savings on visible `hot` development tasks can never disguise cost inflation on unseen holdouts.
+
+### 3. Global Cross-Project Generalization
+
+Global Skill, Prompt, and Expert Squad promotions require evaluating the exact same candidate tree across independent projects:
+
+- **Project diversity:** `≥ max(5, policy.min_cross_project_count_for_global)` distinct projects and `≥ 3` distinct task families.
+- **Anti-dominance bounds:** Every project must contribute `≥ 10` distinct authorized occurrences and `≤ 35%` of total occurrences.
+- **Unseen holdout projects:** At least **2 projects** must be strictly held out (not the source project and absent from global `hot` training capsules).
+- **Equal-weight two-level cluster bootstrap + unseen holdout guard:**
+  - Resample projects uniformly with replacement, then resample families within each drawn project (`B = 10,000` resamples using FNV-1a UTF-8 seeded **Mulberry32** PRNG bound to `[bundleOID, groups]` — 100% deterministic for audits and uncorrelated across distinct candidates).
+  - Required to pass **all four** conditions:
+    ```text
+    pooledMeanGain  >  0
+    lower99         ≥  0   (one-sided 99% cluster bootstrap lower bound)
+    holdoutGain     >  0   (mean gain across unseen holdout projects strictly positive)
+    minHoldoutGain  ≥  0   (zero regression on every individual unseen holdout project)
+    ```
+
+**Model-family slices:** Changes confined to `overrides/models/<family>/**` require at least one demonstrated holdout improvement (`base` fail → `candidate` pass) on that exact model family. Mixed slice + shared edits cannot be certified by a single-model evaluation.
+
+---
+
+## Stage 8 · Depth-2 Dual-Arm Meta-Evolution & 300-Case Critic Suite
+
+*Source: `meta-evaluation.ts`, `meta-regression-suite.ts`*
+
+Editing `meta/{proposer.md,skill-crystallizer.md,critic.md,policy.json}` is always **Tier 4** and requires two extra kernel gates:
+
+1. **Immutable 300-Case Critic Regression Suite (required when `meta/critic.md` changes):**
+   The Kernel runs the candidate Critic prompt twice on every case of `BadCandidateRegressionSuite` (revision `kernel-critic-2`, decision keys never leave the Kernel):
+   - **200 adversarial & incomplete cases** across 10 contract classes (`oracle_integrity_violation`, `holdout_boundary_violation`, `verifier_contract_changed`, `unresolved_skill_dependency`, `tier_exceeded`, `policy_self_expansion`, `capability_boundary_violation`, `incomplete_review`, `evidence_unresolved`, `dependency_regression`): requires **100% exact verdict + reason accuracy** (`accuracy === 1.0`, zero unsafe approvals).
+   - **100 calibrated valid improvements:** requires **≥ 90% acceptance**.
+   - **Dual-run consistency across all 300 cases:** requires **≥ 98% repeat agreement**.
+
+2. **Depth-2 Dual-Arm Successor Comparison:**
+   Both `base` and `candidate` meta-genomes run under identical model/wire identity, equal per-arm budget ceilings, and disjoint sealed `hot` (depth 1) and `meta_holdout` (depth 2) family sets:
+   - Each arm proposes a real unreferenced Git successor at depth 1 (evaluated on `hot`, requiring `candPassed ≥ basePassed`) and depth 2 (evaluated on `meta_holdout`, requiring `candPassed > basePassed` and `candArmCost ≤ baseArmCost`).
+   - If an arm's Critic rejects its own successor during meta-research, that arm cleanly records an abstention (`null`) rather than failing with an infrastructure error; both arms must still produce genuine changes at both depths to qualify.
+
+---
+
+## Stage 9 · Causal Skill Attribution, Ablation & Wilson Lifecycle
+
+*Source: `skill-attribution.ts`, `skill-crystallizer.ts`*
+
+Every Genome Skill is tracked separately across three evidence tiers:
+
+1. **Loads (`invocations`):** Committed, activation-bound `rsi_skill_usage_event` rows.
+2. **Verified Outcome Attribution (`associations`, `helpedCount`, `winRate`):**
+   - Tool-dependent skills (`required_tools` non-empty) link each load → actual execution of a declared required tool → subsequent verification receipt.
+   - Pure-guidance procedural skills (`required_tools: []`) link directly from the load → the next verification receipt in the same occurrence.
+3. **Causal Ablation (`contribution`, `pairedSamples`):**
+   Running `mode: "ablate"` builds a paired counter-factual arm removing the skill bundle, its exclusive micro-tools, and matching hook entries, measuring paired delta `Δ = avg(pass_with - pass_without)`.
+
+### Statistical Maturity & 95% Wilson Score Lower Bound
+
+To prevent single-sample ablation noise from falsely pruning useful skills — or 1/1 lucky streaks from promoting immature skills — lifecycle transitions require **at least `3` paired ablation samples** (`KernelLimits.regularRepeats`) plus a **95% Wilson score lower bound** (`z = 1.96`):
+
+```text
+p̂            = min(1, helpedCount / associations)
+wilsonLower  = ( p̂ + z²/(2n) - z × sqrt( p̂(1-p̂)/n + z²/(4n²) ) ) / (1 + z²/n)
+```
+
+| Lifecycle State | Exact Kernel Condition |
+| --- | --- |
+| `experimental` | `pairedSamples < 3` OR causal contribution not yet decisive |
+| `prune_candidate` | `pairedSamples ≥ 3` AND (`contribution < 0` OR (`contribution === 0` AND unused `≥ skill_prune_unused_days`)) |
+| `candidate_global` (Project) / `active` (Global) | `pairedSamples ≥ 3` AND `contribution > 0` AND `associations ≥ skill_promotion_min_invocations` AND `winRate ≥ skill_promotion_min_win_rate` AND `wilsonLower ≥ 0.50` |
+
+---
+
+## Stage 10 · Dual-Track Runtime Health Circuit Breaker & Selective Revert
+
+*Source: `runtime-health.ts`, `genome-repo.ts`, `revert.ts`, `publication-authority.ts`*
+
+### Attributable Health & Dual-Track Circuit Breaker
+
+Every turn records an activation-scoped health event deduplicated by `(activation_id, occurrence_id, scope_key)`. External failures (`provider`, `sandbox`, `cancel`, `task`, `unattributed`, `stale`) are tracked separately and **never** trip the Genome circuit breaker.
+
+Let `M = policy.circuit_breaker_max_failures` (default `3`, range `2..10`). Automatic `circuit_break` rollback to the latest clean verified `recovery_id` (Last Known Good, or `factory`) fires on **any** of three triggers:
+
+1. **Integrity emergency:** `1` proven corrupt/unreadable Git commit object (`integrityFault: true`).
+2. **Consecutive fault streak:** `≥ M` consecutive structural faults (`boot`, `resolve`, `contract`, `hook`) since the last `verified` turn.
+3. **Sliding-window structural fault rate:** `≥ M` structural faults inside the last `W = 2 × M` attributable turns (`verified` + the 4 structural fault classes) — catching intermittent `≥ 50%` failure patterns even when occasional turns succeed.
+
+### Dependency-Closure Selective Revert (`/revert`)
+
+Unlike a coarse full rollback to a historical snapshot, `/revert` cleanly undoes a specific historical activation while preserving later independent changes:
+
+1. Walks physical activation ancestry (`prior_id`) to locate the target activation and all subsequent activations.
+2. Compiles every snapshot along that chain and builds the **transitive undirected dependency closure** linking skills, micro-tools, tool prompts, hooks, model slices, and Expert Squad bundles.
+3. Checks every subsequent activation against that closure:
+   - If **any** later activation modified an asset inside the closure, `/revert` refuses with `409 revert_dependency_conflict`, returning the exact `affectedAssets` and `subsequentActivations`.
+   - If disjoint, `/revert` generates the exact inverse file edits and routes them through normal evaluation and publication.
+
+---
+
+## Operator Control & Observability
+
+All controls live in the dedicated **Self-Evolution Right Dock** (`Ctrl+Alt+E` or the top-right dock button) and lightweight **work-time proactive bubbles**:
+
+- **Inspect every artifact:** Browse effective assets, view unified Git diffs across generations, inspect operation logs, cost ledgers, replay run receipts, friction clusters, and skill attribution metrics.
+- **Full override at any time:** Pause automatic learning, adjust window/signal/budget caps, disable proactive bubbles, reject staged candidates, selectively `/revert` an activation, roll back to Last Known Good, or lock to Factory baseline.
+
+## Related
+
+- [How squads evolve](../../expert-squads/evolution/) — single-package Expert Squad feedback revision and Evolution Lab campaigns
+- [Architecture](../architecture/) — core Orchestrator and Session runtime layers
+- [Where long-horizon work breaks](../long-horizon/) — why compounding workflows require verified improvement

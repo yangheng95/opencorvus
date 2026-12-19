@@ -124,6 +124,7 @@ export default defineConfig({
             "concepts/mission",
             "concepts/long-horizon",
             "concepts/squad-composition",
+            "concepts/self-evolution-algorithm",
           ],
         },
         {

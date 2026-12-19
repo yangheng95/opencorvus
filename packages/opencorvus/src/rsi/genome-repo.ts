@@ -772,10 +772,18 @@ export namespace GenomeRepository {
       })
     })
   }
-  export function healthStats(db: Database.TxOrDb, id: string) {
-    return db.get<{ verified: number; failures: number }>(sql`SELECT count(*) FILTER(WHERE class='verified') verified,
-    count(*) FILTER(WHERE class IN ('boot','resolve','contract','hook') AND seq>coalesce((SELECT max(seq) FROM rsi_runtime_health_event WHERE activation_id=${id} AND class='verified'),0)) failures
-    FROM rsi_runtime_health_event WHERE activation_id=${id}`)!
+  export function healthStats(db: Database.TxOrDb, id: string, windowSize = 6) {
+    if (!Number.isSafeInteger(windowSize) || windowSize <= 0) throw new RsiDomainError("invalid_request")
+    return db.get<{ verified: number; failures: number; windowFailures: number; windowTotal: number }>(sql`
+      WITH attributable AS (
+        SELECT seq, class FROM rsi_runtime_health_event
+        WHERE activation_id=${id} AND class IN ('verified','boot','resolve','contract','hook')
+      ), recent AS (SELECT class FROM attributable ORDER BY seq DESC LIMIT ${windowSize})
+      SELECT count(*) FILTER(WHERE class='verified') verified,
+        count(*) FILTER(WHERE class!='verified' AND seq>coalesce((SELECT max(seq) FROM attributable WHERE class='verified'),0)) failures,
+        (SELECT count(*) FROM recent WHERE class!='verified') windowFailures,
+        (SELECT count(*) FROM recent) windowTotal
+      FROM attributable`)!
   }
 
   export function toGenerationItem(

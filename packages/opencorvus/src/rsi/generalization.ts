@@ -17,11 +17,19 @@ export interface GeneralizationSample {
 
 // Each project gets equal weight. Resample projects and families, never the
 // repeated executions of an individual task as independent observations.
-function lowerBound(groups: number[][], confidence: 95 | 99) {
-  let seed = 17
+export function lowerBound(groups: number[][], confidence: 95 | 99, seedKey: string) {
+  if (!groups.length || groups.some((g) => !g.length)) return 0
+  // FNV-1a over UTF-8 includes group boundaries as well as the candidate identity.
+  let seed = 0x811c9dc5
+  for (const byte of new TextEncoder().encode(JSON.stringify([seedKey, groups])))
+    seed = Math.imul(seed ^ byte, 0x01000193) >>> 0
+  // Mulberry32, local to this comparison.
   function draw(n: number) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return Math.floor((n * seed) / 4294967296)
+    seed = (seed + 0x6d2b79f5) >>> 0
+    let t = seed
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return Math.floor(n * (((t ^ (t >>> 14)) >>> 0) / 4294967296))
   }
   const resamples = 10_000
   const values = Array.from({ length: resamples }, () => {
@@ -32,7 +40,8 @@ function lowerBound(groups: number[][], confidence: 95 | 99) {
     }
     return total / groups.length
   })
-  return values.sort((a, b) => a - b)[(resamples * (100 - confidence)) / 100 - 1]!
+  const index = Math.max(0, Math.floor((resamples * (100 - confidence)) / 100) - 1)
+  return values.sort((a, b) => a - b)[index]!
 }
 export function generalization(
   samples: GeneralizationSample[],
@@ -76,16 +85,31 @@ export function generalization(
     if (count < 10 || count > seen.size * 0.35) valid = false
     return [...project.values()].map(mean)
   })
-  const gain = groups.length ? mean(groups.map(mean)) : 0
-  const lower99 = groups.length ? lowerBound(groups, 99) : 0
+  const projectMeans = groups.map(mean)
+  const holdoutProjectMeans = projectMeans.filter((_, i) => !training.has(projectIDs[i]!))
+  const gain = projectMeans.length ? mean(projectMeans) : 0
+  const holdoutGain = holdoutProjectMeans.length ? mean(holdoutProjectMeans) : 0
+  const minHoldoutGain = holdoutProjectMeans.length ? Math.min(...holdoutProjectMeans) : 0
+  const lower99 = lowerBound(groups, 99, bundleOID)
   const qualified =
     valid &&
     projectIDs.length >= Math.max(minProjects, evolutionLimits.minProjects) &&
     families.size >= 3 &&
     holdouts.length >= 2 &&
     gain > 0 &&
+    holdoutGain > 0 &&
+    minHoldoutGain >= 0 &&
     lower99 >= 0
-  return { qualified, projectIDs, taskFamilies: [...families], holdouts, occurrences: seen.size, gain, lower99 }
+  return {
+    qualified,
+    projectIDs,
+    taskFamilies: [...families],
+    holdouts,
+    occurrences: seen.size,
+    gain,
+    holdoutGain,
+    lower99,
+  }
 }
 
 export function globalEvidence(
@@ -158,7 +182,11 @@ type FamilyResult = Group & {
   baseCost: number | null
   candidateCost: number | null
 }
-export function projectBenefit(results: readonly FamilyResult[], families: ReadonlySet<string>) {
+export function projectBenefit(
+  results: readonly FamilyResult[],
+  families: ReadonlySet<string>,
+  seedKey = JSON.stringify([...families].sort()),
+) {
   const members = results.filter((m) => families.has(m.familyID))
   const policy = releaseRequirements
   const hot = members.filter((m) => m.bucket === "hot")
@@ -173,23 +201,43 @@ export function projectBenefit(results: readonly FamilyResult[], families: Reado
         m.baseCost === null ||
         m.candidateCost === null ||
         m.repeats < KernelLimits.regularRepeats ||
-        m.candidate !== m.repeats ||
-        m.base < 0 ||
-        m.base > m.repeats,
+        m.candidate < m.base ||
+        (m.candidate !== 0 && m.candidate !== m.repeats) ||
+        (m.base !== 0 && m.base !== m.repeats) ||
+        m.candidate > m.repeats ||
+        m.base < 0,
     )
   )
     return "insufficient"
-  // Upstream requires every candidate check to pass, so no domain can
-  // regress. Count completed repetitions only in the cost denominator.
-  const passed = (arm: "base" | "candidate") => members.reduce((sum, m) => sum + m[arm], 0)
-  if (!passed("base")) return "insufficient"
-  const before = members.reduce((sum, m) => sum + m.baseCost!, 0) / passed("base"),
-    after = members.reduce((sum, m) => sum + m.candidateCost!, 0) / passed("candidate")
+  // Charge all attempts, including unsolved tasks, against actual successes.
+  function costPerSuccess(group: FamilyResult[], arm: "base" | "candidate") {
+    const passed = group.reduce((sum, m) => sum + m[arm], 0)
+    if (passed <= 0) return null
+    return group.reduce((sum, m) => sum + m[`${arm}Cost`]!, 0) / passed
+  }
+  const before = costPerSuccess(members, "base")
+  const after = costPerSuccess(members, "candidate")
+  if (before === null || after === null) return "insufficient"
+  const holdoutBefore = costPerSuccess(holdout, "base")
+  const holdoutAfter = costPerSuccess(holdout, "candidate")
   const gains = holdout.map((m) => (m.candidate - m.base) / m.repeats)
   const mean = gains.reduce((a, b) => a + b, 0) / gains.length
-  if (mean >= policy.minimumGain && after <= before * (1 + policy.maxCostGrowth) && lowerBound([gains], 95) > 0)
+  if (
+    mean >= policy.minimumGain &&
+    after <= before * (1 + policy.maxCostGrowth) &&
+    (holdoutBefore === null || holdoutAfter === null || holdoutAfter <= holdoutBefore * (1 + policy.maxCostGrowth)) &&
+    lowerBound([gains], 95, seedKey) > 0
+  )
     return "quality"
-  if (before > 0 && after <= before * (1 - policy.minimumSavings)) return "efficiency"
+  if (
+    before > 0 &&
+    after <= before * (1 - policy.minimumSavings) &&
+    holdoutBefore !== null &&
+    holdoutBefore > 0 &&
+    holdoutAfter !== null &&
+    holdoutAfter <= holdoutBefore * (1 - policy.minimumSavings)
+  )
+    return "efficiency"
   return "insufficient"
 }
 
@@ -208,5 +256,8 @@ export function automaticProjectBenefit(db: Database.TxOrDb, planID: string, fam
     sum(r.cost) FILTER(WHERE r.arm='candidate') candidateCost
   FROM rsi_plan_member m JOIN attempts r USING(pair_id)
   WHERE m.plan_id=${planID} GROUP BY m.pair_id`)
-  return projectBenefit(members, families) !== "insufficient"
+  const plan = db.get<{ candidateTreeOID: string }>(
+    sql`SELECT json_extract(frozen,'$.candidateTreeOID') candidateTreeOID FROM rsi_evaluation_plan WHERE id=${planID}`,
+  )
+  return !!plan && projectBenefit(members, families, plan.candidateTreeOID) !== "insufficient"
 }

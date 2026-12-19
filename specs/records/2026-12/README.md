@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [自进化（RSI）系统性算法审计、鲁棒性改进与全透明文档方案](2026-12-19-rsi-systematic-algorithm-audit-and-docs.md)
+- [自进化（RSI）专属右侧停靠栏（Right Dock）与工作场景感知动画气泡方案](2026-12-19-rsi-right-dock-and-animated-bubbles.md)
 - [自进化（RSI）全场景测试清单、Codex 审计修复与模拟用户 GUI 验收方案](2026-12-19-rsi-comprehensive-test-checklist.md)
 - [从日常工作流提炼全属性专家团（Expert Squad）的 RSI 基因组进化方案与模拟用户端到端验收](2026-12-19-rsi-expert-squad-evolution.md)
 

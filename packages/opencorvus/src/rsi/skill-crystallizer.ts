@@ -10,6 +10,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { EffectiveGenome } from "./effective-genome"
 import { SkillAttribution } from "./skill-attribution"
+import { KernelLimits } from "./kernel-limits"
 import { developmentEvidence } from "./trace-projection"
 import {
   RsiDomainError,
@@ -351,20 +352,23 @@ export namespace SkillCrystallizer {
         const policy = genome.policy
         const last = m.lastUsedAt ?? history?.time_created
         const stale = last != null && Date.now() - last >= policy.skill_prune_unused_days * 86400000
+        const minPaired = KernelLimits.regularRepeats
+        const hasCausalSample = m.contribution !== null && m.pairedSamples >= minPaired
+        const winRateLowerBound = SkillAttribution.wilsonLowerBound(m.helpedCount, m.associations)
         const ready =
           m.associations >= policy.skill_promotion_min_invocations &&
           m.winRate !== null &&
-          m.winRate >= policy.skill_promotion_min_win_rate
-        const lifecycle =
-          m.contribution === null
-            ? "experimental"
-            : m.contribution < 0 || (m.contribution === 0 && stale)
-              ? "prune_candidate"
-              : m.contribution > 0 && ready
-                ? scope === "project"
-                  ? "candidate_global"
-                  : "active"
-                : "experimental"
+          m.winRate >= policy.skill_promotion_min_win_rate &&
+          winRateLowerBound >= 0.5
+        const lifecycle = !hasCausalSample
+          ? "experimental"
+          : m.contribution! < 0 || (m.contribution === 0 && stale)
+            ? "prune_candidate"
+            : m.contribution! > 0 && ready
+              ? scope === "project"
+                ? "candidate_global"
+                : "active"
+              : "experimental"
         const definition = ConfigMarkdown.parseText(skill.skillMarkdown, skill.name)
         return RsiSkillItemSchema.parse({
           ...m,

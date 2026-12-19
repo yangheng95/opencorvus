@@ -118,5 +118,5 @@ test("three low requests beyond thirty calibrated observations", () => {
         catalog: "c",
       })),
     ),
-  ).toMatchObject({ samples: 30, center: 0.85, mad: 0, prefixDelta: 3 })
+  ).toMatchObject({ samples: 30, center: 0.85, mad: 0, robustSigma: 0, prefixDelta: 17.5 })
 })

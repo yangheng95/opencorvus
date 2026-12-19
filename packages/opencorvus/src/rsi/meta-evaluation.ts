@@ -198,7 +198,7 @@ export async function evaluateMeta(
               training: frozen,
               maxTier: 3,
               targetModules: modules,
-              parentTree: parent.tree,
+              resolveParent: () => parent.tree,
               abort: ctx.signal,
             })
         if (!response || !("edits" in response)) return null
@@ -230,7 +230,7 @@ export async function evaluateMeta(
             proposal: { action: "propose", ...response, tier: next.manifest.tier },
             inspection: next.inspection,
           })
-          if (verdict.verdict !== "approved") throw new RsiDomainError("evaluation_incomplete")
+          if (verdict.verdict !== "approved") return null
         }
         if (useSkill && next.manifest.changed_assets.some((a) => a.kind === "skill")) {
           const after = compile(next.tree)

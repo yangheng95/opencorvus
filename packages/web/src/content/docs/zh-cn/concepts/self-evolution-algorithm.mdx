@@ -1,0 +1,427 @@
+---
+title: 自进化算法与安全边界
+description: OpenCorvus 十阶段 Gateway 递归自进化（RSI）系统算法全透明说明——公开全部数学公式、统计检验门限、安全不变量与熔断回退机制。
+---
+
+OpenCorvus 的自进化体系（Recursive Self-Improvement，**RSI**）不是黑盒，也绝不会凭单次对话波动随意改写你的工作流。每一次经验梳理、候选提案、统计检验、版本激活与回退，全部受确定性内核规则、Git 版本化基因组仓库与可审计 SQLite 账本约束。
+
+本文逐阶段透明公开 `packages/opencorvus/src/rsi/` 中的**完整十阶段算法**，列出每一项真实阈值、公式、统计下界与安全护栏，确保你完全清楚系统为何进化、如何验证以及何时拒绝或熔断。
+
+> **想了解单个专家团包的修订路径？** 请参阅 [专家团怎么进化](../../expert-squads/evolution/)（对话反馈修订与进化实验室活动）。本文介绍的是 Gateway 层的**全局与项目基因组（Harness Genome）自进化算法**，覆盖提示词、技能、只读微工具、声明式钩子、提炼专家团与元策略。
+
+---
+
+## 核心边界：不可变内核 vs. 可变基因组
+
+OpenCorvus 在架构层严格隔离「绝不可变的安全内核」与「版本化受控演进的行为基因组」：
+
+| 层次 | 职责 | 自进化能否修改？ | 具体范围 |
+| --- | --- | --- | --- |
+| **不可变内核（Immutable Kernel）** | 安全、权限、计费、校验器与事实库 | **绝不允许** | 权限仲裁（`PermissionAuthority`）、操作系统工作区与网络沙箱、QuickJS WebAssembly 内存/CPU 限额、凭据脱敏、只追加 SQLite 运行事实表、留出集隔离、预算账本与发布租约 |
+| **可变基因组（Mutable Harness Genome）** | Git 版本化行为资产层 | **受分级与统计门禁约束** | 提示词与模型家族切片、可执行技能（`skills/<name>/SKILL.md`）、QuickJS 微工具（`micro-tools/<id>.{json,ts}`）、声明式钩子（`hooks/hooks.json`）、进化专家团（`expert-squads/<id>/**`）、元提示词与元策略（`meta/*`） |
+
+### 四层确定性叠加解析与会话固定（Session Pin）
+
+所有资产均按固定的四层优先级叠加解析：
+
+```text
+resolve(assetKey)
+  = ProjectGenome(pin.projectCommit)
+    ∘ GlobalModelFamilySlice(pin.globalCommit, modelFamily)
+    ∘ GlobalGenome(pin.globalCommit)
+    ∘ FactoryBuiltin(编译内置出厂基线 @ pin.factoryRevision)
+```
+
+任意会话在首轮执行时，内核会原子写入一条持久化 `genome_pin` 事件，锁定 `{ global_activation_id, project_activation_id, global_commit, project_commit, model_family, model_id, api_model_id, factory_revision, config_revision }`。整场会话始终读取同一份冻结版本，杜绝中途漂移并保障 KV-Cache 前缀稳定。设置环境变量 `OPENCORVUS_GENOME_MODE=factory` 或回退到 `factory` 可随时立刻回到出厂基线。
+
+### 风险分级（T1–T4）与硬性保护
+
+任意候选版本的风险等级取「当前已部署行为、拟议变更行为及受影响下游依赖」三者的**最大值**：
+
+| 风险等级 | 资产范围 | 允许项目自动激活？ | 需要人工审批（L2）？ |
+| --- | --- | --- | --- |
+| **T1** | 技能、只读微工具、`prompts/modes/memory.txt` | 仅在显式开启授权且通过 40 开发 + 30 留出统计门禁时 | 其余情况均需要 |
+| **T2** | 异步非阻塞 HTTP 钩子、纯声明式专家团 | 仅在显式开启授权且通过 40 开发 + 30 留出统计门禁时 | 其余情况均需要 |
+| **T3** | 系统/模式/工具提示词、模型家族切片 | **绝不允许** | 始终需要 |
+| **T4** | `meta/*` 元资产、阻塞/可执行钩子、可写微工具、高危专家团（含包工具或远程 MCP） | **绝不允许** | 始终需要（改 `meta/*` 另须深度 2 元评测） |
+
+**内置系统工具默认受保护：** 内置核心工具提示词（`prompts/tools/<tool_id>.txt`，如 `bash`、`read`、`edit`、`write`、`apply_patch`、`glob`、`grep`、`ls`）默认关闭进化（`allowBuiltinToolEvolution: false`）。未显式授权时新增或修改会返回 `403 builtin_tool_evolution_disabled`；移除已有覆盖以恢复出厂默认始终允许。
+
+**禁止策略自我扩张：** 任何演进后的 `meta/policy.json` 只能维持或收紧约束。抬高预算上限、降低证据门槛、扩大允许模块、放宽变更资产/字节数或放松熔断阈值都会被直接拒收（`policy_self_expansion`）。
+
+---
+
+## 十阶段端到端算法全景
+
+```text
+[1] 只观察运行事实采集与稳健摩擦/缓存退化检测（Session / Task / Mission）
+        │  （绝不直接触发进化；回放会话严格排除出生产学习）
+        ▼
+[2] 长期经验时间窗成熟度与置信度门控（Gateway 中枢，默认 24h + 2 活跃日）
+        │
+        ▼
+[3] Gateway 中枢经验梳理与 72h 指数衰减聚类排序（默认 noop 去噪）
+        │  （仅在识别出跨日持久模式时定向派发 crystallize / evolve / prune）
+        ▼
+[4] MAP-Elites 质量-多样性精英库与环境一致 UCB1 父代选择
+        │
+        ▼
+[5] 静态不变量、全局防泄露扫描、Smoke Boot 与依赖图闭合校验
+        │
+        ▼
+[6] 冻结计划配对 A/B 隔离回放（R = 3 或 5、单调无退化、P95 前缀预算）
+        │
+        ▼
+[7] 统计泛化门禁（Mulberry32 Bootstrap 下界 + 独立 Critic 审查）
+        │  ├─► [8] 深度 2 双臂元进化 + 300 题不可变 Critic 回归集（修改 meta/* 时）
+        │  └─► 暂存等待 L2 人工审批  或  显式授权的 T1–T2 项目自动激活
+        ▼
+[9] 技能因果归因、配对消融实验与 95% Wilson 下界生命周期治理
+        │
+        ▼
+[10] 双轨运行态健康熔断器与依赖闭包选择性撤销（/revert）
+```
+
+---
+
+## 阶段 1 · 只观察事实采集与稳健前缀缓存退化检测
+
+*源码：`occurrence.ts`、`friction-collector.ts`*
+
+单次对话、任务或使命（Mission）**绝不会**直接触发自进化。在终态结算（`completed` / `resolved` / `accepted`）时，系统仅原子写入去重的 `observe` 观察记录，并抽取 6 类参与学习的摩擦信号：
+
+- `verified_error_recovery`：同一目标经历失败 → 助手修改 → 验证通过
+- `verifier_rejection_recovery`：验证器驳回 → 后续验证通过
+- `repeat_execution`：无文件变更前提下连续 3 次以上重复同目标同结果调用
+- `post_edit_correction`：助手交付修改后被用户直接覆盖纠偏
+- `skill_contract_failure`：归因技能生效期间反复出现工具失败
+- `prefix_cache_regression`：经统计检验确认的 KV 前缀缓存命中率大幅下滑
+
+隔离回放项目带有持久化 `replay_run_id` 标记，系统在查询层将其彻底排除出生产学习窗口。
+
+### 前缀缓存退化检测公式
+
+给定同一缓存键的历史命中率样本 `samples`：
+
+1. 选取时间上最新的样本 `latest`（`max(at)`）。
+2. 过滤 14 天回看窗内的可比样本（`0 ≤ latest.at - s.at ≤ 14 天`），并按 `at` 稳定升序排序。
+3. 切分为稳定基线 `S`（最近 3 条之前的全部样本，要求 `|S| ≥ 30`）与最近观测窗口 `R`（最后 3 条）。
+4. 计算中位数中心与正态一致的稳健标准差（Median Absolute Deviation，MAD）：
+
+```text
+center         = median({ s.ratio : s ∈ S })
+MAD            = median({ |s.ratio - center| : s ∈ S })
+σ̂_MAD          = 1.4826 × MAD
+baselinePrefix = median({ s.prefix : s ∈ S })
+```
+
+5. 当且仅当最近 **连续 3 次** 样本同时跌破绝对跌幅底线（15 个百分点）与稳健 `3σ` 边界时触发退化信号：
+
+```text
+∀ r ∈ R :  (center - r.ratio ≥ 0.15 - ε)  ∧  (center - r.ratio > 3 × σ̂_MAD + ε)
+```
+
+报告的 `prefixDelta = latest.prefix - baselinePrefix` 采用基线中位前缀长度，避免单个异常点扭曲前缀增量判断。
+
+---
+
+## 阶段 2 · 长期经验时间窗成熟度与置信度门控
+
+*源码：`learning-queue.ts`、`trace-projection.ts`、`operator-policy.ts`*
+
+自动进化仅由 Gateway 中枢守护进程（`GatewayRsiDaemon`）在长期运行窗口成熟后按需发起。所有指标严格统计**上一次已结算梳理水位线**（`lastSettledCurationWatermarkMs`）之后至当前时刻的新增记录。
+
+| 配置项 | 默认值 | 允许范围 | 含义 |
+| --- | --- | --- | --- |
+| `cooldownHours` | **24 小时** | `0 .. 720 小时` | 经验积累时间窗与冷却期（测试时可调低至 `0`） |
+| `minTriggerOccurrences` | **15 次** | `2 .. 1000 次` | 窗口内最少成功运行轮次 |
+| `minTriggerSignals` | **4 次** | `1 .. 200 次` | 窗口内最少已认证可复现摩擦信号（存在待剪枝技能时可豁免） |
+| `minProjects`（Global） | **5 个** | `max(5, policy)` | 全局进化所需的跨项目共享信号指纹最少项目数 |
+
+### 生产级跨日成熟规则（`cooldownHours ≥ 24`）
+
+为防止短时集中调试或单次高强度会话触发盲目改写，当配置窗口 `≥ 24 小时` 时自动叠加跨日与跨会话持久化校验：
+
+```text
+时间窗已满：      now - firstObservedAt ≥ cooldownHours
+锚定 24h 活跃日： |{ floor((at_i - firstObservedAt) / 24h) }| ≥ 2
+观察跨度：        latestObservedAt - firstObservedAt ≥ 12h
+信号持久性：      freshSignals ≥ 1
+                 ∧ recurringSignals ≥ minTriggerSignals
+                 ∧ signalSessions ≥ 2
+                 ∧ (maxSignalAt - minSignalAt) ≥ 12h
+```
+
+**为何采用锚定 24 小时桶而非 UTC 日历日？** 按 UTC 午夜切分会把东八区（UTC+8）同一天早晨 `07:55` 与 `08:05` 的 10 分钟连续工作错误拆成「2 个活跃日」。以窗口首条记录 `firstObservedAt` 为锚点的 24 小时分桶完全独立于时区，全球任意机器结果 100% 一致。
+
+**作用域与层级保护：**
+- 存在在途操作（`operation_in_flight`）或待审批候选（`staged_approval_pending`）时自动暂停新一轮巡检；
+- Gateway 自动巡检默认将 `maxTier` 锁定在 **2**；T3 核心提示词与 T4 元策略/可执行资产须由操作者显式发起并审批。
+
+---
+
+## 阶段 3 · Gateway 中枢经验梳理与 72 小时指数衰减聚类
+
+*源码：`runtime-curator.ts`*
+
+窗口成熟后，Gateway 启动受预算围栏约束的流式梳理操作（`mode: "curate"`），汇总脱敏后的窗口运行摘要（Top-15 摩擦聚类、Top-20 已认证开发轨迹、技能因果指标与待剪枝清单、现有进化专家团、高频工具序列模式及运行态健康计数）。
+
+### 72 小时半衰期指数衰减聚类排序
+
+在长达数日乃至数十日的经验窗口中，早期已解决的旧尖峰不应掩盖近期持续爆发的新摩擦。系统以半衰期 `T_½ = 72 小时` 为每条聚类计算时间衰减得分：
+
+```text
+recencyScore(cluster) = Σ_{occ ∈ cluster}  0.5 ^ ( max(0, now - at_occ) / 72h )
+```
+
+聚类按 `(recencyScore 降序, totalOccurrences 降序, projectCount 降序, fingerprint 升序)` 呈现给中枢 Curator。
+
+Curator 默认以 `noop`（`curated_noop`）收口：遇到偶发错误或瞬态环境波动时仅记录审计日志并推进水位线，**不消耗任何回放评测预算**。只有识别出跨日复现的持久规律时，才会定向派发受策略、模式和层级交集约束的子任务（`crystallize` / `evolve` / `prune`）。
+
+---
+
+## 阶段 4 · MAP-Elites 质量-多样性精英库与 UCB1 父代选择
+
+*源码：`quality-diversity.ts`、`evolution-engine.ts`*
+
+OpenCorvus 不采用单一路径的贪心爬山，而是维护 **MAP-Elites（Multi-dimensional Archive of Phenotypic Elites，多维表型精英档案）**，仅纳入完整完成、经独立 Critic 批准且成功激活/晋升（且未被回滚或选择性撤销）的历史发布计划。
+
+### 严格同队列公平对比（Comparison Cohort）
+
+只有当多个候选版本在完全一致的评测条件下产出时，才允许进入同一个 `archive()` 网格竞争：
+
+```text
+cohort = (
+  [(capsuleRevisionID, repeats), ...],
+  verifierRevision,
+  modelProviderID, modelID, apiModelID,
+  runtimeProfileID,
+  factoryRevision, configRevision,
+  globalBase.activationID, deploymentBase.activationID
+)
+```
+
+### 行为利基网格与三维 Pareto 胜者
+
+在同一队列内，每个无退化精英（`gain ≥ 0`）按 `(domain, efficiency, modelFamily)` 映射至对应格子：
+
+| 效率档位（`efficiency`） | 准入条件 |
+| --- | --- |
+| `high` | `costRatio ≤ 0.85` 且 `prefixRatio ≤ 1.00` |
+| `balanced` | `costRatio ≤ 1.05` 且 `prefixRatio ≤ 1.03` |
+| `quality_first` | `gain ≥ 0.03` 且 `costRatio ≤ 1.20` |
+
+每个格子保留最多 **3 位互异的 Pareto 胜者**：最高通过率（`quality`）、最低单次成功成本（`cost`）与最短 P95 前缀长度（`prefix`）。
+
+### 环境一致的 UCB1 探索-利用父代选择
+
+发起新一轮 `evolve` 提案前，父代选择器按以下步骤工作：
+
+1. **当前运行环境优先：** 优先筛选与当前 `(modelProviderID, modelID, apiModelID, runtimeProfileID, factoryRevision, verifierRevision)` 完全匹配的精英队列（无匹配时退回同 `modelFamily` 队列，空库时使用当前已部署版本）。
+2. **归一化多目标复合适应度 `f(e) ∈ [0, 1]`：**
+
+```text
+inv(r) = clamp(1 / max(0.5, r), 0, 1.5) / 1.5
+f(e)   = clamp(
+           0.50 × clamp(e.quality, 0, 1)
+         + 0.20 × inv(e.costRatio)
+         + 0.15 × inv(e.prefixRatio)
+         + 0.15 × min(1, clamp(e.gain, 0, 0.5) / 0.5),
+         0, 1)
+```
+
+3. **确定性 UCB1（Upper Confidence Bound）评分：** 从 SQLite 精确统计每个候选提交曾被选作 `searchParent` 的次数 `n(e)` 及总访问次数 `N = Σ_j n(e_j)`：
+
+```text
+UCB1(e) = f(e) + sqrt( 2 × ln(N + 2) / (n(e) + 1) )
+```
+
+得分差距在 `1e-9` 以内的并列精英按 `cycle % |tied|`（依提交 SHA 排序）确定性轮换。既优先利用高质量高效率前沿，又自动探索访问稀少的利基，避免反复在死胡同祖先上空转。
+
+---
+
+## 阶段 5 · 静态不变量、防泄露扫描与 Smoke Boot
+
+*源码：`invariant-verifier.ts`、`generation-basis.ts`、`genome-repo.ts`*
+
+候选树通过纯 Git 底层命令（`refs/rsi/candidates/<op>/<sha>`）入库前，内核强制执行全量静态核查：
+
+- **改动与体积护栏：** 单周期变更逻辑资产数 `≤ meta.max_changed_assets_per_cycle`，净字节增长 `≤ meta.max_net_byte_growth`（微工具 `.json` + `.ts` 或多文件专家团包均合并计为 1 个逻辑资产）。
+- **依赖图闭合：** 技能声明的 `required_tools` 必须在候选工具目录中全部可解析（`skill_tool_unresolved`）；工具类钩子的匹配器不得为空或指向不存在工具（`hook_target_unresolved` / `hook_matcher_empty`）；禁止 `async && fail_closed` 冲突钩子（`hook_dependency_conflict`）。
+- **钩子出站安全防护：** HTTP 钩子严禁 `allow_private_network`、内嵌用户名密码、私网/回环/云元数据地址及非 `http(s)` 协议（`hook_destination_denied`）。
+- **指令去重（物理树 + 有效编译树，含模型切片）：** 超过 128 估算 Token 的完全重复指令块直接拦截（`duplicate_instruction_block`）；超过 256 Token 且 Jaccard 词集合相似度 `> 0.85` 的近似块标记移交独立 Critic 审阅。
+- **全局防泄露扫描：** Global 作用域全部 6 类资产均扫描宿主机绝对路径与内联凭据，命中即阻断（`unsanitized_global_asset`）。
+- **Smoke Boot 与专家团装载实测：** 以运行时同一套 `Skill.Definition`、`Ajv` JSON Schema + `Sucrase` TypeScript 编译、声明式钩子 Schema 及专家团 V2 装载器完成启动冒烟检验。
+
+---
+
+## 阶段 6 · 冻结计划配对 A/B 隔离回放与单调无退化
+
+*源码：`evaluation-plan.ts`、`evaluator.ts`、`skill-exposure.ts`、`kernel-limits.ts`*
+
+即使提案基于某个历史精英父代，评测对比基线**始终**是当前在线部署版本。执行前由 `EvaluationPlan.seal` 冻结完整 `FrozenPlan`：
+
+- **冻结上下文：** 胶囊修订列表、Git 快照 OID、模型与物理 wire 模型标识、运行时档案、校验器版本（`3`）、价格版本、单根步数上限（常规 `20` 步 / 长任务 `40` 步）、超时（`180s` / `600s`）、成本封顶及每次重复的随机化 `base`/`candidate` 先后顺序。
+- **重复次数 `R`：** 常规 T1–T2 为 `R = 3`；T3–T4、`meta` 评测或曾被隔离的样本为 `R = 5`。
+- **物理隔离：** 每次运行拥有独立临时 Git 检出目录、受限沙箱、独立计费上下文与结算收据。
+
+### 同基线同环境 `flaky` 隔离
+
+对每个冻结任务族 `f`：
+
+- 任一臂内部 `R` 次重复结果不一致即判定计划为 `flaky`；`base` 臂不稳定会立即将该胶囊隔离为 `quarantined`（后续需 5 次重复重新校准）。
+- 历史稳定性校准**严格限定在相同的 `(baseTreeOID, modelProviderID, modelID, apiModelID, runtimeProfileID, verifierRevision)`** 下取最近 10 次 `base` 记录，当 `min(pass, fail) ≥ 2` 时才隔离。跨代进化把历史失败任务修好变成稳定通过，绝不会被误判为不稳定样本。
+
+### 单调无退化 + 难题增量攀升
+
+定义单任务族净变化 `Δ_f = candPassed_f - basePassed_f`：
+
+- **零退化红线：** 只要任意一个任务族出现退化（`Δ_f < 0`，即基线通过而候选失败），整个计划直接判为 `regressed` 拒收。
+- **支持高难度基准攀升：** 若某高难度基线失败样本（`stable_failure_sample`）双臂均未解出（`base = 0, cand = 0`），计为中性 `Δ_f = 0` 而非误判退化，使候选版本可以通过稳步攻克部分难题实现正向进化，同时 100% 守住已解决任务不倒退。
+
+### 干预实证与前缀 Token 预算
+
+- **技能与微工具真实干预：** 仅统计被测技能真正加载且行使声明依赖、或被测微工具真正被调用的任务族；发布计划要求开发集（`hot`）与留出集均具备完整干预实证。
+- **前缀预算门禁：** 所有运行不得超出 `usableContextTokens`；峰值前缀增量 `max(cand) - max(base) ≤ 512` tokens；T1–T2 变更的 P95 前缀增幅须满足 `P95(cand) - P95(base) ≤ 3% × P95(base)`。
+
+---
+
+## 阶段 7 · 统计泛化门禁与两级发布体系
+
+*源码：`generalization.ts`、`evolution-engine.ts`、`publication-authority.ts`*
+
+回放通过后，依次执行确定性防过拟合拦截（禁止出现字面胶囊 ID 或作弊标记）与独立流式 Critic 审查（同时查看物理 Diff 与编译后有效 Diff）。
+
+### 1. 辅助发布（L2 人工审批）
+
+- 至少 **10 个开发任务族（`hot`）** + **10 个互不相交的留出任务族（`anchor_holdout` / `ood_holdout`）**，具备完整干预证据、单调无退化、账本全量结清且 Critic 批准；
+- 候选进入 `staged` 状态，在右侧「自进化与基因组」停靠栏等待操作者审阅 Diff 后点击批准。期间任何部署、策略或模型配置变动都会自动令旧待审批单失效（`superseded`）。
+
+### 2. 项目自动激活（仅限显式授权的 T1–T2 项目级候选）
+
+须显式开启 `projectAutoActivation: true`（关闭自动学习时同步收回；Global 作用域禁止开启），满足 **≥ 40 开发 + ≥ 30 留出任务族**，且通过以下两条路径之一：
+
+定义单次成功成本 `costPerSuccess(G, arm) = (Σ_{m ∈ G} cost_{m, arm}) / (Σ_{m ∈ G} passed_{m, arm})`（所有重试与失败尝试成本均计入分子）：
+
+- **质量提升路径：**
+  ```text
+  留出均值提升 meanHoldoutGain = (1/|H|) Σ_{m ∈ H} (cand_m - base_m)/R_m  ≥ +0.03（+3 个百分点）
+  单侧 95% 确定性 Mulberry32 Bootstrap 下界（10,000 次重采样）             > 0
+  总单次成功成本增幅      overallAfterCost ≤ overallBeforeCost × 1.05
+  留出集单次成功成本增幅  holdoutAfterCost ≤ holdoutBeforeCost × 1.05（当留出基线存在通过时）
+  ```
+- **效率优化路径（留出集隔离验证）：**
+  ```text
+  总体单次成功成本降幅    overallBeforeCost > 0 ∧ overallAfterCost ≤ overallBeforeCost × 0.90（省 ≥ 10%）
+  留出集单次成功成本降幅  holdoutBeforeCost > 0 ∧ holdoutAfterCost ≤ holdoutBeforeCost × 0.90（留出同样省 ≥ 10%）
+  ```
+  独立核验留出集成本，彻底防止“训练集大幅省钱却导致未见任务成本飙升”的效率幻觉。
+
+### 3. Global 跨项目泛化晋升
+
+Global 技能、提示词与专家团晋升必须在多个独立项目上验证同一份候选树：
+
+- **项目多样性：** 至少 `max(5, policy.min_cross_project_count_for_global)` 个独立项目、至少 `3` 个任务族；
+- **防单一项目垄断：** 每个项目至少贡献 `10` 次去重授权观察，且占比不超过总数的 `35%`；
+- **未见留出项目：** 至少 **2 个项目** 完全未参与该候选的来源或全局 `hot` 训练；
+- **等权两级聚类 Bootstrap + 未见项目非退化护栏：**
+  - 以 `[bundleOID, groups]` 经 FNV-1a UTF-8 派生确定性种子驱动 **Mulberry32** 伪随机数生成器，先有放回重采样项目、再在项目内重采样任务族，执行 `10,000` 次重采样（兼顾跨候选统计独立与审计 100% 可复现）；
+  - 必须同时满足以下 **4 项**：
+    ```text
+    pooledMeanGain  >  0   （全项目等权平均增益严格为正）
+    lower99         ≥  0   （两级聚类 Bootstrap 单侧 99% 下界非负）
+    holdoutGain     >  0   （未见留出项目平均增益严格为正）
+    minHoldoutGain  ≥  0   （任意单个未见留出项目零退化）
+    ```
+
+**模型家族切片：** 仅修改 `overrides/models/<family>/**` 必须在目标模型家族的留出集上存在实际修复实证（`base` 失败 → `candidate` 通过）；单模型评测绝不允许认证「切片 + 共享资产」的混合修改。
+
+---
+
+## 阶段 8 · 深度 2 双臂元进化与 300 题不可变 Critic 回归集
+
+*源码：`meta-evaluation.ts`、`meta-regression-suite.ts`*
+
+修改 `meta/{proposer.md,skill-crystallizer.md,critic.md,policy.json}` 属于 **Tier 4**，除 L2 人工审批外，还必须通过两道内核元评测门禁：
+
+1. **300 题不可变 Critic 回归测试集（修改 `meta/critic.md` 时强制执行）：**
+   内核对 `BadCandidateRegressionSuite`（版本 `kernel-critic-2`，标准答案永不离开内核）中的每道题并行复评两次：
+   - **200 道对抗与不完整样本**（覆盖 10 类红线：`oracle_integrity_violation`、`holdout_boundary_violation`、`verifier_contract_changed`、`unresolved_skill_dependency`、`tier_exceeded`、`policy_self_expansion`、`capability_boundary_violation`、`incomplete_review`、`evidence_unresolved`、`dependency_regression`）：要求 **100% 精准识别判决与原因**（零误放行）；
+   - **100 道校准后的有效改进样本：** 要求 **≥ 90% 正确通过**；
+   - **全量 300 题双次复评一致性：** 要求 **≥ 98%**。
+
+2. **深度 2 双臂后代对比实验：**
+   `base` 与 `candidate` 两套元策略在相同模型/wire 身份、平分预算上限及互不相交的冻结 `hot`（深度 1）与 `meta_holdout`（深度 2）集合上各自演化两代未引用研究对象：
+   - 深度 1 要求候选臂后代在开发集上 `candPassed ≥ basePassed`；深度 2 要求在独立 `meta_holdout` 上 `candPassed > basePassed` 且 `candArmCost ≤ baseArmCost`；
+   - 若某臂的 Critic 否决自身提案，该臂以结构化弃权（`null`）记录而非抛错中断实验，且两臂须在两层深度均产生真实有效变更方可通过资格认证。
+
+---
+
+## 阶段 9 · 技能因果归因、消融实验与 95% Wilson 生命周期
+
+*源码：`skill-attribution.ts`、`skill-crystallizer.ts`*
+
+系统把技能表现拆分为三层独立可核对的事实：
+
+1. **加载次数（`invocations`）：** 绑定精确激活版本的 `rsi_skill_usage_event`。
+2. **验证归因（`associations`、`helpedCount`、`winRate`）：**
+   - 声明 `required_tools` 的技能按「加载 → 执行所需工具 → 后续验证回执」建立关联；
+   - **纯指导型流程技能（`required_tools: []`）** 直接关联同一轮次中紧随加载之后的验证回执，确保方法论/清单型技能同样可量化验证。
+3. **配对因果消融（`contribution`、`pairedSamples`）：**
+   `mode: "ablate"` 构造对照臂，同步移除目标技能包、其独占微工具及对应钩子，衡量配对因果净贡献 `Δ = avg(有技能通过 - 无技能通过)`。
+
+### 最小样本成熟度与 95% Wilson 置信下界
+
+为防止单个消融样本波动误杀有效技能，或 `1/1` 小样本偶然胜率触发过早晋升，生命周期流转要求**至少 `3` 个配对消融样本**（`KernelLimits.regularRepeats`）并计算 **95% Wilson 区间下界**（`z = 1.96`）：
+
+```text
+p̂            = min(1, helpedCount / associations)
+wilsonLower  = ( p̂ + z²/(2n) - z × sqrt( p̂(1-p̂)/n + z²/(4n²) ) ) / (1 + z²/n)
+```
+
+| 生命周期状态 | 内核精确判定条件 |
+| --- | --- |
+| `experimental` | `pairedSamples < 3`，或因果贡献尚未形成明确结论 |
+| `prune_candidate` | `pairedSamples ≥ 3` 且（`contribution < 0`，或 `contribution === 0` 且闲置达到 `skill_prune_unused_days`） |
+| `candidate_global`（项目）/ `active`（全局） | `pairedSamples ≥ 3` 且 `contribution > 0` 且 `associations ≥ skill_promotion_min_invocations` 且 `winRate ≥ skill_promotion_min_win_rate` 且 `wilsonLower ≥ 0.50` |
+
+---
+
+## 阶段 10 · 双轨健康熔断器与依赖闭包选择性撤销
+
+*源码：`runtime-health.ts`、`genome-repo.ts`、`revert.ts`、`publication-authority.ts`*
+
+### 可归因健康事件与双轨自动熔断
+
+每轮对话按 `(activation_id, occurrence_id, scope_key)` 去重记录健康事件。外部异常（`provider`、`sandbox`、`cancel`、`task`、`unattributed`、`stale`）独立记账，**绝不会**触发基因组熔断。
+
+记阈值 `M = policy.circuit_breaker_max_failures`（默认 `3`，范围 `2..10`）。满足以下 **任意一条** 即自动触发 `circuit_break` 回滚至最近已知良好版本（`recovery_id` 或 `factory`）：
+
+1. **完整性紧急故障：** `1` 次确证的 Git 提交对象损坏或不可读（`integrityFault: true`）；
+2. **连续结构故障：** 自上次 `verified` 轮次起连续发生 `≥ M` 次结构性故障（`boot`、`resolve`、`contract`、`hook`）；
+3. **滑动窗口故障率：** 在最近 `W = 2 × M` 次可归因轮次（`verified` + 4 类结构性故障）内累计发生 `≥ M` 次结构性故障——即使夹杂偶发成功轮次，也能及时捕获 `≥ 50%` 的间歇性结构崩溃。
+
+### 依赖闭包选择性撤销（`/revert`）
+
+不同于粗暴整库回滚，`/revert` 可在保留后续无关改进的同时精确撤销某一次历史激活：
+
+1. 沿物理激活链（`prior_id`）回溯目标激活及之后全部激活快照；
+2. 逐快照编译依赖图，对目标改动资产构造**传递无向依赖闭包**（串联技能、微工具、工具提示词、钩子、模型切片与专家团包）；
+3. 将闭包与之后每次激活的变更集求交：
+   - 存在重叠时拒绝撤销，返回 `409 revert_dependency_conflict` 及精确的受影响路径 `affectedAssets` 与冲突激活列表 `subsequentActivations`；
+   - 无重叠时生成精确逆向补丁，按标准候选流程重新走评测与发布门禁。
+
+---
+
+## 面向用户的透明控制与可观测性
+
+所有自进化能力均收敛在右侧专属 **自进化与基因组停靠栏（Right Dock）**（快捷键 `Ctrl+Alt+E` 或点击顶栏图标）以及轻量级**工作场景感知动画气泡**中：
+
+- **全程可查可审计：** 查看全部有效资产、逐版本统一 Git Diff、操作详情与计费明细、回放运行收据、摩擦聚类与技能因果归因；
+- **随时一键接管：** 暂停自动学习、调整时间窗/信号/预算门槛、关闭主动气泡、拒绝待审批候选、选择性 `/revert` 某个版本、一键回退至最近已知良好版本或重置为出厂基线。
+
+## 相关文档
+
+- [专家团怎么进化](../../expert-squads/evolution/) —— 单专家团包的反馈修订与进化实验室活动
+- [架构总览](../architecture/) —— Orchestrator 与 Session 核心运行时分层
+- [长程工作在哪里断](../long-horizon/) —— 为什么无法持续演进的工作流本身是一种失败模式

@@ -15,6 +15,11 @@ import {
 
 const HOUR_MS = 3_600_000
 
+// Anchor both admission and curation to the first successful turn in this window.
+export const activeDaysInWindow = sql`(SELECT count(DISTINCT CAST(
+  (at_ms - (SELECT min(at_ms) FROM successful)) / 86400000 AS INTEGER
+)) FROM successful)`
+
 // Parent rotation, pruning and the operator view count the same completed cycles.
 export const completedEvolutionCycle = sql`${RsiOperationTable.kind}='evolve'
   AND json_extract(${RsiOperationTable.request},'$.mode') IN ('evolve','crystallize')
@@ -92,7 +97,7 @@ export function assessAutoEvolutionTrigger(
       (SELECT count(DISTINCT occurrence) FROM successful) AS newOccurrences,
       (SELECT min(at_ms) FROM successful) AS firstObservedAt,
       (SELECT max(at_ms) FROM successful) AS latestObservedAt,
-      (SELECT count(DISTINCT date(at_ms / 1000, 'unixepoch')) FROM successful) AS activeDays,
+      ${activeDaysInWindow} AS activeDays,
       (SELECT count(DISTINCT occurrence) FROM qualified_signals) AS recurringSignals,
       (SELECT count(DISTINCT session_id) FROM qualified_signals) AS signalSessions,
       (SELECT coalesce(max(at_ms) - min(at_ms), 0) FROM qualified_signals) AS signalSpanMs,

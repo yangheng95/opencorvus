@@ -24,6 +24,28 @@ export interface Elite extends Omit<BehaviorCell, "efficiency"> {
   prefixRatio: number
 }
 
+type Environment = Pick<
+  FrozenPlan,
+  "modelProviderID" | "modelID" | "apiModelID" | "runtimeProfileID" | "verifierRevision"
+> &
+  Pick<FrozenPlan["basis"], "factoryRevision">
+
+export function ucbScore(fitness: number, visits: number, totalVisits: number) {
+  return fitness + Math.sqrt((2 * Math.log(totalVisits + 2)) / (visits + 1))
+}
+
+function fitness(elite: Elite) {
+  const clamp = (x: number, max = 1) => Math.min(max, Math.max(0, x))
+  const inverse = (ratio: number) => clamp(1 / Math.max(0.5, ratio), 1.5) / 1.5
+  const gainBonus = clamp(elite.gain, 0.5) * 0.4
+  return clamp(
+    0.5 * clamp(elite.quality) +
+      0.2 * inverse(elite.costRatio) +
+      0.15 * inverse(elite.prefixRatio) +
+      0.15 * Math.min(1, gainBonus / 0.2),
+  )
+}
+
 export namespace QualityDiversity {
   export function cell(x: Elite): BehaviorCell | undefined {
     if (!x.complete || !["activated", "promoted"].includes(x.status) || x.gain < 0) return
@@ -60,8 +82,8 @@ export namespace QualityDiversity {
     return cells
   }
 
-  export function cohorts(db: Database.TxOrDb, key: string) {
-    const groups = new Map<string, Elite[]>()
+  function cohortArchives(db: Database.TxOrDb, key: string) {
+    const groups = new Map<string, { environment: Environment; elites: Elite[] }>()
     const plans = db.all<{
       id: string
       frozen: string
@@ -88,14 +110,17 @@ export namespace QualityDiversity {
         sql`SELECT * FROM rsi_plan_member WHERE plan_id=${row.id} ORDER BY pair_id`,
       )
       if (!members.length || members.length !== f.capsuleRevisionIDs.length) continue
+      const environment = {
+        verifierRevision: f.verifierRevision,
+        modelProviderID: f.modelProviderID,
+        modelID: f.modelID,
+        apiModelID: f.apiModelID,
+        runtimeProfileID: f.runtimeProfileID,
+        factoryRevision: f.basis.factoryRevision,
+      }
       const cohort = JSON.stringify([
         members.filter((m) => families.has(m.pair_id)).map((m) => [m.revision_id, m.repeats]),
-        f.verifierRevision,
-        f.modelProviderID,
-        f.modelID,
-        f.apiModelID,
-        f.runtimeProfileID,
-        f.basis.factoryRevision,
+        ...Object.values(environment),
         f.basis.configRevision,
         f.basis.globalBase.activationID,
         f.basis.deploymentBase.activationID,
@@ -151,8 +176,8 @@ export namespace QualityDiversity {
         const a = metrics("base"),
           b = metrics("candidate")
         const ratio = (x: number, y: number) => (x === y ? 1 : x / y)
-        const list = groups.get(cohort) ?? []
-        list.push({
+        const group = groups.get(cohort) ?? { environment, elites: [] }
+        group.elites.push({
           domain,
           modelFamily: f.basis.modelFamily,
           commit: row.commit_sha,
@@ -164,20 +189,60 @@ export namespace QualityDiversity {
           costRatio: ratio(b.cost, a.cost),
           prefixRatio: ratio(b.prefix, a.prefix),
         })
-        groups.set(cohort, list)
+        groups.set(cohort, group)
       }
     }
-    return [...groups.values()].map(archive)
+    return [...groups.values()].map(({ environment, elites }) => ({ environment, grid: archive(elites) }))
+  }
+  export function cohorts(db: Database.TxOrDb, key: string) {
+    return cohortArchives(db, key).map(({ grid }) => grid)
   }
   export function commits(db: Database.TxOrDb, key: string) {
     return [...new Set(cohorts(db, key).flatMap((grid) => [...grid.values()].flat().map((e) => e.commit)))]
   }
-  export function parent(db: Database.TxOrDb, key: string, family: string, cycle: number, deployed: string) {
-    const cells = cohorts(db, key).flatMap((grid) =>
-      [...grid.values()].filter((elites) => elites[0]?.modelFamily === family),
+  export function parent(
+    db: Database.TxOrDb,
+    key: string,
+    family: string,
+    cycle: number,
+    deployed: string,
+    env: Partial<Environment> = {},
+  ) {
+    const candidates = cohortArchives(db, key)
+      .map(({ environment, grid }) => ({
+        environment,
+        elites: [...grid.values()].flat().filter((e) => e.modelFamily === family),
+      }))
+      .filter(({ elites }) => elites.length)
+    if (!candidates.length) return deployed
+    const fields = Object.keys(env) as (keyof Environment)[]
+    const matching = candidates.filter(({ environment }) =>
+      fields.every((field) => env[field] === undefined || environment[field] === env[field]),
     )
-    if (!cells.length) return deployed
-    const elites = cells[cycle % cells.length]!
-    return elites[Math.floor(cycle / cells.length) % elites.length]!.commit
+    const best = new Map<string, number>()
+    for (const { elites } of matching.length ? matching : candidates)
+      for (const elite of elites) best.set(elite.commit, Math.max(best.get(elite.commit) ?? 0, fitness(elite)))
+
+    // One visit per evolve operation, even when an elite won multiple cells.
+    const visits = new Map<string, number>()
+    let total = 0
+    for (const { parent, n } of db.all<{ parent: string; n: number }>(sql`
+      SELECT json_extract(basis,'$.searchParent') parent, count(*) n FROM rsi_operation
+      WHERE scope_key=${key} AND kind='evolve' AND json_extract(basis,'$.searchParent') IS NOT NULL
+      GROUP BY json_extract(basis,'$.searchParent')`)) {
+      if (!best.has(parent)) continue
+      visits.set(parent, n)
+      total += n
+    }
+    const ranked = [...best].map(([commit, score]) => ({
+      commit,
+      ucb: ucbScore(score, visits.get(commit) ?? 0, total),
+    }))
+    const highest = Math.max(...ranked.map((e) => e.ucb))
+    const tied = ranked
+      .filter((e) => highest - e.ucb <= 1e-9)
+      .map((e) => e.commit)
+      .sort()
+    return tied[cycle % tied.length]!
   }
 }

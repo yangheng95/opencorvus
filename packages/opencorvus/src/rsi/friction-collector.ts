@@ -25,26 +25,36 @@ export interface CacheSample {
 }
 export namespace FrictionCollector {
   export function cacheRegression(samples: CacheSample[]) {
-    const latest = samples.at(-1)
-    if (!latest) return
-    const group = samples.filter((s) => s.key === latest.key && latest.at - s.at <= 14 * 86400000)
-    const stable = group.slice(0, -3).map((x) => x.ratio)
-    if (stable.length < 30) return
+    if (!samples.length) return
+    const latest = samples.reduce((a, b) => (b.at >= a.at ? b : a))
+    const group = samples
+      .filter((s) => s.key === latest.key && s.at <= latest.at && latest.at - s.at <= 14 * 86_400_000)
+      .sort((a, b) => a.at - b.at)
+    const stableRows = group.slice(0, -3)
+    if (stableRows.length < 30) return
+    const recentRows = group.slice(-3)
     function median(values: number[]) {
       const sorted = values.toSorted((a, b) => a - b),
         i = Math.floor(sorted.length / 2)
       return (sorted[i]! + sorted[sorted.length - 1 - i]!) / 2
     }
-    const center = median(stable),
-      mad = median(stable.map((x) => Math.abs(x - center)))
+    const center = median(stableRows.map((x) => x.ratio))
+    const mad = median(stableRows.map((x) => Math.abs(x.ratio - center)))
+    const robustSigma = 1.4826 * mad
+    const baselinePrefix = median(stableRows.map((x) => x.prefix))
     // Ratios are in [0,1]. Subtraction can round an exact 15-point drop down.
-    if (group.slice(-3).every((x) => center - x.ratio >= 0.15 - Number.EPSILON && center - x.ratio > 3 * mad + Number.EPSILON))
+    if (
+      recentRows.every(
+        (x) => center - x.ratio >= 0.15 - Number.EPSILON && center - x.ratio > 3 * robustSigma + Number.EPSILON,
+      )
+    )
       return {
         center,
         mad,
-        samples: stable.length,
+        robustSigma,
+        samples: stableRows.length,
         actual: latest.ratio,
-        prefixDelta: latest.prefix - group.at(-4)!.prefix,
+        prefixDelta: latest.prefix - baselinePrefix,
         catalog: latest.catalog,
       }
   }

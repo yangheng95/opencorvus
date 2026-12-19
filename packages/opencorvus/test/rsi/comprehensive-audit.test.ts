@@ -824,9 +824,8 @@ test("E5 verified occurrence resets structural failures and duplicate receipts k
     })
   const first = await receipt("first", "boot")
   expect(await receipt("first", "boot")).toEqual(first)
-  await receipt("second", "boot")
   await receipt("success", "verified")
-  await receipt("third", "boot")
+  await receipt("second", "boot")
   expect(Repo.getPointerSync("global")).toMatchObject({
     deployment: { activationID },
     consecutiveBootFailures: 1,
@@ -909,11 +908,13 @@ test("B2 + C4 measured negative skill contributions yield a bounded whole-bundle
       db.run(
         sql`INSERT INTO rsi_evaluation_plan VALUES(${name},${op.id},'ablation',${JSON.stringify(frozen)},1,0,'passed')`,
       )
-      db.run(sql`INSERT INTO rsi_plan_member VALUES(${name},${name},${name},'{}',1)`)
-      for (const arm of ["base", "candidate"]) {
-        const receipt = { skills: [{ name, complete: true, bundle: arm === "base" ? bundleKey : null }] }
-        db.run(sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state,evidence_ref)
-          VALUES(${name + arm},${name},${name},${arm},1,1,${arm === "base" ? "fail" : "pass"},${JSON.stringify(receipt)})`)
+      db.run(sql`INSERT INTO rsi_plan_member VALUES(${name},${name},${name},'{}',3)`)
+      for (let rep = 1; rep <= 3; rep++) {
+        for (const arm of ["base", "candidate"]) {
+          const receipt = { skills: [{ name, complete: true, bundle: arm === "base" ? bundleKey : null }] }
+          db.run(sql`INSERT INTO rsi_capsule_run(id,plan_id,pair_id,arm,rep,attempt,state,evidence_ref)
+            VALUES(${name + arm + rep},${name},${name},${arm},${rep},1,${arm === "base" ? "fail" : "pass"},${JSON.stringify(receipt)})`)
+        }
       }
       Store.finish(db, op, "done", "passed")
     })
@@ -923,7 +924,7 @@ test("B2 + C4 measured negative skill contributions yield a bounded whole-bundle
     skills: ["alpha", "beta"].map((skillName) => ({
       skillName,
       lifecycle: "prune_candidate",
-      pairedSamples: 1,
+      pairedSamples: 3,
       contribution: -1,
     })),
   })
