@@ -6,7 +6,8 @@ import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { Message } from "@/session/message"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { SessionWakeReason } from "@/session/wake-reason"
-import { listMissionTasks } from "@/engine/store"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { currentMissionTasks } from "@/engine/task-scope"
 import { currentTaskObservationAnchor } from "@/engine/task-observation"
 import { sameTaskObservationAnchor } from "@/engine/task-observation-schema"
 import { AutomationFireTable, AutomationTable } from "@/scheduler/automation.sql"
@@ -101,7 +102,11 @@ export function currentMissionOutcome(session: Pick<MissionSession,"id"|"mission
     }
     return wake.success && ["mission.operator", "conversation.handoff", "api.chat"].includes(wake.data.source)
   })
-  const currentTasks = listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id })
+  const currentTasks = Database.use((db) =>
+    db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
+      .where(currentMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }))
+      .all(),
+  )
   const parts = Database.use((db) =>
     db
       .select({

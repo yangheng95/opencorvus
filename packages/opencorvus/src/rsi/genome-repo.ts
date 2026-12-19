@@ -823,4 +823,23 @@ export namespace GenomeRepository {
   }
 }
 
-GenomeTreeCache.registerPointerReader((scope, projectID) => GenomeRepository.getPointerSync(scope, projectID))
+GenomeTreeCache.registerDeploymentProvider({
+  read: (scope, projectID) => GenomeRepository.getPointerSync(scope, projectID),
+  integrityFault(scopeKey, activationID, commit) {
+    // Failed admission may roll back before the session loop starts.
+    // Record this pinned deployment outside its admitting transaction.
+    Database.runOutsideContext(() =>
+      Database.effect(async () => {
+        const { RsiRuntimeHealth } = await import("./runtime-health")
+        await RsiRuntimeHealth.record({
+          activationID,
+          scopeKey,
+          occurrenceID: "integrity:" + activationID,
+          class: "resolve",
+          integrityFault: true,
+          evidenceRef: commit,
+        })
+      }),
+    )
+  },
+})

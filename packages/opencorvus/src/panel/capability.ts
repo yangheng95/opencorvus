@@ -1,3 +1,4 @@
+import { PanelArtifactQuerySchema } from "./artifact-query"
 import z from "zod"
 import { numericInput } from "@/util/fn"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
@@ -9,9 +10,7 @@ import { isModelReference } from "@/provider/model-ref"
 import { TaskCallerMetadata } from "@/task-api/task-caller-metadata"
 import {
   ArtifactReadReferenceInputSchema,
-  ArtifactSearchWithoutLimitSchema,
   CrossTaskArtifactSourceListSchema,
-  refineArtifactSearchInput,
   refineArtifactReadBatchItems,
   ArtifactSchemaLimits,
 } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -26,23 +25,6 @@ import {
   panelLeafToolID,
   type PanelActionID,
 } from "./action-ids"
-
-export const PanelArtifactQuerySchema = z
-  .object({
-    taskID: z.string().min(1).describe("Source Task whose immutable Artifact catalog should be queried."),
-    page_number: z.number().int().min(1).max(1000).describe("Start at 1; continue using next_queries."),
-    ...ArtifactSearchWithoutLimitSchema.shape,
-  })
-  .superRefine(refineArtifactSearchInput)
-  .superRefine((input, context) => {
-    if ((input.page_number === 1) === (input.cursor !== undefined)) {
-      context.addIssue({
-        code: "custom",
-        path: ["cursor"],
-        message: "Page 1 starts without a cursor; later pages require the exact next_queries cursor.",
-      })
-    }
-  })
 
 const RIGHT_SIDEBAR_SURFACE = "right-sidebar"
 export const PanelSurface = z.enum([...SharedChannelSurface.options, RIGHT_SIDEBAR_SURFACE])

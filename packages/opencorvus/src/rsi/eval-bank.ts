@@ -1,4 +1,4 @@
-import { enqueueLearning } from "./occurrence"
+import { enqueueLearning } from "./learning-queue"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
 import { RsiDomainError, rsiScopeKey, type RsiEvalBucket, type RsiScope } from "./types"

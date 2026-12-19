@@ -8,7 +8,7 @@ import {
   type ArtifactReadLocator,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { Database } from "@/storage/db"
-import { PanelArtifactQuerySchema } from "@/panel/capability"
+import { PanelArtifactQuerySchema } from "@/panel/artifact-query"
 import {
   TaskArtifactObservationFields,
   taskArtifactObservation,

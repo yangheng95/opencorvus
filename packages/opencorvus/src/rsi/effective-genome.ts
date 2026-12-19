@@ -1,4 +1,3 @@
-import { Database } from "@/storage/db"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
 import { PackageDefinition } from "@/skill/definition"
@@ -264,22 +263,7 @@ export namespace EffectiveGenome {
         const global = error.scopeKey === "global"
         const activationID = global ? pin.globalActivationID : pin.projectActivationID
         const commit = global ? pin.globalCommit : pin.projectCommit
-        // Admission may roll back before the session loop starts. Record only
-        // the failed pinned deployment, outside the admitting transaction.
-        if (activationID)
-          Database.runOutsideContext(() =>
-            Database.effect(async () => {
-              const { RsiRuntimeHealth } = await import("./runtime-health")
-              await RsiRuntimeHealth.record({
-                activationID,
-                scopeKey: error.scopeKey,
-                occurrenceID: "integrity:" + activationID,
-                class: "resolve",
-                integrityFault: true,
-                evidenceRef: commit,
-              })
-            }),
-          )
+        if (activationID) GenomeTreeCache.reportIntegrityFault(error.scopeKey, activationID, commit)
       }
       throw error
     }

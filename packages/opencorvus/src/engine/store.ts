@@ -24,7 +24,7 @@ import {
   lt,
   sql,
 } from "@/storage/db"
-import type { SQL } from "@/storage/db"
+import { taskDeletionCondition, taskNotDeleted, missionTaskConditions,currentMissionTasks } from "./task-scope"
 import {
   EngineArtifactTable,
   EngineGoalTable,
@@ -221,16 +221,6 @@ export function findTask(taskID: string) {
   })
 }
 
-function taskDeletionCondition(taskID: string | SQL) {
-  return and(
-    eq(ProtocolEventTable.aggregate_type, "task"),
-    eq(ProtocolEventTable.aggregate_id, taskID),
-    eq(ProtocolEventTable.type, "task.deleted"),
-  )
-}
-
-const taskNotDeleted = sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(sql`${EngineTaskTable.id}`)})`
-
 export function taskOwnerBindingInTransaction(db: Database.TxOrDb, projectID: string, taskID: string) {
   const t = EngineTaskTable
   return db.select({ session_id: t.session_id, time_archived: t.time_archived })
@@ -307,16 +297,6 @@ export function missionTaskBinding(
   return { missionID, missionSessionID }
 }
 
-function missionTaskConditions(input: { projectID: string; missionID: string; sessionID: string }) {
-  return [
-    eq(EngineTaskTable.project_id, input.projectID),
-    eq(EngineTaskTable.source, "mission"),
-    sql`json_extract(${EngineTaskTable.metadata}, '$.actor') = 'mission'`,
-    sql`json_extract(${EngineTaskTable.metadata}, '$.mission.id') = ${input.missionID}`,
-    sql`json_extract(${EngineTaskTable.metadata}, '$.mission.session_id') = ${input.sessionID}`,
-  ] as const
-}
-
 export function listActiveMissionTaskIDsPageInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -335,8 +315,7 @@ export function listActiveMissionTaskIDsPageInTransaction(
     .from(EngineTaskTable)
     .where(
       and(
-        ...missionTaskConditions(input),
-        isNull(EngineTaskTable.time_archived),
+        currentMissionTasks(input),
         ...(input.afterTaskID ? [gt(EngineTaskTable.id, input.afterTaskID)] : []),
       ),
     )
@@ -344,7 +323,6 @@ export function listActiveMissionTaskIDsPageInTransaction(
     .all()
   const active: string[] = []
   for (const row of rows) {
-    if (taskDeletedInTransaction(db, row.id)) continue
     if (taskActivityInTransaction(db, row.id).activity_status !== "running") continue
     active.push(row.id)
     if (active.length >= input.limit) break
@@ -385,7 +363,7 @@ export function listMissionTasks(input: { projectID: string; missionID: string; 
   return Database.use((db) => projectTaskRowsInTransaction(db, db
       .select()
       .from(EngineTaskTable)
-      .where(and(...missionTaskConditions(input), isNull(EngineTaskTable.time_archived)))
+      .where(currentMissionTasks(input))
       .orderBy(desc(EngineTaskTable.time_created), desc(EngineTaskTable.id))
       .all()))
 }

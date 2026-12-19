@@ -5841,6 +5841,7 @@ export type RsiDomainError = {
       | "generation_not_promotable"
       | "generation_never_activated"
       | "evaluation_incomplete"
+      | "replay_step_limit"
       | "rubric_invalid_response"
       | "rubric_unbound_evidence"
       | "rubric_inconclusive"

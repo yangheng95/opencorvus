@@ -38,7 +38,11 @@ export interface SessionGenomePinProvider {
 
 const activePinContext = Context.create<SessionGenomePin>("rsi-session-genome-pin")
 const treeMemoryCache = new Map<string, ReadonlyMap<string, string>>()
-let pointerReader: ((scope: RsiScope, projectID?: string | null) => RsiPointerSummary | undefined) | undefined
+interface DeploymentProvider {
+  read(scope: RsiScope, projectID?: string | null): RsiPointerSummary | undefined
+  integrityFault(scopeKey: string, activationID: string, commit: string): void
+}
+let deploymentProvider: DeploymentProvider | undefined
 let sessionPinProvider: SessionGenomePinProvider | undefined
 
 function safeScopeDirName(projectID: string): string {
@@ -170,10 +174,12 @@ export namespace GenomeTreeCache {
     return FactoryGenomeAssets.get(assetPath) ?? null
   }
 
-  export function registerPointerReader(
-    reader: (scope: RsiScope, projectID?: string | null) => RsiPointerSummary | undefined,
-  ): void {
-    pointerReader = reader
+  export function registerDeploymentProvider(provider: DeploymentProvider) {
+    deploymentProvider = provider
+  }
+
+  export function reportIntegrityFault(scopeKey: string, activationID: string, commit: string) {
+    deploymentProvider?.integrityFault(scopeKey, activationID, commit)
   }
 
   export function registerSessionPinProvider(provider: SessionGenomePinProvider): void {
@@ -187,7 +193,7 @@ export namespace GenomeTreeCache {
   export function getPointerSync(scope: RsiScope, projectID?: string | null): RsiPointerSummary | undefined {
     const normalizedProjectID = scope === "project" ? (projectID ?? null) : null
     if (scope === "project" && !normalizedProjectID) return undefined
-    return pointerReader?.(scope, normalizedProjectID)
+    return deploymentProvider?.read(scope, normalizedProjectID)
   }
 
   /**
