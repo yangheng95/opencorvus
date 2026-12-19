@@ -288,9 +288,11 @@ export namespace SystemPrompt {
     const budget = RsiBudgetLedger.replayStepBudgetForSession(sessionID)
     if (!budget) return
     const seconds = Math.max(0, Math.floor((budget.deadlineMs - Date.now()) / 1000))
+    const available = budget.limit - budget.used
     return [
-      `Replay budget before this request: ${budget.limit - budget.used} of ${budget.limit} model calls remaining for this root session, its workers, retries and subsequent wakes.`,
-      "Multiple tool calls in one response count as one model call.",
+      `Shared replay budget: ${available} of ${budget.limit} model calls remaining including this request. At most ${Math.max(0, available - 1)} further calls after this response.`,
+      "This root session, all its workers, retries and later wakes spend the same allowance. A worker's max_steps only caps its share.",
+      "Multiple tool calls in one response cost one model call. Reading the results and giving a final answer requires another call. Leave room for verification and final responses across the team.",
       `Time remaining for the entire replay across all sessions and tasks: ${seconds} seconds.`,
     ].join(" ")
   }

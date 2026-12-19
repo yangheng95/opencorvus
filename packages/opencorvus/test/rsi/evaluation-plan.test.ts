@@ -298,10 +298,14 @@ test("the global ledger and mission list page only registered projects, while ev
       const owners = [first.id, other.id].map((id) => RsiBudgetLedger.forSession(id)?.runID ?? "production")
       expect(owners).toEqual(["production", run.id])
       expect(RsiBudgetLedger.forSession(other.id)?.stepRoot).toBe(other.id)
-      expect(RsiBudgetLedger.replayStepBudgetForSession(other.id)).toEqual({ used: 0, limit: 1, deadlineMs: plan.deadlineMs })
+      expect(RsiBudgetLedger.replayStepBudgetForSession(other.id)).toEqual({
+        used: 0,
+        limit: 1,
+        deadlineMs: plan.deadlineMs,
+      })
       ProjectReplayContext.provide(isolated.path, run.id, () => {
         const budget = SystemPrompt.replayBudget(other.id)
-        expect(budget).toContain("1 of 1 model calls remaining")
+        expect(budget).toContain("1 of 1 model calls remaining including this request. At most 0 further calls")
         expect(budget).toMatch(/across all sessions and tasks: \d+ seconds/)
       })
     })
