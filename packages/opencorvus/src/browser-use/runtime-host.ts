@@ -52,6 +52,7 @@ const WORKER_BUILD_KEY_FILES = [
   "execution.ts",
   "protocol.ts",
   "security.ts",
+  "../browser/runtime/index.ts",
   "../util/accessibility-diff.ts",
   "../util/abort.ts",
   "../util/queue.ts",
@@ -73,8 +74,6 @@ async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; pa
     const content = await fs.readFile(filePath, "utf8").catch(() => "")
     hash.update(rel).update("\0").update(content).update("\0")
   }
-  const runtimeFile = path.resolve(sourceDir, "../browser/runtime/index.ts")
-  hash.update("runtime/index.ts").update("\0").update(await fs.readFile(runtimeFile, "utf8").catch(() => ""))
   const digest = hash.digest("hex").slice(0, 16)
 
   const cacheDir = path.join(Global.Path.cache, "browser-runtime-worker")
@@ -383,7 +382,7 @@ export class BrowserRuntimeHost {
   private followHumanSelection(browserSessionId: string): void {
     const stream = this.screencasts.get(browserSessionId)
     const entry = this.ownership.get(browserSessionId)
-    if (!stream || entry?.state.ownership !== "human" || entry.state.mode !== "isolated") return
+    if (!stream || entry?.state.ownership !== "human" || (entry.state.mode !== "isolated" && entry.state.mode !== "extension")) return
     if (entry.returning || stream.following === entry.control.signal) return
     stream.following = entry.control.signal
     const signal = AbortSignal.any([entry.control.signal, stream.closed.signal])

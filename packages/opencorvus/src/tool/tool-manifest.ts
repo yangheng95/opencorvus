@@ -138,7 +138,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
   browser_session: {
     observationOnly: false,
     observationOnlyActions: ["tabs", "status"],
-    effectClass: "network_read",
+    effectClass: "external_effect",
     workspaceReadOnly: false,
     ptcAccess: "dual",
   },

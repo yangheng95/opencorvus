@@ -302,6 +302,18 @@ import type {
   GlobalAutomationsRunsResponses,
   GlobalAutomationsUpdateErrors,
   GlobalAutomationsUpdateResponses,
+  GlobalBrowserExtensionDownloadErrors,
+  GlobalBrowserExtensionDownloadResponses,
+  GlobalBrowserExtensionInstallErrors,
+  GlobalBrowserExtensionInstallResponses,
+  GlobalBrowserExtensionPairingTokenErrors,
+  GlobalBrowserExtensionPairingTokenResponses,
+  GlobalBrowserExtensionRevealErrors,
+  GlobalBrowserExtensionRevealResponses,
+  GlobalBrowserExtensionStatusErrors,
+  GlobalBrowserExtensionStatusResponses,
+  GlobalBrowserExtensionUninstallErrors,
+  GlobalBrowserExtensionUninstallResponses,
   GlobalChatCreateErrors,
   GlobalChatCreateResponses,
   GlobalChatStartErrors,
@@ -1275,7 +1287,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       directory?: string
       headless?: boolean
-      mode?: "isolated" | "attached_chrome" | "cdp_endpoint"
+      mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
       ownership?: "human" | "agent"
       sessionID: string
       url?: string
@@ -8026,6 +8038,134 @@ export class Automations extends HeyApiClient {
   }
 }
 
+export class BrowserExtension extends HeyApiClient {
+  /**
+   * Download the private pre-paired browser extension ZIP
+   */
+  public download<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<
+      GlobalBrowserExtensionDownloadResponses,
+      GlobalBrowserExtensionDownloadErrors,
+      ThrowOnError
+    >({ url: "/global/browser-extension/download", ...options })
+  }
+
+  /**
+   * Install the pre-paired browser extension files
+   *
+   * Write the unpacked extension and enable extension mode unless enableMode is false. Load the directory in Chrome or Edge.
+   */
+  public install<ThrowOnError extends boolean = false>(
+    parameters?: {
+      enableMode?: boolean
+      rotateToken?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "enableMode" },
+            { in: "body", key: "rotateToken" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GlobalBrowserExtensionInstallResponses,
+      GlobalBrowserExtensionInstallErrors,
+      ThrowOnError
+    >({
+      url: "/global/browser-extension/install",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Read or rotate the local browser pairing token
+   */
+  public pairingToken<ThrowOnError extends boolean = false>(
+    parameters?: {
+      rotate?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "rotate" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalBrowserExtensionPairingTokenResponses,
+      GlobalBrowserExtensionPairingTokenErrors,
+      ThrowOnError
+    >({
+      url: "/global/browser-extension/pairing-token",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Show the unpacked extension in the local file manager
+   */
+  public reveal<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).post<
+      GlobalBrowserExtensionRevealResponses,
+      GlobalBrowserExtensionRevealErrors,
+      ThrowOnError
+    >({ url: "/global/browser-extension/reveal", ...options })
+  }
+
+  /**
+   * Read local browser extension status
+   */
+  public status<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<
+      GlobalBrowserExtensionStatusResponses,
+      GlobalBrowserExtensionStatusErrors,
+      ThrowOnError
+    >({ url: "/global/browser-extension/status", ...options })
+  }
+
+  /**
+   * Disconnect and remove the unpacked browser extension
+   *
+   * Revoke local pairing and reset extension mode to isolated unless resetMode is false.
+   */
+  public uninstall<ThrowOnError extends boolean = false>(
+    parameters?: {
+      resetMode?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "resetMode" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalBrowserExtensionUninstallResponses,
+      GlobalBrowserExtensionUninstallErrors,
+      ThrowOnError
+    >({
+      url: "/global/browser-extension/uninstall",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Chat3 extends HeyApiClient {
   /**
    * Create Chat in a temporary project
@@ -10149,6 +10289,11 @@ export class Global extends HeyApiClient {
   private _automations?: Automations
   get automations(): Automations {
     return (this._automations ??= new Automations({ client: this.client }))
+  }
+
+  private _browserExtension?: BrowserExtension
+  get browserExtension(): BrowserExtension {
+    return (this._browserExtension ??= new BrowserExtension({ client: this.client }))
   }
 
   private _chat?: Chat3

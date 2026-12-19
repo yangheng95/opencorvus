@@ -32,6 +32,7 @@ import {
   type BrowserUseConfig,
 } from "./protocol"
 import { parsePngDimensions } from "./execution"
+import { BrowserExtensionRelay } from "./extension-relay"
 import { assertBrowserUrlAllowed, isLoopbackHost, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 
@@ -190,12 +191,19 @@ export class BrowserUseService {
     try {
       const config = await resolveBrowserConfig(options?.config)
       this.assertEnabled(config)
-      if (params.url) assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
       const ownerKey = ownerKeyForSession(ownerSessionID)
       const resolvedMode = params.mode ?? config.mode
-      const result = await this.host.request(ownerKey, "session", {
-        ...params, _resolvedMode: resolvedMode, _cdpEndpoint: config.cdp_endpoint, _headless: options?.headless ?? config.headless,
-      }, signal)
+      const ticket = resolvedMode === "extension" ? BrowserExtensionRelay.connect() : undefined
+      let result: Record<string, unknown>
+      try {
+        if (params.url) assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
+        result = await this.host.request(ownerKey, "session", {
+          ...params, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
+          _cdpEndpoint: ticket?.endpoint ?? config.cdp_endpoint, _cdpHeaders: ticket?.headers,
+        }, signal)
+      } finally {
+        ticket?.revoke()
+      }
       if (typeof result.session_id !== "string") throw new BrowserUseError("BROWSER_WORKER_ERROR", "Missing browser session ID.")
       if (signal.aborted) {
         await this.host.request(ownerKey, "session", { action: "close", session_id: result.session_id })

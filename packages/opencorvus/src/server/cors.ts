@@ -20,6 +20,10 @@ function parseHttpOrigin(input: string): URL | undefined {
   return parsed
 }
 
+export function isDesktopOrigin(input: string | undefined) {
+  return input !== undefined && TAURI_ORIGINS.has(input)
+}
+
 export function isAllowedCorsOrigin(input: string | undefined) {
   if (!input) return true
   const parsed = parseHttpOrigin(input)
@@ -30,7 +34,7 @@ export function isAllowedCorsOrigin(input: string | undefined) {
   ) {
     return true
   }
-  if (TAURI_ORIGINS.has(input)) return true
+  if (isDesktopOrigin(input)) return true
   if (OPENCORVUS_ORIGIN.test(input)) return true
   return allowedOrigins.includes(input)
 }

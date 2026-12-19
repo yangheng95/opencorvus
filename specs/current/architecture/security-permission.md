@@ -74,14 +74,23 @@ with action-granular effect classification: `browser_session(tabs | status)`,
 with no approval prompt; `browser_observe`, read-only navigation/wait/scroll batches
 in `browser_act`, and read-only `browser_eval` classify as `network_read`; window/zoom
 `computer_observe` classifies as `read_local`; interactive mutations classify as
-`external_effect` (with `browser_session` `grant_pattern` scoped by `mode` so
-`isolated` and `attached_chrome` grants never cross identities, and
-`computer_session(escalate_desktop)` plus foreground/desktop `computer_act` returning
-`grant_pattern: null`); `browser_session(storage_op: "export")` and `browser_act(upload)`
+`external_effect`. Opening a browser scopes the reusable grant to the effective
+`mode`, including the configured mode when omitted. Later session mutations bind
+to the existing `session_id`. Only isolated sessions allow storage import or export.
+`computer_session(escalate_desktop)` and foreground/desktop `computer_act` return
+`grant_pattern: null`. `browser_session(storage_op: "export")` and `browser_act(upload)`
 classify as `credential_release`, `browser_act(download)` as `write_local`, and
 `computer_act(close_app)` as `destructive` (`grant_pattern: null`). Historical
 `permission_ledger` rows recorded with `provider_kind: "browser" | "computer"` remain
 valid and readable without migration.
+
+The Real Browser extension uses the local listener. Pairing authenticates the
+first WebSocket message within five seconds. The worker receives a single-use
+header through its private request channel. The status response contains tab
+metadata. Only the explicit pairing response and preconfigured download disclose
+the pairing secret over HTTP. Both responses require local access and disable
+caching. Rotation and uninstall revoke the connection. The extension toolbar
+can pause control and detach debuggers independently of the host.
 
 ## Exact scope and decisions
 

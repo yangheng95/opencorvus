@@ -1,0 +1,198 @@
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import { z } from "zod"
+import { EXTENSION_NAME, EXTENSION_VERSION, extensionAddresses } from "@/browser-use/extension-bundle"
+import { ExtensionTab } from "@/browser-use/extension-cdp"
+import { BrowserExtensionRelay } from "@/browser-use/extension-relay"
+import { BrowserModeSchema } from "@/browser-use/protocol"
+import { Config } from "@/config/config"
+import { updateGlobalConfigPatch, updateGlobalConfigPatchAtomic } from "@/config/update-global"
+import { Flag } from "@/flag/flag"
+import { isDesktopOrigin } from "../cors"
+import { badRequestBody, errors } from "../error"
+import { validator } from "../validator"
+
+const Status = z
+  .strictObject({
+    installed: z.boolean(),
+    installDir: z.string(),
+    extensionVersion: z.string(),
+    connected: z.boolean(),
+    paused: z.boolean(),
+    browserName: z.string().nullable(),
+    userAgent: z.string().nullable(),
+    connectedAt: z.number().nullable(),
+    tabCount: z.number(),
+    attachedTabCount: z.number(),
+    tabs: ExtensionTab.array(),
+    relayUrl: z.string(),
+    storeUrl: z.string().nullable(),
+    currentMode: BrowserModeSchema,
+  })
+  .meta({ ref: "BrowserExtensionStatus" })
+
+async function status(relay: BrowserExtensionRelay) {
+  const config = await Config.getGlobal()
+  const installed = await relay.bundle.installed()
+  const current = relay.status()
+  const store = Flag.OPENCORVUS_BROWSER_EXTENSION_STORE_URL
+  return Status.parse({
+    ...current,
+    extensionVersion: current.extensionVersion ?? EXTENSION_VERSION,
+    installed,
+    installDir: relay.bundle.installDir,
+    relayUrl: extensionAddresses(relay.port).relayUrl,
+    storeUrl: store && URL.canParse(store) && new URL(store).protocol === "https:" ? store : null,
+    currentMode: config.browser?.mode ?? "isolated",
+  })
+}
+
+const statusResponses = {
+  200: {
+    description: "Local installation, pairing and tab status",
+    content: { "application/json": { schema: resolver(Status) } },
+  },
+  ...errors(400, 500),
+}
+
+export function BrowserExtensionRoutes() {
+  return new Hono<{ Bindings: { extensionRelay: BrowserExtensionRelay } }>()
+    .use("*", async (c, next) => {
+      c.header("Cache-Control", "no-store")
+      const origin = c.req.header("origin")
+      const desktop = isDesktopOrigin(origin)
+      if (
+        !c.env?.extensionRelay ||
+        (origin && !desktop && origin !== new URL(c.req.url).origin) ||
+        (!desktop && c.req.header("sec-fetch-site") === "cross-site")
+      ) {
+        return c.json(badRequestBody("Use the local OpenCorvus listener to manage the browser extension."), 400)
+      }
+      return next()
+    })
+    .get(
+      "/status",
+      describeRoute({
+        summary: "Read local browser extension status",
+        operationId: "global.browserExtension.status",
+        responses: statusResponses,
+      }),
+      async (c) => c.json(await status(c.env.extensionRelay)),
+    )
+    .post(
+      "/install",
+      describeRoute({
+        summary: "Install the pre-paired browser extension files",
+        operationId: "global.browserExtension.install",
+        description:
+          "Write the unpacked extension and enable extension mode unless enableMode is false. Load the directory in Chrome or Edge.",
+        responses: statusResponses,
+      }),
+      validator(
+        "json",
+        z.strictObject({ enableMode: z.boolean().optional(), rotateToken: z.boolean().optional() }).optional(),
+      ),
+      async (c) => {
+        const relay = c.env.extensionRelay
+        const { enableMode = true, rotateToken } = c.req.valid("json") ?? {}
+        return relay.bundle.exclusive(async () => {
+          await relay.bundle.pair(rotateToken, true)
+          if (rotateToken) BrowserExtensionRelay.unpair()
+          if (enableMode) await updateGlobalConfigPatch({ browser: { mode: "extension" } })
+          return c.json(await status(relay))
+        })
+      },
+    )
+    .post(
+      "/uninstall",
+      describeRoute({
+        summary: "Disconnect and remove the unpacked browser extension",
+        operationId: "global.browserExtension.uninstall",
+        description: "Revoke local pairing and reset extension mode to isolated unless resetMode is false.",
+        responses: statusResponses,
+      }),
+      validator("json", z.strictObject({ resetMode: z.boolean().optional() }).optional()),
+      async (c) => {
+        const relay = c.env.extensionRelay
+        return relay.bundle.exclusive(async () => {
+          BrowserExtensionRelay.unpair()
+          await relay.bundle.uninstall()
+          if (c.req.valid("json")?.resetMode !== false && (await Config.getGlobal()).browser?.mode === "extension") {
+            await updateGlobalConfigPatchAtomic((config) =>
+              config.browser?.mode === "extension" ? { browser: { mode: "isolated" } } : {},
+            )
+          }
+          return c.json(await status(relay))
+        })
+      },
+    )
+    .post(
+      "/reveal",
+      describeRoute({
+        summary: "Show the unpacked extension in the local file manager",
+        operationId: "global.browserExtension.reveal",
+        responses: {
+          200: {
+            description: "File manager launched",
+            content: { "application/json": { schema: resolver(z.strictObject({ opened: z.literal(true) })) } },
+          },
+          ...errors(400, 500),
+        },
+      }),
+      async (c) => {
+        if (!(await c.env.extensionRelay.bundle.reveal()))
+          return c.json(badRequestBody("Install the browser extension first."), 400)
+        return c.json({ opened: true as const })
+      },
+    )
+    .post(
+      "/pairing-token",
+      describeRoute({
+        summary: "Read or rotate the local browser pairing token",
+        operationId: "global.browserExtension.pairingToken",
+        responses: {
+          200: {
+            description: "Private pairing settings",
+            content: {
+              "application/json": {
+                schema: resolver(z.strictObject({ relayUrl: z.string(), token: z.string() })),
+              },
+            },
+          },
+          ...errors(400, 500),
+        },
+      }),
+      validator("json", z.strictObject({ rotate: z.boolean().optional() }).optional()),
+      async (c) => {
+        const { bundle } = c.env.extensionRelay
+        return bundle.exclusive(async () => {
+          const rotate = c.req.valid("json")?.rotate
+          const pairing = await bundle.pair(rotate)
+          if (rotate) BrowserExtensionRelay.unpair()
+          return c.json(pairing)
+        })
+      },
+    )
+    .get(
+      "/download",
+      describeRoute({
+        summary: "Download the private pre-paired browser extension ZIP",
+        operationId: "global.browserExtension.download",
+        responses: {
+          200: {
+            description: "ZIP archive with local pairing settings",
+            content: { "application/zip": { schema: resolver(z.string()) } },
+          },
+          ...errors(400, 500),
+        },
+      }),
+      async (c) => {
+        const { bundle } = c.env.extensionRelay
+        const bytes = await bundle.exclusive(() => bundle.download())
+        return c.body(bytes, 200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="${EXTENSION_NAME}.zip"`,
+        })
+      },
+    )
+}

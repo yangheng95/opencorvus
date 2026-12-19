@@ -13,7 +13,8 @@ Use native Browser tools (`browser_session`, `browser_observe`, `browser_act`, `
 - `browser_session(action="status")` reports control for this conversation's sessions. Include `session_id` for one session and its tabs. While `ownership` is `human`, wait for control to return. If `fresh_observation_required` is true, observe the active tab before acting. Each tab's `has_snapshot` describes only its own references.
 - A link may open a new page. `browser_session(action="tabs")` lists its `opener_tab_id`. An action receipt's `tab_id` identifies the page that ran the action. If the selected tab changed, `active_tab_id` identifies the current selection. Each tab has its own snapshot and references.
 - `isolated` (default) uses a clean ephemeral browser profile with zero user cookies and blocks private/loopback/disallowed schemes unless explicitly configured.
-- `attached_chrome` attaches to the user's running Chrome debugging instance and reuses active login state, creating and closing only tool-owned tabs; `storage` export is forbidden in attached mode.
+- `extension` uses the paired OpenCorvus Real Browser extension in Chrome or Edge. Use it only with authorization to work in that profile. Without a URL it selects the active eligible tab. Supplying a URL opens a new tab. Closing the session preserves the user's existing tabs and closes tabs the session created. If disconnected or paused, ask the user to connect or resume from the toolbar. Respect a pause and keep private account data out of tool output.
+- `attached_chrome` uses a managed Chrome debugging profile. Only `isolated` permits storage import and export.
 - `cdp_endpoint` attaches to an explicit external CDP endpoint. Modes never fall back across identities automatically.
 
 ## ARIA snapshot refs and incremental observation

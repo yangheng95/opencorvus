@@ -57,6 +57,8 @@ interface DownloadRecord {
 
 interface ManagedTab {
   tabId: string
+  ownsPage: boolean
+  listeners: Array<() => void>
   chromium?: { page: string; context: string; tab?: string }
   openerTabId?: string
   sessionId: string
@@ -83,6 +85,7 @@ interface Screencast {
 
 interface ManagedSession {
   screencast?: Screencast
+  releaseExtension?: () => Promise<void>
   sessionId: string
   ownerKey: string
   mode: BrowserMode
@@ -103,6 +106,35 @@ const sessionsById = new Map<string, ManagedSession>()
 const ownerSessions = new Map<string, Set<string>>()
 type BrowserSlot = { browser?: Browser; launch?: Promise<Browser> }
 const isolatedBrowsers: Record<"headless" | "headed", BrowserSlot> = { headless: {}, headed: {} }
+let extensionBrowser: { connection: Promise<Browser>; users: number } | undefined
+const pageOperations = new WeakMap<Page, FifoPermitPool>()
+
+async function acquireExtension(endpointURL: string, headers: Record<string, string>) {
+  // Reserve before awaiting the launch so simultaneous opens share one socket.
+  const slot = extensionBrowser ??= {
+    connection: BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
+      endpointURL, headers, target: "extension", timeoutMs: 30_000,
+    }),
+    users: 0,
+  }
+  const first = ++slot.users === 1
+  try {
+    const browser = await slot.connection
+    if (first) {
+      browser.once("disconnected", () => {
+        if (extensionBrowser === slot) extensionBrowser = undefined
+      })
+    }
+    return { browser, release: async () => {
+      if (--slot.users > 0) return
+      if (extensionBrowser === slot) extensionBrowser = undefined
+      await browser.close().catch(() => {})
+    } }
+  } catch {
+    if (extensionBrowser === slot) extensionBrowser = undefined
+    throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Could not connect to OpenCorvus Real Browser.")
+  }
+}
 let snapshotCounter = 0
 let shuttingDown = false
 let shutdownPromise: Promise<void> | null = null
@@ -170,34 +202,38 @@ function pushBounded<T>(list: T[], item: T, max = 50): void {
 
 function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
   const page: Page = tab.page
+  const listen: Page["on"] = (name, listener) => {
+    tab.listeners.push(() => tab.page.off(name, listener))
+    return tab.page.on(name, listener)
+  }
   // Listen on our page, never the whole context: attached browsers may
   // contain unrelated pages and sessions using the same profile.
-  page.on("popup", (child: PlaywrightPage) => {
+  listen("popup", (child: PlaywrightPage) => {
     if (child.isClosed() || sessionsById.get(session.sessionId) !== session || session.tabs.get(tab.tabId) !== tab) return
-    registerTab(session, child, child.viewportSize() ?? tab.viewport, tab.tabId)
+    registerTab(session, child, child.viewportSize() ?? tab.viewport, session.mode !== "extension", tab.tabId)
   })
-  page.on("domcontentloaded", () => publishSelectedPage(session, tab))
-  page.on("console", (message) => {
+  listen("domcontentloaded", () => publishSelectedPage(session, tab))
+  listen("console", (message) => {
     const { url, lineNumber, columnNumber } = message.location()
     pushBounded(tab.consoleEntries, {
       id: randomUUID(), timestamp: Date.now(), level: consoleLevel(message.type()), text: message.text().slice(0, 8000),
       url: url || undefined, lineNumber, columnNumber,
     }, BROWSER_TELEMETRY_LIMITS.console)
   })
-  page.on("pageerror", (error) => {
+  listen("pageerror", (error) => {
     pushBounded(tab.pageErrors, {
       id: randomUUID(), timestamp: Date.now(), message: String(error.message ?? error).slice(0, 8000),
       stack: error.stack?.slice(0, 8000),
     }, BROWSER_TELEMETRY_LIMITS.pageErrors)
   })
-  page.on("request", (request) => {
+  listen("request", (request) => {
     const entry = {
       id: randomUUID(), timestamp: Date.now(), method: request.method(), url: request.url(), resourceType: request.resourceType(),
     }
     tab.requests.set(request, { entry, startedAt: performance.now() })
     pushBounded(tab.networkEntries, entry, BROWSER_TELEMETRY_LIMITS.network)
   })
-  page.on("response", (response) => {
+  listen("response", (response) => {
     const entry = tab.requests.get(response.request())?.entry
     if (!entry) return
     entry.status = response.status()
@@ -221,15 +257,15 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
       }).catch(() => {})
     }
   }
-  page.on("requestfinished", (request) => finish(request, false))
-  page.on("requestfailed", (request) => finish(request, true))
-  page.on("framenavigated", (frame: any) => {
+  listen("requestfinished", (request) => finish(request, false))
+  listen("requestfailed", (request) => finish(request, true))
+  listen("framenavigated", (frame: any) => {
     if (frame === page.mainFrame()) {
       tab.navigation++
       invalidateSnapshot(tab)
     }
   })
-  page.on("dialog", async (dialog: any) => {
+  listen("dialog", async (dialog: any) => {
     const decision = tab.dialogPolicy.decision
     const promptText = tab.dialogPolicy.promptText
     pushBounded(tab.dialogs, {
@@ -245,21 +281,31 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
       else await dialog.dismiss()
     } catch {}
   })
-  page.on("close", () => {
+  listen("close", () => {
+    removeListeners(tab)
     if (sessionsById.get(session.sessionId) !== session) return
     if (session.tabs.remove(tab) === "empty") void closeSession(session, "last_tab_closed")
   })
+}
+
+function removeListeners(tab: ManagedTab) {
+  for (const remove of tab.listeners.splice(0)) remove()
 }
 
 function registerTab(
   session: ManagedSession,
   page: PlaywrightPage,
   viewport: ManagedTab["viewport"],
+  ownsPage: boolean,
   openerTabId?: string,
 ): ManagedTab {
   const tabId = `tab_${randomUUID().slice(0, 8)}`
+  const operations = pageOperations.get(page) ?? new FifoPermitPool(1)
+  pageOperations.set(page, operations)
   const tab: ManagedTab = {
     tabId,
+    ownsPage,
+    listeners: [],
     openerTabId,
     sessionId: session.sessionId,
     page,
@@ -269,7 +315,7 @@ function registerTab(
     dialogs: [],
     downloads: [],
     navigation: 0,
-    operations: new FifoPermitPool(1),
+    operations,
   }
   attachTabListeners(session, tab)
   session.tabs.add(tab)
@@ -329,7 +375,24 @@ async function selectedPage(session: ManagedSession, channel: CDPSession, signal
 }
 
 async function nativeSelection(session: ManagedSession, signal: AbortSignal) {
-  // Attached browsers can contain unrelated tabs and must not be enumerated.
+  if (session.mode === "extension") {
+    const pages = [...session.tabs.values()]
+    if (!pages.length) return
+    const channel = await (session.browser as Browser).newBrowserCDPSession()
+    try {
+      const { targetInfos } = await channel.send("Target.getTargets")
+      const selected = targetInfos.find(target => (target.embedderData as Record<string, unknown>)?.tabActive === true)
+      if (!selected) return
+      for (const tab of pages) {
+        signal.throwIfAborted()
+        if ((await chromiumPage(tab))?.page === selected.targetId) return tab
+      }
+      return
+    } finally {
+      await channel.detach().catch(() => {})
+    }
+  }
+  // Other attached modes only manage pages they create.
   if (!session.ownsContext || session.tabs.size < 2) return
   const channel = await (session.browser as Browser).newBrowserCDPSession()
   try {
@@ -954,13 +1017,14 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
 async function closeSession(session: ManagedSession, reason: string): Promise<void> {
   if (!sessionsById.delete(session.sessionId)) return
   const tabs = session.tabs.detachAll()
+  for (const tab of tabs) removeListeners(tab)
   await stopScreencast(session)
   const bucket = ownerSessions.get(session.ownerKey)
   bucket?.delete(session.sessionId)
   if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
 
   for (const tab of tabs) {
-    if (!tab.page.isClosed?.()) {
+    if (tab.ownsPage && !tab.page.isClosed?.()) {
       await tab.page.close().catch(() => {})
     }
   }
@@ -971,6 +1035,7 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   if (session.ownsBrowser) {
     await session.browser.close().catch(() => {})
   }
+  await session.releaseExtension?.()
 
   writeMessage({
     type: "event",
@@ -1043,7 +1108,7 @@ async function openTab(
     })
     signal.throwIfAborted()
     requireSession(session.ownerKey, session.sessionId)
-    const tab = registerTab(session, page, viewport)
+    const tab = registerTab(session, page, viewport, true)
     signal.throwIfAborted()
     if (params.url) await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
     signal.throwIfAborted()
@@ -1060,7 +1125,7 @@ async function handleSession(
   rawParams: Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const { _resolvedMode, _cdpEndpoint, _headless, ...publicParams } = rawParams
+  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
   const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
   const cdpEndpoint = typeof _cdpEndpoint === "string" ? _cdpEndpoint : undefined
@@ -1072,12 +1137,23 @@ async function handleSession(
     let context: PlaywrightContext
     let ownsContext = false
     let ownsBrowser = false
+    let releaseExtension: ManagedSession["releaseExtension"]
 
     if (runtimeMode === "isolated") {
       browser = await ensureIsolatedBrowser(headlessOverride)
       signal.throwIfAborted()
       context = await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true })
       ownsContext = true
+    } else if (runtimeMode === "extension") {
+      if (!cdpEndpoint || !_cdpHeaders) throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Missing extension connection.")
+      const lease = await acquireExtension(cdpEndpoint, _cdpHeaders as Record<string, string>)
+      browser = lease.browser
+      context = browser.contexts()[0]
+      if (!context || !browser.isConnected()) {
+        await lease.release()
+        throw new BrowserUseError("BROWSER_ATTACH_FAILED", "The paired browser context is unavailable.")
+      }
+      releaseExtension = lease.release
     } else if (runtimeMode === "attached_chrome") {
       try {
         browser = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
@@ -1126,10 +1202,11 @@ async function handleSession(
       context,
       ownsContext,
       ownsBrowser,
+      releaseExtension,
       viewport: ownsContext ? undefined : params.viewport,
       tabs: new BrowserTabs<ManagedTab>(
         (tab) => activateTab(session, tab),
-        ownsContext ? (signal) => nativeSelection(session, signal) : undefined,
+        ownsContext || releaseExtension ? (signal) => nativeSelection(session, signal) : undefined,
       ),
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
@@ -1143,6 +1220,18 @@ async function handleSession(
     bucket.add(sessionId)
 
     try {
+      if (runtimeMode === "extension") {
+        for (const page of context.pages() as Page[]) {
+          if (!page.isClosed()) registerTab(session, page, page.viewportSize() ?? undefined, false)
+        }
+        if (!params.url && session.tabs.size > 0) {
+          const selected = (await nativeSelection(session, signal)) ?? [...session.tabs.values()][0]
+          if (selected) {
+            session.tabs.select(selected)
+            return { ...await tabList(session, signal), tab_id: selected.tabId, live_view_ready: true }
+          }
+        }
+      }
       const tab = await openTab(session, params, signal)
       return { ...tab, mode: runtimeMode, live_view_ready: true }
     } catch (error) {
@@ -1204,7 +1293,11 @@ async function handleSession(
   // not turn a targeted close into a close of the entire remaining session.
   const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
   if (target && session.tabs.size > 1) {
-    await target.page.close()
+    if (target.ownsPage) await target.page.close()
+    else {
+      removeListeners(target)
+      session.tabs.remove(target)
+    }
     return { ...await tabList(session, signal), closed_tab_id: target.tabId, remaining_tabs: session.tabs.size }
   }
   const viewport = target && await tabViewport(target)

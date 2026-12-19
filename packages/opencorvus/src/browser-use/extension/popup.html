@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <title>OpenCorvus</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script defer src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon48.png" width="32" height="32" alt="" />
+      <strong>OpenCorvus</strong>
+      <span id="state" role="status"></span>
+    </header>
+    <main>
+      <section>
+        <label class="control"
+          ><b data-i="control"></b><input type="checkbox" role="switch" id="control" disabled
+        /></label>
+        <p data-i="hint"></p>
+        <div class="endpoint"><code id="server"></code><button id="reconnect" data-i="reconnect"></button></div>
+      </section>
+      <h2><span data-i="tabs"></span><span id="count"></span></h2>
+      <ul id="tabs"></ul>
+      <details>
+        <summary data-i="advanced"></summary>
+        <form>
+          <label><span data-i="address"></span><input id="address" type="url" required spellcheck="false" /></label>
+          <label><span data-i="token"></span><input id="token" type="password" required autocomplete="off" /></label>
+          <div class="actions">
+            <button type="button" id="reset" data-i="reset"></button>
+            <button data-i="save"></button>
+          </div>
+        </form>
+      </details>
+      <p role="alert" id="error"></p>
+    </main>
+  </body>
+</html>

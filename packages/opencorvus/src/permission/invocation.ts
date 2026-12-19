@@ -364,6 +364,10 @@ async function canonicalResourceScope(
   if (providerKind === "builtin" && toolName === "bash") return shellScope(args, config)
   if (providerKind === "builtin" && toolName === "schedule") return scheduleScope(args)
   if (providerKind === "builtin" && toolName === "skill_market") return skillMarketScope(args)
+  if (providerKind === "builtin" && toolName === "browser_session" && inputRecord(args).action === "open") {
+    const input = inputRecord(args)
+    args = { ...input, mode: input.mode ?? config?.browser?.mode ?? "isolated" }
+  }
   if (providerKind === "builtin" && (effectClass === "read_local" || effectClass === "write_local")) {
     const resource = filesystemScope(toolName, args)
     if (resource) return resource
@@ -544,7 +548,12 @@ function buildGrantPattern(input: {
             ? rawArgs.action
             : undefined
       const mode = typeof rawArgs?.mode === "string" ? rawArgs.mode : undefined
-      return action ? { kind: "tool_action", tool_name: "browser_session", action, ...(mode ? { mode } : {}) } : null
+      if (action === "open") return { kind: "tool_action", tool_name: "browser_session", action, mode }
+      // Later requests target the existing session. Its identity is fixed at
+      // open time and cannot be changed by supplying a different mode.
+      return action && typeof rawArgs?.session_id === "string"
+        ? { kind: "tool_action", tool_name: "browser_session", action, session_id: rawArgs.session_id }
+        : null
     }
     if (input.toolName === "browser_act") {
       if (input.effectClass === "network_read") {

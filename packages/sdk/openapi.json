@@ -1046,6 +1046,125 @@
         ],
         "type": "object"
       },
+      "BrowserExtensionStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "attachedTabCount": {
+            "type": "number"
+          },
+          "browserName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "connectedAt": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "currentMode": {
+            "enum": [
+              "isolated",
+              "extension",
+              "attached_chrome",
+              "cdp_endpoint"
+            ],
+            "type": "string"
+          },
+          "extensionVersion": {
+            "type": "string"
+          },
+          "installDir": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "relayUrl": {
+            "type": "string"
+          },
+          "storeUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tabCount": {
+            "type": "number"
+          },
+          "tabs": {
+            "items": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "attached": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "focused": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "windowId": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "url",
+                "active"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "installed",
+          "installDir",
+          "extensionVersion",
+          "connected",
+          "paused",
+          "browserName",
+          "userAgent",
+          "connectedAt",
+          "tabCount",
+          "attachedTabCount",
+          "tabs",
+          "relayUrl",
+          "storeUrl",
+          "currentMode"
+        ],
+        "type": "object"
+      },
       "BuildFileObservation": {
         "additionalProperties": false,
         "properties": {
@@ -2302,6 +2421,7 @@
                 "default": "isolated",
                 "enum": [
                   "isolated",
+                  "extension",
                   "attached_chrome",
                   "cdp_endpoint"
                 ],
@@ -26914,14 +27034,10 @@
       "UnknownError": {
         "properties": {
           "data": {
-            "properties": {
-              "message": {
-                "type": "string"
-              }
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
             },
-            "required": [
-              "message"
-            ],
             "type": "object"
           },
           "name": {
@@ -30436,6 +30552,7 @@
                   "mode": {
                     "enum": [
                       "isolated",
+                      "extension",
                       "attached_chrome",
                       "cdp_endpoint"
                     ],
@@ -30502,6 +30619,7 @@
                     "mode": {
                       "enum": [
                         "isolated",
+                        "extension",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -32278,6 +32396,7 @@
                     "mode": {
                       "enum": [
                         "isolated",
+                        "extension",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -32450,6 +32569,7 @@
                     "mode": {
                       "enum": [
                         "isolated",
+                        "extension",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -32619,6 +32739,7 @@
                         "mode": {
                           "enum": [
                             "isolated",
+                            "extension",
                             "attached_chrome",
                             "cdp_endpoint"
                           ],
@@ -32855,6 +32976,7 @@
                     "mode": {
                       "enum": [
                         "isolated",
+                        "extension",
                         "attached_chrome",
                         "cdp_endpoint"
                       ],
@@ -61922,6 +62044,343 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.automations.runs({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/download": {
+      "get": {
+        "operationId": "global.browserExtension.download",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "ZIP archive with local pairing settings"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Download the private pre-paired browser extension ZIP",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.download({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/install": {
+      "post": {
+        "description": "Write the unpacked extension and enable extension mode unless enableMode is false. Load the directory in Chrome or Edge.",
+        "operationId": "global.browserExtension.install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enableMode": {
+                    "type": "boolean"
+                  },
+                  "rotateToken": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserExtensionStatus"
+                }
+              }
+            },
+            "description": "Local installation, pairing and tab status"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Install the pre-paired browser extension files",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.install({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/pairing-token": {
+      "post": {
+        "operationId": "global.browserExtension.pairingToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "rotate": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "relayUrl": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "relayUrl",
+                    "token"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Private pairing settings"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Read or rotate the local browser pairing token",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.pairingToken({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/reveal": {
+      "post": {
+        "operationId": "global.browserExtension.reveal",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "opened": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "opened"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "File manager launched"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Show the unpacked extension in the local file manager",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.reveal({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/status": {
+      "get": {
+        "operationId": "global.browserExtension.status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserExtensionStatus"
+                }
+              }
+            },
+            "description": "Local installation, pairing and tab status"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Read local browser extension status",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.status({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/browser-extension/uninstall": {
+      "post": {
+        "description": "Revoke local pairing and reset extension mode to isolated unless resetMode is false.",
+        "operationId": "global.browserExtension.uninstall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "resetMode": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserExtensionStatus"
+                }
+              }
+            },
+            "description": "Local installation, pairing and tab status"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Disconnect and remove the unpacked browser extension",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.browserExtension.uninstall({\n  ...\n})"
           }
         ]
       }

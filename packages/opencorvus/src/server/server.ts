@@ -15,6 +15,7 @@ import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance, InstanceProcessAdmissionClosedError, runOutsideInstanceContext } from "../project/instance"
 import { Project } from "../project/project"
 import { createStreamSocketTransport, streamSocketWebSocketHandler, type StreamSocketOwner } from "./stream-socket"
+import { BrowserExtensionRelay, CDP_SOCKET, EXTENSION_SOCKET, localRelayRequest, type RelaySocketOwner } from "@/browser-use/extension-relay"
 import { StreamTransportRoutes } from "./routes/transport"
 import z from "zod"
 import { mkdir } from "node:fs/promises"
@@ -1004,6 +1005,7 @@ export namespace Server {
      */
     let boundServer: ReturnType<typeof Bun.serve> | undefined
     let releaseNativeControl: (() => void) | undefined
+    let extensionRelay: BrowserExtensionRelay
     let runtimeStopInstalled = false
     try {
       bindOverlayUiSource(opts.overlayUiSource)
@@ -1014,15 +1016,27 @@ export namespace Server {
       }
 
       const streamSockets = createStreamSocketTransport((request) => App().fetch(request))
+      type SocketOwner = StreamSocketOwner | RelaySocketOwner
+      const websocket: Bun.WebSocketHandler<SocketOwner> = {
+        ...streamSocketWebSocketHandler,
+        message(socket, data) {
+          if ("message" in socket.data) return socket.data.message(data)
+          streamSocketWebSocketHandler.message(socket)
+        },
+      }
       const args = {
         hostname: opts.hostname,
         idleTimeout: 0,
-        fetch(request: Request, server: Bun.Server<StreamSocketOwner>) {
-          if (request.method === "GET" && new URL(request.url).pathname === STREAM_SOCKET_PATH)
-            return streamSockets.upgrade(request, server)
-          return App().fetch(request, { streamSockets })
+        fetch(request: Request, server: Bun.Server<SocketOwner>) {
+          const path = new URL(request.url).pathname
+          if (request.method === "GET") {
+            if (path === STREAM_SOCKET_PATH) return streamSockets.upgrade(request, server)
+            if (path === EXTENSION_SOCKET || path === CDP_SOCKET) return extensionRelay.upgrade(request, server)
+          }
+          const local = path.startsWith("/global/browser-extension/") && localRelayRequest(request, server)
+          return App().fetch(request, { streamSockets, extensionRelay: local ? extensionRelay : undefined })
         },
-        websocket: streamSocketWebSocketHandler,
+        websocket,
       } as const
       let failure: unknown
       const tryServe = (port: number) => {
@@ -1049,6 +1063,7 @@ export namespace Server {
         throw new Error(`Failed to start server on port ${opts.port}: ${detail}`, { cause: failure })
       }
       boundServer = server
+      extensionRelay = new BrowserExtensionRelay(server.port!)
 
       setServerUrl(server.url)
       releaseNativeControl = retainNativeControlPeer((request) => App().fetch(request))
@@ -1113,6 +1128,7 @@ export namespace Server {
               throw new Error("injected server listener stop failure")
             }
             streamSockets.dispose()
+            extensionRelay.dispose()
             await originalStop(closeActiveConnections)
             listenerStopped = true
             releaseNativeControl?.()
@@ -1177,6 +1193,7 @@ export namespace Server {
           return
         }
         if (!listenerCleanupComplete && boundServer) {
+          extensionRelay?.dispose()
           await boundServer.stop(true)
           listenerCleanupComplete = true
           releaseNativeControl?.()

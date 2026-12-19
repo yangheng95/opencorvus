@@ -25,7 +25,7 @@ export namespace BrowserRuntime {
         handleSIGINT: false
         handleSIGTERM: false
       }): Promise<any>
-      connectOverCDP(endpointURL: string, input: { timeout: number }): Promise<any>
+      connectOverCDP(endpointURL: string, input: { timeout: number; headers?: Record<string, string>; noDefaults?: boolean }): Promise<any>
     }
   }
 
@@ -95,7 +95,13 @@ export namespace BrowserRuntime {
    */
   export const MANAGED_CHROME_PROFILE_DIRECTORY_NAME = "chrome-cdp-profile"
 
-  export function cdpConnectionDiagnostic(target: "endpoint" | "chrome" = "endpoint"): Diagnostic {
+  export function cdpConnectionDiagnostic(target: "endpoint" | "chrome" | "extension" = "endpoint"): Diagnostic {
+    if (target === "extension") return {
+      code: "browser_connect_failed",
+      message: "Could not attach to OpenCorvus Real Browser.",
+      checkedCandidates: [],
+      recoveryCommand: "Check the extension connection and resume control in the browser toolbar.",
+    }
     return {
       code: "browser_connect_failed",
       message:
@@ -318,7 +324,8 @@ export namespace BrowserRuntime {
   export async function connectPlaywrightBrowserOverCdpInNodeProcess(input: {
     endpointURL: string
     timeoutMs?: number
-    target?: "endpoint" | "chrome"
+    target?: "endpoint" | "chrome" | "extension"
+    headers?: Record<string, string>
   }): Promise<any> {
     if (typeof Bun !== "undefined") {
       throw new RuntimeError({
@@ -331,6 +338,8 @@ export namespace BrowserRuntime {
     try {
       const { chromium } = await loadPlaywright()
       return await chromium.connectOverCDP(input.endpointURL, {
+        headers: input.headers,
+        noDefaults: input.target === "extension",
         timeout: resolveBrowserLaunchTimeoutMs(input.timeoutMs),
       })
     } catch (error) {

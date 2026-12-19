@@ -279,6 +279,31 @@ export type BillingCoverage = {
   status: "priced" | "unpriced"
 }
 
+export type BrowserExtensionStatus = {
+  attachedTabCount: number
+  browserName: string | null
+  connected: boolean
+  connectedAt: number | null
+  currentMode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
+  extensionVersion: string
+  installDir: string
+  installed: boolean
+  paused: boolean
+  relayUrl: string
+  storeUrl: string | null
+  tabCount: number
+  tabs: Array<{
+    active: boolean
+    attached?: boolean
+    focused?: boolean
+    id: number
+    title: string
+    url: string
+    windowId?: number
+  }>
+  userAgent: string | null
+}
+
 export type BuildFileObservation = {
   additions: number
   after: GitObjectContent | null
@@ -650,7 +675,7 @@ export type Config = {
     cdp_endpoint?: string | null
     enabled?: boolean
     headless?: boolean
-    mode?: "isolated" | "attached_chrome" | "cdp_endpoint"
+    mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
   }
   channel?: ChannelConfig
   /**
@@ -7627,7 +7652,7 @@ export type TwitchChannelConfig = {
 
 export type UnknownError = {
   data: {
-    message: string
+    [key: string]: unknown
   }
   name: "UnknownError"
 }
@@ -8742,7 +8767,7 @@ export type BrowserSessionsResponse = BrowserSessionsResponses[keyof BrowserSess
 export type BrowserOpenData = {
   body: {
     headless?: boolean
-    mode?: "isolated" | "attached_chrome" | "cdp_endpoint"
+    mode?: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
     ownership?: "human" | "agent"
     sessionID: string
     url?: string
@@ -8781,7 +8806,7 @@ export type BrowserOpenResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -9379,7 +9404,7 @@ export type BrowserTabsResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -9435,7 +9460,7 @@ export type BrowserNewTabResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -9491,7 +9516,7 @@ export type BrowserCloseTabResponses = {
     | {
         canGoBack: boolean
         canGoForward: boolean
-        mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+        mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
         ownership: "agent" | "human"
         sessionId: string
         tabId: string
@@ -9560,7 +9585,7 @@ export type BrowserSelectTabResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
-    mode: "isolated" | "attached_chrome" | "cdp_endpoint"
+    mode: "isolated" | "extension" | "attached_chrome" | "cdp_endpoint"
     ownership: "agent" | "human"
     sessionId: string
     tabId: string
@@ -19104,6 +19129,204 @@ export type GlobalAutomationsRunsResponses = {
 }
 
 export type GlobalAutomationsRunsResponse = GlobalAutomationsRunsResponses[keyof GlobalAutomationsRunsResponses]
+
+export type GlobalBrowserExtensionDownloadData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/global/browser-extension/download"
+}
+
+export type GlobalBrowserExtensionDownloadErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionDownloadError =
+  GlobalBrowserExtensionDownloadErrors[keyof GlobalBrowserExtensionDownloadErrors]
+
+export type GlobalBrowserExtensionDownloadResponses = {
+  /**
+   * ZIP archive with local pairing settings
+   */
+  200: globalThis.Blob | globalThis.File
+}
+
+export type GlobalBrowserExtensionDownloadResponse =
+  GlobalBrowserExtensionDownloadResponses[keyof GlobalBrowserExtensionDownloadResponses]
+
+export type GlobalBrowserExtensionInstallData = {
+  body?: {
+    enableMode?: boolean
+    rotateToken?: boolean
+  }
+  path?: never
+  query?: never
+  url: "/global/browser-extension/install"
+}
+
+export type GlobalBrowserExtensionInstallErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionInstallError =
+  GlobalBrowserExtensionInstallErrors[keyof GlobalBrowserExtensionInstallErrors]
+
+export type GlobalBrowserExtensionInstallResponses = {
+  /**
+   * Local installation, pairing and tab status
+   */
+  200: BrowserExtensionStatus
+}
+
+export type GlobalBrowserExtensionInstallResponse =
+  GlobalBrowserExtensionInstallResponses[keyof GlobalBrowserExtensionInstallResponses]
+
+export type GlobalBrowserExtensionPairingTokenData = {
+  body?: {
+    rotate?: boolean
+  }
+  path?: never
+  query?: never
+  url: "/global/browser-extension/pairing-token"
+}
+
+export type GlobalBrowserExtensionPairingTokenErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionPairingTokenError =
+  GlobalBrowserExtensionPairingTokenErrors[keyof GlobalBrowserExtensionPairingTokenErrors]
+
+export type GlobalBrowserExtensionPairingTokenResponses = {
+  /**
+   * Private pairing settings
+   */
+  200: {
+    relayUrl: string
+    token: string
+  }
+}
+
+export type GlobalBrowserExtensionPairingTokenResponse =
+  GlobalBrowserExtensionPairingTokenResponses[keyof GlobalBrowserExtensionPairingTokenResponses]
+
+export type GlobalBrowserExtensionRevealData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/global/browser-extension/reveal"
+}
+
+export type GlobalBrowserExtensionRevealErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionRevealError =
+  GlobalBrowserExtensionRevealErrors[keyof GlobalBrowserExtensionRevealErrors]
+
+export type GlobalBrowserExtensionRevealResponses = {
+  /**
+   * File manager launched
+   */
+  200: {
+    opened: true
+  }
+}
+
+export type GlobalBrowserExtensionRevealResponse =
+  GlobalBrowserExtensionRevealResponses[keyof GlobalBrowserExtensionRevealResponses]
+
+export type GlobalBrowserExtensionStatusData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/global/browser-extension/status"
+}
+
+export type GlobalBrowserExtensionStatusErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionStatusError =
+  GlobalBrowserExtensionStatusErrors[keyof GlobalBrowserExtensionStatusErrors]
+
+export type GlobalBrowserExtensionStatusResponses = {
+  /**
+   * Local installation, pairing and tab status
+   */
+  200: BrowserExtensionStatus
+}
+
+export type GlobalBrowserExtensionStatusResponse =
+  GlobalBrowserExtensionStatusResponses[keyof GlobalBrowserExtensionStatusResponses]
+
+export type GlobalBrowserExtensionUninstallData = {
+  body?: {
+    resetMode?: boolean
+  }
+  path?: never
+  query?: never
+  url: "/global/browser-extension/uninstall"
+}
+
+export type GlobalBrowserExtensionUninstallErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type GlobalBrowserExtensionUninstallError =
+  GlobalBrowserExtensionUninstallErrors[keyof GlobalBrowserExtensionUninstallErrors]
+
+export type GlobalBrowserExtensionUninstallResponses = {
+  /**
+   * Local installation, pairing and tab status
+   */
+  200: BrowserExtensionStatus
+}
+
+export type GlobalBrowserExtensionUninstallResponse =
+  GlobalBrowserExtensionUninstallResponses[keyof GlobalBrowserExtensionUninstallResponses]
 
 export type GlobalChatCreateData = {
   body?: {

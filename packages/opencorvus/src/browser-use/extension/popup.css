@@ -1,0 +1,208 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#152336, #eef4fc);
+  --sub: light-dark(#526276, #a8b8c9);
+  --line: light-dark(#dce4eb, #324454);
+  --card: light-dark(#f3f7fb, #1a2938);
+  --brand: light-dark(#096353, #83e9ce);
+  --accent: #117862;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  width: 356px;
+  margin: 0;
+  background: light-dark(white, #101b26);
+  color: var(--ink);
+  font:
+    13px/1.45 system-ui,
+    sans-serif;
+}
+header,
+.endpoint,
+h2,
+.control,
+li,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+header {
+  padding: 16px 18px 14px;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+#state {
+  margin-left: auto;
+  color: var(--sub);
+  border-radius: 18px;
+  padding: 4px 9px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font: 600 12px system-ui;
+  letter-spacing: normal;
+}
+#state::before {
+  content: "";
+  display: inline-block;
+  margin: 0 6px 1px 0;
+  background: currentColor;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+}
+#state.live,
+li em {
+  color: var(--brand);
+}
+#state.paused {
+  color: light-dark(#995509, #ffc57a);
+}
+main {
+  padding: 0 16px 12px;
+}
+section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.control,
+.endpoint,
+.actions {
+  justify-content: space-between;
+}
+.control {
+  cursor: pointer;
+  font-size: 14px;
+}
+#control {
+  appearance: none;
+  width: 36px;
+  height: 21px;
+  background: #78889b;
+  border-radius: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+#control::after {
+  display: block;
+  content: "";
+  background: white;
+  border-radius: 50%;
+  width: 15px;
+  height: 15px;
+  margin: 3px;
+  box-shadow: 0 1px 3px #0003;
+}
+#control:checked {
+  background: var(--accent);
+}
+#control:checked::after {
+  transform: translateX(15px);
+}
+p {
+  margin: 6px 0 12px;
+  font-size: 12px;
+  color: var(--sub);
+}
+code {
+  font-size: 11px;
+  color: var(--sub);
+}
+button,
+form input {
+  border: 1px solid var(--line);
+  background: light-dark(white, #12212f);
+  color: inherit;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font: 600 12px system-ui;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--brand);
+}
+h2 {
+  margin: 16px 2px 5px;
+  font: 600 12px system-ui;
+  color: var(--sub);
+}
+#count {
+  background: var(--card);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  max-height: 165px;
+  overflow-y: auto;
+}
+main:has(details[open]) ul {
+  max-height: 108px;
+}
+li {
+  padding: 8px 3px;
+  min-width: 0;
+}
+li::before {
+  content: "";
+  border: 1.5px solid var(--sub);
+  width: 12px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+  background: linear-gradient(var(--sub) 2px, transparent 2px);
+}
+li.active::before {
+  color: var(--brand);
+  border-color: currentColor;
+  background: linear-gradient(currentColor 3px, transparent 3px);
+}
+li span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+li em {
+  margin-left: auto;
+  font: 600 11px system-ui;
+  white-space: nowrap;
+}
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 12px 2px 2px;
+  color: var(--sub);
+  font-size: 12px;
+}
+form input {
+  width: 100%;
+  font-weight: 400;
+  color: var(--ink);
+  margin-top: 4px;
+}
+form label {
+  display: block;
+  margin-top: 10px;
+}
+.actions {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.actions button:last-child {
+  background: var(--accent);
+  color: white;
+}
+#error:empty {
+  display: none;
+}
+#error {
+  color: light-dark(#aa3434, #ffaeae);
+  margin-bottom: 0;
+}

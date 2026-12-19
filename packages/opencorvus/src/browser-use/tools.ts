@@ -29,7 +29,7 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
   "browser_session",
   {
     description:
-      "Manage browser sessions and tabs (`open`, `tabs`, `select`, `new_tab`, `close`, `status`, `storage`). status reports ownership and fresh_observation_required for this conversation's sessions. Supply session_id for one session and its tabs. Page-opened tabs list opener_tab_id. Check active_tab_id after a popup opens or closes. close targets tab_id if supplied, otherwise the session. Modes: isolated (clean profile, default), attached_chrome (user Chrome remote debugging), cdp_endpoint. Never switches modes silently. open sets the session viewport (default 1280x800 in isolated mode; window size in attached modes unless viewport is passed). new_tab inherits it unless viewport is specified for that tab.",
+      "Manage sessions (open, tabs, select, new_tab, close, status, storage). status reports ownership and fresh_observation_required. Supply session_id for tabs. Check active_tab_id and opener_tab_id after popups. Modes: isolated (clean default, 1280x800), extension (paired live browser, active tab or a new tab for url), attached_chrome (managed Chrome), cdp_endpoint. Use extension only with user authorization. close releases borrowed tabs and closes owned tabs. Only isolated supports storage. new_tab inherits the session viewport unless overridden.",
     parameters: BrowserSessionParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

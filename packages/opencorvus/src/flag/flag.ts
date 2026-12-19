@@ -36,6 +36,7 @@ export namespace Flag {
   export declare const OPENCORVUS_CLIENT: string
   export const OPENCORVUS_SERVER_PASSWORD = process.env["OPENCORVUS_SERVER_PASSWORD"]
   export const OPENCORVUS_SERVER_USERNAME = process.env["OPENCORVUS_SERVER_USERNAME"]
+  export const OPENCORVUS_BROWSER_EXTENSION_STORE_URL = process.env["OPENCORVUS_BROWSER_EXTENSION_STORE_URL"]?.trim()
   export const OPENCORVUS_ENABLE_QUESTION_TOOL = truthy("OPENCORVUS_ENABLE_QUESTION_TOOL")
 
   // Experimental

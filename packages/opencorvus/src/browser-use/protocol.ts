@@ -17,7 +17,7 @@ export const BROWSER_USE_TOOL_ID_SET = new Set<string>(BROWSER_USE_TOOL_IDS)
 
 export const BROWSER_USE_SCREENSHOT_TOOL_IDS = ["browser_observe", "browser_act"] as const
 
-export const BrowserModeSchema = z.enum(["isolated", "attached_chrome", "cdp_endpoint"])
+export const BrowserModeSchema = z.enum(["isolated", "extension", "attached_chrome", "cdp_endpoint"])
 export type BrowserMode = z.infer<typeof BrowserModeSchema>
 
 export const BrowserUseConfigSchema = z

@@ -77,6 +77,7 @@ import {
   WebEmbedProbeResultSchema,
 } from "../web-embed-probe"
 import { createRsiRoutes } from "./rsi"
+import { BrowserExtensionRoutes } from "./browser-extension"
 
 const log = Log.create({ service: "server" })
 
@@ -2043,5 +2044,6 @@ export const GlobalRoutes = lazy(() =>
         return c.json(true)
       },
     )
+    .route("/browser-extension", BrowserExtensionRoutes())
     .route("/rsi", createRsiRoutes("global")),
 )
