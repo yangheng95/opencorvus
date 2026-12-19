@@ -8,6 +8,21 @@ import { projectDirectoryKey } from "../utils/project-directory"
 export type PersistedOverlaySettings = OverlayPersistedSettings
 
 export function parsePersistedOverlaySettings(value: unknown): PersistedOverlaySettings {
+  if (value && typeof value === "object" && !Array.isArray(value) && "theme" in value) {
+    switch (value.theme) {
+      case "vscode-dark":
+      case "graphite-violet":
+        return validateOverlaySettings({ ...value, theme: "dark" })
+      case "ivory":
+      case "sage":
+      case "mist-blue":
+        return validateOverlaySettings({ ...value, theme: "light" })
+    }
+  }
+  return validateOverlaySettings(value)
+}
+
+export function validateOverlaySettings(value: unknown): PersistedOverlaySettings {
   if (!isOverlayPersistedSettings(value)) throw new TypeError("persisted overlay settings payload is invalid")
   return value
 }

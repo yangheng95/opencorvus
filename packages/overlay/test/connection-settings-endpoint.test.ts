@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { apiUrl, captureApiAuthority, configure, getServerUrl } from "../src/services/api-state"
 import { saveConnectionSettings } from "../src/services/connection-settings"
+import { syncLocalServerUrl } from "../src/services/connection"
+import { mergeBrowserOverlaySettings } from "../src/services/overlay-settings-storage"
 import { activeProjectDirectory, setProjectDirectoryContext } from "../src/services/project-directory"
-import type { HostTransport } from "../src/services/host-transport"
+import { HOST_CAPABILITIES, type HostTransport } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
   applySettings,
@@ -10,6 +12,7 @@ import {
   confirmedPersistedSettingsSnapshot,
   DEFAULT_SETTINGS,
   loadSettings,
+  settingsStore,
   setSettingsStore,
 } from "../src/store/settings"
 
@@ -23,7 +26,7 @@ beforeEach(() => {
   }
 })
 
-async function start(serverUrl: string) {
+async function start(serverUrl: string, host: HostTransport["kind"] = "browser", beforeWrite?: () => Promise<void>) {
   let persisted = bootstrapOverlaySettings({
     ...DEFAULT_SETTINGS,
     serverUrl,
@@ -35,12 +38,17 @@ async function start(serverUrl: string) {
     ],
   })
   __setHostTransportForTest({
-    kind: "browser",
+    kind: host,
+    capabilities: HOST_CAPABILITIES[host],
     async native(command) {
       if (command.kind === "settings.load") return structuredClone(persisted)
+      if (command.kind === "server.info") return { url: "http://127.0.0.1:7879", pid: 1234 }
       if (command.kind !== "settings.save") throw new Error(`Unexpected settings action: ${command.kind}`)
-      persisted = structuredClone(command.payload)
-      return command.payload
+      await beforeWrite?.()
+      persisted = host === "tauri"
+        ? structuredClone(command.payload)
+        : mergeBrowserOverlaySettings(persisted, command.payload, command.fields)
+      return structuredClone(persisted)
     },
   } as HostTransport)
   await loadSettings()
@@ -62,6 +70,50 @@ function save(serverUrl: string) {
   return saveConnectionSettings({ serverUrl, username: DEFAULT_SETTINGS.username, password: "" })
 }
 
+test("manual loopback save owns the prefixed health endpoint across sync and cold load", async () => {
+  const selected = "http://127.0.0.1:9080/owned/"
+  const persisted = await start("http://127.0.0.1:7878", "tauri")
+  await save(selected)
+  await syncLocalServerUrl()
+  const expected = { serverUrl: selected, autoServer: false }
+  expect(persisted()).toMatchObject(expected)
+  expect(confirmedPersistedSettingsSnapshot()).toMatchObject(expected)
+  expect(settingsStore).toMatchObject(expected)
+  expect(apiUrl("/global/health")).toBe("http://127.0.0.1:9080/owned/global/health")
+  await loadSettings()
+  expect(settingsStore).toMatchObject(expected)
+})
+
+test("a queued managed port change respects a manual save of the same endpoint", async () => {
+  let release!: () => void
+  let writing!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  const entered = new Promise<void>((resolve) => { writing = resolve })
+  const applied = "http://127.0.0.1:7878"
+  const persisted = await start(applied, "tauri", async () => {
+    writing()
+    await pending
+  })
+  const expected = { ...persisted(), autoServer: false }
+  const manual = save(applied + "/")
+  await entered
+  const sync = syncLocalServerUrl()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  release()
+  await Promise.all([manual, sync])
+  expect(persisted()).toEqual(expected)
+  expect(confirmedPersistedSettingsSnapshot()).toEqual(expected)
+  expect({ url: getServerUrl(), managed: settingsStore.autoServer }).toEqual({ url: applied, managed: false })
+})
+
+test("explicit managed ownership publishes a new sidecar port and preserves workspace", async () => {
+  const persisted = await start("http://127.0.0.1:7878", "tauri")
+  const expected = { ...persisted(), serverUrl: "http://127.0.0.1:7879" }
+  expect(await syncLocalServerUrl()).toEqual({ url: expected.serverUrl, pid: 1234 })
+  expect(persisted()).toEqual(expected)
+  expect(settingsStore).toMatchObject({ serverUrl: expected.serverUrl, autoServer: true, savedDirectory: project })
+})
+
 const equivalentAddresses = [
   ["http://local.example:40212", "http://local.example:40212/", "http://local.example:40212/global/health"],
   ["https://local.example/proxy/", "https://LOCAL.example:443/proxy///", "https://local.example/proxy/global/health"],
@@ -76,8 +128,8 @@ for (const [applied, alias, health] of equivalentAddresses) {
     expect(await save(alias)).toMatchObject({ serverUrl: applied, authority })
     expect({ directory: activeProjectDirectory(), server: getServerUrl(), health: apiUrl("/global/health") })
       .toEqual({ directory: project, server: applied, health })
-    expect(persisted()).toEqual(original)
-    expect(confirmedPersistedSettingsSnapshot()).toEqual(original)
+    expect(persisted()).toEqual({ ...original, autoServer: false })
+    expect(confirmedPersistedSettingsSnapshot()).toEqual({ ...original, autoServer: false })
   })
 }
 
@@ -97,6 +149,7 @@ for (const [applied, selected] of [
     expect(persisted()).toEqual({
       ...original,
       serverUrl: selected,
+      autoServer: false,
       directory: undefined,
       workspaceDirectory: undefined,
       lastSelectedModel: undefined,

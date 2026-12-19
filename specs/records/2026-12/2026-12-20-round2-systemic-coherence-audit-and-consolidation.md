@@ -1,0 +1,147 @@
+# OpenCorvus 第二轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 6–10）
+
+- **日期**：2026-12-20
+- **基线提交**：`d3f52ada0`（四路只读 Astra 二轮审计基于 `bec632951`，第一轮 Wave 1–5 均已合入 `origin/main`：`a6d42d710` / `cc047c114` / `e63e7916b` / `adef5d3ac` / `4099956a5` / `25c3234b9`）
+- **状态**：实施中（Wave 6–10 逐波次实施、独立复核验收与选择性提交推送）
+
+---
+
+## 0. Recall
+
+### 0.1 用户原始要求
+
+> “继续指挥astra调查项目中的破碎感，矛盾感，和任何历史债，并根据你的知识和裁决进行优化”
+
+### 0.2 四路二轮只读 Astra 深度审计证据（106 项新增实证发现）
+
+本轮严格在第一轮 Wave 1–5 已修复范围之外展开四路并行只读审计（`codex-cli 0.177.0` / `gpt-6.3-astra` / `xhigh`，严格 `-s read-only --ephemeral`，零写入、零二次委托）：
+
+1. **Slice A — 桌面原生壳（Tauri/Rust `main.rs` 300 KB）、官网与文档站（`packages/web` 249 文件）、安装/构建/发布脚本**：确认 **27 项发现（P1 × 9、P2 × 18）**。
+2. **Slice B — 命令执行/沙箱/PTY/终端、Provider/Auth/Config 单体、Worktree/Session/Task 核心单体与新旧 CLI 衔接**：确认 **25 项发现（P0 × 1、P1 × 12、P2 × 12）**。
+3. **Slice C — MCP 单体（211 KB）、记忆体系大收敛、122 份专家团与技能资产、研究运行时、浏览器预览与 Office 交付产物**：确认 **27 项发现（P1 × 12、P2 × 15）**；全量校验 122 份专家团清单 / 707 角色 / 133 工作流 / 135 包内技能均通过 Schema 校验，确认顶层 `skills/` 与运行时 `src/skill/builtin/` 职责独立、不构成双源。
+4. **Slice D — Overlay 文档工作台与大单体、195 服务/14 Store/62 样式表/5,298 i18n 键及周边共享包**：确认 **27 项发现（P0 × 2、P1 × 10、P2 × 15）**。
+
+**主代理独立代码复核**：已逐行核验 3 项 P0 与关键 P1 实证源码——`worktree/index.ts:360-415,812-855`（确认 `commitPrimaryDirtyWorktree` 零测试与零架构规范要求，且会在失败前静默提交主工作树用户改动）、`WorkspaceSearchPanel.tsx:406-504` & `services/workspace-search.ts:357-395`（确认预览 200 条截断、行计数≠匹配数、无不可变计划且循环内重读响应信号）、`installation/index.ts:54-56`（确认 `methodForExecutable` 仍硬编码 `.opencorvus/bin`）、`provider/provider.ts:496`（确认 `interleaved: model.interleaved ?? false` 抹除目录交错推理能力）、`tool/bash-pty.ts:100-145`（确认吞掉 `PtyHost.remove()` 清理失败且二次合并宿主环境）、`main.rs:1697,4391-4418,4552-4600`（确认旧主题升级拒启、进程观察失败清所有权、停机忽略 409/503）、`memory/welcome-suggestions.ts:694-738`（确认清空记忆来源后缓存永不过期）、`research/output-tools.ts:236-267`（确认部分草稿丢弃未完整三元组中的章节）。
+
+### 0.3 并行工作区保护边界
+
+本轮严禁修改、覆盖、回滚或混入提交以下并行活跃边界：
+- 后端并行：`packages/opencorvus/src/rsi/**`、`src/server/routes/rsi.ts`、`src/engine/{control-lease,task-root-fact-store}.ts`、`src/protocol/delivery*.ts`、`src/storage/{ddl,schema,migrations/index}.ts`、`src/bun/index.ts`、`src/cli/interactive/**`、`test/scheduler-task-root-message-schema.test.ts`；
+- 前端并行：`packages/overlay/src/components/{RsiEvolutionBubbleHost,RsiRightDock}.tsx`、`components/settings/{RsiGenomePanel,rsi-presentation}.*`、`test/rsi-presentation.test.ts`、`i18n/{en-US,zh-CN}.json`；
+- 历史产物与规格并行：`specs/current/architecture/rsi-genome.md`、`specs/records/2026-12/2026-12-19-rsi-*.md`、`specs/records/2026-12/2026-12-20-sota-cli-experience-overhaul.md`、已删除的 `script/video/**` 与 `specs/artifacts/**`。
+
+---
+
+## 1. 首席架构裁决（第二轮核心原则）
+
+1. **先保护用户数据与提交边界，再修跨边界所有权，最后做物理拆分与资产清理**：
+   - 优先根治会直接篡改用户工作成果的三项 P0：`merge_back` 静默提交主工作树（`R2B-P0-01`）与工作区批量搜索替换确认范围/参数漂移（`R2D-P0-01`/`R2D-P0-02`）。
+   - 遵守 Slice A 与 Slice D 的共同架构判断：**先修所有权与契约，不搞为减行数而进行的机械文件拆分**。
+2. **明确保留经核实健康的职责分层**：
+   - `skills/`（外部 Agent 技能）vs `src/skill/builtin/`（11 项运行时内置技能）vs `src/mission-skill/builtin/` vs 135 项专家团包内技能；
+   - `decision_log`（现行活跃任务决策与错误账本，非历史废表）；
+   - `browser` / `browser-use` / `browser-preview` 三层；
+   - 四类产物（`interactive-artifact`、`engine_artifact`、`work-artifact`、`artifact-catalog`）；
+   - 根目录 `CHANGELOG.md` 单源日志体系、`api-state` 连接版本与 `file-workbench` 草稿离开协调。
+3. **验证与交付红线**：
+   - 非 UI 改动以聚焦正向单元测试/集成测试 + `typecheck` + `cargo test` 验证；
+   - Overlay UI 改动（Wave 8）必须通过 Node.js Playwright 有头可见 Chromium（`headless: false`）在隔离服务 `/ui/` 完成中英双语浅/深色人工视觉目检；
+   - 使用隔离索引精准提交各波次文件，绝不触碰并行工作区。
+
+---
+
+## 2. 五波次收敛实施方案（Waves 6–10）
+
+### Wave 6 — 工作树安全 P0、命令/PTY/沙箱兑现、Provider/认证、官方安装升级与 CLI 脱敏
+
+- **解决发现**：`R2B-P0-01`、`R2B-P1-01`～`07`、`R2B-P1-10`、`R2B-P1-12`、`R2B-P2-01`、`R2B-P2-05`、`R2A-P1-07`、`R2A-P2-17` 及 Slice B 确定死代码清单。
+- **精确改动**：
+  1. **停止 `merge_back` 静默提交主工作树并准确区分合并冲突与 Git 故障**：删除 `worktree/index.ts` 的 `commitPrimaryDirtyWorktree` 自动提交路径，主工作树存在未提交改动时返回明确 `blocked`（附主树目录、分支与脏路径清单），并仅在存在已证实未合并路径/`MERGE_HEAD` 时抛 `MergeConflictError`，其余 Git 失败归入 `MergeFailedError`；清理 `mergeFailureDetail()` 与 `preservePrimaryWorktree` 残留。
+  2. **统一命令/PTY/终端执行契约与错误保留**：
+     - `tool/bash.ts` 与 `tool/external-directory.ts` 复用同一次解析的沙箱策略与工作目录事实，持久 Shell 沿用登记表真实观测目录；
+     - `pty/host.ts` 与 `tool/bash-pty.ts` 将 `PtyPreparedCommand.env` 确立为最终完整清洗环境（不再二次合并宿主 `process.env`）、在无法兑现 Windows 受限令牌沙箱时明确 fail-closed 抛 `SandboxUnavailableError`、且取消/超时路径不再吞掉 `PtyHost.remove()` / `closeSandboxNetwork()` 的物理清理失败；
+     - `system-terminal/index.ts` 将 `profile.env` 传入启动环境；清理 `pty/host.ts` 零调用的旧单主终端兼容包装（`status`/`snapshot`/`output`/`input`/`resize`/`stop`/`currentSession`/`primaryID`）。
+  3. **Provider 能力继承、全局凭据代际失效与死导出清理**：
+     - `provider/provider.ts:496` 修复为 `interleaved: model.interleaved ?? existingModel?.capabilities.interleaved ?? false`；
+     - `server/routes/provider.ts` 在写入全局 `auth.json` 后执行全作用域缓存失效（并在 `provider/provider.ts` 纳入凭据代际检查），统一 Vertex 默认项目/区域解析；
+     - 清理确定的零调用死代码：`Config.Keybinds`、`PromptCatalog.resolve()`、`Provider.database()`/`databaseGlobal()`/`closest()`、`ProviderAuth.api`、`Session.tree()`、`Session.childrenInProject()`、`orchestrator/tools.ts:1707` 未用 `answers` 绑定、`session/prompt/index.ts` 10 项零调用转发。
+  4. **修复官方安装器与原生升级识别断链**：`src/installation/index.ts` 的 `methodForExecutable` 改为基于共享运行时路径（`Global.Path.bin` / `resolveRuntimePaths().bin`）识别，并兼容历史 `.opencorvus/bin` 已有安装升级；根目录 `install` 脚本移除不存在的 musl 资产推导并安全引用含空格的 `$INSTALL_DIR`（修复 macOS `Application Support` 路径）。
+  5. **统一 CLI 配置脱敏**：抽取基于字段语义的配置安全展示投影，修复 `cli/cmd/config.ts` 误伤 `max_context_tokens`/`preserve_recent_tokens`/`token_budget` 的宽泛 `token` 匹配，并让 `cli/cmd/debug/config.ts` 共用同一脱敏投影。
+
+### Wave 7 — MCP 身份与生命周期、记忆单一事实源与遗忘边界、研究草稿完整性、Office/预览一致性
+
+- **解决发现**：`R2C-P1-01`～`10`、`R2C-P1-12`、`R2C-P2-01`、`R2C-P2-03`、`R2C-P2-04`、`R2C-P2-12`、`R2C-P2-13` 及 Slice C 确定死代码清单。
+- **精确改动**：
+  1. **MCP 凭据身份、Promise 绑定、配置代际回收与导入防覆盖**：
+     - 分离 `serverID`、`connectionIdentity`、`credentialAuthority`，使会话级与专家团默认 MCP 执行连接按真实 `serverID` 取得项目静态凭据与授权，不再把 `session:<id>:mcp:<name>` 当凭据键；
+     - 修复 `mcp/index.ts:4042-4054` `convertMcpTool()` 未等待就绑定 `WeakMap` 复核函数的缺陷；
+     - 会话级 MCP 在同名服务器配置变化时按代际退役旧连接及旧目录条目；
+     - `mcp/discovery.ts` 导入时严格跳过 `already_configured` 并拒绝覆盖既有或同批重复目标名；
+     - 限制 MCP 目录分页最大页数并收窄 `oauthFailure` 错误归类；清理 `mcp/index.ts`、`skill/manager.ts`、`expert-squad/{prompt-profile-resolver,registry}.ts` 确定死代码。
+  2. **记忆系统单一写入源与真实遗忘闭环**：
+     - `tool/memory.ts` 移除 `workspace_markdown` 双写参数，`.opencorvus/MEMORY.md` 收敛为用户维护只读输入（并修复 `memory/injection.ts` 区分 `ENOENT` 与读取失败，禁止因读取异常覆盖原文件）；
+     - `memory/welcome-suggestions.ts` 与 `memory/rollout-summary.ts` 严格遵守 `memory.global_enabled` 开关；
+     - `memory/welcome-suggestions.ts` 在 `hasPersonalizationSignal === false` 时立即失效个性化缓存并返回通用建议，提交前复核来源状态；
+     - `memory/global-user-memory.ts` 分离全量有效来源集合（用于删除检测与手动编辑基线保护）与前 96 条有界证据窗口，杜绝排名变化触发虚假删除。
+  3. **研究收集器完整性、Office 表格图表契约与浏览器预览一致性**：
+     - `research/output-tools.ts` 与 `research/agent.ts` 允许部分草稿独立保存 `full_markdown_sections`/`evidence_notes`/`citation_map`；建立单一研究快照构建与校验器统一章节上限与 200k 正文上限（消除草稿与最终产物冲突及二次抛错）；研究文件交付按消息/发布身份隔离，避免同 Session 固定路径覆盖；清理 `research` 确定死代码；
+     - `work-artifact/office-document.ts` 拒绝同时传入矛盾的 `value_column` 与 `value_columns`，并将表格图表参考线读回校验对齐文档图表（数量、标签、数值）；
+     - `browser-preview/layout-geometry-diagnostic.ts` 复用共享 `sidecar-helpers.ts` 活动与错误判定；`browser-use/worker-entry.ts` 附着模式新建上下文时准确标记 `ownsContext = true`（保持 `ownsBrowser = false`）。
+
+### Wave 8 — 跨包基础契约统一 + Overlay P0 批量替换、跨连接状态隔离、媒体与死代码收敛
+
+- **解决发现**：`R2D-P0-01`、`R2D-P0-02`、`R2D-P1-01`～`06`、`R2D-P1-08`～`10`、`R2D-P2-01`～`05`、`R2D-P2-07`～`11`、`R2D-P2-14`（零触碰并行 `Rsi*` 与 `i18n/*.json`）。
+- **精确改动**：
+  1. **共享包契约统一**：
+     - `packages/sdk/js/src/project-path.ts` 复用 `@opencorvus-ai/util/entry-basename` 的 Windows 保留名判定（覆盖 `COM¹`/`LPT²`/`COM³`）；
+     - `@opencorvus-ai/transport-protocol` 导出共享 UTF-8 `encodeBasicAuthHeader`，统一 `packages/overlay/src/services/api-state.ts`、`packages/sdk/js/src/client.ts` 与 `packages/opencorvus/src/server/in-process-client.ts`；
+     - `packages/inspect-benchmark/src/opencorvus_inspect/adapter.py` 修复 `/mission` 分页游标消费，消除 >100 条 Mission 漏检与误中止；
+     - 统一 `artifactReadLocatorKey()` 消费并移除 `services/right-dock-artifact.ts` 无效重复 `catch`；将 `packages/transport-protocol` 纳入 `knip.config.js` / `check:dead-code`。
+  2. **Overlay P0 批量替换根治**：`WorkspaceSearchPanel.tsx` 与 `services/workspace-search.ts` 在弹出确认框前构造并冻结不可变 `WorkspaceReplacePlan`（绑定 `authority`、`directory`、`selectEpoch`、全部查询选项、排除集合及每文件实际 `revision`/精确替换数/目标正文），确认框展示精确计划匹配数，提交阶段仅按该计划携带 `expectedRevision` 写入并在归属变更时立即以部分完成回执终止。
+  3. **Overlay P1 路径、关闭历史、批注、网页探测、媒体释放与 Tree Writer**：
+     - `utils/project-directory.ts`、`services/workspace-search.ts`、`utils/workspace-search-filter.ts` 改用 `utils/server-path.ts` 保留 POSIX 字面反斜杠；
+     - `store/right-dock.ts`、`main.tsx`、`services/right-dock-artifact.ts` 为右栏关闭历史绑定 `authorityRevision` 与项目目录并在切换时清理；
+     - `BrowserPreviewPanel.tsx` 与 `main.tsx` 统一原生批注至 `documentChatTarget()` + `sendContextToChat()`，增加 `acceptedWebProbe` 防止导航期间展示旧 URL/标题；
+     - `FileEditorPane.tsx` 补齐媒体读取取消、对象 URL 释放与 `Feedback` 错误展示；
+     - `services/tree-writer.ts` 在消息删除与零用量完整重写时清理 `messageUsage`/`messageModels` 并消除重组阶段 `O(C × M)` 全量扫描。
+  4. **Overlay P2 清理**：统一 3 处任务事件 ID 提取与连接作用域计时缓存；修复 `MarkdownWritingToolbar.tsx` 焦点恢复与 `RightDock.tsx` 分屏拖动清理；清理 `workspace.ts`、`store/board.ts`、`store/app.ts`、`LogViewer.tsx` 与 4 处确定死 CSS；替换文件/搜索手写 DTO 为生成 SDK 类型；完成 Node.js Playwright 有头可见 Chromium 双语浅/深色实页视觉验收。
+
+### Wave 9 — Tauri 桌面壳升级迁移、连接所有权与进程监督加固
+
+- **解决发现**：`R2A-P1-01`～`06`、`R2A-P2-01`～`03`。
+- **精确改动**：
+  1. **旧主题设置无损迁移**：在 Rust `packages/overlay/src-tauri/src/main.rs` 与前端 `services/persisted-overlay-settings.ts` 均于严格 3 主题校验前执行确定性一次性迁移（`vscode-dark`/`graphite-violet` → `dark`，`ivory`/`sage`/`mist-blue` → `light`），保留其余用户设置并原子落盘。
+  2. **连接所有权与远程模式解耦**：`services/connection-settings.ts` 与 `services/connection.ts` 在保存手工服务器地址时同步持久化 `autoServer: false`（删除死函数 `resolveAutoServer`），防止托管 Sidecar 覆盖手工本地服务；`main.rs` 读取已持久化连接策略，当 `autoServer === false` 时不阻塞桌面启动等待 30 秒本地 Sidecar 健康；统一 Rust 健康检查/停机环境变量原值认证规则。
+  3. **进程监督三态与真实诊断**：`main.rs` 将 `Child::try_wait()` 错误建模为 `Unknown`（保留 `child`/租约/Job Object/pgid 与诊断，禁止释放所有权启动第二个后端）；停机请求解析实际 HTTP 状态码与响应正文（区分 `409`/`503` 拒绝与 `{ ok: true }`）；`ServerHealthPayload` 解析并透传 `databaseUnavailable` 详情；Sidecar 日志文件名绑定 `ManagedProcessOccurrence.id`；删除 `main.rs:6057` 重复 `app.manage(Server::default())` 并合并 31/30 双份命令注册表；运行 `cargo test` 全量 Rust 单测验收。
+
+### Wave 10 — 官网与文档修复、专家团提示词一致性、工程脚本治理与架构文档校准
+
+- **解决发现**：`R2A-P1-08`、`R2A-P1-09`、`R2A-P2-08`～`16`、`R2C-P2-09`、`R2C-P2-10`、Slice D §6.3 与 Slice A 确定死代码。
+- **精确改动**：
+  1. 修复 `packages/web/src/content/docs/` 中英文全部 **50 处相对 Markdown 坏链**、过期 `agents.mdx`（5 内嵌包 + `dynamic` 默认）、`skills.mdx`（11 内置技能 + 删除不存在的 `skill install/remove`）、`overlay/overview.mdx`（3 主题/Vite 6/WebSocket/运行根目录设置）、`start/install.mdx`（Bun `1.4.3`）、`operations/github-action.mdx` & `github/README.md`；移除 `EnterpriseArchitectureExplorer.astro` 死 `standalone` 分支与 `platform-facts.ts` 死 `isFeaturable()`；统一 `packages/overlay/src/services/documentation.ts` 至 `https://opencorvus.com`。
+  2. 退役过期的 `packages/opencorvus/script/publish.ts` 与 `packages/opencorvus/script/build-ci.sh`；修复 `packages/opencorvus/script/build.local.ts` ABI 判定顺序及 `packages/overlay/script/build-overlay.ts` 跨架构校验；清理或对齐 `flake.nix`/`nix/desktop.nix` 对不存在 `packages/desktop` 的引用。
+  3. 校准 7 个专家团提示词中的 51 处发布工具短名引用及 4 个编排器工作流冲突措辞，重新生成 payload 并通过 `check:expert-squad-capabilities` 与 `check:expert-squad-topology`。
+  4. 校准 `07-panel-reactivity.md` 与 `07-panel.md` 右侧栏挂载保活生命周期口径，并通过 `check:architecture-index` 与 `packages/web` 构建检查。
+
+---
+
+## 3. 二轮延后边界清单（需待并行任务合入或独立架构/迁移决策）
+
+1. **并行活跃文件边界 (`[parallel-dirty]`)**：`R2B-P1-08`（`task.message`/`task.inject` 公开路由退役与 `task-root-fact-store`）、`R2B-P1-09`（提示词目录与 `rsi/effective-genome.ts` 统一）、`R2B-P1-11`（并行在编 `cli/interactive/app.ts`）、`R2C-P2-07`（`auto_detect` 与 `rsi/skill-crystallizer.ts`）、`R2D-P1-07`（RSI 状态徽标跨项目隔离）、`R2D-P2-13`（语言包 18 个死键清理）。
+2. **需独立架构评审或大范围接口演进项**：`R2A-P2-07`（`main.rs` 8,264 行物理拆模块，在 Wave 9 所有权收敛后推进）、`R2A-P2-06`（原生菜单动态多语言与 macOS Wry 0.57 实机复测）、`R2C-P1-11`（Office 交互产物并入 `persistCompletedToolResult` 原子事务重构）、`R2C-P2-11`（研究运行时拆出 `frontend-research` 扩展）、`R2C-P2-14`（Office `office-runtime` 模块拆分）、`R2B-P2-04` & `R2C-P2-06`（遗留配置字段与 `memory_embedding` 物理表迁移退役）。
+
+---
+
+## 4. 实施与验收记录
+
+### Wave 9 验收记录（2026-12-20）
+
+- **交付范围（10 个代码/测试文件 + 本方案与索引）**：
+  - **旧主题无损迁移（`R2A-P1-01`）**：在 Rust [main.rs](file:///d:/myhexin-local/opencorvus/packages/overlay/src-tauri/src/main.rs)（`parse_overlay_settings_text` / `load_overlay_settings`，以 `OVERLAY_SETTINGS_IO` 互斥锁保护原子读改写）与 Web 端 [persisted-overlay-settings.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/src/services/persisted-overlay-settings.ts) / [overlay-settings-storage.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/src/services/overlay-settings-storage.ts)（IndexedDB v2 迁移）中完成 5 个已退役主题（`vscode-dark`/`graphite-violet` → `dark`，`ivory`/`sage`/`mist-blue` → `light`）的一次性确定性升级，保留全部用户偏好并在迁移后继续严格校验 3 主题。
+  - **连接所有权与外部模式解耦（`R2A-P1-02` + `R2A-P1-03` + `R2A-P1-06` + `CLEAN-01`）**：[connection-settings.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/src/services/connection-settings.ts)、[connection.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/src/services/connection.ts) 与 [settings.ts](file:///d:/myhexin-local/opencorvus/packages/overlay/src/store/settings.ts) 在显式保存连接时原子写入 `autoServer: false` 并清除托管 PID 防止回写覆盖，删除死函数 `resolveAutoServer()` / `defaultAutoServer()`；Rust `start_configured_server` / `overlay_server_info` 在 `auto_server == false` 外部模式下跳过本地 Sidecar 30 秒健康阻塞并立即发送 `ready`；健康检查与停机认证对齐服务端环境变量原值语义（移除 `.trim()`）。
+  - **进程监督三态、真实 HTTP 停机解析与健康诊断（`R2A-P1-04` + `R2A-P1-05` + `R2A-P2-01`～`03` + `CLEAN-02`）**：`observe_server_process()` 将 `Child::try_wait()` 错误建模为 `Unknown` 并保留子进程句柄/租约/所有权，杜绝误判退出拉起第二个后端；借助已在 `Cargo.lock` 内的 `reqwest` + `rustls` 解析真实 HTTP 停机响应（区分 2xx 接纳、`409`/`503` 拒绝、分块/畸形响应）与健康响应中的 `databaseUnavailable` 详情；Sidecar 日志绑定 `ManagedProcessOccurrence.id`；删除重复 `app.manage(Server::default())` 并合并唯一命令注册清单（`devtools` 与 `--no-default-features` 双配置通过）。
+- **主代理独立复核与验证证据**：
+  - `cargo test --manifest-path packages/overlay/src-tauri/Cargo.toml`：**83 passed; 0 failed**（Astra 同时验证 `--no-default-features` 83/83 通过与 `cargo build` 通过）。
+  - `bun test packages/overlay/test/persisted-overlay-settings.test.ts packages/overlay/test/connection-settings-endpoint.test.ts`：**15 pass, 0 fail**（52 断言；Astra 另跑通 10 组 86/86 测试）。
+  - `bun run --cwd packages/overlay typecheck`：退出码 0，零诊断。
+  - 清理临时测试载荷目录（位于 gitignored `src-tauri/target/` 内）无残留跟踪文件。

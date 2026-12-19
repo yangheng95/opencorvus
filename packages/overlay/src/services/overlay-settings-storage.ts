@@ -1,6 +1,7 @@
 import {
   parsePersistedOverlaySettings,
   replaceProjectComposerIntent,
+  validateOverlaySettings,
   type PersistedOverlaySettings,
 } from "./persisted-overlay-settings"
 import { joinServerBaseUrl, type OverlaySettingsField, type ProjectComposerIntent } from "@opencorvus-ai/transport-protocol"
@@ -16,6 +17,10 @@ function browserSettingsRecord(): Promise<BrowserRecord<PersistedOverlaySettings
     store: "settings",
     key: "overlay",
     initialValue: () => null,
+    upgrade: {
+      version: 2,
+      migrate: (saved) => saved === null ? null : parsePersistedOverlaySettings(saved),
+    },
   })
   settingsRecord = opening
   void opening.catch(() => {
@@ -39,7 +44,7 @@ export function mergeBrowserOverlaySettings(
   fields: readonly OverlaySettingsField[],
   projectComposerIntent?: ProjectComposerIntent,
 ): PersistedOverlaySettings {
-  const settings = parsePersistedOverlaySettings(input)
+  const settings = validateOverlaySettings(input)
   const requestedServer = joinServerBaseUrl(settings.serverUrl, "")
   const current = previous ?? settings
   const selected = new Set(fields)
@@ -64,7 +69,7 @@ export function mergeBrowserOverlaySettings(
   if (projectComposerIntent) {
     next.projectComposerIntents = replaceProjectComposerIntent(current.projectComposerIntents ?? [], projectComposerIntent)
   }
-  return parsePersistedOverlaySettings(next)
+  return validateOverlaySettings(next)
 }
 
 export async function saveBrowserOverlaySettings(

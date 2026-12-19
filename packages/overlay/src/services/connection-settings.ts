@@ -47,7 +47,7 @@ function retainedServerUrl(requested: string, applied: string): string {
 /** One admitted durable transaction for an operator's Connection Save. */
 export async function saveConnectionSettings(input: ConnectionSettingsInput): Promise<ConnectionSettingsSaveReceipt> {
   const applied = settingsStore.serverUrl
-  const requested = { ...input, serverUrl: retainedServerUrl(input.serverUrl, applied) }
+  const requested = { ...input, serverUrl: retainedServerUrl(input.serverUrl, applied), autoServer: false }
   const authority = captureApiAuthority()
   const endpointChanged = requested.serverUrl !== applied
   const prepareDeparture = endpointChanged ? createWorkspaceDepartureIntent() : undefined
@@ -55,7 +55,9 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
   let receipt: ConnectionSettingsSaveReceipt | undefined
   await saveSettings({
     overrides: requested,
-    fields: endpointChanged ? ["serverUrl", "username", "password"] : ["username", "password"],
+    fields: endpointChanged
+      ? ["serverUrl", "autoServer", "username", "password"]
+      : ["autoServer", "username", "password"],
     prepare: async () => {
       assertApiAuthorityCurrent(authority)
       const close = await prepareDeparture?.()
@@ -75,7 +77,7 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
             assertApiAuthorityCurrent(authority)
             if (close && !close.isCurrent()) throw new FileEditorAdmissionError("superseded")
           },
-          onConfirmed: ({ serverUrl, username, password }) => {
+          onConfirmed: ({ serverUrl, autoServer, username, password }) => {
             batch(() => {
               let retiredReferences = false
               if (close) {
@@ -92,7 +94,8 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
                 retireConnectionProjections(false)
                 retireComposerModel(false)
               }
-              setSettingsStore({ serverUrl, username, password })
+              setSettingsStore({ serverUrl, autoServer, username, password })
+              setAppStore("serverPid", undefined)
               configure({ serverUrl, username, password, directory: activeDirectory() })
               receipt = { authority: captureApiAuthority(), retiredReferences, serverUrl }
               if (endpointChanged || !isApiAuthorityCurrent(authority)) setConnectionStatus("connecting")

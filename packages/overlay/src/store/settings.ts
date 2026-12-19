@@ -6,8 +6,12 @@ import { DEFAULT_SERVER } from "../services/default-server"
 import { PROJECT_EDITOR_IDS, type ProjectEditorID } from "../services/host-transport"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { runtimeStartupTheme, sanitizeThemeForHost, type OverlayThemeID } from "../services/theme-registry"
-import type { PersistedOverlaySettings } from "../services/persisted-overlay-settings"
-import { parsePersistedOverlaySettings, replaceProjectComposerIntent } from "../services/persisted-overlay-settings"
+import {
+  parsePersistedOverlaySettings,
+  replaceProjectComposerIntent,
+  validateOverlaySettings,
+  type PersistedOverlaySettings,
+} from "../services/persisted-overlay-settings"
 import {
   OVERLAY_PERSISTED_SETTINGS_KEYS,
   parseServerBaseUrl,
@@ -91,13 +95,8 @@ function sanitizeWorkLedgerSort(value: unknown): WorkLedgerSort {
   return DEFAULT_SETTINGS.workLedgerSort
 }
 
-function defaultAutoServer(url: string): boolean {
-  return !url || url === DEFAULT_SERVER
-}
-
-function sanitizeAutoServer(value: any, serverUrl: string): boolean {
-  if (value === true || value === false) return value
-  return defaultAutoServer(serverUrl)
+function connectionOwnership(input: Partial<OverlaySettings>): boolean {
+  return input.autoServer ?? (input.serverUrl === undefined && DEFAULT_SETTINGS.autoServer)
 }
 
 export function sanitizeProjectEditor(value: any): ProjectEditorID {
@@ -200,9 +199,9 @@ export function applySettings(input: Partial<OverlaySettings>): void {
 
   setSettingsStore({
     serverUrl,
-    autoServer: sanitizeAutoServer(input?.autoServer, serverUrl),
+    autoServer: connectionOwnership(input),
     password: typeof input?.password === "string" ? input.password : DEFAULT_SETTINGS.password,
-    username: typeof input?.username === "string" ? input.username.trim() : DEFAULT_SETTINGS.username,
+    username: typeof input?.username === "string" ? input.username : DEFAULT_SETTINGS.username,
     projectEditor: sanitizeProjectEditor(input?.projectEditor),
     initGit: typeof input?.initGit === "boolean" ? input.initGit : DEFAULT_SETTINGS.initGit,
     sidebarCollapsed:
@@ -266,7 +265,7 @@ export async function saveSettings(action: SettingsSaveAction): Promise<void> {
         if (fields.length === 0) throw new Error("settings.save requires a setting owned by the action")
         preparation?.assertCurrent?.()
         const saved = await getHostTransport().native({ kind: "settings.save", payload, fields, projectComposerIntent })
-        return { kind: "saved", payload: parsePersistedOverlaySettings(saved) }
+        return { kind: "saved", payload: validateOverlaySettings(saved) }
       } catch (error) {
         return { kind: "failed", error }
       }
@@ -353,9 +352,9 @@ export function settingsDirectory(settings: Partial<OverlaySettings> | null | un
 
 export function bootstrapOverlaySettings(input: Partial<OverlaySettings> = settingsStore): PersistedOverlaySettings {
   const workspaceTaskID = input.workspaceTaskID || undefined
-  return parsePersistedOverlaySettings({
+  return validateOverlaySettings({
     serverUrl: input.serverUrl ?? DEFAULT_SETTINGS.serverUrl,
-    autoServer: input.autoServer ?? DEFAULT_SETTINGS.autoServer,
+    autoServer: connectionOwnership(input),
     password: input.password ?? DEFAULT_SETTINGS.password,
     username: input.username ?? DEFAULT_SETTINGS.username,
     projectEditor: sanitizeProjectEditor(input.projectEditor),

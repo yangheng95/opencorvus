@@ -11,7 +11,6 @@
 import {
   apiJson,
   configure as configureApi,
-  DEFAULT_SERVER,
   captureApiAuthority,
   assertApiAuthorityCurrent,
   isApiAuthorityCurrent,
@@ -123,28 +122,26 @@ export interface LocalServerInfo {
   [key: string]: unknown
 }
 
-/**
- * Queries Tauri for the current managed local server URL and, if it differs
- * from the stored value, persists the new URL.
- */
+/** Look up the local server only while this connection is managed. */
 export async function localServerInfo(authority = captureApiAuthority()): Promise<LocalServerInfo | null> {
-  if (!hostOwnsLocalServer()) return null
+  if (!canRestartManagedLocalServer()) return null
   assertApiAuthorityCurrent(authority)
   try {
     const info = (await getHostTransport().native({ kind: "server.info" })) as LocalServerInfo | undefined
     assertApiAuthorityCurrent(authority)
+    if (!usesManagedLocalServer()) return null
     if (info && typeof info.url === "string") return info
     reportManagedServerFailure({ error: "server.info returned no managed server URL" })
     return null
   } catch (error) {
     if (!isApiAuthorityCurrent(authority)) throw error
+    if (!usesManagedLocalServer()) return null
     reportManagedServerFailure({ error })
     return null
   }
 }
 
 export interface SyncLocalServerUrlOptions {
-  force?: boolean
   authority?: ApiAuthority
 }
 
@@ -152,8 +149,9 @@ async function confirmManagedConnection(
   info: LocalServerInfo,
   authority: ApiAuthority,
   rotated: boolean,
-): Promise<void> {
+): Promise<LocalServerInfo | null> {
   assertApiAuthorityCurrent(authority)
+  if (!usesManagedLocalServer()) return null
   const next = normalizeUrl(info.url, settingsStore.serverUrl)
   const changed = next !== normalizeUrl(settingsStore.serverUrl, settingsStore.serverUrl)
   const publish = () =>
@@ -170,16 +168,29 @@ async function confirmManagedConnection(
     })
   if (!changed) {
     publish()
-    return
+    return info
   }
-  await saveSettings({
-    overrides: { serverUrl: next },
-    prepare: async () => ({ assertCurrent: () => assertApiAuthorityCurrent(authority), release: () => {} }),
-    onConfirmed: () => {
-      publish()
-      return undefined
-    },
-  })
+  try {
+    await saveSettings({
+      overrides: { serverUrl: next },
+      prepare: async () => ({
+        assertCurrent: () => {
+          assertApiAuthorityCurrent(authority)
+          // A manual save of the same endpoint keeps the API revision.
+          if (!usesManagedLocalServer()) throw new DOMException("Server ownership changed", "AbortError")
+        },
+        release: () => {},
+      }),
+      onConfirmed: () => {
+        publish()
+        return undefined
+      },
+    })
+    return info
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError" && !usesManagedLocalServer()) return null
+    throw error
+  }
 }
 
 /**
@@ -187,8 +198,6 @@ async function confirmManagedConnection(
  * Returns the server info on success, null if not applicable.
  */
 export async function syncLocalServerUrl(options: SyncLocalServerUrlOptions = {}): Promise<LocalServerInfo | null> {
-  if (!hostOwnsLocalServer()) return null
-  if (!options.force && !usesManagedLocalServer()) return null
   const authority = options.authority ?? captureApiAuthority()
   const previousPid = appStore.serverPid
   const info = await localServerInfo(authority)
@@ -196,12 +205,11 @@ export async function syncLocalServerUrl(options: SyncLocalServerUrlOptions = {}
   // Stash the sidecar PID even when the URL hasn't changed — overlay restart
   // / hot reload can land in a fresh process whose PID is the only thing
   // that's different from the in-memory app store.
-  await confirmManagedConnection(
+  return confirmManagedConnection(
     info,
     authority,
     typeof previousPid === "number" && typeof info.pid === "number" && previousPid !== info.pid,
   )
-  return info
 }
 
 /**
@@ -216,6 +224,7 @@ export async function restartLocalServer(): Promise<LocalServerInfo | null> {
     info = (await getHostTransport().native({ kind: "server.restart" })) as LocalServerInfo | undefined
   } catch (error) {
     if (!isApiAuthorityCurrent(authority)) throw error
+    if (!usesManagedLocalServer()) return null
     reportManagedServerFailure({ title: t("diagnostics.managed_server_restart_failed_title"), error })
     return null
   }
@@ -228,7 +237,7 @@ export async function restartLocalServer(): Promise<LocalServerInfo | null> {
     return null
   }
   try {
-    await confirmManagedConnection(info, authority, true)
+    return await confirmManagedConnection(info, authority, true)
   } catch (error) {
     if (!isApiAuthorityCurrent(authority)) throw error
     // The acknowledged native restart is a real occurrence even when preference persistence failed.
@@ -239,7 +248,6 @@ export async function restartLocalServer(): Promise<LocalServerInfo | null> {
     reportManagedServerFailure({ title: t("diagnostics.managed_server_restart_failed_title"), error, info })
     return null
   }
-  return info
 }
 
 // ── Public: check connection ──
@@ -388,24 +396,4 @@ export function stopConnectionMonitor(): void {
   _monitorGeneration += 1
   connectionMonitor?.interval.dispose()
   connectionMonitor = null
-}
-
-// ── resolveAutoServer ──
-
-function defaultAutoServer(url: string): boolean {
-  return !url || url === DEFAULT_SERVER
-}
-
-/**
- * Determine whether `autoServer` should be enabled for the given URL.
- * When `previous.autoServer` is true and `value` normalises to the same URL
- * that was previously saved, the previous preference is preserved. Otherwise
- * `autoServer` defaults to true only for the loopback / default server address.
- */
-export function resolveAutoServer(value: string, previous: { autoServer?: boolean; serverUrl?: string } = {}): boolean {
-  const next = normalizeUrl(value, DEFAULT_SERVER)
-  if (previous.autoServer && next === normalizeUrl(previous.serverUrl ?? "", DEFAULT_SERVER)) {
-    return true
-  }
-  return defaultAutoServer(next)
 }

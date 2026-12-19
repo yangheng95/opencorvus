@@ -4,8 +4,8 @@
 use std::{
     collections::{HashMap, VecDeque},
     fs,
-    io::{BufReader, Cursor, Read, Seek, SeekFrom, Write},
-    net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
+    io::{Cursor, Read, Seek, SeekFrom, Write},
+    net::{SocketAddr, TcpListener, ToSocketAddrs},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -1745,10 +1745,17 @@ fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySetting
     Ok(settings)
 }
 
-fn parse_overlay_settings_text(text: &str) -> Result<OverlaySettings, String> {
-    json5::from_str(text)
-        .map_err(|err| err.to_string())
-        .and_then(validate_overlay_settings)
+fn parse_overlay_settings_text(text: &str) -> Result<(OverlaySettings, bool), String> {
+    let mut settings: OverlaySettings = json5::from_str(text).map_err(|err| err.to_string())?;
+    let replacement = match settings.theme.as_str() {
+        "vscode-dark" | "graphite-violet" => Some("dark"),
+        "ivory" | "sage" | "mist-blue" => Some("light"),
+        _ => None,
+    };
+    if let Some(theme) = replacement {
+        settings.theme = theme.to_owned();
+    }
+    Ok((validate_overlay_settings(settings)?, replacement.is_some()))
 }
 
 fn format_overlay_settings_text(settings: &OverlaySettings) -> Result<String, String> {
@@ -1807,10 +1814,50 @@ fn write_overlay_settings_text(path: &Path, text: &str) -> Result<(), String> {
     write_overlay_settings_text_with(path, text, |file, bytes| file.write_all(bytes))
 }
 
+// Keep a migration's read / validate / replace atomic with respect to native saves.
+static OVERLAY_SETTINGS_IO: Mutex<()> = Mutex::new(());
+
+fn load_overlay_settings(path: &Path) -> Result<Option<OverlaySettings>, String> {
+    let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(format!(
+                "cannot read overlay settings {}: {err}",
+                path.display()
+            ))
+        }
+    };
+    let (settings, migrated) = parse_overlay_settings_text(&text)?;
+    if migrated {
+        // A historical address can still require correction in Network settings.
+        // This upgrade only changes the theme, without re-authoring the address.
+        let permissions = fs::metadata(path)
+            .map_err(|err| format!("cannot inspect overlay settings {}: {err}", path.display()))?
+            .permissions();
+        if permissions.readonly() {
+            return Err(format!(
+                "cannot persist overlay theme migration at {}: file is read-only",
+                path.display()
+            ));
+        }
+        let canonical = format_overlay_settings_text(&settings)?;
+        write_overlay_settings_text(path, &canonical).map_err(|err| {
+            format!(
+                "cannot persist overlay theme migration at {}: {err}",
+                path.display()
+            )
+        })?;
+    }
+    Ok(Some(settings))
+}
+
 fn save_overlay_settings(path: &Path, settings: OverlaySettings) -> Result<bool, String> {
     let settings = validate_overlay_settings(settings)?;
     parse_overlay_server_base_url(&settings.server_url)?;
     let text = format_overlay_settings_text(&settings)?;
+    let _guard = OVERLAY_SETTINGS_IO.lock().unwrap();
     write_overlay_settings_text(path, &text)?;
     Ok(true)
 }
@@ -1835,12 +1882,7 @@ fn overlay_clipboard_write_text<R: Runtime>(app: AppHandle<R>, text: String) -> 
 
 #[tauri::command]
 fn overlay_settings_load<R: Runtime>(app: AppHandle<R>) -> Result<Option<OverlaySettings>, String> {
-    let path = overlay_settings_path(&app)?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
-    parse_overlay_settings_text(&text).map(Some)
+    load_overlay_settings(&overlay_settings_path(&app)?)
 }
 
 #[tauri::command]
@@ -3992,11 +4034,13 @@ fn prepare_managed_process_occurrence(
     data_dir: &Path,
     port: u16,
     executable_path: &Path,
-    sidecar_log_path: &Path,
+    log_dir: &Path,
 ) -> Result<ManagedProcessOccurrence, String> {
     let started_at_ms = unix_time_millis()?;
     let parent_pid = std::process::id();
-    let id = format!("process_{parent_pid}_{started_at_ms}_{port}");
+    static NEXT_LAUNCH: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_LAUNCH.fetch_add(1, Ordering::Relaxed);
+    let id = format!("process_{parent_pid}_{started_at_ms}_{port}_{sequence}");
     let directory = data_dir.join("process-occurrences");
     fs::create_dir_all(&directory).map_err(|err| {
         format!(
@@ -4035,7 +4079,10 @@ fn prepare_managed_process_occurrence(
     let occurrence = ManagedProcessOccurrence {
         path: directory.join(format!("{id}.json")),
         shutdown_request_path: directory.join(format!("{id}.shutdown.json")),
-        supervisor_observation_id: format!("observation_{parent_pid}_{started_at_ms}_{port}"),
+        supervisor_observation_id: format!(
+            "observation_{parent_pid}_{started_at_ms}_{port}_{sequence}"
+        ),
+        sidecar_log_path: log_dir.join(format!("sidecar-{id}.log")),
         id,
         started_at_ms,
         parent_pid,
@@ -4044,9 +4091,7 @@ fn prepare_managed_process_occurrence(
         predecessor_id: predecessor.as_ref().map(|value| value.0.clone()),
         predecessor_path: predecessor.map(|value| value.1),
         executable_path: executable_path.to_path_buf(),
-        sidecar_log_path: sidecar_log_path.to_path_buf(),
     };
-    write_managed_process_occurrence(&occurrence, "launching", None, None, None, None, None)?;
     Ok(occurrence)
 }
 
@@ -4278,13 +4323,22 @@ fn stop_server_state(server: &Server) -> Result<(), String> {
                     observed_exit_status = status;
                     observed_exit_status.is_some()
                 }
-                Err(err) => {
-                    eprintln!("overlay: failed while waiting for graceful shutdown: {err}");
-                    false
-                }
+                Err(err) => return Err(format!("failed while observing graceful shutdown: {err}")),
             },
             Err(err) => {
                 eprintln!("overlay: graceful shutdown request failed: {err}");
+                if let Some(path) = lock.sidecar_log_path.as_ref() {
+                    if let Err(write_err) =
+                        fs::OpenOptions::new()
+                            .append(true)
+                            .open(path)
+                            .and_then(|mut log| {
+                                writeln!(log, "\noverlay: graceful shutdown request failed: {err}")
+                            })
+                    {
+                        eprintln!("overlay: cannot record shutdown diagnostic: {write_err}");
+                    }
+                }
                 false
             }
         }
@@ -4302,8 +4356,9 @@ fn stop_server_state(server: &Server) -> Result<(), String> {
             }
             Ok(None) => false,
             Err(err) => {
-                eprintln!("overlay: failed to observe server process before termination: {err}");
-                false
+                return Err(format!(
+                    "failed to observe server process before termination: {err}"
+                ))
             }
         }
     } else {
@@ -4333,7 +4388,7 @@ fn stop_server_state(server: &Server) -> Result<(), String> {
     }
 
     // Reap the direct child (may already be dead from the above).
-    if let Some(mut child) = lock.child.take() {
+    if let Some(child) = lock.child.as_mut() {
         if forced_termination {
             let _ = child.kill(); // Ignore error — process may already be gone.
         }
@@ -4356,10 +4411,7 @@ fn stop_server_state(server: &Server) -> Result<(), String> {
         )?;
     }
 
-    lock.port = None;
-    lock.sidecar_log_path = None;
-    lock.process_occurrence = None;
-    lock.payload_lease = None;
+    *lock = ServerState::default();
     Ok(())
 }
 
@@ -4371,57 +4423,136 @@ fn stop_server<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn server_shutdown_authorization() -> Option<String> {
-    let password = std::env::var("OPENCORVUS_SERVER_PASSWORD").ok()?;
-    let password = password.trim();
+fn server_authorization(username: Option<&str>, password: &str) -> Option<String> {
     if password.is_empty() {
         return None;
     }
-    let username = std::env::var("OPENCORVUS_SERVER_USERNAME")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "opencorvus".to_string());
+    let username = username.unwrap_or("opencorvus");
     Some(format!(
         "Basic {}",
         STANDARD.encode(format!("{username}:{password}"))
     ))
 }
 
-fn request_server_shutdown(port: u16, process_occurrence_id: Option<&str>) -> Result<(), String> {
-    let mut stream =
-        TcpStream::connect((LOCAL_SERVER_HOST, port)).map_err(|err| err.to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(750)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(750)));
+fn server_shutdown_authorization() -> Option<String> {
+    server_authorization(
+        std::env::var("OPENCORVUS_SERVER_USERNAME").ok().as_deref(),
+        &std::env::var("OPENCORVUS_SERVER_PASSWORD").ok()?,
+    )
+}
 
-    let mut request = format!(
-        "POST /shutdown HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\nContent-Length: 0\r\n",
-        host = LOCAL_SERVER_HOST,
-        port = port,
-    );
-    if let Some(auth) = server_shutdown_authorization() {
-        request.push_str(&format!("Authorization: {auth}\r\n"));
+fn managed_server_request(
+    method: reqwest::Method,
+    url: String,
+    authorization: Option<&str>,
+) -> Result<reqwest::blocking::RequestBuilder, String> {
+    // Never forward a supervisor request through a proxy or follow redirects.
+    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    let client = CLIENT
+        .get_or_init(|| {
+            // The updater enables reqwest's rustls-no-provider feature and only
+            // installs ring on its first update check. Health probes run earlier.
+            if rustls::crypto::CryptoProvider::get_default().is_none() {
+                let _ = rustls::crypto::ring::default_provider().install_default();
+            }
+            reqwest::blocking::Client::builder()
+                .no_proxy()
+                .http1_title_case_headers()
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_max_idle_per_host(0)
+                .build()
+                .map_err(|err| format!("cannot initialize managed HTTP client: {err}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut request = client
+        .request(method, url)
+        .header(reqwest::header::CONNECTION, "close");
+    if let Some(auth) = authorization {
+        request = request.header(reqwest::header::AUTHORIZATION, auth);
     }
-    request.push_str("X-OpenCorvus-Shutdown-Source: tauri-supervisor\r\n");
-    if let Some(process_occurrence_id) = process_occurrence_id {
-        request.push_str(&format!(
-            "X-OpenCorvus-Process-Occurrence: {process_occurrence_id}\r\n"
+    Ok(request)
+}
+
+fn managed_server_response(
+    request: reqwest::blocking::RequestBuilder,
+    endpoint: &str,
+) -> Result<(u16, Vec<u8>), String> {
+    const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
+    let response = request.send().map_err(|err| {
+        let cause = if err.is_timeout() {
+            "request timed out"
+        } else if err.is_connect() {
+            "connection failed"
+        } else {
+            "invalid HTTP response or transport failure"
+        };
+        format!("{endpoint} {cause}: {err}")
+    })?;
+    let status = response.status().as_u16();
+    let mut body = Vec::new();
+    response
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_end(&mut body)
+        .map_err(|err| format!("{endpoint} HTTP {status} response read failed: {err}"))?;
+    if body.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err(format!(
+            "{endpoint} HTTP {status} response exceeds {MAX_RESPONSE_BYTES} bytes"
         ));
     }
-    request.push_str("\r\n");
+    Ok((status, body))
+}
 
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|err| err.to_string())?;
-    let mut response = String::new();
-    let _ = stream.read_to_string(&mut response);
-    Ok(())
+#[derive(Deserialize)]
+struct ShutdownPayload {
+    ok: bool,
+    #[serde(rename = "occurrenceID")]
+    occurrence_id: Option<String>,
+    reason: Option<String>,
+    message: Option<String>,
+}
+
+fn request_server_shutdown(port: u16, process_occurrence_id: Option<&str>) -> Result<(), String> {
+    let mut request = managed_server_request(
+        reqwest::Method::POST,
+        format!("http://{LOCAL_SERVER_HOST}:{port}/shutdown"),
+        server_shutdown_authorization().as_deref(),
+    )?
+    .timeout(SERVER_HEALTH_ATTEMPT_TIMEOUT)
+    .header("X-OpenCorvus-Shutdown-Source", "tauri-supervisor");
+    if let Some(id) = process_occurrence_id {
+        request = request.header("X-OpenCorvus-Process-Occurrence", id);
+    }
+    let (status, body) = managed_server_response(request, "shutdown")?;
+    let payload: ShutdownPayload = serde_json::from_slice(&body)
+        .map_err(|err| format!("shutdown HTTP {status} invalid response: {err}"))?;
+    if (200..300).contains(&status) && payload.ok {
+        return Ok(());
+    }
+    let reason = payload
+        .reason
+        .or(payload.message)
+        .unwrap_or_else(|| match status {
+            409 if payload.occurrence_id.is_some() => {
+                "live lifecycle occurrence owns the process".into()
+            }
+            409 => "supervisor occurrence identity mismatch".into(),
+            503 => "shutdown handler unavailable".into(),
+            _ => format!("ok={}", payload.ok),
+        });
+    let occurrence = payload
+        .occurrence_id
+        .map(|id| format!(" (occurrenceID={id})"))
+        .unwrap_or_default();
+    Err(format!(
+        "shutdown refused: HTTP {status}: {reason}{occurrence}"
+    ))
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum ServerHealth {
     Healthy,
-    Unhealthy,
+    Unhealthy(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -4434,11 +4565,20 @@ enum ManagedBackendProcessObservation {
     Running(OverlayServerInfo),
     Inactive,
     Terminal(ManagedBackendStartupFailure),
+    Unknown(ManagedBackendStartupFailure),
 }
 
 #[derive(Deserialize)]
 struct ServerHealthPayload {
     healthy: bool,
+    #[serde(rename = "databaseUnavailable")]
+    database_unavailable: Option<DatabaseUnavailable>,
+}
+
+#[derive(Deserialize)]
+struct DatabaseUnavailable {
+    code: String,
+    message: String,
 }
 
 fn probe_server_health(
@@ -4446,44 +4586,25 @@ fn probe_server_health(
     timeout: Duration,
     authorization: Option<&str>,
 ) -> Result<ServerHealth, String> {
-    let mut stream =
-        TcpStream::connect_timeout(&address, timeout).map_err(|err| err.to_string())?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|err| err.to_string())?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|err| err.to_string())?;
-    let mut request =
-        format!("GET /global/health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n");
-    if let Some(authorization) = authorization {
-        request.push_str(&format!("Authorization: {authorization}\r\n"));
-    }
-    request.push_str("\r\n");
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|err| err.to_string())?;
-
-    let mut response = String::new();
-    BufReader::new(stream)
-        .read_to_string(&mut response)
-        .map_err(|err| err.to_string())?;
-    let (head, body) = response
-        .split_once("\r\n\r\n")
-        .ok_or_else(|| "health response is missing the HTTP header boundary".to_string())?;
-    let status_line = head.lines().next().unwrap_or_default();
-    let mut fields = status_line.split_ascii_whitespace();
-    let protocol = fields.next().unwrap_or_default();
-    let status = fields.next().unwrap_or_default();
-    if !matches!(protocol, "HTTP/1.0" | "HTTP/1.1") || status != "200" {
+    let request = managed_server_request(
+        reqwest::Method::GET,
+        format!("http://{address}/global/health"),
+        authorization,
+    )?
+    .timeout(timeout);
+    let (status, body) = managed_server_response(request, "health")?;
+    if status != 200 {
         return Err(format!("health endpoint returned HTTP status {status}"));
     }
-    let payload = serde_json::from_str::<ServerHealthPayload>(body)
+    let payload = serde_json::from_slice::<ServerHealthPayload>(&body)
         .map_err(|err| format!("health endpoint returned invalid JSON: {err}"))?;
     Ok(if payload.healthy {
         ServerHealth::Healthy
     } else {
-        ServerHealth::Unhealthy
+        ServerHealth::Unhealthy(match payload.database_unavailable {
+            Some(detail) => format!("database unavailable: {}: {}", detail.code, detail.message),
+            None => "health endpoint reported unhealthy".to_string(),
+        })
     })
 }
 
@@ -4541,57 +4662,52 @@ fn managed_backend_terminal_failure(
 }
 
 fn observe_server_process(server: &Server) -> ManagedBackendProcessObservation {
+    observe_server_process_with(server, Child::try_wait)
+}
+
+fn observe_server_process_with(
+    server: &Server,
+    try_wait: impl FnOnce(&mut Child) -> std::io::Result<Option<std::process::ExitStatus>>,
+) -> ManagedBackendProcessObservation {
     let mut lock = server.state.lock().unwrap();
-    let Some(port) = lock.port else {
-        return ManagedBackendProcessObservation::Inactive;
-    };
     let sidecar_log_path = lock.sidecar_log_path.clone();
+    let port = lock.port;
     let Some(child) = lock.child.as_mut() else {
         return ManagedBackendProcessObservation::Inactive;
     };
-    match child.try_wait() {
+    let Some(port) = port else {
+        return ManagedBackendProcessObservation::Unknown(ManagedBackendStartupFailure {
+            message: format!("managed backend {} has no recorded port", child.id()),
+            sidecar_log_path,
+        });
+    };
+    match try_wait(child) {
         Ok(None) => ManagedBackendProcessObservation::Running(server_info_with_pid_and_log(
             port,
             child.id(),
             sidecar_log_path,
         )),
-        terminal => {
-            let (mut reason, exit_status) = match terminal {
-                Ok(Some(status)) => (
-                    format!("managed backend exited before becoming healthy: {status}"),
-                    Some(status),
-                ),
-                Err(err) => (
-                    format!(
-                        "managed backend process observation failed before health readiness: {err}"
-                    ),
-                    None,
-                ),
-                Ok(None) => unreachable!("running managed backend handled above"),
-            };
-            lock.child = None;
-            lock.port = None;
-            lock.sidecar_log_path = None;
-            if let Some(occurrence) = lock.process_occurrence.take() {
+        Err(err) => ManagedBackendProcessObservation::Unknown(ManagedBackendStartupFailure {
+            message: format!(
+                "managed backend process {} observation failed: {err}",
+                child.id()
+            ),
+            sidecar_log_path,
+        }),
+        Ok(Some(status)) => {
+            let mut reason = format!("managed backend exited before becoming healthy: {status}");
+            if let Some(occurrence) = lock.process_occurrence.as_ref() {
                 if let Err(err) = terminalize_managed_process_occurrence(
-                    &occurrence,
+                    occurrence,
                     "early_exit",
                     Some("health-observer"),
                     false,
-                    exit_status.as_ref(),
+                    Some(&status),
                 ) {
                     reason.push_str(&format!("; supervisor evidence persistence failed: {err}"));
                 }
             }
-            lock.payload_lease = None;
-            #[cfg(windows)]
-            {
-                lock.job = None;
-            }
-            #[cfg(unix)]
-            {
-                lock.pgid = None;
-            }
+            *lock = ServerState::default();
             ManagedBackendProcessObservation::Terminal(managed_backend_terminal_failure(
                 reason,
                 sidecar_log_path,
@@ -4600,69 +4716,85 @@ fn observe_server_process(server: &Server) -> ManagedBackendProcessObservation {
     }
 }
 
-fn current_server_info(server: &Server) -> Option<OverlayServerInfo> {
-    match observe_server_process(server) {
-        ManagedBackendProcessObservation::Running(info) => Some(info),
-        ManagedBackendProcessObservation::Inactive
-        | ManagedBackendProcessObservation::Terminal(_) => None,
+impl ManagedBackendStartupFailure {
+    fn diagnostic(self) -> String {
+        match self.sidecar_log_path {
+            Some(path) => format!("{}\nsidecar log: {}", self.message, path.display()),
+            None => self.message,
+        }
     }
 }
 
-fn wait_for_server_health<R: Runtime>(
-    app: &AppHandle<R>,
-    timeout: Duration,
-) -> Result<OverlayServerInfo, ManagedBackendStartupFailure> {
-    let server = app.state::<Server>();
-    let started = Instant::now();
-    let mut last_observation: String;
-    let mut sidecar_log_path = None;
-    let authorization = server_shutdown_authorization();
-
-    loop {
-        match observe_server_process(&server) {
-            ManagedBackendProcessObservation::Running(info) => {
-                sidecar_log_path = info.sidecar_log_path.as_ref().map(PathBuf::from);
-                let address = (LOCAL_SERVER_HOST, info.port)
-                    .to_socket_addrs()
-                    .map_err(|err| ManagedBackendStartupFailure {
-                        message: format!("failed to resolve managed backend health address: {err}"),
-                        sidecar_log_path: sidecar_log_path.clone(),
-                    })?
-                    .next()
-                    .ok_or_else(|| ManagedBackendStartupFailure {
-                        message: "managed backend health address did not resolve".to_string(),
-                        sidecar_log_path: sidecar_log_path.clone(),
-                    })?;
-                match probe_server_health(
-                    address,
-                    SERVER_HEALTH_ATTEMPT_TIMEOUT,
-                    authorization.as_deref(),
-                ) {
-                    Ok(ServerHealth::Healthy) => return Ok(info),
-                    Ok(ServerHealth::Unhealthy) => {
-                        last_observation = "health endpoint reported unhealthy".to_string()
-                    }
-                    Err(err) => last_observation = err,
-                }
-            }
-            ManagedBackendProcessObservation::Terminal(failure) => return Err(failure),
-            ManagedBackendProcessObservation::Inactive => {
-                return Err(ManagedBackendStartupFailure {
-                    message: "managed backend process is inactive after spawn".to_string(),
-                    sidecar_log_path,
-                })
-            }
+impl ManagedBackendProcessObservation {
+    fn current_server_info(self) -> Result<Option<OverlayServerInfo>, String> {
+        match self {
+            Self::Running(info) => Ok(Some(info)),
+            Self::Inactive | Self::Terminal(_) => Ok(None),
+            Self::Unknown(failure) => Err(failure.diagnostic()),
         }
+    }
+}
 
+fn wait_for_server_health(
+    server: &Server,
+    expected: OverlayServerInfo,
+    timeout: Duration,
+) -> Result<OverlayServerInfo, String> {
+    let started = Instant::now();
+    let authorization = server_shutdown_authorization();
+    let failure = |message: String| {
+        ManagedBackendStartupFailure {
+            message,
+            sidecar_log_path: expected.sidecar_log_path.as_ref().map(PathBuf::from),
+        }
+        .diagnostic()
+    };
+    let address = (LOCAL_SERVER_HOST, expected.port)
+        .to_socket_addrs()
+        .map_err(|err| {
+            failure(format!(
+                "failed to resolve managed backend health address: {err}"
+            ))
+        })?
+        .next()
+        .ok_or_else(|| failure("managed backend health address did not resolve".to_string()))?;
+    // A concurrent restart may reuse the port. Only the same launch can satisfy this wait.
+    let verify_owner = || match observe_server_process(server) {
+        ManagedBackendProcessObservation::Running(info)
+            if info.pid == expected.pid
+                && info.port == expected.port
+                && info.sidecar_log_path == expected.sidecar_log_path =>
+        {
+            Ok(())
+        }
+        ManagedBackendProcessObservation::Running(_) => Err(failure(
+            "managed backend was replaced during health readiness".to_string(),
+        )),
+        ManagedBackendProcessObservation::Terminal(error)
+        | ManagedBackendProcessObservation::Unknown(error) => Err(error.diagnostic()),
+        ManagedBackendProcessObservation::Inactive => Err(failure(
+            "managed backend process is inactive after spawn".to_string(),
+        )),
+    };
+    loop {
+        verify_owner()?;
+        let last_observation = match probe_server_health(
+            address,
+            SERVER_HEALTH_ATTEMPT_TIMEOUT,
+            authorization.as_deref(),
+        ) {
+            Ok(ServerHealth::Healthy) => {
+                verify_owner()?;
+                return Ok(expected);
+            }
+            Ok(ServerHealth::Unhealthy(detail)) | Err(detail) => detail,
+        };
         let elapsed = started.elapsed();
         if elapsed >= timeout {
-            return Err(ManagedBackendStartupFailure {
-                message: format!(
-                    "managed backend did not become healthy within {} seconds: {last_observation}",
-                    timeout.as_secs()
-                ),
-                sidecar_log_path,
-            });
+            return Err(failure(format!(
+                "managed backend did not become healthy within {} seconds: {last_observation}",
+                timeout.as_secs()
+            )));
         }
         thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(timeout - elapsed));
     }
@@ -4756,25 +4888,14 @@ fn startup_failure_diagnostic_message(
     parts.join("\n\n")
 }
 
-fn surface_startup_failure<R: Runtime>(
-    app: &AppHandle<R>,
-    error: &str,
-    sidecar_log_path: Option<&Path>,
-) -> Option<PathBuf> {
-    let recorded_error = match sidecar_log_path {
-        Some(path) => format!("{error}\nsidecar log: {}", path.to_string_lossy()),
-        None => error.to_string(),
-    };
-    let diagnostic = append_overlay_startup_diagnostic(app, &recorded_error);
+fn surface_startup_failure<R: Runtime>(app: &AppHandle<R>, error: &str) -> Option<PathBuf> {
+    let diagnostic = append_overlay_startup_diagnostic(app, error);
     let (log_path, diagnostic_error) = match diagnostic {
         Ok(path) => (Some(path), None),
         Err(error) => (None, Some(error)),
     };
-    let details = startup_failure_diagnostic_message(
-        &recorded_error,
-        log_path.as_ref(),
-        diagnostic_error.as_deref(),
-    );
+    let details =
+        startup_failure_diagnostic_message(error, log_path.as_ref(), diagnostic_error.as_deref());
     eprintln!("overlay: initial managed server start failed: {details}");
 
     if let Err(err) = app
@@ -4803,23 +4924,18 @@ fn surface_startup_failure<R: Runtime>(
 
 /// Build (stdout, stderr) targets for the managed sidecar. Both streams use a
 /// single per-launch file so startup failures remain observable in event order.
-fn sidecar_stdio_targets(log_dir: &Path) -> Result<(Stdio, Stdio, PathBuf), String> {
+fn sidecar_stdio_targets(path: &Path) -> Result<(Stdio, Stdio), String> {
+    let log_dir = path.parent().ok_or("sidecar log path has no parent")?;
     fs::create_dir_all(log_dir).map_err(|err| {
         format!(
             "cannot create sidecar log directory {}: {err}",
             log_dir.to_string_lossy()
         )
     })?;
-    let pid = std::process::id();
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|err| format!("system clock is before Unix epoch: {err}"))?
-        .as_secs();
-    let path = log_dir.join(format!("sidecar-{}-{}.log", secs, pid));
     let file = fs::OpenOptions::new()
-        .create(true)
+        .create_new(true)
         .append(true)
-        .open(&path)
+        .open(path)
         .map_err(|err| format!("cannot open sidecar log {}: {err}", path.to_string_lossy()))?;
     let dup = file.try_clone().map_err(|err| {
         format!(
@@ -4827,7 +4943,7 @@ fn sidecar_stdio_targets(log_dir: &Path) -> Result<(Stdio, Stdio, PathBuf), Stri
             path.to_string_lossy()
         )
     })?;
-    Ok((Stdio::from(file), Stdio::from(dup), path))
+    Ok((Stdio::from(file), Stdio::from(dup)))
 }
 
 struct PreparedServer {
@@ -4956,16 +5072,6 @@ fn start_prepared_server<R: Runtime>(
     ));
     let port = next_server_port()?;
 
-    // Capture the sidecar's stdio to a per-launch log file. Without this,
-    // any panic the sidecar produces before its internal Log.init() writes
-    // the first record (env/proxy detection, registry probes, missing DLLs,
-    // bun runtime errors) is silently dropped — which is exactly what makes
-    // VM-only failures impossible to diagnose. The Tauri-side stderr is
-    // already eaten by the windows_subsystem = "windows" attribute, so the
-    // log file is the only signal.
-    let (stdout_target, stderr_target, sidecar_log_path) =
-        sidecar_stdio_targets(&runtime_paths.log_dir)?;
-
     // W2-V35: ensure the spawned sidecar inherits a writable, predictable
     // cwd. Without this, macOS .app launched from Finder/Dock spawns the
     // sidecar with `cwd="/"`. Anything inside the sidecar that reads
@@ -4974,9 +5080,8 @@ fn start_prepared_server<R: Runtime>(
     // permission-deny across every project route.
     let sidecar_cwd = runtime_paths.data_dir;
     ensure_sidecar_cwd_dir(&sidecar_cwd).map_err(|err| {
-        let log = sidecar_log_path.to_string_lossy();
         format!(
-            "{err}\nserver binary: {}\nserver cwd: {}\nserver port: {port}\nsidecar log: {log}",
+            "{err}\nserver binary: {}\nserver cwd: {}\nserver port: {port}",
             path.to_string_lossy(),
             sidecar_cwd.to_string_lossy(),
         )
@@ -4984,7 +5089,20 @@ fn start_prepared_server<R: Runtime>(
     let parent_pid = std::process::id();
     let parent_process_instance_id = current_process_instance_id()?;
     let mut process_occurrence =
-        prepare_managed_process_occurrence(&sidecar_cwd, port, &path, &sidecar_log_path)?;
+        prepare_managed_process_occurrence(&sidecar_cwd, port, &path, &runtime_paths.log_dir)?;
+    // Capture failures before the backend initializes its own logging, including
+    // on Windows where the packaged supervisor has no console.
+    let sidecar_log_path = process_occurrence.sidecar_log_path.clone();
+    let (stdout_target, stderr_target) = sidecar_stdio_targets(&sidecar_log_path)?;
+    write_managed_process_occurrence(
+        &process_occurrence,
+        "launching",
+        None,
+        None,
+        None,
+        None,
+        None,
+    )?;
     let mut cmd = Command::new(&path);
     cmd.current_dir(&sidecar_cwd)
         .arg("serve")
@@ -5139,7 +5257,7 @@ fn start_prepared_server<R: Runtime>(
     Ok(info)
 }
 
-fn restart_server_with_progress<R: Runtime>(
+fn replace_server_process<R: Runtime>(
     app: &AppHandle<R>,
     report_progress: &mut dyn FnMut(StartupProgress),
 ) -> Result<OverlayServerInfo, String> {
@@ -5155,8 +5273,28 @@ fn restart_server_with_progress<R: Runtime>(
     )
 }
 
-fn restart_server<R: Runtime>(app: &AppHandle<R>) -> Result<OverlayServerInfo, String> {
-    restart_server_with_progress(app, &mut |_| {})
+fn managed_server_enabled(path: &Path) -> Result<bool, String> {
+    Ok(load_overlay_settings(path)?.is_none_or(|settings| settings.auto_server))
+}
+
+fn start_configured_server(
+    path: &Path,
+    server: &Server,
+    start: impl FnOnce() -> Result<OverlayServerInfo, String>,
+) -> Result<Option<OverlayServerInfo>, String> {
+    if !managed_server_enabled(path)? {
+        return Ok(None);
+    }
+    wait_for_server_health(server, start()?, SERVER_HEALTH_READINESS_TIMEOUT).map(Some)
+}
+
+fn restart_server<R: Runtime>(app: &AppHandle<R>) -> Result<Option<OverlayServerInfo>, String> {
+    let server = app.state::<Server>();
+    server.worker.execute(|| {
+        start_configured_server(&overlay_settings_path(app)?, &server, || {
+            replace_server_process(app, &mut |_| {})
+        })
+    })
 }
 
 fn ensure_server_with_progress<R: Runtime>(
@@ -5166,7 +5304,7 @@ fn ensure_server_with_progress<R: Runtime>(
     let server = app.state::<Server>();
     {
         let _operation = server.operation.lock().unwrap();
-        if let Some(info) = current_server_info(&server) {
+        if let Some(info) = observe_server_process(&server).current_server_info()? {
             return Ok(info);
         }
     }
@@ -5176,7 +5314,7 @@ fn ensure_server_with_progress<R: Runtime>(
         report_progress,
         |report_progress| prepare_server(app, report_progress),
         |report_progress, prepared| {
-            if let Some(info) = current_server_info(&server) {
+            if let Some(info) = observe_server_process(&server).current_server_info()? {
                 return Ok(info);
             }
             start_prepared_server(app, prepared, report_progress)
@@ -5184,8 +5322,11 @@ fn ensure_server_with_progress<R: Runtime>(
     )
 }
 
-fn ensure_server<R: Runtime>(app: &AppHandle<R>) -> Result<OverlayServerInfo, String> {
-    ensure_server_with_progress(app, &mut |_| {})
+fn startup_ready_progress(server: Option<&OverlayServerInfo>, total_bytes: u64) -> StartupProgress {
+    match server {
+        Some(_) => StartupProgress::ready(total_bytes, "Backend ready"),
+        None => StartupProgress::ready(0, "External server connection mode"),
+    }
 }
 
 fn emit_startup_progress<R: Runtime>(app: &AppHandle<R>, progress: StartupProgress) {
@@ -5215,53 +5356,26 @@ fn run_startup_worker<R: Runtime>(app: AppHandle<R>, start_operation: ServerStar
             completed_bytes = progress.completed_bytes;
             emit_startup_progress(&app, progress);
         };
-        let startup = start_operation(&app, &mut report_progress);
+        let startup = overlay_settings_path(&app).and_then(|path| {
+            start_configured_server(&path, &server, || {
+                start_operation(&app, &mut report_progress)
+            })
+        });
         drop(report_progress);
-
-        match startup {
-            Ok(_) => {
-                // HTTP means Hypertext Transfer Protocol. A successful TCP accept is
-                // not readiness; the backend must answer its explicit health route.
-                match wait_for_server_health(&app, SERVER_HEALTH_READINESS_TIMEOUT) {
-                    Ok(_) => emit_startup_progress(
-                        &app,
-                        StartupProgress::ready(total_bytes, "Backend ready"),
-                    ),
-                    Err(failure) => {
-                        reveal_startup_surface();
-                        let error = failure.message;
-                        let sidecar_log = failure.sidecar_log_path;
-                        // The overlay diagnostic is the sole failure-event log owner.
-                        // A sidecar path is recorded inside it as evidence, never
-                        // substituted as a second `logPath` source.
-                        let diagnostic_log =
-                            surface_startup_failure(&app, &error, sidecar_log.as_deref());
-                        emit_startup_progress(
-                            &app,
-                            StartupProgress::failed(
-                                completed_bytes,
-                                total_bytes,
-                                error,
-                                diagnostic_log.as_deref(),
-                            ),
-                        );
-                    }
-                }
-            }
+        reveal_startup_surface();
+        let progress = match startup {
+            Ok(info) => startup_ready_progress(info.as_ref(), total_bytes),
             Err(error) => {
-                reveal_startup_surface();
-                let diagnostic_log = surface_startup_failure(&app, &error, None);
-                emit_startup_progress(
-                    &app,
-                    StartupProgress::failed(
-                        completed_bytes,
-                        total_bytes,
-                        error,
-                        diagnostic_log.as_deref(),
-                    ),
-                );
+                let diagnostic_log = surface_startup_failure(&app, &error);
+                StartupProgress::failed(
+                    completed_bytes,
+                    total_bytes,
+                    error,
+                    diagnostic_log.as_deref(),
+                )
             }
-        }
+        };
+        emit_startup_progress(&app, progress);
     });
 }
 
@@ -5271,17 +5385,25 @@ fn spawn_startup_worker<R: Runtime>(app: AppHandle<R>, start_operation: ServerSt
 
 #[tauri::command]
 fn overlay_server_info<R: Runtime>(app: AppHandle<R>) -> Result<OverlayServerInfo, String> {
-    ensure_server(&app)
+    if !managed_server_enabled(&overlay_settings_path(&app)?)? {
+        return Err("external server connection mode".to_string());
+    }
+    ensure_server_with_progress(&app, &mut |_| {})
 }
 
 #[tauri::command]
-fn overlay_server_restart<R: Runtime>(app: AppHandle<R>) -> Result<OverlayServerInfo, String> {
-    restart_server(&app)
+async fn overlay_server_restart<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<OverlayServerInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || restart_server(&app))
+        .await
+        .map_err(|err| format!("managed restart worker failed: {err}"))??
+        .ok_or_else(|| "external server connection mode".to_string())
 }
 
 #[tauri::command]
 fn overlay_startup_retry<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
-    spawn_startup_worker(app, restart_server_with_progress::<R>);
+    spawn_startup_worker(app, replace_server_process::<R>);
     Ok(true)
 }
 
@@ -5693,7 +5815,23 @@ async fn overlay_desktop_update_download<R: Runtime>(
 }
 
 #[tauri::command]
-fn overlay_desktop_update_install<R: Runtime>(
+async fn overlay_desktop_update_install<R: Runtime>(
+    app: AppHandle<R>,
+    expected_version: String,
+) -> Result<bool, DesktopUpdateCommandError> {
+    // A failed installation can require the full managed health deadline.
+    tauri::async_runtime::spawn_blocking(move || install_desktop_update(app, expected_version))
+        .await
+        .map_err(|error| {
+            desktop_update_error(
+                "DESKTOP_UPDATE_INSTALL_FAILED",
+                "Desktop update worker failed",
+                error,
+            )
+        })?
+}
+
+fn install_desktop_update<R: Runtime>(
     app: AppHandle<R>,
     expected_version: String,
 ) -> Result<bool, DesktopUpdateCommandError> {
@@ -5976,7 +6114,6 @@ fn main() {
             }
         });
 
-    #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         overlay_settings_load,
         overlay_settings_save,
@@ -6004,41 +6141,8 @@ fn main() {
         overlay_pick_dir,
         overlay_pick_files,
         overlay_notification_send,
+        #[cfg(feature = "devtools")]
         overlay_toggle_devtools,
-        overlay_desktop_update_check,
-        overlay_desktop_update_download,
-        overlay_desktop_update_install,
-        overlay_quit
-    ]);
-
-    #[cfg(not(feature = "devtools"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![
-        overlay_settings_load,
-        overlay_settings_save,
-        overlay_clipboard_read_text,
-        overlay_clipboard_write_text,
-        overlay_expert_squad_install_handoff_current,
-        overlay_expert_squad_install_handoff_acknowledge,
-        overlay_server_info,
-        overlay_server_restart,
-        overlay_startup_retry,
-        overlay_startup_open_log,
-        overlay_open_path,
-        overlay_open_url,
-        overlay_save_file,
-        overlay_open_project_editor,
-        overlay_browser_preview_sync,
-        overlay_browser_preview_navigate,
-        overlay_browser_preview_navigate_url,
-        overlay_browser_preview_current_page,
-        overlay_browser_preview_close,
-        overlay_browser_preview_destroy,
-        overlay_browser_preview_selection_set_enabled,
-        overlay_browser_preview_selection_take,
-        overlay_browser_preview_set_zoom,
-        overlay_pick_dir,
-        overlay_pick_files,
-        overlay_notification_send,
         overlay_desktop_update_check,
         overlay_desktop_update_download,
         overlay_desktop_update_install,
@@ -6054,7 +6158,6 @@ fn main() {
             }
         })
         .setup(|app| {
-            app.manage(Server::default());
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             {
                 // A first Windows protocol launch reaches the registered executable as a
@@ -6207,12 +6310,18 @@ fn main() {
                             }
                         }
                         "restart" => {
-                            let _ = restart_server(app);
-                            if let Some(window) = app.get_webview_window("main") {
-                                // Reload the frontend
-                                let _ = window.eval("location.reload()");
-                                show_window(&window);
-                            }
+                            let app = app.clone();
+                            thread::spawn(move || match restart_server(&app) {
+                                Ok(_) => {
+                                    if let Some(window) = app.get_webview_window("main") {
+                                        let _ = window.eval("location.reload()");
+                                        show_window(&window);
+                                    }
+                                }
+                                Err(error) => {
+                                    surface_startup_failure(&app, &error);
+                                }
+                            });
                         }
                         "quit" => {
                             app.exit(0);
@@ -6584,6 +6693,94 @@ mod tests {
     }
 
     #[test]
+    fn managed_authentication_preserves_exact_environment_values() {
+        for (username, password, expected) in [
+            (Some(" user  "), " test ", " user  : test "),
+            (Some(""), " ", ": "),
+            (None, "example", "opencorvus:example"),
+        ] {
+            let header = server_authorization(username, password).unwrap();
+            let decoded = STANDARD
+                .decode(header.strip_prefix("Basic ").unwrap())
+                .unwrap();
+            assert_eq!(decoded, expected.as_bytes());
+        }
+        assert_eq!(server_authorization(Some("operator"), ""), None);
+    }
+
+    fn respond_once(listener: TcpListener, response: String) -> thread::JoinHandle<()> {
+        thread::spawn(move || {
+            use std::io::{BufRead, BufReader};
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            for header in BufReader::new(&stream).lines() {
+                if header.unwrap().is_empty() {
+                    break;
+                }
+            }
+            stream.write_all(response.as_bytes()).unwrap();
+        })
+    }
+
+    fn http_response(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[test]
+    fn shutdown_requires_an_admission_and_preserves_real_http_refusals() {
+        for (response, expected) in [
+            (http_response("200 OK", r#"{"ok":true,"occurrenceID":"shutdown1"}"#), Ok(())),
+            ("HTTP/1.1 202 Accepted\r\nTransfer-Encoding: chunked\r\n\r\nb\r\n{\"ok\":true}\r\n0\r\n\r\n".into(), Ok(())),
+            (http_response("200 OK", r#"{"ok":false}"#), Err("shutdown refused: HTTP 200: ok=false")),
+            (http_response("409 Conflict", r#"{"ok":false}"#),
+                Err("shutdown refused: HTTP 409: supervisor occurrence identity mismatch")),
+            (http_response("409 Conflict", r#"{"ok":false,"occurrenceID":"live1"}"#),
+                Err("shutdown refused: HTTP 409: live lifecycle occurrence owns the process (occurrenceID=live1)")),
+            (http_response("503 Service Unavailable", r#"{"ok":false}"#),
+                Err("shutdown refused: HTTP 503: shutdown handler unavailable")),
+            (http_response("503 Service Unavailable", r#"{"ok":false,"reason":"draining"}"#),
+                Err("shutdown refused: HTTP 503: draining")),
+        ] {
+            let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let worker = respond_once(listener, response);
+            let result = request_server_shutdown(port, Some("process_test"));
+            worker.join().unwrap();
+            assert_eq!(result, expected.map_err(String::from));
+        }
+    }
+
+    #[test]
+    fn shutdown_distinguishes_http_framing_and_json_failures() {
+        for (response, reason) in [
+            (
+                "invalid status\r\n\r\n{}".into(),
+                "shutdown invalid HTTP response",
+            ),
+            (
+                http_response("200 OK", "not json"),
+                "shutdown HTTP 200 invalid response",
+            ),
+            (
+                http_response("200 OK", "{}"),
+                "shutdown HTTP 200 invalid response: missing field `ok`",
+            ),
+        ] {
+            let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let worker = respond_once(listener, response);
+            let error = request_server_shutdown(port, Some("process_test")).unwrap_err();
+            worker.join().unwrap();
+            assert!(error.starts_with(reason), "{error}");
+        }
+    }
+
+    #[test]
     fn server_health_probe_accepts_authenticated_healthy_response() {
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .expect("test health server should bind to an ephemeral port");
@@ -6641,7 +6838,10 @@ mod tests {
             .expect("unhealthy health response should be readable");
         server.join().expect("test health server should finish");
 
-        assert_eq!(health, ServerHealth::Unhealthy);
+        assert_eq!(
+            health,
+            ServerHealth::Unhealthy("health endpoint reported unhealthy".to_string())
+        );
     }
 
     #[test]
@@ -6888,7 +7088,7 @@ mod tests {
             .replacen('{', "{\n  // Desktop overlay settings.", 1);
         let parsed =
             parse_overlay_settings_text(&text).expect("overlay JSONC settings should parse");
-        assert_eq!(parsed, overlay_test_settings());
+        assert_eq!(parsed, (overlay_test_settings(), false));
     }
 
     #[test]
@@ -6902,7 +7102,7 @@ mod tests {
         assert_eq!(save_overlay_settings(&path, settings.clone()), Ok(true));
         assert_eq!(
             parse_overlay_settings_text(&fs::read_to_string(&path).expect("read saved settings")),
-            Ok(settings)
+            Ok((settings, false))
         );
     }
 
@@ -6974,7 +7174,7 @@ mod tests {
                 parse_overlay_settings_text(
                     &fs::read_to_string(&path).expect("read actual saved file")
                 ),
-                Ok(expected_saved),
+                Ok((expected_saved, false)),
                 "{}: complete durable document",
                 case.id
             );
@@ -7016,7 +7216,7 @@ mod tests {
             format_overlay_settings_text(&legacy).expect("legacy document"),
         )
         .expect("seed old settings file");
-        let loaded =
+        let (loaded, _) =
             parse_overlay_settings_text(&fs::read_to_string(&path).expect("read old file"))
                 .expect("structurally valid legacy settings remain readable");
         assert_eq!(loaded, legacy);
@@ -7031,14 +7231,14 @@ mod tests {
             parse_overlay_settings_text(
                 &fs::read_to_string(&path).expect("read retained legacy file")
             ),
-            Ok(legacy)
+            Ok((legacy, false))
         );
         let mut corrected = loaded;
         corrected.server_url = "http://[::1]:17882/owned/prefix/".to_string();
         assert_eq!(save_overlay_settings(&path, corrected.clone()), Ok(true));
         assert_eq!(
             parse_overlay_settings_text(&fs::read_to_string(&path).expect("read corrected file")),
-            Ok(corrected)
+            Ok((corrected, false))
         );
     }
 
@@ -7062,14 +7262,14 @@ mod tests {
         let text = format_overlay_settings_text(&settings).expect("serialize project preferences");
         assert_eq!(
             parse_overlay_settings_text(&text).expect("parse project preferences"),
-            settings
+            (settings.clone(), false)
         );
         let path = std::env::temp_dir().join(format!(
             "opencorvus-composer-settings-{}.jsonc",
             std::process::id()
         ));
         write_overlay_settings_text(&path, &text).expect("persist project preferences");
-        let restored = parse_overlay_settings_text(
+        let (restored, _) = parse_overlay_settings_text(
             &fs::read_to_string(&path).expect("read project preferences"),
         )
         .expect("restore project preferences");
@@ -7096,13 +7296,113 @@ mod tests {
     }
 
     #[test]
+    fn retired_themes_upgrade_the_complete_document_once_before_external_startup() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(overlay_settings_filename());
+        for (old, theme) in [
+            ("vscode-dark", "dark"),
+            ("graphite-violet", "dark"),
+            ("ivory", "light"),
+            ("sage", "light"),
+            ("mist-blue", "light"),
+        ] {
+            let mut saved = overlay_test_settings();
+            saved.theme = old.into();
+            saved.server_url = "http://127.0.0.1:9080/owned/%E4%B8%AD/".into();
+            saved.username = " user ".into();
+            saved.project_composer_intents = Some(vec![ProjectComposerIntent {
+                server_url: saved.server_url.clone(),
+                directory: "C:/项目/工作区".into(),
+                product_pillar: "work".into(),
+                conversation_target: "mission".into(),
+            }]);
+            let text = format_overlay_settings_text(&saved).unwrap();
+            fs::write(&path, format!("// historical preferences\n{text}")).unwrap();
+            let startup = start_configured_server(&path, &Server::default(), || {
+                Err("managed payload unavailable".into())
+            })
+            .unwrap();
+            assert_eq!(
+                startup_ready_progress(startup.as_ref(), 1234),
+                StartupProgress::ready(0, "External server connection mode")
+            );
+            saved.theme = theme.into();
+            let durable = fs::read_to_string(&path).unwrap();
+            assert_eq!(
+                serde_json::from_str::<OverlaySettings>(&durable).unwrap(),
+                saved
+            );
+            assert_eq!(
+                parse_overlay_settings_text(&durable),
+                Ok((saved.clone(), false))
+            );
+            assert_eq!(load_overlay_settings(&path), Ok(Some(saved)));
+        }
+    }
+
+    #[test]
+    fn read_only_migration_reports_the_path_and_retains_the_external_preferences() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(overlay_settings_filename());
+        let mut saved = overlay_test_settings();
+        saved.theme = "mist-blue".into();
+        saved.server_url = "https://example.invalid/proxy/".into();
+        let original = format_overlay_settings_text(&saved).unwrap();
+        fs::write(&path, &original).unwrap();
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&path, read_only).unwrap();
+        let result = load_overlay_settings(&path);
+        fs::set_permissions(&path, permissions).unwrap();
+        assert_eq!(
+            result,
+            Err(format!(
+                "cannot persist overlay theme migration at {}: file is read-only",
+                path.display()
+            ))
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        let startup = start_configured_server(&path, &Server::default(), || {
+            Err("managed payload unavailable".into())
+        })
+        .unwrap();
+        assert_eq!(
+            startup_ready_progress(startup.as_ref(), 100),
+            StartupProgress::ready(0, "External server connection mode")
+        );
+        saved.theme = "light".into();
+        assert_eq!(load_overlay_settings(&path), Ok(Some(saved)));
+    }
+
+    #[test]
+    fn overlay_settings_unknown_theme_returns_a_validation_error_with_original_document_intact() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(overlay_settings_filename());
+        let mut saved = overlay_test_settings();
+        saved.theme = " sage ".into();
+        let text = format_overlay_settings_text(&saved).unwrap();
+        fs::write(&path, &text).unwrap();
+        assert_eq!(
+            load_overlay_settings(&path),
+            Err("overlay settings theme is invalid".into())
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        saved.theme = "ivory".into();
+        assert_eq!(
+            save_overlay_settings(&path, saved),
+            Err("overlay settings theme is invalid".into())
+        );
+    }
+
+    #[test]
     fn overlay_settings_round_trips_supported_themes() {
         for theme in ["light", "dark", "system"] {
             let mut settings = overlay_test_settings();
             settings.theme = theme.to_string();
             let text = format_overlay_settings_text(&settings).expect("palette settings serialize");
             let parsed = parse_overlay_settings_text(&text).expect("palette settings parse");
-            assert_eq!(parsed, settings);
+            assert_eq!(parsed, (settings, false));
         }
     }
 
@@ -7113,7 +7413,7 @@ mod tests {
         let text = format_overlay_settings_text(&settings).expect("settings should serialize");
         let parsed = parse_overlay_settings_text(&text).expect("serialized settings should parse");
 
-        assert_eq!(parsed, settings);
+        assert_eq!(parsed, (settings, false));
         let object = serde_json::from_str::<serde_json::Value>(&text)
             .expect("serialized settings should be JSON")
             .as_object()
@@ -7803,7 +8103,7 @@ mod tests {
         let file = root.join("log");
         std::fs::write(&file, b"not a directory").expect("test file should be written");
 
-        let error = sidecar_stdio_targets(&file)
+        let error = sidecar_stdio_targets(&file.join("sidecar-test.log"))
             .expect_err("a file path must not be accepted as the sidecar log directory");
 
         assert!(
@@ -7856,6 +8156,175 @@ mod tests {
     }
 
     #[test]
+    fn logs_and_predecessors_are_bound_to_each_managed_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let prepare = || {
+            prepare_managed_process_occurrence(root.path(), 7878, Path::new("server"), root.path())
+                .unwrap()
+        };
+        let first = prepare();
+        let first_log = sidecar_stdio_targets(&first.sidecar_log_path).unwrap();
+        publish_managed_process_occurrence_locator(&first).unwrap();
+        let second = prepare();
+        let second_log = sidecar_stdio_targets(&second.sidecar_log_path).unwrap();
+        assert_eq!(second.predecessor_id.as_ref(), Some(&first.id));
+        for launch in [&first, &second] {
+            assert_eq!(
+                launch.sidecar_log_path,
+                root.path().join(format!("sidecar-{}.log", launch.id))
+            );
+        }
+        drop((first_log, second_log));
+    }
+
+    fn with_live_child(
+        port: u16,
+        check: impl FnOnce(&Server, OverlayServerInfo, &ManagedProcessOccurrence),
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        let mut occurrence =
+            prepare_managed_process_occurrence(root.path(), port, Path::new("sort"), root.path())
+                .unwrap();
+        let (stdout, stderr) = sidecar_stdio_targets(&occurrence.sidecar_log_path).unwrap();
+        // sort waits for end of input, giving the test a real owned process without a timer.
+        let mut command = Command::new("sort");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW);
+        let child = command
+            .stdin(Stdio::piped())
+            .stdout(stdout)
+            .stderr(stderr)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        occurrence.pid = Some(pid);
+        write_managed_process_occurrence(&occurrence, "running", None, None, None, None, None)
+            .unwrap();
+        let server = Server::default();
+        let log = occurrence.sidecar_log_path.clone();
+        *server.state.lock().unwrap() = ServerState {
+            #[cfg(windows)]
+            job: Some(
+                job_object::create_and_assign(child.as_raw_handle() as job_object::HANDLE).unwrap(),
+            ),
+            #[cfg(unix)]
+            pgid: Some(pid),
+            child: Some(child),
+            port: Some(port),
+            sidecar_log_path: Some(log.clone()),
+            payload_lease: Some(
+                acquire_embedded_payload_lease(root.path(), "sidecar-test").unwrap(),
+            ),
+            process_occurrence: Some(occurrence.clone()),
+        };
+        check(
+            &server,
+            server_info_with_pid_and_log(port, pid, Some(log)),
+            &occurrence,
+        );
+        let mut state = server.state.lock().unwrap();
+        state.child.as_mut().unwrap().wait().unwrap();
+    }
+
+    #[test]
+    fn unknown_observation_retains_the_live_owner_and_running_evidence() {
+        with_live_child(7878, |server, info, occurrence| {
+            let observation =
+                observe_server_process_with(server, |_| Err(std::io::Error::other("probe failed")));
+            assert_eq!(
+                observation.current_server_info().unwrap_err(),
+                format!(
+                    "managed backend process {} observation failed: probe failed\nsidecar log: {}",
+                    info.pid.unwrap(),
+                    occurrence.sidecar_log_path.display()
+                )
+            );
+            let current = observe_server_process(server)
+                .current_server_info()
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (current.pid, current.port, current.sidecar_log_path),
+                (info.pid, info.port, info.sidecar_log_path)
+            );
+            let state = server.state.lock().unwrap();
+            assert_eq!(state.process_occurrence.as_ref().unwrap().id, occurrence.id);
+            assert!(state.payload_lease.is_some());
+            #[cfg(windows)]
+            assert!(state.job.is_some());
+            #[cfg(unix)]
+            assert_eq!(state.pgid, info.pid);
+            let evidence: serde_json::Value =
+                serde_json::from_slice(&fs::read(&occurrence.path).unwrap()).unwrap();
+            assert_eq!(evidence["state"], "running");
+            assert_eq!(evidence["process_occurrence_id"], occurrence.id);
+        });
+    }
+
+    #[test]
+    fn clean_and_managed_starts_require_health_of_the_owned_process() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(overlay_settings_filename());
+        for saved in [false, true] {
+            if saved {
+                let mut settings = overlay_test_settings();
+                settings.auto_server = true;
+                save_overlay_settings(&path, settings).unwrap();
+            }
+            let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+            with_live_child(listener.local_addr().unwrap().port(), |server, info, _| {
+                let worker = respond_once(listener, http_response("200 OK", r#"{"healthy":true}"#));
+                let ready = start_configured_server(&path, server, || Ok(info.clone())).unwrap();
+                worker.join().unwrap();
+                assert_eq!(
+                    startup_ready_progress(ready.as_ref(), 100),
+                    StartupProgress::ready(100, "Backend ready")
+                );
+                assert_eq!(ready.unwrap().pid, info.pid);
+            });
+        }
+    }
+
+    #[test]
+    fn same_port_replacement_reports_the_superseded_launch() {
+        with_live_child(7878, |server, mut expected, _| {
+            expected.sidecar_log_path = Some("sidecar-previous.log".into());
+            assert_eq!(
+                wait_for_server_health(server, expected, Duration::ZERO).unwrap_err(),
+                "managed backend was replaced during health readiness\nsidecar log: sidecar-previous.log"
+            );
+        });
+    }
+
+    #[test]
+    fn readiness_timeout_preserves_database_details_and_the_launch_log() {
+        let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        with_live_child(
+            listener.local_addr().unwrap().port(),
+            |server, info, occurrence| {
+                let worker = respond_once(
+                    listener,
+                    http_response(
+                        "200 OK",
+                        r#"{"healthy":false,"databaseUnavailable":{"code":"SQLITE_IOERR_VNODE","message":"disk I/O error"}}"#,
+                    ),
+                );
+                let error = wait_for_server_health(server, info, Duration::ZERO).unwrap_err();
+                worker.join().unwrap();
+                assert_eq!(error, format!(
+                "managed backend did not become healthy within 0 seconds: database unavailable: SQLITE_IOERR_VNODE: disk I/O error\nsidecar log: {}",
+                occurrence.sidecar_log_path.display()
+            ));
+            },
+        );
+    }
+
+    #[test]
     fn managed_backend_process_observation_returns_terminal_exit_evidence() {
         let root = unique_sidecar_test_dir("oc-sidecar-terminal-observation");
         std::fs::create_dir_all(&root).expect("test root should be created");
@@ -7885,6 +8354,7 @@ mod tests {
 
         let failure = match observe_server_process(&server) {
             ManagedBackendProcessObservation::Terminal(failure) => failure,
+            ManagedBackendProcessObservation::Unknown(failure) => panic!("{}", failure.message),
             ManagedBackendProcessObservation::Running(info) => {
                 panic!("expected terminal observation, received running process {info:?}")
             }
