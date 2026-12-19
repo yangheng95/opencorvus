@@ -112,7 +112,17 @@ export async function materialize(
         await run(["add", "-A", "--", "."])
         const finalWorkspaceTreeOID = await run(["write-tree"])
         await run(["update-ref", "refs/rsi/results/" + finalWorkspaceTreeOID, finalWorkspaceTreeOID])
-        const diff = await run(["diff", "--no-ext-diff", "--no-textconv", "--name-status", oid, finalWorkspaceTreeOID])
+        const diff = await run([
+          "-c",
+          "core.quotePath=false",
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-renames",
+          "--name-status",
+          oid,
+          finalWorkspaceTreeOID,
+        ])
         return { finalWorkspaceTreeOID, diff }
       },
     }

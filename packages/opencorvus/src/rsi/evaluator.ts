@@ -15,7 +15,7 @@ import type { OperationContext } from "./operation-store"
 import { pointer } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
-export const verifierRevision = "3"
+export const verifierRevision = "4"
 type Tree = ReadonlyMap<string, string>
 export namespace RsiEvaluator {
   export async function evaluateGeneration(

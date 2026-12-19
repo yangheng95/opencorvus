@@ -2,14 +2,16 @@ import path from "node:path"
 import fs from "node:fs/promises"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
+import { isWorkspaceRelativeFile } from "@opencorvus-ai/util/workspace-file"
 import type { VerifierSpec } from "../eval-bank"
 import { RsiDomainError } from "../types"
 
 type WorkspaceVerifier = Extract<VerifierSpec, { kind: "workspace" }>
-const relativeFile = z.string().refine((value) =>
-  !!value.trim() && !value.includes("\0") && !path.win32.parse(value).root &&
-  value.split(/[\\/]/).every((part) => part && part !== "." && part !== ".."),
-)
+const relativeFile = z.string().refine(isWorkspaceRelativeFile)
+export function validWorkspaceEffect(effect: string) {
+  return /^[AMD]\t[^\t\r\n\\]+$/u.test(effect) && isWorkspaceRelativeFile(effect.slice(2))
+}
+
 const artifact = z.union([
   z.object({ path: relativeFile, format: z.literal("text").optional(), content: z.string() }),
   z.object({ path: relativeFile, format: z.literal("json"), content: z.json() }),

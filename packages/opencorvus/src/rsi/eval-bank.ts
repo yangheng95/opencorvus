@@ -1,5 +1,5 @@
 import { releaseRequirements } from "./operator-policy"
-import { verifyWorkspace, workspaceArtifacts } from "./verifiers/workspace"
+import { validWorkspaceEffect, verifyWorkspace, workspaceArtifacts } from "./verifiers/workspace"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
 import { RsiDomainError, rsiScopeKey, type RsiEvalBucket, type RsiScope } from "./types"
@@ -71,7 +71,7 @@ export namespace EvalBank {
             spec.toolID &&
             spec.cases.filter((c) => c.category === "normal").length >= 2 &&
             ["boundary", "domain_error", "holdout"].every((k) => spec.cases.some((c) => c.category === k)) &&
-            spec.cases.every((c) => c.expectedOutput !== undefined)
+            spec.cases.every((c) => c.expectedOutput !== undefined && c.expectedEffects.every(validWorkspaceEffect))
     if (!valid) throw new RsiDomainError("invalid_oracle")
   }
   export async function checkTransition(

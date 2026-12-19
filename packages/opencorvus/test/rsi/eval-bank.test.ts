@@ -40,6 +40,9 @@ test("workspace registration and replay agree on malformed artifact errors", asy
     JSON.stringify({ path: "answer", format: "yaml", content: "ready" }),
     JSON.stringify({ path: "answer", format: "text", content: 2 }),
     JSON.stringify({ path: "../answer", content: "ready" }),
+    JSON.stringify({ path: "data//answer", content: "ready" }),
+    JSON.stringify({ path: "data\\\\answer", content: "ready" }),
+    JSON.stringify({ path: "C:answer", content: "ready" }),
     JSON.stringify({ path: path.join(project.path, "answer"), content: "ready" }),
   ]) {
     const verifier = { ...spec, expectedArtifactRefs: [ref] }

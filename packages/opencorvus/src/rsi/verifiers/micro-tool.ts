@@ -3,19 +3,48 @@ import { isDeepStrictEqual } from "node:util"
 import { EvalBank, type VerifierSpec } from "../eval-bank"
 import type { Message } from "@/session/message"
 
+const statuses = new Map([
+  ["add", "A"],
+  ["update", "M"],
+  ["delete", "D"],
+])
+
 function changes(metadata: Record<string, unknown>, root: string) {
-  const statuses = new Map([
-    ["add", "A"],
-    ["update", "M"],
-    ["delete", "D"],
-  ])
-  if (!Array.isArray(metadata.files)) return []
-  return metadata.files.map((file) => {
-    const name = file.filePath ?? file.filepath
-    const status = statuses.get(file.type) ?? (typeof file.exists === "boolean" ? (file.exists ? "M" : "A") : undefined)
-    if (typeof name !== "string" || !status) return null
-    return status + "\t" + path.relative(root, path.resolve(root, name)).split(path.sep).join("/")
-  })
+  const relative = (file: string) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/")
+  const observed: string[] = []
+  if (metadata.files === undefined) return observed
+  if (!Array.isArray(metadata.files)) return null
+  for (const file of metadata.files) {
+    const name = file?.filePath ?? file?.filepath
+    if (typeof name !== "string") return null
+    if (file.type === "move" && typeof file.movePath === "string") {
+      observed.push("D\t" + relative(name), "A\t" + relative(file.movePath))
+      continue
+    }
+    const status = typeof file.exists === "boolean" ? (file.exists ? "M" : "A") : statuses.get(file.type)
+    if (!status) return null
+    observed.push(status + "\t" + relative(name))
+  }
+  return observed
+}
+
+// Git reports one net change per path, even if several cases touched it.
+function matchesWorkspace(expected: string[], effects: string[]) {
+  const files = new Map<string, { initial: boolean; present: boolean }>()
+  for (const effect of expected) {
+    const file = effect.slice(2)
+    const existed = effect[0] !== "A"
+    const previous = files.get(file)
+    if (previous && previous.present !== existed) return false
+    files.set(file, { initial: previous?.initial ?? existed, present: effect[0] !== "D" })
+  }
+  const net: string[] = []
+  for (const [file, { initial, present }] of files) {
+    if (!initial && !present) continue
+    const status = initial === present ? "M" : present ? "A" : "D"
+    net.push(status + "\t" + file)
+  }
+  return isDeepStrictEqual(net.sort(), effects.filter(Boolean).sort())
 }
 
 export function verifyMicroTool(
@@ -25,13 +54,12 @@ export function verifyMicroTool(
   root: string,
 ) {
   EvalBank.validate(spec)
-  const remaining = new Map(parts.filter((p) => p.tool === spec.toolID).map((p) => [p.id, p]))
+  const invocations = parts.filter((p) => p.tool === spec.toolID && p.state.status === "completed")
+  const expectedByPart = new Map<string, string[]>()
   const cases = spec.cases.map((c) => {
-    const part = Array.from(remaining.values()).find(
-      (p) => p.state.status === "completed" && isDeepStrictEqual(p.state.input, c.input),
-    )
+    const part = invocations.find((p) => !expectedByPart.has(p.id) && isDeepStrictEqual(p.state.input, c.input))
     if (!part || part.state.status !== "completed") return { category: c.category, pass: false }
-    remaining.delete(part.id)
+    expectedByPart.set(part.id, c.expectedEffects)
     const metadata = part.state.metadata
     const observed = changes(metadata, root)
     return {
@@ -42,10 +70,12 @@ export function verifyMicroTool(
         metadata.genomeMicroTool?.id === spec.toolID &&
         metadata.hasResult === true &&
         isDeepStrictEqual(metadata.structuredResult, c.expectedOutput) &&
-        isDeepStrictEqual(observed.sort(), [...c.expectedEffects].sort()),
+        isDeepStrictEqual(observed?.slice().sort(), [...c.expectedEffects].sort()),
     }
   })
-  const paths = (refs: string[]) => new Set(refs.filter(Boolean).map((ref) => ref.slice(ref.indexOf("\t") + 1)))
-  const workspaceMatches = isDeepStrictEqual(paths(effects), paths(spec.cases.flatMap((c) => c.expectedEffects)))
+  const workspaceMatches = matchesWorkspace(
+    invocations.flatMap((p) => expectedByPart.get(p.id) ?? []),
+    effects,
+  )
   return { pass: workspaceMatches && cases.every((c) => c.pass), cases, workspaceMatches }
 }

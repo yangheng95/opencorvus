@@ -54,7 +54,7 @@ import { createGenomeMicroToolInfo, RsiGenomeMicroToolExtension } from "../../sr
 import { ExtensionHost } from "../../src/runtime/extension-host"
 import { SkillCrystallizer } from "../../src/rsi/skill-crystallizer"
 import { FrictionCollector } from "../../src/rsi/friction-collector"
-import { RsiEvaluator } from "../../src/rsi/evaluator"
+import { RsiEvaluator, verifierRevision } from "../../src/rsi/evaluator"
 import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
 import { type GenerationBasis, prepareCandidate } from "../../src/rsi/generation-basis"
 import { EvalBank } from "../../src/rsi/eval-bank"
@@ -754,7 +754,7 @@ async function publication(projects = 5) {
     runtimeProfileID: runtimeProfileID(),
     baseTreeOID: "base",
     candidateTreeOID: basis.candidateTreeOID,
-    verifierRevision: "3",
+    verifierRevision,
     capsuleRevisionIDs: Array.from({ length: 20 }, (_, i) => "family-" + i),
     stepLimits: { regular: 20, long: 40 },
     randomizationSeed: "paired",
