@@ -99,10 +99,24 @@ body .sidebar-header.oc-surface-header {
 
 .sidebar-codex-shortcuts {
   flex: 0 0 auto;
-  padding-block: 0 var(--ui-gap-md);
-  margin-bottom: var(--ui-gap-sm);
+  padding-block: 0 var(--ui-gap-xs);
+  margin-bottom: 0;
   border-top: 0;
   border-bottom: 0;
+}
+
+.sidebar-codex-evolution-region {
+  flex: 0 0 auto;
+  margin: var(--ui-gap-xs) var(--ui-left-rail-section-inline-inset);
+  padding: var(--ui-gap-xs) 0;
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.sidebar-codex-settings-region {
+  flex: 0 0 auto;
+  padding-block: var(--ui-gap-3xs) var(--ui-gap-md);
+  margin-bottom: var(--ui-gap-sm);
 }
 
 .sidebar-codex-action.oc-button,

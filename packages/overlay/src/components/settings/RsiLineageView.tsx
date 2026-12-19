@@ -61,8 +61,10 @@ export default function RsiLineageView(props: {
     }
   }
   return (
-    <section class="rsi-genome-drawer" aria-label={t("rsi.lineage.title")}>
-      <strong>{t("rsi.lineage.title")}</strong>
+    <section class="rsi-lineage-section" aria-label={t("rsi.lineage.title")}>
+      <div class="rsi-subsection-head">
+        <strong>{t("rsi.lineage.title")}</strong>
+      </div>
       <Show when={message()}>
         {(m) => (
           <Feedback tone={m().error ? "error" : "info"} details={m().detail}>
@@ -73,19 +75,23 @@ export default function RsiLineageView(props: {
       <div class="rsi-lineage-list">
         <For each={rows()}>
           {(a) => (
-            <div class="rsi-genome-item-card">
-              <div class="rsi-genome-item-head">
-                <code title={a.id}>{a.id.slice(0, 8)}</code>
-                <Show when={a.id === props.pointer.deployment.activationID}>
-                  <Badge tone="ok">{t("rsi.generation.active")}</Badge>
-                </Show>
+            <div class="rsi-lineage-row">
+              <div class="rsi-lineage-row__main">
+                <div class="rsi-genome-item-title">
+                  <code class="rsi-mono-pill" title={a.id}>
+                    {a.id.slice(0, 8)}
+                  </code>
+                  <Show when={a.id === props.pointer.deployment.activationID}>
+                    <Badge tone="ok">{t("rsi.generation.active")}</Badge>
+                  </Show>
+                  <code class="rsi-lineage-commit">
+                    {a.priorCommit && a.priorCommit.slice(0, 8) + " → "}
+                    {a.commitSha.slice(0, 8)}
+                  </code>
+                </div>
                 <span class="rsi-genome-stat-meta">{new Date(a.time).toLocaleString(localeTag())}</span>
               </div>
               <div class="rsi-genome-item-actions">
-                <code>
-                  {a.priorCommit && a.priorCommit.slice(0, 8) + " → "}
-                  {a.commitSha.slice(0, 8)}
-                </code>
                 <Show when={a.priorCommit}>
                   {(base) => (
                     <Button size="sm" variant="ghost" tone="neutral" onClick={() => props.compare(a.commitSha, base())}>

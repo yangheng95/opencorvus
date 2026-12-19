@@ -48,6 +48,25 @@ export function configSectionSearchText(section: ConfigSection, translate: (key:
 // Add a section here once and it surfaces in every settings entrypoint.
 export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   {
+    id: "rsi",
+    labelKey: "rsi.title",
+    searchTerms: [
+      "rsi",
+      "evolution",
+      "self-evolution",
+      "genome",
+      "MAP-Elites",
+      "crystallize",
+      "skills",
+      "prompts",
+      "rollback",
+      "自进化",
+      "基因组",
+      "演化",
+      "技能沉淀",
+    ],
+  },
+  {
     id: "general",
     labelKey: "settings.title",
     searchLabelKeys: [
@@ -111,25 +130,6 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   },
   { id: "channel", labelKey: "channel.title" },
   { id: "memory", labelKey: "memory.title" },
-  {
-    id: "rsi",
-    labelKey: "rsi.title",
-    searchTerms: [
-      "rsi",
-      "evolution",
-      "self-evolution",
-      "genome",
-      "MAP-Elites",
-      "crystallize",
-      "skills",
-      "prompts",
-      "rollback",
-      "自进化",
-      "基因组",
-      "演化",
-      "技能沉淀",
-    ],
-  },
   {
     id: "network",
     labelKey: "network.title",

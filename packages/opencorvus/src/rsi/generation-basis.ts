@@ -153,6 +153,14 @@ export function prepareCandidate(input: {
     const before = effective(active),
       after = effective(tree)
     const limits = input.limits ?? evolutionPolicy({ revision: 1, autoEvolveEnabled: false }, Infinity, before.policy)
+    if (!limits.allowBuiltinToolEvolution) {
+      const blocked = physical.changed
+        .filter((item) => item.action !== "deleted" && FactoryGenomeAssets.isBuiltinToolPromptPath(item.key))
+        .map((item) => item.key)
+      if (blocked.length) {
+        throw new RsiDomainError("builtin_tool_evolution_disabled", { affectedAssets: blocked })
+      }
+    }
     if (physical.changed.some((item) => item.key === "meta/policy.json"))
       assertPolicyNarrowing(before.policy, after.policy, limits)
     const behavior = computeChangedAssets(before.files, after.files)

@@ -12,7 +12,8 @@ import { Project } from "@/project/project"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
-import { evolutionLimits } from "./operator-policy"
+import { evolutionLimits, pointer } from "./operator-policy"
+import { FactoryGenomeAssets } from "./factory-assets"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
 import { RsiEventFeed } from "./event-feed"
@@ -304,6 +305,7 @@ export namespace GatewayRsiDaemon {
       assets: EffectiveGenome.listEffectiveAssetFiles({
         scope: activeViewScope,
         projectID: activeViewScope === "project" ? projectID : null,
+        includeBuiltinToolPrompts: (activeViewScope === "project" ? projectPtr! : globalPtr).allowBuiltinToolEvolution,
       }),
     })
   }
@@ -377,7 +379,21 @@ export namespace GatewayRsiDaemon {
               request.expected,
               String(request.revertedActivationID),
             )
-        : undefined,
+        : kind === "edit"
+          ? (db) => {
+              const current = pointer(db, request.expected.scopeKey)
+              const assetPath = String(request.path ?? "")
+              if (
+                request.content !== null &&
+                !current.policy.allowBuiltinToolEvolution &&
+                FactoryGenomeAssets.isBuiltinToolPromptPath(assetPath)
+              ) {
+                throw new RsiDomainError("builtin_tool_evolution_disabled", {
+                  affectedAssets: [assetPath],
+                })
+              }
+            }
+          : undefined,
     )
     if (created) {
       if (wait) await resume(op)

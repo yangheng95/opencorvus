@@ -5804,6 +5804,7 @@ export type RsiDomainError = {
       | "invalid_request"
       | "project_identity_required"
       | "operator_policy_denied"
+      | "builtin_tool_evolution_disabled"
       | "factory_mode_locked"
       | "project_not_found"
       | "generation_not_found"
@@ -16936,6 +16937,7 @@ export type GatewayRsiOverviewResponses = {
     global: {
       activeCommit: string
       activeCommitVerifiedRuns: number
+      allowBuiltinToolEvolution: boolean
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -16995,6 +16997,7 @@ export type GatewayRsiOverviewResponses = {
     project: {
       activeCommit: string
       activeCommitVerifiedRuns: number
+      allowBuiltinToolEvolution: boolean
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -17125,6 +17128,7 @@ export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof Gatew
 
 export type GatewayRsiUpdatePolicyData = {
   body: {
+    allowBuiltinToolEvolution?: boolean
     allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number
@@ -20272,6 +20276,7 @@ export type GlobalRsiOverviewResponses = {
     global: {
       activeCommit: string
       activeCommitVerifiedRuns: number
+      allowBuiltinToolEvolution: boolean
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -20331,6 +20336,7 @@ export type GlobalRsiOverviewResponses = {
     project: {
       activeCommit: string
       activeCommitVerifiedRuns: number
+      allowBuiltinToolEvolution: boolean
       autoEvolveEnabled: boolean
       consecutiveBootFailures: number
       cycleCounter: number
@@ -20461,6 +20467,7 @@ export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalR
 
 export type GlobalRsiUpdatePolicyData = {
   body: {
+    allowBuiltinToolEvolution?: boolean
     allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     autoEvolveEnabled?: boolean
     dailyBudgetUsd?: number

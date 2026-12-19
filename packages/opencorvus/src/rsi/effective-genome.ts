@@ -396,15 +396,21 @@ export namespace EffectiveGenome {
   export function listEffectiveAssetFiles(options?: {
     scope: RsiScope
     projectID?: string | null
+    includeBuiltinToolPrompts?: boolean
   }): RsiAssetFileEntry[] {
     const scope = options?.scope ?? "global"
     const projectID = scope === "project" ? (options?.projectID ?? currentProjectID()) : null
+    const includeBuiltinToolPrompts =
+      options?.includeBuiltinToolPrompts ?? GenomeTreeCache.getPointerSync(scope, projectID)?.allowBuiltinToolEvolution ?? false
     const genome = current({ projectID, ignoreAmbientPin: true })
     const { globalTree, projectTree } = genome
     const scopeTree = scope === "project" ? projectTree : globalTree
     const allPaths = genome.files.keys()
     const entries: RsiAssetFileEntry[] = []
     for (const key of [...allPaths].sort()) {
+      if (!includeBuiltinToolPrompts && FactoryGenomeAssets.isBuiltinToolPromptPath(key) && !scopeTree.has(key)) {
+        continue
+      }
       const classified = describe(genome, key)
       const resolved = { source: genome.sources.get(key), content: genome.files.get(key)! }
       entries.push(

@@ -6807,6 +6807,7 @@ export class Rsi extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
+      allowBuiltinToolEvolution?: boolean
       allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
@@ -6827,6 +6828,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "body", key: "allowBuiltinToolEvolution" },
             { in: "body", key: "allowedModules" },
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },
@@ -8696,6 +8698,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
+      allowBuiltinToolEvolution?: boolean
       allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       autoEvolveEnabled?: boolean
       dailyBudgetUsd?: number
@@ -8716,6 +8719,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "body", key: "allowBuiltinToolEvolution" },
             { in: "body", key: "allowedModules" },
             { in: "body", key: "autoEvolveEnabled" },
             { in: "body", key: "dailyBudgetUsd" },

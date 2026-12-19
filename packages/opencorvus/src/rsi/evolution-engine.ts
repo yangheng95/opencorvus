@@ -5,6 +5,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { GenomeRepository } from "./genome-repo"
 import { EffectiveGenome } from "./effective-genome"
+import { FactoryGenomeAssets } from "./factory-assets"
 
 import { criticContracts, type Reason } from "./meta-regression-suite"
 import { Database } from "@/storage/db"
@@ -151,7 +152,15 @@ export namespace RsiEvolutionEngine {
         QualityDiversity.parent(db, pointer.scopeKey, modelFamily, pointer.cycleCounter, pointer.activeCommit),
       )
       const parentTree = GenomeRepository.readTreeSync({ scope, projectID, commitSha: searchParent })
-      const response = await streamMetaProposal({ scope, projectID, maxTier, targetModules, parentTree, abort })
+      const response = await streamMetaProposal({
+        scope,
+        projectID,
+        maxTier,
+        targetModules,
+        parentTree,
+        allowBuiltinToolEvolution: pointer.allowBuiltinToolEvolution,
+        abort,
+      })
       return response.action === "propose" ? response : null
     })()
     if (!proposal) return null
@@ -174,6 +183,7 @@ export namespace RsiEvolutionEngine {
     parentTree: ReadonlyMap<string, string>
     maxTier: RsiTier
     targetModules?: readonly RsiAssetKind[]
+    allowBuiltinToolEvolution?: boolean
     abort?: AbortSignal
   }): Promise<ProposerDecision> {
     const evidence = input.training ?? developmentEvidence(input)
@@ -215,8 +225,9 @@ export namespace RsiEvolutionEngine {
           ignoreAmbientPin: true,
         }).content
 
+    const allowBuiltinToolEvolution = input.allowBuiltinToolEvolution === true
     const currentAssetsSummary = [...input.parentTree.entries()]
-      .filter(([k]) => k !== "genome.json")
+      .filter(([k]) => k !== "genome.json" && (allowBuiltinToolEvolution || !FactoryGenomeAssets.isBuiltinToolPromptPath(k)))
       .slice(0, 12)
       .map(([k, v]) => `### ${k}\n${sliceUtf16(v, 0, 1200)}`)
       .join("\n\n")
@@ -227,14 +238,18 @@ export namespace RsiEvolutionEngine {
     const moduleConstraint = input.targetModules?.length
       ? `Authorized Modules: [${input.targetModules.join(", ")}] (ONLY edit assets belonging to these modules)`
       : `Authorized Modules: ALL (prompt, skill, micro_tool, hook, meta) within maxTier=${input.maxTier} — you MAY coordinate edits across multiple modules in ONE atomic commit (up to ${policy.max_changed_assets_per_cycle} changed files)`
+    const builtinToolConstraint = allowBuiltinToolEvolution
+      ? "Built-in system tool prompts (prompts/tools/*.txt): explicitly enabled by operator policy (Tier 3)."
+      : "Built-in system tool prompts (prompts/tools/*.txt, e.g. bash, read, edit, write, apply_patch, glob, grep, ls): PROTECTED and EXCLUDED by default — DO NOT edit them; express tool-usage conventions via Skills (skills/<name>/SKILL.md), read-only QuickJS micro-tools, or mode/core prompts."
 
     const userPrompt = [
       `Target Scope: ${input.scope} (maxTier=${input.maxTier})`,
       moduleConstraint,
+      builtinToolConstraint,
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","reason":"..."}',
       "or",
-      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":1,"evidenceRefs":["traces/..."],"edits":[{"path":"skills/example-skill/SKILL.md","content":"---\\nname: example-skill\\ndescription: ...\\n---\\n## Trigger Signature\\n...\\n## Procedure\\n...\\n## Verification Check\\n..."},{"path":"prompts/tools/bash.txt","content":"..."}]}',
+      '{"action":"propose","title":"...","hypothesis":"...","versionNotes":"Concise release notes detailing each modified module, why it changed, and expected impact.","tier":1,"evidenceRefs":["traces/..."],"edits":[{"path":"skills/example-skill/SKILL.md","content":"---\\nname: example-skill\\ndescription: ...\\n---\\n## Trigger Signature\\n...\\n## Procedure\\n...\\n## Verification Check\\n..."},{"path":"prompts/modes/coding.txt","content":"..."}]}',
       "",
       "## Authorized development evidence",
       sliceUtf16(JSON.stringify(evidence), 0, 10000),

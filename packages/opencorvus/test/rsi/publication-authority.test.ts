@@ -2,6 +2,8 @@ import { rsiProject } from "./project"
 import { Instance } from "../../src/project/instance"
 import { test, expect, beforeEach, afterAll } from "bun:test"
 import { prepareCandidate, type Proposal } from "../../src/rsi/generation-basis"
+import { EffectiveGenome } from "../../src/rsi/effective-genome"
+import { FactoryGenomeAssets } from "../../src/rsi/factory-assets"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
@@ -147,3 +149,63 @@ test("a project operator grants low risk activation independently and revokes it
     },
   })
 }, 30000)
+
+test("built-in system tools are excluded by default and honor explicit operator opt-in", async () => {
+  const initial = await GenomeRepository.ensureInitialized(scope)
+  expect(initial.allowBuiltinToolEvolution).toBe(false)
+  const defaultAssets = EffectiveGenome.listEffectiveAssetFiles({ scope: "global" })
+  const expectedDefaultPaths = FactoryGenomeAssets.keys()
+    .filter((key) => !FactoryGenomeAssets.isBuiltinToolPromptPath(key))
+    .sort()
+  expect(defaultAssets.map((entry) => entry.path)).toEqual(expectedDefaultPaths)
+
+  await expect(
+    Daemon.submit(
+      "edit",
+      {
+        ...scope,
+        expected: initial.deployment,
+        idempotencyKey: "blocked-bash-edit",
+        title: "Attempt bash prompt override",
+        path: "prompts/tools/bash.txt",
+        content: "Modified bash prompt.",
+      },
+      false,
+    ),
+  ).rejects.toMatchObject({
+    status: 403,
+    code: "builtin_tool_evolution_disabled",
+    context: { affectedAssets: ["prompts/tools/bash.txt"] },
+  })
+
+  await Daemon.submit(
+    "policy",
+    {
+      ...scope,
+      expected: initial.deployment,
+      idempotencyKey: "enable-builtin-tools",
+      allowBuiltinToolEvolution: true,
+    },
+    true,
+  )
+  const enabled = GenomeRepository.getPointerSync("global")!
+  expect(enabled.allowBuiltinToolEvolution).toBe(true)
+  const expandedAssets = EffectiveGenome.listEffectiveAssetFiles({ scope: "global" })
+  expect(expandedAssets.map((entry) => entry.path)).toEqual([...FactoryGenomeAssets.keys()].sort())
+
+  const job = await Daemon.submit("edit", {
+    ...scope,
+    expected: enabled.deployment,
+    idempotencyKey: "allowed-bash-edit",
+    title: "Opt-in bash guidance draft",
+    path: "prompts/tools/bash.txt",
+    content: "Prefer structured verification output.",
+  })
+  const deadline = Date.now() + 15000
+  while (["queued", "running"].includes(Store.get(job.operationID).state) && Date.now() < deadline) await Bun.sleep(25)
+  expect(Store.get(job.operationID)).toMatchObject({
+    state: "rejected",
+    reasonCode: "evaluation_incomplete",
+    candidateCommit: expect.stringMatching(/^[a-f0-9]{40}$/),
+  })
+})

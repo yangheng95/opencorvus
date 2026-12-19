@@ -2,6 +2,8 @@ import { createMemo, createSignal, Show } from "solid-js"
 import type { RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "../../services/rsi-genome"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
+import { Disclosure } from "../ui/Disclosure"
+import { Icon } from "../ui/Icon"
 import { SelectField } from "../ui/SelectField"
 import { TextField } from "../ui/TextField"
 
@@ -64,11 +66,16 @@ export default function RsiQualification(props: {
     }
   })
   return (
-    <details>
-      <summary>{t("rsi.qualify.title")}</summary>
-      <div class="rsi-genome-card-list">
-        <p>{t("rsi.reason.sourceHelp")}</p>
-        <Show when={props.sources.length} fallback={<p>{t("rsi.qualify.empty")}</p>}>
+    <Disclosure.Root class="rsi-qualification-disclosure" variant="surface" size="md" data-ui="rsi-qualification">
+      <Disclosure.Trigger indicatorPosition="end" class="rsi-qualification-trigger">
+        <span class="rsi-qualification-trigger__title">
+          <Icon name="permission-workspace-auto" size="standard" />
+          <span>{t("rsi.qualify.title")}</span>
+        </span>
+      </Disclosure.Trigger>
+      <Disclosure.Content class="rsi-qualification-body">
+        <p class="rsi-genome-item-summary">{t("rsi.reason.sourceHelp")}</p>
+        <Show when={props.sources.length} fallback={<p class="rsi-genome-item-summary">{t("rsi.qualify.empty")}</p>}>
           <SelectField
             options={props.sources.map((s) => ({ value: s.occurrenceID, label: sourceLabel(s) }))}
             value={selected()}
@@ -83,59 +90,71 @@ export default function RsiQualification(props: {
           />
           <Show when={source()}>
             {(item) => (
-              <Show when={item().initialTree} fallback={<p>{t("rsi.reason.source")}</p>}>
-                <TextField.Root size="sm">
-                  <TextField.Label>{t("rsi.qualify.family")}</TextField.Label>
-                  <TextField.Input value={family()} onInput={(e) => setFamily(e.currentTarget.value)} />
-                </TextField.Root>
-                <SelectField
-                  options={[...buckets()]}
-                  value={bucket()}
-                  ariaLabel={t("rsi.qualify.use")}
-                  onChange={(value) => {
-                    const option = buckets().find((b) => b.value === value)
-                    if (option) setBucket(option.value)
-                  }}
-                />
-                <TextField.Root size="sm">
-                  <TextField.Label>{t("rsi.qualify.path")}</TextField.Label>
-                  <TextField.Input value={file()} onInput={(e) => setFile(e.currentTarget.value)} />
-                </TextField.Root>
-                <SelectField
-                  options={[
-                    { value: "json", label: "JSON" },
-                    { value: "text", label: t("rsi.qualify.text") },
-                  ]}
-                  value={format()}
-                  ariaLabel={t("rsi.qualify.format")}
-                  onChange={setFormat}
-                />
+              <Show when={item().initialTree} fallback={<p class="rsi-genome-item-summary">{t("rsi.reason.source")}</p>}>
+                <div class="rsi-qualify-grid">
+                  <TextField.Root size="sm">
+                    <TextField.Label>{t("rsi.qualify.family")}</TextField.Label>
+                    <TextField.Input value={family()} onInput={(e) => setFamily(e.currentTarget.value)} />
+                  </TextField.Root>
+                  <div class="rsi-qualify-field">
+                    <span class="rsi-genome-stat-label">{t("rsi.qualify.use")}</span>
+                    <SelectField
+                      options={[...buckets()]}
+                      value={bucket()}
+                      ariaLabel={t("rsi.qualify.use")}
+                      onChange={(value) => {
+                        const option = buckets().find((b) => b.value === value)
+                        if (option) setBucket(option.value)
+                      }}
+                    />
+                  </div>
+                  <TextField.Root size="sm">
+                    <TextField.Label>{t("rsi.qualify.path")}</TextField.Label>
+                    <TextField.Input value={file()} onInput={(e) => setFile(e.currentTarget.value)} />
+                  </TextField.Root>
+                  <div class="rsi-qualify-field">
+                    <span class="rsi-genome-stat-label">{t("rsi.qualify.format")}</span>
+                    <SelectField
+                      options={[
+                        { value: "json", label: "JSON" },
+                        { value: "text", label: t("rsi.qualify.text") },
+                      ]}
+                      value={format()}
+                      ariaLabel={t("rsi.qualify.format")}
+                      onChange={setFormat}
+                    />
+                  </div>
+                </div>
                 <TextField.Root size="sm">
                   <TextField.Label>{t("rsi.qualify.content")}</TextField.Label>
                   <TextField.TextArea rows={4} value={expected()} onInput={(e) => setExpected(e.currentTarget.value)} />
                 </TextField.Root>
                 <Show when={expected() && !artifact()}>
-                  <p role="alert">{t("rsi.qualify.invalid")}</p>
+                  <p class="rsi-qualify-error" role="alert">
+                    {t("rsi.qualify.invalid")}
+                  </p>
                 </Show>
-                <p>{t("rsi.qualify.consent")}</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  tone="neutral"
-                  disabled={props.busy || !request()}
-                  onClick={() => {
-                    const input = request()
-                    if (input) void props.submit(input)
-                  }}
-                >
-                  {props.scope === "global" ? t("rsi.qualify.global") : t("rsi.qualify.project")}
-                </Button>
+                <p class="rsi-genome-item-summary">{t("rsi.qualify.consent")}</p>
+                <div class="rsi-genome-item-actions">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="solid"
+                    tone="accent"
+                    disabled={props.busy || !request()}
+                    onClick={() => {
+                      const input = request()
+                      if (input) void props.submit(input)
+                    }}
+                  >
+                    {props.scope === "global" ? t("rsi.qualify.global") : t("rsi.qualify.project")}
+                  </Button>
+                </div>
               </Show>
             )}
           </Show>
         </Show>
-      </div>
-    </details>
+      </Disclosure.Content>
+    </Disclosure.Root>
   )
 }

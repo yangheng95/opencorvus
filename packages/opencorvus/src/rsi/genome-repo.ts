@@ -703,6 +703,7 @@ export namespace GenomeRepository {
         activeCommitVerifiedRuns: health.verified,
         autoEvolveEnabled: row.policy.autoEvolveEnabled,
         projectAutoActivation: row.policy.projectAutoActivation === true,
+        allowBuiltinToolEvolution: row.policy.allowBuiltinToolEvolution === true,
         dailyBudgetUsd: row.daily_micro / 1e6,
         spentTodayUsd: budget.cost / 1e6,
         reservedBudgetUsd: budget.pending / 1e6,

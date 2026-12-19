@@ -124,3 +124,17 @@ test("removing an override exposes the actual inherited source to review", () =>
   expect(inspected.layers).toEqual([{ key, before: "global", after: "factory" }])
   expect(inspected.effectiveDiff).toContain(FactoryGenomeAssets.get(key)!.split("\n")[0]!)
 })
+
+test("built-in system tool prompts require explicit operator opt-in while allowing non-tool prompts", () => {
+  expect(() =>
+    prepare(new Map(), [{ path: "prompts/tools/bash.txt", content: "Override bash guidance." }]),
+  ).toThrow("builtin_tool_evolution_disabled")
+  expect(() =>
+    prepare(new Map(), [{ path: "overrides/models/openai/prompts/tools/read.txt", content: "Override read guidance." }]),
+  ).toThrow("builtin_tool_evolution_disabled")
+  expect(FactoryGenomeAssets.isBuiltinToolPromptPath("prompts/tools/bash.txt")).toBe(true)
+  expect(FactoryGenomeAssets.isBuiltinToolPromptPath("overrides/models/claude/prompts/tools/edit.txt")).toBe(true)
+  expect(FactoryGenomeAssets.isBuiltinToolPromptPath("prompts/tools/process.txt")).toBe(true)
+  expect(FactoryGenomeAssets.isBuiltinToolPromptPath("prompts/modes/coding.txt")).toBe(false)
+  expect(FactoryGenomeAssets.isBuiltinToolPromptPath("prompts/tools/custom_readonly_inspector.txt")).toBe(false)
+})

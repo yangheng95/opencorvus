@@ -20318,6 +20318,7 @@
                   "invalid_request",
                   "project_identity_required",
                   "operator_policy_denied",
+                  "builtin_tool_evolution_disabled",
                   "factory_mode_locked",
                   "project_not_found",
                   "generation_not_found",
@@ -54048,6 +54049,9 @@
                           "minimum": 0,
                           "type": "integer"
                         },
+                        "allowBuiltinToolEvolution": {
+                          "type": "boolean"
+                        },
                         "autoEvolveEnabled": {
                           "type": "boolean"
                         },
@@ -54141,6 +54145,7 @@
                         "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "projectAutoActivation",
+                        "allowBuiltinToolEvolution",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
                         "reservedBudgetUsd",
@@ -54311,6 +54316,9 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "allowBuiltinToolEvolution": {
+                              "type": "boolean"
+                            },
                             "autoEvolveEnabled": {
                               "type": "boolean"
                             },
@@ -54404,6 +54412,7 @@
                             "activeCommitVerifiedRuns",
                             "autoEvolveEnabled",
                             "projectAutoActivation",
+                            "allowBuiltinToolEvolution",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
                             "reservedBudgetUsd",
@@ -55180,6 +55189,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "allowBuiltinToolEvolution": {
+                    "type": "boolean"
+                  },
                   "allowedModules": {
                     "items": {
                       "enum": [
@@ -64470,6 +64482,9 @@
                           "minimum": 0,
                           "type": "integer"
                         },
+                        "allowBuiltinToolEvolution": {
+                          "type": "boolean"
+                        },
                         "autoEvolveEnabled": {
                           "type": "boolean"
                         },
@@ -64563,6 +64578,7 @@
                         "activeCommitVerifiedRuns",
                         "autoEvolveEnabled",
                         "projectAutoActivation",
+                        "allowBuiltinToolEvolution",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
                         "reservedBudgetUsd",
@@ -64733,6 +64749,9 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "allowBuiltinToolEvolution": {
+                              "type": "boolean"
+                            },
                             "autoEvolveEnabled": {
                               "type": "boolean"
                             },
@@ -64826,6 +64845,7 @@
                             "activeCommitVerifiedRuns",
                             "autoEvolveEnabled",
                             "projectAutoActivation",
+                            "allowBuiltinToolEvolution",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
                             "reservedBudgetUsd",
@@ -65602,6 +65622,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "allowBuiltinToolEvolution": {
+                    "type": "boolean"
+                  },
                   "allowedModules": {
                     "items": {
                       "enum": [

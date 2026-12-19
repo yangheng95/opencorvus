@@ -71,7 +71,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/rsi/operations/{id}` | Inspect RSI operation and usage 错误: `RsiDomainError`. | `global.rsi.operation` |
 | POST | `/global/rsi/operations/{id}/cancel` | RSI cancelOperation 请求体: `expected`, `idempotencyKey`, `projectID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.cancelOperation` |
 | GET | `/global/rsi/overview` | Get RSI Harness Genome overview 错误: `RsiDomainError`. | `global.rsi.overview` |
-| PATCH | `/global/rsi/policy` | RSI updatePolicy 请求体: `allowedModules`, `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `minEvidence`, `operationLimitUsd`, `planLimitUsd`, `projectAutoActivation`, `projectID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.updatePolicy` |
+| PATCH | `/global/rsi/policy` | RSI updatePolicy 请求体: `allowBuiltinToolEvolution`, `allowedModules`, `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `minEvidence`, `operationLimitUsd`, `planLimitUsd`, `projectAutoActivation`, `projectID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.updatePolicy` |
 | POST | `/global/rsi/promote` | RSI promote 请求体: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; 错误: `RsiDomainError`. | `global.rsi.promote` |
 | POST | `/global/rsi/revert` | RSI revert 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; 错误: `RsiDomainError`. | `global.rsi.revert` |
 | POST | `/global/rsi/rollback` | RSI rollback 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; 错误: `RsiDomainError`. | `global.rsi.rollback` |
@@ -332,7 +332,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/gateway/rsi/operations/{id}` | Inspect RSI operation and usage 错误: `RsiDomainError`. | `gateway.rsi.operation` |
 | POST | `/gateway/rsi/operations/{id}/cancel` | RSI cancelOperation 请求体: `expected`, `idempotencyKey`, `projectID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.cancelOperation` |
 | GET | `/gateway/rsi/overview` | Get RSI Harness Genome overview 错误: `RsiDomainError`. | `gateway.rsi.overview` |
-| PATCH | `/gateway/rsi/policy` | RSI updatePolicy 请求体: `allowedModules`, `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `minEvidence`, `operationLimitUsd`, `planLimitUsd`, `projectAutoActivation`, `projectID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.updatePolicy` |
+| PATCH | `/gateway/rsi/policy` | RSI updatePolicy 请求体: `allowBuiltinToolEvolution`, `allowedModules`, `autoEvolveEnabled`, `dailyBudgetUsd`, `expected`, `gatewayDailyLimitUsd`, `idempotencyKey`, `minEvidence`, `operationLimitUsd`, `planLimitUsd`, `projectAutoActivation`, `projectID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.updatePolicy` |
 | POST | `/gateway/rsi/promote` | RSI promote 请求体: `candidateCommit`, `expected`, `idempotencyKey`, `projectID`, `scope`, `stagedOperationID`; 错误: `RsiDomainError`. | `gateway.rsi.promote` |
 | POST | `/gateway/rsi/revert` | RSI revert 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `revertedActivationID`, `scope`; 错误: `RsiDomainError`. | `gateway.rsi.revert` |
 | POST | `/gateway/rsi/rollback` | RSI rollback 请求体: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; 错误: `RsiDomainError`. | `gateway.rsi.rollback` |

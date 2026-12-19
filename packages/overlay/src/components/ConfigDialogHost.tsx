@@ -167,6 +167,7 @@ const CONFIG_TABS: ConfigTabDef[] = CONFIG_SECTIONS.map((section) => ({
 }))
 
 const CONFIG_TAB_BY_ID = new Map(CONFIG_TABS.map((tab) => [tab.id, tab] as const))
+const EVOLUTION_NAV_TABS = ["rsi"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!)
 const CONFIG_NAV_GROUPS: Array<{ labelKey: string; tabs: ConfigTabDef[] }> = [
   {
     labelKey: "settings.nav.application",
@@ -178,7 +179,7 @@ const CONFIG_NAV_GROUPS: Array<{ labelKey: string; tabs: ConfigTabDef[] }> = [
   },
   {
     labelKey: "settings.nav.shared_resources",
-    tabs: ["expert-squad-install", "expert-squad", "providers", "skill", "mcp", "browser-computer", "channel", "memory", "rsi"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!),
+    tabs: ["expert-squad-install", "expert-squad", "providers", "skill", "mcp", "browser-computer", "channel", "memory"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!),
   },
   {
     labelKey: "settings.nav.data",
@@ -820,6 +821,12 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
               </div>
             </Show>
             <TabList size="md" tone="neutral" layout="rail" data-ui="settings-dialog-tablist">
+              <Show when={EVOLUTION_NAV_TABS.some(isConfigTabVisible)}>
+                <div class="config-nav-standalone-region" data-ui="config-nav-rsi-region">
+                  <div class="config-nav-group-title oc-section-heading">{t("settings.nav.evolution")}</div>
+                  <For each={EVOLUTION_NAV_TABS.filter(isConfigTabVisible)}>{renderConfigNavTab}</For>
+                </div>
+              </Show>
               <For each={CONFIG_NAV_GROUPS}>
                 {(group) => (
                   <Show when={group.tabs.some(isConfigTabVisible)}>

@@ -22,6 +22,7 @@ export interface OperatorPolicy {
   minEvidence?: number
   autoEvolveEnabled: boolean
   projectAutoActivation?: boolean
+  allowBuiltinToolEvolution?: boolean
   revision: number
   operationLimitMicro?: number | null
   planLimitMicro?: number | null
@@ -58,6 +59,7 @@ export function evolutionPolicy(operator: OperatorPolicy, daily: number, meta: G
         (!meta.allowed_modules || meta.allowed_modules.includes(k)),
     ),
     minProjects: Math.max(evolutionLimits.minProjects, meta.min_cross_project_count_for_global),
+    allowBuiltinToolEvolution: operator.allowBuiltinToolEvolution === true,
   }
 }
 export function assertPolicyNarrowing(
@@ -119,6 +121,10 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
     if (input.scope !== "project") throw new RsiDomainError("operator_policy_denied")
     if (input.projectAutoActivation) policy.projectAutoActivation = true
     else delete policy.projectAutoActivation
+  }
+  if (input.allowBuiltinToolEvolution !== undefined) {
+    if (input.allowBuiltinToolEvolution) policy.allowBuiltinToolEvolution = true
+    else delete policy.allowBuiltinToolEvolution
   }
   if (input.autoEvolveEnabled !== undefined) {
     policy.autoEvolveEnabled = input.autoEvolveEnabled

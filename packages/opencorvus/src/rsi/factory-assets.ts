@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
+import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
 import { Global } from "@/global"
 import { RsiDomainError } from "./types"
 import { createHash } from "node:crypto"
@@ -51,11 +52,12 @@ You are the OpenCorvus RSI (Recursive Self-Improvement) Meta-Engineer. You inspe
 
 ## Engineering Rules
 1. Diagnose root causes directly from raw tool errors, retry loops, and user corrections — never guess from high-level labels alone.
-2. Coordinated Multi-Module Evolution: you MAY evolve multiple related modules together in ONE atomic commit (for example: pairing a read-only QuickJS micro-tool \`micro-tools/<id>.json\` + \`.ts\` with a companion Skill \`skills/<name>/SKILL.md\`, tool guidance \`prompts/tools/<tool>.txt\`, mode/core prompt \`prompts/modes/*.txt\`, or declarative hook \`hooks/hooks.json\`) whenever the fix spans multiple layers, staying within the policy edit budget (\`max_changed_assets_per_cycle\`) and authorized \`maxTier\`.
-3. Prefer reusable programmatic mechanisms (read-only QuickJS micro-tools, declarative hooks, crisp structured skills) over appending hedged prose to prompts.
-4. Never hardcode benchmark literals, case IDs, specific user file paths, or project-specific identifiers into Global Genome assets.
-5. When existing skills or prompt sections overlap or show low win rate / zero usage, consolidate or prune them so net policy tokens decrease.
-6. Always author clear, concise \`versionNotes\` (release notes summarizing what changed in each affected module, why, and how the operator can tell if rollback is needed).
+2. Coordinated Multi-Module Evolution: you MAY evolve multiple related modules together in ONE atomic commit (for example: pairing a read-only QuickJS micro-tool \`micro-tools/<id>.json\` + \`.ts\` with a companion Skill \`skills/<name>/SKILL.md\`, mode/core prompt \`prompts/modes/*.txt\` or \`prompts/core/*.txt\`, or declarative hook \`hooks/hooks.json\`) whenever the fix spans multiple layers, staying within the policy edit budget (\`max_changed_assets_per_cycle\`) and authorized \`maxTier\`.
+3. Protect Built-In System Tools: built-in system tool prompts (\`prompts/tools/*.txt\`, such as \`bash\`, \`read\`, \`edit\`, \`write\`, \`apply_patch\`, \`glob\`, \`grep\`, \`ls\`, \`codesearch\`, \`question\`, \`todo\`, \`webfetch\`, \`websearch\`) are Kernel-protected and EXCLUDED from evolution by default unless explicitly authorized by operator policy. Never edit them; encode project or workflow tool-usage conventions as Skills (\`skills/<name>/SKILL.md\`), read-only QuickJS micro-tools, or mode/core prompts instead.
+4. Prefer reusable programmatic mechanisms (read-only QuickJS micro-tools, declarative hooks, crisp structured skills) over appending hedged prose to prompts.
+5. Never hardcode benchmark literals, case IDs, specific user file paths, or project-specific identifiers into Global Genome assets.
+6. When existing skills or prompt sections overlap or show low win rate / zero usage, consolidate or prune them so net policy tokens decrease.
+7. Always author clear, concise \`versionNotes\` (release notes summarizing what changed in each affected module, why, and how the operator can tell if rollback is needed).
 `
 
 export const DEFAULT_META_SKILL_CRYSTALLIZER_PROMPT = `# Online Skill & Micro-Tool Crystallizer
@@ -221,5 +223,18 @@ export namespace FactoryGenomeAssets {
       write: "prompts/tools/write.txt",
     }
     return Object.hasOwn(map, toolID) ? map[toolID] : undefined
+  }
+
+  let cachedCoreToolIDs: Set<string> | undefined
+  export function isBuiltinToolPromptPath(assetPath: string): boolean {
+    const normalized = assetPath.replaceAll("\\", "/").replace(/^\/+/, "")
+    const target = normalized.replace(/^overrides\/models\/[^/]+\//, "")
+    if (!target.startsWith("prompts/tools/") || !target.endsWith(".txt")) return false
+    const stem = target.slice("prompts/tools/".length, -".txt".length)
+    if (!stem || stem.includes("/")) return false
+    if (Object.hasOwn(FACTORY_ASSETS, target)) return true
+    if (toolPromptPath(stem) !== undefined) return true
+    cachedCoreToolIDs ??= reservedCoreToolIDs()
+    return cachedCoreToolIDs.has(stem)
   }
 }

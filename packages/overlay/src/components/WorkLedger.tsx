@@ -1928,6 +1928,22 @@ export function WorkLedger(props: WorkLedgerProps) {
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
+      </nav>
+      <nav
+        class="sidebar-codex-static-nav sidebar-codex-evolution-region"
+        data-ui="work-ledger-rsi-region"
+        aria-label={t("rsi.nav_region_label")}
+      >
+        <WorkLedgerNavigationAction
+          data-ui="work-ledger-rsi"
+          icon="git-fork"
+          label={t("rsi.nav_label")}
+          description={t("work_ledger.tooltip.rsi")}
+          active={dialogStore.config.open && dialogStore.config.activeTab === "rsi"}
+          onClick={() => openConfigDialog("rsi")}
+        />
+      </nav>
+      <nav class="sidebar-codex-static-nav sidebar-codex-settings-region" aria-label={t("config.title")}>
         <WorkLedgerNavigationAction
           data-ui="work-ledger-settings"
           icon="config-general"
@@ -1935,7 +1951,7 @@ export function WorkLedger(props: WorkLedgerProps) {
           description={t("work_ledger.tooltip.settings")}
           active={
             dialogStore.config.open &&
-            !["scheduled", "expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
+            !["scheduled", "expert-squad-install", "expert-squad", "rsi"].includes(dialogStore.config.activeTab)
           }
           onClick={() => openConfigDialog("general")}
         />

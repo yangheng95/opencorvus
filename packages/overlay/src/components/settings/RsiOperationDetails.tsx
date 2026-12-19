@@ -26,119 +26,145 @@ export default function RsiOperationDetails(props: { id: string; revision?: RsiE
         </Show>
         <Show when={!data.error && data.latest}>
           {(op) => (
-            <div class="rsi-genome-drawer">
-              <code>operationID · {op().operationID}</code>
-              <code>reasonCode · {op().reasonCode}</code>
+            <div class="rsi-trace-drawer">
+              <div class="rsi-trace-meta-grid">
+                <span>
+                  <code>operationID · {op().operationID}</code>
+                </span>
+                <span>
+                  <code>reasonCode · {op().reasonCode}</code>
+                </span>
+                <span>
+                  <code>correlationID · {op().correlationID}</code>
+                </span>
+                <Show when={op().candidateCommit}>
+                  {(sha) => (
+                    <span>
+                      <code>commit · {sha()}</code>
+                    </span>
+                  )}
+                </Show>
+              </div>
               <Show when={(op().evaluation?.review as { notes?: string } | undefined)?.notes}>
                 {(notes) => <p class="rsi-genome-item-summary">{notes()}</p>}
               </Show>
-              <code>correlationID · {op().correlationID}</code>
-              <strong>
-                {op().charges.some((c) => ["held", "sent", "uncertain"].includes(c.state))
-                  ? t("rsi.operation.pending")
-                  : op().costMicro
-                    ? t("rsi.trace.settled")
-                    : op().charges.some((c) => c.micro === 0)
-                      ? t("rsi.trace.free")
-                      : t("rsi.trace.unbilled")}{" "}
-                · {micro(op().costMicro)} {op().pendingMicro ? "+ " + micro(op().pendingMicro) : ""}
-              </strong>
-              <Show
-                when={
-                  op().evaluation?.meta as { state: string; changes?: { base: number; candidate: number } } | undefined
-                }
-              >
-                {(meta) => (
-                  <strong>
-                    {t("rsi.trace.metaResult")} · {t(`rsi.plan.${meta().state}`)}
-                    <Show when={meta().changes}>
-                      {(count) => (
-                        <span>
-                          {" "}
-                          ·{" "}
-                          {t("rsi.trace.metaChanges", {
-                            base: count().base.toLocaleString(localeTag()),
-                            candidate: count().candidate.toLocaleString(localeTag()),
-                          })}
-                        </span>
-                      )}
-                    </Show>
-                  </strong>
-                )}
-              </Show>
-              <details>
-                <summary>{t("rsi.trace.nodes")}</summary>
-                <For each={op().edges.filter((e) => e.rel === "source" || e.rel === "friction")}>
-                  {(edge) => (
-                    <code>
-                      {edge.src} → {t(`rsi.trace.${edge.rel}`)} · {edge.dst}
-                    </code>
+              <div class="rsi-trace-billing-row">
+                <strong>
+                  {op().charges.some((c) => ["held", "sent", "uncertain"].includes(c.state))
+                    ? t("rsi.operation.pending")
+                    : op().costMicro
+                      ? t("rsi.trace.settled")
+                      : op().charges.some((c) => c.micro === 0)
+                        ? t("rsi.trace.free")
+                        : t("rsi.trace.unbilled")}{" "}
+                  · {micro(op().costMicro)} {op().pendingMicro ? "+ " + micro(op().pendingMicro) : ""}
+                </strong>
+                <Show
+                  when={
+                    op().evaluation?.meta as { state: string; changes?: { base: number; candidate: number } } | undefined
+                  }
+                >
+                  {(meta) => (
+                    <span class="rsi-genome-stat-meta">
+                      {t("rsi.trace.metaResult")} · {t(`rsi.plan.${meta().state}`)}
+                      <Show when={meta().changes}>
+                        {(count) => (
+                          <>
+                            {" "}
+                            ·{" "}
+                            {t("rsi.trace.metaChanges", {
+                              base: count().base.toLocaleString(localeTag()),
+                              candidate: count().candidate.toLocaleString(localeTag()),
+                            })}
+                          </>
+                        )}
+                      </Show>
+                    </span>
                   )}
-                </For>
+                </Show>
+              </div>
+              <details class="rsi-trace-disclosure">
+                <summary>{t("rsi.trace.nodes")}</summary>
+                <div class="rsi-trace-disclosure-body">
+                  <For each={op().edges.filter((e) => e.rel === "source" || e.rel === "friction")}>
+                    {(edge) => (
+                      <code>
+                        {edge.src} → {t(`rsi.trace.${edge.rel}`)} · {edge.dst}
+                      </code>
+                    )}
+                  </For>
+                </div>
               </details>
               <Key each={op().plans} by="id">
                 {(plan) => (
-                  <details>
+                  <details class="rsi-trace-disclosure">
                     <summary>
                       {t("rsi.trace.plan")} · {t(`rsi.trace.${plan().purpose}`)} · {t(`rsi.plan.${plan().state}`)} ·{" "}
                       {plan().id}
                     </summary>
-                    <code>
-                      {plan().modelID} → {plan().apiModelID}
-                    </code>
-                    <For each={op().runs.filter((run) => run.planID === plan().id)}>
-                      {(run) => (
-                        <div class="rsi-genome-version-notes">
-                          <code>
-                            {run.pairID} · {run.revisionID}
-                          </code>
-                          <code>
-                            {t(`rsi.trace.${run.arm}`)} #{run.rep.toLocaleString(localeTag())}.
-                            {run.attempt.toLocaleString(localeTag())} · {status(run.state)} · {run.id}
-                          </code>
-                        </div>
-                      )}
-                    </For>
+                    <div class="rsi-trace-disclosure-body">
+                      <code>
+                        {plan().modelID} → {plan().apiModelID}
+                      </code>
+                      <For each={op().runs.filter((run) => run.planID === plan().id)}>
+                        {(run) => (
+                          <div class="rsi-genome-version-notes">
+                            <code>
+                              {run.pairID} · {run.revisionID}
+                            </code>
+                            <code>
+                              {t(`rsi.trace.${run.arm}`)} #{run.rep.toLocaleString(localeTag())}.
+                              {run.attempt.toLocaleString(localeTag())} · {status(run.state)} · {run.id}
+                            </code>
+                          </div>
+                        )}
+                      </For>
+                    </div>
                   </details>
                 )}
               </Key>
-              <details>
+              <details class="rsi-trace-disclosure">
                 <summary>
                   {t("rsi.trace.calls")} · {op().charges.length.toLocaleString(localeTag())}
                 </summary>
-                <For each={op().charges}>
-                  {(call) => (
-                    <div class="rsi-genome-version-notes">
-                      <code>
-                        {call.runID} → {call.callID} → {call.usageID}
-                      </code>
-                      <span>
-                        {t(`rsi.trace.${call.state}`)} ·{" "}
-                        {call.micro === null
-                          ? call.state === "released"
-                            ? t("rsi.trace.released")
-                            : t("rsi.operation.pending")
-                          : micro(call.micro)}
-                      </span>
-                    </div>
-                  )}
-                </For>
+                <div class="rsi-trace-disclosure-body">
+                  <For each={op().charges}>
+                    {(call) => (
+                      <div class="rsi-genome-version-notes">
+                        <code>
+                          {call.runID} → {call.callID} → {call.usageID}
+                        </code>
+                        <span>
+                          {t(`rsi.trace.${call.state}`)} ·{" "}
+                          {call.micro === null
+                            ? call.state === "released"
+                              ? t("rsi.trace.released")
+                              : t("rsi.operation.pending")
+                            : micro(call.micro)}
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                </div>
               </details>
-              <code>{op().candidateCommit}</code>
-              <For each={op().activations}>
-                {(a) => (
-                  <code>
-                    {t("rsi.lineage.title")} · {a.priorID} → {a.id} · {a.commitSha}
-                  </code>
-                )}
-              </For>
-              <For each={op().audits}>
-                {(a) => (
-                  <code>
-                    #{a.seq.toLocaleString(localeTag())} · {a.operationID} → {a.id}
-                  </code>
-                )}
-              </For>
+              <Show when={op().activations.length > 0 || op().audits.length > 0}>
+                <div class="rsi-trace-links">
+                  <For each={op().activations}>
+                    {(a) => (
+                      <code>
+                        {t("rsi.lineage.title")} · {a.priorID} → {a.id} · {a.commitSha}
+                      </code>
+                    )}
+                  </For>
+                  <For each={op().audits}>
+                    {(a) => (
+                      <code>
+                        #{a.seq.toLocaleString(localeTag())} · {a.operationID} → {a.id}
+                      </code>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </div>
           )}
         </Show>

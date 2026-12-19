@@ -22,7 +22,13 @@ test("the activated meta limits intersect operator modules, evidence and cost", 
     200,
     policy,
   )
-  expect(limits).toEqual({ maxCost: 100, minEvidence: 20, allowedModules: ["skill"], minProjects: 5 })
+  expect(limits).toEqual({
+    maxCost: 100,
+    minEvidence: 20,
+    allowedModules: ["skill"],
+    minProjects: 5,
+    allowBuiltinToolEvolution: false,
+  })
   expect(() => assertPolicyNarrowing(policy, { ...policy, allowed_modules: ["meta"] }, limits)).toThrow(
     "policy_self_expansion",
   )
