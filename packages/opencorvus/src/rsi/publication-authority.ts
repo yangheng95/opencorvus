@@ -284,7 +284,7 @@ interface Evidence {
     rate: number | null
   }[]
 }
-function decide(db: Database.TxOrDb, id: string, basis: GenerationBasis) {
+function eligibleFamilies(db: Database.TxOrDb, id: string, basis: GenerationBasis) {
   const op = Store.row(db, id)
   const evidence = op.result?.evaluation as Evidence | undefined
   if (
@@ -294,13 +294,14 @@ function decide(db: Database.TxOrDb, id: string, basis: GenerationBasis) {
     evidence.baseline !== basis.deploymentBase.activationID ||
     evidence.critic !== "approved"
   )
-    return false
+    return
   if (
     basis.effectiveModules.includes("meta") &&
     ((op.result?.meta as { state?: string })?.state !== "passed" || !metaQualified(db, basis))
   )
-    return false
-  return typeof op.result?.replayPlanID === "string" && RsiEvaluator.qualified(db, id, op.result.replayPlanID, basis)
+    return
+  if (typeof op.result?.replayPlanID === "string")
+    return RsiEvaluator.qualifiedFamilies(db, id, op.result.replayPlanID, basis)
 }
 function checkBasis(db: Database.TxOrDb, basis: GenerationBasis) {
   assertDeployment(db, basis.deploymentBase)
@@ -359,7 +360,7 @@ export namespace RsiPublicationAuthority {
             !basis ||
             staged.scope_key !== scopeKey ||
             staged.commit_sha !== req.candidateCommit ||
-            !decide(db, staged.id, basis)
+            !eligibleFamilies(db, staged.id, basis)
           )
             throw new RsiDomainError("generation_not_promotable")
           if (
@@ -661,14 +662,15 @@ export namespace RsiPublicationAuthority {
       if (req.source) assertDeployment(db, req.source as DeploymentRef)
       Repo.verifyGitCommitReadable(scopeKey, repo_path, sha)
       if (gitTreeOID(repo_path, sha) !== basis.candidateTreeOID) throw new RsiDomainError("genome_corrupt")
-      const eligible = decide(db, operationID, basis)
+      const families = eligibleFamilies(db, operationID, basis)
+      const eligible = families !== undefined
       const automatic =
         eligible &&
         scope.scope === "project" &&
         basis.effectiveTier <= 2 &&
         policy.autoEvolveEnabled &&
         policy.projectAutoActivation === true &&
-        automaticProjectBenefit(db, replayPlanID)
+        automaticProjectBenefit(db, replayPlanID, families)
       const stage = eligible && !automatic
       db.insert(Generation)
         .values({

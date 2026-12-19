@@ -1,6 +1,6 @@
 import { intervention } from "./skill-exposure"
 import { isDeepStrictEqual } from "node:util"
-import { assistedCoverage, globalEvidence } from "./generalization"
+import { publicationFamilies, globalEvidence } from "./generalization"
 import { Database, sql } from "@/storage/db"
 import { runtimeProfileID } from "@/snapshot/materialize"
 import type { MetaEvaluationPlan } from "./meta-evaluation"
@@ -172,18 +172,18 @@ export namespace RsiEvaluator {
           : rows.map((r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason).find(Boolean)
     return { reports, replayPlanID: plan.id, state, reason, capsuleRevisionIDs: plan.capsuleRevisionIDs }
   }
-  export function qualified(db: Database.TxOrDb, operationID: string, planID: string, basis: GenerationBasis) {
+  export function qualifiedFamilies(db: Database.TxOrDb, operationID: string, planID: string, basis: GenerationBasis) {
     const plan = db.get<{ frozen: string }>(
       sql`SELECT frozen FROM rsi_evaluation_plan WHERE id=${planID} AND op_id=${operationID} AND purpose='publication' AND state='passed'`,
     )
-    if (!plan) return false
+    if (!plan) return
     const frozen: FrozenPlan = JSON.parse(plan.frozen)
     if (
       frozen.candidateTreeOID !== basis.candidateTreeOID ||
       frozen.basis.deploymentBase.activationID !== basis.deploymentBase.activationID ||
       !frozen.capsuleRevisionIDs.length
     )
-      return false
+      return
     if (
       frozen.modelProviderID !== basis.modelProviderID ||
       frozen.modelID !== basis.modelID ||
@@ -191,7 +191,7 @@ export namespace RsiEvaluator {
       frozen.basis.modelFamily !== basis.modelFamily ||
       frozen.runtimeProfileID !== runtimeProfileID()
     )
-      return false
+      return
     const members = frozen.capsuleRevisionIDs.map((id) => EvalBank.read(db, id))
     if (
       !members.every(
@@ -202,39 +202,34 @@ export namespace RsiEvaluator {
           c.bucket !== "meta_holdout",
       )
     )
-      return false
-    if (
-      !basis.limits ||
-      members.length < basis.limits.minEvidence ||
-      basis.effectiveModules.some((m) => !basis.limits!.allowedModules.includes(m))
-    )
-      return false
+      return
+    if (!basis.limits || basis.effectiveModules.some((m) => !basis.limits!.allowedModules.includes(m))) return
+    const rows = EvaluationPlan.results(db, planID)
+    const families = publicationFamilies(frozen, rows)
+    if (!families) return
     if (
       basis.scope.scope === "global" &&
       basis.effectiveModules.some((m) => m === "skill" || m === "prompt") &&
-      !globalEvidence(db, frozen, basis.limits.minProjects).qualified
+      !globalEvidence(db, frozen, basis.limits.minProjects, families).qualified
     )
-      return false
+      return
     const changes = basis.deploymentChangedAssets ?? []
     const slices = changes.filter((x) => x.key.startsWith("overrides/models/"))
     if (slices.length) {
-      if (slices.some((x) => x.key.split("/")[2] !== basis.modelFamily)) return false
+      if (slices.some((x) => x.key.split("/")[2] !== basis.modelFamily)) return
       // A shared change needs separate per-family evidence. A single slice
       // cannot certify it for other enabled models.
-      if (slices.length !== changes.length) return false
-      if (
-        !db.get(
-          sql`SELECT 1 FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id) WHERE r.plan_id=${planID} AND arm='base' AND state='fail' AND json_extract(m.context_ref,'$.bucket')!='hot'`,
-        )
+      if (slices.length !== changes.length) return
+      const demonstrated = rows.some(
+        (r) =>
+          families.has(r.pair_id) &&
+          r.arm === "base" &&
+          r.state === "fail" &&
+          JSON.parse(r.context_ref).bucket !== "hot",
       )
-        return false
+      if (!demonstrated) return
     }
-    const rows = EvaluationPlan.results(db, planID)
-    const measured = intervention(frozen, rows)
-    return (
-      measured.complete &&
-      assistedCoverage(members.filter((m) => measured.families.has(m.familyID))) === "sufficient" &&
-      rows.length > 0 &&
+    if (
       rows.every((r) => {
         const evidence = JSON.parse(r.evidence_ref ?? "{}")
         return (
@@ -247,5 +242,6 @@ export namespace RsiEvaluator {
       }) &&
       !Ledger.totals(db, { planID }).open
     )
+      return families
   }
 }

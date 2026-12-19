@@ -1,6 +1,7 @@
 import { sql, type Database } from "@/storage/db"
 import { evolutionLimits, releaseRequirements } from "./operator-policy"
 import type { CapsuleRevision } from "./eval-bank"
+import { intervention } from "./skill-exposure"
 import { KernelLimits, type FrozenPlan } from "./evaluation-plan"
 
 export interface GeneralizationSample {
@@ -86,7 +87,12 @@ export function generalization(
   return { qualified, projectIDs, taskFamilies: [...families], holdouts, occurrences: seen.size, gain, lower99 }
 }
 
-export function globalEvidence(db: Database.TxOrDb, plan: FrozenPlan, minProjects: number) {
+export function globalEvidence(
+  db: Database.TxOrDb,
+  plan: FrozenPlan,
+  minProjects: number,
+  families: ReadonlySet<string>,
+) {
   const samples: GeneralizationSample[] = []
   const trained = new Set<string>()
   const source = db.get<{ key: string | null }>(
@@ -102,6 +108,7 @@ export function globalEvidence(db: Database.TxOrDb, plan: FrozenPlan, minProject
    FROM rsi_plan_member m JOIN rsi_capsule_run r USING(plan_id,pair_id) WHERE plan_id=${plan.id} AND r.state IN ('pass','fail') GROUP BY m.pair_id`)
   for (const member of members) {
     const c: CapsuleRevision = JSON.parse(member.context_ref)
+    if (!families.has(c.familyID)) continue
     for (const id of c.sourceOccurrenceIDs) {
       const authorized =
         !!db.get(sql`SELECT 1 FROM rsi_operation o JOIN session s ON s.id=json_extract(o.request,'$.sessionID')
@@ -132,17 +139,42 @@ export function assistedCoverage(members: readonly Group[]) {
     : "insufficient_evidence"
 }
 
-type FamilyResult = Group & { base: number; candidate: number; repeats: number }
-export function projectBenefit(members: readonly FamilyResult[], cost: { base: number; candidate: number }) {
+export function publicationFamilies(plan: FrozenPlan, rows: Parameters<typeof intervention>[1]) {
+  const measured = intervention(plan, rows)
+  if (!measured.complete || !plan.basis.limits || measured.families.size < plan.basis.limits.minEvidence) return
+  const groups = new Map<string, Group>()
+  for (const row of rows) {
+    if (measured.families.has(row.pair_id) && !groups.has(row.pair_id))
+      groups.set(row.pair_id, JSON.parse(row.context_ref))
+  }
+  if (assistedCoverage([...groups.values()]) === "sufficient") return measured.families
+}
+
+type FamilyResult = Group & {
+  base: number
+  candidate: number
+  repeats: number
+  baseCost: number | null
+  candidateCost: number | null
+}
+export function projectBenefit(results: readonly FamilyResult[], families: ReadonlySet<string>) {
+  const members = results.filter((m) => families.has(m.familyID))
   const policy = releaseRequirements
   const hot = members.filter((m) => m.bucket === "hot")
   const holdout = members.filter((m) => m.bucket === "anchor_holdout" || m.bucket === "ood_holdout")
   if (
+    members.length !== families.size ||
     hot.length < policy.automaticDevelopment ||
     holdout.length < policy.automaticHoldout ||
     new Set(members.map((m) => m.familyID)).size !== members.length ||
     members.some(
-      (m) => m.repeats < KernelLimits.regularRepeats || m.candidate !== m.repeats || m.base < 0 || m.base > m.repeats,
+      (m) =>
+        m.baseCost === null ||
+        m.candidateCost === null ||
+        m.repeats < KernelLimits.regularRepeats ||
+        m.candidate !== m.repeats ||
+        m.base < 0 ||
+        m.base > m.repeats,
     )
   )
     return "insufficient"
@@ -150,8 +182,8 @@ export function projectBenefit(members: readonly FamilyResult[], cost: { base: n
   // regress. Count completed repetitions only in the cost denominator.
   const passed = (arm: "base" | "candidate") => members.reduce((sum, m) => sum + m[arm], 0)
   if (!passed("base")) return "insufficient"
-  const before = cost.base / passed("base"),
-    after = cost.candidate / passed("candidate")
+  const before = members.reduce((sum, m) => sum + m.baseCost!, 0) / passed("base"),
+    after = members.reduce((sum, m) => sum + m.candidateCost!, 0) / passed("candidate")
   const gains = holdout.map((m) => (m.candidate - m.base) / m.repeats)
   const mean = gains.reduce((a, b) => a + b, 0) / gains.length
   if (mean >= policy.minimumGain && after <= before * (1 + policy.maxCostGrowth) && lowerBound([gains], 95) > 0)
@@ -160,14 +192,20 @@ export function projectBenefit(members: readonly FamilyResult[], cost: { base: n
   return "insufficient"
 }
 
-export function automaticProjectBenefit(db: Database.TxOrDb, planID: string) {
-  const members =
-    db.all<FamilyResult>(sql`SELECT m.pair_id familyID,json_extract(m.context_ref,'$.bucket') bucket,m.repeats,
- count(*) FILTER(WHERE r.arm='base' AND r.state='pass') base,count(*) FILTER(WHERE r.arm='candidate' AND r.state='pass') candidate
- FROM rsi_plan_member m JOIN rsi_capsule_run r USING(plan_id,pair_id)
- WHERE m.plan_id=${planID} GROUP BY m.pair_id`)
-  const cost = db.get<{ base: number; candidate: number }>(sql`SELECT sum(u.micro) FILTER(WHERE r.arm='base') base,
- sum(u.micro) FILTER(WHERE r.arm='candidate') candidate FROM rsi_capsule_run r
- JOIN rsi_budget_reservation b ON b.run_id=r.id JOIN rsi_usage_link u USING(call_id) WHERE r.plan_id=${planID}`)
-  return !!cost && cost.base !== null && cost.candidate !== null && projectBenefit(members, cost) !== "insufficient"
+export function automaticProjectBenefit(db: Database.TxOrDb, planID: string, families: ReadonlySet<string>) {
+  // Aggregate each attempt before joining the plan. A run may have many
+  // billed calls, and a retried run still contributes its actual cost.
+  const members = db.all<FamilyResult>(sql`WITH attempts AS (
+    SELECT r.id,r.pair_id,r.arm,r.state,sum(u.micro) cost FROM rsi_capsule_run r
+    LEFT JOIN rsi_budget_reservation b ON b.run_id=r.id LEFT JOIN rsi_usage_link u USING(call_id)
+    WHERE r.plan_id=${planID} GROUP BY r.id
+  )
+  SELECT m.pair_id familyID,json_extract(m.context_ref,'$.bucket') bucket,m.repeats,
+    count(*) FILTER(WHERE r.arm='base' AND r.state='pass') base,
+    count(*) FILTER(WHERE r.arm='candidate' AND r.state='pass') candidate,
+    sum(r.cost) FILTER(WHERE r.arm='base') baseCost,
+    sum(r.cost) FILTER(WHERE r.arm='candidate') candidateCost
+  FROM rsi_plan_member m JOIN attempts r USING(pair_id)
+  WHERE m.plan_id=${planID} GROUP BY m.pair_id`)
+  return projectBenefit(members, families) !== "insufficient"
 }

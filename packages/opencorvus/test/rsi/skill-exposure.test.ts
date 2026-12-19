@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { publicationFamilies } from "../../src/rsi/generalization"
 import { intervention } from "../../src/rsi/skill-exposure"
 import type { FrozenPlan } from "../../src/rsi/evaluation-plan"
 
@@ -54,4 +55,20 @@ test("micro-tool intervention follows completed calls in both sample groups", ()
   expect(intervention(change, rows)).toEqual({ complete: false, families: new Set(["hot"]) })
   rows[3]!.evidence_ref = JSON.stringify({ microTools: [{ name: "count", present: true, calls: ["independent"] }] })
   expect(intervention(change, rows)).toEqual({ complete: true, families: new Set(["hot", "anchor_holdout"]) })
+})
+
+test("publication measures independent families that used the skill in every comparison", () => {
+  const tested = { ...plan, basis: { ...plan.basis, limits: { minEvidence: 20 } } } as FrozenPlan
+  const families = Array.from({ length: 21 }, (_, i) => String(i))
+  const rows = families.flatMap((familyID, i) => {
+    const bucket = i < 10 ? "hot" : "anchor_holdout"
+    return [1, 2, 3].flatMap((rep) =>
+      (["base", "candidate"] as const).map((arm) => ({
+        ...run(arm, bucket, rep, i !== 10 || rep !== 2),
+        pair_id: familyID,
+        context_ref: JSON.stringify({ bucket, familyID }),
+      })),
+    )
+  })
+  expect(publicationFamilies(tested, rows)).toEqual(new Set(families.filter((id) => id !== "10")))
 })

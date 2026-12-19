@@ -41,14 +41,26 @@ test("project automation separates measured quality and efficiency from neutral 
     base: 3,
     candidate: 3,
     repeats: 3,
+    baseCost: 100,
+    candidateCost: 100,
   }))
-  expect(projectBenefit(members, { base: 0, candidate: 0 })).toBe("insufficient")
-  expect(projectBenefit(members, { base: 100, candidate: 90 })).toBe("efficiency")
+  const families = new Set(members.map((m) => m.familyID))
+  expect(
+    projectBenefit(
+      members.map((m) => ({ ...m, baseCost: 0, candidateCost: 0 })),
+      families,
+    ),
+  ).toBe("insufficient")
+  const efficient = members.map((m) => ({ ...m, candidateCost: 90 }))
+  expect(projectBenefit(efficient, families)).toBe("efficiency")
   expect(
     projectBenefit(
       members.map((m, i) => ({ ...m, base: i >= 60 ? 0 : 3 })),
-      { base: 0, candidate: 0 },
+      families,
     ),
   ).toBe("quality")
-  expect(projectBenefit(members.slice(1), { base: 100, candidate: 50 })).toBe("insufficient")
+  expect(projectBenefit(efficient, new Set([...families].slice(1)))).toBe("insufficient")
+  const unrelated = { ...members[0]!, familyID: "other", baseCost: 10000, candidateCost: 0 }
+  expect(projectBenefit([...members, unrelated], families)).toBe("insufficient")
+  expect(projectBenefit([...members, unrelated], new Set([...families, "other"]))).toBe("efficiency")
 })

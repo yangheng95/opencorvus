@@ -1,4 +1,4 @@
-import { intervention } from "./skill-exposure"
+import { publicationFamilies } from "./generalization"
 import { EvaluationPlan } from "./evaluation-plan"
 import { sql, type Database } from "@/storage/db"
 import { RsiDomainError, type RsiDomainSchema } from "./types"
@@ -78,13 +78,14 @@ export namespace QualityDiversity {
    ORDER BY p.rowid DESC`)
     for (const row of plans) {
       const f: FrozenPlan = JSON.parse(row.frozen)
-      if (!intervention(f, EvaluationPlan.results(db, f.id)).complete) continue
+      const families = publicationFamilies(f, EvaluationPlan.results(db, f.id))
+      if (!families) continue
       const members = db.all<{ pair_id: string; revision_id: string; repeats: number; context_ref: string }>(
         sql`SELECT * FROM rsi_plan_member WHERE plan_id=${row.id} ORDER BY pair_id`,
       )
       if (!members.length || members.length !== f.capsuleRevisionIDs.length) continue
       const cohort = JSON.stringify([
-        members.map((m) => [m.revision_id, m.repeats]),
+        members.filter((m) => families.has(m.pair_id)).map((m) => [m.revision_id, m.repeats]),
         f.verifierRevision,
         f.modelProviderID,
         f.modelID,
@@ -112,6 +113,7 @@ export namespace QualityDiversity {
         continue
       const domains = new Map<string, BehaviorCell["domain"]>()
       for (const m of members) {
+        if (!families.has(m.pair_id)) continue
         const c: CapsuleRevision = JSON.parse(m.context_ref)
         domains.set(
           m.pair_id,
