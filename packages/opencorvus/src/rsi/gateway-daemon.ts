@@ -278,10 +278,7 @@ export namespace GatewayRsiDaemon {
         SELECT o.idem occurrenceID,coalesce(t.title,s.title) title,o.updated_ms time,
           json_extract(o.request,'$.kind') kind,json_extract(o.request,'$.terminalAssistantMessageID') delivery,
           json_extract(m.data,'$.agent') agent,
-          (SELECT json_extract(w.payload,'$.workspace.snapshotTreeOID') FROM session_event w
-            WHERE w.session_id=s.id AND w.kind='session_control' AND json_extract(w.payload,'$.control_kind')='rsi_workspace'
-              AND w.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq')
-              ORDER BY w.seq LIMIT 1) initialTree
+          json_extract(${EvalBank.initialWorkspace},'$.snapshotTreeOID') initialTree
         FROM rsi_operation o JOIN session s ON s.id=json_extract(o.request,'$.sessionID')
         JOIN message m ON m.session_id=s.id AND m.id=json_extract(o.request,'$.terminalAssistantMessageID')
         LEFT JOIN engine_task t ON t.id=json_extract(o.request,'$.taskID')

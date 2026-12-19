@@ -1,17 +1,40 @@
 import path from "node:path"
 import fs from "node:fs/promises"
 import { isDeepStrictEqual } from "node:util"
+import z from "zod"
 import type { VerifierSpec } from "../eval-bank"
 import { RsiDomainError } from "../types"
 
-// The Kernel keeps the expected artifacts. Candidate-supplied scripts are never checkers.
-export async function verifyWorkspace(root: string, spec: Extract<VerifierSpec, { kind: "workspace" }>) {
+type WorkspaceVerifier = Extract<VerifierSpec, { kind: "workspace" }>
+const relativeFile = z.string().refine((value) =>
+  !!value.trim() && !value.includes("\0") && !path.win32.parse(value).root &&
+  value.split(/[\\/]/).every((part) => part && part !== "." && part !== ".."),
+)
+const artifact = z.union([
+  z.object({ path: relativeFile, format: z.literal("text").optional(), content: z.string() }),
+  z.object({ path: relativeFile, format: z.literal("json"), content: z.json() }),
+])
+
+export function workspaceArtifacts(spec: WorkspaceVerifier) {
   if (spec.checkerID !== "artifact-content" || spec.checkerRevision !== "1" || !spec.expectedArtifactRefs.length)
     throw new RsiDomainError("invalid_oracle")
+  return spec.expectedArtifactRefs.map((ref) => {
+    let value: unknown
+    try {
+      value = JSON.parse(ref)
+    } catch {
+      throw new RsiDomainError("invalid_oracle")
+    }
+    const parsed = artifact.safeParse(value)
+    if (!parsed.success) throw new RsiDomainError("invalid_oracle")
+    return parsed.data
+  })
+}
+
+// The Kernel keeps the expected artifacts. Candidate-supplied scripts are never checkers.
+export async function verifyWorkspace(root: string, spec: WorkspaceVerifier) {
   const checks: { path: string; pass: boolean }[] = []
-  for (const ref of spec.expectedArtifactRefs) {
-    const expected = JSON.parse(ref)
-    if (typeof expected.path !== "string" || expected.content === undefined) throw new RsiDomainError("invalid_oracle")
+  for (const expected of workspaceArtifacts(spec)) {
     const file = path.resolve(root, expected.path)
     if (!file.startsWith(root + path.sep)) throw new RsiDomainError("invalid_oracle")
     try {

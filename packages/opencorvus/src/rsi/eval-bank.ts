@@ -1,4 +1,5 @@
 import { releaseRequirements } from "./operator-policy"
+import { verifyWorkspace, workspaceArtifacts } from "./verifiers/workspace"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
 import { RsiDomainError, rsiScopeKey, type RsiEvalBucket, type RsiScope } from "./types"
@@ -32,10 +33,21 @@ export interface CapsuleRevision {
 export interface ArtifactTransition {
   before: string
   after: FrozenWorkspace
-  failure: Awaited<ReturnType<typeof import("./verifiers/workspace").verifyWorkspace>>
-  success: Awaited<ReturnType<typeof import("./verifiers/workspace").verifyWorkspace>>
+  failure: Awaited<ReturnType<typeof verifyWorkspace>>
+  success: Awaited<ReturnType<typeof verifyWorkspace>>
 }
 export namespace EvalBank {
+  // The caller's observation is aliased as o. A task may finish on a later
+  // control ingress, after the requested artifact has already been written.
+  export const initialWorkspace = sql`(
+    SELECT json_extract(w.payload,'$.workspace') FROM session_event w
+    WHERE w.session_id=json_extract(o.request,'$.sessionID') AND w.kind='session_control'
+      AND json_extract(w.payload,'$.control_kind')='rsi_workspace'
+      AND w.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq')
+      AND (json_extract(o.request,'$.kind')!='session' OR w.ref_id=json_extract(o.request,'$.userMessageID'))
+    ORDER BY w.seq LIMIT 1
+  )`
+
   export function assign(db: Database.TxOrDb, id: string, bucket: RsiEvalBucket) {
     db.run(sql`INSERT INTO rsi_family(id,bucket) VALUES(${id},${bucket}) ON CONFLICT DO NOTHING`)
     const family = db.get<{ bucket: RsiEvalBucket }>(sql`SELECT bucket FROM rsi_family WHERE id=${id}`)!
@@ -45,9 +57,7 @@ export namespace EvalBank {
   export function validate(spec: VerifierSpec) {
     const valid =
       spec.kind === "workspace"
-        ? spec.checkerID &&
-          spec.checkerRevision &&
-          spec.expectedArtifactRefs.length &&
+        ? workspaceArtifacts(spec).length &&
           spec.failureRef &&
           spec.successRef &&
           spec.failureRef !== spec.successRef
@@ -70,29 +80,25 @@ export namespace EvalBank {
     signal: AbortSignal,
   ): Promise<ArtifactTransition | undefined> {
     const spec = request.verifier
+    validate(spec)
     if (spec.kind !== "workspace" || spec.proof !== "snapshot_transition") return
     const first = request.sourceOccurrenceIDs[0]!,
       last = request.sourceOccurrenceIDs.at(-1)!
     const source = Database.use((db) =>
       db.get<{ workspace: string; directory: string }>(sql`
-      SELECT json_extract(w.payload,'$.workspace') workspace,p.worktree directory FROM rsi_operation a
-      JOIN rsi_operation b ON b.scope_key=a.scope_key AND json_extract(a.request,'$.sessionID')=json_extract(b.request,'$.sessionID')
-      JOIN project p ON a.scope_key='project:'||p.id
-      JOIN session_event w ON w.session_id=json_extract(a.request,'$.sessionID')
-        AND w.seq BETWEEN json_extract(a.result,'$.from_seq') AND json_extract(a.result,'$.through_seq')
-        AND json_extract(w.payload,'$.control_kind')='rsi_workspace'
-      WHERE a.kind='observe' AND b.kind='observe' AND a.idem=${first} AND b.idem=${last}
-        AND (${key}='global' OR a.scope_key=${key}) AND p.replay_run_id IS NULL
-        AND json_extract(w.payload,'$.workspace.snapshotTreeOID')=${spec.failureRef}
+      SELECT ${initialWorkspace} workspace,p.worktree directory FROM rsi_operation o
+      JOIN rsi_operation b ON b.scope_key=o.scope_key AND json_extract(o.request,'$.sessionID')=json_extract(b.request,'$.sessionID')
+      JOIN project p ON o.scope_key='project:'||p.id
+      WHERE o.kind='observe' AND b.kind='observe' AND o.idem=${first} AND b.idem=${last}
+        AND (${key}='global' OR o.scope_key=${key}) AND p.replay_run_id IS NULL
         AND json_extract(b.request,'$.terminalAssistantMessageID')=${spec.successRef}
-        AND json_extract(b.result,'$.terminal') IN ('completed','accepted','resolved')
-      ORDER BY w.seq LIMIT 1`),
+        AND json_extract(b.result,'$.terminal') IN ('completed','accepted','resolved')`),
     )
-    if (!source) throw new RsiDomainError("invalid_oracle")
-    const [{ Snapshot }, { runWithIndependentProjectIdentity }, { verifyWorkspace }] = await Promise.all([
+    const before: FrozenWorkspace | undefined = source?.workspace && JSON.parse(source.workspace)
+    if (!source || !before || before.snapshotTreeOID !== spec.failureRef) throw new RsiDomainError("invalid_oracle")
+    const [{ Snapshot }, { runWithIndependentProjectIdentity }] = await Promise.all([
       import("@/snapshot"),
       import("@/project/independent-project-owner"),
-      import("./verifiers/workspace"),
     ])
     return runWithIndependentProjectIdentity({
       directory: source.directory,
@@ -106,7 +112,7 @@ export namespace EvalBank {
             await workspace.dispose()
           }
         }
-        const failure = await check(JSON.parse(source.workspace))
+        const failure = await check(before)
         const success = await check(after)
         if (failure.pass || !success.pass) throw new RsiDomainError("invalid_oracle")
         return { before: spec.failureRef, after, failure, success }
@@ -145,10 +151,7 @@ export namespace EvalBank {
       }>(sql`
     SELECT s.id session,u.id input,json_extract(o.request,'$.kind') kind,json_extract(o.request,'$.taskID') taskID,json_extract(o.request,'$.terminalAssistantMessageID') terminal,json_extract(u.data,'$.agent') agent,json_extract(p.payload,'$.model_family') family,
       json_extract(o.result,'$.from_seq') start,json_extract(o.result,'$.through_seq') end,
-      (SELECT json_extract(w.payload,'$.workspace') FROM session_event w WHERE w.session_id=s.id AND w.kind='session_control' AND (w.ref_id=u.id OR (json_extract(o.request,'$.kind')='task' AND EXISTS
-        (SELECT 1 FROM message control WHERE control.session_id=s.id AND control.id=w.ref_id AND
-        json_extract(control.data,'$.extra.orchestrator_control_ingress.ingress_id')=json_extract(o.request,'$.ingressID'))))
-        AND json_extract(w.payload,'$.control_kind')='rsi_workspace' AND w.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq') ORDER BY w.seq LIMIT 1) workspace
+      ${initialWorkspace} workspace
     FROM rsi_operation o JOIN session s ON s.id=json_extract(o.request,'$.sessionID')
     JOIN session_event user_event ON user_event.session_id=s.id AND user_event.kind='user_input'
       AND user_event.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq')
@@ -301,19 +304,7 @@ export namespace EvalBank {
     const goal = (spec: VerifierSpec) => {
       if (spec.kind === "micro_tool") return [spec.kind, spec.toolID]
       if (spec.kind === "multi_turn_rubric") return [spec.kind, spec.rubricID]
-      return [
-        spec.kind,
-        spec.checkerID,
-        ...spec.expectedArtifactRefs
-          .map((ref) => {
-            try {
-              return JSON.parse(ref).path
-            } catch {
-              return ref
-            }
-          })
-          .sort(),
-      ]
+      return [spec.kind, spec.checkerID, ...workspaceArtifacts(spec).map((file) => file.path).sort()]
     }
     const intent = normalized(input.turns)
     const target = JSON.stringify(goal(input.verifier))

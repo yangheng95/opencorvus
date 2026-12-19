@@ -2,6 +2,8 @@ import { test, expect } from "bun:test"
 import { Database, sql } from "../../src/storage/db"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionEventLog } from "../../src/session/event-log"
+import { EvalBank } from "../../src/rsi/eval-bank"
 import { settleOccurrence, type RuntimeOccurrence } from "../../src/rsi/occurrence"
 import { FrictionCollector } from "../../src/rsi/friction-collector"
 import { rsiProject } from "./project"
@@ -52,6 +54,49 @@ test("overlapping terminal observers retain two ingress dispositions and one par
     },
   })
 })
+test("task replay starts at the first snapshot in each settled interval across control handoffs", async () => {
+  await using project = await rsiProject("control handoffs")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const task = await Session.create({ kind: "root" })
+      const other = await Session.create({ kind: "root" })
+      const capture = (sessionID: string, refID: string, snapshotTreeOID: string) =>
+        SessionEventLog.append({
+          sessionID,
+          kind: "session_control",
+          refID,
+          payload: { control_kind: "rsi_workspace", workspace: { snapshotTreeOID } },
+        })
+      const settle = (ingressID: string) =>
+        Database.immediateTransaction((db) =>
+          settleOccurrence(db, {
+            projectID: Instance.project.id,
+            kind: "task",
+            taskID: "square",
+            sessionID: task.id,
+            ingressID,
+            dispositionID: "resolved-" + ingressID,
+            terminal: "resolved",
+          }),
+        )
+      capture(other.id, "parallel", "unrelated")
+      capture(task.id, "request", "initial")
+      capture(task.id, "inspection", "edited")
+      capture(task.id, "delivery", "published")
+      const first = settle("delivery")
+      capture(task.id, "followup", "revised")
+      capture(task.id, "review", "verified")
+      const second = settle("review")
+      const trees = Database.use((db) =>
+        db.all(sql`SELECT json_extract(${EvalBank.initialWorkspace},'$.snapshotTreeOID') tree
+          FROM rsi_operation o WHERE o.id IN (${first},${second}) ORDER BY o.rowid`),
+      )
+      expect(trees).toEqual([{ tree: "initial" }, { tree: "revised" }])
+    },
+  })
+}, 30000)
+
 test("same-target failure, repair and verification give structural recovery", () => {
   const row = { part: "1", tool: "bash", target: "check", result: "failure", ok: false, seq: 1 }
   expect(

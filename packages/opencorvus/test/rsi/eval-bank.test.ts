@@ -1,7 +1,13 @@
 import { gradeRubric } from "../../src/rsi/verifiers/rubric"
 import { test, expect } from "bun:test"
-import { EvalBank } from "../../src/rsi/eval-bank"
+import { EvalBank, type VerifierSpec } from "../../src/rsi/eval-bank"
 import { Database } from "../../src/storage/db"
+import { verifyWorkspace } from "../../src/rsi/verifiers/workspace"
+import { domainError } from "../../src/rsi/types"
+import { memoryDirectory } from "../fixture/memory"
+import path from "node:path"
+import fs from "node:fs/promises"
+
 test("exposed family stays in development", () => {
   Database.immediateTransaction((db) => {
     const id = crypto.randomUUID()
@@ -15,11 +21,52 @@ test("a workspace verifier must prove distinct failure and success", () => {
       kind: "workspace",
       checkerID: "artifact-content",
       checkerRevision: "1",
-      expectedArtifactRefs: ["output"],
+      expectedArtifactRefs: [JSON.stringify({ path: "output", content: "ready" })],
       failureRef: "a",
       successRef: "a",
     }),
   ).toThrow("invalid_oracle")
+})
+
+test("workspace registration and replay agree on malformed artifact errors", async () => {
+  await using project = await memoryDirectory()
+  const spec = {
+    kind: "workspace", checkerID: "artifact-content", checkerRevision: "1",
+    failureRef: "before", successRef: "after",
+  } as const
+  for (const ref of [
+    "{",
+    "null",
+    JSON.stringify({ path: "answer", format: "yaml", content: "ready" }),
+    JSON.stringify({ path: "answer", format: "text", content: 2 }),
+    JSON.stringify({ path: "../answer", content: "ready" }),
+    JSON.stringify({ path: path.join(project.path, "answer"), content: "ready" }),
+  ]) {
+    const verifier = { ...spec, expectedArtifactRefs: [ref] }
+    const failure = await verifyWorkspace(project.path, verifier).catch(domainError)
+    expect(failure).toMatchObject({ code: "invalid_oracle", status: 422 })
+    expect(() => EvalBank.validate(verifier)).toThrow("invalid_oracle")
+  }
+})
+
+test("workspace replay compares text exactly and checks structured data independently of key order", async () => {
+  await using project = await memoryDirectory()
+  await fs.writeFile(path.join(project.path, "note.txt"), "ready\n")
+  await fs.writeFile(path.join(project.path, "summary.json"), '{"b":2,"a":1}')
+  const verifier: VerifierSpec = {
+    kind: "workspace", checkerID: "artifact-content", checkerRevision: "1",
+    failureRef: "before", successRef: "after",
+    expectedArtifactRefs: [
+      JSON.stringify({ path: "note.txt", format: "text", content: "ready\n" }),
+      JSON.stringify({ path: "summary.json", format: "json", content: { a: 1, b: 2 } }),
+    ],
+  }
+  EvalBank.validate(verifier)
+  expect(await verifyWorkspace(project.path, verifier)).toMatchObject({ pass: true })
+  await fs.writeFile(path.join(project.path, "summary.json"), "{")
+  expect((await verifyWorkspace(project.path, verifier)).checks).toEqual([
+    { path: "note.txt", pass: true }, { path: "summary.json", pass: false },
+  ])
 })
 
 test("rubric citations resolve against the particular replay and its registered criteria", () => {
