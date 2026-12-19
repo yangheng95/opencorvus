@@ -2,7 +2,7 @@ import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
 import { SystemPrompt } from "../../src/session/system"
 import { memoryDirectory, memorySession } from "../../src/memory/global-source"
 import { GlobalUserMemory } from "../../src/memory/global-user-memory"
-import { rsiProject } from "./project"
+import { recordReplayPrefixes, rsiProject } from "./project"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { Question } from "../../src/question"
@@ -14,9 +14,10 @@ import { Database, sql } from "../../src/storage/db"
 import { EvalBank } from "../../src/rsi/eval-bank"
 import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
 import { RsiRecovery } from "../../src/rsi/recovery"
+import { ReplayHarness } from "../../src/rsi/replay-harness"
 import { RsiOperationStore, withRsiLease } from "../../src/rsi/operation-store"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
-import type { ScopeRef } from "../../src/rsi/types"
+import { RsiDomainError, type ScopeRef } from "../../src/rsi/types"
 
 const freeQuote = {
   providerID: "p",
@@ -210,6 +211,66 @@ test("an unanswered offline clarification stops qualification as insufficient an
   ])
 })
 
+test("interrupted replay receipts retain cache measurements from the root and workers of that attempt", async () => {
+  const plan = await seal()
+  const [first, second] = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  const worker = Database.immediateTransaction((db) => {
+    const [, child] = recordReplayPrefixes(db, first!.id, [prefix("lead", 0.9), prefix("worker", 0), prefix("reviewer", null)])
+    recordReplayPrefixes(db, second!.id, [prefix("lead", 0.25)])
+    db.run(sql`INSERT INTO message(id,session_id,time_created,time_updated,data)
+      VALUES('clarify',${child!},1,1,'{"role":"assistant","time":{"created":1},"author":"work","agent":"work"}')`)
+    db.run(sql`INSERT INTO tool_part_request(id,message_id,data,time_created)
+      VALUES('ask','clarify','{"type":"tool-request","tool":"question","callID":"q","input":{},"time":{"start":2}}',2)`)
+    db.run(sql`INSERT INTO tool_part_outcome(id,request_part_id,data,time_created)
+      VALUES('unanswered','ask','{"outcome":"failed","failure":{"kind":"tool-execution","name":"QuestionUnavailableError","message":"Unavailable"},"time":{"end":3}}',3)`)
+    return child
+  })
+  const state = await execute(plan, new AbortController().signal, async (_, run) => {
+    const question = Database.use((db) => ReplayHarness.unavailableInput(db, run.id))
+    return question
+      ? { result: "infra", reason: EvaluationPlan.inputUnavailable, verificationRef: question }
+      : { result: "pass" }
+  })
+  expect(state).toBe("insufficient")
+  Database.close()
+  const runs = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  expect(JSON.parse(runs[0]!.evidence_ref!)).toMatchObject({
+    reason: EvaluationPlan.inputUnavailable,
+    verificationRef: { sessionID: worker, requestID: "ask", outcomeID: "unanswered" },
+    prefixes: [
+      { agent: "lead", cacheRatio: 0.9 },
+      { agent: "worker", cacheRatio: 0 },
+      { agent: "reviewer", cacheRatio: null },
+    ],
+  })
+  expect(JSON.parse(runs[1]!.evidence_ref!)).toMatchObject({
+    result: "pass",
+    prefixes: [{ agent: "lead", cacheRatio: 0.25 }],
+  })
+  expect(EvaluationPlan.reports(runs, state).slice(0, 2)).toEqual(
+    Array(2).fill({ total: 0, passed: 0, plannedTotal: 3, infraErrorCount: 0, aborted: false, rate: null }),
+  )
+}, 30000)
+
+function prefix(agent: string, cacheRatio: number | null) {
+  return { agent, cacheRatio, totalPrefixTokens: 100, usableContextTokens: 8000, systemTokens: 80, toolSchemaTokens: 20 }
+}
+
+test("reports match the final attempts by family and repetition when only one arm needs clarification", async () => {
+  const plan = await seal()
+  const state = await execute(plan, new AbortController().signal, async (_, r) => {
+    if (r.arm === "base" && r.rep === 1 && r.attempt === 1) return { result: "infra", retryable: true }
+    if (r.arm === "base" && r.rep === 3) return { result: "infra", reason: EvaluationPlan.inputUnavailable }
+    return { result: r.arm === "candidate" && r.rep === 2 ? "fail" : "pass" }
+  })
+  expect(state).toBe("insufficient")
+  const runs = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  expect(EvaluationPlan.reports(runs, state).slice(0, 2)).toEqual([
+    { total: 1, passed: 1, plannedTotal: 3, infraErrorCount: 0, aborted: false, rate: 1 },
+    { total: 1, passed: 0, plannedTotal: 3, infraErrorCount: 0, aborted: false, rate: 0 },
+  ])
+})
+
 test("a reproducible failed check with a proven transition retains all six failures", async () => {
   const plan = await seal(true)
   expect(
@@ -239,6 +300,7 @@ test("cancellation retains the billed run", async () => {
   const plan = await seal(),
     controller = new AbortController()
   const state = await execute(plan, controller.signal, async (_, row) => {
+    Database.immediateTransaction((db) => recordReplayPrefixes(db, row.id, [prefix("worker", 0.75)]))
     Database.immediateTransaction((db) =>
       db.run(sql`INSERT INTO rsi_budget_reservation(call_id,op_id,run_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
     VALUES(${row.id},${plan.operationID},${row.id},'start',1,'2026-12-19',17,'{}','opening',1,1)`),
@@ -247,7 +309,9 @@ test("cancellation retains the billed run", async () => {
     return { result: "pass" }
   })
   expect(state).toBe("cancelled")
-  expect(Database.use((db) => JSON.parse(EvaluationPlan.results(db, plan.id)[0]!.evidence_ref!).costMicro)).toBe(17)
+  expect(Database.use((db) => JSON.parse(EvaluationPlan.results(db, plan.id)[0]!.evidence_ref!))).toMatchObject({
+    costMicro: 17, result: "cancelled", prefixes: [prefix("worker", 0.75)],
+  })
   const { runs } = RsiOperationStore.details(plan.operationID)
   expect(runs.map((r) => r.state)).toEqual(["cancelled", ...Array(5).fill("not_started")])
 })
@@ -286,6 +350,24 @@ test("a durable cancellation fences other workers and retry attempts", async () 
   expect(rows.filter((row) => row.evidence_ref)).toHaveLength(1)
   expect(rows.map((row) => [row.attempt, row.state])).toEqual(Array(6).fill([1, "cancelled"]))
 })
+test("operation interruption settles cache evidence only for started attempts", async () => {
+  const plan = await seal()
+  Database.immediateTransaction((db) => {
+    const [run] = EvaluationPlan.results(db, plan.id)
+    db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${plan.id}`)
+    db.run(sql`UPDATE rsi_capsule_run SET state='running',started_ms=1 WHERE id=${run!.id}`)
+    recordReplayPrefixes(db, run!.id, [prefix("lead", 0.72)])
+    const op = RsiOperationStore.row(db, plan.operationID)
+    RsiOperationStore.interrupt(db, op, new RsiDomainError("operation_interrupted"))
+  })
+  Database.close()
+  const [run] = Database.use((db) => EvaluationPlan.results(db, plan.id))
+  expect(JSON.parse(run!.evidence_ref!)).toMatchObject({
+    result: "infra", reason: "operation_interrupted", prefixes: [prefix("lead", 0.72)],
+  })
+  const details = RsiOperationStore.details(plan.operationID)
+  expect(details.runs.map((r) => r.state)).toEqual(["infra", ...Array(5).fill("not_started")])
+})
 test("paired runs overlap within the frozen plan limit", async () => {
   const plan = await seal()
   let active = 0,
@@ -305,6 +387,7 @@ test("qualification recovery retains the frozen revision and charges and retries
     db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${plan.id}`)
     const row = EvaluationPlan.results(db, plan.id)[0]!
     db.run(sql`UPDATE rsi_capsule_run SET state='running',started_ms=1 WHERE id=${row.id}`)
+    recordReplayPrefixes(db, row.id, [prefix("worker", 0.8)])
     db.run(sql`INSERT INTO rsi_budget_reservation(call_id,op_id,run_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
       VALUES(${row.id},${plan.operationID},${row.id},'start',1,'2026-12-19',17,'{}','opening',1,1)`)
     return row
@@ -322,7 +405,9 @@ test("qualification recovery retains the frozen revision and charges and retries
   const receipt = Database.use((db) =>
     db.get<{ evidence_ref: string }>(sql`SELECT evidence_ref FROM rsi_capsule_run WHERE id=${interrupted.id}`),
   )
-  expect(JSON.parse(receipt!.evidence_ref)).toMatchObject({ reason: "operation_interrupted", costMicro: 17 })
+  expect(JSON.parse(receipt!.evidence_ref)).toMatchObject({
+    reason: "operation_interrupted", costMicro: 17, prefixes: [prefix("worker", 0.8)],
+  })
 })
 
 test("a completed run reconciles zero-quoted disconnects without consuming its sibling's calls", async () => {

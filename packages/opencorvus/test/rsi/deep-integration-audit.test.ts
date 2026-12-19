@@ -55,8 +55,8 @@ import { createGenomeMicroToolInfo, RsiGenomeMicroToolExtension } from "../../sr
 import { ExtensionHost } from "../../src/runtime/extension-host"
 import { SkillCrystallizer } from "../../src/rsi/skill-crystallizer"
 import { FrictionCollector } from "../../src/rsi/friction-collector"
-import { RsiEvaluator, verifierRevision } from "../../src/rsi/evaluator"
-import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
+import { RsiEvaluator } from "../../src/rsi/evaluator"
+import { EvaluationPlan, verifierRevision, type FrozenPlan } from "../../src/rsi/evaluation-plan"
 import { type GenerationBasis, prepareCandidate } from "../../src/rsi/generation-basis"
 import { EvalBank } from "../../src/rsi/eval-bank"
 import { evolutionPolicy } from "../../src/rsi/operator-policy"
@@ -907,6 +907,21 @@ test("review history distinguishes an operator decline from insufficient evidenc
   })
 }, 60000)
 
+for (const path of ["recovery", "approval"]) {
+  test("review " + path + " releases a staged plan measured by a different verifier", async () => {
+    const { plan, denied, save } = await publication()
+    plan.verifierRevision = "obsolete"
+    save()
+    if (path === "approval") await denied()
+    else {
+      Database.close()
+      await RsiRecovery.collectRecoverable()
+    }
+    expect(Store.get(plan.operationID)).toMatchObject({ state: "superseded", reasonCode: "staged_superseded" })
+    expect(Repo.getPointerSync("global")).toMatchObject({ deployment: plan.basis.deploymentBase, stagedOperationID: null })
+  }, 60000)
+}
+
 test("review recovery schedules the first evidence expiry and releases a retired review once", async () => {
   const { plan } = await publication()
   const deadline = Date.now() + 60_000
@@ -939,7 +954,6 @@ test("J1 sealed eligibility, identity, module, budget, arm, membership and recei
     "modelID",
     "apiModelID",
     "runtimeProfileID",
-    "verifierRevision",
     "candidateTreeOID",
   ] as const) {
     const prior = plan[key]

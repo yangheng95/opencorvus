@@ -6,7 +6,7 @@ import { Database, sql } from "@/storage/db"
 import { runtimeProfileID } from "@/snapshot/materialize"
 import type { MetaEvaluationPlan } from "./meta-evaluation"
 import { EvalBank } from "./eval-bank"
-import { EvaluationPlan, type FrozenPlan, type Arm } from "./evaluation-plan"
+import { EvaluationPlan, verifierRevision, type FrozenPlan } from "./evaluation-plan"
 import { ReplayHarness } from "./replay-harness"
 import { EffectiveGenome } from "./effective-genome"
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
@@ -15,7 +15,6 @@ import type { OperationContext } from "./operation-store"
 import { pointer } from "./operator-policy"
 import { RsiDomainError } from "./types"
 
-export const verifierRevision = "5"
 type Tree = ReadonlyMap<string, string>
 export namespace RsiEvaluator {
   export async function evaluateGeneration(
@@ -148,21 +147,7 @@ export namespace RsiEvaluator {
         )
       }))
     const rows = Database.use((db) => EvaluationPlan.results(db, plan.id))
-    const reports = [true, false].flatMap((development) =>
-      (["base", "candidate"] as Arm[]).map((arm) => {
-        const group = rows.filter((r) => r.arm === arm && (JSON.parse(r.context_ref).bucket === "hot") === development)
-        const completed = group.filter((r) => r.state === "pass" || r.state === "fail"),
-          passed = group.filter((r) => r.state === "pass").length
-        return {
-          total: completed.length,
-          passed,
-          plannedTotal: group.length,
-          infraErrorCount: group.filter((r) => r.state === "infra").length,
-          aborted: state === "cancelled",
-          rate: group.length ? passed / group.length : null,
-        }
-      }),
-    )
+    const reports = EvaluationPlan.reports(rows, state)
     let reason: string | undefined
     if (plan.purpose === "qualification" && state === "passed" && rows.every((r) => r.state === "fail"))
       reason = "stable_failure_sample"

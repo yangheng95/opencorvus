@@ -11,7 +11,7 @@ import { decisionLimits, KernelLimits } from "./kernel-limits"
 import { GenomeRepository } from "./genome-repo"
 import { GenomeTreeCache } from "./tree-cache"
 import { runtimeProfileID } from "@/snapshot/materialize"
-import { verifierRevision } from "./evaluator"
+import { verifierRevision } from "./evaluation-plan"
 import { EffectiveGenome } from "./effective-genome"
 import { EXPERT_SQUAD_V2_AUTHORING_CONTRACT_GUIDE } from "./expert-squad-genome"
 

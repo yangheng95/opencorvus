@@ -15,7 +15,7 @@ import { RsiConversation } from "./conversation"
 import { projectRsiOperation } from "./operation-view"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
 import { daemonLimits } from "./kernel-limits"
-import { EvaluationPlan } from "./evaluation-plan"
+import { EvaluationPlan, verifierRevision } from "./evaluation-plan"
 import { admitWindow } from "./trace-projection"
 import { assertDeployment } from "./operator-policy"
 import {
@@ -348,7 +348,8 @@ export namespace RsiOperationStore {
   // to a replacement revision, even if the family itself stays eligible.
   export function reconcileStagedReview(db: Database.TxOrDb, key: string, now: number) {
     const review = db.get<{ id: string; deadline: number }>(sql`
-      SELECT o.id,min(CASE WHEN r.state='eligible' AND r.scope_key=o.scope_key THEN r.expires_ms ELSE 0 END) deadline
+      SELECT o.id,min(CASE WHEN r.state='eligible' AND r.scope_key=o.scope_key
+        AND json_extract(p.frozen,'$.verifierRevision')=${verifierRevision} THEN r.expires_ms ELSE 0 END) deadline
       FROM rsi_operation o JOIN rsi_evaluation_plan p ON p.op_id=o.id
         AND (p.id=json_extract(o.result,'$.replayPlanID') OR p.purpose='meta')
       JOIN rsi_plan_member m ON m.plan_id=p.id
@@ -378,18 +379,25 @@ export namespace RsiOperationStore {
     const bill = RsiBudgetLedger.reconcile(db, op.id)
     const cancelled = op.state === "cancelling"
     const outcome = cancelled ? "cancelled" : "infra"
-    db.run(
-      sql`UPDATE rsi_capsule_run SET state=${outcome},ended_ms=${Date.now()} WHERE plan_id IN (SELECT id FROM rsi_evaluation_plan WHERE op_id=${op.id}) AND state IN ('queued','running')`,
-    )
-    db.run(
-      sql`UPDATE rsi_evaluation_plan SET state=${outcome} WHERE op_id=${op.id} AND state IN ('sealed','running','draining')`,
-    )
     const reason =
       bill.cost > 0 && RsiBudgetLedger.overrun(db, op.scope_key)
         ? "quote_overrun"
         : cancelled
           ? "cancelled"
           : domainError(error).code
+    const running = db.all<{ id: string }>(sql`
+      SELECT r.id FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id
+      WHERE p.op_id=${op.id} AND r.state='running'`)
+    for (const run of running) {
+      const cost = RsiBudgetLedger.totals(db, { runID: run.id }).cost
+      EvaluationPlan.recordAttempt(db, run.id, { result: outcome, reason }, cost)
+    }
+    db.run(
+      sql`UPDATE rsi_capsule_run SET state=${outcome},ended_ms=${Date.now()} WHERE plan_id IN (SELECT id FROM rsi_evaluation_plan WHERE op_id=${op.id}) AND state='queued'`,
+    )
+    db.run(
+      sql`UPDATE rsi_evaluation_plan SET state=${outcome} WHERE op_id=${op.id} AND state IN ('sealed','running','draining')`,
+    )
     if (bill.blocking) {
       RsiConversation.settleStreamingInTransaction(db, op.id, "error", op.correlation_id)
       RsiConversation.notifyStateInTransaction(db, op.correlation_id)

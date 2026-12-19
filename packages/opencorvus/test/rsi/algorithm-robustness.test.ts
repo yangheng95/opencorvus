@@ -5,8 +5,8 @@ import { Database, sql } from "../../src/storage/db"
 import { runtimeProfileID } from "../../src/snapshot/materialize"
 import { EffectiveGenome } from "../../src/rsi/effective-genome"
 import { EvalBank } from "../../src/rsi/eval-bank"
-import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
-import { RsiEvaluator, verifierRevision } from "../../src/rsi/evaluator"
+import { EvaluationPlan, verifierRevision, type FrozenPlan } from "../../src/rsi/evaluation-plan"
+import { RsiEvaluator } from "../../src/rsi/evaluator"
 import { RsiEvolutionEngine } from "../../src/rsi/evolution-engine"
 import { FrictionCollector } from "../../src/rsi/friction-collector"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
@@ -19,6 +19,7 @@ import { RsiOperationStore as Store, withRsiLease } from "../../src/rsi/operatio
 import { evolutionPolicy } from "../../src/rsi/operator-policy"
 import { QualityDiversity, ucbScore } from "../../src/rsi/quality-diversity"
 import { ReplayHarness } from "../../src/rsi/replay-harness"
+import { recordReplayPrefixes } from "./project"
 import { RsiActivationTable, RsiFrictionEventTable, RsiOperationTable as Ops } from "../../src/rsi/rsi.sql"
 import { RsiRuntimeCurator } from "../../src/rsi/runtime-curator"
 import { RsiRuntimeHealth as Health } from "../../src/rsi/runtime-health"
@@ -692,10 +693,10 @@ test("A9 a rejected first successor consumes its opportunity and preserves both 
     hypothesis: "Verify reports before delivery",
     edits: [{ path: "prompts/system.txt", content: "Review each artifact in reporting phase " + ++version }],
   }))
-  const replay = spyOn(ReplayHarness, "run").mockImplementation(async (plan, row) => ({
-    result: plan.generation === 2 && row.arm === "base" ? "fail" : "pass",
-    prefixes,
-  }))
+  const replay = spyOn(ReplayHarness, "run").mockImplementation(async (plan, row) => {
+    Database.immediateTransaction((db) => recordReplayPrefixes(db, row.id, prefixes))
+    return { result: plan.generation === 2 && row.arm === "base" ? "fail" : "pass" }
+  })
   try {
     const report = await withRsiLease("operation", op.id, async (operationFence) => {
       Database.immediateTransaction((db) => {

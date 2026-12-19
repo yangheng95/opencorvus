@@ -3,7 +3,7 @@ import { RsiBudgetLedger as Ledger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
 import { EvalBank } from "./eval-bank"
 import { RsiEvaluator } from "./evaluator"
-import type { FrozenPlan } from "./evaluation-plan"
+import { verifierRevision, type FrozenPlan } from "./evaluation-plan"
 import { RsiEvolutionEngine } from "./evolution-engine"
 import { prepareCandidate, type GenerationBasis, type Proposal } from "./generation-basis"
 import { computeChangedAssets, createGitCommitPlumbing, gitTreeOID } from "./genome-repo"
@@ -300,6 +300,7 @@ export function metaQualified(db: Database.TxOrDb, basis: GenerationBasis) {
       const { meta, generation, baseTreeOID, candidateTreeOID } = history[i]!
       const previous = history[i - 1]
       return (
+        history[i]!.verifierRevision === verifierRevision &&
         generation === i + 1 &&
         meta?.metaCandidate.treeOID === basis.candidateTreeOID &&
         meta.operationID === basis.operationID &&

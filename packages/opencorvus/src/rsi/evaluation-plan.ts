@@ -8,6 +8,7 @@ import { RsiDomainError } from "./types"
 import type { GenerationBasis } from "./generation-basis"
 import { InvariantVerifier, type PrefixMeasurement } from "./invariant-verifier"
 
+export const verifierRevision = "6"
 export type RunResult = "pass" | "fail" | "infra" | "budget" | "timeout" | "cancelled"
 export type PlanOutcome = "passed" | "regressed" | "insufficient" | "flaky" | Exclude<RunResult, "pass" | "fail">
 export type Arm = "base" | "candidate"
@@ -60,6 +61,31 @@ export interface ReplayReceipt {
 }
 export namespace EvaluationPlan {
   export const inputUnavailable = "replay_input_unavailable"
+
+  // Ownership follows the isolated attempt, including every delegated task.
+  export function sessionIDs(runID: string) {
+    return sql`SELECT id FROM session WHERE project_id IN (SELECT id FROM project WHERE replay_run_id=${runID})`
+  }
+
+  export function prefixMeasurements(db: Database.TxOrDb, runID: string) {
+    return db
+      .all<{ payload: string }>(sql`
+        SELECT payload FROM session_event WHERE session_id IN (${sessionIDs(runID)})
+          AND kind='session_control' AND json_extract(payload,'$.control_kind')='rsi_prefix'
+        ORDER BY time_created,session_id,seq`)
+      .map(({ payload }) => JSON.parse(payload) as PrefixMeasurement)
+  }
+
+  export function recordAttempt(db: Database.TxOrDb, runID: string, receipt: ReplayReceipt, costMicro: number) {
+    const prefixes = prefixMeasurements(db, runID)
+    const saved = db.get<{ planID: string }>(sql`
+      UPDATE rsi_capsule_run SET state=${receipt.result},ended_ms=${Date.now()},
+        evidence_ref=${JSON.stringify({ ...receipt, prefixes, costMicro })}
+      WHERE id=${runID} AND state='running' RETURNING plan_id planID`)
+    if (!saved) throw new RsiDomainError("evaluation_incomplete")
+    db.run(sql`INSERT INTO rsi_evidence_edge(op_id,src,rel,dst) SELECT op_id,id,'run',${runID}
+      FROM rsi_evaluation_plan WHERE id=${saved.planID}`)
+  }
 
   export function repetitions(plan: Pick<FrozenPlan, "purpose" | "basis">, capsule: CapsuleRevision) {
     return plan.basis.effectiveTier >= 3 || plan.purpose === "meta" || capsule.state === "quarantined"
@@ -148,6 +174,38 @@ export namespace EvaluationPlan {
       }
     }
   }
+  function needsInput(row: Run) {
+    return row.state === "infra" && !!row.evidence_ref && JSON.parse(row.evidence_ref).reason === inputUnavailable
+  }
+
+  export function reports(rows: ReturnType<typeof results>, state: PlanOutcome) {
+    // A sibling may have finished before an interruption. Keep the receipt
+    // and charges, but compare only the same repetitions on both sides.
+    const paired = new Set<Run>()
+    for (const { group } of comparisons(rows)) {
+      for (const pair of Map.groupBy(group, (r) => r.rep).values()) {
+        if (pair.length !== 2 || pair[0]!.arm === pair[1]!.arm) continue
+        if (pair.every((r) => r.state === "pass" || r.state === "fail")) {
+          for (const row of pair) paired.add(row)
+        }
+      }
+    }
+    return [true, false].flatMap((development) =>
+      (["base", "candidate"] as const).map((arm) => {
+        const group = rows.filter((r) => r.arm === arm && (JSON.parse(r.context_ref).bucket === "hot") === development)
+        const scored = group.filter((r) => paired.has(r))
+        const passed = scored.filter((r) => r.state === "pass").length
+        return {
+          total: scored.length,
+          passed,
+          plannedTotal: group.length,
+          infraErrorCount: group.filter((r) => r.started_ms != null && r.state === "infra" && !needsInput(r)).length,
+          aborted: state === "cancelled",
+          rate: scored.length ? passed / scored.length : null,
+        }
+      }),
+    )
+  }
   export function outcome(db: Database.TxOrDb, plan: FrozenPlan, forced?: PlanOutcome): PlanOutcome {
     const rows = results(db, plan.id)
     for (const state of ["cancelled", "timeout", "budget"] as const)
@@ -155,9 +213,7 @@ export namespace EvaluationPlan {
     // Queued slots inherit the stop state but have no attempt or receipt.
     const interrupted = rows.filter((r) => r.state === "infra" && r.started_ms != null)
     if (forced === "infra" || interrupted.length) {
-      const missingInput = interrupted.every(
-        (r) => r.evidence_ref && JSON.parse(r.evidence_ref).reason === inputUnavailable,
-      )
+      const missingInput = interrupted.every(needsInput)
       return interrupted.length && missingInput ? "insufficient" : "infra"
     }
     const expected = db.get<{ n: number }>(
@@ -330,10 +386,7 @@ export namespace EvaluationPlan {
           const bill = RsiBudgetLedger.reconcile(db, plan.operationID, row.id)
           if (bill.blocking && ["pass", "fail"].includes(receipt.result))
             receipt = { ...receipt, result: "infra", reason: "unsettled_usage" }
-          db.run(
-            sql`UPDATE rsi_capsule_run SET state=${receipt.result},ended_ms=${Date.now()},evidence_ref=${JSON.stringify({ ...receipt, costMicro: bill.cost })} WHERE id=${row.id}`,
-          )
-          db.run(sql`INSERT INTO rsi_evidence_edge VALUES(${plan.operationID},${id},'run',${row.id})`)
+          recordAttempt(db, row.id, receipt, bill.cost)
           if (
             receipt.reason === "workspace_unreproducible" ||
             (plan.purpose === "qualification" && receipt.reason === inputUnavailable)

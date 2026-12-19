@@ -90,9 +90,7 @@ export namespace RsiRecovery {
                 const exhausted = interrupted.some((row) => row.attempt >= KernelLimits.maxAttempts)
                 for (const row of interrupted) {
                   const costMicro = Ledger.totals(db, { runID: row.id }).cost
-                  db.run(sql`UPDATE rsi_capsule_run SET state='infra',ended_ms=${Date.now()},
-                    evidence_ref=${JSON.stringify({ result: "infra", reason: "operation_interrupted", costMicro })} WHERE id=${row.id}`)
-                  db.run(sql`INSERT INTO rsi_evidence_edge VALUES(${op.id},${plan.id},'run',${row.id})`)
+                  EvaluationPlan.recordAttempt(db, row.id, { result: "infra", reason: "operation_interrupted" }, costMicro)
                   if (!exhausted && !bill.blocking) EvaluationPlan.retry(db, plan.id, row)
                 }
                 if (!exhausted && !bill.blocking) {
