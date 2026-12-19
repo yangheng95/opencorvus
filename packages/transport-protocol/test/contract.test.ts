@@ -25,7 +25,9 @@ import {
   isDelegatedContextMessage,
   isConversationRenderableMessagePartType,
   parseConversationInteractiveArtifactMessagePart,
+  decodeNativeResult,
   isNativeCommand,
+  parseNativeCommand,
   isOverlayPersistedSettings,
   routeRequiresProjectDirectory,
   renderToolFailureCause,
@@ -421,7 +423,6 @@ describe("native command validation", () => {
     zoom: 1,
     theme: "light",
     locale: "en-US",
-    preferredProjectEditor: "vscode",
     desktopNotifications: true,
   }
 
@@ -508,14 +509,42 @@ describe("native command validation", () => {
     for (const command of valid) expect(isNativeCommand(command)).toBe(true)
   })
 
-  test("rejects an editor location that no launcher could honour", () => {
-    const editorCommand = { kind: "workspace.openProjectEditor", editor: "vscode", path: "D:/workspace/a.ts" }
-    expect(isNativeCommand({ ...editorCommand, line: 0 })).toBe(false)
-    expect(isNativeCommand({ ...editorCommand, line: -3 })).toBe(false)
-    expect(isNativeCommand({ ...editorCommand, line: 12.5 })).toBe(false)
-    expect(isNativeCommand({ ...editorCommand, line: "12" })).toBe(false)
-    // A column is meaningless without the line it sits on.
-    expect(isNativeCommand({ ...editorCommand, column: 7 })).toBe(false)
+  test("surface identities and editor locations cover their exact host boundaries", () => {
+    const surfaceID = "aZ-_:0".repeat(26) + "a123"
+    expect(isNativeCommand({ kind: "browserPreview.destroy", surfaceID })).toBe(true)
+    const editor = { kind: "workspace.openProjectEditor", editor: "vscode", path: "D:/workspace/a.ts" }
+    expect(isNativeCommand({ ...editor, line: 1, column: 4294967295 })).toBe(true)
+    expect(isNativeCommand({ ...editor, line: 4294967295, column: 1 })).toBe(true)
+    for (const invalid of [
+      ...[0, -3, 12.5, "12", 4294967296].map((line) => ({ ...editor, line })),
+      { ...editor, column: 7 }, { ...editor, line: 1, column: 4294967296 },
+      ...["", " space", "tab/", "中", surfaceID + "x"].map((surfaceID) => ({ kind: "browserPreview.destroy", surfaceID })),
+    ]) {
+      expect(() => parseNativeCommand(invalid, { notificationReplacementTag: false })).toThrow(new TypeError("Invalid native command payload"))
+    }
+  })
+
+  test("native result decoders validate managed lifecycle receipts and host-specific values", () => {
+    const server = { port: 7878, url: "http://127.0.0.1:7878", pid: 45, sidecarLogPath: "server.log" }
+    const failure = {
+      executionId: "launch-23", stage: "health", detail: "Health deadline exceeded",
+      logPath: "overlay-startup.log", recovery: { kind: "stopped" },
+    }
+    for (const kind of ["server.info", "server.restart"] as const) {
+      for (const receipt of [{ kind: "ready", value: server }, { kind: "external" }, { kind: "failed", value: failure }]) {
+        expect(decodeNativeResult(kind, receipt)).toEqual(receipt)
+      }
+      expect(() => decodeNativeResult(kind, { kind: "ready", value: { ...server, port: 65536 } })).toThrow()
+    }
+    expect(decodeNativeResult("notification.permission", "denied")).toBe("denied")
+    expect(decodeNativeResult("settings.save", persistedSettings)).toEqual(persistedSettings)
+    expect(decodeNativeResult("browserPreview.selection.take", null)).toEqual({ kind: "waiting" })
+    expect(decodeNativeResult("desktopUpdate.check", {
+      currentVersion: "0.2.4", available: true, version: "0.2.5", notes: null, publicationDate: null, downloadedBytes: 0,
+    })).toMatchObject({ version: "0.2.5", downloadedBytes: 0 })
+    expect(() => decodeNativeResult("settings.save", true)).toThrow(TypeError)
+    expect(() => decodeNativeResult("desktopUpdate.download", { currentVersion: "1", available: true }))
+      .toThrow("version")
   })
 })
 

@@ -369,7 +369,7 @@ fn write_embed_module(source: &Path, target_os: &str, out_file: &Path, archive_f
                 .expect("stat embedded sidecar file")
                 .len();
             format!(
-                "    EmbeddedSidecarFile {{ path: {rel_path:?}, executable: {executable}, size: {size} }},\n"
+                "    EmbeddedSidecarFile {{ path: {rel_path:?}, #[cfg(any(unix, test))] executable: {executable}, size: {size} }},\n"
             )
         })
         .collect::<String>();
@@ -381,10 +381,11 @@ fn write_embed_module(source: &Path, target_os: &str, out_file: &Path, archive_f
             "pub const EMBEDDED_SERVER_NAME: &str = {server_name:?};\n\
              pub const EMBEDDED_SERVER_STAMP: &str = {stamp:?};\n\
              pub const EMBEDDED_SERVER_ARCHIVE_GZ: &[u8] = include_bytes!({archive_literal:?});\n\
-             pub struct EmbeddedSidecarFile {{ pub path: &'static str, pub executable: bool, pub size: u64 }}\n\
+             pub struct EmbeddedSidecarFile {{ pub path: &'static str, #[cfg(any(unix, test))] pub executable: bool, pub size: u64 }}\n\
              pub const EMBEDDED_SERVER_FILES: &[EmbeddedSidecarFile] = &[\n\
              {entries}\
              ];\n\
+             #[cfg(test)]\n\
              pub const EMBEDDED_PLUGIN_RESOURCE_FILES: &[&str] = &[\n\
              {plugin_resource_entries}\
              ];\n"

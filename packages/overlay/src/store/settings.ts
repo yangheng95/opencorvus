@@ -7,7 +7,6 @@ import { PROJECT_EDITOR_IDS, type ProjectEditorID } from "../services/host-trans
 import { getHostTransport } from "../services/host-transport-runtime"
 import { runtimeStartupTheme, sanitizeThemeForHost, type OverlayThemeID } from "../services/theme-registry"
 import {
-  parsePersistedOverlaySettings,
   replaceProjectComposerIntent,
   validateOverlaySettings,
   type PersistedOverlaySettings,
@@ -47,8 +46,6 @@ export interface OverlaySettings {
   /** Last persisted directory choice; restored by default workspace resolution
    *  when a cold start has no explicit location. */
   savedDirectory: string
-  /** Preferred IDE used by the workspace launcher and file-link open actions. */
-  preferredProjectEditor: ProjectEditorID
   /** Incremented each time the workspace is invalidated/reset */
   workspaceEpoch: number
   /** Incremented each time the working directory changes */
@@ -101,8 +98,9 @@ function connectionOwnership(input: Partial<OverlaySettings>): boolean {
 
 export function sanitizeProjectEditor(value: any): ProjectEditorID {
   const text = String(value || "").trim()
-  if (!text) return DEFAULT_SETTINGS.preferredProjectEditor
-  if (PROJECT_EDITOR_IDS.includes(text as ProjectEditorID)) return text as ProjectEditorID
+  if (!text) return DEFAULT_SETTINGS.projectEditor
+  const editor = PROJECT_EDITOR_IDS.find((id) => id === text)
+  if (editor) return editor
   throw new Error(`invalid project editor id: ${text}`)
 }
 
@@ -137,7 +135,6 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   workspaceTaskID: "",
   workspaceDirectory: "",
   savedDirectory: "",
-  preferredProjectEditor: "vscode",
   workspaceEpoch: 0,
   directoryEpoch: 0,
   desktopNotifications: true,
@@ -219,7 +216,6 @@ export function applySettings(input: Partial<OverlaySettings>): void {
       typeof input?.workspaceDirectory === "string"
         ? input.workspaceDirectory.trim()
         : DEFAULT_SETTINGS.workspaceDirectory,
-    preferredProjectEditor: sanitizeProjectEditor((input as any)?.preferredProjectEditor),
     desktopNotifications: input?.desktopNotifications !== false,
     lastSelectedModel: input?.lastSelectedModel?.trim() ?? DEFAULT_SETTINGS.lastSelectedModel,
     projectComposerIntents: input?.projectComposerIntents ?? [],
@@ -265,7 +261,7 @@ export async function saveSettings(action: SettingsSaveAction): Promise<void> {
         if (fields.length === 0) throw new Error("settings.save requires a setting owned by the action")
         preparation?.assertCurrent?.()
         const saved = await getHostTransport().native({ kind: "settings.save", payload, fields, projectComposerIntent })
-        return { kind: "saved", payload: validateOverlaySettings(saved) }
+        return { kind: "saved", payload: saved }
       } catch (error) {
         return { kind: "failed", error }
       }
@@ -305,18 +301,14 @@ export async function saveSettings(action: SettingsSaveAction): Promise<void> {
 // ── loadSettings ──
 
 export async function loadSettings(): Promise<void> {
-  const persisted = await getHostTransport().native({ kind: "settings.load" })
-  if (persisted && typeof persisted === "object" && !Array.isArray(persisted)) {
-    const settings = parsePersistedOverlaySettings(persisted)
+  const settings = await getHostTransport().native({ kind: "settings.load" })
+  if (settings !== null) {
     // A saved preference is not an admitted runtime Project. The ordinary
     // location/default-directory owner selects the startup scope after hydration.
     applySettings({ ...settings, directory: "" })
     setSavedDirectory(savedDirectoryValue(settings.directory))
     confirmedPersistedSettings = bootstrapOverlaySettings(settingsStore)
     return
-  }
-  if (persisted !== null && persisted !== undefined) {
-    throw new Error("settings.load returned a non-object payload")
   }
   applySettings({ ...DEFAULT_SETTINGS, theme: settingsTheme({}) })
   setSavedDirectory(DEFAULT_SETTINGS.savedDirectory)
@@ -375,7 +367,6 @@ export function bootstrapOverlaySettings(input: Partial<OverlaySettings> = setti
         }))
       : undefined,
     directory: input.savedDirectory || undefined,
-    preferredProjectEditor: sanitizeProjectEditor(input.preferredProjectEditor),
     workspaceTaskID,
     workspaceDirectory: input.workspaceDirectory || undefined,
   })

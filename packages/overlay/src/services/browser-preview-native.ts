@@ -1,9 +1,10 @@
+import { isBrowserPreviewSurfaceID } from "@opencorvus-ai/transport-protocol"
 import {
   UnsupportedNativeCommandError,
   type BrowserPreviewNativeBounds,
   type BrowserPreviewNativeNavigationAction,
   type BrowserPreviewNativePage,
-  type BrowserPreviewNativeSelection,
+  type NativeResult,
   type BrowserPreviewNativeSelectionPresentation,
   type BrowserPreviewNativeSelectionResult,
   type NativeCommand,
@@ -59,11 +60,10 @@ export async function syncBrowserPreviewNativeSurface(input: BrowserPreviewNativ
       error &&
       typeof error === "object" &&
       !Array.isArray(error) &&
-      typeof (error as Record<string, unknown>).message === "string" &&
-      typeof (error as Record<string, unknown>).surfaceHidden === "boolean"
+      "message" in error && typeof error.message === "string" &&
+      "surfaceHidden" in error && typeof error.surfaceHidden === "boolean"
     ) {
-      const failure = error as { message: string; surfaceHidden: boolean }
-      throw new BrowserPreviewNativeSyncError(failure.message, failure.surfaceHidden)
+      throw new BrowserPreviewNativeSyncError(error.message, error.surfaceHidden)
     }
     throw error
   }
@@ -126,33 +126,7 @@ export async function getBrowserPreviewNativeCurrentPage(
   owner: BrowserPreviewNativeOwner,
 ): Promise<BrowserPreviewNativePage | null> {
   assertBrowserPreviewNativeOwner(owner)
-  const result = await invokeBrowserPreviewNativeCommand({ kind: "browserPreview.currentPage", ...owner })
-  if (result === null) return null
-  if (!result || typeof result !== "object" || Array.isArray(result)) {
-    throw new TypeError("browser preview current page result is invalid")
-  }
-  const page = result as Record<string, unknown>
-  const keys = Object.keys(page)
-  if (
-    keys.length !== 4 ||
-    !keys.includes("url") ||
-    !keys.includes("title") ||
-    !keys.includes("annotationRequested") ||
-    !keys.includes("interactionReady") ||
-    typeof page.url !== "string" ||
-    !page.url.trim() ||
-    typeof page.title !== "string" ||
-    typeof page.annotationRequested !== "boolean" ||
-    typeof page.interactionReady !== "boolean"
-  ) {
-    throw new TypeError("browser preview current page result is invalid")
-  }
-  return {
-    url: page.url.trim(),
-    title: page.title.trim(),
-    annotationRequested: page.annotationRequested,
-    interactionReady: page.interactionReady,
-  }
+  return invokeBrowserPreviewNativeCommand({ kind: "browserPreview.currentPage", ...owner })
 }
 
 export async function closeBrowserPreviewNativeSurface(owner: BrowserPreviewNativeOwner): Promise<void> {
@@ -161,7 +135,7 @@ export async function closeBrowserPreviewNativeSurface(owner: BrowserPreviewNati
 }
 
 export async function destroyBrowserPreviewNativeSurface(surfaceID: string): Promise<void> {
-  if (!surfaceID.trim()) throw new TypeError("browser preview native surface ID is required")
+  if (!isBrowserPreviewSurfaceID(surfaceID)) throw new TypeError("browser preview native surface ID is invalid")
   await invokeBrowserPreviewNativeCommand({ kind: "browserPreview.destroy", surfaceID })
 }
 
@@ -195,32 +169,6 @@ export async function setNativeSelectionEnabled(
   await invokeBrowserPreviewNativeCommand(command)
 }
 
-const NATIVE_SELECTION_TEXT_KEYS = [
-  "tagName",
-  "selector",
-  "jsPath",
-  "domPath",
-  "textPreview",
-  "role",
-  "accessibleName",
-  "pageUrl",
-  "pageTitle",
-  "sourceHint",
-  "computedColor",
-  "computedFont",
-] as const
-
-const NATIVE_SELECTION_NUMBER_KEYS = ["anchorX", "anchorY", "capturedAt"] as const
-const NATIVE_SELECTION_KEYS = [
-  "x",
-  "y",
-  "width",
-  "height",
-  "label",
-  ...NATIVE_SELECTION_TEXT_KEYS,
-  ...NATIVE_SELECTION_NUMBER_KEYS,
-] as const
-
 function requireNativeSelectionPresentation(
   presentation: BrowserPreviewNativeSelectionPresentation | undefined,
 ): BrowserPreviewNativeSelectionPresentation {
@@ -228,84 +176,19 @@ function requireNativeSelectionPresentation(
   return presentation
 }
 
-function truncateCodePoints(value: string, maximum: number): string {
-  return Array.from(value).slice(0, maximum).join("")
-}
-
-function parseNativeSelection(value: unknown): BrowserPreviewNativeSelection | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null
-  const selection = value as Record<string, unknown>
-  if (Object.keys(selection).some((key) => !(NATIVE_SELECTION_KEYS as readonly string[]).includes(key))) return null
-  if (
-    typeof selection.x !== "number" ||
-    !Number.isFinite(selection.x) ||
-    typeof selection.y !== "number" ||
-    !Number.isFinite(selection.y) ||
-    typeof selection.width !== "number" ||
-    !Number.isFinite(selection.width) ||
-    selection.width <= 0 ||
-    typeof selection.height !== "number" ||
-    !Number.isFinite(selection.height) ||
-    selection.height <= 0 ||
-    typeof selection.label !== "string" ||
-    !selection.label.trim()
-  ) {
-    return null
-  }
-  const result: BrowserPreviewNativeSelection = {
-    x: selection.x,
-    y: selection.y,
-    width: selection.width,
-    height: selection.height,
-    label: truncateCodePoints(selection.label.trim(), 200),
-  }
-  for (const key of NATIVE_SELECTION_TEXT_KEYS) {
-    const candidate = selection[key]
-    if (candidate === undefined) continue
-    if (typeof candidate !== "string") return null
-    const normalized = candidate.trim()
-    if (normalized) result[key] = truncateCodePoints(normalized, 500)
-  }
-  for (const key of NATIVE_SELECTION_NUMBER_KEYS) {
-    const candidate = selection[key]
-    if (candidate === undefined) continue
-    if (typeof candidate !== "number" || !Number.isFinite(candidate)) return null
-    result[key] = candidate
-  }
-  return result
-}
-
 export async function takeNativeSelection(
   owner: BrowserPreviewNativeOwner,
 ): Promise<BrowserPreviewNativeSelectionResult> {
   assertBrowserPreviewNativeOwner(owner)
-  const result = await invokeBrowserPreviewNativeCommand({ kind: "browserPreview.selection.take", ...owner })
-  if (result === null) return { kind: "waiting" }
-  if (!result || typeof result !== "object" || Array.isArray(result)) {
-    throw new TypeError("browser preview selection result kind is invalid")
-  }
-  const r = result as Record<string, unknown>
-  if (r.kind === "canceled" && Object.keys(r).length === 1) return { kind: "canceled" }
-  if (r.kind === "comment") {
-    const keys = Object.keys(r)
-    if (keys.length !== 3 || !keys.includes("kind") || !keys.includes("selection") || !keys.includes("comment")) {
-      throw new TypeError("browser preview selection comment result is invalid")
-    }
-    const selection = parseNativeSelection(r.selection)
-    if (selection && typeof r.comment === "string" && r.comment.trim().length > 0) {
-      return { kind: "comment", selection, comment: truncateCodePoints(r.comment.trim(), 2000) }
-    }
-    throw new TypeError("browser preview selection comment result is invalid")
-  }
-  throw new TypeError("browser preview selection result kind is invalid")
+  return invokeBrowserPreviewNativeCommand({ kind: "browserPreview.selection.take", ...owner })
 }
 
 function assertBrowserPreviewNativeOwner(owner: BrowserPreviewNativeOwner): void {
-  if (!owner.surfaceID.trim()) throw new TypeError("browser preview native surface ID is required")
+  if (!isBrowserPreviewSurfaceID(owner.surfaceID)) throw new TypeError("browser preview native surface ID is invalid")
   if (!owner.scopeKey.trim()) throw new TypeError("browser preview native scope key is required")
 }
 
-async function invokeBrowserPreviewNativeCommand(command: NativeCommand): Promise<unknown> {
+async function invokeBrowserPreviewNativeCommand<C extends NativeCommand>(command: C): Promise<NativeResult<C>> {
   const host = getHostTransport()
   if (!host.capabilities.nativeCommands[command.kind]) {
     throw new UnsupportedNativeCommandError(host.kind, command)

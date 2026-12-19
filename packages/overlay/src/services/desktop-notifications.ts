@@ -1,10 +1,9 @@
+import type { HostPermission } from "@opencorvus-ai/transport-protocol"
 import { settingsStore } from "../store/settings"
 import { formatErrorDetails } from "../utils/error-details"
 import { reportWarning } from "./diagnostics"
 import { getHostTransport } from "./host-transport-runtime"
 import { loadMailbox, type MailboxItem, type MailboxPage, type MailboxView } from "./mailbox"
-
-type HostPermission = "granted" | "denied" | "default" | "unsupported"
 
 const MAILBOX_NOTIFICATION_PAGE_SIZE = 100
 
@@ -23,7 +22,7 @@ async function readHostPermission(): Promise<HostPermission> {
   const transport = getHostTransport()
   if (!transport.capabilities.nativeCommands["notification.permission"]) return "unsupported"
   try {
-    return (await transport.native({ kind: "notification.permission" })) as HostPermission
+    return await transport.native({ kind: "notification.permission" })
   } catch (error) {
     reportDesktopNotificationFailure("Desktop notification permission check failed", error)
     throw error
@@ -34,7 +33,7 @@ async function requestHostPermission(): Promise<HostPermission> {
   const transport = getHostTransport()
   if (!transport.capabilities.nativeCommands["notification.requestPermission"]) return "unsupported"
   try {
-    return (await transport.native({ kind: "notification.requestPermission" })) as HostPermission
+    return await transport.native({ kind: "notification.requestPermission" })
   } catch (error) {
     reportDesktopNotificationFailure("Desktop notification permission request failed", error)
     throw error
@@ -53,7 +52,7 @@ async function sendHostNotification(item: MailboxItem): Promise<NotificationDeli
       kind: "notification.send",
       title: item.subject,
       body: item.body,
-      tag: `oc:agent-mailbox:${item.id}`,
+      ...(transport.capabilities.ui.notificationReplacementTag ? { tag: `oc:agent-mailbox:${item.id}` } : {}),
     })
     return accepted === true ? "delivered" : "deferred"
   } catch (error) {

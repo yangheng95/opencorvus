@@ -1,3 +1,4 @@
+import { decodeNativeResult } from "@opencorvus-ai/transport-protocol"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   HOST_CAPABILITIES,
@@ -85,10 +86,9 @@ function fakeTransport(
     },
     async native(command) {
       commands.push(command)
-      if (command.kind === "browserPreview.currentPage") return currentPageResult
-      if (command.kind === "browserPreview.selection.take" && selectionResult !== undefined) return selectionResult
-      if (command.kind === "browserPreview.selection.take") return null
-      return true
+      const payload = command.kind === "browserPreview.currentPage" ? currentPageResult
+        : command.kind === "browserPreview.selection.take" ? selectionResult ?? null : true
+      return decodeNativeResult(command.kind, payload)
     },
   }
 }

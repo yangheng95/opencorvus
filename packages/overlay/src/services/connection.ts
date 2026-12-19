@@ -1,3 +1,4 @@
+import type { ManagedServerOutcome, OverlayServerInfo } from "@opencorvus-ai/transport-protocol"
 // ── Connection Service ──
 // Responsibilities:
 // - Sync local server URL from Tauri native invoke
@@ -114,12 +115,21 @@ function reportManagedServerFailure(input: {
 
 // ── Public: sync server URL from Tauri overlay_server_info ──
 
-export interface LocalServerInfo {
-  url: string
-  /** PID of the spawned sidecar `bun` server process (Tauri-side child).
-   *  Absent when the overlay is talking to an external server. */
-  pid?: number
-  [key: string]: unknown
+export type LocalServerInfo = OverlayServerInfo
+
+function managedResult(outcome: ManagedServerOutcome, title?: string): LocalServerInfo | null {
+  switch (outcome.kind) {
+    case "ready":
+      return outcome.value
+    case "external":
+      return null
+    case "failed": {
+      const { executionId, stage, detail, logPath, recovery } = outcome.value
+      const evidence = [detail, executionId, stage, logPath, recovery.kind, recovery.kind === "failed" && recovery.detail]
+      reportManagedServerFailure({ title, error: new Error(evidence.filter(Boolean).join("\n")) })
+      return null
+    }
+  }
 }
 
 /** Look up the local server only while this connection is managed. */
@@ -127,12 +137,10 @@ export async function localServerInfo(authority = captureApiAuthority()): Promis
   if (!canRestartManagedLocalServer()) return null
   assertApiAuthorityCurrent(authority)
   try {
-    const info = (await getHostTransport().native({ kind: "server.info" })) as LocalServerInfo | undefined
+    const outcome = await getHostTransport().native({ kind: "server.info" })
     assertApiAuthorityCurrent(authority)
     if (!usesManagedLocalServer()) return null
-    if (info && typeof info.url === "string") return info
-    reportManagedServerFailure({ error: "server.info returned no managed server URL" })
-    return null
+    return managedResult(outcome)
   } catch (error) {
     if (!isApiAuthorityCurrent(authority)) throw error
     if (!usesManagedLocalServer()) return null
@@ -219,9 +227,9 @@ export async function syncLocalServerUrl(options: SyncLocalServerUrlOptions = {}
 export async function restartLocalServer(): Promise<LocalServerInfo | null> {
   if (!canRestartManagedLocalServer()) return null
   const authority = captureApiAuthority()
-  let info: LocalServerInfo | undefined
+  let outcome: ManagedServerOutcome
   try {
-    info = (await getHostTransport().native({ kind: "server.restart" })) as LocalServerInfo | undefined
+    outcome = await getHostTransport().native({ kind: "server.restart" })
   } catch (error) {
     if (!isApiAuthorityCurrent(authority)) throw error
     if (!usesManagedLocalServer()) return null
@@ -229,13 +237,9 @@ export async function restartLocalServer(): Promise<LocalServerInfo | null> {
     return null
   }
   assertApiAuthorityCurrent(authority)
-  if (!info || typeof info.url !== "string") {
-    reportManagedServerFailure({
-      title: t("diagnostics.managed_server_restart_failed_title"),
-      error: "server.restart returned no managed server URL",
-    })
-    return null
-  }
+  if (!usesManagedLocalServer()) return null
+  const info = managedResult(outcome, t("diagnostics.managed_server_restart_failed_title"))
+  if (!info) return null
   try {
     return await confirmManagedConnection(info, authority, true)
   } catch (error) {

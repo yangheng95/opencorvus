@@ -8,6 +8,11 @@ import { projectDirectoryKey } from "../utils/project-directory"
 export type PersistedOverlaySettings = OverlayPersistedSettings
 
 export function parsePersistedOverlaySettings(value: unknown): PersistedOverlaySettings {
+  // v3 retires the unused preference. Never overwrite the actual launcher choice.
+  if (value && typeof value === "object" && !Array.isArray(value) && "preferredProjectEditor" in value) {
+    const { preferredProjectEditor: _retired, ...current } = value
+    value = current
+  }
   if (value && typeof value === "object" && !Array.isArray(value) && "theme" in value) {
     switch (value.theme) {
       case "vscode-dark":

@@ -12,7 +12,6 @@ const preferences = bootstrapOverlaySettings({
   username: " user ",
   password: " example ",
   projectEditor: "cursor",
-  preferredProjectEditor: "pycharm",
   initGit: true,
   sidebarCollapsed: true,
   sidebarWidth: 287,
@@ -29,6 +28,15 @@ const preferences = bootstrapOverlaySettings({
   projectComposerIntents: [{ serverUrl, directory, productPillar: "work", conversationTarget: "mission" }],
 })
 
+test("v3 upgrades the complete v2 record using the active editor and retains project preferences", () => {
+  const saved = Object.freeze({ ...preferences, preferredProjectEditor: "pycharm" })
+  const current = parsePersistedOverlaySettings(saved)
+  expect(current).toEqual(preferences)
+  expect(current.projectEditor).toBe("cursor")
+  expect(parsePersistedOverlaySettings(current)).toBe(current)
+  expect(() => validateOverlaySettings(saved)).toThrow(TypeError)
+})
+
 for (const [retired, theme] of [
   ["vscode-dark", "dark"],
   ["graphite-violet", "dark"],
@@ -37,7 +45,7 @@ for (const [retired, theme] of [
   ["mist-blue", "light"],
 ] as const) {
   test(`upgrades ${retired} to ${theme} and preserves the complete browser document`, () => {
-    const previous = Object.freeze({ ...preferences, theme: retired })
+    const previous = Object.freeze({ ...preferences, theme: retired, preferredProjectEditor: "pycharm" })
     const canonical = parsePersistedOverlaySettings(previous)
     const expected = { ...preferences, theme }
     expect(canonical).toEqual(expected)

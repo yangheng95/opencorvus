@@ -3,6 +3,7 @@ import {
   setSettingsStore,
   saveSettings,
 } from "../store/settings"
+import { getHostTransport } from "./host-transport-runtime"
 import { setLocale } from "../utils/i18n"
 
 let localePreferenceGeneration = 0
@@ -41,6 +42,9 @@ export async function applyLocalePreference(value: string): Promise<boolean> {
       await setLocale(durableLocale)
       throw error
     }
+    // Persistence has committed. A native refresh error cannot roll back the durable locale.
+    const host = getHostTransport()
+    if (host.capabilities.nativeCommands["menu.refresh"]) await host.native({ kind: "menu.refresh" })
     return ownsOperation()
   } finally {
     release()

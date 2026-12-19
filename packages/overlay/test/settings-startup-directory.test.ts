@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { configure } from "../src/services/api-state"
+import { captureApiAuthority, configure } from "../src/services/api-state"
 import { composerReferenceCatalogScope } from "../src/services/expert-squad-scope"
 import type { HostTransport } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -91,7 +91,7 @@ test("ordinary default-directory resolution accepts the saved project and retain
     directory: activeProjectDirectory(),
     saved: settingsStore.savedDirectory,
     catalog: composerReferenceCatalogScope(),
-  }).toEqual({ directory, saved: directory, catalog: { kind: "project", directory } })
+  }).toEqual({ directory, saved: directory, catalog: { kind: "project", directory, authority: captureApiAuthority() } })
   expect(confirmedPersistedSettingsSnapshot()).toEqual(persisted)
 })
 

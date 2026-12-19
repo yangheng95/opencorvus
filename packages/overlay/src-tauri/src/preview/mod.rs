@@ -1,0 +1,340 @@
+mod guest_runtime;
+mod navigation;
+mod page_info;
+mod scope;
+mod selection;
+
+pub(crate) use navigation::{navigate, navigate_url, set_zoom};
+pub(crate) use page_info::{current_page, BrowserPreviewPageInfo};
+pub(crate) use selection::{
+    selection_set_enabled, selection_take, BrowserPreviewSelectionPresentation,
+    BrowserPreviewSelectionResult,
+};
+
+use guest_runtime::BROWSER_PREVIEW_SELECTION_RUNTIME;
+use navigation::parse_browser_preview_navigation_url;
+use page_info::{clear_browser_preview_page_info_store, BROWSER_PREVIEW_PAGE_INFO};
+use scope::{
+    browser_preview_scope_state, browser_preview_webview_label,
+    invalidate_browser_preview_scope_owner, replace_browser_preview_scope,
+    require_browser_preview_scope_owner, BrowserPreviewScopeState, BROWSER_PREVIEW_SCOPES,
+};
+use selection::{clear_browser_preview_selection_state, BROWSER_PREVIEW_SELECTIONS};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::Mutex};
+use tauri::{AppHandle, Manager, Runtime};
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserPreviewBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn validate_browser_preview_bounds(
+    bounds: BrowserPreviewBounds,
+) -> Result<BrowserPreviewBounds, String> {
+    if !bounds.x.is_finite()
+        || !bounds.y.is_finite()
+        || !bounds.width.is_finite()
+        || !bounds.height.is_finite()
+        || bounds.width <= 0.0
+        || bounds.height <= 0.0
+    {
+        return Err(
+            "browser preview webview bounds must contain finite x/y and positive width/height"
+                .to_string(),
+        );
+    }
+    Ok(bounds)
+}
+
+fn browser_preview_position(bounds: BrowserPreviewBounds) -> tauri::LogicalPosition<f64> {
+    tauri::LogicalPosition::new(bounds.x, bounds.y)
+}
+
+fn browser_preview_size(bounds: BrowserPreviewBounds) -> tauri::LogicalSize<f64> {
+    tauri::LogicalSize::new(bounds.width, bounds.height)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserPreviewSyncError {
+    message: String,
+    surface_hidden: bool,
+}
+
+impl From<String> for BrowserPreviewSyncError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            surface_hidden: false,
+        }
+    }
+}
+
+fn browser_preview_sync_error_with_cleanup(
+    operation_error: String,
+    cleanup_errors: Vec<String>,
+    surface_hidden: bool,
+) -> BrowserPreviewSyncError {
+    let message = if cleanup_errors.is_empty() {
+        operation_error
+    } else {
+        format!(
+            "browser preview sync failed: {operation_error}; cleanup failed: {}",
+            cleanup_errors.join("; ")
+        )
+    };
+    BrowserPreviewSyncError {
+        message,
+        surface_hidden,
+    }
+}
+
+fn with_browser_preview_sync_preflight_cleanup<Hide, ClearPage, ClearSelection>(
+    state: &Mutex<BrowserPreviewScopeState>,
+    operation_error: String,
+    hide_surface: Hide,
+    clear_page_info: ClearPage,
+    clear_selection: ClearSelection,
+) -> BrowserPreviewSyncError
+where
+    Hide: FnOnce() -> Result<(), String>,
+    ClearPage: FnOnce() -> Result<(), String>,
+    ClearSelection: FnOnce() -> Result<(), String>,
+{
+    let mut state = match state.lock() {
+        Ok(state) => state,
+        Err(error) => {
+            return browser_preview_sync_error_with_cleanup(
+                operation_error,
+                vec![format!("scope owner cleanup failed: {error}")],
+                false,
+            );
+        }
+    };
+    let mut cleanup_errors = Vec::new();
+    let surface_hidden = match hide_surface() {
+        Ok(()) => true,
+        Err(error) => {
+            cleanup_errors.push(format!("hide failed: {error}"));
+            false
+        }
+    };
+    if let Err(error) = clear_page_info() {
+        cleanup_errors.push(format!("page callback cleanup failed: {error}"));
+    }
+    if let Err(error) = clear_selection() {
+        cleanup_errors.push(format!("selection cleanup failed: {error}"));
+    }
+    if state.active.is_some() {
+        match state.next_generation.checked_add(1) {
+            Some(next_generation) => {
+                state.next_generation = next_generation;
+                state.active = None;
+            }
+            None => {
+                state.active = None;
+                cleanup_errors.push("scope generation overflowed during invalidation".to_string());
+            }
+        }
+    }
+    browser_preview_sync_error_with_cleanup(operation_error, cleanup_errors, surface_hidden)
+}
+
+fn browser_preview_sync_preflight_failed<R: Runtime>(
+    app: &AppHandle<R>,
+    surface_id: &str,
+    webview_label: &str,
+    operation_error: String,
+) -> BrowserPreviewSyncError {
+    let state = match browser_preview_scope_state(surface_id) {
+        Ok(state) => state,
+        Err(error) => {
+            return browser_preview_sync_error_with_cleanup(
+                operation_error,
+                vec![format!("scope registry cleanup failed: {error}")],
+                false,
+            )
+        }
+    };
+    with_browser_preview_sync_preflight_cleanup(
+        &state,
+        operation_error,
+        || {
+            if let Some(webview) = app.get_webview(webview_label) {
+                webview.hide().map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        },
+        || clear_browser_preview_page_info_store(surface_id),
+        || clear_browser_preview_selection_state(surface_id),
+    )
+}
+
+fn browser_preview_sync_mutation_failed<R: Runtime>(
+    app: &AppHandle<R>,
+    surface_id: &str,
+    webview_label: &str,
+    operation_error: String,
+) -> BrowserPreviewSyncError {
+    let mut cleanup_errors = Vec::new();
+    let surface_hidden = if let Some(webview) = app.get_webview(webview_label) {
+        match webview.hide() {
+            Ok(()) => true,
+            Err(error) => {
+                cleanup_errors.push(format!("hide failed: {error}"));
+                false
+            }
+        }
+    } else {
+        true
+    };
+    if let Err(error) = clear_browser_preview_page_info_store(surface_id) {
+        cleanup_errors.push(format!("page callback cleanup failed: {error}"));
+    }
+    if let Err(error) = clear_browser_preview_selection_state(surface_id) {
+        cleanup_errors.push(format!("selection cleanup failed: {error}"));
+    }
+    browser_preview_sync_error_with_cleanup(operation_error, cleanup_errors, surface_hidden)
+}
+
+pub(crate) async fn sync<R: Runtime>(
+    app: AppHandle<R>,
+    surface_id: String,
+    scope_key: String,
+    mount_url: String,
+    bounds: BrowserPreviewBounds,
+) -> Result<bool, BrowserPreviewSyncError> {
+    let webview_label = browser_preview_webview_label(&surface_id)
+        .map_err(|message| BrowserPreviewSyncError::from(message))?;
+    let scope_key = scope_key.trim();
+    if scope_key.is_empty() {
+        return Err(browser_preview_sync_preflight_failed(
+            &app,
+            &surface_id,
+            &webview_label,
+            "browser preview scope key is required".to_string(),
+        ));
+    }
+    let bounds = validate_browser_preview_bounds(bounds).map_err(|message| {
+        browser_preview_sync_preflight_failed(&app, &surface_id, &webview_label, message)
+    })?;
+    let mount_url = parse_browser_preview_navigation_url(&mount_url).map_err(|message| {
+        browser_preview_sync_preflight_failed(&app, &surface_id, &webview_label, message)
+    })?;
+    let position = browser_preview_position(bounds);
+    let size = browser_preview_size(bounds);
+    if let Some(webview) = app.get_webview(&webview_label) {
+        return replace_browser_preview_scope(&surface_id, scope_key, false, |_, scope_changed| {
+            let mutation = (|| -> Result<bool, String> {
+                if scope_changed && webview.url().map_err(|err| err.to_string())? != mount_url {
+                    clear_browser_preview_page_info_store(&surface_id)?;
+                    clear_browser_preview_selection_state(&surface_id)?;
+                    webview
+                        .navigate(mount_url.clone())
+                        .map_err(|err| err.to_string())?;
+                }
+                webview
+                    .set_position(position)
+                    .map_err(|err| err.to_string())?;
+                webview.set_size(size).map_err(|err| err.to_string())?;
+                webview.show().map_err(|err| err.to_string())?;
+                Ok(true)
+            })();
+            mutation.map_err(|error| {
+                browser_preview_sync_mutation_failed(&app, &surface_id, &webview_label, error)
+            })
+        });
+    }
+
+    let window = app.get_window("main").ok_or_else(|| {
+        browser_preview_sync_preflight_failed(
+            &app,
+            &surface_id,
+            &webview_label,
+            "main overlay window is unavailable".to_string(),
+        )
+    })?;
+    let builder = tauri::webview::WebviewBuilder::<R>::new(
+        &webview_label,
+        tauri::WebviewUrl::External(mount_url),
+    )
+    .initialization_script_for_all_frames(BROWSER_PREVIEW_SELECTION_RUNTIME)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    replace_browser_preview_scope(&surface_id, scope_key, true, |_, _| {
+        let mutation = (|| -> Result<bool, String> {
+            clear_browser_preview_page_info_store(&surface_id)?;
+            clear_browser_preview_selection_state(&surface_id)?;
+            let webview = window
+                .add_child(builder, position, size)
+                .map_err(|err| err.to_string())?;
+            webview
+                .set_auto_resize(false)
+                .map_err(|err| err.to_string())?;
+            Ok(true)
+        })();
+        mutation.map_err(|error| {
+            browser_preview_sync_mutation_failed(&app, &surface_id, &webview_label, error)
+        })
+    })
+}
+
+pub(crate) fn close<R: Runtime>(
+    app: AppHandle<R>,
+    surface_id: String,
+    scope_key: String,
+) -> Result<bool, String> {
+    let webview_label = browser_preview_webview_label(&surface_id)?;
+    let state = browser_preview_scope_state(&surface_id)?;
+    let mut state = state.lock().map_err(|err| err.to_string())?;
+    require_browser_preview_scope_owner(&state, &scope_key)?;
+    let hidden = if let Some(webview) = app.get_webview(&webview_label) {
+        // Reuse the single preview child webview across scope changes. Tauri's
+        // `close()` removes the manager entry before native teardown finishes,
+        // which can race a same-label `add_child(...)` and surface
+        // "webview ... already exists" on fast reopen. Hiding keeps the label
+        // stable and lets `sync` show/navigate/resize the same surface.
+        webview.hide().map_err(|err| err.to_string())?;
+        true
+    } else {
+        false
+    };
+    invalidate_browser_preview_scope_owner(&mut state, &scope_key)?;
+    clear_browser_preview_page_info_store(&surface_id)?;
+    clear_browser_preview_selection_state(&surface_id)?;
+    drop(state);
+    Ok(hidden)
+}
+
+pub(crate) fn destroy<R: Runtime>(app: AppHandle<R>, surface_id: String) -> Result<bool, String> {
+    let webview_label = browser_preview_webview_label(&surface_id)?;
+    let removed = if let Some(webview) = app.get_webview(&webview_label) {
+        webview.close().map_err(|err| err.to_string())?;
+        true
+    } else {
+        false
+    };
+    BROWSER_PREVIEW_SCOPES
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|err| err.to_string())?
+        .remove(surface_id.as_str());
+    BROWSER_PREVIEW_PAGE_INFO
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|err| err.to_string())?
+        .remove(surface_id.as_str());
+    BROWSER_PREVIEW_SELECTIONS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|err| err.to_string())?
+        .remove(surface_id.as_str());
+    Ok(removed)
+}
+
+#[cfg(test)]
+mod tests;

@@ -14,6 +14,7 @@ installRealOverlayI18n()
 let initial: PersistedOverlaySettings
 let persisted: PersistedOverlaySettings
 let saves: PersistedOverlaySettings[]
+let refreshedLocales: string[]
 let persist: (document: PersistedOverlaySettings) => Promise<void>
 
 beforeEach(async () => {
@@ -21,6 +22,7 @@ beforeEach(async () => {
   initial = bootstrapOverlaySettings()
   persisted = structuredClone(initial)
   saves = []
+  refreshedLocales = []
   persist = async () => {}
   __setHostTransportForTest({
     kind: "tauri", capabilities: HOST_CAPABILITIES.tauri,
@@ -30,6 +32,10 @@ beforeEach(async () => {
     openStream() { throw new Error("Locale service fixture has no stream transport") },
     async native(command) {
       if (command.kind === "settings.load") return structuredClone(persisted)
+      if (command.kind === "menu.refresh") {
+        refreshedLocales.push(persisted.locale)
+        return true
+      }
       if (command.kind === "settings.save") {
         const document = structuredClone(command.payload)
         saves.push(document)
@@ -60,6 +66,7 @@ test("client locale confirms a complete host document and survives a cold settin
   expect(await applyLocalePreference("zh-CN")).toBe(true)
   const expected = { ...initial, locale: "zh-CN" }
   expect(parsePersistedOverlaySettings(persisted)).toEqual(expected)
+  expect(refreshedLocales).toEqual(["zh-CN"])
   expect(confirmedPersistedSettingsSnapshot()).toEqual(expected)
   applySettings({ ...DEFAULT_SETTINGS, locale: "en-US" })
   await loadSettings()
@@ -95,6 +102,7 @@ test("in-flight language persistence settles before the newer selection becomes 
   release.resolve()
   expect(await Promise.all([first, second])).toEqual([false, true])
   expect(saves.map((document) => document.locale)).toEqual(["zh-CN", "en-US"])
+  expect(refreshedLocales).toEqual(["zh-CN", "en-US"])
   expect({ active: getLocale(), confirmed: confirmedPersistedSettingsSnapshot().locale, saved: persisted.locale }).toEqual({ active: "en-US", confirmed: "en-US", saved: "en-US" })
 })
 

@@ -1,3 +1,9 @@
+import {
+  DesktopUpdatePayloadError,
+  parseDesktopUpdateProgress,
+  type DesktopUpdateProgress,
+  type DesktopUpdateInfo,
+} from "@opencorvus-ai/transport-protocol"
 import { createSignal } from "solid-js"
 import { showAppDialog } from "./app-dialog"
 import { getHostTransport } from "./host-transport-runtime"
@@ -5,21 +11,9 @@ import { listenTauriEvent } from "./tauri-transport"
 import { createVisibilityInterval, type VisibilityInterval } from "../utils/visibility-interval"
 import { t } from "../utils/i18n"
 
-export interface DesktopUpdateInfo {
-  currentVersion: string
-  available: boolean
-  version?: string
-  notes?: string
-  publicationDate?: string
-  downloadedBytes?: number
-}
+export type { DesktopUpdateInfo } from "@opencorvus-ai/transport-protocol"
 
-export interface DesktopUpdateProgress {
-  version: string
-  downloadedBytes: number
-  totalBytes?: number
-  finished: boolean
-}
+export type { DesktopUpdateProgress } from "@opencorvus-ai/transport-protocol"
 
 type UpdateCheck =
   | { status: "idle" | "checking"; checkedAt?: never; info?: never }
@@ -43,81 +37,17 @@ function desktopUpdateError(): string {
   return error == null ? "" : errorMessage(error)
 }
 
-class DesktopUpdatePayloadError extends Error {}
 let progressListener: Promise<void> | undefined
 let updateMonitor: VisibilityInterval | undefined
 let lastAutomaticCheck = 0
 let installing = false
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000
 
-function nonBlank(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new DesktopUpdatePayloadError(label)
-  return value.trim()
-}
-
-function optionalString(value: unknown, label: string): string | undefined {
-  if (value === undefined || value === null) return undefined
-  return nonBlank(value, label)
-}
-
-function optionalText(value: unknown, label: string): string | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value !== "string") throw new DesktopUpdatePayloadError(label)
-  return value.trim() || undefined
-}
-
-function optionalBytes(value: unknown, label: string): number | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new DesktopUpdatePayloadError(label)
-  }
-  return value
-}
-
-function requiredBytes(value: unknown, label: string): number {
-  const bytes = optionalBytes(value, label)
-  if (bytes === undefined) throw new DesktopUpdatePayloadError(label)
-  return bytes
-}
-
-function parseDesktopUpdateInfo(value: unknown): DesktopUpdateInfo {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new DesktopUpdatePayloadError("response")
-  }
-  const input = value as Record<string, unknown>
-  const available = input.available
-  if (typeof available !== "boolean") throw new DesktopUpdatePayloadError("available")
-  const parsed: DesktopUpdateInfo = {
-    currentVersion: nonBlank(input.currentVersion, "currentVersion"),
-    available,
-    version: optionalString(input.version, "version"),
-    notes: optionalText(input.notes, "notes"),
-    publicationDate: optionalString(input.publicationDate, "publicationDate"),
-    downloadedBytes: optionalBytes(input.downloadedBytes, "downloadedBytes"),
-  }
-  if (available && !parsed.version) throw new DesktopUpdatePayloadError("version")
-  return parsed
-}
-
-function parseDesktopUpdateProgress(value: unknown): DesktopUpdateProgress {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new DesktopUpdatePayloadError("progress")
-  }
-  const input = value as Record<string, unknown>
-  if (typeof input.finished !== "boolean") throw new DesktopUpdatePayloadError("finished")
-  return {
-    version: nonBlank(input.version, "version"),
-    downloadedBytes: requiredBytes(input.downloadedBytes, "downloadedBytes"),
-    totalBytes: optionalBytes(input.totalBytes, "totalBytes"),
-    finished: input.finished,
-  }
-}
-
 function errorMessage(error: unknown): string {
-  if (error && typeof error === "object") {
-    const input = error as { message?: unknown; code?: unknown }
+  if (error && typeof error === "object" && "message" in error) {
+    const input = error
     if (typeof input.message === "string" && input.message.trim()) {
-      return typeof input.code === "string" && input.code.trim()
+      return "code" in input && typeof input.code === "string" && input.code.trim()
         ? `${input.code.trim()}: ${input.message.trim()}`
         : input.message.trim()
     }
@@ -151,8 +81,7 @@ export async function checkDesktopUpdate(options: { background?: boolean; downlo
   setDesktopUpdateCheck({ status: "checking" })
   setOperationError(undefined)
   try {
-    const response = await getHostTransport().native({ kind: "desktopUpdate.check" })
-    const info = parseDesktopUpdateInfo(response)
+    const info = await getHostTransport().native({ kind: "desktopUpdate.check" })
     publishUpdateInfo(info, Date.now())
     if (options.download && info.available && info.downloadedBytes === undefined) await downloadDesktopUpdate()
   } catch (error) {
@@ -170,7 +99,7 @@ export async function downloadDesktopUpdate(): Promise<void> {
   try {
     await ensureProgressListener()
     const response = await getHostTransport().native({ kind: "desktopUpdate.download", expectedVersion: version })
-    publishUpdateInfo(parseDesktopUpdateInfo(response), desktopUpdateCheck().checkedAt!)
+    publishUpdateInfo(response, desktopUpdateCheck().checkedAt!)
   } catch (error) {
     setOperationError(() => error)
   } finally {
@@ -228,7 +157,7 @@ async function installDesktopUpdate(expectedVersion: string): Promise<void> {
     await getHostTransport().native({ kind: "desktopUpdate.install", expectedVersion: info.version })
   } catch (error) {
     setOperationError(() => error)
-    const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined
     if (code !== "DESKTOP_UPDATE_SHUTDOWN_FAILED" && code !== "DESKTOP_UPDATE_INSTALL_FAILED") {
       const stale = desktopUpdateInfo()
       if (stale) publishUpdateInfo({ ...stale, downloadedBytes: undefined }, desktopUpdateCheck().checkedAt!)

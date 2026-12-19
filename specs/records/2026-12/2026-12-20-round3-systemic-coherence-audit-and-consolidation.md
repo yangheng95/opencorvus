@@ -156,9 +156,9 @@
   - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
   - `packages/opencorvus` 9 组核心测试（含 `wave11-runtime-contracts`、`task-artifact-bootstrap-recovery`、`project-runtime-task-isolation`、`compaction-integrity` 30/30、`processor-producer-boundary`、`exa-mcp-response`、`question-answer-format`、`text-change`、`write-attachment`）：**119 pass, 0 fail**（574+ 断言；Astra 另验证全套 115 项聚焦单测 673 断言通过）。
 
-### Wave 14 验收记录（2026-12-20）
+### Wave 14 验收记录（2026-12-20，提交 `62a8cdf58`）
 
-- **交付范围（79 个 `packages/overlay` 文件：修改 76 个、新增 3 个 `src/services/discovery-state.ts`、`src/services/project-load-issues.ts`、`test/overlay-projections.test.ts` + 本方案，净删 1,018 行）**：
+- **交付范围（79 个 `packages/overlay` 文件：修改 76 个、新增 3 个 `src/services/discovery-state.ts`、`src/services/project-load-issues.ts`、`test/overlay-projections.test.ts` + 本方案，净删 697 行）**：
   - **跨项目/跨连接状态隔离与操作归属冻结（`R3G-P1-01`～`08`, `R3G-P1-12`～`15`）**：RSI 展示投影（`store/rsi-dock.ts`、`rsi-proactive-bubbles.ts`、`RsiEvolutionBubbleHost.tsx`、`RsiGenomePanel.tsx`、`RsiRightDock.tsx`）全链路绑定连接/网关/项目作用域并在切换时立即失效，部署版本变化时收敛过时资产 `loading` 态；`MemoryContextPanel.tsx` 切项目即清空旧 `rollouts` 并按真实 `deleted` 回执收敛，全局个人记忆草稿/版本/忙状态绑定 `authorityRevision`；`BrowserComputerPanel.tsx` 冻结编辑起始作用域并与 `NetworkPanel.tsx` 共用 `projectConfigWriteEvidence()` 区分 409 协调警告与失败；`SkillMarketPanel.tsx` 与 `expert-squad-scope.ts` / `ExpertSquadPanel.tsx` / `ExpertSquadMarketPanel.tsx` / `expert-squad-install-handoff.ts` 在确认前冻结 `authorityRevision` 不可变操作身份；`provider-discovery.ts` 与新增 `discovery-state.ts` 作用域化回执/错误/忙状态并收敛单次激活扫描与忽略失败回滚；`store/app.ts` 分离 MCP `project` 与 `effective` 槽位；`work-ledger.ts` 与 `FloatingStatusHud.tsx` 12 秒用量缓存绑定 `authorityRevision`。
   - **终端/输入/文件树/共享服务/双语本地化（`R3G-P1-09`～`11`, `R3G-P2-01`～`10`）**：`TerminalPanel.tsx` 区分流中断与真实 PTY 退出并把延迟剪贴板粘贴/命令绑定至会话与启动代次；`ChatComposer.tsx` 在全部提前返回前清理 `pendingSubmitLane`；`FileExplorerPanel.tsx` 将 15 秒轮询并入事件合并调度并支持 `AbortController`；`RsiGenomePanel.tsx` 保持日志分页不被概览轮询重置；新增 `project-load-issues.ts` 共享 `init.ts`/`config.ts` 问题归集；统一 `formatErrorSummary`；`DesktopUpdatePanel.tsx` 分离带时间戳失败态与“最新”态；`utils/tool.ts` 与 `InlineToolPart.tsx` 完整本地化 `merge_back` 4 态回执（`merged`/`conflict`/`blocked`/`infra_error`）并将长寿命反馈改为按翻译键动态渲染。
   - **Corvus Satin 设计系统收敛与死资产大扫除（`R3G-P2-11`～`15`）**：修复 `ConversationCapabilityPanel.tsx` 5 处内联间距与 `composer.css` 3 处复合计算绕行，统一表单与按钮颜色/焦点环令牌并加固 `check-css-token-usage.ts`；删除 3 个死函数（`liveStageFromMessageInfo`、`windowTiming`、`triggerReadinessLabel`）、86 个无消费 CSS 类、21 个未用 CSS 变量与 174 个死国际化键（净保留 5,207 顶层键，完整保留 12 族动态键）。
@@ -169,3 +169,19 @@
   - `bun run --cwd packages/overlay typecheck` & `bun run --cwd packages/overlay build`（含 `check:renderer-surface`）：退出码 0，零诊断。
   - `packages/overlay` 8 组聚焦非 UI 单测全部通过（Astra 另跑全套 15 组共 120 pass, 0 fail）。
   - **真实页面有头视觉验收**（Node.js Playwright `headless: false`，1480×920@2x，隔离服务 `/ui/`，覆盖 `en-US` Light 与 `zh-CN` Dark 全部受影响面板：`Explorer`、`Terminal`、`Evolution`、`General`、`Memory & Context`、`Browser & Desktop`、`MCP Connections`）：11 张截图全部由主代理 `read_file` 人工视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。
+
+### Wave 15 验收记录（2026-12-20）
+
+- **交付范围（`packages/overlay/src-tauri/**`、`packages/transport-protocol/**` 与 Overlay 原生桥接服务/非 UI 测试，不含任何 `.tsx`/`.html` 界面变更）**：
+  - **统一受管后端生命周期结果 `ManagedServerOutcome`（`R3H-P2-08`）**：引入结构化 `ManagedServerOutcome`（`External` / `Ready(OverlayServerInfo)` / `Failed(ManagedStartupFailure)`）；`overlay_server_info` 转为纯只读状态查询，首次启动、重试、手动重启、托盘重启与更新失败恢复统一进入同一串行生命周期执行器。
+  - **单源 `devtools` 编译特性投影（`R3H-P2-09`）**：由 Rust `contracts::DEVTOOLS_ENABLED = cfg!(feature = "devtools")` 导出唯一事实，同步驱动 macOS 原生菜单与前端 `host-transport.ts`。
+  - **跨语言参数对齐与强类型 `NativeResultMap`（`R3H-P2-10` + `R3H-P2-11`）**：统一 `surfaceID`（≤160 合法字符集）、编辑器 `u32` 行列边界与列依赖行校验、通知 `tag` 宿主能力；建立按 `NativeCommand["kind"]` 索引的强类型 `NativeResultMap` 与运行时解码器，Rust 17 种序列化回执双端解码 **34/34 一致**。
+  - **`preferredProjectEditor` v3 无损迁移退役（`R3H-P2-12`）**：浏览器端 `overlay-settings-storage.ts` 升级至 IndexedDB v3，Rust 端 `settings.rs` 对历史磁盘配置移除 `preferredProjectEditor` 后经严格 `deny_unknown_fields` 校验并原子写回，完整保留 `projectEditor` 与其余用户偏好。
+  - **原生菜单/托盘/启动文案双语化（`R3H-P2-13`）**：`contracts::NativeLocale` + `menus.rs` 支持 `en-US`/`zh-CN` 全量本地化（完整保留 21 个动作标识与快捷键），前端持久化语言后调用 `menu.refresh` 同步刷新。
+  - **`main.rs` L0–L6 19 模块无环拆分（`R3H-P2-14`）**：原 8,734 行 `main.rs` 精简为 **255 行** 纯装配入口，按 L0（`contracts`/`paths`/`platform/`）→ L1（`settings`/`window`/`os`/`preview/`/`icons`/`notification`/`process_http`/`payload`/`occurrence`）→ L2（`supervisor`/`handoff`/`menus`）→ L3（`lifecycle`）→ L4（`update`）→ L5（`commands`）→ L6（`main`）无环拆分，独立保留 `integration_tests.rs`；删除已迁入 `platform/` 的旧 `macos_webview_keyboard.rs`。
+- **主代理独立复核与验证证据**：
+  - `cargo check --manifest-path packages/overlay/src-tauri/Cargo.toml`（默认 `devtools`）与 `--no-default-features`：均零警告、零错误通过。
+  - `cargo test --manifest-path packages/overlay/src-tauri/Cargo.toml`（默认 `devtools`）与 `--no-default-features`：均 **90 passed, 0 failed**。
+  - `bun run --cwd packages/transport-protocol typecheck` & `bun test packages/transport-protocol/test/{contract,server-base-url}.test.ts`：**70 passed, 0 failed**（1,285 断言）。
+  - `bun run --cwd packages/overlay typecheck`、`bun run --cwd packages/overlay build`（含 `check:renderer-surface`）及 8 组受影响非 UI 单测：**60 passed, 0 failed**（222 断言）。
+  - **交付边界说明**：macOS 原生菜单已完成代码、双语动作/快捷键与 Rust 单测契约验收，当前验收宿主机为 Windows，尚未在 macOS 实机目检。

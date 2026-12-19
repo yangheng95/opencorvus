@@ -81,6 +81,30 @@ describe("managed server startup diagnostics", () => {
     expect(String((diagnostic?.extra as Record<string, unknown>)?.details)).toContain("C:\\logs\\sidecar.log")
   })
 
+  test("a failed native receipt preserves execution, phase, diagnostic log and cleanup outcome", async () => {
+    const { restartLocalServer } = await import("../src/services/connection")
+    installTransport({
+      native: () => ({
+        kind: "failed",
+        value: {
+          executionId: "launch-42",
+          stage: "health",
+          detail: "Database unavailable",
+          logPath: "overlay-startup.log",
+          recovery: { kind: "failed", detail: "process still running" },
+        },
+      }),
+    })
+    await restartLocalServer()
+    const diagnostic = AppLog.entries.find(
+      (entry) => (entry.extra as Record<string, unknown>)?.diagnosticID === "system:managed-server",
+    )
+    const details = String((diagnostic?.extra as Record<string, unknown>)?.details)
+    for (const value of ["launch-42", "health", "Database unavailable", "overlay-startup.log", "process still running"]) {
+      expect(details).toContain(value)
+    }
+  })
+
   test("repeated managed-server failures remain independently observable", async () => {
     const { localServerInfo } = await import("../src/services/connection")
     let attempt = 0
@@ -109,11 +133,10 @@ describe("managed server startup diagnostics", () => {
     installTransport({
       native(command) {
         if (command.kind === "server.info") {
-          return {
-            url: "http://127.0.0.1:7878",
+          return { kind: "ready", value: { port: 7878, url: "http://127.0.0.1:7878",
             pid: 456,
             sidecarLogPath: "C:\\logs\\sidecar-health.log",
-          }
+          } }
         }
         return undefined
       },
@@ -143,7 +166,7 @@ describe("managed server startup diagnostics", () => {
     installTransport({
       native(command) {
         if (command.kind === "server.info") {
-          return { url: "http://127.0.0.1:7878", pid: 456 }
+          return { kind: "ready", value: { port: 7878, url: "http://127.0.0.1:7878", pid: 456 } }
         }
         return undefined
       },

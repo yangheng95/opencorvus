@@ -19,7 +19,19 @@ describe("HostTransport capability contract", () => {
   })
 
   test("capability matrix matches implemented native command surfaces", () => {
-    expect(supported(HOST_CAPABILITIES.tauri)).toEqual([...NATIVE_COMMAND_KINDS])
+    const previous = globalThis.__OPENCORVUS_DEVTOOLS__
+    try {
+      for (const compiled of [true, false]) {
+        globalThis.__OPENCORVUS_DEVTOOLS__ = compiled
+        expect(supported(HOST_CAPABILITIES.tauri)).toEqual(
+          NATIVE_COMMAND_KINDS.filter((kind) => compiled || kind !== "devtools.toggle"),
+        )
+      }
+    } finally {
+      globalThis.__OPENCORVUS_DEVTOOLS__ = previous
+    }
+    expect(HOST_CAPABILITIES.tauri.ui.notificationReplacementTag).toBe(false)
+    expect(HOST_CAPABILITIES.browser.ui.notificationReplacementTag).toBe(true)
     // open-url is implemented on the browser branch of tauri-transport.
     expect(supported(HOST_CAPABILITIES.browser)).toEqual([
       "open-url",

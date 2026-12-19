@@ -95,11 +95,11 @@ describe("notification host transports", () => {
       if (command === "overlay_clipboard_write_text" && rejectClipboard) {
         throw new Error("native clipboard unavailable")
       }
-      return true
+      return null
     })
     const transport = createTauriTransport("tauri")
 
-    expect(await transport.native({ kind: "clipboard.writeText", text: "bridge diagnostic" })).toBe(true)
+    expect(await transport.native({ kind: "clipboard.writeText", text: "bridge diagnostic" })).toBeUndefined()
     rejectClipboard = true
     await expect(transport.native({ kind: "clipboard.writeText", text: "second diagnostic" })).rejects.toThrow(
       "native clipboard unavailable",
@@ -140,6 +140,8 @@ describe("notification host transports", () => {
     const { HostNotification, invocations } = installNotificationHost("denied")
     const transport = createTauriTransport("tauri")
 
+    await expect(transport.native({ kind: "notification.send", title: "Tagged", tag: "mailbox-tauri" }))
+      .rejects.toThrow(new TypeError("This host does not support notification replacement tags"))
     expect(await transport.native({ kind: "notification.permission" })).toBe("denied")
     expect(await transport.native({ kind: "notification.send", title: "Denied" })).toBe(false)
 
@@ -150,7 +152,6 @@ describe("notification host transports", () => {
         kind: "notification.send",
         title: "Mailbox attention",
         body: "Tauri delivery",
-        tag: "mailbox-tauri",
       }),
     ).toBe(true)
     expect(invocations).toEqual([
@@ -172,7 +173,6 @@ describe("notification host transports", () => {
         kind: "notification.send",
         title: "Mailbox attention",
         body: "Native failure",
-        tag: "mailbox-tauri",
       }),
     ).rejects.toThrow("Windows toast submission failed")
     expect(invocations).toEqual([

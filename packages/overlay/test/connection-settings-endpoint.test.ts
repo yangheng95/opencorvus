@@ -42,7 +42,7 @@ async function start(serverUrl: string, host: HostTransport["kind"] = "browser",
     capabilities: HOST_CAPABILITIES[host],
     async native(command) {
       if (command.kind === "settings.load") return structuredClone(persisted)
-      if (command.kind === "server.info") return { url: "http://127.0.0.1:7879", pid: 1234 }
+      if (command.kind === "server.info") return { kind: "ready", value: { port: 7879, url: "http://127.0.0.1:7879", pid: 1234 } }
       if (command.kind !== "settings.save") throw new Error(`Unexpected settings action: ${command.kind}`)
       await beforeWrite?.()
       persisted = host === "tauri"
@@ -109,7 +109,7 @@ test("a queued managed port change respects a manual save of the same endpoint",
 test("explicit managed ownership publishes a new sidecar port and preserves workspace", async () => {
   const persisted = await start("http://127.0.0.1:7878", "tauri")
   const expected = { ...persisted(), serverUrl: "http://127.0.0.1:7879" }
-  expect(await syncLocalServerUrl()).toEqual({ url: expected.serverUrl, pid: 1234 })
+  expect(await syncLocalServerUrl()).toEqual({ port: 7879, url: expected.serverUrl, pid: 1234 })
   expect(persisted()).toEqual(expected)
   expect(settingsStore).toMatchObject({ serverUrl: expected.serverUrl, autoServer: true, savedDirectory: project })
 })

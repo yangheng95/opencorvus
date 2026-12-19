@@ -140,16 +140,18 @@ export type {
   BrowserPreviewNativeSelectionResult,
   NativeCommand,
   NativeCommandKind,
+  NativeResult,
+  NativeResultMap,
   ProjectEditorID,
 } from "@opencorvus-ai/transport-protocol"
 export { NATIVE_COMMAND_KINDS, PROJECT_EDITOR_IDS } from "@opencorvus-ai/transport-protocol"
 
 import { PROJECT_EDITOR_IDS } from "@opencorvus-ai/transport-protocol"
-import type { NativeCommand, NativeCommandKind, ProjectEditorID } from "@opencorvus-ai/transport-protocol"
+import type { NativeCommand, NativeCommandKind, NativeNotificationCapabilities, NativeResult, ProjectEditorID } from "@opencorvus-ai/transport-protocol"
 
 export type NativeCommandCapabilities = Readonly<Record<NativeCommandKind, boolean>>
 
-export interface HostUiCapabilities {
+export interface HostUiCapabilities extends NativeNotificationCapabilities {
   /** Whether Ctrl/Cmd zoom shortcuts should be owned by the overlay. */
   readonly overlayZoomHotkeys: boolean
   /** Whether a missing workspace should be entered manually instead of through a host picker. */
@@ -172,6 +174,11 @@ export interface HostCapabilities {
   readonly ui: HostUiCapabilities
 }
 
+declare global {
+  // Set before the main document loads by the compiled Tauri host.
+  var __OPENCORVUS_DEVTOOLS__: boolean | undefined
+}
+
 const TAURI_NATIVE_COMMANDS: NativeCommandCapabilities = {
   "expertSquadInstallHandoff.current": true,
   "expertSquadInstallHandoff.acknowledge": true,
@@ -191,9 +198,12 @@ const TAURI_NATIVE_COMMANDS: NativeCommandCapabilities = {
   "clipboard.writeText": true,
   "settings.load": true,
   "settings.save": true,
+  "menu.refresh": true,
   "server.info": true,
   "server.restart": true,
-  "devtools.toggle": true,
+  get "devtools.toggle"() {
+    return globalThis.__OPENCORVUS_DEVTOOLS__ === true
+  },
   "desktopUpdate.check": true,
   "desktopUpdate.download": true,
   "desktopUpdate.install": true,
@@ -225,6 +235,7 @@ const BROWSER_NATIVE_COMMANDS: NativeCommandCapabilities = {
   "clipboard.writeText": true,
   "settings.load": true,
   "settings.save": true,
+  "menu.refresh": false,
   "server.info": false,
   "server.restart": false,
   "devtools.toggle": false,
@@ -248,6 +259,7 @@ export const HOST_CAPABILITIES: Readonly<Record<HostKind, HostCapabilities>> = {
       manualWorkspacePathEntry: false,
       externalUrlNeedsUserGesture: false,
       desktopNotificationsRequirePermission: true,
+      notificationReplacementTag: false,
       projectEditors: PROJECT_EDITOR_IDS,
     },
   },
@@ -258,6 +270,7 @@ export const HOST_CAPABILITIES: Readonly<Record<HostKind, HostCapabilities>> = {
       manualWorkspacePathEntry: true,
       externalUrlNeedsUserGesture: true,
       desktopNotificationsRequirePermission: true,
+      notificationReplacementTag: true,
       projectEditors: [],
     },
   },
@@ -294,7 +307,7 @@ export interface HostTransport {
    * command to its underlying Tauri invoke; browser mode rejects commands
    * that have no browser implementation.
    */
-  native(command: NativeCommand): Promise<unknown>
+  native<C extends NativeCommand>(command: C): Promise<NativeResult<C>>
 }
 
 /**

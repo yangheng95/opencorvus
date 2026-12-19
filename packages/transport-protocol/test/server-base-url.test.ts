@@ -65,7 +65,6 @@ describe("operational server base contract", () => {
       zoom: 1,
       theme: "light",
       locale: "en-US",
-      preferredProjectEditor: "vscode",
       desktopNotifications: true,
       projectComposerIntents: [
         {
