@@ -5805,6 +5805,36 @@ button.release-notes-row:focus-visible {
   width: calc(112px * var(--ui-scale));
 }
 
+.rsi-trigger-progress {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.rsi-trigger-controls {
+  display: grid;
+  justify-items: end;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-trigger-fields {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-trigger-field {
+  display: grid;
+  gap: var(--ui-gap-3xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.rsi-trigger-input {
+  width: calc(64px * var(--ui-scale));
+}
+
 .rsi-qualification-disclosure {
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);

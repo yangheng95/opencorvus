@@ -6014,6 +6014,36 @@ export type RsiOperationDetails = {
     | "done"
 }
 
+export type RsiTriggerPolicy = {
+  cooldownHours: number
+  minOccurrences: number
+  minSignals: number
+}
+
+export type RsiTriggerReadiness = {
+  cooldownHours: number
+  freshSignals: number
+  lastAutoEvolutionAt: number | null
+  newOccurrences: number
+  nextEligibleAt: number | null
+  qualifyingProjects: number
+  ready: boolean
+  reason:
+    | "ready"
+    | "auto_evolve_disabled"
+    | "factory_mode"
+    | "operation_in_flight"
+    | "staged_approval_pending"
+    | "cooldown_active"
+    | "insufficient_occurrences"
+    | "insufficient_signal_confidence"
+    | "insufficient_cross_project_clusters"
+  recurringSignals: number
+  requiredOccurrences: number
+  requiredProjects: number
+  requiredSignals: number
+}
+
 export type RuntimeExecutionAdmissionClosedError = {
   data: {
     kind:
@@ -16955,6 +16985,8 @@ export type GatewayRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerPolicy: RsiTriggerPolicy
+      triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
     }
     globalInventory: {
@@ -17015,6 +17047,8 @@ export type GatewayRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerPolicy: RsiTriggerPolicy
+      triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
     } | null
     projectInventory: {
@@ -17131,11 +17165,14 @@ export type GatewayRsiUpdatePolicyData = {
     allowBuiltinToolEvolution?: boolean
     allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     autoEvolveEnabled?: boolean
+    cooldownHours?: number
     dailyBudgetUsd?: number
     expected: RsiDeploymentRef
     gatewayDailyLimitUsd?: number | null
     idempotencyKey: string
     minEvidence?: number
+    minTriggerOccurrences?: number
+    minTriggerSignals?: number
     operationLimitUsd?: number | null
     planLimitUsd?: number | null
     projectAutoActivation?: boolean
@@ -20294,6 +20331,8 @@ export type GlobalRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerPolicy: RsiTriggerPolicy
+      triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
     }
     globalInventory: {
@@ -20354,6 +20393,8 @@ export type GlobalRsiOverviewResponses = {
       stagedCommit: string | null
       stagedOperationID: string | null
       timeUpdated: number
+      triggerPolicy: RsiTriggerPolicy
+      triggerReadiness: RsiTriggerReadiness
       uncertainMicro: number
     } | null
     projectInventory: {
@@ -20470,11 +20511,14 @@ export type GlobalRsiUpdatePolicyData = {
     allowBuiltinToolEvolution?: boolean
     allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
     autoEvolveEnabled?: boolean
+    cooldownHours?: number
     dailyBudgetUsd?: number
     expected: RsiDeploymentRef
     gatewayDailyLimitUsd?: number | null
     idempotencyKey: string
     minEvidence?: number
+    minTriggerOccurrences?: number
+    minTriggerSignals?: number
     operationLimitUsd?: number | null
     planLimitUsd?: number | null
     projectAutoActivation?: boolean

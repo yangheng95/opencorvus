@@ -6810,11 +6810,14 @@ export class Rsi extends HeyApiClient {
       allowBuiltinToolEvolution?: boolean
       allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       autoEvolveEnabled?: boolean
+      cooldownHours?: number
       dailyBudgetUsd?: number
       expected: RsiDeploymentRef
       gatewayDailyLimitUsd?: number | null
       idempotencyKey: string
       minEvidence?: number
+      minTriggerOccurrences?: number
+      minTriggerSignals?: number
       operationLimitUsd?: number | null
       planLimitUsd?: number | null
       projectAutoActivation?: boolean
@@ -6831,11 +6834,14 @@ export class Rsi extends HeyApiClient {
             { in: "body", key: "allowBuiltinToolEvolution" },
             { in: "body", key: "allowedModules" },
             { in: "body", key: "autoEvolveEnabled" },
+            { in: "body", key: "cooldownHours" },
             { in: "body", key: "dailyBudgetUsd" },
             { in: "body", key: "expected" },
             { in: "body", key: "gatewayDailyLimitUsd" },
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "minEvidence" },
+            { in: "body", key: "minTriggerOccurrences" },
+            { in: "body", key: "minTriggerSignals" },
             { in: "body", key: "operationLimitUsd" },
             { in: "body", key: "planLimitUsd" },
             { in: "body", key: "projectAutoActivation" },
@@ -8701,11 +8707,14 @@ export class Rsi2 extends HeyApiClient {
       allowBuiltinToolEvolution?: boolean
       allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta">
       autoEvolveEnabled?: boolean
+      cooldownHours?: number
       dailyBudgetUsd?: number
       expected: RsiDeploymentRef
       gatewayDailyLimitUsd?: number | null
       idempotencyKey: string
       minEvidence?: number
+      minTriggerOccurrences?: number
+      minTriggerSignals?: number
       operationLimitUsd?: number | null
       planLimitUsd?: number | null
       projectAutoActivation?: boolean
@@ -8722,11 +8731,14 @@ export class Rsi2 extends HeyApiClient {
             { in: "body", key: "allowBuiltinToolEvolution" },
             { in: "body", key: "allowedModules" },
             { in: "body", key: "autoEvolveEnabled" },
+            { in: "body", key: "cooldownHours" },
             { in: "body", key: "dailyBudgetUsd" },
             { in: "body", key: "expected" },
             { in: "body", key: "gatewayDailyLimitUsd" },
             { in: "body", key: "idempotencyKey" },
             { in: "body", key: "minEvidence" },
+            { in: "body", key: "minTriggerOccurrences" },
+            { in: "body", key: "minTriggerSignals" },
             { in: "body", key: "operationLimitUsd" },
             { in: "body", key: "planLimitUsd" },
             { in: "body", key: "projectAutoActivation" },

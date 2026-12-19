@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [自进化多任务置信度触发、冷却周期与防高频盲改治理方案](2026-12-19-rsi-multi-occurrence-trigger-confidence.md)
 - [自进化独立导航区、界面美感重构、模型智能提示与内置系统工具默认保护方案](2026-12-19-rsi-nav-aesthetic-and-builtin-tool-guard.md)
 - [自进化系统验收缺陷修复与复测](2026-12-19-rsi-remediation.md)
 - [RSI 第三阶段实施与验收](2026-12-19-rsi-wave3.md)

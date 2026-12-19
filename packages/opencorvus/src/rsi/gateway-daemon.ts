@@ -13,6 +13,7 @@ import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 import { QualityDiversity } from "./quality-diversity"
 import { evolutionLimits, pointer } from "./operator-policy"
+import { assessAutoEvolutionTrigger, scheduleAutomaticEvolution } from "./learning-queue"
 import { FactoryGenomeAssets } from "./factory-assets"
 import { revertEdits } from "./revert"
 import type { ScopeRef } from "./types"
@@ -157,31 +158,38 @@ export namespace GatewayRsiDaemon {
     tick = withRsiLease("daemon", "global", async (fence) => {
       await RsiRecovery.scan(resume)
       applyRsiRetention()
+      await schedulePruning()
+      const projectScopes = Database.use((db) =>
+        db.all<{ projectID: string }>(querySQL`
+          SELECT p.project_id AS projectID
+          FROM rsi_genome_pointer p
+          JOIN project pr ON pr.id = p.project_id
+          WHERE p.project_id IS NOT NULL
+            AND pr.replay_run_id IS NULL
+            AND json_extract(p.policy, '$.autoEvolveEnabled') = 1
+        `),
+      )
+      for (const { projectID } of projectScopes) {
+        Database.immediateTransaction((db) => {
+          assertControlLeaseInTransaction(db, fence)
+          scheduleAutomaticEvolution(db, { scope: "project", projectID, mode: "crystallize" })
+        })
+      }
       const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })
       if (ptr.factoryMode || !ptr.autoEvolveEnabled) return { ran: false, reason: "disabled" }
-      await schedulePruning()
-      const clusters = FrictionCollector.listFrictionClusters({ limit: 5 })
       const policy = EffectiveGenome.resolveMetaPolicy({ ignoreAmbientPin: true })
-      if (
-        !clusters.some(
-          (c) => c.projectCount >= Math.max(evolutionLimits.minProjects, policy.min_cross_project_count_for_global),
-        )
-      )
-        return { ran: false, reason: "no_cross_project_cluster" }
-      Database.immediateTransaction((db) => assertControlLeaseInTransaction(db, fence))
-      await submit(
-        "evolve",
-        {
+      const minProjects = Math.max(evolutionLimits.minProjects, policy.min_cross_project_count_for_global)
+      const outcome = Database.immediateTransaction((db) => {
+        assertControlLeaseInTransaction(db, fence)
+        return scheduleAutomaticEvolution(db, {
           scope: "global",
           projectID: null,
-          expected: ptr.deployment,
-          idempotencyKey: "maintenance:" + Math.floor(Date.now() / SLEEP_TIME_CHECK_INTERVAL_MS),
-          automatic: true,
           mode: "evolve",
-          maxTier: 2,
-        },
-        true,
-      )
+          minProjects,
+        })
+      })
+      if (!outcome.scheduled) return { ran: false, reason: outcome.readiness.reason }
+      await resume(outcome.scheduled)
       return { ran: true }
     }).finally(() => {
       tick = undefined
@@ -393,7 +401,22 @@ export namespace GatewayRsiDaemon {
                 })
               }
             }
-          : undefined,
+          : kind === "evolve" && request.automatic === true && request.mode !== "prune"
+            ? (db) => {
+                const readiness = assessAutoEvolutionTrigger(db, request.expected.scopeKey)
+                if (!readiness.ready) {
+                  throw new RsiDomainError(
+                    readiness.reason === "auto_evolve_disabled"
+                      ? "operator_policy_denied"
+                      : readiness.reason === "factory_mode"
+                        ? "factory_mode_locked"
+                        : "insufficient_evidence",
+                    { scopeKey: request.expected.scopeKey },
+                    readiness.reason,
+                  )
+                }
+              }
+            : undefined,
     )
     if (created) {
       if (wait) await resume(op)

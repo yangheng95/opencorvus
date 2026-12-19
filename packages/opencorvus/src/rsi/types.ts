@@ -383,6 +383,46 @@ export const RsiOperationSchema = z
   })
   .meta({ ref: "RsiOperation" })
 export type RsiOperation = z.infer<typeof RsiOperationSchema>
+export const RsiTriggerPolicySchema = z
+  .strictObject({
+    minOccurrences: z.number().int().positive(),
+    minSignals: z.number().int().positive(),
+    cooldownHours: z.number().int().positive(),
+  })
+  .meta({ ref: "RsiTriggerPolicy" })
+export type RsiTriggerPolicy = z.infer<typeof RsiTriggerPolicySchema>
+
+export const RsiTriggerReadinessReasonSchema = z.enum([
+  "ready",
+  "auto_evolve_disabled",
+  "factory_mode",
+  "operation_in_flight",
+  "staged_approval_pending",
+  "cooldown_active",
+  "insufficient_occurrences",
+  "insufficient_signal_confidence",
+  "insufficient_cross_project_clusters",
+])
+export type RsiTriggerReadinessReason = z.infer<typeof RsiTriggerReadinessReasonSchema>
+
+export const RsiTriggerReadinessSchema = z
+  .strictObject({
+    ready: z.boolean(),
+    reason: RsiTriggerReadinessReasonSchema,
+    newOccurrences: z.number().int().nonnegative(),
+    requiredOccurrences: z.number().int().positive(),
+    recurringSignals: z.number().int().nonnegative(),
+    requiredSignals: z.number().int().positive(),
+    freshSignals: z.number().int().nonnegative(),
+    qualifyingProjects: z.number().int().nonnegative(),
+    requiredProjects: z.number().int().positive(),
+    lastAutoEvolutionAt: z.number().int().nullable(),
+    nextEligibleAt: z.number().int().nullable(),
+    cooldownHours: z.number().int().positive(),
+  })
+  .meta({ ref: "RsiTriggerReadiness" })
+export type RsiTriggerReadiness = z.infer<typeof RsiTriggerReadinessSchema>
+
 export const RsiPointerSummarySchema = z
   .object({
     scopeKey: z.string(),
@@ -401,6 +441,8 @@ export const RsiPointerSummarySchema = z
     autoEvolveEnabled: z.boolean(),
     projectAutoActivation: z.boolean(),
     allowBuiltinToolEvolution: z.boolean(),
+    triggerPolicy: RsiTriggerPolicySchema,
+    triggerReadiness: RsiTriggerReadinessSchema,
     dailyBudgetUsd: z.number().nonnegative(),
     spentTodayUsd: z.number().nonnegative(),
     reservedBudgetUsd: z.number().nonnegative(),
@@ -803,6 +845,9 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   autoEvolveEnabled: z.boolean().optional(),
   projectAutoActivation: z.boolean().optional(),
   allowBuiltinToolEvolution: z.boolean().optional(),
+  minTriggerOccurrences: z.number().int().min(0).max(200).optional(),
+  minTriggerSignals: z.number().int().min(0).max(100).optional(),
+  cooldownHours: z.number().int().min(0).max(168).optional(),
   dailyBudgetUsd: limit.optional(),
   operationLimitUsd: limit.nullable().optional(),
   planLimitUsd: limit.nullable().optional(),

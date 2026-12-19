@@ -412,6 +412,24 @@ function reasonLabel(reason: string) {
   }
 }
 
+function triggerReadinessTone(reason: string): BadgeTone {
+  switch (reason) {
+    case "ready":
+      return "ok"
+    case "operation_in_flight":
+      return "accent"
+    case "staged_approval_pending":
+    case "cooldown_active":
+      return "warn"
+    default:
+      return "neutral"
+  }
+}
+
+function triggerReadinessLabel(reason: string): string {
+  return t(`rsi.trigger.status.${reason}`)
+}
+
 function operationBadgeTone(state: RsiEvolveOutcome): BadgeTone {
   switch (state) {
     case "activated":
@@ -484,6 +502,10 @@ export default function RsiGenomePanel() {
   }
   const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
   const budgetKey = () => draftKey(view(0), "dailyBudgetUsd")
+  const [triggerDrafts, setTriggerDrafts] = createStore<
+    Record<string, { minOccurrences?: string; minSignals?: string; cooldownHours?: string } | undefined>
+  >({})
+  const triggerKey = () => draftKey(view(0), "triggerPolicy")
   const usd = createMemo(
     () => new Intl.NumberFormat(localeTag(), { style: "currency", currency: "USD", maximumFractionDigits: 6 }),
   )
@@ -629,6 +651,26 @@ export default function RsiGenomePanel() {
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return
     const amount = Number(raw)
     if (Number.isFinite(amount)) return amount
+  })
+
+  const triggerValues = createMemo(() => {
+    const pointer = activePointer()
+    if (!pointer) return
+    const draft = triggerDrafts[triggerKey()]
+    const rawOcc = (draft?.minOccurrences ?? String(pointer.triggerPolicy.minOccurrences)).trim()
+    const rawSig = (draft?.minSignals ?? String(pointer.triggerPolicy.minSignals)).trim()
+    const rawCd = (draft?.cooldownHours ?? String(pointer.triggerPolicy.cooldownHours)).trim()
+    const parseIntStrict = (v: string, min: number, max: number) => {
+      if (!/^\d+$/.test(v)) return
+      const n = Number(v)
+      if (!Number.isSafeInteger(n) || n < min || n > max) return
+      return n
+    }
+    const minOccurrences = parseIntStrict(rawOcc, 3, 200)
+    const minSignals = parseIntStrict(rawSig, 2, 100)
+    const cooldownHours = parseIntStrict(rawCd, 1, 168)
+    if (minOccurrences === undefined || minSignals === undefined || cooldownHours === undefined) return
+    return { minOccurrences, minSignals, cooldownHours }
   })
 
   function view(requestSequence: number): RsiViewIdentity {
@@ -1271,6 +1313,154 @@ export default function RsiGenomePanel() {
                           })
                         }
                       />
+                    }
+                  />
+
+                  <SettingsRow
+                    data-ui="rsi-trigger-cadence-row"
+                    title={
+                      <span class="rsi-row-title-inline">
+                        <span>{t("rsi.policy.trigger_cadence_label")}</span>
+                        <Badge tone={triggerReadinessTone(pointer().triggerReadiness.reason)}>
+                          {triggerReadinessLabel(pointer().triggerReadiness.reason)}
+                        </Badge>
+                      </span>
+                    }
+                    desc={t("rsi.policy.trigger_cadence_description")}
+                    meta={
+                      <span class="rsi-trigger-progress" data-ui="rsi-trigger-progress">
+                        <span>
+                          {pointer().scope === "global"
+                            ? t("rsi.trigger.progress_global", {
+                                occ: pointer().triggerReadiness.newOccurrences.toLocaleString(localeTag()),
+                                reqOcc: pointer().triggerReadiness.requiredOccurrences.toLocaleString(localeTag()),
+                                proj: pointer().triggerReadiness.qualifyingProjects.toLocaleString(localeTag()),
+                                reqProj: pointer().triggerReadiness.requiredProjects.toLocaleString(localeTag()),
+                                sig: pointer().triggerReadiness.recurringSignals.toLocaleString(localeTag()),
+                                reqSig: pointer().triggerReadiness.requiredSignals.toLocaleString(localeTag()),
+                                hours: pointer().triggerReadiness.cooldownHours.toLocaleString(localeTag()),
+                              })
+                            : t("rsi.trigger.progress_project", {
+                                occ: pointer().triggerReadiness.newOccurrences.toLocaleString(localeTag()),
+                                reqOcc: pointer().triggerReadiness.requiredOccurrences.toLocaleString(localeTag()),
+                                sig: pointer().triggerReadiness.recurringSignals.toLocaleString(localeTag()),
+                                reqSig: pointer().triggerReadiness.requiredSignals.toLocaleString(localeTag()),
+                                hours: pointer().triggerReadiness.cooldownHours.toLocaleString(localeTag()),
+                              })}
+                        </span>
+                        <Show
+                          when={
+                            pointer().triggerReadiness.reason === "cooldown_active" &&
+                            pointer().triggerReadiness.nextEligibleAt
+                          }
+                        >
+                          {(nextAt) => (
+                            <span>
+                              {" "}
+                              · {t("rsi.trigger.next_eligible", { when: formatTimestamp(nextAt()) })}
+                            </span>
+                          )}
+                        </Show>
+                      </span>
+                    }
+                    align="center"
+                    actions={
+                      <div class="rsi-trigger-controls">
+                        <div class="rsi-trigger-fields">
+                          <label class="rsi-trigger-field">
+                            <span>{t("rsi.policy.trigger_min_occurrences")}</span>
+                            <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerValues() === undefined}>
+                              <TextField.Input
+                                inputMode="numeric"
+                                disabled={busyAction() === "save-trigger-policy"}
+                                value={
+                                  triggerDrafts[triggerKey()]?.minOccurrences ??
+                                  String(pointer().triggerPolicy.minOccurrences)
+                                }
+                                aria-label={t("rsi.policy.trigger_min_occurrences")}
+                                data-ui="rsi-trigger-min-occurrences"
+                                onInput={(e) =>
+                                  setTriggerDrafts(triggerKey(), {
+                                    ...triggerDrafts[triggerKey()],
+                                    minOccurrences: e.currentTarget.value,
+                                  })
+                                }
+                              />
+                            </TextField.Root>
+                          </label>
+                          <label class="rsi-trigger-field">
+                            <span>{t("rsi.policy.trigger_min_signals")}</span>
+                            <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerValues() === undefined}>
+                              <TextField.Input
+                                inputMode="numeric"
+                                disabled={busyAction() === "save-trigger-policy"}
+                                value={
+                                  triggerDrafts[triggerKey()]?.minSignals ?? String(pointer().triggerPolicy.minSignals)
+                                }
+                                aria-label={t("rsi.policy.trigger_min_signals")}
+                                data-ui="rsi-trigger-min-signals"
+                                onInput={(e) =>
+                                  setTriggerDrafts(triggerKey(), {
+                                    ...triggerDrafts[triggerKey()],
+                                    minSignals: e.currentTarget.value,
+                                  })
+                                }
+                              />
+                            </TextField.Root>
+                          </label>
+                          <label class="rsi-trigger-field">
+                            <span>{t("rsi.policy.trigger_cooldown_hours")}</span>
+                            <TextField.Root size="sm" class="rsi-trigger-input" invalid={triggerValues() === undefined}>
+                              <TextField.Input
+                                inputMode="numeric"
+                                disabled={busyAction() === "save-trigger-policy"}
+                                value={
+                                  triggerDrafts[triggerKey()]?.cooldownHours ??
+                                  String(pointer().triggerPolicy.cooldownHours)
+                                }
+                                aria-label={t("rsi.policy.trigger_cooldown_hours")}
+                                data-ui="rsi-trigger-cooldown-hours"
+                                onInput={(e) =>
+                                  setTriggerDrafts(triggerKey(), {
+                                    ...triggerDrafts[triggerKey()],
+                                    cooldownHours: e.currentTarget.value,
+                                  })
+                                }
+                              />
+                            </TextField.Root>
+                          </label>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            tone="neutral"
+                            disabled={Boolean(busyAction()) || triggerValues() === undefined}
+                            data-ui="rsi-save-trigger-policy"
+                            onClick={() =>
+                              void runAction("save-trigger-policy", async () => {
+                                const key = triggerKey()
+                                const parsed = triggerValues()
+                                if (!parsed) return
+                                await updateRsiPolicy({
+                                  ...identity(effectiveScope()),
+                                  minTriggerOccurrences: parsed.minOccurrences,
+                                  minTriggerSignals: parsed.minSignals,
+                                  cooldownHours: parsed.cooldownHours,
+                                })
+                                setTriggerDrafts(key, undefined)
+                                return t("rsi.policy.saved")
+                              })
+                            }
+                          >
+                            {t("common.save")}
+                          </Button>
+                        </div>
+                        <Show when={triggerValues() === undefined}>
+                          <span class="rsi-qualify-error" role="alert">
+                            {t("rsi.policy.trigger_invalid")}
+                          </span>
+                        </Show>
+                      </div>
                     }
                   />
 

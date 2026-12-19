@@ -23,6 +23,9 @@ export interface OperatorPolicy {
   autoEvolveEnabled: boolean
   projectAutoActivation?: boolean
   allowBuiltinToolEvolution?: boolean
+  minTriggerOccurrences?: number
+  minTriggerSignals?: number
+  cooldownHours?: number
   revision: number
   operationLimitMicro?: number | null
   planLimitMicro?: number | null
@@ -42,7 +45,43 @@ export const evolutionLimits = Object.freeze({
   minEvidence: releaseRequirements.assistedPerGroup * 2,
   allowedModules: Object.freeze([...RsiAssetKindSchema.options]),
   minProjects: 5,
+  minTriggerOccurrences: 3,
+  defaultTriggerOccurrences: 5,
+  maxTriggerOccurrences: 200,
+  minTriggerSignals: 2,
+  defaultTriggerSignals: 3,
+  maxTriggerSignals: 100,
+  minCooldownHours: 1,
+  defaultCooldownHours: 6,
+  maxCooldownHours: 168,
 })
+
+export function resolveTriggerPolicy(operator: Pick<OperatorPolicy, "minTriggerOccurrences" | "minTriggerSignals" | "cooldownHours">) {
+  const clamp = (value: number | undefined, fallback: number, min: number, max: number) => {
+    const chosen = typeof value === "number" && Number.isInteger(value) ? value : fallback
+    return Math.min(max, Math.max(min, chosen))
+  }
+  return {
+    minOccurrences: clamp(
+      operator.minTriggerOccurrences,
+      evolutionLimits.defaultTriggerOccurrences,
+      evolutionLimits.minTriggerOccurrences,
+      evolutionLimits.maxTriggerOccurrences,
+    ),
+    minSignals: clamp(
+      operator.minTriggerSignals,
+      evolutionLimits.defaultTriggerSignals,
+      evolutionLimits.minTriggerSignals,
+      evolutionLimits.maxTriggerSignals,
+    ),
+    cooldownHours: clamp(
+      operator.cooldownHours,
+      evolutionLimits.defaultCooldownHours,
+      evolutionLimits.minCooldownHours,
+      evolutionLimits.maxCooldownHours,
+    ),
+  }
+}
 export function evolutionPolicy(operator: OperatorPolicy, daily: number, meta: GenomeMetaPolicy) {
   return {
     maxCost: Math.min(
@@ -125,6 +164,27 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
   if (input.allowBuiltinToolEvolution !== undefined) {
     if (input.allowBuiltinToolEvolution) policy.allowBuiltinToolEvolution = true
     else delete policy.allowBuiltinToolEvolution
+  }
+  if (input.minTriggerOccurrences !== undefined) {
+    if (
+      input.minTriggerOccurrences < evolutionLimits.minTriggerOccurrences ||
+      input.minTriggerOccurrences > evolutionLimits.maxTriggerOccurrences
+    )
+      throw new RsiDomainError("operator_policy_denied")
+    policy.minTriggerOccurrences = input.minTriggerOccurrences
+  }
+  if (input.minTriggerSignals !== undefined) {
+    if (
+      input.minTriggerSignals < evolutionLimits.minTriggerSignals ||
+      input.minTriggerSignals > evolutionLimits.maxTriggerSignals
+    )
+      throw new RsiDomainError("operator_policy_denied")
+    policy.minTriggerSignals = input.minTriggerSignals
+  }
+  if (input.cooldownHours !== undefined) {
+    if (input.cooldownHours < evolutionLimits.minCooldownHours || input.cooldownHours > evolutionLimits.maxCooldownHours)
+      throw new RsiDomainError("operator_policy_denied")
+    policy.cooldownHours = input.cooldownHours
   }
   if (input.autoEvolveEnabled !== undefined) {
     policy.autoEvolveEnabled = input.autoEvolveEnabled

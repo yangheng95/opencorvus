@@ -138,15 +138,18 @@ export namespace RsiEvolutionEngine {
       if (input.mode === "prune") return prune(input)
       if (input.mode === "crystallize") {
         if (!projectID) throw new RsiDomainError("invalid_request")
-        const [source] = developmentEvidence(input)
+        const evidence = developmentEvidence(input)
+        const [source] = evidence
         if (!source) return null
         const result = await SkillCrystallizer.propose({
           projectID,
           sessionID: source.sessionID,
-          occurrenceID: source.occurrenceID,
+          filterSessionID: input.sessionID,
+          occurrenceID: input.occurrenceID,
           abort,
         })
-        return result ? { ...result, evidenceRefs: [source.id, source.occurrenceID] } : null
+        const refs = [...new Set(evidence.flatMap((item) => [item.id, item.occurrenceID]))].slice(0, 16)
+        return result ? { ...result, evidenceRefs: refs } : null
       }
       searchParent = Database.transaction((db) =>
         QualityDiversity.parent(db, pointer.scopeKey, modelFamily, pointer.cycleCounter, pointer.activeCommit),

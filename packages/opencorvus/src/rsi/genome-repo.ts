@@ -8,7 +8,8 @@ import { transform as transformTypeScript } from "sucrase"
 import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
 import { RsiBudgetLedger } from "./budget-ledger"
-import { deployment } from "./operator-policy"
+import { deployment, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
+import { assessAutoEvolutionTrigger } from "./learning-queue"
 import { RsiOperationTable, RsiActivationTable } from "./rsi.sql"
 import { changedHookRisk, DeclarativeHooksFileSchema } from "@/hooks/matcher"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
@@ -704,6 +705,8 @@ export namespace GenomeRepository {
         autoEvolveEnabled: row.policy.autoEvolveEnabled,
         projectAutoActivation: row.policy.projectAutoActivation === true,
         allowBuiltinToolEvolution: row.policy.allowBuiltinToolEvolution === true,
+        triggerPolicy: resolveTriggerPolicy(row.policy as unknown as OperatorPolicy),
+        triggerReadiness: assessAutoEvolutionTrigger(db, scopeKey),
         dailyBudgetUsd: row.daily_micro / 1e6,
         spentTodayUsd: budget.cost / 1e6,
         reservedBudgetUsd: budget.pending / 1e6,

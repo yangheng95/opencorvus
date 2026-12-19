@@ -122,6 +122,7 @@ export namespace SkillCrystallizer {
     research?: { genome: EffectiveGenome.Compiled; training: ReturnType<typeof developmentEvidence>; global: boolean }
     projectID: string
     sessionID: string
+    filterSessionID?: string
     occurrenceID?: string
     abort: AbortSignal
   }) {
@@ -134,7 +135,14 @@ export namespace SkillCrystallizer {
     )
     if (!sessionRow || sessionRow.projectID !== input.projectID) throw new RsiDomainError("invalid_request")
     const trajectoryDigest = (
-      input.research ? input.research.training : developmentEvidence({ ...input, scope: "project" })
+      input.research
+        ? input.research.training
+        : developmentEvidence({
+            scope: "project",
+            projectID: input.projectID,
+            sessionID: input.filterSessionID,
+            occurrenceID: input.occurrenceID,
+          })
     )
       .map((x) => JSON.stringify(x))
       .join("\n")

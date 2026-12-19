@@ -21078,6 +21078,133 @@
         ],
         "type": "object"
       },
+      "RsiTriggerPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "cooldownHours": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "minOccurrences": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "minSignals": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minOccurrences",
+          "minSignals",
+          "cooldownHours"
+        ],
+        "type": "object"
+      },
+      "RsiTriggerReadiness": {
+        "additionalProperties": false,
+        "properties": {
+          "cooldownHours": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "freshSignals": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastAutoEvolutionAt": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newOccurrences": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nextEligibleAt": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qualifyingProjects": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "reason": {
+            "enum": [
+              "ready",
+              "auto_evolve_disabled",
+              "factory_mode",
+              "operation_in_flight",
+              "staged_approval_pending",
+              "cooldown_active",
+              "insufficient_occurrences",
+              "insufficient_signal_confidence",
+              "insufficient_cross_project_clusters"
+            ],
+            "type": "string"
+          },
+          "recurringSignals": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requiredOccurrences": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "requiredProjects": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "requiredSignals": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "newOccurrences",
+          "requiredOccurrences",
+          "recurringSignals",
+          "requiredSignals",
+          "freshSignals",
+          "qualifyingProjects",
+          "requiredProjects",
+          "lastAutoEvolutionAt",
+          "nextEligibleAt",
+          "cooldownHours"
+        ],
+        "type": "object"
+      },
       "RuntimeExecutionAdmissionClosedError": {
         "additionalProperties": false,
         "properties": {
@@ -54125,6 +54252,12 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "triggerPolicy": {
+                          "$ref": "#/components/schemas/RsiTriggerPolicy"
+                        },
+                        "triggerReadiness": {
+                          "$ref": "#/components/schemas/RsiTriggerReadiness"
+                        },
                         "uncertainMicro": {
                           "type": "number"
                         }
@@ -54146,6 +54279,8 @@
                         "autoEvolveEnabled",
                         "projectAutoActivation",
                         "allowBuiltinToolEvolution",
+                        "triggerPolicy",
+                        "triggerReadiness",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
                         "reservedBudgetUsd",
@@ -54392,6 +54527,12 @@
                               "minimum": -9007199254740991,
                               "type": "integer"
                             },
+                            "triggerPolicy": {
+                              "$ref": "#/components/schemas/RsiTriggerPolicy"
+                            },
+                            "triggerReadiness": {
+                              "$ref": "#/components/schemas/RsiTriggerReadiness"
+                            },
                             "uncertainMicro": {
                               "type": "number"
                             }
@@ -54413,6 +54554,8 @@
                             "autoEvolveEnabled",
                             "projectAutoActivation",
                             "allowBuiltinToolEvolution",
+                            "triggerPolicy",
+                            "triggerReadiness",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
                             "reservedBudgetUsd",
@@ -55209,6 +55352,11 @@
                   "autoEvolveEnabled": {
                     "type": "boolean"
                   },
+                  "cooldownHours": {
+                    "maximum": 168,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "dailyBudgetUsd": {
                     "maximum": 100000,
                     "minimum": 0,
@@ -55237,6 +55385,16 @@
                   "minEvidence": {
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "minTriggerOccurrences": {
+                    "maximum": 200,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "minTriggerSignals": {
+                    "maximum": 100,
+                    "minimum": 0,
                     "type": "integer"
                   },
                   "operationLimitUsd": {
@@ -64558,6 +64716,12 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "triggerPolicy": {
+                          "$ref": "#/components/schemas/RsiTriggerPolicy"
+                        },
+                        "triggerReadiness": {
+                          "$ref": "#/components/schemas/RsiTriggerReadiness"
+                        },
                         "uncertainMicro": {
                           "type": "number"
                         }
@@ -64579,6 +64743,8 @@
                         "autoEvolveEnabled",
                         "projectAutoActivation",
                         "allowBuiltinToolEvolution",
+                        "triggerPolicy",
+                        "triggerReadiness",
                         "dailyBudgetUsd",
                         "spentTodayUsd",
                         "reservedBudgetUsd",
@@ -64825,6 +64991,12 @@
                               "minimum": -9007199254740991,
                               "type": "integer"
                             },
+                            "triggerPolicy": {
+                              "$ref": "#/components/schemas/RsiTriggerPolicy"
+                            },
+                            "triggerReadiness": {
+                              "$ref": "#/components/schemas/RsiTriggerReadiness"
+                            },
                             "uncertainMicro": {
                               "type": "number"
                             }
@@ -64846,6 +65018,8 @@
                             "autoEvolveEnabled",
                             "projectAutoActivation",
                             "allowBuiltinToolEvolution",
+                            "triggerPolicy",
+                            "triggerReadiness",
                             "dailyBudgetUsd",
                             "spentTodayUsd",
                             "reservedBudgetUsd",
@@ -65642,6 +65816,11 @@
                   "autoEvolveEnabled": {
                     "type": "boolean"
                   },
+                  "cooldownHours": {
+                    "maximum": 168,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "dailyBudgetUsd": {
                     "maximum": 100000,
                     "minimum": 0,
@@ -65670,6 +65849,16 @@
                   "minEvidence": {
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "minTriggerOccurrences": {
+                    "maximum": 200,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "minTriggerSignals": {
+                    "maximum": 100,
+                    "minimum": 0,
                     "type": "integer"
                   },
                   "operationLimitUsd": {
