@@ -1,6 +1,7 @@
 import {
-  acquireControlLease,
+  acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
+  ControlLeaseFenceLostError,
   releaseControlLease,
   renewControlLease,
   type ControlLeaseFence,
@@ -40,13 +41,22 @@ export async function withRsiLease<T>(
     targetID: "rsi:" + kind + ":" + key,
     ownerOccurrenceID: currentRuntimeOccurrenceID(),
     leaseMilliseconds,
-    now: Date.now(),
   }
-  const grant = acquireControlLease(claim)
-  if (!grant.acquired) throw new RsiDomainError("lease_busy")
+  // Another gateway may acquire and release this target while we wait for
+  // the writer. Timestamp the claim only after entering the write transaction.
+  const leaseID = Database.immediateTransaction((db) => {
+    try {
+      const grant = acquireControlLeaseInTransaction(db, { ...claim, now: Date.now() })
+      if (!grant.acquired) throw new RsiDomainError("lease_busy")
+      return grant.lease.id
+    } catch (error) {
+      if (error instanceof ControlLeaseFenceLostError) throw new RsiDomainError("lease_busy")
+      throw error
+    }
+  })
   const fence = {
     ...claim,
-    leaseID: grant.lease.id,
+    leaseID,
     get now() {
       return Date.now()
     },

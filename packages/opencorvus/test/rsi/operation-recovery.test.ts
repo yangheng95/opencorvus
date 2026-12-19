@@ -1,5 +1,8 @@
 import { test, expect, beforeEach, afterAll } from "bun:test"
-import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
+import { RsiOperationStore as Store, withRsiLease } from "../../src/rsi/operation-store"
+import { acquireControlLease, releaseControlLease } from "../../src/engine/control-lease"
+import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
+import { domainError } from "../../src/rsi/types"
 import { RsiRecovery } from "../../src/rsi/recovery"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 import { Database, eq } from "../../src/storage/db"
@@ -16,6 +19,22 @@ afterAll(async () => {
   await Store.stop()
   await resetMemoryDatabase()
 })
+test("a released lease ahead of the caller clock reports retryable contention in its own scope", async () => {
+  const claim = {
+    target: "lifecycle" as const,
+    targetID: "rsi:publish:global",
+    ownerOccurrenceID: currentRuntimeOccurrenceID(),
+    now: Date.now() + 60_000,
+    leaseMilliseconds: 60_000,
+  }
+  const { lease } = acquireControlLease(claim)
+  expect(releaseControlLease({ ...claim, leaseID: lease.id, now: claim.now + 1 })).toBe(true)
+  const conflict = await withRsiLease("publish", "global", async () => "published").catch(domainError)
+  expect(conflict).toMatchObject({ code: "lease_busy", status: 409 })
+  const owner = await withRsiLease("publish", "project:other", async (fence) => fence.targetID)
+  expect(owner).toBe("rsi:publish:project:other")
+})
+
 async function job(id: string) {
   const expected = (await GenomeRepository.ensureInitialized({ scope: "global" })).deployment
   return Store.enqueue("evolve", { scope: "global", projectID: null, idempotencyKey: id, expected }).op
