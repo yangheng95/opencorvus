@@ -1,3 +1,4 @@
+import { ViewportContent } from "./ViewportContent"
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import stripAnsi from "strip-ansi"
 import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
@@ -172,12 +173,18 @@ function ToolDiffList(props: { items: ToolFileChange[]; status?: ToolDisplayStat
  *  - mode="body":             output body only (used when the caller already
  *                             rendered its own header, e.g. inside a tool Card).
  */
-export function InlineToolPart(props: {
+interface InlineToolProps {
   part: any
   sources?: readonly ConversationSourcePart[]
   mode?: "inline" | "block" | "body"
   headerDetail?: string
-}) {
+}
+
+export function InlineToolPart(props: InlineToolProps) {
+  return <ViewportContent estimate={64}><ToolContents {...props} /></ViewportContent>
+}
+
+function ToolContents(props: InlineToolProps) {
   const mode = () => props.mode ?? "inline"
   const deferredSource = () => {
     const deferred = conversationDeferredToolState(props.part?.state?.metadata)

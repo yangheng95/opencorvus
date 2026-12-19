@@ -181,11 +181,13 @@ const pendingCatalogs = new Map<string, Promise<Catalog>>()
 
 /** A child Task may have several Mission receipts. Share the in-flight read,
  * retaining large catalogs only in the disclosure or panel that requested one. */
-export function loadTurnCatalog(receipt: TurnReceipt) {
+export function loadTurnCatalog(receipt: TurnReceipt, turns: readonly TurnReceipt[] = [receipt]) {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const directory = activeProjectDirectory()
-  const path = taskScopedPath(receipt.task.id, directory, `/turn-artifacts/detail?scope=${receipt.scope}`)
+  const query = new URLSearchParams({ scope: receipt.scope })
+  if (receipt.scope === "task") query.set("message_ids", turns.map(turn => turn.messageID).join(","))
+  const path = taskScopedPath(receipt.task.id, directory, `/turn-artifacts/detail?${query}`)
   const key = JSON.stringify([authority.revision, epoch, path])
   const pending = pendingCatalogs.get(key)
   if (pending) return pending

@@ -14,6 +14,7 @@ const cases: Array<{
   title: string
   path: string
   read: SnapshotReader
+  query?: Record<string, string>
   body: unknown
   expected: unknown
   interruption: "caller" | "deadline"
@@ -28,22 +29,24 @@ const cases: Array<{
   },
   {
     title: "conversation search",
-    path: "export/session/ses_snapshot",
+    path: "session/ses_snapshot/conversation/history",
+    query: { directory, scope: "session", limit: "48" },
     read: (signal) => loadConversationSearchSnapshot({ kind: "session", id: session.id, directory }, {
       authority: captureApiAuthority(), signal,
     }),
-    body: exported,
-    expected: { session, sessionID: session.id, title: session.title, created: 1, updated: 2, messages: [] },
+    body: { transcript: [], history: { hasMore: false, limit: 48 } },
+    expected: { messages: [], older: undefined },
     interruption: "caller",
   },
   {
     title: "Task transcript search",
-    path: "task/tas_snapshot/transcript",
+    path: "task/tas_snapshot/conversation/history",
+    query: { directory, limit: "48" },
     read: (signal) => loadConversationSearchSnapshot({ kind: "task", id: "tas_snapshot", directory }, {
       authority: captureApiAuthority(), signal,
     }),
-    body: [],
-    expected: { messages: [] },
+    body: { transcript: [], history: { hasMore: false, limit: 48 } },
+    expected: { messages: [], older: undefined },
     interruption: "deadline",
   },
 ]
@@ -89,8 +92,8 @@ test.each(cases)("$title carries its exact directory, interruption cause and suc
     const retry = await entry.read(new AbortController().signal)
     expect(retry).toEqual(entry.expected)
     expect(received.map(({ path, method, query }) => ({ path, method, query }))).toEqual([
-      { path: entry.path, method: "GET", query: { directory } },
-      { path: entry.path, method: "GET", query: { directory } },
+      { path: entry.path, method: "GET", query: entry.query ?? { directory } },
+      { path: entry.path, method: "GET", query: entry.query ?? { directory } },
     ])
     expect(deadlines.map(({ milliseconds }) => milliseconds)).toEqual([15_000, 15_000])
   } finally {

@@ -10,12 +10,15 @@ export const ConversationHydrationQuery = z.object({
   tail_limit: z.coerce.number().int().min(1).max(2000).optional(),
 })
 
-export const ConversationHistoryQuery = z.object({
-  before: z.coerce.number().positive(),
-  before_order_key: z.string().min(1),
+export const ConversationHistoryFields = z.object({
+  before: z.coerce.number().positive().optional(),
+  before_order_key: z.string().min(1).optional(),
   before_id: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(CONVERSATION_HISTORY_PAGE_LIMIT),
-}).transform((query, ctx) => {
+})
+
+export function conversationHistoryCursor(query: z.output<typeof ConversationHistoryFields>, ctx: z.RefinementCtx) {
+  if (query.before === undefined && query.before_order_key === undefined && query.before_id === undefined) return
   let before
   try {
     before = requireTimelineEntityOrderKey(query.before_order_key, "message", null)
@@ -29,8 +32,13 @@ export const ConversationHistoryQuery = z.object({
   if (query.before_id !== undefined && query.before_id !== before.id) {
     ctx.addIssue({ code: "custom", path: ["before_id"], message: "Message ID must match before_order_key" })
   }
-  return { before, limit: query.limit }
-})
+  return before
+}
+
+export const ConversationHistoryQuery = ConversationHistoryFields.transform((query, ctx) => ({
+  before: conversationHistoryCursor(query, ctx),
+  limit: query.limit,
+}))
 
 function conversationItemTimestamp(item: any): number {
   const value =

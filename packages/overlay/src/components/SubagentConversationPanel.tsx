@@ -1,3 +1,6 @@
+import { ConversationPages } from "./ConversationPages"
+import { createRowPages } from "./DeliveryRows"
+import type { ConversationCursor } from "../services/conversation-history-path"
 import {
   Show,
   createEffect,
@@ -303,7 +306,7 @@ export function SubagentConversationPanel(props: {
     navigationFocusOrigin = origin
     navigationFocus.schedule()
   }
-  const targetKey = createMemo(() => {
+  const memberKey = createMemo(() => {
     const source = boardStore.selectedSource
     const sessionID = props.sessionID().trim()
     const directory = selectedConversationDirectory()
@@ -316,6 +319,17 @@ export function SubagentConversationPanel(props: {
       sessionID,
       directory,
     })
+  })
+  const [pageState, setPageState] = createSignal<{ owner: string | null; path: ConversationCursor[] }>()
+  const pages = () => {
+    const state = pageState()
+    return state && state.owner === memberKey() ? state.path : []
+  }
+  const changePage = (path: ConversationCursor[]) => setPageState({ owner: memberKey(), path })
+  const targetKey = createMemo(() => {
+    const member = memberKey()
+    if (!member || !pages().length) return member
+    return subagentConversationTargetKey({ ...JSON.parse(member), cursor: pages().at(-1) })
   })
   const requestKey = createMemo(() => (readingActive() ? targetKey() : null))
   let transcriptAbort: AbortController | undefined
@@ -380,7 +394,7 @@ export function SubagentConversationPanel(props: {
   const transcriptRefresh = createSubagentTranscriptRefreshController(() => refetch())
   const stopConversationUpdates = listenSubagentConversationUpdates((update) => {
     const target = requestKey()
-    if (!target) return
+    if (!target || pages().length) return
     if (update.kind === "snapshot") {
       const source = boardStore.selectedSource
       if (source?.kind === update.source.kind && source.id === update.source.id)
@@ -394,6 +408,7 @@ export function SubagentConversationPanel(props: {
     const target = targetKey()
     const read = conversationStorage[0]()
     if (!target || !read || read.transcript.targetKey !== target) return undefined
+    if (pages().length) return read.transcript
     const flushedLive = liveProjection()
     return projectSubagentConversationLive(
       read.transcript,
@@ -413,27 +428,32 @@ export function SubagentConversationPanel(props: {
   const navigationOnFrame = createAnimationFrameScheduler(() => {
     const pending = navigation()
     if (!pending || pending.landing) return
-    if (requestKey() !== pending.target || !navigateMessage) { finishNavigation(false); return }
+    if (!requestKey() || memberKey() !== pending.target || !navigateMessage) { finishNavigation(false); return }
     pending.landing = navigateMessage(pending.request)
     void pending.landing.then(found => {
-      if (navigation() === pending) finishNavigation(found && requestKey() === pending.target)
+      if (navigation() === pending) finishNavigation(found && memberKey() === pending.target)
     }, () => {
       if (navigation() === pending) finishNavigation(false)
     })
   })
   const stopMessageNavigation = listenConversationCardScroll((request) => {
-    const target = requestKey()
-    if (!target || !request.messageID || request.sessionID !== props.sessionID()) return false
+    const target = memberKey()
+    if (!requestKey() || !target || !request.messageID || request.sessionID !== props.sessionID()) return false
     finishNavigation(false)
+    if (pages().length) changePage([])
     return new Promise<boolean>((resolve) => setNavigation({ request, target, resolve }))
   }, "subagent")
   createEffect(() => {
     const pending = navigation()
     if (!pending) return
-    if (requestKey() !== pending.target) { finishNavigation(false); return }
+    if (!requestKey() || memberKey() !== pending.target) { finishNavigation(false); return }
     if (conversation.loading) return
     const transcript = displayedConversation()
     if (conversation.error || !transcript?.messages.some(message => message.messageID === pending.request.messageID)) {
+      if (!conversation.error && transcript?.older) {
+        changePage([...pages(), transcript.older])
+        return
+      }
       finishNavigation(false)
       return
     }
@@ -457,7 +477,7 @@ export function SubagentConversationPanel(props: {
     setLiveProjection(next)
   })
   createEffect(() => {
-    const target = requestKey() ?? ""
+    const target = pages().length ? "" : requestKey() ?? ""
     const record = selectedRecord()
     transcriptRefresh.observe(
       target,
@@ -489,6 +509,9 @@ export function SubagentConversationPanel(props: {
     return ms === null ? "" : formatDuration(ms)
   })
   const selectedTodos = createMemo(() => summarizeTodos(selectedRecord()?.todos ?? []))
+  const members = createRowPages(sessionRows, () =>
+    showingList() ? sessionRows().findIndex(row => row.sessionID === props.sessionID()) : -1,
+  )
   const hasMultipleAgents = () => sessionRows().length > 1
 
   return (
@@ -673,6 +696,8 @@ export function SubagentConversationPanel(props: {
             </div>
           }
         >
+          <ConversationPages path={pages()} older={displayedConversation()?.older}
+            busy={conversation.loading || !!navigation()} change={changePage} />
           <Show when={conversation.state === "errored"}>
             <Feedback
               class="subagent-conversation-panel__feedback"
@@ -756,7 +781,8 @@ export function SubagentConversationPanel(props: {
               </Show>
             </span>
           </div>
-          <Key each={sessionRows()} by="sessionID">
+          <members.Controls />
+          <Key each={members.visible()} by="sessionID">
             {(row) => {
               const status = () => row().activity.status
               const role = () => subagentDisplayRole(row().activity)

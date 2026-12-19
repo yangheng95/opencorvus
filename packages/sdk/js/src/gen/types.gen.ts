@@ -29354,15 +29354,16 @@ export type SessionConversationHistoryData = {
   path: {
     sessionID: string
   }
-  query: {
+  query?: {
     /**
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
-    before: number
-    before_order_key: string
+    before?: number
+    before_order_key?: string
     before_id?: string
     limit?: number
+    scope?: "session" | "tree"
   }
   url: "/session/{sessionID}/conversation/history"
 }
@@ -29639,6 +29640,18 @@ export type SessionConversationHistoryResponses = {
       oldestTimestamp: number | null
     }
     transcript: Array<VisibleMessageWithParts>
+    turnArtifacts: Array<{
+      messageID: string
+      scope: "task" | "mission"
+      settlementEventID: string
+      task: {
+        id: string
+        reason?: string
+        status: "settled" | "stopped"
+        title: string
+      }
+      userMessageID: string
+    }>
     view: {
       messages: Array<{
         agentID: string
@@ -38049,9 +38062,9 @@ export type TaskConversationHistoryData = {
   path: {
     taskID: string
   }
-  query: {
-    before: number
-    before_order_key: string
+  query?: {
+    before?: number
+    before_order_key?: string
     before_id?: string
     limit?: number
   }
@@ -38336,6 +38349,18 @@ export type TaskConversationHistoryResponses = {
       oldestTimestamp: number | null
     }
     transcript: Array<VisibleMessageWithParts>
+    turnArtifacts: Array<{
+      messageID: string
+      scope: "task" | "mission"
+      settlementEventID: string
+      task: {
+        id: string
+        reason?: string
+        status: "settled" | "stopped"
+        title: string
+      }
+      userMessageID: string
+    }>
     view: {
       messages: Array<{
         agentID: string
@@ -38565,6 +38590,10 @@ export type TaskConversationSessionData = {
     sessionID: string
   }
   query?: {
+    before?: number
+    before_order_key?: string
+    before_id?: string
+    limit?: number
     /**
      * Resume the live transcript after this sequence.
      */
@@ -40446,6 +40475,7 @@ export type TaskTurnArtifactDetailsData = {
      */
     directory?: string
     scope: "task" | "mission"
+    message_ids?: string
   }
   url: "/task/{taskID}/turn-artifacts/detail"
 }

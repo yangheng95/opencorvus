@@ -70,21 +70,22 @@ export function createConversationSearch(
       .map((segment) => ({ ...segment, text: collapseSearchWhitespace(segment.text) }))
       .filter((segment) => segment.text)
     const body = visibleSegments.map((segment) => segment.text).join(" ")
-    return { message, visibleSegments, body }
+    const folded = visibleSegments.map(segment => unicodeSimpleCaseFold(segment.text))
+    return { message, visibleSegments, body, foldedBody: folded.join(" "), lengths: folded.map(text => text.length) }
   })
   return (query) => {
     const needle = normalizeConversationSearchQuery(query)
     if (!needle) return []
-    return documents.flatMap(({ message, visibleSegments, body }) => {
-      const index = unicodeSimpleCaseFold(body).indexOf(needle)
+    return documents.flatMap(({ message, visibleSegments, body, foldedBody, lengths }) => {
+      const index = foldedBody.indexOf(needle)
       if (index < 0) return []
       let offset = 0,
         sourceId: string | undefined,
         structuredResponse: true | undefined,
         previewBody = body,
         previewIndex = index
-      for (const segment of visibleSegments) {
-        const segmentEnd = offset + unicodeSimpleCaseFold(segment.text).length
+      for (const [i, segment] of visibleSegments.entries()) {
+        const segmentEnd = offset + lengths[i]
         if (index < segmentEnd) {
           if ((segment.sourceId || segment.structuredResponse) && index + needle.length <= segmentEnd) {
             sourceId = segment.sourceId

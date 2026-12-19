@@ -1,3 +1,4 @@
+import { DeliveryRows } from "./DeliveryRows"
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 
 import { activeTaskID, boardStore, isTaskActive } from "../store/board"
@@ -156,7 +157,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
         </header>
         <div class="conversation-artifact-summary__section">
           <div class="conversation-artifact-summary__files">
-            <For each={visibleFiles()}>
+            <DeliveryRows each={visibleFiles()}>
               {(row) => (
                 <Button
                   type="button"
@@ -191,7 +192,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   />
                 </Button>
               )}
-            </For>
+            </DeliveryRows>
           </div>
         </div>
         <Show when={remaining() > 0}>

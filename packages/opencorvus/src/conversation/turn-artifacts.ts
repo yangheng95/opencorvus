@@ -207,15 +207,24 @@ function visibleReplies(rows: Array<Owner & { display: number }>) {
   return rows.filter((row) => visible.has(row.messageID))
 }
 
-function missionOwners(input: { sessionIDs: string[] } | { transcript: readonly any[]; view: ConversationView }) {
+type MissionPage = { sessionIDs: string[]; messageIDs?: string[] }
+function missionOwners(input: MissionPage | { transcript: readonly any[]; view: ConversationView }) {
   if ("sessionIDs" in input) {
     const ids = JSON.stringify(input.sessionIDs)
+    // A page can split the scheduler notification from the final reply.
+    // Resolve the entire owning turn for either side of that boundary.
+    const page = input.messageIDs ? JSON.stringify(input.messageIDs) : undefined
+    const selected = page ? sql`AND id IN (
+      SELECT coalesce(json_extract(data, '$.parentID'), id) FROM message
+      WHERE id IN (SELECT value FROM json_each(${page}))
+    )` : sql``
     const wakes = Database.use((db) =>
       db.all<Wake>(sql`
       SELECT id AS userMessageID, json_extract(data,${SessionWake.reasonJSONPath("eventID")}) AS eventID FROM message
       WHERE session_id IN (SELECT value FROM json_each(${ids})) AND json_extract(data,'$.role') = 'user'
         AND json_extract(data,${SessionWake.reasonJSONPath("source")}) = 'scheduler.message'
         AND json_extract(data,${SessionWake.reasonJSONPath("messageKind")}) = 'notification'
+        ${selected}
       ORDER BY time_created, id
     `),
     )
@@ -259,7 +268,7 @@ function joinWakes(wakes: Wake[], replies: Owner[]) {
 }
 
 export function projectMissionTurnArtifacts(
-  input: { transcript: readonly any[]; view: ConversationView } | { sessionIDs: string[] },
+  input: { transcript: readonly any[]; view: ConversationView } | MissionPage,
 ) {
   const owners = missionOwners(input)
   if (!owners.length) return []
@@ -364,22 +373,24 @@ export function projectTaskTurnArtifacts(input: { taskID: string; view?: Convers
 
 /** A Mission receipt refers to the child Task catalog. Task replies own only
  * their settlement interval, including gaps for settlements without a reply. */
-export async function readTurnArtifactDetails(taskID: string, scope: "task" | "mission") {
+export async function readTurnArtifactDetails(taskID: string, scope: "task" | "mission", messageIDs?: readonly string[]) {
+  const requested = messageIDs && new Set(messageIDs)
   const events = scope === "task" ? taskSettlements(taskID) : []
   const catalog = await EngineService.readArtifactCatalog(taskID)
   const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
-  const outputs = projectDeclaredTurnOutputs({ catalog, locators: entries.map((entry) => entry.locator) })
-  const byLocator = new Map(outputs.map((output) => [locatorIdentity(output.declarationLocator), output]))
-  function detail(messageID: string | null, selected: ArtifactCatalogEntry[]) {
+  function declaredOutputs(selected: ArtifactCatalogEntry[]) {
+    return projectDeclaredTurnOutputs({ catalog, locators: selected.map(entry => entry.locator) })
+  }
+  function detail(messageID: string | null, selected: ArtifactCatalogEntry[], outputs: DeclaredTurnOutput[]) {
     return ConversationTurnArtifactDetail.parse({
       messageID,
       entries: selected,
-      declaredOutputs: selected.flatMap((entry) => byLocator.get(locatorIdentity(entry.locator)) ?? []),
+      declaredOutputs: outputs,
       catalogComplete: catalog.catalogComplete,
       providerErrors: catalog.providerErrors,
     })
   }
-  if (scope === "mission") return [detail(null, entries)]
+  if (scope === "mission") return [detail(null, entries, declaredOutputs(entries))]
   // Catalog order is update time. Attribute by creation time without reordering the entries.
   const groups = new Map<number, ArtifactCatalogEntry[]>()
   for (const entry of entries) {
@@ -390,14 +401,18 @@ export async function readTurnArtifactDetails(taskID: string, scope: "task" | "m
       if (events[mid]!.emittedAt < entry.created_at_ms) lo = mid + 1
       else hi = mid
     }
+    if (requested && !requested.has(events[lo]?.messageID ?? "")) continue
     const group = groups.get(lo)
     if (group) group.push(entry)
     else groups.set(lo, [entry])
   }
+  const outputs = declaredOutputs([...groups.values()].flat())
+  const byLocator = new Map(outputs.map(output => [locatorIdentity(output.declarationLocator), output]))
   return events.flatMap((event, index) => {
+    if (requested && !requested.has(event.messageID ?? "")) return []
     const selected = groups.get(index) ?? []
     return event.messageID && (selected.length || catalog.providerErrors.length)
-      ? [detail(event.messageID, selected)]
+      ? [detail(event.messageID, selected, selected.flatMap(entry => byLocator.get(locatorIdentity(entry.locator)) ?? []))]
       : []
   })
 }

@@ -169,7 +169,7 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
   </span>
 }
 
-export function MarkdownBlock(props: { html: string; class: string; images?: MarkdownImageReader }) {
+export function MarkdownBlock(props: { ordinal?: number; html: string; class: string; images?: MarkdownImageReader }) {
   let host!: HTMLDivElement
   const filename = useContext(MarkdownAttachmentFilename)
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
@@ -197,7 +197,7 @@ export function MarkdownBlock(props: { html: string; class: string; images?: Mar
     }
   })
   return <>
-    <div ref={host} class={props.class} />
+    <div ref={host} class={props.class} data-markdown-index={props.ordinal} />
     <For each={slots()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
       <DocumentImage path={slot.dataset.documentImagePath!} alt={slot.dataset.documentImageAlt ?? ""} reader={props.images} />
     </Portal>}</For>

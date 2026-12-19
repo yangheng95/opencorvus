@@ -16,7 +16,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type 
 import { formatDurationCompact, formatTokensPerSecValue } from "@opencorvus-ai/util/token-throughput"
 import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
-import { cardTreeStore, publishedCardTreeVersion } from "../store/card-tree"
+import { cardTreeStore } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
@@ -33,7 +33,7 @@ import {
 } from "../services/session-context"
 import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
-import { projectedConversationMessageFacts, sessionThroughputState } from "../services/tree-writer"
+import { conversationFactsVersion, projectedConversationMessageFacts, sessionThroughputState } from "../services/tree-writer"
 import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
@@ -344,9 +344,14 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   // Track message identities, settled usage revisions, and subagent execution
   // state so tool completions within an existing message and child subagent
   // progress both keep `sessionContext` current without polling.
+  const messageIdentity = createMemo(() => {
+    conversationFactsVersion()
+    const target = sessionTarget()
+    if (!target) return ""
+    return projectedConversationMessageFacts([target.sessionID]).map(message => message.id).sort().join(",")
+  })
   const contextRefreshTarget = createMemo(
     () => {
-      publishedCardTreeVersion()
       const target = sessionTarget()
       const targetKey = appStore.connected && target ? JSON.stringify([target.sessionID, target.directory]) : ""
       const settledPartID = target ? (targetThroughputState().latestSettled?.partID ?? "") : ""
@@ -358,10 +363,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
         targetKey,
         revision: targetKey
           ? [
-              projectedConversationMessageFacts([target!.sessionID])
-                .map((message) => message.id)
-                .sort()
-                .join(","),
+              messageIdentity(),
               usageRev,
               agentRev,
             ].join("::")
@@ -373,7 +375,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   )
 
   const targetSessionPrompt = createMemo(() => {
-    publishedCardTreeVersion()
+    conversationFactsVersion()
     const target = sessionTarget()
     if (!target) return undefined
     return latestPromptForSessionCards(cardTreeStore.cards, target.sessionID)

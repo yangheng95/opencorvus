@@ -1,11 +1,12 @@
-import { cardTreeStore, publishedCardTreeVersion, type CardNode } from "../store/card-tree"
+import { createMemo, createRoot } from "solid-js"
+import { cardTreeStore, type CardNode } from "../store/card-tree"
 import { selectedConversationDirectory } from "../store/board"
 import type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "../components/DiffView"
 import { changeGroupIdentity, summarizeFileChanges, type ChangeGroup } from "../services/diff"
 import { textComparisonCounts } from "./text-comparison"
 import { toolFileChangesFromState, type ToolFileChange, type ToolReceiptContext } from "./tool-file-changes"
 import { relativePathFrom } from "./tool"
-import { projectedConversationMessageFacts, type ProjectedMessageFacts } from "../services/tree-writer"
+import { conversationFactsVersion, projectedConversationMessageFacts, type ProjectedMessageFacts } from "../services/tree-writer"
 import { conversationDeferredToolState, conversationToolFileChanges } from "@opencorvus-ai/transport-protocol"
 import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../services/api"
 import { readToolPart, retainedToolPart } from "../services/tool-part"
@@ -103,15 +104,13 @@ function isFileCreation(part: Record<string, any>, change: ToolFileChange): bool
 function normalRelation(
   left: Record<string, any>,
   right: Record<string, any>,
-  facts: readonly ProjectedMessageFacts[],
+  timeline: readonly ProjectedMessageFacts[],
+  positions: ReadonlyMap<string, number>,
   actor: string,
   startsWithCreation: boolean,
 ): FileChangeIncompleteReason | undefined {
-  const timeline = facts
-    .filter((fact) => fact.sessionID === left.sessionID)
-    .sort((a, b) => a.orderKey.localeCompare(b.orderKey))
-  const a = timeline.findIndex((fact) => fact.id === left.messageID),
-    b = timeline.findIndex((fact) => fact.id === right.messageID)
+  const a = positions.get(left.messageID) ?? -1
+  const b = positions.get(right.messageID) ?? -1
   if (a < 0 || b < 0) return "missing_message_facts"
   if (a >= b) return "ambiguous_tool_step"
   const first = timeline[a],
@@ -121,7 +120,8 @@ function normalRelation(
   if (!equalBatch(first, last)) return "changed_input_batch"
   let priorCompletion: number | undefined
   let interveningTool = false
-  for (const fact of timeline.slice(a, b + 1)) {
+  for (let index = a; index <= b; index++) {
+    const fact = timeline[index]
     if (
       fact.role !== "assistant" ||
       fact.agentID !== first.agentID ||
@@ -266,8 +266,12 @@ export function reduceToolFileChangeGroups(
   const buckets = new Map<string, Entry[]>()
   for (const entry of entries) {
     const key = JSON.stringify([entry.coverage, entry.sessionID, entry.agentID, entry.change.openPath])
-    buckets.set(key, [...(buckets.get(key) ?? []), entry])
+    const bucket = buckets.get(key)
+    if (bucket) bucket.push(entry)
+    else buckets.set(key, [entry])
   }
+  const sessions = Map.groupBy(facts, fact => fact.sessionID)
+  const indexes = new Map<string, Map<string, number>>()
   const groups = new Map<string, ChangeGroup>()
   for (const bucket of buckets.values()) {
     const replay = new Map<string, Entry>()
@@ -287,10 +291,15 @@ export function reduceToolFileChangeGroups(
       replay.set(key, entry)
       deduplicated.push(entry)
     }
-    const timeline = facts
-      .filter((fact) => fact.sessionID === bucket[0].sessionID)
-      .sort((a, b) => a.orderKey.localeCompare(b.orderKey))
-    const located = (part: Record<string, any>) => timeline.findIndex((fact) => fact.id === part.messageID)
+    const sessionID = bucket[0].sessionID
+    const timeline = sessions.get(sessionID) ?? []
+    let positions = indexes.get(sessionID)
+    if (!positions) {
+      timeline.sort((a, b) => a.orderKey.localeCompare(b.orderKey))
+      positions = new Map(timeline.map((fact, index) => [fact.id, index]))
+      indexes.set(sessionID, positions)
+    }
+    const located = (part: Record<string, any>) => positions.get(part.messageID) ?? -1
     if (deduplicated.every((entry) => located(entry.part) >= 0))
       deduplicated.sort((a, b) => located(a.part) - located(b.part))
     const first = deduplicated[0]
@@ -349,7 +358,7 @@ export function reduceToolFileChangeGroups(
           reason = "unsupported_lifecycle"
           break
         }
-        reason = normalRelation(previous.part, next.part, facts, previous.agentID, initialCreation)
+        reason = normalRelation(previous.part, next.part, timeline, positions, previous.agentID, initialCreation)
         if (reason) break
         if (previous.change.after !== next.change.before) {
           reason = "endpoint_discontinuity"
@@ -391,7 +400,8 @@ function treeInputs(nodes: readonly CardNode[]): FileChangeInput[] {
     if (seen.has(node.id)) return
     seen.add(node.id)
     for (const part of [...(node.parts ?? []), ...(node.toolPart ? [node.toolPart] : [])]) {
-      if (!node.agentID && record(part) && (part.type === "tool" || part.type === "patch"))
+      if (!record(part) || (part.type !== "tool" && part.type !== "patch")) continue
+      if (!node.agentID)
         throw new Error(`File change Card ${node.id} lacks its actual agent owner`)
       inputs.push({ part, agentID: node.agentID ?? "", sessionID: node.sessionID })
     }
@@ -492,8 +502,14 @@ export function currentConversationAgentChangeGroups(): ChangeGroup[] {
   })
   return reduceToolFileChangeGroups(inputs, source.facts, source.directory)
 }
+let readChanges: (() => ReturnType<typeof collectFileChangeSource>) | undefined
 export function currentConversationFileChangeSource() {
-  publishedCardTreeVersion()
+  readChanges ??= createRoot(() => createMemo(collectFileChangeSource))
+  return readChanges()
+}
+
+function collectFileChangeSource() {
+  conversationFactsVersion()
   const roots = cardTreeStore.order.map((id) => cardTreeStore.cards[id]).filter((node): node is CardNode => !!node)
   const inputs = treeInputs(roots)
   const sessionIDs = [

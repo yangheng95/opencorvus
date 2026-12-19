@@ -4,7 +4,6 @@ import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import { formatErrorDetails } from "../utils/error-details"
 import { loadTurnCatalog, turnDetail, type TurnReceipt, type ArtifactReadLocator } from "../services/conversation-artifact"
-import { loadSessionInteractiveArtifact } from "../services/interactive-artifact"
 import { activeProjectDirectory } from "../services/project-directory"
 import {
   openInteractiveArtifactInRightDock,
@@ -15,7 +14,7 @@ import { retrySelectedTaskSelection } from "../services/task"
 import { t } from "../utils/i18n"
 import { filterDeliveries, type DeliveryKindFilter } from "../utils/deliveries-filter"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
-import { DeliveryRows } from "./DeliveryRows"
+import { createRowPages, DeliveryRows } from "./DeliveryRows"
 import { Section } from "./ui/Section"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -32,6 +31,7 @@ type Delivery = { id: string; title: string; description: string } & (
 
 function inventory() {
   const receipts: TurnReceipt[] = []
+  const missions = new Set<string>()
   const rows = new Map<string, Delivery>()
   if (!boardStore.selectedSource || boardStore.taskSwitching) return { receipts, rows }
   const cards = Object.values(cardTreeStore.cards)
@@ -39,7 +39,12 @@ function inventory() {
     .sort((a, b) => b.time - a.time)
   for (const card of cards) {
     for (const receipt of card.turnArtifacts ?? []) {
-      if (receipt.task.status === "settled") receipts.push(receipt)
+      if (receipt.task.status !== "settled") continue
+      if (receipt.scope === "mission") {
+        if (missions.has(receipt.task.id)) continue
+        missions.add(receipt.task.id)
+      }
+      receipts.push(receipt)
     }
     for (const part of card.parts) {
       if (part.type !== "interactive-artifact") continue
@@ -67,7 +72,7 @@ async function readDeliveries(receipts: TurnReceipt[]) {
   const rows = new Map<string, Delivery>()
   for (const group of Map.groupBy(receipts, receipt => receipt.task.id).values()) {
     const first = group[0]!
-    const catalog = await loadTurnCatalog(first)
+    const catalog = await loadTurnCatalog(first, group)
     for (const receipt of first.scope === "mission" ? [first] : group) {
       const detail = turnDetail(catalog, receipt)
       if (!detail) continue
@@ -116,7 +121,8 @@ export function ProjectDeliveriesPanel() {
     equals: (a, b) => a.length === b.length && a.every((row, i) => row.settlementEventID === b[i]?.settlementEventID &&
       row.messageID === b[i]?.messageID && row.task.title === b[i]?.task.title),
   })
-  const [files, { refetch }] = createResource(receipts, readDeliveries)
+  const batches = createRowPages(receipts)
+  const [files, { refetch }] = createResource(batches.visible, readDeliveries)
   const deliveries = createMemo(() => [
     ...(files.loading || files.error ? [] : files() ?? []),
     ...source().rows.values(),
@@ -230,19 +236,7 @@ export function ProjectDeliveriesPanel() {
           <div class="project-deliveries-list">
             <DeliveryRows each={filteredDeliveries()}>
               {(delivery) => {
-                const [artifact] = createResource(
-                  () =>
-                    delivery.kind === "interactive"
-                      ? {
-                          sessionID: delivery.part.sessionID,
-                          artifactID: parseConversationInteractiveArtifactMessagePart(delivery.part).artifactID,
-                          directory: activeProjectDirectory(),
-                        }
-                      : undefined,
-                  loadSessionInteractiveArtifact,
-                )
-                const title = () =>
-                  artifact.error ? t("artifact.load_failed") : artifact()?.payload.title || delivery.title
+                const title = () => delivery.title
                 const activeTaskTitle = () =>
                   boardStore.selectedSource?.kind === "task"
                     ? boardStore.tasks.find((item) => item.id === boardStore.selectedSource?.id)?.title
@@ -328,6 +322,7 @@ export function ProjectDeliveriesPanel() {
   )
   return (
     <div class="project-deliveries-panel right-dock-panel-body">
+      <batches.Controls />
       <Show when={files.error}>
         <Feedback tone="error" title={t("chat.artifacts.read_failed")} details={formatErrorDetails(files.error)}
           actions={<Button variant="outline" tone="neutral" size="sm" onClick={() => void refetch()}>{t("common.retry")}</Button>}>

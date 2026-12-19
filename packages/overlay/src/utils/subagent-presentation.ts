@@ -228,6 +228,7 @@ export function buildSubagentConversationItems(input: {
     if (entry.kind === "subagent") {
       if (!entry.sessionID) throw new Error(`subagent timeline entry ${entry.id} is missing sessionID`)
       pendingSessionIDs.push(entry.sessionID)
+      if (pendingSessionIDs.length === 8) flushGrid()
       continue
     }
     flushGrid()

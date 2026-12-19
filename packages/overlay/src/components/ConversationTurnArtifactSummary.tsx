@@ -76,7 +76,7 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
   const [opened, setOpened] = createSignal<string>()
   const stopped = () => props.summary.task.status === "stopped"
   const expanded = () => opened() === props.summary.settlementEventID && !stopped()
-  const [catalog, { refetch }] = createResource(() => expanded() && props.summary, loadTurnCatalog)
+  const [catalog, { refetch }] = createResource(() => expanded() && props.summary, receipt => loadTurnCatalog(receipt))
   return (
     <section class="conversation-artifact-summary conversation-turn-artifact-summary" data-ui="conversation-turn-artifact-summary"
       data-task-id={props.summary.task.id} aria-label={t("chat.artifacts.label")}>

@@ -20,6 +20,8 @@ import {
   CONVERSATION_ACTIVITY_MEMBER_LIMIT,
   ConversationHydrationQuery,
   ConversationHistoryQuery,
+  ConversationHistoryFields,
+  conversationHistoryCursor,
   compareConversationItems,
   conversationExecutionWindow,
   conversationHistoryState,
@@ -877,11 +879,15 @@ export const EngineRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", z.object({ scope: z.enum(["task", "mission"]) })),
+      validator("query", z.object({
+        scope: z.enum(["task", "mission"]),
+        message_ids: z.string().transform(ids => ids.split(",")).pipe(z.array(z.string().min(1)).min(1).max(48)).optional(),
+      })),
       async (c) => {
         const { taskID } = c.req.valid("param")
         requireRouteTaskInCurrentProject(taskID)
-        return c.json(await readTurnArtifactDetails(taskID, c.req.valid("query").scope))
+        const { scope, message_ids } = c.req.valid("query")
+        return c.json(await readTurnArtifactDetails(taskID, scope, message_ids))
       },
     )
     .post(
@@ -1062,7 +1068,7 @@ export const EngineRoutes = lazy(() =>
       describeRoute({
         summary: "Get one task conversation session transcript",
         description:
-          "Return the persisted transcript for one task child session so the overlay can hydrate old build-agent output directly instead of paging through the whole task history.",
+          "Read one bounded page of a task session or resume its live changes. Omit the history cursor for the newest page.",
         operationId: "task.conversation.session",
         responses: {
           200: {
@@ -1078,7 +1084,7 @@ export const EngineRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
+        ConversationHistoryFields.extend({
           after_live_sequence: z
             .string()
             .optional()
@@ -1087,7 +1093,7 @@ export const EngineRoutes = lazy(() =>
             .string()
             .optional()
             .meta({ description: "The live projection epoch the after_live_sequence cursor belongs to." }),
-        }),
+        }).transform((query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) })),
       ),
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
       async (c) => {
@@ -1101,12 +1107,13 @@ export const EngineRoutes = lazy(() =>
         // A historical snapshot has no live cursor to resume after a clear.
         const liveEpoch = rewindCursor == null ? ProtocolStore.currentTaskLiveEpoch() : 0
         const lastLiveSequence = rewindCursor == null ? ProtocolStore.currentTaskLiveSequence(taskID) : 0
-        const replay = rewindCursor == null && cursors.after_live_sequence !== undefined &&
+        const replay = !cursors.before && rewindCursor == null && cursors.after_live_sequence !== undefined &&
           cursors.after_live_epoch !== undefined && afterLiveSequence <= lastLiveSequence
           ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })
           : undefined
         const delta = replay && !replay.expired
-        let transcript: Awaited<ReturnType<typeof loadTaskSessionTranscript>>
+        let transcript: ReturnType<typeof projectPersistedTaskTranscript> = []
+        let hasMore = false
         let removedMessageIDs: string[] = []
         if (delta) {
           if (!task.session_id) throw new Error(`task conversation ${taskID} missing root session`)
@@ -1138,17 +1145,28 @@ export const EngineRoutes = lazy(() =>
           for (const message of changed) changedMessageIDs.delete(message.info.id)
           removedMessageIDs = [...changedMessageIDs]
         } else {
-          transcript = await loadTaskSessionTranscript(taskID, sessionID, rewindCursor)
+          const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
+          if (sessionIDs.includes(sessionID)) {
+            const page = await taskTranscriptPage(taskID, [sessionID], cursors, rewindCursor)
+            transcript = page.transcript
+            hasMore = page.hasMore
+          }
         }
+        const history = conversationHistoryBoundary(delta ? null : transcript[0], hasMore, cursors.limit)
+        const events = history.oldestTimestamp == null ? [] : ProtocolStore.taskExecutionEvents(taskID, {
+          sessionID,
+          from: hasMore ? history.oldestTimestamp : 0,
+          before: cursors.before?.timeCreated ?? Number.MAX_SAFE_INTEGER,
+        }, rewindCursor).map(protocolTaskEvent)
         return c.json({
           transcript: projectConversationTransportTranscript(transcript),
           removedMessageIDs,
           lastLiveSequence,
           liveEpoch,
           transcriptMode: delta ? "delta" : "snapshot",
-          events: delta ? [] : ProtocolStore.taskExecutionEvents(taskID, { sessionID }, rewindCursor).map(protocolTaskEvent),
+          events,
           view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
-          history: conversationHistoryBoundary(delta ? null : transcript[0], false, Math.max(1, transcript.length)),
+          history,
         })
       },
     )
@@ -1157,7 +1175,7 @@ export const EngineRoutes = lazy(() =>
       describeRoute({
         summary: "Page older task conversation transcript",
         description:
-          "Return a bounded transcript/timeline slice older than a timestamp so the overlay can prepend history without blocking the live tail.",
+          "Read a bounded page of messages, execution events and delivery receipts. Omit the cursor for the newest page.",
         operationId: "task.conversation.history",
         responses: {
           200: {
@@ -1178,25 +1196,19 @@ export const EngineRoutes = lazy(() =>
         const query = c.req.valid("query")
         const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
         const rewindCursor = taskRewindCursor(taskID)
-        const { messages, hasMore } = await MessageStore.pageAcrossSessions({
-          sessionIDs,
-          before: query.before,
-          beforeOrAt: rewindCursor,
-          limit: query.limit,
-        })
-        const groups = Map.groupBy(messages, message => message.info.sessionID)
-        const transcript = projectPersistedTaskTranscript([...groups].flatMap(([id, rows]) => SessionObservationMicroCompactor.projectLatchedReceipts(id, rows))
-          .sort(conversationTranscriptMessageOrder), taskID)
+        const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
         const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
         const events = history.oldestTimestamp == null ? [] : ProtocolStore.taskExecutionEvents(
-          taskID, { from: history.oldestTimestamp, before: query.before.timeCreated }, rewindCursor,
+          taskID, { from: history.oldestTimestamp, before: query.before?.timeCreated ?? Number.MAX_SAFE_INTEGER }, rewindCursor,
         ).map(protocolTaskEvent)
         const agentSessions = listTaskConversationAgentSessions(taskID)
+        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
         return c.json({
+          turnArtifacts: projectTaskTurnArtifacts({ taskID, view }),
           transcript: projectConversationTransportTranscript(transcript),
           events,
           agentView: projectHistoryAgentView(transcript, events, agentSessions),
-          view: projectConversationView({ transcript, ledgerSessions: agentSessions }),
+          view,
           history,
         })
       },
@@ -1974,11 +1986,21 @@ async function taskSessionIDs(taskID: string, input: { scope?: TaskTranscriptSco
   return { task, rootSessionID, sessionIDs }
 }
 
-async function loadTaskSessionTranscript(taskID: string, sessionID: string, beforeOrAt: number | null) {
-  const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
-  if (!sessionIDs.includes(sessionID)) return []
-  const messages = await Session.messages({ sessionID, beforeOrAt })
-  return projectPersistedTaskTranscript(messages, taskID)
+async function taskTranscriptPage(
+  taskID: string,
+  sessionIDs: string[],
+  query: z.output<typeof ConversationHistoryQuery>,
+  beforeOrAt: number | null,
+) {
+  const { messages, hasMore } = await MessageStore.pageAcrossSessions({
+    sessionIDs, before: query.before, beforeOrAt, limit: query.limit,
+  })
+  const groups = Map.groupBy(messages, message => message.info.sessionID)
+  const transcript = projectPersistedTaskTranscript(
+    [...groups].flatMap(([id, rows]) => SessionObservationMicroCompactor.projectLatchedReceipts(id, rows))
+      .sort(conversationTranscriptMessageOrder), taskID,
+  )
+  return { transcript, hasMore }
 }
 
 async function loadFullTaskTranscript(taskID: string, input: { scope?: TaskTranscriptScope } = {}) {

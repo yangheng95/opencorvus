@@ -2,7 +2,8 @@ import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
 import { isConversationSourcePart } from "../utils/conversation-source"
 import { apiJson, mergeAbortSignals, type ApiAuthority } from "./api"
 import { DEFAULT_REQUEST_TIMEOUT_MILLISECONDS } from "./host-transport"
-import { directoryScopedPath, taskScopedPath } from "./task-path"
+import { directoryScopedPath } from "./task-path"
+import { CONVERSATION_HISTORY_PAGE_LIMIT, conversationHistoryPath, olderCursor, type ConversationCursor } from "./conversation-history-path"
 
 type SnapshotRequest = { authority: ApiAuthority; signal: AbortSignal }
 export type ConversationSearchTarget = { kind: "session" | "task"; id: string; directory: string }
@@ -20,12 +21,19 @@ export function loadConversationSessionExport(sessionID: string, directory: stri
 export async function loadConversationSearchSnapshot(
   target: ConversationSearchTarget,
   request: SnapshotRequest,
+  cursor?: ConversationCursor,
 ): Promise<ConversationSearchSnapshot> {
-  if (target.kind === "session") {
-    return readConversationSnapshot(await loadConversationSessionExport(target.id, target.directory, request), target.id)
+  const path = conversationHistoryPath(target, {
+    directory: target.directory,
+    limit: CONVERSATION_HISTORY_PAGE_LIMIT,
+    scope: target.kind === "session" ? "session" : undefined,
+    ...(cursor ?? { before: undefined }),
+  })
+  const page = record(await loadSnapshot<unknown>(path, request), "history page")
+  return {
+    messages: target.kind === "session" ? readSnapshotMessages(page.transcript, target.id) : readTaskConversationSnapshot(page.transcript).messages,
+    older: olderCursor(page.history),
   }
-  const path = taskScopedPath(target.id, target.directory, "/transcript")
-  return readTaskConversationSnapshot(await loadSnapshot<unknown>(path, request))
 }
 
 export class ConversationExportError extends Error {
@@ -78,7 +86,7 @@ export function readTaskConversationSnapshot(transcript: unknown) {
   return { messages: readSnapshotMessages(transcript, null) }
 }
 
-export type ConversationSearchSnapshot = Pick<ReturnType<typeof readConversationSnapshot>, "messages">
+export type ConversationSearchSnapshot = Pick<ReturnType<typeof readConversationSnapshot>, "messages"> & { older?: ConversationCursor }
 
 function readSnapshotMessages(value: unknown, sessionID: string | null) {
   if (!Array.isArray(value)) return invalid("messages")

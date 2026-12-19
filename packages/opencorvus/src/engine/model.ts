@@ -1182,6 +1182,7 @@ export const SessionConversationHydration = z.object({
 })
 
 export const SessionConversationHistoryPage = z.object({
+  turnArtifacts: ConversationTurnArtifactSummary.array(),
   agentView: TaskConversationAgentView,
   transcript: MessageVisibleWithPartsArray,
   events: SessionEvent.array(),
@@ -1195,6 +1196,7 @@ export const TaskConversationEventPage = z.object({
 })
 
 export const TaskConversationHistoryPage = z.object({
+  turnArtifacts: ConversationTurnArtifactSummary.array(),
   agentView: TaskConversationAgentView,
   transcript: MessageVisibleWithPartsArray,
   events: TaskEvent.array(),
@@ -1202,7 +1204,7 @@ export const TaskConversationHistoryPage = z.object({
   history: TaskConversationHistoryState,
 })
 
-export const TaskConversationSessionPage = TaskConversationHistoryPage.omit({ agentView: true }).extend({
+export const TaskConversationSessionPage = TaskConversationHistoryPage.omit({ agentView: true, turnArtifacts: true }).extend({
   removedMessageIDs: z.array(Identifier.schema("message")),
   lastLiveSequence: z.number().int().nonnegative(),
   liveEpoch: z.number().int().nonnegative(),

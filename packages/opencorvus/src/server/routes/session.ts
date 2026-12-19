@@ -117,7 +117,8 @@ import { bridgePeerMessage, bridgePeerPart, projectPersistedSessionMessage } fro
 import {
   CONVERSATION_TAIL_MESSAGE_LIMIT,
   ConversationHydrationQuery,
-  ConversationHistoryQuery,
+  ConversationHistoryFields,
+  conversationHistoryCursor,
   conversationExecutionWindow,
   conversationHistoryBoundary,
 } from "@/conversation/history-window"
@@ -1127,7 +1128,7 @@ export const SessionRoutes = lazy(() =>
       "/:sessionID/conversation/history",
       describeRoute({
         summary: "Page older session conversation transcript",
-        description: "Return a bounded Mission or conversation transcript slice older than the current hydrate tail.",
+        description: "Read a bounded page of the session tree or just the named session. Omit the cursor for the newest page.",
         operationId: "session.conversation.history",
         responses: {
           200: {
@@ -1138,12 +1139,16 @@ export const SessionRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ sessionID: z.string().min(1) })),
-      validator("query", ConversationHistoryQuery),
+      validator("query", ConversationHistoryFields.extend({
+        scope: z.enum(["session", "tree"]).default("tree"),
+      }).transform((query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) }))),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const query = c.req.valid("query")
-        await getActiveProjectSession(sessionID)
-        const sessionIDs = await Session.treeInProject({ sessionID, projectID: Instance.project.id })
+        const session = await getActiveProjectSession(sessionID)
+        const sessionIDs = query.scope === "session"
+          ? [sessionID]
+          : await Session.treeInProject({ sessionID, projectID: Instance.project.id })
         const { transcript, history } = await sessionConversationPage(sessionIDs, query.limit, query.before)
         const agentSessions = listConversationAgentSessionsForSessionTree({
           sessionID,
@@ -1152,6 +1157,9 @@ export const SessionRoutes = lazy(() =>
         const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
         const events = sessionConversationExecutionEvents(view).map(protocolSessionEvent)
         return c.json({
+          turnArtifacts: session.kind === "mission"
+            ? projectMissionTurnArtifacts({ sessionIDs, messageIDs: transcript.map(row => row.info.id) })
+            : [],
           transcript: projectConversationTransportTranscript(transcript),
           events,
           agentView: projectHistoryAgentView(transcript, events, agentSessions),

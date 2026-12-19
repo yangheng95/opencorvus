@@ -100,17 +100,23 @@ export function captureConversationReadingAnchor(container: HTMLElement, previou
         offset: rect.top - viewport.top,
       }
     }
-    const blocks = Array.from(candidate.querySelectorAll<HTMLElement>(".md-frozen-block"))
-    const blockIndex = blocks.findIndex(block => {
-      const rect = readingRect(block)
-      return rect && rect.bottom > viewport.top && rect.top < viewport.bottom
-    })
+    const blocks = candidate.querySelectorAll<HTMLElement>("[data-markdown-index]")
+    // Block ordinals belong to the worker result, independent of which blocks
+    // are mounted. Locate the first visible block without measuring the prefix.
+    let low = 0, high = blocks.length
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      if (blocks[mid]!.getBoundingClientRect().bottom <= viewport.top) low = mid + 1
+      else high = mid
+    }
+    const block = blocks[low]
     const messageID = candidate.dataset.quotationMessage
-    if (blockIndex < 0 || !messageID) continue
+    if (!block || !messageID || (readingRect(block)?.top ?? Infinity) >= viewport.bottom) continue
+    const blockIndex = Number(block.dataset.markdownIndex)
     const textIndex = quotes.filter(node => node.dataset.quotationMessage === messageID).indexOf(candidate)
     const previousText = previous?.kind === "text" && previous.messageID === messageID &&
       previous.textIndex === textIndex && previous.blockIndex === blockIndex ? previous : undefined
-    const text = captureTextReadingAnchor(blocks[blockIndex]!, viewport, previousText)
+    const text = captureTextReadingAnchor(block, viewport, previousText)
     if (!text) continue
     return {
       kind: "text",
@@ -130,8 +136,16 @@ export function resolveTextReadingTop(container: HTMLElement, anchor: TextReadin
 export function resolveConversationReadingTop(container: HTMLElement, anchor: ConversationReadingAnchor): number | null {
   const owner = conversationReadingAnchorOwner(container, anchor)
   if (anchor.kind === "tool-payload") return owner ? resolveTextReadingTop(container, anchor, owner) : null
-  const element = anchor.kind === "text" ? owner?.querySelectorAll<HTMLElement>(".md-frozen-block")[anchor.blockIndex] : owner
-  if (anchor.kind === "text") return element ? resolveTextReadingTop(container, anchor, element) : null
+  if (anchor.kind === "text") {
+    const element = owner?.querySelector<HTMLElement>(`[data-markdown-index="${anchor.blockIndex}"]`)
+    if (element) return resolveTextReadingTop(container, anchor, element)
+    // Bring a virtual block into view first. The controller resolves the
+    // exact text offset on the following layout after its contents mount.
+    const placeholder = owner?.querySelector<HTMLElement>(`[data-markdown-placeholder="${anchor.blockIndex}"]`)
+    return placeholder ? Math.max(0, container.scrollTop + placeholder.getBoundingClientRect().top -
+      container.getBoundingClientRect().top - anchor.offset) : null
+  }
+  const element = owner
   const rect = element && readingRect(element)
   if (!rect) return null
   const viewport = container.getBoundingClientRect()

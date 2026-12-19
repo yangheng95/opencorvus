@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
-import { createEffect, Index, onCleanup, Show, type JSX } from "solid-js"
+import { ViewportContent } from "./ViewportContent"
+import { createEffect, createMemo, Index, onCleanup, Show, type JSX } from "solid-js"
 import { MARKDOWN_FILE_HREF_ATTRIBUTE } from "../utils/file-reference"
 import { t } from "../utils/i18n"
 import { markdownSectionIndex, markdownSections } from "../utils/markdown-section"
@@ -50,10 +51,19 @@ export interface MarkdownNavigation {
  * DOM insertion is spread across frames for both streaming and loaded text. */
 
 export function TextPart(props: { text: string; streaming?: boolean; trailing?: JSX.Element; userInput?: boolean }) {
-  return <StreamingMarkdownPart {...props} />
+  const heavy = createMemo(() => props.text.length > 4096 || props.text.includes("```") || props.text.includes("~~~"))
+  return (
+    <Show when={heavy()} fallback={<StreamingMarkdownPart {...props} />}>
+      <ViewportContent estimate={120}>
+        <StreamingMarkdownPart {...props} windowed />
+      </ViewportContent>
+    </Show>
+  )
 }
 
 export function StreamingMarkdownPart(props: {
+  windowed?: boolean
+  ordinal?: number
   text: string
   userInput?: boolean
   streaming?: boolean
@@ -65,6 +75,7 @@ export function StreamingMarkdownPart(props: {
   onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void
 }) {
   const { frozenHtml, pending, error } = createStreamingTextPartModel(props)
+  const long = createMemo(() => props.windowed && frozenHtml().length > 48)
   let owner!: HTMLDivElement
 
   createEffect(() => {
@@ -125,15 +136,37 @@ export function StreamingMarkdownPart(props: {
     <div ref={owner} class={props.className || "msg-text"} data-markdown-owner="true" on:click={navigateSection}
       data-markdown-rendering={pending() ? "true" : undefined}>
       <Index each={frozenHtml()}>
-        {(html) => (
-          <MarkdownBlock
-            class={
-              isStandaloneSourceFileMarkup(html()) ? "md-frozen-block md-frozen-block--source-file" : "md-frozen-block"
-            }
-            html={html()}
-            images={props.images}
-          />
-        )}
+        {(block, index) => {
+          const html = () => {
+            const value = block()
+            return typeof value === "string" ? value : ""
+          }
+          const content = () => (
+            <MarkdownBlock
+              ordinal={props.ordinal ?? index}
+              class={isStandaloneSourceFileMarkup(html()) ? "md-frozen-block md-frozen-block--source-file" : "md-frozen-block"}
+              html={html()}
+              images={props.images}
+            />
+          )
+          const code = () => {
+            const value = block()
+            return typeof value === "string" ? undefined : value
+          }
+          return (
+            <Show when={code()} fallback={
+              <Show when={long() && !/^<h[1-6]\b/.test(html())} fallback={content()}>
+                <ViewportContent ordinal={index} estimate={52}>{content()}</ViewportContent>
+              </Show>
+            }>
+              {(source) => (
+                <ViewportContent ordinal={index} estimate={Math.min(540, 32 + source().lines * 20)}>
+                  <StreamingMarkdownPart ordinal={index} text={source().code} streaming={props.streaming} images={props.images} />
+                </ViewportContent>
+              )}
+            </Show>
+          )
+        }}
       </Index>
       {props.trailing}
       <Show when={pending() && frozenHtml().length === 0}>

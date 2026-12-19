@@ -92278,7 +92278,7 @@
     },
     "/session/{sessionID}/conversation/history": {
       "get": {
-        "description": "Return a bounded Mission or conversation transcript slice older than the current hydrate tail.",
+        "description": "Read a bounded page of the session tree or just the named session. Omit the cursor for the newest page.",
         "operationId": "session.conversation.history",
         "parameters": [
           {
@@ -92302,7 +92302,6 @@
           {
             "in": "query",
             "name": "before",
-            "required": true,
             "schema": {
               "exclusiveMinimum": 0,
               "type": "number"
@@ -92311,7 +92310,6 @@
           {
             "in": "query",
             "name": "before_order_key",
-            "required": true,
             "schema": {
               "minLength": 1,
               "type": "string"
@@ -92332,6 +92330,18 @@
               "maximum": 1000,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "default": "tree",
+              "enum": [
+                "session",
+                "tree"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -93451,6 +93461,72 @@
                       },
                       "type": "array"
                     },
+                    "turnArtifacts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "messageID": {
+                            "format": "starts_with",
+                            "pattern": "^msg.*",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "enum": [
+                              "task",
+                              "mission"
+                            ],
+                            "type": "string"
+                          },
+                          "settlementEventID": {
+                            "format": "starts_with",
+                            "pattern": "^pev.*",
+                            "type": "string"
+                          },
+                          "task": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "settled",
+                                  "stopped"
+                                ],
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "userMessageID": {
+                            "format": "starts_with",
+                            "pattern": "^msg.*",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "messageID",
+                          "userMessageID",
+                          "task",
+                          "scope",
+                          "settlementEventID"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "view": {
                       "properties": {
                         "messages": {
@@ -94437,6 +94513,7 @@
                     }
                   },
                   "required": [
+                    "turnArtifacts",
                     "agentView",
                     "transcript",
                     "events",
@@ -121740,7 +121817,7 @@
     },
     "/task/{taskID}/conversation/history": {
       "get": {
-        "description": "Return a bounded transcript/timeline slice older than a timestamp so the overlay can prepend history without blocking the live tail.",
+        "description": "Read a bounded page of messages, execution events and delivery receipts. Omit the cursor for the newest page.",
         "operationId": "task.conversation.history",
         "parameters": [
           {
@@ -121755,7 +121832,6 @@
           {
             "in": "query",
             "name": "before",
-            "required": true,
             "schema": {
               "exclusiveMinimum": 0,
               "type": "number"
@@ -121764,7 +121840,6 @@
           {
             "in": "query",
             "name": "before_order_key",
-            "required": true,
             "schema": {
               "minLength": 1,
               "type": "string"
@@ -122934,6 +123009,72 @@
                       },
                       "type": "array"
                     },
+                    "turnArtifacts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "messageID": {
+                            "format": "starts_with",
+                            "pattern": "^msg.*",
+                            "type": "string"
+                          },
+                          "scope": {
+                            "enum": [
+                              "task",
+                              "mission"
+                            ],
+                            "type": "string"
+                          },
+                          "settlementEventID": {
+                            "format": "starts_with",
+                            "pattern": "^pev.*",
+                            "type": "string"
+                          },
+                          "task": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "settled",
+                                  "stopped"
+                                ],
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "userMessageID": {
+                            "format": "starts_with",
+                            "pattern": "^msg.*",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "messageID",
+                          "userMessageID",
+                          "task",
+                          "scope",
+                          "settlementEventID"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "view": {
                       "properties": {
                         "messages": {
@@ -123920,6 +124061,7 @@
                     }
                   },
                   "required": [
+                    "turnArtifacts",
                     "agentView",
                     "transcript",
                     "events",
@@ -124005,9 +124147,42 @@
     },
     "/task/{taskID}/conversation/session/{sessionID}": {
       "get": {
-        "description": "Return the persisted transcript for one task child session so the overlay can hydrate old build-agent output directly instead of paging through the whole task history.",
+        "description": "Read one bounded page of a task session or resume its live changes. Omit the history cursor for the newest page.",
         "operationId": "task.conversation.session",
         "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_order_key",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 160,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           {
             "description": "Resume the live transcript after this sequence.",
             "in": "query",
@@ -130076,6 +130251,13 @@
                 "task",
                 "mission"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "message_ids",
+            "schema": {
               "type": "string"
             }
           }

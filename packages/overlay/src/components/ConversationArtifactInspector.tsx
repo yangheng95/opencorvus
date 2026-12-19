@@ -1,6 +1,6 @@
+import { DeliveryRows } from "./DeliveryRows"
 import {
   ErrorBoundary,
-  For,
   Match,
   Show,
   Switch,
@@ -692,7 +692,7 @@ function SnapshotArtifactView(props: {
           <span>{tc("chat.artifacts.resource_count", filteredResources().length)}</span>
         </div>
         <div class="conversation-artifact-inspector__resources">
-          <For
+          <DeliveryRows
             each={filteredResources()}
             fallback={<div class="conversation-artifact-summary__empty">{t("chat.artifacts.no_resources")}</div>}
           >
@@ -721,7 +721,7 @@ function SnapshotArtifactView(props: {
                 <span>{artifactByteCount(resource.file.bytes)}</span>
               </Button>
             )}
-          </For>
+          </DeliveryRows>
         </div>
         <Show when={navigationError()}><ArtifactRenderFailure error={navigationError()} /></Show>
         <Show when={resourceContent.loading}>

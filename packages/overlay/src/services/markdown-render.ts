@@ -2,7 +2,12 @@ import { iconHtml } from "../utils/icon-html"
 import { loadedLocaleCatalog, localeTag } from "../utils/i18n"
 import MarkdownWorker from "./markdown-render.worker?worker&inline"
 
+// A fenced block in a conversation keeps its source until it intersects the
+// viewport. The same worker renders that source with normal Markdown rules.
+export type MarkdownOutput = string | { code: string; lines: number }
+
 export type MarkdownRenderRequest = {
+  deferCode: boolean
   owner: number
   revision: number
   text: string
@@ -18,12 +23,12 @@ export type MarkdownRenderReply = {
   owner: number
   revision: number
   start: number
-  html: string[]
+  html: MarkdownOutput[]
   done: boolean
   error?: string
 }
 
-export type MarkdownRenderArtifact = { readonly html: readonly string[] }
+export type MarkdownRenderArtifact = { readonly html: readonly MarkdownOutput[] }
 
 const COMPLETED_RESULT_LIMIT = { entries: 32, codeUnits: 4_000_000 }
 const completedResults = new Map<string, { artifact: MarkdownRenderArtifact; codeUnits: number }>()
@@ -31,13 +36,13 @@ let completedCodeUnits = 0
 
 function completedResultKey(request: MarkdownRenderRequest): string {
   return JSON.stringify([
-    request.text, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
+    request.text, request.deferCode, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
   ])
 }
 
-function retainCompletedResult(request: MarkdownRenderRequest, html: string[]): void {
+function retainCompletedResult(request: MarkdownRenderRequest, html: MarkdownOutput[]): void {
   const key = completedResultKey(request)
-  const codeUnits = key.length + html.reduce((size, block) => size + block.length, 0)
+  const codeUnits = key.length + html.reduce((size, block) => size + (typeof block === "string" ? block.length : block.code.length), 0)
   const previous = completedResults.get(key)
   if (previous) completedCodeUnits -= previous.codeUnits
   completedResults.delete(key)
@@ -82,7 +87,7 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
   let queued: MarkdownRenderRequest | undefined
   let requestFrame = 0
   let scheduled: MarkdownRenderRequest | undefined
-  let resultHtml: string[] = []
+  let resultHtml: MarkdownOutput[] = []
   const send = (request: MarkdownRenderRequest) => {
     resultHtml = []
     const target = rendererWorker()
@@ -126,10 +131,11 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
     }
   })
   return {
-    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean): MarkdownRenderArtifact | undefined {
+    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean, deferCode: boolean): MarkdownRenderArtifact | undefined {
       const request: MarkdownRenderRequest = {
         owner,
         revision,
+        deferCode,
         text,
         streaming,
         userInput,

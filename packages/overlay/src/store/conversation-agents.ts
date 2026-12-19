@@ -1,5 +1,6 @@
 import { createStore } from "solid-js/store"
-import { batch } from "solid-js"
+import { batch, createMemo, createRoot } from "solid-js"
+import { cancelConversationDeltas, scheduleConversationDeltas } from "../services/conversation-deltas"
 import type { AgentActivityRecord, AgentActivityStatus } from "../utils/agent-activity"
 import { normalizeAgentRole } from "../utils/message"
 import { cancelledTaskExecutionEndedAt, type BoardSource } from "./board"
@@ -77,6 +78,17 @@ export const [conversationAgentStore, setConversationAgentStore] = createStore<C
   taskID: "",
   records: [],
 })
+// Observe identity and membership only. Activity and token updates leave this index intact.
+const occurrenceMessages = createRoot(() => createMemo(() => {
+  const index = new Map<string, number>()
+  conversationAgentStore.records.forEach((record, i) => {
+    for (const id of record.messageIDs ?? []) {
+      if (!index.has(id)) index.set(id, i)
+    }
+  })
+  return index
+}))
+
 function conversationAgentIndexForOccurrence(
   records: readonly AgentActivityRecord[],
   input: { sessionID: string; inputMessageID?: string; messageID?: string },
@@ -88,6 +100,10 @@ function conversationAgentIndexForOccurrence(
     return exact >= 0 ? exact : undefined
   }
   if (input.messageID) {
+    if (records === conversationAgentStore.records) {
+      const index = occurrenceMessages().get(input.messageID)
+      return index !== undefined && records[index]?.sessionID === input.sessionID ? index : undefined
+    }
     const exact = records.findIndex(
       (record) => record.sessionID === input.sessionID && record.messageIDs?.includes(input.messageID!),
     )
@@ -129,7 +145,6 @@ const pendingInputPreviewsBySource = new Map<string, Map<string, NonNullable<Age
 type AgentTodoSnapshot = Pick<AgentActivityRecord, "todos" | "todoUpdatedAt">
 const pendingTodosBySource = new Map<string, Map<string, AgentTodoSnapshot>>()
 const LIVE_ACTIVITY_PART_LIMIT = 512
-const LIVE_ACTIVITY_PART_DELTA_FLUSH_INTERVAL_MS = 50
 type LiveActivityPartSnapshot = {
   sourceKey: string
   sessionID: string
@@ -140,7 +155,6 @@ type LiveActivityPartSnapshot = {
 }
 const liveActivityParts = new Map<string, LiveActivityPartSnapshot>()
 const pendingLiveActivityPartKeys = new Set<string>()
-let liveActivityPartDeltaTimer: ReturnType<typeof setTimeout> | null = null
 
 type AgentRenderedTarget = Pick<AgentActivityRecord, "cardID" | "renderedCardID">
 type AgentProjectedRecordTarget = {
@@ -537,8 +551,7 @@ function clearLiveActivityParts(sourceKey?: string): void {
   if (!sourceKey) {
     liveActivityParts.clear()
     pendingLiveActivityPartKeys.clear()
-    if (liveActivityPartDeltaTimer !== null) clearTimeout(liveActivityPartDeltaTimer)
-    liveActivityPartDeltaTimer = null
+    cancelConversationDeltas(flushLiveConversationAgentPartDeltas)
     return
   }
   for (const [key, snapshot] of liveActivityParts) {
@@ -549,8 +562,7 @@ function clearLiveActivityParts(sourceKey?: string): void {
 }
 
 export function flushLiveConversationAgentPartDeltas(): void {
-  if (liveActivityPartDeltaTimer !== null) clearTimeout(liveActivityPartDeltaTimer)
-  liveActivityPartDeltaTimer = null
+  cancelConversationDeltas(flushLiveConversationAgentPartDeltas)
   const keys = [...pendingLiveActivityPartKeys]
   pendingLiveActivityPartKeys.clear()
   batch(() => {
@@ -570,14 +582,6 @@ export function flushLiveConversationAgentPartDeltas(): void {
   })
 }
 
-function scheduleLiveConversationAgentPartDeltaFlush(): void {
-  if (liveActivityPartDeltaTimer !== null) return
-  liveActivityPartDeltaTimer = setTimeout(
-    flushLiveConversationAgentPartDeltas,
-    LIVE_ACTIVITY_PART_DELTA_FLUSH_INTERVAL_MS,
-  )
-}
-
 function applyConversationAgentActivityToStore(
   sourceKey: string,
   sessionID: string,
@@ -594,7 +598,6 @@ function applyConversationAgentActivityToStore(
     throw new Error(`conversation agent activity ${activity.id} missing canonical session ${sessionID}`)
   }
   setConversationAgentStore("records", index, (record) => ({
-    ...record,
     lastObservedAt: Math.max(record.lastObservedAt, observedAt),
     activity: mergeConversationAgentActivity(record.activity, [activity]),
   }))
@@ -1605,7 +1608,7 @@ export function applyLiveConversationAgentPartDelta(sourceKeyInput: string, even
   }
   rememberLiveActivityPart(sourceKey, nextPart, observedAt)
   pendingLiveActivityPartKeys.add(key)
-  scheduleLiveConversationAgentPartDeltaFlush()
+  scheduleConversationDeltas(flushLiveConversationAgentPartDeltas)
 }
 
 export function applyLiveConversationAgentPartRemoved(sourceKeyInput: string, event: any): void {

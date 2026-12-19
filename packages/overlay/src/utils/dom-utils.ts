@@ -21,6 +21,7 @@ import { hasWorkspaceSelection, beginWorkspaceSelection } from "../services/work
 import { t } from "./i18n"
 import { iconHtml } from "./icon-html"
 import { escapeHtml } from "./markdown"
+import { createAnimationFrameScheduler } from "./animation-frame"
 import { isReadingViewportVisible, observeReadingViewport } from "./top-layer"
 
 // ── Auto-scroll ──
@@ -103,6 +104,7 @@ export interface AutoScrollOptions {
 }
 
 export interface AutoScrollController {
+  readingRevision: () => number
   readingPosition: () => { top: number; following: boolean; atBottom: boolean }
   hasScrollInput: () => boolean
   hasViewportResize: () => boolean
@@ -132,6 +134,11 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
   let observedContentElements = new Set<Element>()
 
   const contentResizeObserver = new ResizeObserver(() => scheduleFollowScroll())
+  const contentFrame = createAnimationFrameScheduler(() => {
+    if (disposed) return
+    syncObservedContentElements()
+    scheduleFollowScroll()
+  })
 
   function retirePositionRestore(restored = false) {
     if (restoreTop === null) return
@@ -350,7 +357,8 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
   }
 
   function syncFollowLockAttribute() {
-    el.dataset.followLock = opts.isTracking() ? "true" : "false"
+    const lock = opts.isTracking() ? "true" : "false"
+    if (el.dataset.followLock !== lock) el.dataset.followLock = lock
   }
 
   function distanceFromBottom(): number {
@@ -510,6 +518,7 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
   })
 
   return {
+    readingRevision: () => readingRevision,
     readingPosition: () => ({
       top: restoreTop ?? el.scrollTop,
       following: opts.isTracking(),
@@ -535,14 +544,12 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
       el.removeEventListener("scroll", onScroll)
       window.removeEventListener("pointerup", clearPointerScrollIntent)
       window.removeEventListener("pointercancel", clearPointerScrollIntent)
+      contentFrame.cancel()
       contentResizeObserver.disconnect()
       observedContentElements.clear()
       delete el.dataset.followLock
     },
-    contentChanged: () => {
-      syncObservedContentElements()
-      scheduleFollowScroll()
-    },
+    contentChanged: contentFrame.schedule,
     scrollToBottom: () => {
       if (pauseCoveredViewport()) return
       retirePositionRestore()

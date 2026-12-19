@@ -56,6 +56,23 @@ test("609 rounds and 1561 large logs hydrate a pageable conversation and resolve
   expect(latest).toMatchObject({ label: "Log 1560", locator: { source: "engine_artifact", artifact_id: latest.id } })
   const board = await (await get("/board")).json()
   expect(board.artifacts).toEqual(page.board.artifacts)
+  const sessionID = page.transcript.at(-1)!.info.sessionID
+  const member = await (await get(`/session/${sessionID}?limit=12`)).json()
+  expect(member.history).toMatchObject({ hasMore: true, oldestMessageID: turns.at(-6)!.input, limit: 12 })
+  expect(member.transcript.map((row: any) => row.info.id)).toEqual(turns.slice(-6).flatMap(t => [t.input, t.reply]))
+  const cursor = new URLSearchParams({
+    before: String(member.history.oldestTimestamp),
+    before_order_key: member.history.oldestOrderKey,
+    before_id: member.history.oldestMessageID,
+    limit: "12",
+  })
+  const older = await (await get(`/session/${sessionID}?${cursor}`)).json()
+  expect(older.transcript.map((row: any) => row.info.id)).toEqual(turns.slice(-12, -6).flatMap(t => [t.input, t.reply]))
+  const search = await (await get("/history?limit=12")).json()
+  expect(search.history).toEqual(member.history)
+  expect(search.turnArtifacts).toEqual(page.turnArtifacts)
+  const sessionPage = await Server.App().request(`/session/${sessionID}/conversation/history?scope=session&limit=12`, { headers })
+  expect((await sessionPage.json()).history).toEqual(member.history)
   const previous = await (
     await get(
       `/history?${new URLSearchParams({
@@ -70,7 +87,7 @@ test("609 rounds and 1561 large logs hydrate a pageable conversation and resolve
   expect(page.turnArtifacts).toMatchObject([{ scope: "task", messageID: last.reply, userMessageID: last.input }])
   const manifest = await Server.App().request(`/task/${taskID}/turn-artifacts`, { headers })
   expect(await manifest.json()).toEqual(page.turnArtifacts)
-  const details = await Server.App().request(`/task/${taskID}/turn-artifacts/detail?scope=task`, { headers })
+  const details = await Server.App().request(`/task/${taskID}/turn-artifacts/detail?scope=task&message_ids=${last.reply}`, { headers })
   expect(await details.json()).toMatchObject([{ messageID: last.reply, entries: [{ label: "Track A report" }] }])
   const content = await Server.App().request(`/task/${taskID}/artifact-read`, {
     method: "POST",

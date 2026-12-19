@@ -1,3 +1,5 @@
+import { ConversationPages } from "./ConversationPages"
+import type { ConversationCursor } from "../services/conversation-history-path"
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js"
 import { Dialog } from "./ui/Dialog"
 import { ComboboxControl } from "./ui/ComboboxControl"
@@ -34,6 +36,7 @@ export function ConversationSearchDialog(props: {
   returnFocusTarget: () => HTMLElement | null
 }) {
   const [read, setRead] = createSignal<ConversationSearchRead>({ kind: "idle" })
+  const [pages, setPages] = createSignal<ConversationCursor[]>([])
   const [query, setQuery] = createSignal("")
   const [locating, setLocating] = createSignal("")
   const [locateError, setLocateError] = createSignal<{ details: string }>()
@@ -45,6 +48,7 @@ export function ConversationSearchDialog(props: {
     if (current.kind === "loading") return current.retainedSnapshot
     return current.kind === "ready" ? current.snapshot : undefined
   })
+  const messages = createMemo(() => new Map(snapshot()?.messages.map(message => [message.id, message])))
   const search = createMemo(() => {
     const accepted = snapshot()
     return accepted ? createConversationSearch(accepted) : undefined
@@ -72,7 +76,7 @@ export function ConversationSearchDialog(props: {
   const date = createMemo(() => new Intl.DateTimeFormat(getLocale(), { dateStyle: "medium", timeStyle: "short" }))
   const hitSource = (hit: ConversationSearchHit) => {
     if (!hit.sourceId) return undefined
-    const part = snapshot()?.messages.find(message => message.id === hit.id)?.parts.find(part =>
+    const part = messages().get(hit.id)?.parts.find(part =>
       isConversationSourcePart(part) && part.sourceId === hit.sourceId)
     return isConversationSourcePart(part) ? part : undefined
   }
@@ -86,7 +90,7 @@ export function ConversationSearchDialog(props: {
     return source ? `${author} · ${sourceLabel(source)} · ${preview}` : `${author} · ${preview}`
   }
 
-  async function load(): Promise<void> {
+  async function load(path: ConversationCursor[] = []): Promise<void> {
     const target = props.target()
     if (!props.open || !target) return
     const current = read()
@@ -102,7 +106,8 @@ export function ConversationSearchDialog(props: {
     setRead({ kind: "loading", previousFailure: readFailureDetails(current), retainedSnapshot })
     setLocateError(undefined)
     try {
-      const snapshot = await loadConversationSearchSnapshot(target, { authority, signal: request.signal })
+      setPages(path)
+      const snapshot = await loadConversationSearchSnapshot(target, { authority, signal: request.signal }, path.at(-1))
       if (owns()) setRead({ kind: "ready", snapshot })
     } catch (cause) {
       if (owns()) {
@@ -138,7 +143,7 @@ export function ConversationSearchDialog(props: {
     setLocateError(undefined)
     try {
       if (!ownsConversationHistory(source, authority)) throw new Error("Conversation history owner changed")
-      const message = snapshot()?.messages.find(message => message.id === hit.id)
+      const message = messages().get(hit.id)
       if (!message) throw new Error("Original message snapshot owner changed")
       const resolveTarget = () => {
         const participant = conversationAgentRecordsForSource(source).find(record =>
@@ -218,8 +223,10 @@ export function ConversationSearchDialog(props: {
     </Feedback>}</Show>
     <div class="cmdk-footer conversation-search-footer">
       <div role="status" aria-live="polite">{status()}</div>
+      <ConversationPages path={pages()} older={snapshot()?.older} busy={read().kind === "loading" || !!locating()}
+        change={path => void load(path)} />
       <Button class="conversation-search-reload" type="button" variant="outline" size="sm" tone="neutral" aria-disabled={read().kind === "loading" || !!locating()} aria-busy={read().kind === "loading" || undefined} onClick={() => {
-        if (read().kind !== "loading" && !locating()) void load()
+        if (read().kind !== "loading" && !locating()) void load(read().kind === "failed" ? pages() : [])
       }}>{t(readFailureDetails(read()) === undefined ? "common.refresh" : "common.retry")}</Button>
       <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button>
     </div>

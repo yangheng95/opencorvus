@@ -9898,13 +9898,13 @@ export class Conversation extends HeyApiClient {
   /**
    * Page older task conversation transcript
    *
-   * Return a bounded transcript/timeline slice older than a timestamp so the overlay can prepend history without blocking the live tail.
+   * Read a bounded page of messages, execution events and delivery receipts. Omit the cursor for the newest page.
    */
   public history<ThrowOnError extends boolean = false>(
     parameters: {
       taskID: string
-      before: number
-      before_order_key: string
+      before?: number
+      before_order_key?: string
       before_id?: string
       limit?: number
     },
@@ -9938,12 +9938,16 @@ export class Conversation extends HeyApiClient {
   /**
    * Get one task conversation session transcript
    *
-   * Return the persisted transcript for one task child session so the overlay can hydrate old build-agent output directly instead of paging through the whole task history.
+   * Read one bounded page of a task session or resume its live changes. Omit the history cursor for the newest page.
    */
   public session<ThrowOnError extends boolean = false>(
     parameters: {
       taskID: string
       sessionID: string
+      before?: number
+      before_order_key?: string
+      before_id?: string
+      limit?: number
       after_live_sequence?: string
       after_live_epoch?: string
     },
@@ -9956,6 +9960,10 @@ export class Conversation extends HeyApiClient {
           args: [
             { in: "path", key: "taskID" },
             { in: "path", key: "sessionID" },
+            { in: "query", key: "before" },
+            { in: "query", key: "before_order_key" },
+            { in: "query", key: "before_id" },
+            { in: "query", key: "limit" },
             { in: "query", key: "after_live_sequence" },
             { in: "query", key: "after_live_epoch" },
           ],
@@ -11176,6 +11184,7 @@ export class Task extends HeyApiClient {
       taskID: string
       directory?: string
       scope: "task" | "mission"
+      message_ids?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11187,6 +11196,7 @@ export class Task extends HeyApiClient {
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
             { in: "query", key: "scope" },
+            { in: "query", key: "message_ids" },
           ],
         },
       ],
@@ -14701,16 +14711,17 @@ export class Conversation2 extends HeyApiClient {
   /**
    * Page older session conversation transcript
    *
-   * Return a bounded Mission or conversation transcript slice older than the current hydrate tail.
+   * Read a bounded page of the session tree or just the named session. Omit the cursor for the newest page.
    */
   public history<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
       directory?: string
-      before: number
-      before_order_key: string
+      before?: number
+      before_order_key?: string
       before_id?: string
       limit?: number
+      scope?: "session" | "tree"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -14725,6 +14736,7 @@ export class Conversation2 extends HeyApiClient {
             { in: "query", key: "before_order_key" },
             { in: "query", key: "before_id" },
             { in: "query", key: "limit" },
+            { in: "query", key: "scope" },
           ],
         },
       ],

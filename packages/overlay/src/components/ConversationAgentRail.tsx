@@ -6,10 +6,10 @@ import { boardStore } from "../store/board"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { setCardExpanded } from "../store/conversation-ui"
 import {
-  conversationCardContainsMessage,
-  loadConversationHistoryUntilCard,
-  loadConversationSessionHistory,
+  hasOlderConversationHistory,
+  loadOlderConversationHistory,
 } from "../services/conversation"
+import { renderedConversationCardTargetForMessage } from "../services/tree-writer"
 import { requestConversationCardScroll } from "../services/conversation-scroll"
 import { formatErrorDetails, reportWarning } from "../services/diagnostics"
 import { AppLog } from "../utils/log"
@@ -128,16 +128,18 @@ async function materializeRecordTarget(
   record: AgentActivityRecord,
   owner: AgentRailLocateOwner,
 ): Promise<AgentActivityRecord> {
-  if (record.renderedCardID) return record
-  const sessionID = String(record.sessionID || "")
   const source = boardStore.selectedSource
-  if (!sessionID || source?.kind !== "task") return record
-  const directory = String(boardStore.board?.task?.directory || "").trim()
-  if (!directory) return record
-  const loaded = await loadConversationSessionHistory(sessionID, source.id, { directory })
-  if (!owner.isCurrent()) return record
-  if (!loaded) return currentRecordForExecution(record.id) || record
-  return currentRecordForExecution(record.id) || record
+  const executionID = record.id
+  let target = record
+  // A reused member session can span hundreds of occurrences. Resolve the
+  // requested occurrence from contiguous history, preserving the shared cursor.
+  while (source && owner.isCurrent() && hasOlderConversationHistory(source)) {
+    if (target.renderedCardID || !target.inputMessageID ||
+      renderedConversationCardTargetForMessage(target.inputMessageID)) break
+    if (!await loadOlderConversationHistory(source) || !owner.isCurrent()) break
+    target = currentRecordForExecution(executionID) ?? target
+  }
+  return target
 }
 
 async function locateRecord(record: AgentActivityRecord, owner: AgentRailLocateOwner): Promise<void> {
@@ -153,27 +155,6 @@ async function locateRecord(record: AgentActivityRecord, owner: AgentRailLocateO
     return
   }
   const targetMessageID = String(targetRecord.targetMessageID || "")
-  const needsHistory =
-    !cardTreeStore.cards[targetRecord.renderedCardID] ||
-    (!!targetMessageID && !conversationCardContainsMessage(targetRecord.renderedCardID, targetMessageID))
-  if (needsHistory) {
-    const directory = String(boardStore.board?.task?.directory || "").trim()
-    if (!directory) {
-      reportWarning({
-        title: t("agent_rail.card_unavailable_title"),
-        message: t("agent_rail.no_rendered_card_target", { agent: targetRecord.agentID }),
-        details: describeRecord(targetRecord),
-      })
-      return
-    }
-    await loadConversationHistoryUntilCard(targetRecord.renderedCardID, undefined, {
-      messageID: targetMessageID,
-      sessionID: targetRecord.sessionID,
-      directory,
-    })
-    if (!owner.isCurrent()) return
-  }
-  if (!owner.isCurrent()) return
   setCardExpanded(targetRecord.renderedCardID, true)
   for (const parentID of parentIDsForCard(targetRecord.renderedCardID)) {
     setCardExpanded(parentID, true)

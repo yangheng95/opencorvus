@@ -1,5 +1,5 @@
 import { batch, createEffect, createSignal, onCleanup } from "solid-js"
-import { createMarkdownRenderer } from "../services/markdown-render"
+import { createMarkdownRenderer, type MarkdownOutput } from "../services/markdown-render"
 import { localeTag } from "../utils/i18n"
 import { appStore } from "../store/app"
 
@@ -13,13 +13,13 @@ export function visibleStreamingText(text: string, limit = STREAMING_ACTIVE_TEXT
 
 /** Restore finished artifacts before paint; parse/highlight misses off-thread
  * and commit bounded batches. Each block updates at its existing position. */
-export function createStreamingTextPartModel(props: { text: string; streaming?: boolean; userInput?: boolean }) {
-  const [frozenHtml, setFrozenHtml] = createSignal<string[]>([])
+export function createStreamingTextPartModel(props: { text: string; streaming?: boolean; userInput?: boolean; windowed?: boolean }) {
+  const [frozenHtml, setFrozenHtml] = createSignal<MarkdownOutput[]>([])
   const [pending, setPending] = createSignal(false)
   const [error, setError] = createSignal("")
   let revision = 0
   let mountFrame = 0
-  let target: string[] = []
+  let target: MarkdownOutput[] = []
   let complete = false
   let receivedRevision = 0
   let disposed = false
@@ -35,18 +35,14 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
     const current = frozenHtml()
     let prefix = 0
     while (prefix < current.length && prefix < target.length && current[prefix] === target[prefix]) prefix++
-    const next = current.slice()
-    const deadline = performance.now() + 4
-    let index = prefix
-    for (; index < target.length && index < prefix + 16; index++) {
-      next[index] = target[index]
-      setFrozenHtml(next.slice())
-      if (performance.now() >= deadline) {
-        index++
-        break
-      }
+    // One signal write per worker batch, even when many completed tokens
+    // arrive within a single frame. Index preserves unchanged block owners.
+    const index = Math.min(target.length, prefix + (props.windowed ? 96 : 16))
+    if (index > prefix || (complete && current.length !== target.length)) {
+      const next = target.slice(0, index)
+      if (!complete || index < target.length) next.push(...current.slice(index))
+      setFrozenHtml(next)
     }
-    if (complete && index === target.length && next.length !== target.length) setFrozenHtml(target.slice())
     if (index < target.length) mountFrame = requestAnimationFrame(mount)
     else if (complete) setPending(false)
   }
@@ -112,7 +108,7 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
       }
     })
     try {
-      const artifact = renderer.render(text, streaming, revision, localeSeq, userInput)
+      const artifact = renderer.render(text, streaming, revision, localeSeq, userInput, !!props.windowed)
       if (artifact) {
         if (mountFrame) cancelAnimationFrame(mountFrame)
         mountFrame = 0

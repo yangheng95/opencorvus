@@ -56,9 +56,9 @@ export interface FileChangesViewProps {
   groupsSettled?: boolean
 }
 
-const VIRTUAL_CHANGE_ROW_THRESHOLD = 80
+const VIRTUAL_CHANGE_ROW_THRESHOLD = 32
 const ESTIMATED_CHANGE_ROW_HEIGHT = 28
-const VIRTUAL_CHANGE_ROW_BUFFER_PIXELS = ESTIMATED_CHANGE_ROW_HEIGHT * 10
+const VIRTUAL_CHANGE_ROW_BUFFER_PIXELS = ESTIMATED_CHANGE_ROW_HEIGHT * 3
 
 type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["status"]>
 

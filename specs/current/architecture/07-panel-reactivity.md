@@ -67,11 +67,12 @@ continue to refresh the board through its own invalidation and connection
 owner. A separate transition caused by a conversation, such as a Mission
 handoff, still publishes its original change.
 
-Chat, Work and Mission find-in-conversation reads the complete project-scoped
-Session snapshot; Task reads its existing complete project-scoped transcript
-with every participant's original Session identity. One message-array validator
-preserves original records and producer order, with strict single-Session
-ownership retained for Session snapshots and downloads.
+Find-in-conversation reads the project-scoped conversation history in bounded
+pages. Chat, Work and Mission use `scope=session` to keep strict single-Session
+ownership. Task pages preserve every participant's original Session identity.
+The dialog searches the current page, keeps only the cursor chain for page
+navigation and uses the same message-array validator as downloads. Downloads
+retain the complete original export. Refresh starts at the newest page.
 Search matches original message text, saved Source titles, locations and excerpts,
 and structured error reasons in producer Part order, independently of mounted
 cards. Source identity, address, optional text and line-range validation belongs
@@ -215,6 +216,7 @@ still own focus when the next frame commits, and the panel and destination must
 be active, visible and connected. SelectControl retains its popup focus owner;
 navigation does not replace transcript owners, reading anchors or request state.
 
+The progress grid groups at most eight adjacent members per virtual item.
 The member progress grid replaces member transcript turns while retaining their
 canonical child cards as ordinary timeline items at each child's own orderKey.
 Permission and question controls therefore remain actionable after their
@@ -380,7 +382,9 @@ owner before scrolling. It never moves keyboard focus. Background refresh and
 ordinary panel notices retain panel placement without requesting a reveal.
 
 Child transcript keys include the same captured API authority beside the actual
-source, child Session and directory. The existing resource and refresh generation
+source, child Session, page cursor and directory. The newest page owns live
+updates. Earlier pages read persisted messages. Member navigation walks older
+cursors until it finds the original message or exhausts that history. The existing resource and refresh generation
 retire queued reads/live frames on key change; loader and ordered snapshot parser
 receive that original authority. Delta reuse requires the exact same key and
 current resource owner. Side Chat supplies its existing captured stream token to
@@ -657,16 +661,39 @@ receipts resolve the child catalog once per inventory read. The file count
 is unknown until the catalog is read. The panel and disclosures page long
 lists and the inspector reads exact bytes only for the selected locator.
 
-Partial history hydration reads the complete canonical turn-artifact manifest
-before committing messages, under the same project directory, authority and
-abort ownership as the history page. After message replacement and card
-regrouping, it reapplies that manifest in the same batch: overlapping completion
-messages can recreate their cards, and both earlier and current deliveries must
-remain attached to their real message owners. Task member-history hydration
-uses the same reader. Mission connection snapshots refresh through the existing
-selection-guarded manifest reader after their synchronous commit. Initial and
-tail replacement already apply their returned manifest after resetting the
-writer. No pending manifest cache or artifact state on Message/Part is retained.
+Omitting all history cursor fields selects the newest page. A preceding page
+requires the canonical message order key and its matching timestamp. Scroll gestures,
+search and member readers request 48 messages per page. Explicit main-list
+navigation uses the server's bounded 160-message page to cover distant targets
+without repeating network and regroup operations for each small scroll page. The Task
+member route uses those same fields for snapshot reads and retains its live
+sequence and epoch on the newest page. History pages carry their own turn
+receipts. Mission pages resolve notification and final reply ownership across
+page boundaries. The writer collects the attachments from the current cards
+immediately before a prepend and rebinds them with the incoming page's receipts
+after regrouping. Member targets resolve after that same hierarchy commit.
+Live settlement and connection refresh retain the selection-guarded manifest
+reader. Task detail disclosures select their owning reply through `message_ids`,
+and the Deliveries panel groups at most 32 receipts per request batch. Mission
+notifications sharing a child retain one catalog identity. Opening resources
+or interactive artifacts owns the content request.
+
+The main list derives order from root IDs, member identity, order keys and
+child links. Message activity does not invalidate that order. Card reachability
+is indexed by those links, and message-to-occurrence lookup follows membership.
+A single animation-frame batch publishes the latest complete text per Part
+to the writer and activity projection. Ordered terminal updates retain their
+synchronous flush. Reader sampling and content-size notifications coalesce
+per frame. A prepend samples the visible anchor immediately before commit.
+When all existing keys remain a suffix, the virtualizer shifts its measured
+heights with those keys. A pinned prepend corrects residual offset until three
+stable frames, subject to the existing frame budget. New user input, a new
+navigation or a changed owner immediately retires the correction. Active member tails retain at most one page after
+a live merge. The first retained real message owns the next older cursor.
+File comparisons and the status display observe changes to message identities,
+Part snapshots and usage facts. Display-only text deltas retain that index.
+All file consumers share the tool and patch projection. The reducer indexes
+the ordered fact sequence of each participating Session once per reduction.
 
 Message lifecycle events have one live bridge. The bridge publishes to the
 Task aggregate when durable Engine Task lineage exists and otherwise to the
@@ -1051,6 +1078,14 @@ Worker failure clears retained results and remains a visible render error.
 Streaming output uses current worker replies, and an older revision cannot
 overwrite an immediately restored completed result. Last-subscriber disposal
 retires the worker while completed artifacts remain within the same authority.
+
+Heavy conversation text, attachments and expanded tool contents mount on
+viewport intersection and preserve measured height while outside the viewport.
+For windowed Markdown the worker emits fenced code source in token order.
+Only visible code starts the normal render and highlight request. Completed
+cache keys include this mode. Original worker ordinals survive unmounting,
+allowing reading restoration to reveal a placeholder before resolving text.
+Document outline consumers retain their full heading and navigation ownership.
 
 Streaming Markdown uses that same lexer/parser for every accepted token,
 including the currently growing final block. A continuous list, table or code

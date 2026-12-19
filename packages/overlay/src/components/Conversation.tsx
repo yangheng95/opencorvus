@@ -7,6 +7,7 @@ import { settingsStore } from "../store/settings"
 import { appStore } from "../store/app"
 import { conversationSessionStore } from "../store/conversation-session"
 import { localeTag, t } from "../utils/i18n"
+import { renderedConversationCardTargetForMessage } from "../services/tree-writer"
 import { topLevelCardIDForCard } from "../utils/card-tree"
 import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../utils/dom-utils"
 import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
@@ -18,9 +19,8 @@ import {
   loadOlderConversationHistory,
   selectedConversationHasVisibleItems,
   ownsConversationHistory,
-  conversationCardContainsMessage,
 } from "../services/conversation"
-import { conversationAgentRecordsForSource } from "../store/conversation-agents"
+import { conversationAgentRecordsForSource, conversationAgentSourceKey, conversationAgentStore } from "../store/conversation-agents"
 import { listenConversationCardScroll, requestConversationCardScroll, type ConversationCardScrollRequest } from "../services/conversation-scroll"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { mainReadingPosition, setMainReadingPosition, registerMainReadingCapture, type MainConversationReadingPosition } from "../store/conversation-ui"
@@ -45,7 +45,6 @@ import {
 } from "../services/work-ledger"
 import {
   buildSubagentConversationItems,
-  isSubagentActivityRecord,
   subagentGridItemForSession,
   subagentProgressCardID,
   subagentSessionIDFromProgressCardID,
@@ -67,7 +66,7 @@ import {
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
 
 const ESTIMATED_CARD_HEIGHT = 320
-const VIRTUAL_BUFFER_PIXELS = ESTIMATED_CARD_HEIGHT * 4
+const VIRTUAL_BUFFER_PIXELS = ESTIMATED_CARD_HEIGHT
 const CARD_SCROLL_TARGET_MAX_FRAMES = 12
 
 function clipText(value: string, limit = 96): string {
@@ -97,18 +96,33 @@ function firstVisibleConversationAnchor(container: HTMLElement): { id: string; t
     if (rect.bottom <= containerTop) continue
     const id = node.dataset.cardId || ""
     if (!id) continue
-    return { id, top: rect.top }
+    return { id, top: rect.top - containerTop }
   }
   return null
 }
 
-function restoreConversationAnchor(container: HTMLElement, anchor: { id: string; top: number } | null): void {
-  if (!anchor) return
-  const node = container.querySelector<HTMLElement>(
-    `.conversation-virtual-item > [data-card-id="${CSS.escape(anchor.id)}"]`,
-  )
-  if (!node) return
-  container.scrollTop += node.getBoundingClientRect().top - anchor.top
+async function restoreConversationAnchor(
+  container: HTMLElement,
+  anchor: { id: string; top: number },
+  current: () => boolean,
+) {
+  // Virtua shifts estimates on prepend. The measured row boxes arrive
+  // afterwards, sometimes over several frames. Only correct residual drift.
+  let stable = 0
+  const selector = `.conversation-virtual-item > [data-card-id="${CSS.escape(anchor.id)}"]`
+  for (let frame = 0; frame < CARD_SCROLL_TARGET_MAX_FRAMES; frame++) {
+    await waitForAnimationFrame()
+    if (!current()) return
+    const node = container.querySelector<HTMLElement>(selector)
+    if (!node) return
+    const delta = node.getBoundingClientRect().top - container.getBoundingClientRect().top - anchor.top
+    if (Math.abs(delta) <= 1) {
+      if (++stable >= 3) return
+    } else {
+      stable = 0
+      container.scrollTop += delta
+    }
+  }
 }
 
 function waitForAnimationFrame(): Promise<void> {
@@ -220,27 +234,36 @@ function VirtualizedConversationCards(props: {
 
   const records = createMemo(() => conversationAgentRecordsForSource(boardStore.selectedSource))
   const subagentRows = createMemo(() => new Map(subagentSessionRows(records()).map((row) => [row.sessionID, row])))
-  const items = createMemo(
-    on([publishedCardTreeVersion, records], () =>
+  const items = createMemo<SubagentConversationItem[]>(
+    () =>
       buildSubagentConversationItems({
         order: cardTreeStore.order,
         cards: cardTreeStore.cards,
-        records: records(),
+        records: conversationAgentStore.taskID === conversationAgentSourceKey(boardStore.selectedSource)
+          ? conversationAgentStore.records
+          : [],
       }),
-    ),
     [],
     { equals: equalConversationItems },
   )
-  const order = createMemo(() => items().map((item) => item.id))
+  const windowOrder = createMemo((previous: { ids: string[]; prepend: boolean }) => {
+    const ids = items().map(item => item.id)
+    const added = ids.length - previous.ids.length
+    // Shift measured sizes with the same items. Otherwise a tall last message
+    // lends its height to an unrelated row after prepending a page.
+    const prepend = added > 0 && previous.ids.length > 0 &&
+      previous.ids.every((id, index) => ids[index + added] === id)
+    return { ids, prepend }
+  }, { ids: [], prepend: false })
+  const order = () => windowOrder().ids
+  const indexByID = createMemo(() => new Map(order().map((id, index) => [id, index])))
   const itemByID = createMemo(() => new Map(items().map((item) => [item.id, item])))
   function subagentSessionForCard(cardID: string): string | undefined {
     const direct = subagentSessionIDFromProgressCardID(cardID)
     if (direct) return direct
     const sessionID = String(cardTreeStore.cards[cardID]?.sessionID || "")
     if (!sessionID) return undefined
-    return records().some((record) => record.sessionID === sessionID && isSubagentActivityRecord(record))
-      ? sessionID
-      : undefined
+    return subagentRows().has(sessionID) ? sessionID : undefined
   }
 
   function scrollTarget(cardID: string): {
@@ -293,7 +316,7 @@ function VirtualizedConversationCards(props: {
     const [first, last] = bufferedRange()
     for (let i = Math.max(0, first); i <= last && i < ids.length; i++) indexes.add(i)
     for (const itemID of [target?.itemID, focusedItemID()]) {
-      const index = itemID ? ids.indexOf(itemID) : -1
+      const index = itemID ? indexByID().get(itemID) ?? -1 : -1
       if (index >= 0) indexes.add(index)
     }
     return [...indexes]
@@ -333,7 +356,7 @@ function VirtualizedConversationCards(props: {
     const owns = () => boardStore.selectEpoch === epoch && isApiAuthorityCurrent(authority)
     const target = scrollTarget(request.cardID)
     if (!target) return false
-    const index = order().indexOf(target.itemID)
+    const index = indexByID().get(target.itemID) ?? -1
     if (index < 0) return false
     if ((target.transcriptTarget || request.messageID) && target.sessionID) {
       props.onOpenSubagentConversation(target.sessionID)
@@ -455,6 +478,7 @@ function VirtualizedConversationCards(props: {
               if (virtualizer === ownedHandle) virtualizer = undefined
             }}
             data={order()}
+            shift={windowOrder().prepend}
             scrollRef={props.container}
             bufferSize={0}
             onScroll={syncBufferedRange}
@@ -541,7 +565,7 @@ export function Conversation(props: {
     // Layout-induced scroll/clamp events must not replace the pre-resize reader.
     // Explicit reading input and settled restoration can adopt the new layout.
     if (!currentLayout && remembered && !remembered.following && remembered.viewportWidth !== el.clientWidth && !scrollController.hasScrollInput()) return
-    const anchor = captureConversationReadingAnchor(el, remembered?.anchor)
+    const anchor = position.following ? undefined : captureConversationReadingAnchor(el, remembered?.anchor)
     setMainReadingPosition(owner.key, { ...position, viewportWidth: el.clientWidth, anchor })
   }
   const changeTracking = (following: boolean, explicit = true) => {
@@ -599,7 +623,7 @@ export function Conversation(props: {
       if (position.alignBottom) {
         createReaderController(position, { resolveTop: () => el.scrollHeight, onRestoreSettled })
       } else if (anchor) {
-        const targetCard = () => cardTreeStore.order.find(id => conversationCardContainsMessage(id, anchor.messageID))
+        const targetCard = () => renderedConversationCardTargetForMessage(anchor.messageID)?.renderedCardID
         while (ownsReader(owner) && owner.pending === position && !targetCard() && canLoadOlderConversationHistory(owner.source)) {
           if (!await loadOlderConversationHistory(owner.source, owner.authority)) break
         }
@@ -1135,34 +1159,46 @@ export function Conversation(props: {
         markHistoryIntent()
       }
     }
+    const captureOnFrame = createAnimationFrameScheduler(() => {
+      if (!tracking()) rememberReadingPosition()
+    })
     const onHistoryScroll = () => {
       if (!scrollController?.canCaptureReading()) return
-      rememberReadingPosition()
+      if (!tracking()) captureOnFrame.schedule()
       if (reader?.pending) return
       if (historyLoadInFlight || el.scrollTop > 96 || !hasHistoryIntent()) return
       const source = boardStore.selectedSource
       if (!canLoadOlderConversationHistory(source)) return
       historyIntentUntil = 0
       historyLoadInFlight = true
-      const anchor = firstVisibleConversationAnchor(el)
-      void loadOlderConversationHistory(source)
+      const owner = reader
+      let anchor: ReturnType<typeof firstVisibleConversationAnchor> = null
+      let inputRevision: number | undefined
+      const controller = scrollController
+      void loadOlderConversationHistory(source, owner?.authority, {
+        kind: "scroll",
+        beforeCommit() {
+          if (reader !== owner || !mounted || pinnedCard() || scrollController !== controller) return
+          inputRevision = controller.readingRevision()
+          anchor = firstVisibleConversationAnchor(el)
+          if (anchor) setHistoryAnchorPinID(anchor.id)
+        },
+      })
         .then((loaded) => {
-          return new Promise<void>((resolve) => {
-            if (loaded && anchor) setHistoryAnchorPinID(anchor.id)
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => {
-                if (loaded) restoreConversationAnchor(el, anchor)
-                setHistoryAnchorPinID(null)
-                resolve()
-              })
-            })
-          })
+          if (!loaded || !anchor) return
+          const id = anchor.id
+          return restoreConversationAnchor(el, anchor, () =>
+            mounted && reader === owner && controller === scrollController && controller.readingRevision() === inputRevision &&
+            pinnedCard()?.cardID === id && !pinnedCard()?.request && !tracking(),
+          )
         })
         .catch((error) => {
           if (error instanceof DOMException && error.name === "AbortError") return
           // loadOlderConversationHistory owns visible AppLog diagnostics.
         })
         .finally(() => {
+          if (anchor && reader === owner && pinnedCard()?.cardID === anchor.id && !pinnedCard()?.request)
+            setHistoryAnchorPinID(null)
           historyLoadInFlight = false
         })
     }
@@ -1177,6 +1213,7 @@ export function Conversation(props: {
       el.removeEventListener("touchstart", onHistoryTouchStart)
       el.removeEventListener("touchmove", onHistoryTouchMove)
       el.removeEventListener("scroll", onHistoryScroll)
+      captureOnFrame.cancel()
       composerObserver.disconnect()
       composerClearanceOnFrame.cancel()
       el.style.removeProperty("--conversation-composer-block-size")
@@ -1216,23 +1253,6 @@ export function Conversation(props: {
       () => {
         scrollController?.contentChanged()
         resumeReadingOnFrame.schedule()
-      },
-      { defer: true },
-    ),
-  )
-
-  createEffect(
-    on(
-      () =>
-        conversationAgentRecordsForSource(boardStore.selectedSource).map((record) => [
-          record.sessionID,
-          record.lastObservedAt,
-          record.status,
-          record.activity,
-          record.todoUpdatedAt,
-        ]),
-      () => {
-        scrollController?.contentChanged()
       },
       { defer: true },
     ),

@@ -16,7 +16,8 @@
 // Verify rendered projection changes through real page interaction and visual
 // inspection of the corresponding canonical message/lifecycle evidence.
 
-import { batch, createEffect, createSignal } from "solid-js"
+import { batch, createEffect, createMemo, createRoot, createSignal } from "solid-js"
+import { cancelConversationDeltas, scheduleConversationDeltas } from "./conversation-deltas"
 import { produce } from "solid-js/store"
 import {
   countScriptCharacters,
@@ -709,9 +710,7 @@ interface BufferedPartDelta {
   event: any
 }
 
-const PART_DELTA_FLUSH_INTERVAL_MS = 50
 var bufferedPartDeltas = new Map<string, BufferedPartDelta>()
-var bufferedPartDeltaTimer: ReturnType<typeof setTimeout> | null = null
 let projectionDeferralDepth = 0
 let deferredTimelineRegroup = false
 let deferredHierarchyRebuild = false
@@ -728,11 +727,17 @@ function flushCardStats(): void {
   flushCardStatsNow()
 }
 
+// Text deltas alter display aggregates, never message membership, tool
+// receipts or usage facts. Publish their dependencies only at fact boundaries.
+const [conversationFactsVersion, publishConversationFacts] = createSignal(0)
+export { conversationFactsVersion }
+
 function markCardTreeVisibleChanged(): void {
   if (projectionDeferralDepth > 0) {
     deferredVisibleChange = true
     return
   }
+  publishConversationFacts(version => version + 1)
   markCardTreeVisibleChangedNow()
 }
 
@@ -894,14 +899,14 @@ function scheduleCardTreeDisplayAggregates(): void {
 function applyVisibleCardTreeEvent(handler: () => void): void {
   batch(() => {
     handler()
+    if (projectionDeferralDepth) deferredVisibleChange = true
+    else publishConversationFacts(version => version + 1)
   })
   scheduleCardTreeDisplayAggregates()
 }
 
 function cancelBufferedPartDeltaTimer(): void {
-  if (bufferedPartDeltaTimer === null) return
-  clearTimeout(bufferedPartDeltaTimer)
-  bufferedPartDeltaTimer = null
+  cancelConversationDeltas(flushBufferedPartDeltas)
 }
 
 export function hasProjectedPart(sessionID: string, partID: string): boolean {
@@ -944,7 +949,7 @@ export function hasSettledSessionReply({ sessionID, messageID }: AcceptedSession
 }
 
 /** Transient copies from the sole message owner. The collector subscribes to
- * publishedCardTreeVersion before deriving; this getter never publishes. */
+ * conversationFactsVersion before deriving. This getter never publishes. */
 export function projectedConversationMessageFacts(sessionIDs: readonly string[]): ProjectedMessageFacts[] {
   const result: ProjectedMessageFacts[] = []
   for (const sessionID of new Set(sessionIDs)) {
@@ -1074,11 +1079,7 @@ function validatePartDeltaTarget(event: any): {
 function queuePartDelta(event: any): void {
   const { key } = validatePartDeltaTarget(event)
   bufferedPartDeltas.set(key, { event })
-  if (bufferedPartDeltaTimer !== null) return
-  bufferedPartDeltaTimer = setTimeout(() => {
-    bufferedPartDeltaTimer = null
-    flushBufferedPartDeltas()
-  }, PART_DELTA_FLUSH_INTERVAL_MS)
+  scheduleConversationDeltas(flushBufferedPartDeltas)
 }
 
 export function flushBufferedPartDeltas(): void {
@@ -1866,7 +1867,6 @@ function handlePartDelta(event: any): void {
   // currently active for the session (spec §3.3 — primary failure mode).
   const cardBefore = cardTreeStore.cards[target.cardID]
   const wasHiddenSessionCard = shouldHideSessionCard(cardBefore)
-  const sessionWasTopLevelVisible = session.topLevelVisible
   setCardTreeStore("cards", target.cardID, "parts", target.index, "text", value)
   markCardStatsDirty(target.cardID)
   const deltaPart = cardTreeStore.cards[target.cardID]?.parts?.[target.index]
@@ -1882,10 +1882,11 @@ function handlePartDelta(event: any): void {
   }
   const cardAfter = cardTreeStore.cards[target.cardID]
   const isHiddenSessionCard = shouldHideSessionCard(cardAfter)
-  if (wasHiddenSessionCard && !isHiddenSessionCard && sessionWasTopLevelVisible) {
+  if (wasHiddenSessionCard !== isHiddenSessionCard) {
+    session.topLevelVisible = !isHiddenSessionCard ||
+      sessionOwnedCardIDs(session).some(id => !shouldHideSessionCard(cardTreeStore.cards[id]))
     rebuildTopLevelOrder()
   }
-  syncSessionTopLevelVisibility(session)
 }
 
 function removeCardReferences(cardID: string): void {
@@ -3185,25 +3186,20 @@ function renderedCardTargetFromProjectedCardID(
   }
 }
 
+// Only root membership and child links determine reachability. Resolve the
+// entire forest once per structural change, including orphan/cycle handling.
+// Instantiate on first use after the store and the writer have initialized.
+let reachableCards: (() => Set<string>) | undefined
 function cardIsRenderedReachable(cardID: string): boolean {
-  const targetCardID = String(cardID || "")
-  if (!targetCardID) return false
-  const seen = new Set<string>()
-  const visit = (id: string): boolean => {
-    if (!id || seen.has(id)) return false
-    seen.add(id)
-    if (id === targetCardID) return true
-    const card = cardTreeStore.cards[id]
-    if (!card) return false
-    for (const childID of card.childIDs || []) {
-      if (visit(childID)) return true
+  reachableCards ??= createRoot(() => createMemo(() => {
+    const reachable = new Set<string>(cardTreeStore.order)
+    for (const id of reachable) {
+      const children = cardTreeStore.cards[id]?.childIDs
+      if (children) for (const child of children) reachable.add(child)
     }
-    return false
-  }
-  for (const id of cardTreeStore.order) {
-    if (visit(id)) return true
-  }
-  return false
+    return reachable
+  }))
+  return reachableCards().has(cardID)
 }
 
 export function renderedConversationCardTargetForMessage(
@@ -4041,9 +4037,6 @@ export function applyConversationTurnArtifacts(
   summaries: ReadonlyArray<NonNullable<CardNode["turnArtifacts"]>[number]>,
 ): void {
   const byCardID = new Map<string, NonNullable<CardNode["turnArtifacts"]>>()
-  for (const [cardID, card] of Object.entries(cardTreeStore.cards)) {
-    if (card?.turnArtifacts) setCardTreeStore("cards", cardID, "turnArtifacts", [])
-  }
   for (const summary of summaries) {
     const message = messages.get(summary.messageID)
     if (!message) continue
@@ -4056,7 +4049,12 @@ export function applyConversationTurnArtifacts(
     if (entries) entries.push(summary)
     else byCardID.set(cardID, [summary])
   }
+  for (const [id, card] of Object.entries(cardTreeStore.cards)) {
+    if (card.turnArtifacts?.length && !byCardID.has(id)) setCardTreeStore("cards", id, "turnArtifacts", [])
+  }
   for (const [cardID, entries] of byCardID) {
+    const current = cardTreeStore.cards[cardID]?.turnArtifacts
+    if (current?.length === entries.length && current.every((row, index) => row === entries[index])) continue
     setCardTreeStore("cards", cardID, "turnArtifacts", entries)
   }
 }
@@ -4419,21 +4417,14 @@ function rebuildCardHierarchyImpl(): void {
     childIDsBefore.set(parentID, Array.isArray(existing) ? [...existing] : [])
   }
 
-  setCardTreeStore(
-    "cards",
-    produce((cards: Record<string, CardNode>) => {
-      // Reset every session-owned turn card's childIDs from nextChildIDs so
-      // a removed interaction child is cleared, not left dangling.
-      for (const info of sessions.values()) {
-        for (const cid of sessionOwnedCardIDs(info)) {
-          if (cards[cid]) cards[cid].childIDs = nextChildIDs.get(cid) || []
-        }
-      }
-      for (const [cardID, childIDs] of nextChildIDs.entries()) {
-        if (cards[cardID]) cards[cardID].childIDs = childIDs
-      }
-    }),
-  )
+  const changedParents = new Set<string>()
+  for (const parentID of affectedParents) {
+    const before = childIDsBefore.get(parentID)!
+    const next = nextChildIDs.get(parentID) ?? []
+    if (before.length === next.length && before.every((id, index) => id === next[index])) continue
+    changedParents.add(parentID)
+    if (cardTreeStore.cards[parentID]) setCardTreeStore("cards", parentID, "childIDs", next)
+  }
 
   // Build the parent-after map across every affected parent so we can tell
   // whether a child that disappeared from one parent's childIDs landed in
@@ -4446,7 +4437,7 @@ function rebuildCardHierarchyImpl(): void {
     for (const childID of after) parentAfterByChild.set(childID, parentID)
   }
 
-  for (const parentID of affectedParents) {
+  for (const parentID of changedParents) {
     const before = childIDsBefore.get(parentID) ?? []
     for (const childID of before) {
       // Detached from this parent. If another affected parent claimed it,

@@ -53,6 +53,7 @@ import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSumma
 import { SourceParts } from "./SourceParts"
 import { isProjectImageRead } from "../utils/read-source-images"
 import { conversationSourceIdentity, isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
+import { ViewportContent } from "./ViewportContent"
 import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { ToolPayload } from "./ToolPayload"
@@ -144,16 +145,18 @@ function RenderableCardPart(props: {
         </div>
       </Match>
       <Match when={part()?.type === "file"}>
-        <FilePart
-          part={part()}
-          imageGroup={props.imageGroup}
-          presentation={props.filePresentation}
-          messageRole={part().fileMessageRole ?? props.fileMessageRole}
-          displayLabel={props.attachmentLabel(part())}
-        />
+        <ViewportContent estimate={48}>
+          <FilePart
+            part={part()}
+            imageGroup={props.imageGroup}
+            presentation={props.filePresentation}
+            messageRole={part().fileMessageRole ?? props.fileMessageRole}
+            displayLabel={props.attachmentLabel(part())}
+          />
+        </ViewportContent>
       </Match>
       <Match when={part()?.type === "interactive-artifact"}>
-        <InteractiveArtifactPart part={part()} />
+        <ViewportContent estimate={128}><InteractiveArtifactPart part={part()} /></ViewportContent>
       </Match>
       <Match
         when={

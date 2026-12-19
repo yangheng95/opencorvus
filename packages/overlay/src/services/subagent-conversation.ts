@@ -1,3 +1,4 @@
+import { conversationHistoryPath, CONVERSATION_HISTORY_PAGE_LIMIT, olderCursor, type ConversationCursor } from "./conversation-history-path"
 import type { BoardSource } from "../store/board"
 import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord } from "../utils/agent-activity"
@@ -28,6 +29,7 @@ export interface SubagentTranscriptMessage {
 }
 
 export interface SubagentConversationTranscript {
+  older?: ConversationCursor
   targetKey: string
   sessionID: string
   messages: SubagentTranscriptMessage[]
@@ -428,6 +430,7 @@ export function projectSubagentConversationLive(
 }
 
 export interface SubagentConversationTarget {
+  cursor?: ConversationCursor
   source: BoardSource
   sessionID: string
   directory: string
@@ -437,6 +440,7 @@ export interface SubagentConversationTarget {
 export function subagentConversationTargetKey(input: SubagentConversationTarget): string {
   return JSON.stringify({
     source: input.source,
+    cursor: input.cursor,
     sessionID: input.sessionID.trim(),
     directory: input.directory.trim(),
     authority: input.authority,
@@ -637,22 +641,27 @@ function subagentConversationPath(input: {
   source: BoardSource
   sessionID: string
   directory: string
+  cursor?: ConversationCursor
   afterSequence?: number
   afterLiveEpoch?: number
 }): string {
-  const params = new URLSearchParams({ directory: input.directory })
-  if (input.source.kind === "task") {
-    if (input.afterSequence !== undefined) {
-      params.set("after_live_sequence", String(Math.max(0, input.afterSequence)))
-      params.set("after_live_epoch", String(Math.max(0, Number(input.afterLiveEpoch || 0))))
-    }
-    return `task/${encodeURIComponent(input.source.id)}/conversation/session/${encodeURIComponent(input.sessionID)}?${params.toString()}`
-  }
-  params.set("tail_limit", "2000")
-  return `session/${encodeURIComponent(input.sessionID)}/conversation?${params.toString()}`
+  const task = input.source.kind === "task"
+  const path = conversationHistoryPath(task ? input.source : { kind: "session", id: input.sessionID }, {
+    directory: input.directory,
+    limit: CONVERSATION_HISTORY_PAGE_LIMIT,
+    ...(task ? { member: input.sessionID } : { scope: "session" as const }),
+    ...(input.cursor ?? { before: undefined }),
+  })
+  if (!task || input.cursor || input.afterSequence === undefined) return path
+  const resume = new URLSearchParams({
+    after_live_sequence: String(Math.max(0, input.afterSequence)),
+    after_live_epoch: String(Math.max(0, Number(input.afterLiveEpoch || 0))),
+  })
+  return `${path}&${resume}`
 }
 
 export async function loadSubagentConversation(input: {
+  cursor?: ConversationCursor
   authority?: ApiAuthority
   source: BoardSource
   sessionID: string
@@ -761,8 +770,10 @@ export function parseSubagentConversation(
     .map((value) => String(value || ""))
     .filter(Boolean)
   return {
+    older: olderCursor(payload.history),
     targetKey: subagentConversationTargetKey({
       source: input.source,
+      cursor: input.cursor,
       sessionID,
       directory: input.directory,
       authority: input.authority,
@@ -826,8 +837,16 @@ export function mergeSubagentConversation(
   const messages = [...merged.values()].sort((left, right) =>
     compareTimelineOrderKeys(left.orderKey, right.orderKey, `subagent conversation ${current.sessionID}`),
   )
+  // Bound the live tail as new turns arrive. The first retained message
+  // becomes the same exclusive history cursor used for a fresh snapshot.
+  const overflow = messages.length - CONVERSATION_HISTORY_PAGE_LIMIT
+  if (overflow > 0) messages.splice(0, overflow)
+  const first = messages[0]
   return {
     targetKey: current.targetKey,
+    older: overflow > 0 && first
+      ? { before: first.time, beforeOrderKey: first.orderKey, beforeID: first.messageID }
+      : replacesMembership ? delta.older : current.older,
     sessionID: current.sessionID,
     messages,
     lastLiveSequence: delta.lastLiveSequence,

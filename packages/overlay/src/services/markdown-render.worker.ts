@@ -1,7 +1,7 @@
 import { lexMarkdown, renderMarkdownToken } from "../utils/markdown"
 import { installIconHtmlRenderer } from "../utils/icon-html"
 import { setLocale, setLocaleData } from "../utils/i18n"
-import type { MarkdownRenderReply, MarkdownRenderRequest } from "./markdown-render"
+import type { MarkdownOutput, MarkdownRenderReply, MarkdownRenderRequest } from "./markdown-render"
 
 const scope = self as unknown as {
   onmessage: (event: MessageEvent<MarkdownRenderRequest & { dispose?: boolean }>) => void
@@ -27,7 +27,7 @@ async function drain() {
         const visible = tokens.filter((token) => token.type !== "space")
         const context = JSON.stringify([request.locale, request.localeSeq, request.copyIcon, request.userInput, tokens.links])
         let start = 0
-        let html: string[] = []
+        let html: MarkdownOutput[] = []
         let sliceStart = performance.now()
         for (let index = 0; index < visible.length; index++) {
           if (latest.get(request.owner) !== request) break
@@ -36,7 +36,9 @@ async function drain() {
           // completed blocks from the cache on every streamed update.
           const growing = request.streaming && index === visible.length - 1
           const key = growing ? undefined : `${context}\u0000${token.raw}`
-          let rendered = key === undefined ? undefined : cache.get(key)
+          let rendered: MarkdownOutput | undefined = request.deferCode && token.type === "code"
+            ? { code: token.raw, lines: token.raw.split("\n").length }
+            : key === undefined ? undefined : cache.get(key)
           if (rendered === undefined) {
             rendered = renderMarkdownToken(token, growing && !request.text.endsWith("\n"))
             if (key !== undefined) {

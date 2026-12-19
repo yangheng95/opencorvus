@@ -1,0 +1,481 @@
+{
+  "viewport": [
+    1440,
+    900
+  ],
+  "windowMs": 2000,
+  "frameRate": 60,
+  "runs": {
+    "base": {
+      "switch": {
+        "ms": 58,
+        "clickEventMs": 64,
+        "longTasks": 3,
+        "longestMs": 106,
+        "estimatedDrops": 41,
+        "maximumGapAbove25Ms": 150,
+        "longTaskDurationsMs": [
+          106,
+          63,
+          53
+        ],
+        "frameGapsAbove25Ms": [
+          33.2,
+          149.9,
+          66.8,
+          49.9,
+          33.4,
+          33.3,
+          33.5,
+          33.4,
+          49.8,
+          50,
+          33.4,
+          66.7,
+          33.4,
+          33.5,
+          49.8,
+          33.4,
+          49.9,
+          33.3,
+          33.6,
+          49.8,
+          33.3,
+          33.4,
+          50
+        ],
+        "conversationRequests": [
+          [
+            "",
+            363,
+            396
+          ],
+          [
+            "/events",
+            918,
+            394
+          ],
+          [
+            "/events",
+            1398,
+            560
+          ],
+          [
+            "/events",
+            2099,
+            80
+          ]
+        ]
+      },
+      "history": {
+        "ms": 295,
+        "clickEventMs": null,
+        "longTasks": 12,
+        "longestMs": 183,
+        "estimatedDrops": 58,
+        "maximumGapAbove25Ms": 317,
+        "longTaskDurationsMs": [
+          66,
+          132,
+          52,
+          183,
+          155,
+          128,
+          58,
+          52,
+          50,
+          78,
+          78,
+          74
+        ],
+        "frameGapsAbove25Ms": [
+          66.5,
+          133.3,
+          50,
+          316.8,
+          50,
+          133.1,
+          50.1,
+          49.9,
+          50,
+          83.3,
+          83.4,
+          33.3,
+          33.6,
+          66.7
+        ],
+        "conversationRequests": [
+          [
+            "/history",
+            233,
+            96
+          ]
+        ]
+      },
+      "rail": {
+        "ms": 103,
+        "clickEventMs": 72,
+        "longTasks": 3,
+        "longestMs": 107,
+        "estimatedDrops": 17,
+        "maximumGapAbove25Ms": 117,
+        "longTaskDurationsMs": [
+          64,
+          107,
+          54
+        ],
+        "frameGapsAbove25Ms": [
+          83.3,
+          116.6,
+          50.1,
+          50.3,
+          32.7,
+          33.5,
+          33.2
+        ],
+        "conversationRequests": []
+      },
+      "page": {
+        "ms": 58,
+        "clickEventMs": null,
+        "longTasks": 5,
+        "longestMs": 404,
+        "estimatedDrops": 44,
+        "maximumGapAbove25Ms": 467,
+        "longTaskDurationsMs": [
+          404,
+          81,
+          56,
+          50,
+          51
+        ],
+        "frameGapsAbove25Ms": [
+          49.9,
+          466.9,
+          33.3,
+          66.5,
+          33.4,
+          33.6,
+          49.6,
+          50.8,
+          49.5,
+          33.1,
+          50.2
+        ],
+        "conversationRequests": [
+          [
+            "/history",
+            37,
+            136
+          ]
+        ]
+      },
+      "inspector": {
+        "ms": 245,
+        "clickEventMs": 304,
+        "longTasks": 2,
+        "longestMs": 202,
+        "estimatedDrops": 19,
+        "maximumGapAbove25Ms": 234,
+        "longTaskDurationsMs": [
+          202,
+          60
+        ],
+        "frameGapsAbove25Ms": [
+          233.5,
+          33,
+          49.9,
+          49.7,
+          33.3
+        ],
+        "conversationRequests": []
+      },
+      "streamClick": {
+        "ms": 116,
+        "clickEventMs": 136,
+        "longTasks": 5,
+        "longestMs": 82,
+        "estimatedDrops": 41,
+        "maximumGapAbove25Ms": 117,
+        "longTaskDurationsMs": [
+          82,
+          59,
+          67,
+          51,
+          51
+        ],
+        "frameGapsAbove25Ms": [
+          99.9,
+          100.2,
+          50.1,
+          116.8,
+          48,
+          50,
+          33.3,
+          50,
+          33.3,
+          66.6,
+          50,
+          49.9,
+          33.3,
+          33.3,
+          66.7,
+          66.5
+        ],
+        "conversationRequests": []
+      },
+      "streamWheel": {
+        "ms": 185,
+        "clickEventMs": null,
+        "longTasks": 14,
+        "longestMs": 105,
+        "estimatedDrops": 77,
+        "maximumGapAbove25Ms": 133,
+        "longTaskDurationsMs": [
+          105,
+          100,
+          96,
+          58,
+          75,
+          53,
+          53,
+          53,
+          52,
+          58,
+          55,
+          54,
+          61,
+          75
+        ],
+        "frameGapsAbove25Ms": [
+          49.8,
+          116.5,
+          133.3,
+          116.9,
+          83.1,
+          50,
+          83.3,
+          66.4,
+          66.4,
+          50.1,
+          50.1,
+          66.5,
+          66.8,
+          49.9,
+          66.7,
+          33.6,
+          33,
+          83.2,
+          50.1,
+          66.7,
+          66.6,
+          66.9,
+          49.8,
+          83.5,
+          49.8
+        ],
+        "conversationRequests": []
+      },
+      "streamDurationMs": 71442
+    },
+    "checked": {
+      "switch": {
+        "ms": 65,
+        "clickEventMs": 104,
+        "longTasks": 4,
+        "longestMs": 112,
+        "estimatedDrops": 22,
+        "maximumGapAbove25Ms": 150,
+        "longTaskDurationsMs": [
+          51,
+          53,
+          112,
+          61
+        ],
+        "frameGapsAbove25Ms": [
+          50.1,
+          66.4,
+          33.4,
+          50,
+          150.1,
+          66.6,
+          33.3,
+          50
+        ],
+        "conversationRequests": [
+          [
+            "",
+            928,
+            634
+          ]
+        ]
+      },
+      "history": {
+        "ms": 207,
+        "clickEventMs": null,
+        "longTasks": 5,
+        "longestMs": 103,
+        "estimatedDrops": 29,
+        "maximumGapAbove25Ms": 150,
+        "longTaskDurationsMs": [
+          74,
+          103,
+          95,
+          62,
+          58
+        ],
+        "frameGapsAbove25Ms": [
+          66.6,
+          100.1,
+          66.6,
+          150,
+          50,
+          33.3,
+          33.4,
+          33.3,
+          33.3,
+          83.5
+        ],
+        "conversationRequests": [
+          [
+            "/history",
+            55,
+            1488
+          ],
+          [
+            "/events",
+            1193,
+            912
+          ],
+          [
+            "/events",
+            2144,
+            1313
+          ]
+        ]
+      },
+      "rail": {
+        "ms": 18,
+        "clickEventMs": 48,
+        "longTasks": 5,
+        "longestMs": 189,
+        "estimatedDrops": 43,
+        "maximumGapAbove25Ms": 267,
+        "longTaskDurationsMs": [
+          189,
+          95,
+          67,
+          60,
+          53
+        ],
+        "frameGapsAbove25Ms": [
+          266.8,
+          116.6,
+          66.9,
+          33.1,
+          50,
+          50.1,
+          33.2,
+          33.3,
+          33.4,
+          33.2,
+          66.7,
+          33.4,
+          33.2,
+          33.3,
+          33.5,
+          49.9,
+          33.4
+        ],
+        "conversationRequests": [
+          [
+            "/history",
+            10,
+            290
+          ]
+        ]
+      },
+      "page": {
+        "ms": 147,
+        "clickEventMs": null,
+        "longTasks": 3,
+        "longestMs": 159,
+        "estimatedDrops": 20,
+        "maximumGapAbove25Ms": 200,
+        "longTaskDurationsMs": [
+          62,
+          57,
+          159
+        ],
+        "frameGapsAbove25Ms": [
+          49.9,
+          66.7,
+          33.3,
+          199.9,
+          33.4,
+          33.3,
+          33.4
+        ],
+        "conversationRequests": [
+          [
+            "/history",
+            32,
+            289
+          ]
+        ]
+      },
+      "inspector": {
+        "ms": 132,
+        "clickEventMs": 208,
+        "longTasks": 1,
+        "longestMs": 109,
+        "estimatedDrops": 9,
+        "maximumGapAbove25Ms": 117,
+        "longTaskDurationsMs": [
+          109
+        ],
+        "frameGapsAbove25Ms": [
+          116.7,
+          34.8,
+          32,
+          33.3
+        ],
+        "conversationRequests": []
+      },
+      "streamClick": {
+        "ms": 64,
+        "clickEventMs": 88,
+        "longTasks": 0,
+        "longestMs": 0,
+        "estimatedDrops": 2,
+        "maximumGapAbove25Ms": 50,
+        "longTaskDurationsMs": [],
+        "frameGapsAbove25Ms": [
+          49.9
+        ],
+        "conversationRequests": []
+      },
+      "streamWheel": {
+        "ms": 85,
+        "clickEventMs": null,
+        "longTasks": 2,
+        "longestMs": 53,
+        "estimatedDrops": 7,
+        "maximumGapAbove25Ms": 50,
+        "longTaskDurationsMs": [
+          51,
+          53
+        ],
+        "frameGapsAbove25Ms": [
+          50,
+          49.8,
+          33.2,
+          33.3,
+          33.3
+        ],
+        "conversationRequests": []
+      },
+      "streamDurationMs": 81262
+    }
+  }
+}

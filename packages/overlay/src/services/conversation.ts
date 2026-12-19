@@ -32,7 +32,6 @@ import {
 } from "../store/board"
 import { cardTreeStore, publishedCardTreeVersion, setHydratedRewindCursor } from "../store/card-tree"
 import {
-  attachConversationAgentViewTargets,
   clearConversationAgentRenderedTargets,
   conversationAgentRecordsForSource,
   hydrateConversationAgentView,
@@ -51,7 +50,7 @@ import { AppLog } from "../utils/log"
 import { isSubagentActivityRecord } from "../utils/subagent-presentation"
 import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
 import { conversationEventOwner } from "./event-policy"
-import { conversationHistoryPath } from "./conversation-history-path"
+import { conversationHistoryPath, parseHistoryState, type HistoryState, CONVERSATION_HISTORY_PAGE_LIMIT } from "./conversation-history-path"
 import { captureMainReadingPosition } from "../store/conversation-ui"
 import { ConversationHistoryPageReader } from "./conversation-history-page-reader"
 import { preparePermissionInteractions } from "../utils/permission-interaction"
@@ -66,16 +65,7 @@ type EventReplay = {
   sinceTimestamp: number | null
 }
 
-type HistoryState = {
-  oldestTimestamp: number | null
-  oldestOrderKey: string | null
-  oldestMessageID: string | null
-  hasMore: boolean
-  limit: number
-}
-
 const INITIAL_CONVERSATION_TAIL_LIMIT = 80
-const CONVERSATION_HISTORY_PAGE_LIMIT = 160
 const historyPageReader = new ConversationHistoryPageReader()
 
 let replayEpoch = 0
@@ -180,33 +170,6 @@ function parseEventReplay(raw: any): EventReplay {
     throw new Error(`conversation eventReplay.sinceTimestamp invalid: ${JSON.stringify(raw)}`)
   }
   return replay
-}
-
-function parseHistoryState(raw: any): HistoryState {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("conversation hydrate missing history")
-  }
-  const oldestRaw = raw.oldestTimestamp
-  const oldestTimestamp = oldestRaw === null || oldestRaw === undefined ? null : Number(oldestRaw)
-  if (oldestTimestamp !== null && !Number.isFinite(oldestTimestamp)) {
-    throw new Error(`conversation history oldestTimestamp invalid: ${JSON.stringify(raw)}`)
-  }
-  const oldestOrderKey =
-    typeof raw.oldestOrderKey === "string" && raw.oldestOrderKey.trim() ? raw.oldestOrderKey.trim() : null
-  if (raw.hasMore === true && !oldestOrderKey) {
-    throw new Error(`conversation history oldestOrderKey required when hasMore=true: ${JSON.stringify(raw)}`)
-  }
-  const limit = Number(raw.limit)
-  if (!Number.isInteger(limit) || limit <= 0) {
-    throw new Error(`conversation history limit invalid: ${JSON.stringify(raw)}`)
-  }
-  return {
-    oldestTimestamp,
-    oldestOrderKey,
-    oldestMessageID: typeof raw.oldestMessageID === "string" && raw.oldestMessageID ? raw.oldestMessageID : null,
-    hasMore: raw.hasMore === true,
-    limit,
-  }
 }
 
 function requireArray(raw: any, name: string): any[] {
@@ -545,16 +508,6 @@ function assertActiveHistory(source: BoardSource, epoch: number, signal: AbortSi
   if (signal.aborted) throw signal.reason ?? new DOMException("Conversation history aborted", "AbortError")
   if (epoch !== historyEpoch) throw new DOMException("Conversation history superseded", "AbortError")
   if (!activeSourceMatches(source) || !sourceMatches(historySource, source)) {
-    throw new DOMException("Conversation history source changed", "AbortError")
-  }
-}
-
-function assertActiveSessionHistory(taskID: string, epoch: number, signal: AbortSignal, authority: ApiAuthority): void {
-  assertApiAuthorityCurrent(authority)
-  if (signal.aborted) throw signal.reason ?? new DOMException("Conversation history aborted", "AbortError")
-  if (epoch !== historyEpoch) throw new DOMException("Conversation history superseded", "AbortError")
-  if (activeTaskID() !== taskID) throw new DOMException("Conversation history source changed", "AbortError")
-  if (historySource && !sourceMatches(historySource, { kind: "task", id: taskID })) {
     throw new DOMException("Conversation history source changed", "AbortError")
   }
 }
@@ -911,42 +864,26 @@ export function ownsConversationHistory(source: BoardSource, authority: ApiAutho
   )
 }
 
-export function conversationCardContainsMessage(cardID: string, messageID: string): boolean {
-  const targetCardID = String(cardID || "")
-  const targetMessageID = String(messageID || "")
-  if (!targetCardID || !targetMessageID) return false
-  const seen = new Set<string>()
-  const visit = (id: string): boolean => {
-    if (!id || seen.has(id)) return false
-    seen.add(id)
-    const card = cardTreeStore.cards[id]
-    if (!card) return false
-    if (String((card as any).messageID || "") === targetMessageID) return true
-    for (const part of card.parts || []) {
-      if (String(part?.messageID || "") === targetMessageID) return true
-    }
-    for (const childID of card.childIDs || []) {
-      if (visit(childID)) return true
-    }
-    return false
-  }
-  return visit(targetCardID)
-}
+// Wheel gestures prepend a small page. Explicit navigation can cover the
+// entire execution window with the server's normal bounded history page.
+type HistoryRead = { kind: "scroll"; beforeCommit: () => void } | { kind: "locate" }
 
 export async function loadOlderConversationHistory(
   source: BoardSource | null = boardStore.selectedSource,
   authority = captureApiAuthority(),
+  read: HistoryRead = { kind: "locate" },
 ): Promise<boolean> {
   assertApiAuthorityCurrent(authority)
   if (!source) return Promise.resolve(false)
   const ownedSource = { ...source } as BoardSource
   const scope = `${sourceKey(ownedSource)}:${authority.revision}:${conversationSourceDirectory(ownedSource)}`
-  return historyPageReader.read(scope, () => loadOlderConversationHistoryPage(ownedSource, authority))
+  return historyPageReader.read(scope, () => loadOlderConversationHistoryPage(ownedSource, authority, read))
 }
 
 async function loadOlderConversationHistoryPage(
   source: BoardSource | null = boardStore.selectedSource,
   authority = captureApiAuthority(),
+  read: HistoryRead = { kind: "locate" },
 ): Promise<boolean> {
   assertApiAuthorityCurrent(authority)
   if (!source) return false
@@ -967,7 +904,7 @@ async function loadOlderConversationHistoryPage(
         before,
         beforeOrderKey,
         beforeID,
-        limit: CONVERSATION_HISTORY_PAGE_LIMIT,
+        limit: read.kind === "scroll" ? CONVERSATION_HISTORY_PAGE_LIMIT : undefined,
       }),
       { signal: controller.signal, authority },
     )
@@ -981,19 +918,28 @@ async function loadOlderConversationHistoryPage(
       return false
     }
     const preparedConversation = prepareConversationView(view, transcript)
-    const turnArtifacts = await readConversationTurnArtifacts(source, directory, authority, controller.signal)
+    // Regrouping may replace a card at the page boundary. Read the existing
+    // attachments immediately before the batch, then rebind by real owner.
+    const incoming = parseConversationTurnArtifacts(page.turnArtifacts)
+    const replaced = new Set(incoming.map(receipt => receipt.messageID))
+    const retained = Object.values(cardTreeStore.cards).flatMap(card =>
+      card.turnArtifacts?.filter(receipt => !replaced.has(receipt.messageID)) ?? [])
+    const turnArtifacts = [...retained, ...incoming]
     assertActiveHistory(source, epoch, controller.signal, authority)
+    if (read.kind === "scroll") read.beforeCommit()
     batch(() => {
       try {
         deferConversationTreeProjection(() => {
           commitPreparedConversationView(preparedConversation)
-          mergeConversationAgentHistory(sourceKey(source), page.agentView)
           commitConversationEvents({
             events,
             cause: "older-conversation-history-events",
             assertActive: () => assertActiveHistory(source, epoch, controller.signal, authority),
           })
         })
+        // Reachability is defined by the committed hierarchy. A deferred
+        // prepend still exposes the old root order inside the writer.
+        mergeConversationAgentHistory(sourceKey(source), page.agentView)
         applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === historyEpoch)
@@ -1019,113 +965,4 @@ async function loadOlderConversationHistoryPage(
       historyLoading = false
     }
   }
-}
-
-export async function loadConversationSessionHistory(
-  sessionID: string,
-  taskID = activeTaskID(),
-  options: { directory?: string; authority?: ApiAuthority } = {},
-): Promise<boolean> {
-  const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  const selectedTaskID = String(taskID || "")
-  const targetSessionID = String(sessionID || "")
-  if (!selectedTaskID || !targetSessionID) return false
-  const directory = options.directory?.trim() || conversationSourceDirectory({ kind: "task", id: selectedTaskID })
-  historyLoading = true
-  historyAbort?.abort(new DOMException("Conversation history superseded", "AbortError"))
-  const controller = new AbortController()
-  historyAbort = controller
-  const epoch = ++historyEpoch
-  const signal = controller.signal
-  try {
-    assertActiveSessionHistory(selectedTaskID, epoch, signal, authority)
-    const page = await apiJson(
-      `task/${encodeURIComponent(selectedTaskID)}/conversation/session/${encodeURIComponent(targetSessionID)}?directory=${encodeURIComponent(directory)}`,
-      { signal, authority },
-    )
-    assertActiveSessionHistory(selectedTaskID, epoch, signal, authority)
-    const transcript = requireArray(page?.transcript, "transcript")
-    const events = requireArray(page?.events, "events")
-    const view = requireObject(page?.view, "view")
-    if (transcript.length === 0 && events.length === 0) return false
-    const preparedConversation = prepareConversationView(view, transcript)
-    const turnArtifacts = await readConversationTurnArtifacts(
-      { kind: "task", id: selectedTaskID },
-      directory,
-      authority,
-      signal,
-    )
-    assertActiveSessionHistory(selectedTaskID, epoch, signal, authority)
-    batch(() => {
-      try {
-        deferConversationTreeProjection(() => {
-          commitPreparedConversationView(preparedConversation)
-          attachConversationAgentViewTargets(sourceKey({ kind: "task", id: selectedTaskID }), view)
-          commitConversationEvents({
-            events,
-            cause: "conversation-session-history-events",
-            assertActive: () => assertActiveSessionHistory(selectedTaskID, epoch, signal, authority),
-          })
-        })
-        applyConversationTurnArtifacts(turnArtifacts)
-      } catch (error) {
-        if (isApiAuthorityCurrent(authority) && epoch === historyEpoch)
-          rollbackConversationProjection("conversation-session-history-rollback")
-        throw error
-      }
-    })
-    assertActiveSessionHistory(selectedTaskID, epoch, signal, authority)
-    return true
-  } catch (error) {
-    if (!(error instanceof DOMException && error.name === "AbortError")) {
-      if (isApiAuthorityCurrent(authority))
-        logConversationAsyncError("session history hydrate failed", error, {
-          taskID: selectedTaskID,
-          sessionID: targetSessionID,
-          source: "session-history",
-        })
-    }
-    throw error
-  } finally {
-    if (historyAbort === controller) {
-      historyAbort = null
-      historyLoading = false
-    }
-  }
-}
-
-export async function loadConversationHistoryUntilCard(
-  cardID: string,
-  taskID = activeTaskID(),
-  options: {
-    authority?: ApiAuthority
-    messageID?: string
-    sessionID?: string
-    directory?: string
-  } = {},
-): Promise<boolean> {
-  const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  const targetCardID = String(cardID || "")
-  if (!targetCardID) return false
-  const targetMessageID = String(options.messageID || "")
-  const loaded = () =>
-    !!cardTreeStore.cards[targetCardID] &&
-    (!targetMessageID || conversationCardContainsMessage(targetCardID, targetMessageID))
-  const targetSessionID = String(options.sessionID || "")
-  const selectedSource = boardStore.selectedSource
-  if (!loaded() && targetSessionID && selectedSource?.kind !== "session") {
-    await loadConversationSessionHistory(targetSessionID, taskID, { directory: options.directory, authority })
-  }
-  if (!loaded() && targetSessionID && selectedSource?.kind === "session") {
-    await loadOlderConversationHistory(selectedSource, authority)
-  }
-  const taskSource: BoardSource = { kind: "task", id: taskID }
-  while (!loaded() && canLoadOlderConversationHistory(taskSource)) {
-    const loaded = await loadOlderConversationHistory(taskSource, authority)
-    if (!loaded) break
-  }
-  assertApiAuthorityCurrent(authority)
-  return loaded()
 }

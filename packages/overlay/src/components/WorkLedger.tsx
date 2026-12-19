@@ -1,3 +1,4 @@
+import { createRowPages } from "./DeliveryRows"
 import { Tooltip } from "./ui/Tooltip"
 import { createTooltipInputPriority, type TooltipInputPriority } from "./ui/createTooltipInputPriority"
 import { WorkOutcomeBadge } from "./WorkOutcomeBadge"
@@ -523,11 +524,18 @@ function WorkLedgerRowView(props: {
         tooltipMissionRequest() ||
         chatForkInfo(),
     )
-  const missionTaskCount = () => (row().kind === "mission" ? (row() as WorkLedgerMissionRow).tasks.length : 0)
+  const missionChildren = () => {
+    const item = row()
+    return item.kind === "mission" ? item.tasks : []
+  }
+  const selectedChildIndex = createMemo(() => missionChildren().findIndex(task => props.isSelected?.(task)))
+  const [missionFocused, setMissionFocused] = createSignal(false)
+  const missionTaskCount = () => missionChildren().length
   const hasMissionTasks = () => missionTaskCount() > 0
   const [pointerWithinMission, setPointerWithinMission] = createSignal(false)
-  const hasSelectedMissionTask = () =>
-    row().kind === "mission" && (row() as WorkLedgerMissionRow).tasks.some((task) => props.isSelected?.(task) === true)
+  const hasSelectedMissionTask = () => selectedChildIndex() >= 0
+  const showChildren = () => hasMissionTasks() && (hasSelectedMissionTask() || pointerWithinMission() || missionFocused())
+  const childPages = createRowPages(() => showChildren() ? missionChildren() : [], selectedChildIndex)
   const rowLoading = () => workLedgerPresentationStatus(row()) === "active"
   const turnUnread = () => !rowLoading() && isWorkLedgerRowUnread(row())
   const cancellationPending = () => row().kind === "task" && taskCancellationPending(row() as WorkLedgerTaskRow)
@@ -676,6 +684,10 @@ function WorkLedgerRowView(props: {
       data-has-child-tasks={hasMissionTasks() ? "true" : undefined}
       data-pointer-within={hasMissionTasks() && pointerWithinMission() ? "true" : undefined}
       data-has-selected-child={hasSelectedMissionTask() ? "true" : undefined}
+      onFocusIn={() => setMissionFocused(hasMissionTasks())}
+      onFocusOut={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMissionFocused(false)
+      }}
       onPointerEnter={() => setPointerWithinMission(hasMissionTasks())}
       onPointerLeave={() => setPointerWithinMission(false)}
     >
@@ -992,10 +1004,11 @@ function WorkLedgerRowView(props: {
           </div>
         </div>
       </div>
-      <Show when={row().kind === "mission" && (row() as WorkLedgerMissionRow).tasks.length > 0}>
+      <Show when={showChildren()}>
         <div class="work-row-child-drawer">
           <ul class="work-row-child-list" aria-label={t("mission.ledger.tasks_label")}>
-            <For each={(row() as WorkLedgerMissionRow).tasks}>
+            <Show when={childPages.pages() > 1}><li><childPages.Controls /></li></Show>
+            <For each={childPages.visible()}>
               {(task, insertionIndex) => (
                 <WorkLedgerTaskChildRow
                   tooltipInput={props.tooltipInput}
