@@ -13,6 +13,9 @@ import { nativeOpen } from "../utils/native"
 import { createDocumentReads, shareResourceRead, type SharedResourceRead } from "../services/shared-resource-read"
 import { showAppDialog } from "../services/app-dialog"
 import {
+  activeFileTabID,
+  bumpFileWorkbenchRevision,
+  uploadDroppedFiles,
   closeFileTab,
   createFileItem,
   currentFileDocumentEntry,
@@ -33,6 +36,14 @@ import {
 import { projectScopedPath } from "../services/project-directory"
 import { artifactExportBlob, downloadBlob } from "../services/file-download"
 import { officeFormat } from "../utils/office-file"
+import { createDocumentSelection, DocumentSelectionActions, observeMarkdownSelection } from "./DocumentSelectionActions"
+import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
+import { MarkdownPreviewFind } from "./MarkdownPreviewFind"
+import { createStreamingTextPartModel } from "./text-part-model"
+import { syncMarkdownScroll } from "./markdown-scroll-sync"
+import type { MarkdownCommand } from "../utils/markdown-edits"
+import type { TaskMarker } from "../utils/markdown-source-map"
+import { imageExtension, imageReferences, markdownImageTarget, validateImageDimensions } from "../utils/markdown-image-target"
 import { OfficePreview } from "./OfficePreview"
 import { activeDirectory, openProjectPathInEditor } from "../services/workspace"
 import { boardStore } from "../store/board"
@@ -64,6 +75,7 @@ import { StaticTextPart, type MarkdownNavigation, type MarkdownRenderedHandler }
 import { MarkdownOutline } from "./MarkdownOutline"
 import type { CodeEditorNavigation, CodeEditorSelectionInfo } from "./ui/CodeEditor"
 import {
+  documentChatTarget,
   formatFileContextForChat,
   formatFileLineReference,
   sendContextToChat,
@@ -170,9 +182,15 @@ function textPreviewKind(filePath: string, mimeType?: string) {
 }
 
 function binaryMediaKind(filePath: string, mimeType?: string): "audio" | "video" | undefined {
-  const mime = baseMediaType(mimeType)
-  if (mime.startsWith("audio/")) return "audio"
-  if (mime.startsWith("video/")) return "video"
+  if (mimeType?.trim()) {
+    try {
+      const mime = baseMediaType(mimeType)
+      if (mime.startsWith("audio/")) return "audio"
+      if (mime.startsWith("video/")) return "video"
+    } catch {
+      // Malformed MIME strings should not block extension-based classification or other binary previews.
+    }
+  }
   const lower = filePath.trim().toLowerCase()
   if (/\.(?:mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(lower)) return "audio"
   if (/\.(?:mp4|webm|mov|m4v|ogv)$/i.test(lower)) return "video"
@@ -250,6 +268,10 @@ export type FileEditorTextShortcuts = {
   replace: () => void
   goToLine: (event: KeyboardEvent) => boolean
 }
+
+// A publication can outlive its initiating tab. Keep its receipt with the original project.
+type ImageNotice = { directory: string; authority: ApiAuthority; parent: string; paths: string[]; confirmed: boolean }
+const [imageNotices, setImageNotices] = createSignal<ImageNotice[]>([])
 
 export function FileEditorPane(props: {
   tabID: string
@@ -573,7 +595,7 @@ export function FileEditorPane(props: {
     return url
   })
   const storedHtmlPreview = () => Boolean(target()?.attachment && previewableFile() === "html" && previewVisible())
-  const writable = createMemo(() => textContent() && content()?.revision !== undefined && !target()?.sourceAbsolutePath)
+  const writable = createMemo(() => isEditableFileSnapshot(content()) && !target()?.attachment && !target()?.sourceAbsolutePath)
   const dirty = createMemo(() => writable() && draft() !== savedBaseline()?.content)
   const showFileLocation = () => !target()?.attachment && !target()?.sourceAbsolutePath && fileLocation() !== fileTitle()
   const folderTarget = () => {
@@ -757,7 +779,13 @@ export function FileEditorPane(props: {
       ) navigation[action]()
     })
   }
-  const findInFile = () => runTextNavigation("find")
+  let openPreviewFind: (() => void) | undefined
+  const [lastPane, setLastPane] = createSignal<"source" | "preview">("source")
+  const inPreview = () => textView() === "preview" || (markdownSplitVisible() && lastPane() === "preview")
+  const findInFile = () => {
+    if (markdownPreviewVisible() && inPreview() && openPreviewFind) openPreviewFind()
+    else runTextNavigation("find")
+  }
   const replaceInFile = () => runTextNavigation("replace")
   const handleGoToLineShortcut = (event: KeyboardEvent) =>
     !event.getModifierState("AltGraph") && (textNavigationTarget()?.navigation.handleGoToLineShortcut(event) ?? false)
@@ -1373,7 +1401,143 @@ export function FileEditorPane(props: {
     })
   }
 
-  const hasTextSelection = createMemo(() => textContent() && (selectionInfo()?.selectedChars ?? 0) > 0)
+  const selection = createDocumentSelection(() => {
+    const loaded = acceptedContent()
+    return props.active() && loaded && ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
+      [props.tabID, loaded, draft(), textView(), markdownNavigation(), fileEditorRevealRevision()]
+  })
+  const [syncScroll, setSyncScroll] = createSignal(true)
+  const markdownModel = createStreamingTextPartModel({
+    document: true,
+    get text() { return previewableFile() === "markdown" ? draft() : "" },
+  })
+  const stats = createMemo(() => {
+    if (markdownModel.pending() || markdownModel.error()) return
+    const first = markdownModel.frozenHtml()[0]
+    const data = first && typeof first !== "string" && "html" in first ? first.stats : undefined
+    const n = new Intl.NumberFormat(localeTag())
+    return t("markdown.stats", {
+      words: n.format(data?.words ?? 0), characters: n.format(data?.characters ?? 0), minutes: n.format(data?.minutes ?? 0),
+    })
+  })
+  const sourceActive = () => {
+    setLastPane("source")
+    if (selection.snapshot()) selection.clear()
+  }
+  const previewActive = () => setLastPane("preview")
+  createEffect(() => {
+    const mode = textView()
+    if (mode === "preview" || mode === "source") setLastPane(mode)
+  })
+  createEffect(() => {
+    const region = markdownPreview()
+    if (props.active() && region && markdownPreviewVisible() && markdownNavigation())
+      observeMarkdownSelection(region, selection, fileTitle(), previewActive)
+  })
+  createEffect(() => {
+    if (!props.active() || !markdownSplitVisible() || !syncScroll() || !markdownNavigation()) return
+    const editor = editorNavigation(), region = markdownPreview()
+    if (editor && region) syncMarkdownScroll(editor, region, untrack(lastPane))
+  })
+  const [uploading, setUploading] = createSignal(false)
+  const [writingError, setWritingError] = createSignal<{ key: string; cause?: unknown }>()
+  const canWriteMarkdown = () => {
+    const loaded = acceptedContent()
+    return !!loaded && props.active() && activeFileTabID() === props.tabID && writable() && previewableFile() === "markdown" &&
+      !isBusy() && !comparison() && fileEditorAdmissionPhase() === "idle" && !leaveDialogOpen() &&
+      loaded.target.directory === activeDirectory().trim() && ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
+      loaded.value.resourceID === savedBaseline()?.resourceID && !!editorNavigation()
+  }
+  function applyWriting(command: MarkdownCommand | { kind: "check"; task: TaskMarker }, expected = draft()) {
+    if (canWriteMarkdown() && draft() === expected) {
+      if (command.kind !== "check" && textView() === "preview") switchTextView("split")
+      try {
+        if (editorNavigation()!.applyMarkdownEdit(command, expected)) {
+          setWritingError(undefined)
+          return true
+        }
+      } catch (cause) {
+        setWritingError({ key: "markdown.stale", cause })
+        return false
+      }
+    }
+    setWritingError({ key: "markdown.stale" })
+    return false
+  }
+  const checkTask = (task: TaskMarker, source: string) => applyWriting({ kind: "check", task }, source)
+  let upload: AbortController | undefined
+  createEffect(() => {
+    const available = canWriteMarkdown()
+    const loaded = acceptedContent()
+    const epoch = boardStore.selectEpoch
+    if (!available) upload?.abort()
+    onCleanup(() => {
+      if (loaded !== acceptedContent() || boardStore.selectEpoch !== epoch) upload?.abort()
+    })
+  })
+  onCleanup(() => upload?.abort())
+  async function insertImages(files: File[]) {
+    if (!canWriteMarkdown() || upload || !files.length) {
+      setWritingError({ key: "markdown.stale" })
+      return
+    }
+    if (textView() === "preview") switchTextView("split")
+    const loaded = acceptedContent()!
+    const { readerAuthority: authority, target: file } = loaded
+    const { directory } = file
+    const generation = loadGeneration, revision = draftRevision, baseline = savedBaseline()
+    const editor = editorNavigation()!, cursor = editor.selectionKey()
+    editor.focus()
+    const controller = upload = new AbortController()
+    const current = () => !controller.signal.aborted && upload === controller && loaded === acceptedContent() &&
+      generation === loadGeneration && revision === draftRevision && baseline === savedBaseline() &&
+      canWriteMarkdown() && editor === editorNavigation() && cursor === editor.selectionKey() && textView() !== "preview" &&
+      readerFrame.isConnected && !readerFrame.closest("[inert],[hidden]") &&
+      (document.activeElement === document.body || readerFrame.contains(document.activeElement))
+    const targets: (ReturnType<typeof markdownImageTarget> & { bytes: number })[] = []
+    let sent = false, published = false
+    setUploading(true)
+    setWritingError(undefined)
+    try {
+      const prepared: File[] = []
+      for (const image of files) {
+        controller.signal.throwIfAborted()
+        const ext = imageExtension(image.type, image.size, new Uint8Array(await image.slice(0, 12).arrayBuffer()))
+        const bitmap = await createImageBitmap(image)
+        try { validateImageDimensions(bitmap.width, bitmap.height) } finally { bitmap.close() }
+        const target = markdownImageTarget(file.path, directory, crypto.randomUUID(), ext)
+        targets.push({ ...target, bytes: image.size })
+        prepared.push(new File([image], target.name, { type: image.type }))
+      }
+      if (!current()) throw new Error("stale-revision")
+      const receipts = await uploadDroppedFiles(targets[0].parent, prepared, { directory, authority }, controller.signal, () => {
+        if (!current()) throw new Error("stale-revision")
+        sent = true
+      })
+      published = true
+      const references = imageReferences(targets, receipts, revision, draftRevision)
+      if (!current() || !applyWriting({ kind: "image", references })) throw new Error("stale-revision")
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === "invalid-receipt") published = false
+      if (published || (sent && !(cause instanceof ApiError && cause.status < 500))) {
+        if (!published && isApiAuthorityCurrent(authority) && directory === activeDirectory().trim()) bumpFileWorkbenchRevision()
+        setImageNotices(items => [...items, {
+          directory, authority, parent: targets[0].parent, paths: targets.map(item => item.path), confirmed: published,
+        }])
+      } else if (loaded === acceptedContent() && !controller.signal.aborted) {
+        const key = cause instanceof ApiError ? (cause.status === 409 ? "markdown.conflict" : "markdown.failed")
+          : cause instanceof Error && cause.message === "stale-revision" ? "markdown.stale" : "markdown.invalid_image"
+        setWritingError({ key, cause })
+      }
+    } finally {
+      if (upload === controller) { upload = undefined; setUploading(false) }
+    }
+  }
+  const projectNotices = () => imageNotices().filter(item => item.directory === activeDirectory().trim() &&
+    isApiAuthorityCurrent(item.authority) && props.active() && activeFileTabID() === props.tabID)
+  const [sourceTarget, setSourceTarget] = createSignal<string>()
+  const hasSourceSelection = () => !inPreview() && textContent() && (selectionInfo()?.selectedChars ?? 0) > 0
+  const hasTextSelection = createMemo(() => !!selection.snapshot() || hasSourceSelection())
   const [refCopied, setRefCopied] = createSignal(false)
   let refCopiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => {
@@ -1447,11 +1611,17 @@ export function FileEditorPane(props: {
   })
 
   function addSelectionOrFileToChat(): void {
-    const filePath = fileLocation() || path()
+    if (!props.active() || fileEditorReserved()) return
+    if (selection.snapshot()) return selection.send(selection.commenting())
+    const filePath = target()?.attachment?.filename || (target()?.sourceAbsolutePath ? fileTitle() : fileLocation())
     if (!filePath) return
     const info = selectionInfo()
+    if (hasSourceSelection() && sourceTarget() !== documentChatTarget()) {
+      selection.setError("document.stale")
+      return
+    }
     const formatted =
-      textContent() && info && info.selectedChars > 0
+      hasSourceSelection() && info
         ? formatFileContextForChat({
             path: filePath,
             selectedText: info.selectedText,
@@ -1459,7 +1629,7 @@ export function FileEditorPane(props: {
             endLine: info.endLine,
           })
         : formatFileContextForChat({ path: filePath })
-    if (formatted) sendContextToChat(formatted)
+    selection.setError(sendContextToChat(formatted) ? "" : "document.unavailable")
   }
 
   const saveAndLeave = async () => {
@@ -1935,6 +2105,12 @@ export function FileEditorPane(props: {
                 onChange={switchTextView}
               />
             </Show>
+            <Show when={markdownSplitVisible()}>
+              <Button type="button" size="sm" variant="ghost" tone={syncScroll() ? "accent" : "neutral"}
+                data-ui="markdown-scroll-sync-toggle" aria-pressed={syncScroll()} onClick={() => setSyncScroll(!syncScroll())}>
+                {t("markdown.sync")}
+              </Button>
+            </Show>
             <Show when={markdownPreviewVisible()}>
               <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone={markdownOutlineOpen() ? "accent" : "neutral"}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
@@ -1945,6 +2121,31 @@ export function FileEditorPane(props: {
             </Show>
           </div>
         </Show>
+        <Show when={previewableFile() === "markdown" && writable() && contentTarget()} keyed>
+          <MarkdownWritingToolbar apply={applyWriting} insertImages={insertImages} uploading={uploading()}
+            disabled={!canWriteMarkdown()} />
+        </Show>
+        <Show when={markdownPreviewVisible()}>
+          <MarkdownPreviewFind region={markdownPreview()} revision={markdownNavigation()} onReady={open => { openPreviewFind = open }} />
+        </Show>
+        <Show when={writingError()}>{failure =>
+          <Feedback tone="warning" details={failure().cause ? formatErrorDetails(failure().cause) : undefined}
+            actions={<Button type="button" size="sm" tone="neutral" variant="ghost"
+              onClick={() => setWritingError(undefined)}>{t("common.close")}</Button>}>{t(failure().key)}</Feedback>}
+        </Show>
+        <For each={projectNotices()}>{item =>
+          <Feedback tone="warning" actions={<>
+            <Button type="button" size="sm" tone="neutral" variant="outline"
+              onClick={event => requestFileExplorerFolder({
+                origin: event.currentTarget, directory: item.directory, authority: item.authority,
+                path: item.parent, selectionEpoch: boardStore.selectEpoch,
+              })}>{t("markdown.reveal")}</Button>
+            <Button type="button" size="sm" tone="neutral" variant="ghost"
+              onClick={() => setImageNotices(items => items.filter(other => other !== item))}>{t("common.close")}</Button>
+          </>}>
+            {t(item.confirmed ? "markdown.published" : "markdown.unknown", { paths: item.paths.join(", ") })}
+          </Feedback>}
+        </For>
         <Show when={markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation()}>
           {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileIdentityLabel()} navigation={navigation()}
             onClose={() => {
@@ -2086,11 +2287,11 @@ export function FileEditorPane(props: {
                   </div>
                 </Match>
                 <Match when={officeSource()} keyed>
-                  {(source) => <OfficePreview source={source} name={fileTitle()} />}
+                  {(source) => <OfficePreview selection={selection} source={source} name={fileTitle()} />}
                 </Match>
                 <Match when={pdfSource()}>
                   {(url) => (
-                    <PdfPreview url={url()} label={displayName() ?? path()} class="file-editor-pdf"
+                    <PdfPreview selection={selection} filename={fileTitle()} url={url()} label={displayName() ?? path()} class="file-editor-pdf"
                       stateKey={identityOf(contentTarget())}
                       onNavigationReady={setPdfNavigation} />
                   )}
@@ -2114,7 +2315,9 @@ export function FileEditorPane(props: {
                     ariaLabel={fileIdentityLabel()}
                     onValueChange={updateDraft}
                     onNavigationReady={setEditorNavigation}
-                    onSelectionInfoChange={setSelectionInfo}
+                    onSelectionInfoChange={info => { setSelectionInfo(info); setSourceTarget(documentChatTarget()) }}
+                    onSourceActive={sourceActive} onWheel={sourceActive}
+                    onImagePaste={writable() && previewableFile() === "markdown" ? insertImages : undefined}
                     onGoToLineShortcut={() => runTextNavigation("goToLine")}
                     readOnly={!writable() || fileEditorReserved()}
                   />
@@ -2138,11 +2341,12 @@ export function FileEditorPane(props: {
                           </Show>
                           <section
                             ref={setMarkdownPreview}
+                            onPointerDown={previewActive} onFocusIn={previewActive} onWheel={previewActive}
                             class="file-editor-markdown-preview md-content"
                             tabIndex={0}
                             aria-label={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
                           >
-                            <StaticTextPart text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
+                            <StaticTextPart model={markdownModel} onTask={writable() ? checkTask : undefined} text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
                               onNavigationReady={setMarkdownNavigation} />
                           </section>
                         </>
@@ -2178,6 +2382,10 @@ export function FileEditorPane(props: {
             </Show>
           </Show>
         </div>
+        <DocumentSelectionActions controller={selection} />
+        <Show when={previewableFile() === "markdown" && stats()}>
+          <div class="markdown-stats" data-ui="markdown-reading-stats" title={t("markdown.estimate")}>{stats()}</div>
+        </Show>
         <Show when={!leaveDialogOpen() && !originalDownloadFailure() && error()}>{(failure) =>
           <Feedback
               class="file-editor-error file-editor-compare-feedback"

@@ -174,7 +174,7 @@ export function InteractiveArtifactPart(props: { part: unknown; inRightDock?: bo
                     }
                   >
               <Match when={record().payload.renderer === "document@1"}>
-                <DocumentArtifact payload={record().payload as DocumentPayload} />
+                <DocumentArtifact stateKey={readingStateKey()} payload={record().payload as DocumentPayload} />
               </Match>
               <Match when={record().payload.renderer === "table@1"}>
                 <TableArtifact

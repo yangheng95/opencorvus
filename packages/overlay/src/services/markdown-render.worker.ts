@@ -1,3 +1,5 @@
+import { markdownSourceMap } from "../utils/markdown-source-map"
+import { readableMarkdown, readingStats } from "../utils/markdown-reading"
 import { lexMarkdown, renderMarkdownToken } from "../utils/markdown"
 import { installIconHtmlRenderer } from "../utils/icon-html"
 import { setLocale, setLocaleData } from "../utils/i18n"
@@ -25,6 +27,8 @@ async function drain() {
         copyIcon = request.copyIcon
         const tokens = lexMarkdown(request.text, request.userInput)
         const visible = tokens.filter((token) => token.type !== "space")
+        const sources = request.document ? markdownSourceMap(request.text, tokens) : undefined
+        const stats = request.document ? readingStats(visible.map(readableMarkdown).join("\n"), request.locale) : undefined
         const context = JSON.stringify([request.locale, request.localeSeq, request.copyIcon, request.userInput, tokens.links])
         let start = 0
         let html: MarkdownOutput[] = []
@@ -46,7 +50,9 @@ async function drain() {
               if (cache.size > 512) cache.delete(cache.keys().next().value!)
             }
           }
-          html.push(rendered)
+          html.push(sources && typeof rendered === "string"
+            ? { html: rendered, source: sources[index], stats: index === 0 ? stats : undefined }
+            : rendered)
           if (html.length >= 16 || performance.now() - sliceStart >= 8) {
             scope.postMessage({
               owner: request.owner,

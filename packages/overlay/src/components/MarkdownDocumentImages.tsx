@@ -1,4 +1,5 @@
 import { createContext, createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js"
+import type { MarkdownBlockSource, TaskMarker } from "../utils/markdown-source-map"
 import { Portal } from "solid-js/web"
 import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { apiJson, captureApiAuthority } from "../services/api"
@@ -169,10 +170,33 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
   </span>
 }
 
-export function MarkdownBlock(props: { ordinal?: number; html: string; class: string; images?: MarkdownImageReader }) {
+export function MarkdownBlock(props: {
+  source?: MarkdownBlockSource
+  taskSource?: string
+  onTask?: (task: TaskMarker, source: string) => boolean
+  ordinal?: number; html: string; class: string; images?: MarkdownImageReader }) {
   let host!: HTMLDivElement
   const filename = useContext(MarkdownAttachmentFilename)
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
+  const [checkboxes, setCheckboxes] = createSignal<HTMLInputElement[]>([])
+  createEffect(() => {
+    const boxes = checkboxes()
+    if (!boxes.length) return
+    const tasks = props.source?.tasks
+    const apply = props.onTask
+    const source = apply && props.taskSource
+    const aligned = tasks?.length === boxes.length && boxes.every((box, i) => box.defaultChecked === (tasks[i].mark !== " "))
+    boxes.forEach((box, i) => {
+      box.disabled = !apply || !aligned
+      box.checked = box.defaultChecked
+      box.title = apply && !aligned ? t("markdown.unmapped") : ""
+      box.setAttribute("aria-label", box.closest("li")?.textContent?.trim() || t("markdown.task"))
+      box.onchange = () => {
+        box.checked = box.defaultChecked
+        if (apply && aligned && source) apply(tasks![i], source)
+      }
+    })
+  })
   const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
   createEffect(() => {
     const fragment = markdownFragment(props.html, !!props.images, filename)
@@ -189,7 +213,9 @@ export function MarkdownBlock(props: { ordinal?: number; html: string; class: st
       slot.replaceWith(old)
       images[index] = old
     }
+    const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]'))
     host.replaceChildren(fragment)
+    setCheckboxes(boxes)
     setSlots(images)
     setDownloads(links)
     if (active instanceof HTMLElement && document.activeElement === document.body && host.contains(active)) {
@@ -197,7 +223,8 @@ export function MarkdownBlock(props: { ordinal?: number; html: string; class: st
     }
   })
   return <>
-    <div ref={host} class={props.class} data-markdown-index={props.ordinal} />
+    <div ref={host} class={props.class} data-markdown-index={props.ordinal}
+      data-source-line={props.source?.startLine} data-source-end={props.source?.endLine} />
     <For each={slots()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
       <DocumentImage path={slot.dataset.documentImagePath!} alt={slot.dataset.documentImageAlt ?? ""} reader={props.images} />
     </Portal>}</For>

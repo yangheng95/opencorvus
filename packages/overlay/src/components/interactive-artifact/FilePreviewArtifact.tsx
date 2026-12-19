@@ -1,3 +1,4 @@
+import { createDocumentSelection, DocumentSelectionActions } from "../DocumentSelectionActions"
 import { Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { t } from "../../utils/i18n"
@@ -21,6 +22,7 @@ export function FilePreviewArtifact(props: {
   stateKey: string
   downloads?: InteractiveArtifact["downloads"]
 }) {
+  const selection = createDocumentSelection(() => [props.stateKey, props.payload.source.url])
   const [htmlViewMode, setHtmlViewMode] = createSignal<"preview" | "source">("preview")
   createEffect(() => {
     props.payload.source.url
@@ -57,12 +59,13 @@ export function FilePreviewArtifact(props: {
     >
       <Switch>
         <Match when={props.payload.kind === "pdf"}>
-          <PdfPreview
+          <PdfPreview selection={selection}
             stateKey={props.stateKey}
             url={props.payload.source.url}
             label={props.payload.title}
             filename={props.payload.source.filename}
           />
+          <DocumentSelectionActions controller={selection} />
         </Match>
         <Match when={htmlDocument() !== undefined && htmlViewMode() === "preview"}>
           <iframe

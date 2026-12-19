@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js"
-import type { XlsxSelectionState, XlsxViewer } from "@silurus/ooxml/xlsx"
+import type { spreadsheetSelection } from "../utils/document-selection"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -11,29 +11,14 @@ type SelectedCell = { address: string } & (
   | { kind: "formula" | "value"; text: string }
 )
 
-export function readSelectedCell(viewer: XlsxViewer, selection: XlsxSelectionState | null): SelectedCell | undefined {
-  if (!selection) return
-  const { row, col } = selection.activeCell
-  let address = String(row)
-  for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) {
-    address = String.fromCharCode(65 + (n - 1) % 26) + address
-  }
-  const area = selection.areas[0]
-  if (selection.areas.length !== 1 || area?.kind !== "cells" || area.left !== area.right || area.top !== area.bottom) {
-    return { address, kind: "range" }
-  }
-  const context = viewer.getSelectionContext({ maxCells: 1 })
-  if (context?.kind !== "range" || context.truncated || context.sheetIndex !== viewer.sheetIndex) {
-    return { address, kind: "unavailable" }
-  }
-  const cell = context.cells[0]
-  if (!cell) return { address, kind: "empty" }
-  if (cell.address.row !== row || cell.address.col !== col) return { address, kind: "unavailable" }
-  if (cell.formula) {
-    return { address, kind: "formula", text: cell.formula.startsWith("=") ? cell.formula : "=" + cell.formula }
-  }
-  if (cell.valueType === "empty") return { address, kind: "empty" }
-  return { address, kind: "value", text: String(cell.value ?? cell.displayText) }
+export function readSelectedCell(context: ReturnType<typeof spreadsheetSelection>): SelectedCell {
+  const address = context.range
+  if (address.includes(",") || address.includes(":")) return { address, kind: "range" }
+  const cell = context.cells.find(item => item.address === address)
+  if (!cell || context.truncated) return { address, kind: "unavailable" }
+  if (cell.formula) return { address, kind: "formula", text: cell.formula }
+  if (cell.value === null) return { address, kind: "empty" }
+  return { address, kind: "value", text: String(cell.value) }
 }
 
 export function SpreadsheetCellBar(props: { cell?: SelectedCell }) {

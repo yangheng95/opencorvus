@@ -1,0 +1,76 @@
+/* Leave the measured reading viewport unchanged while the user extends a selection. */
+.document-selection-anchor {
+  position: relative;
+  z-index: var(--ui-z-sticky);
+  height: 0;
+  flex: 0 0 0;
+  min-width: 0;
+}
+.document-tools.document-selection-actions,
+.document-tools.document-scan-status {
+  position: absolute;
+  inset-inline: var(--ui-gap-sm);
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--ui-gap-sm));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  box-shadow: var(--shadow-pill);
+}
+.document-tools.document-selection-actions {
+  bottom: var(--ui-gap-sm);
+  justify-content: center;
+}
+.document-tools.document-selection-actions:has(input) {
+  width: min(32em, calc(100% - 2 * var(--ui-gap-sm)));
+}
+.document-tools.document-scan-status {
+  bottom: var(--ui-gap-sm);
+  z-index: var(--ui-z-sticky);
+}
+.document-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+.document-tools input:not([type="file"]), .document-tools select {
+  min-width: 0;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  font: inherit;
+  color: var(--text);
+}
+.document-tools input:not([type="file"]) { flex: 1 1 10em; }
+.document-tools select { cursor: pointer; }
+.markdown-writing {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: var(--ui-gap-3xs);
+  background: var(--surface-satin);
+}
+.markdown-writing > * { flex-shrink: 0; }
+.markdown-writing svg { font-size: var(--ui-font-body); }
+.document-tools[role="alert"], .document-tools [role="alert"] { color: var(--text-strong); }
+.markdown-stats {
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+.file-editor-markdown-preview li input[type="checkbox"]:enabled {
+  cursor: pointer;
+  accent-color: var(--accent);
+}

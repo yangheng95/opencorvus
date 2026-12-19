@@ -1,3 +1,4 @@
+import { createDocumentSelection, DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DeliveryRows } from "./DeliveryRows"
 import {
   ErrorBoundary,
@@ -341,6 +342,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     buildSnapshotHtmlPreviewDocument(input),
   )
   const filename = () => props.content.filename ?? props.title
+  const officeSelection = createDocumentSelection(() => [readingStateKey(), props.content, props.scope.authority])
   const officeSource = createMemo(() => {
     const content = props.content
     if (!content.bytes) return undefined
@@ -449,6 +451,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
         </Match>
         <Match when={!sourceRange() && props.content.mediaType === "text/markdown" && props.content.text !== undefined}>
           <DocumentArtifact
+            stateKey={readingStateKey()}
             exportFiles={originalExport}
             images={markdownImages()}
             onFileLink={(props.content.locator as CanonicalArtifactReadLocator).source === "task_artifact_resource" ? openDocumentLink : undefined}
@@ -563,7 +566,10 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
           />
         </Match>
         <Match when={officeSource()} keyed>
-          {(source) => <OfficePreview source={source} name={filename()} />}
+          {(source) => <>
+            <OfficePreview selection={officeSelection} source={source} name={filename()} />
+            <DocumentSelectionActions controller={officeSelection} />
+          </>}
         </Match>
         <Match when={props.content.bytes}>
           <ArtifactFrame title={props.title} kind={t("chat.artifacts.binary_kind")} expandable={false}>

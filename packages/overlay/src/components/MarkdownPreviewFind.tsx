@@ -1,0 +1,123 @@
+import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, Show } from "solid-js"
+import { handleDocumentFindKey, DocumentMatchButtons } from "./DocumentFind"
+import { localeTag, t } from "../utils/i18n"
+import { Button } from "./ui/Button"
+
+function matches(region: HTMLElement, query: string) {
+  const root = region.querySelector<HTMLElement>(":scope > [data-markdown-owner]")
+  if (!root || !query.trim()) return []
+  const ranges: Range[] = []
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
+  const doc = root.ownerDocument
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let group: Element | null = null, text = ""
+  let parts: { start: number; node: Text }[] = []
+  function flush() {
+    let i = 0
+    for (const match of text.matchAll(pattern)) {
+      const end = match.index + match[0].length
+      while (parts[i + 1]?.start <= match.index) i++
+      const range = doc.createRange()
+      range.setStart(parts[i].node, match.index - parts[i].start)
+      while (parts[i + 1]?.start < end) i++
+      range.setEnd(parts[i].node, end - parts[i].start)
+      ranges.push(range)
+    }
+    text = ""
+    parts = []
+  }
+  for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+    const node = current as Text
+    const element = node.parentElement!
+    if (!node.length || element.closest("[data-markdown-owner]") !== root ||
+      element.closest('button,textarea,input,style,script,[hidden],[inert],[aria-hidden="true"],[role="status"]') ||
+      !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+    const parent = element.closest("p,li,td,th,h1,h2,h3,h4,h5,h6,pre,[data-markdown-index]")
+    if (parent !== group) { flush(); group = parent }
+    parts.push({ start: text.length, node })
+    text += node.data
+  }
+  flush()
+  return ranges
+}
+
+export function MarkdownPreviewFind(props: {
+  region?: HTMLElement
+  revision?: unknown
+  onReady?: (open?: () => void) => void
+}) {
+  const [opened, setOpened] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const [index, setIndex] = createSignal(0)
+  let input: HTMLInputElement | undefined
+  let origin: HTMLElement | undefined
+  const key = "md-find-" + createUniqueId().replace(/[^\w-]/g, "")
+  const active = key + "-current"
+  const results = createMemo(() => {
+    const root = props.region
+    return opened() && props.revision && root ? matches(root, query()) : []
+  })
+  const number = createMemo(() => new Intl.NumberFormat(localeTag(), { useGrouping: false }))
+  const current = () => Math.min(index(), results().length - 1)
+  const open = () => {
+    if (!opened()) {
+      const focus = document.activeElement
+      origin = focus instanceof HTMLElement && props.region?.contains(focus) ? focus : props.region
+    }
+    setOpened(true)
+    queueMicrotask(() => { input?.focus(); input?.select() })
+  }
+  const close = () => {
+    setOpened(false)
+    setQuery("")
+    setIndex(0)
+    if (origin?.isConnected) origin.focus({ preventScroll: true })
+  }
+  const step = (previous: boolean) => {
+    const count = results().length
+    if (count) setIndex((current() + (previous ? -1 : 1) + count) % count)
+  }
+  const keydown = (event: KeyboardEvent) => handleDocumentFindKey(event, {
+    input, opened: opened(), query: query(), open, close, step,
+  })
+  createEffect(() => {
+    const region = props.region
+    if (!region) return
+    region.addEventListener("keydown", keydown)
+    props.onReady?.(open)
+    onCleanup(() => {
+      region.removeEventListener("keydown", keydown)
+      props.onReady?.()
+    })
+  })
+  createEffect(() => {
+    const all = results()
+    if (!all.length) return
+    const highlight = new Highlight()
+    for (const range of all) highlight.add(range)
+    CSS.highlights.set(key, highlight)
+    onCleanup(() => CSS.highlights.delete(key))
+  })
+  createEffect(() => {
+    const range = results()[current()], region = props.region
+    if (!range || !region) return
+    const selected = new Highlight(range)
+    selected.priority = 1
+    CSS.highlights.set(active, selected)
+    const rect = range.getBoundingClientRect()
+    region.scrollTop += rect.top - region.getBoundingClientRect().top - (region.clientHeight - rect.height) / 2
+    onCleanup(() => CSS.highlights.delete(active))
+  })
+  return <Show when={opened()}>
+    <div class="document-tools" role="search" onKeyDown={keydown}>
+      <style>{'::highlight(' + key + '){background-color:var(--accent-dim)}::highlight(' + active + '){background-color:var(--accent);color:var(--surface)}'}</style>
+      <input type="search" ref={input} value={query()} aria-label={t("artifact.file.find")} placeholder={t("artifact.file.find")}
+        onInput={event => { setIndex(0); setQuery(event.currentTarget.value) }} />
+      <span role="status">{!query().trim() ? "" : results().length
+        ? t("artifact.file.find_count", { current: number().format(current() + 1), total: number().format(results().length) })
+        : t("artifact.file.find_empty")}</span>
+      <DocumentMatchButtons step={step} disabled={!results().length} />
+      <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={close}>{t("artifact.file.find_close")}</Button>
+    </div>
+  </Show>
+}

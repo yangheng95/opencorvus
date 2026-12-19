@@ -2203,20 +2203,6 @@ disposers.push(
   registerReviewPanelPresenter(() => {
     presentRightDockPanel("diff")
   }),
-  registerRightDockChatComposerBridge((formatted) => {
-    const key = panelComposerDraftKey()
-    const existing = composerDraftText(key)
-    setComposerDraft(key, appendToDraftText(existing, formatted))
-    if (rightDockExpanded()) setRightDockExpanded(false)
-    queueMicrotask(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-      if (textarea?.isConnected) {
-        textarea.focus()
-        textarea.selectionStart = textarea.value.length
-        textarea.selectionEnd = textarea.value.length
-      }
-    })
-  }),
   registerRightDockArtifactPresenter({
     openTab: (tabID) => {
       showRightDockForExplicitAction()
@@ -3330,6 +3316,31 @@ function OverlayRoot() {
   })
   const selectionUnavailable = () => !!boardStore.selectedSource && !selectedItem()
   const selectedArchived = () => selectedItem()?.archived !== undefined
+  const chatTarget = () => JSON.stringify([
+    panelComposerDraftKey(), boardStore.selectEpoch, activeDirectory(), captureApiAuthority().revision,
+  ])
+  const writableComposer = () => {
+    if (!canComposeChat() || selectionUnavailable() || selectedArchived() || selectionReadError()) return
+    const input = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    return input?.isConnected && !input.disabled && !input.readOnly ? input : undefined
+  }
+  onCleanup(registerRightDockChatComposerBridge((formatted) => {
+    const target = chatTarget()
+    if (!writableComposer()) return false
+    const key = panelComposerDraftKey()
+    setComposerDraft(key, appendToDraftText(composerDraftText(key), formatted))
+    if (rightDockExpanded()) setRightDockExpanded(false)
+    queueMicrotask(() => {
+      if (chatTarget() !== target) return
+      const textarea = writableComposer()
+      if (textarea) {
+        textarea.focus()
+        textarea.selectionStart = textarea.value.length
+        textarea.selectionEnd = textarea.value.length
+      }
+    })
+    return true
+  }, chatTarget))
   const archivedComposerReason = () => {
     const item = selectedItem()
     if (item?.archived === undefined) return undefined

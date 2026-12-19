@@ -1109,14 +1109,20 @@ export async function uploadDroppedFiles(
   targetDir: string,
   files: File[],
   scope: FileOperationScope,
+  signal?: AbortSignal,
+  beforeSend?: () => void,
 ): Promise<FileUploadResult[]> {
   assertFileEditorAvailable()
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  signal?.throwIfAborted()
   const payloads = await Promise.all(files.map(droppedFilePayload))
+  signal?.throwIfAborted()
+  assertApiAuthorityCurrent(authority)
   assertFileEditorAvailable()
+  beforeSend?.()
   const result = (await apiJson(projectScopedPath("file/upload", scope.directory), {
-    authority,
+    signal, authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetDir, files: payloads }),

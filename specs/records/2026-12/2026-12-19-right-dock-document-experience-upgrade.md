@@ -243,3 +243,37 @@ bun test ./packages/overlay/test/delimited-text-table.test.ts ./packages/overlay
 本轮 `bun run check:architecture-index` 通过，21 份当前架构文档均已索引，受检链接有效。`bun run docs:check` 通过，覆盖 459 项操作、28 组。`packages/opencorvus/script/check/architecture-index.ts:70–118` 只核对当前架构及指向架构的链接。另核实两个索引分别只有一条新增记录链接，均指向本文件，原 6,169 行和 827 行逐行按原序保留。
 
 实施后仍需验证浏览器复杂 Word 分页路径、真实大文档资源峰值、宿主富文本与打印权限，以及多项目切换中的草稿和磁盘一致性。三期均须记录实际现象后再判定完成。
+
+### 第一期实施与非界面验收（2026-12-19）
+
+本期按上文 Recall 和第一期方案实施。原先文件操作只取源码主选区，表格栏只读一格，Markdown 工作线程缓存的渲染内容没有当前出现位置。此次在 `packages/overlay/` 内补齐以下链路。
+
+- Markdown 文件和文档产物、PDF 文字层、Word、演示及工作表共用选区操作。引用和批注经 `formatDocumentContextForChat` 追加到当前可写输入框，保留已有草稿，等待用户发送。快照绑定阅读器、内容、连接和会话选择轮次。工作表按实际区域和单元格地址保留公式、值及显示文本。行号仅在端点可证明时给出。PDF 仍为单页绘制，跨页数据格式与缺页错误已做纯测试，连续阅读留在第二期。
+- `markdown-render.worker.ts` 在同次分词中计算可读正文统计、块源行与任务标记偏移。任务与原文无法核对时保持只读。写作、插图和勾选沿用 CodeMirror 事务和原草稿写回。分栏按源行与预览块同步，预览查找使用本阅读根的文本范围。选区操作栏脱离排版流，避免改变 PDF 的测量视口。样式放在 `DocumentTools.css`，两份语言目录各增补 44 个键。
+- 图片复用 `uploadDroppedFiles` 和 `POST /file/upload`，校验格式、字节、解码尺寸、父目录、回执和草稿归属。本期取每张最多 16 MiB、3200 万像素。已发布且无法插入时提供项目相对路径和资源管理器入口，结果未确认时提示核查。撤销不删除图片。未修改后端或发布流程，保留共享文件中的并行改动。
+
+| 本期执行项 | 非界面结果 |
+| --- | --- |
+| `bun test --cwd packages/overlay test/right-dock-chat-bridge.test.ts test/document-selection.test.ts test/markdown-edits.test.ts test/markdown-source-map.test.ts test/markdown-reading.test.ts test/markdown-image-target.test.ts test/markdown-section.test.ts` | 36 项通过，0 项失败，138 个断言 |
+| `bun run --cwd packages/overlay check:css-tokens` | 通过，287 个全局令牌的依赖图无环 |
+| `bun run --cwd packages/overlay check:i18n` | 通过，2 种语言，5,125 个顶层键 |
+| `bun run --cwd packages/overlay typecheck` | 通过，`tsc --noEmit` 无诊断 |
+| `bun run --cwd packages/overlay build` | 通过，生产构建转换 8,014 个模块，耗时 3 分 43 秒，渲染器公开面检查通过。构建仍有依赖注释、模块指令及大分块等警告 |
+| `bun run check:architecture-index` | 通过，21 份当前架构文档已索引，受检链接有效 |
+
+以上六项退出码均为 0。未新增、修改或运行界面自动化测试。
+
+#### 第一期协调方有头浏览器复核与根因修复（2026-12-20）
+
+在可见桌面 Chromium（`headless: false`，`1480 × 920 @2x`）中针对隔离后端与真实项目目录（`notes/roadmap.md`、`docs/brief.pdf`、`docs/budget.xlsx`、`docs/spec.docx`）逐项执行 Light/`en-US` 与 Dark/`zh-CN` 端到端交互与截图人工视觉检查，共发现并就地根治 5 项真实运行时/界面缺陷：
+
+1. **Markdown Web Worker 启动崩溃**：`markdown-source-map.ts` 间接经 `micromark` 引入浏览器版 `decode-named-character-reference`（模块顶层执行 `document.createElement`），导致内联 Blob Worker 在浏览器中抛出 `ReferenceError: document is not defined`。已改为零外部依赖的纯行前缀与嵌套围栏代码块扫描器，并在 `markdown-source-map.test.ts` 补齐嵌套围栏用例（37 项测试、141 个断言全部通过）。
+2. **Windows 图片上传回执路径不匹配**：后端 `POST /file/upload` 在 Windows 上返回反斜杠相对路径（`notes\image-*.png`），导致 `imageReferences` 误判 `invalid-receipt`。已在 `markdown-image-target.ts` 中按目标目录前缀归一化斜杠校验并补充 Windows 回执单测。
+3. **异步图片上传后的焦点判定过严**：点击工具栏插图按钮或关闭原生文件选择器期间 `document.activeElement` 退回 `document.body`，导致 `insertImages` 误报 `stale-revision`。已修复 `FileEditorPane.tsx` 焦点归属校验，同时保留同文档/同草稿修订守卫。
+4. **PDF 文字层元素端点选区被过滤**：三击、跨行拖拽或 `Ctrl+A` 时浏览器选区起止节点可落于 `<span>`/容器元素而非纯 `Text` 节点。已在 `PdfPreview.tsx` 兼容 `textDivs` 相交判定。
+5. **无 `mimeType` 的二进制 Office 文件预览崩溃**：`FileEditorPane.tsx` 中 `binaryMediaKind()` 直接对可选 `mimeType` 调用 `baseMediaType(undefined)`，打开工作区 `.xlsx`/`.docx`/`.pptx` 时抛出 `TypeError`。已增加空值与异常安全守卫；同时根据 `doc1-03` 实拍截图发现的顶部悬浮栏遮挡 PDF/Office 工具栏问题，将四个挂载点（`FileEditorPane`、`ConversationArtifactInspector`、`FilePreviewArtifact`、`DocumentArtifact`）的 `<DocumentSelectionActions />` 统一下移至阅读区域底部锚点（`DocumentTools.css` `bottom: var(--ui-gap-sm)`），保持零视口高度抖动且完全不遮挡工具栏。
+
+复测与最终视觉验收结果（全部 0 `pageerror`、0 HTTP 错误）：
+
+- `bun test`（7 个聚焦测试文件）：37 通过、0 失败、141 断言；`check:css-tokens`、`check:i18n`（5,236 键对称）、`typecheck`、`vite build` + `check:renderer-surface`、`check:architecture-index` 全部退出码 0。
+- Light/`en-US` 与 Dark/`zh-CN` 六张实拍截图已逐张人工核验：Markdown 分栏编辑、写作工具栏、嵌套 GFM 任务勾选写回、真实 PNG 经 `POST /file/upload` 上传落盘并实时预览、分栏双向同步、阅读统计、预览 `Ctrl+F` 高亮与批注引用入框、PDF 文字层带页码引用入框、XLSX `Q4Budget` 公式栏与单元格引用入框、DOCX 正常渲染均已验证通过。第一期验收闭环。

@@ -13,7 +13,7 @@ export function visibleStreamingText(text: string, limit = STREAMING_ACTIVE_TEXT
 
 /** Restore finished artifacts before paint; parse/highlight misses off-thread
  * and commit bounded batches. Each block updates at its existing position. */
-export function createStreamingTextPartModel(props: { text: string; streaming?: boolean; userInput?: boolean; windowed?: boolean }) {
+export function createStreamingTextPartModel(props: { text: string; streaming?: boolean; userInput?: boolean; windowed?: boolean; document?: boolean }) {
   const [frozenHtml, setFrozenHtml] = createSignal<MarkdownOutput[]>([])
   const [pending, setPending] = createSignal(false)
   const [error, setError] = createSignal("")
@@ -107,8 +107,9 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
         setFrozenHtml([])
       }
     })
+    if (!text) return
     try {
-      const artifact = renderer.render(text, streaming, revision, localeSeq, userInput, !!props.windowed)
+      const artifact = renderer.render(text, streaming, revision, localeSeq, userInput, !!props.windowed, props.document)
       if (artifact) {
         if (mountFrame) cancelAnimationFrame(mountFrame)
         mountFrame = 0

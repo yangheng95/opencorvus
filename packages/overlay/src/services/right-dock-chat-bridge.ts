@@ -1,5 +1,6 @@
 import type { EditorDiagnostic, WorkspaceProblems } from "@opencorvus-ai/sdk"
 import { createTwoFilesPatch } from "diff"
+import { documentName, graphemePrefix, type DocumentSelection } from "../utils/document-selection"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
@@ -81,22 +82,26 @@ export interface GoalChatContextInput {
   accepted: boolean
 }
 
-export type RightDockChatComposerHandler = (formattedContext: string) => void
+export type RightDockChatComposerHandler = (formattedContext: string) => unknown
 
-let composerHandler: RightDockChatComposerHandler | undefined
+let composer: { handler: RightDockChatComposerHandler; target?: () => string } | undefined
 
-export function registerRightDockChatComposerBridge(handler: RightDockChatComposerHandler): () => void {
-  composerHandler = handler
+export function registerRightDockChatComposerBridge(handler: RightDockChatComposerHandler, target?: () => string): () => void {
+  const registration = { handler, target }
+  composer = registration
   return () => {
-    if (composerHandler === handler) composerHandler = undefined
+    if (composer === registration) composer = undefined
   }
 }
 
-export function sendContextToChat(formattedContext: string): boolean {
+export function documentChatTarget() {
+  return composer?.target?.()
+}
+
+export function sendContextToChat(formattedContext: string, target?: string): boolean {
   const trimmed = formattedContext.trim()
-  if (!trimmed || !composerHandler) return false
-  composerHandler(trimmed)
-  return true
+  if (!trimmed || !composer || (target !== undefined && target !== documentChatTarget())) return false
+  return composer.handler(trimmed) !== false
 }
 
 function chooseFence(content: string): string {
@@ -109,13 +114,62 @@ function chooseFence(content: string): string {
 function truncateText(text: string, maxChars = MAX_SNIPPET_CHARS): { text: string; truncated: boolean } {
   if (text.length <= maxChars) return { text, truncated: false }
   return {
-    text: `${text.slice(0, maxChars)}\n… [truncated]`,
+    text: `${graphemePrefix(text, maxChars)}\n… [truncated]`,
     truncated: true,
   }
 }
 
+export function formatDocumentContextForChat(
+  selection: DocumentSelection,
+  comment: string,
+  label: (key: string) => string,
+  locale: string,
+): string {
+  const escape = (s: string) => s.replace(/[\r\n\t\u2028\u2029]+/g, " ").replace(/[\\`|·!#*[\]<>]/g, "\\$&")
+  const title = escape(documentName(selection.name) || label("document.untitled"))
+  const number = new Intl.NumberFormat(locale, { useGrouping: false })
+  const pages = (values: readonly number[]) => values.map(n => number.format(n)).join(", ")
+  const header = [title]
+  let body: string
+  switch (selection.kind) {
+    case "markdown":
+      if (selection.heading) header.push(escape(selection.heading))
+      if (selection.lines) {
+        const [start, end] = selection.lines
+        header.push(label("document.lines") + " " + number.format(start) + (end === start ? "" : "–" + number.format(end)))
+      }
+      body = selection.text
+      break
+    case "pdf":
+      header.push(label("document.pages") + " " + pages(selection.pages.map(item => item.page)))
+      body = selection.pages.map(({ page, text }) => selection.pages.length === 1 ? text :
+        label("document.pages") + " " + number.format(page) + "\n" + text).join("\n\n")
+      break
+    case "docx":
+    case "pptx":
+      header.push(label(selection.kind === "docx" ? "document.pages" : "document.slides") + " " + pages(selection.pages))
+      body = selection.text
+      break
+    case "xlsx":
+      header.push("'" + escape(selection.sheetName.replaceAll("'", "''")) + "'!" + selection.range)
+      body = selection.cells.map(cell => [
+        cell.address,
+        ...(cell.formula ? [label("document.formula") + " " + cell.formula] : []),
+        label("document.value") + " " + (cell.value === null ? label("document.empty") : JSON.stringify(cell.value)),
+        label("document.display") + " " + JSON.stringify(cell.displayText),
+      ].join(" · ")).join("\n") || label("document.no_cells")
+      break
+  }
+  const quote = graphemePrefix(body, MAX_SNIPPET_CHARS)
+  const fence = chooseFence(quote)
+  const lines = [header.join(" · "), fence + "text", quote, fence]
+  if (selection.truncated || quote !== body) lines.push(label("document.truncated"))
+  if (comment.trim()) lines.push("", label("document.note") + " " + comment.trim())
+  return lines.join("\n")
+}
+
 export function formatFileContextForChat(input: FileChatContextInput): string {
-  const normalizedPath = input.path.replace(/\\/g, "/").trim()
+  const normalizedPath = documentName(input.path).replace(/[`\r\n]/g, encodeURI)
   if (!normalizedPath) return ""
 
   const selected = input.selectedText?.replace(/\r\n/g, "\n") ?? ""

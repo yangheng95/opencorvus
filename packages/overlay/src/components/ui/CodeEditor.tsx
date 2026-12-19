@@ -1,3 +1,5 @@
+import { markdownEdit, type MarkdownCommand } from "../../utils/markdown-edits"
+import { taskChange, type TaskMarker } from "../../utils/markdown-source-map"
 import { indentUnit } from "@codemirror/language"
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
@@ -103,6 +105,13 @@ function setSharedCodeEditorWhitespace(enabled: boolean): void {
 }
 
 export interface CodeEditorNavigation {
+  applyMarkdownEdit(command: MarkdownCommand | { kind: "check"; task: TaskMarker }, expected: string): boolean
+  focus(): void
+  selectionKey(): string
+  scroller: HTMLElement
+  readScroll(): { line: number; offset: number }
+  lineTop(line: number): number
+  setScroll(top: number): number
   find: () => void
   replace: () => void
   goToLine: () => void
@@ -125,6 +134,8 @@ export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>
   path: string
   ariaLabel: string
   onValueChange: (value: string) => void
+  onImagePaste?: (files: File[]) => void
+  onSourceActive?: () => void
   directory?: string
   savedRevision?: unknown
   onNavigateToLocation?: (location: EditorLocation) => void
@@ -150,6 +161,8 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     "path",
     "ariaLabel",
     "onValueChange",
+    "onImagePaste",
+    "onSourceActive",
     "directory",
     "savedRevision",
     "onNavigateToLocation",
@@ -336,6 +349,18 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
       parent: host,
       extensions: [
         ...(local.directory ? editorServices : []),
+        EditorView.domEventHandlers({
+          focus() { local.onSourceActive?.() },
+          pointerdown() { local.onSourceActive?.() },
+          paste(event, editor) {
+            if (!local.onImagePaste || local.readOnly || editor.state.readOnly || editor.composing) return false
+            const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith("image/"))
+            if (!images.length) return false
+            event.preventDefault()
+            local.onImagePaste(images)
+            return true
+          },
+        }),
         basicSetup,
         onGoToLineShortcut ? keymap.of(goToLineBindings.map((binding) => ({
           ...binding,
@@ -378,6 +403,61 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
     editor.dom.addEventListener("focusin", revealPanelFocus)
     onCleanup(() => editor.dom.removeEventListener("focusin", revealPanelFocus))
     local.onNavigationReady?.({
+      focus: () => editor.focus(),
+      selectionKey: () => JSON.stringify(editor.state.selection.toJSON()),
+      scroller: editor.scrollDOM,
+      readScroll() {
+        const offset = editor.scrollDOM.scrollTop
+        const block = editor.lineBlockAtHeight(Math.max(0, offset - editor.documentPadding.top))
+        return { line: editor.state.doc.lineAt(block.from).number, offset }
+      },
+      lineTop(line) {
+        const pos = editor.state.doc.line(Math.max(1, Math.min(line, editor.state.doc.lines))).from
+        return editor.lineBlockAt(pos).top + editor.documentPadding.top
+      },
+      setScroll(top) {
+        editor.scrollDOM.scrollTop = top
+        return editor.scrollDOM.scrollTop
+      },
+      applyMarkdownEdit(command, expected) {
+        const { state } = editor
+        if (view !== editor || editor.composing || editor.compositionStarted || state.readOnly || local.readOnly ||
+          codeEditorValue(state) !== expected) return false
+        if (command.kind === "check") {
+          const change = taskChange(state.doc.toString(), command.task)
+          editor.dispatch({ changes: change, userEvent: "input.markdown" })
+          return true
+        }
+        // Translate only at the edit boundary. Existing mixed line endings travel with
+        // the selected text, including after a multi-line list replacement and undo.
+        const breaks = state.field(codeEditorLineEndings).entries
+        const extra = [0]
+        for (const entry of breaks) extra.push(extra.at(-1)! + entry.separator.length - 1)
+        const raw = (pos: number) => pos + extra[state.doc.lineAt(pos).number - 1]
+        const normalized = (s: string) => s.replace(/\r\n?/g, "\n")
+        const edits: ReturnType<typeof markdownEdit>[] = []
+        const changes = state.changeByRange(range => {
+          const edit = markdownEdit(expected, raw(range.from), raw(range.to), command, t("markdown.placeholder"))
+          edits.push(edit)
+          const from = normalized(expected.slice(0, edit.from)).length
+          const to = from + normalized(expected.slice(edit.from, edit.to)).length
+          const pos = (n: number) => from + normalized(edit.insert.slice(0, n - edit.from)).length
+          return {
+            changes: { from, to, insert: normalized(edit.insert) },
+            range: EditorSelection.range(pos(edit.anchor), pos(edit.head)),
+          }
+        })
+        let next = expected, limit = expected.length
+        for (const edit of edits.reverse()) {
+          if (edit.to > limit) return false
+          next = next.slice(0, edit.from) + edit.insert + next.slice(edit.to)
+          limit = edit.from
+        }
+        editor.dispatch({ ...changes, effects: codeEditorLineEndingEffects(next), scrollIntoView: true, userEvent: "input.markdown" })
+        local.onSourceActive?.()
+        editor.focus()
+        return true
+      },
       find: () => {
         if (view === editor) openSearchPanel(editor)
       },

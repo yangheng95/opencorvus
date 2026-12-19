@@ -1,3 +1,5 @@
+import { createDocumentSelection, DocumentSelectionActions, observeMarkdownSelection } from "../DocumentSelectionActions"
+import { MarkdownPreviewFind } from "../MarkdownPreviewFind"
 import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { Feedback } from "../ui/Feedback"
@@ -13,6 +15,7 @@ import type { FileRevealLocation } from "../../utils/file-reference"
 type DocumentPayload = Extract<InteractiveArtifactPayload, { renderer: "document@1" }>
 
 export function DocumentArtifact(props: {
+  stateKey: string
   payload: DocumentPayload
   exportFiles?: () => ArtifactExport[]
   images?: MarkdownImageReader
@@ -22,6 +25,12 @@ export function DocumentArtifact(props: {
 }) {
   const [missingSection, setMissingSection] = createSignal(false)
   const [navigation, setNavigation] = createSignal<MarkdownNavigation>()
+  const [region, setRegion] = createSignal<HTMLElement>()
+  const selection = createDocumentSelection(() => [props.stateKey, props.payload, navigation()])
+  createEffect(() => {
+    const root = region()
+    if (root && navigation()) observeMarkdownSelection(root, selection, props.payload.title)
+  })
   const [outlineOpen, setOutlineOpen] = createSignal(false)
   const outlineID = createUniqueId()
   let outlineTrigger: HTMLButtonElement | undefined
@@ -50,6 +59,7 @@ export function DocumentArtifact(props: {
       headerActions={<Button ref={outlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
         disabled={!navigation()?.sections.length} aria-expanded={outlineOpen()} aria-controls={outlineID}
         onClick={() => setOutlineOpen(!outlineOpen())}>{t("file_editor.contents")}</Button>}>
+      <MarkdownPreviewFind region={region()} revision={navigation()} />
       <div class="msg-artifact-document-layout">
         <Show when={outlineOpen() && navigation()}>
           {(current) => <MarkdownOutline id={outlineID} name={props.payload.title} navigation={current()}
@@ -58,7 +68,7 @@ export function DocumentArtifact(props: {
               if (navigation() === current()) current().revealSection(fragment)
             }} />}
         </Show>
-        <div class="msg-artifact-document">
+        <div class="msg-artifact-document" data-document-selection-root="" ref={setRegion} tabIndex={0}>
           <Show when={missingSection()}>
             <Feedback tone="info">{t("file_editor.linked_section_missing")}</Feedback>
           </Show>
@@ -66,6 +76,7 @@ export function DocumentArtifact(props: {
             onRendered={revealSection()} onNavigationReady={setNavigation} />
         </div>
       </div>
+      <DocumentSelectionActions controller={selection} />
     </ArtifactFrame>
   )
 }

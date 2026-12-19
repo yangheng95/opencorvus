@@ -18,6 +18,8 @@ export function QuotationSelection(props: {
       return setSelection(undefined)
     const range = current.getRangeAt(0)
     const element = (node: Node) => (node instanceof Element ? node : node.parentElement)
+    if ([range.startContainer, range.endContainer].some(node => element(node)?.closest("[data-document-selection-root]")))
+      return setSelection(undefined)
     const start = element(range.startContainer)?.closest<HTMLElement>("[data-quotation-message]")
     const end = element(range.endContainer)?.closest<HTMLElement>("[data-quotation-message]")
     if (!start || start !== end || !root.contains(start)) return setSelection(undefined)

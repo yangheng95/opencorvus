@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import type { TaskMarker } from "../utils/markdown-source-map"
 import { ViewportContent } from "./ViewportContent"
 import { createEffect, createMemo, Index, onCleanup, Show, type JSX } from "solid-js"
 import { MARKDOWN_FILE_HREF_ATTRIBUTE } from "../utils/file-reference"
@@ -62,6 +63,9 @@ export function TextPart(props: { text: string; streaming?: boolean; trailing?: 
 }
 
 export function StreamingMarkdownPart(props: {
+  document?: boolean
+  model?: ReturnType<typeof createStreamingTextPartModel>
+  onTask?: (task: TaskMarker, source: string) => boolean
   windowed?: boolean
   ordinal?: number
   text: string
@@ -74,7 +78,7 @@ export function StreamingMarkdownPart(props: {
   onRendered?: MarkdownRenderedHandler
   onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void
 }) {
-  const { frozenHtml, pending, error } = createStreamingTextPartModel(props)
+  const { frozenHtml, pending, error } = props.model ?? createStreamingTextPartModel(props)
   const long = createMemo(() => props.windowed && frozenHtml().length > 48)
   let owner!: HTMLDivElement
 
@@ -139,11 +143,18 @@ export function StreamingMarkdownPart(props: {
         {(block, index) => {
           const html = () => {
             const value = block()
-            return typeof value === "string" ? value : ""
+            return typeof value === "string" ? value : "html" in value ? value.html : ""
+          }
+          const source = () => {
+            const value = block()
+            return typeof value !== "string" && "html" in value ? value.source : undefined
           }
           const content = () => (
             <MarkdownBlock
               ordinal={props.ordinal ?? index}
+              source={source()}
+              taskSource={props.text}
+              onTask={!pending() && !error() ? props.onTask : undefined}
               class={isStandaloneSourceFileMarkup(html()) ? "md-frozen-block md-frozen-block--source-file" : "md-frozen-block"}
               html={html()}
               images={props.images}
@@ -151,7 +162,7 @@ export function StreamingMarkdownPart(props: {
           )
           const code = () => {
             const value = block()
-            return typeof value === "string" ? undefined : value
+            return typeof value === "string" || !("code" in value) ? undefined : value
           }
           return (
             <Show when={code()} fallback={
@@ -184,8 +195,11 @@ export function StreamingMarkdownPart(props: {
 }
 
 /** Static documents share the same asynchronous renderer as streamed prose. */
-export function StaticTextPart(props: { text: string; images?: MarkdownImageReader; onFileLink?: MarkdownFileLinkHandler; onRendered?: MarkdownRenderedHandler;
+export function StaticTextPart(props: {
+  model?: ReturnType<typeof createStreamingTextPartModel>
+  onTask?: (task: TaskMarker, source: string) => boolean
+  text: string; images?: MarkdownImageReader; onFileLink?: MarkdownFileLinkHandler; onRendered?: MarkdownRenderedHandler;
   onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void }) {
-  return <StreamingMarkdownPart text={props.text} images={props.images} onFileLink={props.onFileLink} onRendered={props.onRendered}
+  return <StreamingMarkdownPart document={!!props.onNavigationReady} model={props.model} onTask={props.onTask} text={props.text} images={props.images} onFileLink={props.onFileLink} onRendered={props.onRendered}
     onNavigationReady={props.onNavigationReady} />
 }

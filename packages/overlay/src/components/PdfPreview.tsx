@@ -1,3 +1,5 @@
+import { observeSelection, type DocumentSelectionController } from "./DocumentSelectionActions"
+import { pdfSelection } from "../utils/document-selection"
 import * as pdfjs from "pdfjs-dist"
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { EventBus, FindState, PDFFindController, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
@@ -53,6 +55,7 @@ function PdfOutlineItems(props: { items: readonly PdfOutlineNode[]; onNavigate: 
 }
 
 export function PdfPreview(props: {
+  selection?: DocumentSelectionController
   url: string
   label: string
   filename?: string
@@ -92,6 +95,23 @@ export function PdfPreview(props: {
   const findStatusID = createUniqueId()
   const outlineID = createUniqueId()
   const [outlineOpen, setOutlineOpen] = createSignal(false)
+  const noText = createMemo(() => {
+    const painted = paintedText()
+    return painted && !painted.layer.textContentItemsStr.some(value => value.trim())
+  })
+  createEffect(() => {
+    const painted = paintedText(), controller = props.selection
+    if (!controller || !painted || !textHost || !viewportHost || painted.page !== page() || noText()) return
+    const elements = new Set(painted.layer.textDivs)
+    const name = props.filename || props.label
+    observeSelection(viewportHost, textHost, controller, (range, text) => {
+      if (paintedText() !== painted) return
+      const inTextDiv = (node: Node) => node.nodeType === Node.TEXT_NODE && elements.has(node.parentElement!)
+      if (!inTextDiv(range.startContainer) && !inTextDiv(range.endContainer) &&
+        !painted.layer.textDivs.some(el => range.intersectsNode(el))) return
+      return pdfSelection(name, [{ page: painted.page, text }])
+    })
+  })
   const highlightID = `pdf-find-${createUniqueId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const selectedHighlightID = `${highlightID}-selected`
   let revealFindMatch = false
@@ -969,6 +989,9 @@ export function PdfPreview(props: {
             </Feedback>
           </Show>
         </div>
+        <Show when={props.selection && noText()}>
+          <div class="document-tools document-scan-status" role="status">{t("document.no_text")}</div>
+        </Show>
         <span class="msg-artifact-file__page-status" role="status" aria-live="polite">
           {paintedText() ? "" : t("common.loading")}
         </span>
@@ -1022,6 +1045,7 @@ export function PdfPreview(props: {
             />
             <div
               class="msg-artifact-pdf__text-host"
+              data-document-selection-root={props.selection ? "" : undefined}
               tabIndex={-1}
               aria-label={props.label}
               ref={(element) => {

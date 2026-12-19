@@ -7,6 +7,7 @@ import {
   formatBrowserUrlForChat,
   formatDiffContextForChat,
   formatDiffLineCommentForChat,
+  formatDocumentContextForChat,
   formatFileContextForChat,
   formatFileLineReference,
   formatProblemDiagnosticForChat,
@@ -20,6 +21,45 @@ import {
 } from "../src/services/right-dock-chat-bridge"
 
 describe("right dock chat bridge", () => {
+  const label = (key: string) => key.slice("document.".length)
+  test("keeps quoted fences, locations and a single comment separate from an existing draft", () => {
+    const quote = formatDocumentContextForChat({
+      kind: "pdf", name: "/private/a·b.pdf", pages: [{ page: 3, text: "````" }, { page: 4, text: "next" }],
+    }, "Why?", label, "en-US")
+    expect(appendToDraftText("Ask", quote)).toBe("Ask\n\na\\·b.pdf · pages 3, 4\n`````text\npages 3\n````\n\npages 4\nnext\n`````\n\nnote Why?\n")
+  })
+
+  test("clips at a complete grapheme and localizes sheet data without exposing storage identity", () => {
+    const prefix = "a".repeat(7999)
+    expect(formatDocumentContextForChat({ kind: "markdown", name: "/attachment/p/d", text: prefix + "👨‍👦" },
+      "", label, "zh-CN")).toBe("untitled\n```text\n" + prefix + "\n```\ntruncated")
+    expect(formatDocumentContextForChat({ kind: "xlsx", name: "data.xlsx", sheetName: "Q'1!", range: "AA1",
+      cells: [{ address: "AA1", formula: "=A1", value: false, displayText: "否" }], truncated: true,
+    }, "", label, "zh-CN")).toBe("data.xlsx · 'Q''1\\!'!AA1\n```text\nAA1 · formula =A1 · value false · display \"否\"\n```\ntruncated")
+  })
+
+  test("addresses the current draft and appends exactly once after an unavailable target recovers", () => {
+    let ready = false, draft = "prior"
+    const unregister = registerRightDockChatComposerBridge(text => {
+      if (!ready) return false
+      draft = appendToDraftText(draft, text)
+      return true
+    }, () => "second")
+    try {
+      const text = formatDocumentContextForChat({
+        kind: "docx", name: "notes.docx", pages: [1, 4], text: "excerpt", truncated: true,
+      }, "review", label, "en-US")
+      const first = sendContextToChat(text, "second")
+      ready = true
+      const stale = sendContextToChat(text, "first")
+      const retry = sendContextToChat(text, "second")
+      expect([first, stale, retry, draft]).toEqual([false, false, true,
+        "prior\n\nnotes.docx · pages 1, 4\n```text\nexcerpt\n```\ntruncated\n\nnote review\n"])
+    } finally {
+      unregister()
+    }
+  })
+
   test("formats one location and a fenced summary of workspace errors", () => {
     const error = { severity: "error" as const, source: "ts", code: 2322, line: 2, character: 7,
       endLine: 2, endCharacter: 10, message: "Expected number" }

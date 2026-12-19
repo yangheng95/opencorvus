@@ -1,4 +1,6 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { selectionPages, spreadsheetSelection } from "../utils/document-selection"
+import type { DocumentSelectionController } from "./DocumentSelectionActions"
+import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
 import type { DocxScrollViewer } from "@silurus/ooxml/docx"
 import type { PptxPresentation, PptxViewer } from "@silurus/ooxml/pptx"
 import type { XlsxViewer } from "@silurus/ooxml/xlsx"
@@ -26,6 +28,7 @@ function action(icon: IconName, label: string, press: () => void, disabled = fal
 
 export function OfficePreview(props: {
   name: string
+  selection: DocumentSelectionController
   source: { format: OfficeFormat; key: string; authority: ApiAuthority; read: (signal: AbortSignal) => Promise<Blob> }
 }) {
   let host!: HTMLDivElement
@@ -51,6 +54,16 @@ export function OfficePreview(props: {
   const [result, setResult] = createSignal<{ current: number; total: number }>()
   const [findFailed, setFindFailed] = createSignal(false)
   const percent = () => new Intl.NumberFormat(localeTag(), { style: "percent" }).format(scale())
+
+  createEffect(() => {
+    index()
+    attempt()
+    scale()
+    props.source
+    error()
+    props.selection.clear()
+    onCleanup(() => props.selection.clear())
+  })
 
   const fitView = async (active: Viewer) => {
     const mode = fit()
@@ -107,7 +120,28 @@ export function OfficePreview(props: {
         visible(viewer.topVisiblePage, viewer.pageCount)
       }, { capture: true, signal })
     }
+    const captureSelection = () => {
+      const active = viewer
+      if (signal.aborted || !active || !ready()) return
+      if ("sheetIndex" in active) {
+        const context = active.getSelectionContext({ maxCells: 100, maxTextCharacters: 8000 })
+        const selected = context?.kind === "range" && context.sheetIndex === active.sheetIndex && context.selection.areas.length
+          ? spreadsheetSelection(props.name, context) : undefined
+        setCell(selected ? readSelectedCell(selected) : undefined)
+        props.selection.capture(selected, host)
+        return
+      }
+      const context = active.getSelectionContext({ maxTextCharacters: 8000, maxRunLocators: 256 })
+      if (context?.kind !== "text" || !context.text.trim()) return props.selection.capture(undefined, host)
+      const pages = selectionPages("pageIndexes" in context ? context.pageIndexes : context.slideIndexes)
+      if ("slideIndex" in active && !pages.includes(active.slideIndex + 1)) return props.selection.capture(undefined, host)
+      props.selection.capture(pages.length ? {
+        name: props.name, pages, text: context.text, truncated: context.truncated,
+        kind: "pageIndexes" in context ? "docx" : "pptx",
+      } : undefined, host)
+    }
     const common = {
+      onSelectionContextChange: () => untrack(captureSelection),
       enableHyperlinks: false,
       onError: fail,
       onPartFailure: () => { if (!signal.aborted) setPartial(true) },
@@ -150,10 +184,6 @@ export function OfficePreview(props: {
           ? new reader.DocxScrollViewer(mount, { ...scroll, onVisiblePageChange: visible })
           : new reader.XlsxViewer(mount, {
               ...common, showZoomSlider: false,
-              onSelectionStateChange: (selection) => {
-                if (signal.aborted || !viewer || !("sheetIndex" in viewer)) return
-                setCell(readSelectedCell(viewer, selection))
-              },
               onSheetChange: (sheet, count) => {
                 if (signal.aborted) return
                 setCell(undefined)
@@ -203,6 +233,7 @@ export function OfficePreview(props: {
       observer.observe(mount)
       setScale(active.getScale())
       setReady(true)
+      if ("sheetIndex" in active && active.selectionState) captureSelection()
     }
     void load().catch(fail)
     onCleanup(() => {
@@ -227,6 +258,7 @@ export function OfficePreview(props: {
 
   const move = (page: number) => {
     if (!viewer || !Number.isInteger(page) || page < 0 || page >= total()) return
+    if (page !== index()) props.selection.clear()
     if ("scrollToPage" in viewer) {
       viewer.scrollToPage(page)
       setIndex(page)
@@ -298,7 +330,7 @@ export function OfficePreview(props: {
         input: search, opened: finding(), query: query().trim(), open: openSearch, close: closeSearch, step: nextMatch,
       })) return
       if (deck() && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
-        !(event.target instanceof HTMLInputElement) &&
+        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) &&
         ["ArrowRight", "ArrowLeft", "PageDown", "PageUp"].includes(event.key)) {
         event.preventDefault()
         event.stopPropagation()

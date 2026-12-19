@@ -1,12 +1,19 @@
+import type { MarkdownBlockSource } from "../utils/markdown-source-map"
+import type { readingStats } from "../utils/markdown-reading"
 import { iconHtml } from "../utils/icon-html"
 import { loadedLocaleCatalog, localeTag } from "../utils/i18n"
 import MarkdownWorker from "./markdown-render.worker?worker&inline"
 
 // A fenced block in a conversation keeps its source until it intersects the
 // viewport. The same worker renders that source with normal Markdown rules.
-export type MarkdownOutput = string | { code: string; lines: number }
+export type MarkdownOutput = string | { code: string; lines: number } | {
+  html: string
+  source?: MarkdownBlockSource
+  stats?: ReturnType<typeof readingStats>
+}
 
 export type MarkdownRenderRequest = {
+  document?: boolean
   deferCode: boolean
   owner: number
   revision: number
@@ -36,13 +43,13 @@ let completedCodeUnits = 0
 
 function completedResultKey(request: MarkdownRenderRequest): string {
   return JSON.stringify([
-    request.text, request.deferCode, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
+    request.document, request.text, request.deferCode, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
   ])
 }
 
 function retainCompletedResult(request: MarkdownRenderRequest, html: MarkdownOutput[]): void {
   const key = completedResultKey(request)
-  const codeUnits = key.length + html.reduce((size, block) => size + (typeof block === "string" ? block.length : block.code.length), 0)
+  const codeUnits = key.length + html.reduce((size, block) => size + (typeof block === "string" ? block.length : "code" in block ? block.code.length : block.html.length + JSON.stringify(block.source ?? {}).length + 64), 0)
   const previous = completedResults.get(key)
   if (previous) completedCodeUnits -= previous.codeUnits
   completedResults.delete(key)
@@ -131,11 +138,12 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
     }
   })
   return {
-    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean, deferCode: boolean): MarkdownRenderArtifact | undefined {
+    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean, deferCode: boolean, document = false): MarkdownRenderArtifact | undefined {
       const request: MarkdownRenderRequest = {
         owner,
         revision,
         deferCode,
+        document,
         text,
         streaming,
         userInput,
