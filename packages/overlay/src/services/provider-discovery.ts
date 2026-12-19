@@ -260,15 +260,6 @@ export function currentActivationReceipts(): ReadonlyMap<string, ProviderActivat
   return activationReceipts()
 }
 
-export function clearActivationReceipt(providerID: string): void {
-  setActivationReceipts((prev) => {
-    if (!prev.has(providerID)) return prev
-    const next = new Map(prev)
-    next.delete(providerID)
-    return next
-  })
-}
-
 function ensureMutationSubscription(): void {
   if (mutationSubscriptionInstalled) return
   mutationSubscriptionInstalled = true

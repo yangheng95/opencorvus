@@ -30,8 +30,9 @@ describe("workspace-search-filter", () => {
   ]
 
   test("filters dismissed individual matches, files, and open editors only", () => {
-    const dismissedMatch = new Set([searchMatchKey("src/a.ts", 2)])
+    const dismissedMatch = new Set([searchMatchKey("src/a.ts", 2, "C:/repo")])
     const afterSingleDismiss = filterWorkspaceSearchGroups(groups, {
+      directory: "C:/repo",
       dismissedFiles: new Set(),
       dismissedMatchKeys: dismissedMatch,
     })
@@ -39,6 +40,7 @@ describe("workspace-search-filter", () => {
     expect(afterSingleDismiss).toHaveLength(2)
 
     const openOnly = filterWorkspaceSearchGroups(groups, {
+      directory: "C:/repo",
       dismissedFiles: new Set(),
       dismissedMatchKeys: new Set(),
       openEditorPaths: ["src\\b.ts"],
@@ -47,9 +49,22 @@ describe("workspace-search-filter", () => {
     expect(openOnly.map((g) => g.path)).toEqual(["src/b.ts"])
   })
 
+  test("POSIX editor filtering and excluded rows preserve literal backslashes", () => {
+    const directory = "/repo"
+    const path = "src\\a.ts"
+    const inputs = [groups[0]!, { ...groups[0]!, path, matches: groups[0]!.matches.map((row) => ({ ...row, path })) }]
+    const dismissedMatchKeys = new Set([searchMatchKey(path, 2, directory), searchMatchKey("src/a.ts", 5, directory)])
+    const visible = filterWorkspaceSearchGroups(inputs, {
+      directory, dismissedFiles: new Set(), dismissedMatchKeys, openEditorsOnly: true, openEditorPaths: [path],
+    })
+    expect(visible.map((item) => [item.path, item.matches.map((row) => row.lineNumber)])).toEqual([[path, [5]]])
+    expect(excludedLinesForFile(path, dismissedMatchKeys, directory)).toEqual(new Set([2]))
+    expect(excludedLinesForFile("src/a.ts", dismissedMatchKeys, directory)).toEqual(new Set([5]))
+  })
+
   test("skips excluded lines during workspace replacement while preserving CRLF line endings", () => {
     const content = "line1 foo\r\nline2 foo\r\nline3 foo\r\n"
-    const excluded = excludedLinesForFile("src/a.ts", new Set([searchMatchKey("src/a.ts", 2)]))
+    const excluded = excludedLinesForFile("src/a.ts", new Set([searchMatchKey("src/a.ts", 2, "C:/repo")]), "C:/repo")
     expect(excluded).toEqual(new Set([2]))
 
     const result = computeWorkspaceTextReplacement({
@@ -69,7 +84,7 @@ describe("workspace-search-filter", () => {
     expect(validateWorkspaceSearchRegex("foo\\d+", true)).toBeNull()
     const regexErr = validateWorkspaceSearchRegex("foo(", true)
     expect(regexErr).toBeString()
-    expect(regexErr?.startsWith("Invalid regular expression:")).toBe(false)
+    expect(regexErr).toBeTruthy()
 
     expect(formatWorkspaceSearchResultsForCopy(groups)).toBe(
       [

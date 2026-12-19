@@ -710,6 +710,31 @@ class OpenCorvusClient:
             package_revision_binding=binding,
         )
 
+    async def _find_mission(self, mission_id: str) -> Mapping[str, Any]:
+        limit = 100
+        params = {**self._project_params(), "limit": str(limit)}
+        cursor: tuple[int, str] | None = None
+        while True:
+            page = await self._request_list("GET", "/mission", params=params)
+            matching = [item for item in page if item.get("missionID") == mission_id]
+            if len(matching) == 1:
+                return matching[0]
+            if matching or len(page) < limit:
+                raise OpenCorvusProtocolError(
+                    f"Mission list must identify one current Mission {mission_id}; "
+                    f"found {len(matching)}"
+                )
+            last = page[-1]
+            updated = last.get("updated")
+            if type(updated) is not int or updated < 0:
+                raise OpenCorvusProtocolError("Mission cursor requires a valid updated timestamp")
+            session = _required_string(last.get("sessionID"), label="mission.sessionID")
+            # Server order is descending by update time, then by Session ID.
+            if cursor is not None and (updated, session) >= cursor:
+                raise OpenCorvusProtocolError("Mission pagination cursor did not advance")
+            cursor = (updated, session)
+            params.update(cursorUpdated=str(updated), cursorSessionID=session)
+
     async def run_mission(
         self,
         *,
@@ -768,16 +793,7 @@ class OpenCorvusClient:
             last_lane = "unobserved"
             previous_activity: str | None = None
             while True:
-                records = await self._request_list(
-                    "GET", "/mission", params=self._project_params()
-                )
-                matching = [item for item in records if item.get("missionID") == mission_id]
-                if len(matching) != 1:
-                    raise OpenCorvusProtocolError(
-                        f"Mission list must identify one current Mission {mission_id}; "
-                        f"found {len(matching)}"
-                    )
-                record = matching[0]
+                record = await self._find_mission(mission_id)
                 if record.get("missionID") != mission_id or record.get("sessionID") != session_id:
                     raise OpenCorvusProtocolError("Mission identity changed during observation")
                 directory = _required_string(record.get("directory"), label="mission.directory")
@@ -880,8 +896,7 @@ class OpenCorvusClient:
                         json={
                             "surface": "api",
                             "reason": (
-                                "Inspect Mission observation ended before "
-                                "accepted completion"
+                                "Inspect Mission observation ended before accepted completion"
                             ),
                         },
                         request_id=f"{request_id}:observation-cleanup",

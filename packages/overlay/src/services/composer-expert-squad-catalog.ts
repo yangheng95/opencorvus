@@ -95,40 +95,6 @@ function activeCatalogFacts(catalog: ExpertSquadCatalog) {
   }
 }
 
-export function createComposerExpertSquadCatalogSnapshot(
-  requestKey: string,
-  catalog: ExpertSquadCatalog,
-  squadPage: ExpertSquadCatalogPage,
-  missionSkillCatalog: MissionSkillCatalogResponse,
-  chatCapability: ChatCapabilitySettings,
-  activeInspection?: ExpertSquadInspection,
-): ComposerExpertSquadCatalogSnapshot {
-  const key = requestKey.trim()
-  if (!key) throw new Error("composer expert-squad catalog requires a request key")
-  const facts = activeCatalogFacts(catalog)
-  return {
-    requestKey: key,
-    search: { query: "", status: "ready", matchingIDs: squadPage.entries.map((entry) => entry.id) },
-    squads: mergeComposerExpertSquadOptions(squadPage.entries, activeInspection ? [activeInspection] : [], [
-      facts.activeID,
-    ]),
-    ...facts,
-    chatSkills: chatCapability.skills.installed.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-    })),
-    missionSkills: missionSkillCatalog.mission_skills.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-    })),
-    problems: missionSkillCatalog.issues.map((issue) => ({
-      source: "mission-skills",
-      kind: "catalog-issue",
-      message: issue.message,
-    })),
-  }
-}
-
 export function createComposerReferenceCatalogSnapshotFromSettled(
   requestKey: string,
   previous: ComposerExpertSquadCatalogSnapshot,
@@ -352,17 +318,6 @@ export function composerExpertSquadCatalogForRequest(
 ): ComposerExpertSquadCatalogSnapshot {
   const key = requestKey.trim()
   return key && snapshot.requestKey === key ? snapshot : EMPTY_COMPOSER_EXPERT_SQUAD_CATALOG
-}
-
-export function selectComposerExpertSquad(
-  snapshot: ComposerExpertSquadCatalogSnapshot,
-  requestKey: string,
-  expertSquadID: string,
-): ComposerExpertSquadCatalogSnapshot {
-  const current = composerExpertSquadCatalogForRequest(snapshot, requestKey)
-  const id = expertSquadID.trim()
-  if (!id || !current.squads.some((squad) => squad.id === id)) return current
-  return current.activeID === id ? current : { ...current, activeID: id }
 }
 
 export function emptyComposerExpertSquadCatalog(): ComposerExpertSquadCatalogSnapshot {

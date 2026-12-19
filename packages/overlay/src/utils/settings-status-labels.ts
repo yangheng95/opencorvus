@@ -89,10 +89,6 @@ export function mcpConnectionStatusLabel(status: McpConnectionStatus, state?: Mc
   return t(`mcp.status.${status}`)
 }
 
-export function mcpConnectionStatusLabelFromString(status: string): string {
-  return mcpConnectionStatusLabel(mcpConnectionStatusFromString(status))
-}
-
 export function mcpConnectionStatusOrDisabledLabel(
   status: string | null | undefined,
   state?: McpStatus,
@@ -106,10 +102,6 @@ export function mcpConnectionStatusTone(status: McpConnectionStatus): SettingsSt
   if (status === "disabled") return "muted"
   if (status === "connecting" || status === "needs_auth" || status === "needs_client_registration") return "warn"
   return "neutral"
-}
-
-export function mcpConnectionStatusToneFromString(status: string): SettingsStatusTone {
-  return mcpConnectionStatusTone(mcpConnectionStatusFromString(status))
 }
 
 export function mcpConnectionStatusOrDisabledTone(status: string | null | undefined): SettingsStatusTone {

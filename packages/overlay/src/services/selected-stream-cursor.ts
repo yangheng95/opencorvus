@@ -19,13 +19,6 @@ export function selectedLiveReplayQuery(options: { include?: boolean } = {}): Re
   }
 }
 
-export function selectedLiveCursorSnapshot(): { liveSequence: number; liveEpoch?: number } {
-  return {
-    liveSequence: selectedLiveCursor,
-    ...(selectedLiveEpoch !== undefined ? { liveEpoch: selectedLiveEpoch } : {}),
-  }
-}
-
 export function markSelectedLiveEventConsumed(event: any): void {
   const liveSequence = nonnegativeInteger(event?.live_sequence)
   if (liveSequence === undefined || liveSequence === 0) return

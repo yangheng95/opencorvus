@@ -16,7 +16,7 @@
 // Verify rendered projection changes through real page interaction and visual
 // inspection of the corresponding canonical message/lifecycle evidence.
 
-import { batch, createEffect, createMemo, createRoot, createSignal } from "solid-js"
+import { batch, createMemo, createRoot, createSignal } from "solid-js"
 import { cancelConversationDeltas, scheduleConversationDeltas } from "./conversation-deltas"
 import { produce } from "solid-js/store"
 import {
@@ -47,7 +47,7 @@ import {
 import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/board"
 import { retireResolvedQuestionDrafts } from "../store/question-draft"
 import { acknowledgeChatRequestMessage, type AcceptedSessionInput } from "../store/messages"
-import { agentStageLabel, isGoalControllerMessage, normalizeAgentRole, roleLabel } from "../utils/message"
+import { isGoalControllerMessage, normalizeAgentRole, roleLabel } from "../utils/message"
 import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
 import {
   conversationMessageDisplayStage,
@@ -93,10 +93,6 @@ function usageProjectionFromInfo(info: any): MessageUsageProjection | undefined 
   const tokens = info?.tokens
   const cost = info?.cost
   if (!tokens && typeof cost !== "number") return undefined
-  const model = modelProjectionFromInfo(info)
-  if (!model) {
-    throw new Error(`assistant message ${String(info?.id || "")} usage requires providerID/modelID`)
-  }
   const inputTokens = finitePositiveNumber(tokens?.input)
   const outputTokens = finitePositiveNumber(tokens?.output)
   const reasoningTokens = finitePositiveNumber(tokens?.reasoning)
@@ -108,6 +104,10 @@ function usageProjectionFromInfo(info: any): MessageUsageProjection | undefined 
   const contextTokens = inputTokens + cacheReadTokens + cacheWriteTokens
   if (inputTokens <= 0 && outputTokens <= 0 && totalTokens <= 0 && costUSD <= 0 && contextTokens <= 0) {
     return undefined
+  }
+  const model = modelProjectionFromInfo(info)
+  if (!model) {
+    throw new Error(`assistant message ${String(info?.id || "")} usage requires providerID/modelID`)
   }
   return {
     ...model,
@@ -174,78 +174,35 @@ function modelProjectionFromInfo(info: any): MessageModelProjection | undefined 
 function retainMessageMetadata(session: SessionInfo, messageID: string, info: any): void {
   const usage = usageProjectionFromInfo(info)
   if (usage) session.messageUsage.set(messageID, usage)
-  if (messageInfoIsAssistant(info)) session.messageModels.set(messageID, modelProjectionFromInfo(info))
+  else session.messageUsage.delete(messageID)
+  const model = modelProjectionFromInfo(info)
+  if (model) session.messageModels.set(messageID, model)
+  else session.messageModels.delete(messageID)
 }
 
-function refreshModelProjectionForCard(targetCardID: string): void {
-  if (!cardTreeStore.cards[targetCardID]) return
-  let sharedModel: MessageModelProjection | undefined
-  let distinctModelCount = 0
-  const seenModels = new Set<string>()
-  for (const ownerSession of sessions.values()) {
-    for (const [mid, projected] of ownerSession.messageModels) {
-      if (ownerSession.messageCardIDs.get(mid) !== targetCardID) continue
-      if (!projected) continue
-      const key = `${projected.providerID}\u0000${projected.modelID}`
-      if (seenModels.has(key)) continue
-      seenModels.add(key)
-      distinctModelCount += 1
-      sharedModel = projected
-    }
-  }
-  setCardTreeStore("cards", targetCardID, "model", distinctModelCount === 1 ? sharedModel : undefined)
-}
-
-function refreshUsageProjectionForCard(targetCardID: string): void {
-  if (!cardTreeStore.cards[targetCardID]) return
+// Each timeline segment already buckets its owners by Session and card, including
+// metadata-only messages. Read just those IDs, even during a full replay.
+function refreshCardMetadata(cardID: string, session: SessionInfo, owners: readonly MessageInfo[]): void {
   const contributions: TurnUsageContribution[] = []
-  for (const ownerSession of sessions.values()) {
-    for (const [mid, u] of ownerSession.messageUsage) {
-      if (ownerSession.messageCardIDs.get(mid) !== targetCardID) continue
-      const time = messages.get(mid)?.time ?? 0
-      contributions.push({
-        messageID: mid,
-        orderKey: u.orderKey,
-        observedAt: time,
-        providerID: u.providerID,
-        modelID: u.modelID,
-        display: u.display,
-        inputTokens: u.inputTokens,
-        outputTokens: u.outputTokens,
-        reasoningTokens: u.reasoningTokens,
-        cacheReadTokens: u.cacheReadTokens,
-        cacheWriteTokens: u.cacheWriteTokens,
-        totalTokens: u.totalTokens,
-        costUSD: u.costUSD,
-      })
+  let sharedModel: MessageModelProjection | undefined
+  let mixed = false
+  for (const owner of owners) {
+    const model = session.messageModels.get(owner.id)
+    if (model) {
+      if (sharedModel && (sharedModel.providerID !== model.providerID || sharedModel.modelID !== model.modelID)) mixed = true
+      sharedModel = model
     }
+    const usage = session.messageUsage.get(owner.id)
+    if (usage) contributions.push({ ...usage, messageID: owner.id, observedAt: owner.time })
   }
-  const usage = contributions.length > 0 ? aggregateTurnUsage(contributions) : undefined
-  setCardTreeStore("cards", targetCardID, "usage", usage)
-  if (usage?.latestPrompt) {
-    setCardTreeStore("cards", targetCardID, "contextTokens", promptTokenCount(usage.latestPrompt))
-    setCardTreeStore("cards", targetCardID, "contextTokensEstimated", false)
-  } else {
-    setCardTreeStore("cards", targetCardID, "contextTokens", undefined)
-    setCardTreeStore("cards", targetCardID, "contextTokensEstimated", undefined)
-  }
-  markCardStatsDirty(targetCardID)
-}
-
-function refreshMetadataProjectionForCard(cardID: string): void {
-  refreshUsageProjectionForCard(cardID)
-  refreshModelProjectionForCard(cardID)
-  const card = cardTreeStore.cards[cardID]
-  const session = card?.sessionID ? sessions.get(card.sessionID) : undefined
-  if (!session) return
-  const owners: MessageInfo[] = []
-  for (const [messageID, ownerCardID] of session.messageCardIDs) {
-    if (ownerCardID !== cardID) continue
-    const message = messages.get(messageID) ?? pendingPartFirstMessages.get(messageID)
-    if (message) owners.push(message)
-  }
+  const usage = contributions.length ? aggregateTurnUsage(contributions) : undefined
+  setCardTreeStore("cards", cardID, "model", mixed ? undefined : sharedModel)
+  setCardTreeStore("cards", cardID, "usage", usage)
+  setCardTreeStore("cards", cardID, "contextTokens", usage?.latestPrompt ? promptTokenCount(usage.latestPrompt) : undefined)
+  setCardTreeStore("cards", cardID, "contextTokensEstimated", usage?.latestPrompt ? false : undefined)
   setCardTreeStore("cards", cardID, "pendingInputCount", countPendingUserInputs(owners))
   setCardTreeStore("cards", cardID, "steered", owners.some((owner) => owner.role === "user" && owner.deliveryLane === "next_step"))
+  markCardStatsDirty(cardID)
 }
 
 /** A part's exact display target: which card owns it and at which index in
@@ -293,7 +250,7 @@ interface SessionInfo {
   /** Per-message actual model observed from assistant Message info. A
    *  multi-message owner displays a card-level model only when all
    *  model-bearing messages agree. */
-  messageModels: Map<string, MessageModelProjection | undefined>
+  messageModels: Map<string, MessageModelProjection>
   /** part id → its exact {cardID,index} target — O(1) lookup for updates. */
   partIndex: Map<string, PartTarget>
   /** Last known top-level visibility; avoids rebuilding order when content
@@ -767,7 +724,7 @@ export function deferConversationTreeProjection(run: () => void): void {
         if (projectBoard) {
           rebuildBoardDerivedCards()
         } else {
-          if (regroupTimeline) regroupTimelineSegments({ deferHierarchy: true })
+          if (regroupTimeline) regroupTimelineSegments({ deferHierarchy: true, refreshAllMetadata: true })
           if (rebuildHierarchy) rebuildCardHierarchy()
           else if (rebuildTopLevel) rebuildTopLevelOrder()
           if (flushStats) flushCardStats()
@@ -907,10 +864,6 @@ function applyVisibleCardTreeEvent(handler: () => void): void {
 
 function cancelBufferedPartDeltaTimer(): void {
   cancelConversationDeltas(flushBufferedPartDeltas)
-}
-
-export function hasProjectedPart(sessionID: string, partID: string): boolean {
-  return sessions.get(sessionID)?.partIndex.has(partID) === true
 }
 
 /** A dropped HTTP response can race the actual turn result or its reconnect
@@ -1477,9 +1430,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
   session.messageIDs.add(id)
 
   if (nextMessageInfo.metadataOnly && !session.messageCardIDs.has(id)) {
-    regroupTimelineSegments()
-    const cardID = session.messageCardIDs.get(id)
-    if (cardID) refreshMetadataProjectionForCard(cardID)
+    regroupTimelineSegments({ updatedMessageID: id })
     drainPendingSessionStatus(sessionID)
     return
   }
@@ -1501,7 +1452,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
   // that from live arrival order would make card identity arrival-dependent.
   const needsTimelineRegroup = priorMessageCount > 0 || insertsBeforeKnownTail
   if (needsTimelineRegroup) {
-    regroupTimelineSegments()
+    regroupTimelineSegments({ updatedMessageID: id })
   } else if (needsIntegrityHierarchyRebuild) {
     rebuildCardHierarchy()
     rebuildTopLevelOrder()
@@ -1514,16 +1465,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
     rebuildTopLevelOrder()
   }
 
-  // Project per-message LLM usage (tokens + cost) onto this turn's card.
-  // The engine writes cumulative-within-message tokens onto
-  // `Message.Assistant.tokens` (session/processor.ts step-finish) and
-  // `cost` likewise; provider usage metadata follows the same convention via
-  // `build/agent.ts:case "usage"`. message.updated is the single source —
-  // there is no parallel usage.updated event.
-  //
-  // Segment cards can own multiple assistant messages, so usage stays
-  // per-message and is summed onto the ordinary owner card.
-  refreshMetadataProjectionForCard(requireMessageCardProjection(session, id, "message.updated metadata"))
+  if (!needsTimelineRegroup) refreshCardMetadata(messageCardID, session, [nextMessageInfo])
 
   drainPendingSessionStatus(sessionID)
 }
@@ -1689,7 +1631,6 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
     // are too — build it now from backend timeline evidence; no synthetic stub
     // or rename.
     route = requirePartEventRouteMeta(opts.routeMeta, messageID)
-    const stage = deriveSessionStage(route)
     displayRole = displayRoleForResolvedRole(route.resolvedRole)
     const runtimeStage = deriveRuntimeSessionStage(route.channel)
     session = ensureSessionProjection(sessionID, {
@@ -2028,6 +1969,8 @@ function handleMessageRemoved(event: any): void {
   const cardID = metadataOnly ? session.messageCardIDs.get(messageID) : requireMessageCardProjection(session, messageID, "message.removed")
 
   session.messageIDs.delete(messageID)
+  session.messageUsage.delete(messageID)
+  session.messageModels.delete(messageID)
   session.messageCardIDs.delete(messageID)
   messages.delete(messageID)
   pendingPartFirstMessages.delete(messageID)
@@ -2048,7 +1991,7 @@ function handleMessageRemoved(event: any): void {
     removeCardReferences(cardID)
     if (session.activeCardID === cardID) session.activeCardID = undefined
   }
-  regroupTimelineSegments()
+  regroupTimelineSegments({ removedFromCardID: cardID })
   syncSessionTopLevelVisibility(session)
 }
 
@@ -3350,15 +3293,16 @@ function clearTimelinePartIndexes(messageIDs: Set<string>): void {
   }
 }
 
-function clearMessageCardOwnershipForCard(cardID: string): void {
+function clearMessageCardOwnership(cardIDs: ReadonlySet<string>): void {
+  if (!cardIDs.size) return
   for (const session of sessions.values()) {
     for (const [messageID, mappedCardID] of [...session.messageCardIDs]) {
-      if (mappedCardID === cardID) session.messageCardIDs.delete(messageID)
+      if (cardIDs.has(mappedCardID)) session.messageCardIDs.delete(messageID)
     }
     for (const [inputMessageID, mappedCardID] of [...session.occurrenceCardIDs]) {
-      if (mappedCardID === cardID) session.occurrenceCardIDs.delete(inputMessageID)
+      if (cardIDs.has(mappedCardID)) session.occurrenceCardIDs.delete(inputMessageID)
     }
-    if (session.activeCardID === cardID) {
+    if (session.activeCardID && cardIDs.has(session.activeCardID)) {
       session.activeCardID = undefined
       session.activeMessageID = undefined
     }
@@ -3369,7 +3313,12 @@ function clearMessageCardOwnershipForCard(cardID: string): void {
  *  message timeline. Live `message.*` events are ephemeral and can arrive
  *  out of chronological order. Only an immediately adjacent message with
  *  the same segment key is absorbed into the previous segment card. */
-function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void {
+function regroupTimelineSegments(opts: {
+  deferHierarchy?: boolean
+  updatedMessageID?: string
+  removedFromCardID?: string
+  refreshAllMetadata?: boolean
+} = {}): void {
   if (projectionDeferralDepth > 0) {
     deferredTimelineRegroup = true
     if (!opts.deferHierarchy) deferredHierarchyRebuild = true
@@ -3466,7 +3415,7 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
 
   const oldOwnedCardIDs = new Set<string>()
   for (const session of sessions.values()) {
-    for (const [messageID, cardID] of session.messageCardIDs) {
+    for (const cardID of session.messageCardIDs.values()) {
       if (isMessageTurnCardID(cardID)) oldOwnedCardIDs.add(cardID)
     }
   }
@@ -3494,6 +3443,7 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
     }
   }
 
+  const updatedCardID = opts.updatedMessageID && desiredCardByMessage.get(opts.updatedMessageID)
   for (const segment of segments) {
     segment.messages.sort(messageTimeOrder)
     const displayMessages = segment.messages.filter((message) => !message.metadataOnly || !!message.settlement?.errorReason)
@@ -3590,7 +3540,13 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
     // is not free: it hands a fresh `parts` array to every mounted card, invalidates
     // their memos, and dirties the whole subtree-stats chain. Skip the write when
     // the derived projection is the one already in the store.
-    if (existing && projectedCardIsUnchanged(existing, projectedFields, rebuiltParts)) continue
+    if (existing && projectedCardIsUnchanged(existing, projectedFields, rebuiltParts)) {
+      // An unchanged display can still have a new usage receipt or lose a metadata-only owner.
+      if (opts.refreshAllMetadata || segment.cardID === updatedCardID || segment.cardID === opts.removedFromCardID) {
+        refreshCardMetadata(segment.cardID, segment.session, segment.messages)
+      }
+      continue
+    }
 
     const base =
       existing ??
@@ -3607,16 +3563,12 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
         segment.session.parentSessionID,
       )
     setCardTreeStore("cards", segment.cardID, { ...base, ...projectedFields, parts: rebuiltParts })
-    refreshMetadataProjectionForCard(segment.cardID)
-    markCardStatsDirty(segment.cardID)
+    refreshCardMetadata(segment.cardID, segment.session, segment.messages)
   }
 
-  const targetCardIDs = new Set(segments.map((segment) => segment.cardID))
-  for (const cardID of oldOwnedCardIDs) {
-    if (targetCardIDs.has(cardID)) continue
-    clearMessageCardOwnershipForCard(cardID)
-    removeCardReferences(cardID)
-  }
+  for (const segment of segments) oldOwnedCardIDs.delete(segment.cardID)
+  clearMessageCardOwnership(oldOwnedCardIDs)
+  for (const cardID of oldOwnedCardIDs) removeCardReferences(cardID)
 
   for (const [sessionID, active] of activeBySession) {
     const session = sessions.get(sessionID)
@@ -4014,17 +3966,14 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
     }
     touched.add(sessionID)
   }
-  regroupTimelineSegments({ deferHierarchy: true })
-  const metadataCardIDs = new Set<string>()
+  regroupTimelineSegments({ deferHierarchy: true, refreshAllMetadata: true })
   for (const payload of transcriptByMessageID.values()) {
     const messageID = String(payload.info.id)
     const session = sessions.get(String(payload.info.sessionID))
     if (!session) throw new Error(`message ${messageID} missing session projection for metadata`)
     const cardID = session.messageCardIDs.get(messageID)
-    if (cardID) metadataCardIDs.add(cardID)
-    else if (!messages.get(messageID)?.metadataOnly) throw new Error(`message ${messageID} missing rendered card projection for metadata`)
+    if (!cardID && !messages.get(messageID)?.metadataOnly) throw new Error(`message ${messageID} missing rendered card projection for metadata`)
   }
-  for (const cardID of metadataCardIDs) refreshMetadataProjectionForCard(cardID)
   rebuildCardHierarchy()
   for (const sessionID of touched) {
     drainPendingSessionStatus(sessionID)
@@ -4149,7 +4098,7 @@ function rebuildBoardDerivedCards(): void {
   // Agent and user messages remain owned by their real sessions. Board
   // snapshots only trigger hierarchy reconciliation for durable projections.
   batch(() => {
-    regroupTimelineSegments({ deferHierarchy: true })
+    regroupTimelineSegments({ deferHierarchy: true, refreshAllMetadata: true })
     rebuildCardHierarchy()
     // Drain the stats dirty queue inside the same batch as the structural
     // rewrites so collapsed bubble caches reflect the new hierarchy before

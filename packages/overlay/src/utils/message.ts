@@ -29,29 +29,6 @@ export type AgentRole =
   | "fact-check"
   | "system"
 
-/** Stages that get their own collapsible agent card in the conversation view. */
-export const AGENT_CARD_STAGES = new Set<AgentRole>([
-  "assistant",
-  "orchestrator",
-  "mission",
-  "intent-analysis",
-  "spec",
-  "requirements",
-  "frontend-design",
-  "frontend-research",
-  "visual-qa",
-  "architect",
-  "goal-workload-analyst",
-  "planner",
-  "executor",
-  "build",
-  "explore",
-  "deep-research",
-  "integrity",
-  "fact-check",
-  "system",
-])
-
 export function workerSteerTargetSessionID(
   node: { kind: string; sessionID?: string | null; stage?: string | null },
   rootSessionID?: string,
@@ -124,16 +101,6 @@ export function normalizeAgentRole(name: string): AgentRole {
   return "assistant"
 }
 
-// ── Pending placeholder detection ──
-
-/**
- * Returns true if the given message part is a transient "thinking" placeholder
- * inserted while the assistant response is still streaming.
- */
-export function isPendingPlaceholderPart(part: any): boolean {
-  return part?.type === "text" && !part.id && ["……", "...", t("chat.thinking")].includes(part.text)
-}
-
 // ── Part ordering ──
 
 export function orderedMessageParts(message: any): any[] {
@@ -196,33 +163,6 @@ export function agentIdentityLabel(agentID: string | undefined, role: AgentRole)
   return exactAgentID
 }
 
-// ── Message classification ──
-
-/**
- * Classify which channel a message belongs to.
- * Single classification function — replaces classifyAgentStage and classifyMessage.
- *
- * Returns:
- * - An AgentRole string (e.g. "spec", "planner") → message belongs to that agent card
- * - "main" → message belongs to the main conversation
- */
-export function classifyMessage(msg: any, rootSessionID: string): string {
-  void rootSessionID
-  const backendChannel = String(msg?.info?.channel || "")
-    .trim()
-    .toLowerCase()
-  if (!backendChannel) {
-    throw new Error(`classifyMessage: message ${msg?.info?.id ?? "<unknown>"} missing channel`)
-  }
-  if (backendChannel === "main") return "main"
-  if (backendChannel === "filtered") {
-    throw new Error(`classifyMessage: message ${msg?.info?.id ?? "<unknown>"} uses the retired hidden channel`)
-  }
-  const normalizedChannel = normalizeAgentRole(backendChannel)
-  if (AGENT_CARD_STAGES.has(normalizedChannel)) return normalizedChannel
-  throw new Error(`classifyMessage: message ${msg?.info?.id ?? "<unknown>"} has unknown channel ${backendChannel}`)
-}
-
 // ── Agent stage label ──
 
 /** Get the display label for an agent stage used in card headers. */
@@ -247,17 +187,4 @@ export function agentStageLabel(stage: string): string {
   if (role === "fact-check") return t("chat.role.fact-check")
   if (role === "system") return t("chat.role.system")
   return t("chat.role.assistant")
-}
-
-// ── Effective role ──
-
-/**
- * Determine the display role for a message.
- * Use backend-stamped resolvedRole. Missing resolvedRole is a bridge bug.
- */
-export function effectiveRole(msg: any, _rootSessionID?: string): string {
-  void _rootSessionID
-  const resolved = typeof msg?.info?.resolvedRole === "string" ? msg.info.resolvedRole.trim() : ""
-  if (!resolved) throw new Error(`effectiveRole: message ${msg?.info?.id ?? "<unknown>"} missing resolvedRole`)
-  return resolved
 }

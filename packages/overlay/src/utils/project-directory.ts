@@ -1,4 +1,4 @@
-import { normalizeServerPath, shortestDistinctPathSuffixLengths } from "./server-path"
+import { isWindowsPath, normalizeServerPath, pathWithForwardSeparators, shortestDistinctPathSuffixLengths } from "./server-path"
 
 export interface ProjectDirectoryLabel {
   name: string
@@ -15,7 +15,7 @@ export interface ProjectDisplayNameInput {
 const UUID_V4_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export function isImplicitProjectDirectory(directory: string): boolean {
-  const segments = directory.split(/[\\/]/).filter(Boolean)
+  const segments = pathWithForwardSeparators(directory, directory).split("/").filter(Boolean)
   if (segments.length < 4) return false
   const [year, month, day, id] = segments.slice(-4)
   return /^\d{4}$/.test(year) && /^\d{2}$/.test(month) && /^\d{2}$/.test(day) && UUID_V4_SEGMENT.test(id)
@@ -23,16 +23,16 @@ export function isImplicitProjectDirectory(directory: string): boolean {
 
 export function implicitProjectSuffix(directory: string): string {
   if (!isImplicitProjectDirectory(directory)) return ""
-  const id = directory.split(/[\\/]/).filter(Boolean).at(-1)
+  const id = pathWithForwardSeparators(directory, directory).split("/").filter(Boolean).at(-1)
   return id?.slice(-6) ?? ""
 }
 
 export function projectDirectoryKey(directory: string): string {
   const input = directory.trim()
   if (!input) return "__opencorvus_unassigned_project__"
-  const normalized = input.replaceAll("\\", "/")
-  const resolved = normalizeServerPath(normalized, true)
-  return /^[a-z]:|^\/\/[^/]+\/[^/]+/i.test(resolved) ? resolved.toLowerCase() : resolved
+  const windows = isWindowsPath(input)
+  const resolved = normalizeServerPath(input, windows)
+  return windows ? resolved.toLowerCase() : resolved
 }
 
 export function projectDirectoryLabel(
@@ -40,7 +40,7 @@ export function projectDirectoryLabel(
   unknownName: string,
   implicitProjectName?: string,
 ): ProjectDirectoryLabel {
-  const normalized = (directory || "").replace(/\\/g, "/").replace(/\/+$/, "")
+  const normalized = pathWithForwardSeparators(directory, directory).replace(/\/+$/, "")
   if (!normalized) return { name: unknownName, parent: "" }
   if (implicitProjectName && isImplicitProjectDirectory(normalized)) {
     return { name: implicitProjectName, parent: "" }
@@ -81,7 +81,7 @@ export function projectDirectoryHints(projects: readonly { directory: string; na
     if (peers.length < 2) continue
     const entries = peers.map((directory) => ({
       directory,
-      parts: directory.replaceAll("\\", "/").split("/").filter(Boolean),
+      parts: pathWithForwardSeparators(directory, directory).split("/").filter(Boolean),
       keys: projectDirectoryKey(directory).split("/").filter(Boolean),
     }))
     // A shared folder name is already the heading; compare its parents.

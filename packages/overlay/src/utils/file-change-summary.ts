@@ -11,10 +11,6 @@ import { assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } fro
 import { readToolPart, retainedToolPart } from "../services/tool-part"
 import { t } from "./i18n"
 
-export interface AgentFileChange extends ToolFileChange {
-  agentID: string
-  sources: number
-}
 export interface ArtifactFileRow {
   group: ChangeGroup
   groupID: string
@@ -404,22 +400,7 @@ function treeInputs(nodes: readonly CardNode[]): FileChangeInput[] {
   nodes.forEach(visit)
   return inputs
 }
-export function collectAgentFileChanges(node: CardNode, base: string): AgentFileChange[] {
-  const inputs = treeInputs([node])
-  const facts = projectedConversationMessageFacts([
-    ...new Set(
-      inputs.flatMap((input) => (record(input.part) && text(input.part.sessionID) ? [input.part.sessionID] : [])),
-    ),
-  ])
-  return reduceToolFileChangeGroups(inputs, facts, base).flatMap((group) =>
-    group.changes.map((change) => ({
-      ...change,
-      displayPath: (change as ToolFileChange).displayPath,
-      agentID: group.agentID!,
-      sources: change.evidence.receipts.length,
-    })),
-  )
-}
+
 export function mergeChangeGroups(groups: ChangeGroup[]): ChangeGroup[] {
   const map = new Map<string, ChangeGroup>()
   for (const group of groups) {
@@ -462,24 +443,7 @@ export function mergeChangeGroups(groups: ChangeGroup[]): ChangeGroup[] {
   }
   return [...map.values()]
 }
-export function collectAgentFileChangeGroups(node: CardNode, base: string, goals: unknown): ChangeGroup[] {
-  return collectAgentFileChangeGroupsFromNodes([node], base, goals)
-}
-export function collectAgentFileChangeGroupsFromNodes(nodes: CardNode[], base: string, _goals: unknown): ChangeGroup[] {
-  const inputs = treeInputs(nodes)
-  const sessionIDs = [
-    ...new Set(
-      inputs.flatMap((input) =>
-        record(input.part) && text(input.part.sessionID)
-          ? [input.part.sessionID]
-          : input.sessionID
-            ? [input.sessionID]
-            : [],
-      ),
-    ),
-  ]
-  return reduceToolFileChangeGroups(inputs, projectedConversationMessageFacts(sessionIDs), base)
-}
+
 export function currentConversationAgentChangeGroups(): ChangeGroup[] {
   const source = currentConversationFileChangeSource()
   const authority = captureApiAuthority()

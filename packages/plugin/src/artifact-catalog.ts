@@ -92,13 +92,13 @@ export const ArtifactReadLocatorSchema = z.discriminatedUnion("source", [
 ])
 
 function refineUniqueLocatorList(
-  locators: readonly Record<string, unknown>[],
+  locators: readonly (EvidenceLocator | EvidenceLocatorInput)[],
   context: z.RefinementCtx,
   subject: string,
 ) {
   const seen = new Set<string>()
   locators.forEach((locator, index) => {
-    const identity = JSON.stringify(locator)
+    const identity = artifactReadLocatorKey(locator)
     if (seen.has(identity)) {
       context.addIssue({
         code: "custom",
@@ -183,7 +183,7 @@ function refineArtifactConsumptionProvenance(
 ) {
   const observed = new Set<string>()
   for (const [index, locator] of value.observed_artifact_locators.entries()) {
-    const key = JSON.stringify(locator)
+    const key = artifactReadLocatorKey(locator)
     if (observed.has(key)) {
       context.addIssue({
         code: "custom",
@@ -195,7 +195,7 @@ function refineArtifactConsumptionProvenance(
   }
   const sources = new Set<string>()
   for (const [index, locator] of value.source_artifact_locators.entries()) {
-    const key = JSON.stringify(locator)
+    const key = artifactReadLocatorKey(locator)
     if (sources.has(key)) {
       context.addIssue({
         code: "custom",
@@ -232,7 +232,7 @@ export const CrossTaskArtifactImportListSchema = z
   .superRefine((imports, context) => {
     const identities = new Set<string>()
     for (const [index, item] of imports.entries()) {
-      const identity = `${item.source_task_id}\u0000${JSON.stringify(item.locator)}`
+      const identity = `${item.source_task_id}\u0000${artifactReadLocatorKey(item.locator)}`
       if (identities.has(identity)) {
         context.addIssue({
           code: "custom",
@@ -258,7 +258,7 @@ export const CrossTaskArtifactSourceListSchema = z
   .superRefine((sources, context) => {
     const identities = new Set<string>()
     for (const [index, source] of sources.entries()) {
-      const identity = `${source.authority}\u0000${source.source_task_id}\u0000${JSON.stringify(source.locator)}`
+      const identity = `${source.authority}\u0000${source.source_task_id}\u0000${artifactReadLocatorKey(source.locator)}`
       if (identities.has(identity)) {
         context.addIssue({
           code: "custom",
@@ -1433,7 +1433,7 @@ export async function selectExactArtifactSources(
 }
 
 function sameArtifactReadLocator(left: ArtifactReadLocator, right: ArtifactReadLocator): boolean {
-  return JSON.stringify(left) === JSON.stringify(right)
+  return artifactReadLocatorKey(left) === artifactReadLocatorKey(right)
 }
 
 function concatenateArtifactBytes(chunks: readonly Uint8Array[]): Uint8Array {

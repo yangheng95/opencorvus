@@ -487,26 +487,6 @@ export function collectScreenshotBrowserItemsFromCard(card: CardNode): Screensho
   return collectScreenshotBrowserItems([cardMessage(card)])
 }
 
-export function collectScreenshotBrowserItemsFromCardTree(
-  order: readonly string[],
-  cards: Readonly<Record<string, CardNode | undefined>>,
-): ScreenshotBrowserItem[] {
-  const collector = createScreenshotBrowserCollector()
-  const visited = new Set<string>()
-  for (const id of order) {
-    if (visited.has(id)) continue
-    visited.add(id)
-    const card = cards[id]
-    if (!card) throw new Error(`screenshot browser card tree order references missing card ${id}`)
-    const cached = card.subtreeScreenshotItems
-    if (!Array.isArray(cached)) {
-      throw new Error(`screenshot browser card ${id} is missing subtreeScreenshotItems cache`)
-    }
-    for (const item of cached) pushUnique(collector, item)
-  }
-  return collector.items
-}
-
 export function groupScreenshotBrowserItems(items: readonly ScreenshotBrowserItem[]): ScreenshotBrowserGroup[] {
   const groups = new Map<string, ScreenshotBrowserGroup>()
   for (const item of items) {

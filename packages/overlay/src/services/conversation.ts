@@ -41,6 +41,7 @@ import {
   validateConversationAgentView,
 } from "../store/conversation-agents"
 import {
+  eventTaskID,
   recordSelectedTaskSseEventActivity,
   recordSelectedTaskSseSnapshot,
   selectedTaskSseActivityAt,
@@ -263,18 +264,6 @@ function parseRewindCursor(raw: any): number | null {
     throw new Error(`conversation board rewindCursor invalid: ${JSON.stringify(raw)}`)
   }
   return value
-}
-
-function eventTaskID(event: any): string {
-  return String(
-    event?.taskID ||
-      event?.task_id ||
-      event?.properties?.taskID ||
-      event?.properties?.task_id ||
-      event?.payload?.taskID ||
-      event?.payload?.task_id ||
-      "",
-  )
 }
 
 function transcriptActivityTimestamp(transcript: any[]): number {

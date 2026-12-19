@@ -187,12 +187,14 @@ test.each([
   ["C:/../../../Repo", "c:/repo"],
   ["//HOST/Share/Repo/../../..", "//host/share"],
   ["/Repo/sub/..", "/Repo"],
-  ["/Repo\\sub/..", "/Repo"],
+  ["/Repo\\sub/..", "/"],
+  ["/Repo\\sub/notes", "/Repo\\sub/notes"],
+  ["C:Repo\\sub\\..", "c:repo"],
   ["../Repo/sub/..", "../Repo"],
   ["/", "/"],
   ["C:/", "c:/"],
   ["C:", "c:"],
   ["", "__opencorvus_unassigned_project__"],
-])("project directory identity retains its existing policy for %s", (input, expected) => {
+])("project directory identity follows the server syntax for %s", (input, expected) => {
   expect(projectDirectoryKey(input)).toBe(expected)
 })

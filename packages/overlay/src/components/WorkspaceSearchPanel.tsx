@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { boardStore } from "../store/board"
 import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails } from "../services/diagnostics"
 import {
@@ -13,6 +14,7 @@ import {
   filterWorkspaceSearchGroups,
   formatWorkspaceSearchResultsForCopy,
   searchMatchKey,
+  searchPathKey,
   validateWorkspaceSearchRegex,
 } from "../utils/workspace-search-filter"
 import {
@@ -24,10 +26,11 @@ import {
   buildWorkspaceSearchGlobParam,
   consumeWorkspaceSearchRequest,
   highlightLineSegments,
-  replaceWorkspaceFileMatches,
+  executeWorkspaceReplacePlan,
+  prepareWorkspaceReplacePlan,
+  workspaceMatchCount,
   searchWorkspaceText,
   workspaceSearchRequest,
-  type WorkspaceFileReplaceResult,
   type WorkspaceSearchFileGroup,
   type WorkspaceSearchMatch,
   type WorkspaceSearchResult,
@@ -86,6 +89,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   let activeController: AbortController | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
   let searchGeneration = 0
+  let disposed = false
 
   const [query, setQuery] = createSignal("")
   const [replaceText, setReplaceText] = createSignal("")
@@ -123,6 +127,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   const visibleGroups = createMemo<WorkspaceSearchFileGroup[]>(() =>
     filterWorkspaceSearchGroups(result().groups, {
+      directory: currentDirectory(),
       dismissedFiles: dismissedFiles(),
       dismissedMatchKeys: dismissedMatchKeys(),
       openEditorPaths: openEditorsOnly() ? openFilePathsForDirectory(currentDirectory()) : undefined,
@@ -131,7 +136,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   )
 
   const visibleMatchCount = createMemo(() =>
-    visibleGroups().reduce((sum, group) => sum + group.matches.length, 0),
+    visibleGroups().reduce((sum, group) => sum + workspaceMatchCount(group), 0),
   )
 
   const resultsCopy = createClipboardCopy({
@@ -184,6 +189,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
   async function runSearch(immediate = false): Promise<void> {
     cancelPending()
+    const generation = ++searchGeneration
     const directory = currentDirectory()
     const pattern = query()
     if (!directory || !pattern.trim() || regexError()) {
@@ -196,12 +202,11 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       return
     }
 
+    setLoading(true)
     const execute = async () => {
-      const generation = ++searchGeneration
       const authority = captureApiAuthority()
       const controller = new AbortController()
       activeController = controller
-      setLoading(true)
       setErrorSummary("")
       setErrorDetails("")
       try {
@@ -290,6 +295,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   })
 
   onCleanup(() => {
+    disposed = true
     cancelPending()
   })
 
@@ -311,7 +317,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   }
 
   function dismissSingleMatch(match: WorkspaceSearchMatch) {
-    const key = searchMatchKey(match.path, match.lineNumber)
+    const key = searchMatchKey(match.path, match.lineNumber, currentDirectory())
     setDismissedMatchKeys((current) => {
       const next = new Set(current)
       next.add(key)
@@ -360,11 +366,11 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         path: match.path,
         lineNumber: match.lineNumber,
         lineText: match.lineText,
+        matchCount: match.submatches.length,
       })),
     )
     const formatted = formatWorkspaceSearchResultsForChat({
       query: query(),
-      totalMatches: visibleMatchCount(),
       fileCount: groups.length,
       matches,
     })
@@ -406,101 +412,83 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   async function executeReplaceForPaths(paths: readonly string[]) {
     const directory = currentDirectory()
     const pattern = query()
-    if (!directory || !pattern.trim() || paths.length === 0 || replacing()) return
+    if (!directory || !pattern.trim() || !paths.length || replacing() || loading() || regexError()) return
     const authority = captureApiAuthority()
+    const selectionEpoch = boardStore.selectEpoch
+    const ownsPlan = (scope: { directory: string; selectionEpoch: number }) =>
+      !disposed && scope.directory === currentDirectory() && scope.selectionEpoch === boardStore.selectEpoch
+    const scope = { directory, selectionEpoch, authority }
+    const dismissed = dismissedMatchKeys()
+    const num = new Intl.NumberFormat(localeTag())
     setReplacing(true)
     setReplaceFeedback(null)
     try {
-      const outcomes: WorkspaceFileReplaceResult[] = []
-      for (const filePath of paths) {
-        if (!isApiAuthorityCurrent(authority)) return
-        const outcome = await replaceWorkspaceFileMatches({
-          directory,
-          path: filePath,
-          pattern,
-          replacement: replaceText(),
-          caseSensitive: caseSensitive(),
-          regex: regex(),
-          wholeWord: wholeWord(),
-          preserveCase: preserveCase(),
-          excludedLines: excludedLinesForFile(filePath, dismissedMatchKeys()),
-          authority,
+      const plan = await prepareWorkspaceReplacePlan({
+        ...scope,
+        pattern,
+        replacement: replaceText(),
+        caseSensitive: caseSensitive(),
+        regex: regex(),
+        wholeWord: wholeWord(),
+        preserveCase: preserveCase(),
+        glob: combinedGlob(),
+        targets: paths.map((path) => ({ path, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
+      }, ownsPlan)
+      if (!plan || !ownsPlan(plan) || !isApiAuthorityCurrent(authority)) return
+      if (plan.files.length) {
+        const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
+        const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
+        const message = t("workspace_search.replace_all_confirm", {
+          matches: num.format(plan.totalReplacements),
+          files: num.format(plan.files.length),
         })
-        outcomes.push(outcome)
+        const decision = await showAppDialog({
+          kind: "confirm",
+          title: t("workspace_search.replace_all_title"),
+          message: overlap ? `${message}\n\n${t("workspace_search.replace_dirty_warning", { count: num.format(overlap) })}` : message,
+          okLabel: t("workspace_search.replace_all"),
+          okTone: "danger",
+          cancel: true,
+        })
+        if (!decision.confirmed) return
       }
-      if (!isApiAuthorityCurrent(authority)) return
-      const replaced = outcomes.filter(
-        (item): item is Extract<WorkspaceFileReplaceResult, { status: "replaced" }> => item.status === "replaced",
-      )
-      const conflicts = outcomes.filter(
-        (item): item is Extract<WorkspaceFileReplaceResult, { status: "conflict" }> => item.status === "conflict",
-      )
-      const errors = outcomes.filter(
-        (item): item is Extract<WorkspaceFileReplaceResult, { status: "error" }> => item.status === "error",
-      )
-      const totalReplacements = replaced.reduce((sum, item) => sum + item.replacementCount, 0)
-      const num = new Intl.NumberFormat(localeTag())
-
-      if (replaced.length > 0) {
-        requestOpenFileDiskCheck()
-      }
-      await runSearch(true)
-
-      if (conflicts.length > 0 || errors.length > 0) {
-        const failed = [...conflicts, ...errors]
-        const details = failed
-          .map((item) => `${item.path}: ${formatErrorDetails(item.error)}`)
-          .join("\n\n")
+      const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsPlan)
+      if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
+      const failed = outcomes.filter((item) => item.status !== "replaced")
+      const written = outcomes.length - failed.length
+      if (written) requestOpenFileDiskCheck()
+      if (ownsPlan(plan)) await runSearch(true)
+      if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
+      if (failed.length || remaining) {
         setReplaceFeedback({
-          tone: replaced.length > 0 ? "warning" : "error",
+          tone: written ? "warning" : "error",
           message: t("workspace_search.replace_partial", {
             replaced: num.format(totalReplacements),
-            files: num.format(replaced.length),
-            failed: num.format(failed.length),
+            files: num.format(written),
+            failed: num.format(failed.length + remaining),
           }),
-          details: details || undefined,
+          details: failed.map((item) => `${item.path}: ${formatErrorDetails(item.error)}`).join("\n\n") || undefined,
         })
-        return
+      } else {
+        setReplaceFeedback({
+          tone: "success",
+          message: t("workspace_search.replace_done", {
+            count: num.format(totalReplacements),
+            files: num.format(written),
+          }),
+        })
       }
-
-      setReplaceFeedback({
-        tone: "success",
-        message: t("workspace_search.replace_done", {
-          count: num.format(totalReplacements),
-          files: num.format(replaced.length),
-        }),
-      })
+    } catch (error) {
+      if (ownsPlan(scope) && isApiAuthorityCurrent(authority)) {
+        setReplaceFeedback({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
+      }
     } finally {
       setReplacing(false)
     }
   }
 
-  async function replaceAllVisible() {
-    const groups = visibleGroups()
-    if (groups.length === 0 || replacing()) return
-    const total = visibleMatchCount()
-    const num = new Intl.NumberFormat(localeTag())
-    const dirtyPaths = dirtyOpenFilePathsForDirectory(currentDirectory())
-    const dirtySet = new Set(dirtyPaths.map((item) => item.replace(/\\/g, "/").toLowerCase()))
-    const overlappingDirty = groups.filter((group) => dirtySet.has(group.path.replace(/\\/g, "/").toLowerCase()))
-    const baseMessage = t("workspace_search.replace_all_confirm", {
-      matches: num.format(total),
-      files: num.format(groups.length),
-    })
-    const confirmMessage =
-      overlappingDirty.length > 0
-        ? `${baseMessage}\n\n${t("workspace_search.replace_dirty_warning", { count: num.format(overlappingDirty.length) })}`
-        : baseMessage
-    const result = await showAppDialog({
-      kind: "confirm",
-      title: t("workspace_search.replace_all_title"),
-      message: confirmMessage,
-      okLabel: t("workspace_search.replace_all"),
-      okTone: "danger",
-      cancel: true,
-    })
-    if (!result.confirmed) return
-    await executeReplaceForPaths(groups.map((group) => group.path))
+  function replaceAllVisible() {
+    return executeReplaceForPaths(visibleGroups().map((group) => group.path))
   }
 
   const summaryText = createMemo(() => {
@@ -664,7 +652,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   value={replaceText()}
                   placeholder={t("workspace_search.replace_placeholder")}
                   aria-label={t("workspace_search.replace_placeholder")}
-                  disabled={replacing()}
+                  disabled={replacing() || loading()}
                   onInput={(event) => setReplaceText(event.currentTarget.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -761,7 +749,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               </span>
               <Show when={!loading() && result().truncated}>
                 <span class="workspace-search-panel__truncated">
-                  {t("workspace_search.truncated", { limit: SEARCH_RESULT_LIMIT })}
+                  {t("workspace_search.truncated", { limit: result().totalMatches.toLocaleString(localeTag()) })}
                 </span>
               </Show>
               <div class="workspace-search-panel__meta-actions">
@@ -926,7 +914,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                 </span>
                               </Show>
                               <span class="workspace-search-group__count">
-                                {group.matches.length.toLocaleString(localeTag())}
+                                {workspaceMatchCount(group).toLocaleString(localeTag())}
                               </span>
                             </button>
                             <div class="workspace-search-group__actions">
@@ -951,7 +939,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                   tone="accent"
                                   class="workspace-search-group__action-btn"
                                   data-ui="workspace-search-replace-file"
-                                  disabled={replacing()}
+                                  disabled={replacing() || loading()}
                                   title={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   aria-label={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   onClick={(event) => {

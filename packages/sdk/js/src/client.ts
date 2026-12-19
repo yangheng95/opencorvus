@@ -1,5 +1,6 @@
 export * from "./gen/types.gen.js"
 
+import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
 import { createClient } from "./gen/client/client.gen.js"
 import { type Config } from "./gen/client/types.gen.js"
 import { OpenCorvusClient as GeneratedOpenCorvusClient } from "./gen/sdk.gen.js"
@@ -20,13 +21,6 @@ export type OpenCorvusClientConfig = Config & {
   directory?: string
   username?: string
   password?: string
-}
-
-function basicAuthorization(username: string, password: string) {
-  const bytes = new TextEncoder().encode(`${username}:${password}`)
-  let binary = ""
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return `Basic ${btoa(binary)}`
 }
 
 function headerBag(headers: Config["headers"]) {
@@ -60,7 +54,7 @@ export function createOpenCorvusClient(input?: OpenCorvusClientConfig) {
   if (password) {
     const headers = headerBag(config.headers)
     if (!headers.has("authorization")) {
-      headers.set("Authorization", basicAuthorization(username ?? "opencorvus", password))
+      headers.set("Authorization", encodeBasicAuthHeader(username ?? "opencorvus", password))
     }
     config = {
       ...config,

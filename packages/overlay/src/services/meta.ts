@@ -2,7 +2,7 @@
 // TypeScript port of metadata and diff-normalization functions.
 
 import type {
-  FileDiff, VcsBranch, VcsCommitData, VcsCommitMessageStreamData, VcsCommitResult, VcsPushData, VcsPushResult, VcsInfo,
+  VcsBranch, VcsCommitData, VcsCommitMessageStreamData, VcsCommitResult, VcsPushData, VcsPushResult, VcsInfo,
   VcsFileStatusEntry, VcsCommitLogEntry, VcsStashEntry, VcsStageData, VcsDiscardData,
   VcsCreateBranchData, VcsStashPushData, VcsStashApplyData, VcsStashDropData,
 } from "@opencorvus-ai/sdk"
@@ -31,10 +31,6 @@ import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 // ── Types ──
 
 export type { VcsBranch } from "@opencorvus-ai/sdk"
-export type DiffStatus = NonNullable<FileDiff["status"]>
-export type DiffItem = Pick<FileDiff, "file" | "additions" | "deletions"> &
-  Partial<Pick<FileDiff, "before" | "after">> & { status: DiffStatus }
-
 export type VcsCommitMessageStreamOptions = NonNullable<VcsCommitMessageStreamData["body"]> & {
   authority?: ApiAuthority
   signal?: AbortSignal
@@ -398,36 +394,4 @@ export function isVcsBranchChange(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status !== 412) return false
   const body = error.body as { name?: unknown; data?: { reason?: unknown } } | null
   return body?.name === "VcsPrerequisiteError" && body.data?.reason === "branch_changed"
-}
-
-/**
- * Normalises a raw diff list from the server into a consistent DiffItem array,
- * sorted by filename.
- * Mirrors normalizeDiffs.
- */
-export function normalizeDiffs(list: any[]): DiffItem[] {
-  return (Array.isArray(list) ? list : [])
-    .filter((item) => item && typeof item.file === "string")
-    .map((item) => ({
-      file: String(item.file || "").replace(/^[ab]\//, ""),
-      before: typeof item.before === "string" ? item.before : undefined,
-      after: typeof item.after === "string" ? item.after : undefined,
-      additions: Number.isFinite(Number(item.additions)) ? Number(item.additions) : 0,
-      deletions: Number.isFinite(Number(item.deletions)) ? Number(item.deletions) : 0,
-      status: diffStatus(item),
-    }))
-    .sort((a, b) => a.file.localeCompare(b.file))
-}
-
-/**
- * Derives the diff status for a single raw diff item.
- * Mirrors diffStatus.
- */
-export function diffStatus(item: any): DiffStatus {
-  if (item.status === "added" || item.status === "deleted" || item.status === "modified") {
-    return item.status as DiffStatus
-  }
-  if (!item.before && item.after) return "added"
-  if (item.before && !item.after) return "deleted"
-  return "modified"
 }

@@ -1,3 +1,4 @@
+import { captureApiAuthority, onAuthChange } from "./api-state"
 import { createSignal } from "solid-js"
 import {
   advanceSseActiveElapsed,
@@ -14,7 +15,7 @@ export function taskRuntimeActivityKey(input: { taskID: string; startedAt: numbe
   if (!Number.isFinite(input.startedAt) || input.startedAt <= 0) {
     throw new Error(`task ${taskID} runtime activity requires a positive task.time.started timestamp`)
   }
-  return `${taskID}:${input.startedAt}`
+  return `${captureApiAuthority().revision}:${taskID}:${input.startedAt}`
 }
 
 export function eventProperties(event: any): Record<string, any> {
@@ -25,9 +26,16 @@ export function eventProperties(event: any): Record<string, any> {
   return {}
 }
 
-function eventTaskID(event: any): string {
-  const properties = eventProperties(event)
-  return String(event?.taskID || event?.task_id || properties.taskID || properties.task_id || "")
+export function eventTaskID(event: any): string {
+  return String(
+    event?.taskID ||
+      event?.task_id ||
+      event?.properties?.taskID ||
+      event?.properties?.task_id ||
+      event?.payload?.taskID ||
+      event?.payload?.task_id ||
+      "",
+  )
 }
 
 export function selectedTaskSseActivityAt(event: any): number {
@@ -50,7 +58,7 @@ export function selectedTaskSseActivityStatus(event: any): "" | "running" | "ina
   return ""
 }
 
-export function recordSelectedTaskSseActivity(input: {
+function recordSelectedTaskSseActivity(input: {
   activityAt: number
   active: boolean
   key: string
@@ -73,7 +81,8 @@ export function recordSelectedTaskSseEventActivity(input: {
 }): void {
   const taskID = String(input.taskID || "")
   if (!taskID || String(input.task?.id || "") !== taskID) return
-  if (eventTaskID(input.event) && eventTaskID(input.event) !== taskID) return
+  const owner = eventTaskID(input.event)
+  if (owner && owner !== taskID) return
   const startedAt = Number(input.task?.time?.started)
   if ((!Number.isFinite(startedAt) || startedAt <= 0) && !input.active) return
   recordSelectedTaskSseActivity({
@@ -105,7 +114,8 @@ export function recordSelectedTaskSseSnapshot(input: {
 
 export function pauseSelectedTaskSseActivity(key: string): void {
   if (!key) return
-  const previous = elapsedByKey.get(key) ?? { key, elapsedMs: 0 }
+  const previous = elapsedByKey.get(key)
+  if (!previous) return
   const next = pauseSseActiveElapsed(previous, key)
   elapsedByKey.set(key, next)
   if (next.observedAt !== previous.observedAt) {
@@ -119,7 +129,7 @@ export function selectedTaskSseActiveElapsedMs(key: string): number {
   return elapsedByKey.get(key)?.elapsedMs ?? 0
 }
 
-export function __resetSelectedTaskSseActivityForTest(): void {
+onAuthChange(() => {
   elapsedByKey.clear()
   setActivityRevision((revision) => revision + 1)
-}
+})

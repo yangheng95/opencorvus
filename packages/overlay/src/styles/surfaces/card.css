@@ -881,50 +881,6 @@ body {
   min-width: 0;
 }
 
-/* ── Goal preamble ───────────────────────────────────────── */
-
-.card__goal-desc {
-  margin: var(--ui-gap-sm) 0 var(--ui-gap-lg) 0;
-  padding: 0;
-  background: transparent;
-  border: 0 solid transparent;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.card__goal-desc-label {
-  display: inline-flex;
-  align-items: center;
-  margin-bottom: var(--ui-gap-sm);
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-  letter-spacing: var(--ui-letter-spacing-loose);
-  text-transform: none;
-}
-
-.card__goal-desc-text,
-.card__goal-desc-text .msg-text {
-  color: var(--text);
-  font-size: var(--ui-font-body);
-  line-height: var(--ui-line-height-reading);
-}
-
-:is(.card__goal-desc-text .msg-text, .card__goal-desc-text .md-frozen-block) {
-  margin: 0;
-}
-
-.card__goal-desc-text .msg-text > :first-child {
-  margin-top: 0;
-}
-
-.card__goal-desc-text .msg-text > :last-child {
-  margin-bottom: 0;
-}
-
 /* ── Flattened chronological messages ───────────────────── */
 
 .card-message-run {

@@ -1,20 +1,11 @@
+import type {
+  FileReadData, FileReadResponse, FileWriteData, FileWriteResponse, FindTextData, FindTextResponse,
+} from "@opencorvus-ai/sdk"
+import { normalizeProjectFilePath } from "../utils/server-path"
+import { searchPathKey } from "../utils/workspace-search-filter"
 import { createSignal } from "solid-js"
-import { ApiError, apiJson, captureApiAuthority, type ApiAuthority } from "./api"
+import { ApiAuthorityChangedError, ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
-
-export interface RawWorkspaceSearchSubmatch {
-  match: { text: string }
-  start: number
-  end: number
-}
-
-export interface RawWorkspaceSearchMatch {
-  path: { text: string }
-  lines: { text: string }
-  line_number: number
-  absolute_offset: number
-  submatches: RawWorkspaceSearchSubmatch[]
-}
 
 export interface WorkspaceSearchSubmatch {
   startByte: number
@@ -98,8 +89,7 @@ export function consumeWorkspaceSearchRequest(request: WorkspaceSearchExternalRe
   setWorkspaceSearchRequest((current) => (current?.id === request.id ? undefined : current))
 }
 
-function splitRelativePath(rawPath: string): { fileName: string; directory: string } {
-  const normalized = rawPath.replace(/\\/g, "/")
+function splitRelativePath(normalized: string): { fileName: string; directory: string } {
   const slashIndex = normalized.lastIndexOf("/")
   if (slashIndex < 0) return { fileName: normalized, directory: "" }
   return {
@@ -164,7 +154,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
-export function compileWorkspaceSearchRegex(input: {
+function compileWorkspaceSearchRegex(input: {
   pattern: string
   caseSensitive: boolean
   regex: boolean
@@ -304,9 +294,10 @@ export function computeWorkspaceTextReplacement(input: {
   const replaceSegment = (segment: string): { text: string; count: number } => {
     let count = 0
     const text = segment.replace(matcher, (matchStr) => {
-      count += 1
       const substituted = single ? matchStr.replace(single, input.replacement) : input.replacement
-      return input.preserveCase ? applyPreserveCase(matchStr, substituted) : substituted
+      const replacement = input.preserveCase ? applyPreserveCase(matchStr, substituted) : substituted
+      if (replacement !== matchStr) count += 1
+      return replacement
     })
     return { text, count }
   }
@@ -328,90 +319,105 @@ export function computeWorkspaceTextReplacement(input: {
   return { nextContent: full.text, replacementCount: full.count }
 }
 
-export type WorkspaceFileReplaceResult =
-  | { path: string; status: "replaced"; replacementCount: number }
-  | { path: string; status: "unchanged"; replacementCount: 0 }
-  | { path: string; status: "conflict"; error: unknown }
-  | { path: string; status: "non-text" }
-  | { path: string; status: "error"; error: unknown }
-
-export async function replaceWorkspaceFileMatches(input: {
-  directory: string
-  path: string
-  pattern: string
+type ReplaceScope = Readonly<{ directory: string; selectionEpoch: number; authority: ApiAuthority }>
+type OwnsPlan = (scope: ReplaceScope) => boolean
+type ReplaceOptions = Pick<WorkspaceSearchOptions, "pattern" | "caseSensitive" | "regex" | "wholeWord" | "glob"> & {
   replacement: string
-  caseSensitive: boolean
-  regex: boolean
-  wholeWord?: boolean
   preserveCase?: boolean
-  excludedLines?: ReadonlySet<number>
-  authority?: ApiAuthority
-  signal?: AbortSignal
-}): Promise<WorkspaceFileReplaceResult> {
-  const authority = input.authority ?? captureApiAuthority()
-  const directory = input.directory.trim()
-  if (!directory || !input.path || !input.pattern) {
-    return { path: input.path, status: "unchanged", replacementCount: 0 }
-  }
-  try {
+}
+
+type PlannedFile = Readonly<{
+  path: string
+  expectedRevision: string
+  nextContent: string
+  replacementCount: number
+  excludedLines: readonly number[]
+}>
+
+export type WorkspaceReplacePlan = ReplaceScope & Readonly<ReplaceOptions & {
+  files: readonly PlannedFile[]
+  totalReplacements: number
+}>
+
+type WorkspaceFileReplaceResult =
+  | { path: string; status: "replaced"; replacementCount: number }
+  | { path: string; status: "conflict" | "error"; error: unknown }
+
+function currentOwner(scope: ReplaceScope, ownsPlan: OwnsPlan) {
+  return isApiAuthorityCurrent(scope.authority) && ownsPlan(scope)
+}
+
+export async function prepareWorkspaceReplacePlan(
+  input: ReplaceScope & ReplaceOptions & {
+    targets: readonly { path: string; excludedLines?: ReadonlySet<number> }[]
+  },
+  ownsPlan: OwnsPlan,
+): Promise<WorkspaceReplacePlan | undefined> {
+  const { targets, ...options } = input
+  const scope = Object.freeze({ ...options, authority: Object.freeze({ ...options.authority }) })
+  if (!scope.directory.trim() || !scope.pattern || !currentOwner(scope, ownsPlan)) return
+  // Copy every exclusion before the first read. Freezing a Set would still allow add/delete.
+  const snapshot = targets.map(({ path, excludedLines }) => ({
+    path, excludedLines: Object.freeze(Array.from(excludedLines ?? [])),
+  }))
+  const files: PlannedFile[] = []
+  let totalReplacements = 0
+  for (const { path, excludedLines } of snapshot) {
+    if (!currentOwner(scope, ownsPlan)) return
     const query = new URLSearchParams({
-      path: input.path,
-      directory,
-      includeDiff: "false",
-    })
-    const loaded = (await apiJson(`file/content?${query.toString()}`, {
-      authority,
-      signal: input.signal,
-    })) as { type?: string; content?: string; encoding?: string; revision?: string }
-
+      path, directory: scope.directory, includeDiff: "false",
+    } satisfies FileReadData["query"])
+    const loaded = await apiJson<FileReadResponse>(`file/content?${query}`, { authority: scope.authority })
+    if (!currentOwner(scope, ownsPlan)) return
     if (loaded.type !== "text" || loaded.encoding || typeof loaded.content !== "string" || !loaded.revision) {
-      return { path: input.path, status: "non-text" }
+      throw new Error(`Expected revisioned text for ${path}`)
     }
-
     const { nextContent, replacementCount } = computeWorkspaceTextReplacement({
-      content: loaded.content,
-      pattern: input.pattern,
-      replacement: input.replacement,
-      caseSensitive: input.caseSensitive,
-      regex: input.regex,
-      wholeWord: input.wholeWord,
-      preserveCase: input.preserveCase,
-      excludedLines: input.excludedLines,
+      ...scope, content: loaded.content, excludedLines: new Set(excludedLines),
     })
-
-    if (replacementCount === 0 || nextContent === loaded.content) {
-      return { path: input.path, status: "unchanged", replacementCount: 0 }
-    }
-
-    await apiJson(projectScopedPath("file/content", directory), {
-      authority,
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        path: input.path,
-        content: nextContent,
-        expectedRevision: loaded.revision,
-      }),
-      signal: input.signal,
-    })
-
-    return { path: input.path, status: "replaced", replacementCount }
-  } catch (error) {
-    if (
-      error instanceof ApiError &&
-      error.status === 409 &&
-      error.body &&
-      typeof error.body === "object" &&
-      (error.body as { name?: unknown }).name === "FileWriteConflictError"
-    ) {
-      return { path: input.path, status: "conflict", error }
-    }
-    return { path: input.path, status: "error", error }
+    if (!replacementCount || nextContent === loaded.content) continue
+    files.push(Object.freeze({ path, expectedRevision: loaded.revision, nextContent, replacementCount, excludedLines }))
+    totalReplacements += replacementCount
   }
+  return Object.freeze({ ...scope, files: Object.freeze(files), totalReplacements })
+}
+
+export async function executeWorkspaceReplacePlan(plan: WorkspaceReplacePlan, ownsPlan: OwnsPlan) {
+  const outcomes: WorkspaceFileReplaceResult[] = []
+  let totalReplacements = 0
+  for (const { path, expectedRevision, nextContent, replacementCount } of plan.files) {
+    if (!currentOwner(plan, ownsPlan)) break
+    try {
+      await apiJson<FileWriteResponse>(projectScopedPath("file/content", plan.directory), {
+        authority: plan.authority,
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, content: nextContent, expectedRevision } satisfies FileWriteData["body"]),
+      })
+    } catch (error) {
+      // A successful in-flight write belongs to the old connection's receipt.
+      const retired = error instanceof ApiAuthorityChangedError ? error.outcome : undefined
+      if (retired?.phase !== "response" || !retired.response.ok) {
+        const conflict = error instanceof ApiError && error.status === 409 &&
+          (error.body as { name?: unknown } | null)?.name === "FileWriteConflictError"
+        outcomes.push({ path, status: conflict ? "conflict" : "error", error })
+        continue
+      }
+    }
+    totalReplacements += replacementCount
+    outcomes.push({ path, status: "replaced", replacementCount })
+  }
+  const remaining = plan.files.length - outcomes.length
+  return { outcomes, totalReplacements, remaining, stopped: remaining > 0 }
+}
+
+export function workspaceMatchCount(group: WorkspaceSearchFileGroup): number {
+  return group.matches.reduce((sum, match) => sum + match.submatches.length, 0)
 }
 
 export function groupWorkspaceSearchMatches(
-  rawMatches: readonly RawWorkspaceSearchMatch[],
+  rawMatches: Readonly<FindTextResponse>,
+  directory: string,
   limit = DEFAULT_WORKSPACE_SEARCH_LIMIT,
 ): WorkspaceSearchResult {
   const truncated = rawMatches.length > limit
@@ -419,7 +425,8 @@ export function groupWorkspaceSearchMatches(
   const byPath = new Map<string, WorkspaceSearchFileGroup>()
 
   for (const raw of bounded) {
-    const filePath = raw.path.text.replace(/\\/g, "/")
+    const filePath = normalizeProjectFilePath(raw.path.text, directory)
+    const key = searchPathKey(filePath, directory)
     const lineText = raw.lines.text.replace(/\r?\n$/, "")
     const submatches: WorkspaceSearchSubmatch[] = raw.submatches.map((sub) => ({
       startByte: sub.start,
@@ -435,12 +442,12 @@ export function groupWorkspaceSearchMatches(
       submatches,
       firstColumn,
     }
-    const existing = byPath.get(filePath)
+    const existing = byPath.get(key)
     if (existing) {
       existing.matches.push(match)
     } else {
       const { fileName, directory } = splitRelativePath(filePath)
-      byPath.set(filePath, {
+      byPath.set(key, {
         path: filePath,
         fileName,
         directory,
@@ -452,7 +459,7 @@ export function groupWorkspaceSearchMatches(
   const groups = Array.from(byPath.values())
   return {
     groups,
-    totalMatches: bounded.length,
+    totalMatches: groups.reduce((sum, group) => sum + workspaceMatchCount(group), 0),
     fileCount: groups.length,
     truncated,
   }
@@ -468,21 +475,19 @@ export async function searchWorkspaceText(
     return { groups: [], totalMatches: 0, fileCount: 0, truncated: false }
   }
   const limit = Math.max(1, Math.min(499, options.limit ?? DEFAULT_WORKSPACE_SEARCH_LIMIT))
-  const params = new URLSearchParams({
-    pattern,
-    directory,
-    limit: String(limit + 1),
+  const glob = options.glob?.trim() || buildWorkspaceSearchGlobParam(options.includeGlob, options.excludeGlob)
+  const query: FindTextData["query"] = {
+    pattern, directory, limit: limit + 1,
     caseSensitive: options.caseSensitive ? "true" : "false",
     fixedStrings: options.regex ? "false" : "true",
     ...(options.wholeWord ? { wholeWord: "true" } : {}),
-  })
-  const combinedGlob =
-    options.glob?.trim() || buildWorkspaceSearchGlobParam(options.includeGlob, options.excludeGlob)
-  if (combinedGlob) params.set("glob", combinedGlob)
+    ...(glob ? { glob } : {}),
+  }
+  const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]))
   const authority = scope.authority ?? captureApiAuthority()
-  const raw = (await apiJson(`find?${params.toString()}`, {
+  const raw = await apiJson<FindTextResponse>(`find?${params.toString()}`, {
     authority,
     signal: scope.signal,
-  })) as RawWorkspaceSearchMatch[]
-  return groupWorkspaceSearchMatches(raw, limit)
+  })
+  return groupWorkspaceSearchMatches(raw, directory, limit)
 }

@@ -1,9 +1,11 @@
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   closeRightDockSplit,
   isRightDockTabVisible,
   openRightDockSplitTab,
   openRightDockTab,
+  closedTabScope,
   popClosedRightDockTab,
   reconcileRightDockForContextChange,
   recordClosedRightDockTab,
@@ -121,13 +123,14 @@ describe("right-dock store", () => {
     expect(rightDockActiveTabID()).toBe("search")
 
     recordClosedRightDockTab({
+      ...closedTabScope("/repo"),
       id: "diff",
       panel: "diff",
       title: "Review",
       payload: { kind: "panel", panel: "diff" },
-    })
+    }, "/repo")
     expect(rightDockClosedHistory()).toHaveLength(1)
-    expect(popClosedRightDockTab()?.id).toBe("diff")
+    expect(popClosedRightDockTab("/repo")?.id).toBe("diff")
     expect(rightDockClosedHistory()).toHaveLength(0)
   })
 
@@ -214,4 +217,47 @@ describe("right-dock store", () => {
     closeRightDockSplit()
     expect(rightDockSplitTabID()).toBeNull()
   })
+})
+
+test("closed history retains exact project ownership across path aliases and connection changes", () => {
+  const close = (directory: string, id: string) => recordClosedRightDockTab({
+    ...closedTabScope(directory), id, panel: "file", payload: { kind: "file", target: { directory, path: id } },
+  }, directory)
+  close("C:\\Work", "one")
+  expect(popClosedRightDockTab("c:/work/")?.id).toBe("one")
+  close("/repo/a\\b", "old")
+  close("/repo/a/b", "current")
+  close("/repo/a\\b", "foreign")
+  expect(popClosedRightDockTab("/repo/a/b")?.id).toBe("current")
+  close("/repo", "original")
+  renewApiAuthority()
+  close("/repo", "renewed")
+  expect(rightDockClosedHistory().map((item) => item.id)).toEqual(["renewed"])
+})
+
+test("project retirement and late artifact closes keep the new project's history intact", () => {
+  const original = captureApiAuthority()
+  recordClosedRightDockTab({
+    ...closedTabScope("/a"), id: "old", panel: "diff", payload: { kind: "panel", panel: "diff" },
+  }, "/a")
+  reconcileRightDockForContextChange({ scope: "project-changed" })
+  recordClosedRightDockTab({
+    ...closedTabScope("/b"), id: "current", panel: "search", payload: { kind: "panel", panel: "search" },
+  }, "/b")
+  expect(rightDockClosedHistory().map(({ id }) => id)).toEqual(["current"])
+  renewApiAuthority()
+  recordClosedRightDockTab({
+    ...closedTabScope("/b"), id: "new", panel: "diff", payload: { kind: "panel", panel: "diff" },
+  }, "/b")
+  recordClosedRightDockTab({
+    ...closedTabScope("/b"), id: "late", panel: "artifact",
+    payload: {
+      kind: "artifact",
+      entry: {
+        kind: "interactive", key: "chart", tabID: "late", sessionID: "session", artifactID: "chart",
+        authority: original, directory: "/b", title: "Chart", part: {}, iconName: "file-document",
+      },
+    },
+  }, "/b")
+  expect(popClosedRightDockTab("/b")?.id).toBe("new")
 })

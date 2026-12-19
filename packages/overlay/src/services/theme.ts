@@ -2,12 +2,10 @@
 // Exported surface:
 // sanitizeTheme(value) — supported theme id, or TypeError (it validates, not coerces)
 // sanitizeZoom(value) — number clamped to [0.8, 1.6]
-// resolvedTheme() — effective palette after system detection
 // applyTheme(theme) — writes the documentElement data-theme
 // applyZoom(zoom) — writes --ui-scale CSS custom property via renderScale
 // themeColor(element, token) — palette token as an rgba() color libraries can parse
 
-import { settingsStore } from "../store/settings"
 import { currentUIScale } from "../utils/layout-tokens"
 import { getHostTransport } from "./host-transport-runtime"
 import { sanitizeThemeForHost, type OverlayThemeID } from "./theme-registry"
@@ -65,14 +63,6 @@ export function sanitizeTheme(value: any): string {
 export function sanitizeZoom(value: any): number {
   const next = Number.parseFloat(String(value ?? ""))
   return Number.isFinite(next) ? Math.min(Math.max(next, MIN_UI_ZOOM), MAX_UI_ZOOM) : 1
-}
-
-// ── resolvedTheme ──
-// Reads settingsStore.theme (sanitised), resolves "system" via matchMedia.
-
-export function resolvedTheme(): string {
-  const theme = sanitizeTheme(settingsStore.theme)
-  return resolveThemeValue(theme)
 }
 
 function resolveThemeValue(theme: string): string {

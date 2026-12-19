@@ -32,10 +32,6 @@ function cancelConfigSectionFocusFrame(): void {
   configSectionFocusFrame = 0
 }
 
-export async function openChannelSettings(_channelID?: string): Promise<void> {
-  await openConfigDialog("channel")
-}
-
 export function switchConfigTab(tabName: string): void {
   setDialogStore("config", "activeTab", normalizeConfigTab(tabName))
 }

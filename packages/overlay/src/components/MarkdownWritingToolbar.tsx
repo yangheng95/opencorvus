@@ -40,6 +40,13 @@ export function MarkdownWritingToolbar(props: {
   let headingTrigger: HTMLButtonElement | undefined
   const [link, setLink] = createSignal<string>()
   const [invalid, setInvalid] = createSignal(false)
+  let linkTrigger: HTMLButtonElement | undefined
+  const cancelLink = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setLink(undefined)
+    if (linkTrigger?.isConnected) linkTrigger.focus({ preventScroll: true })
+  }
   const insertLink = () => {
     try {
       const href = markdownLink(link() ?? "")
@@ -95,9 +102,12 @@ export function MarkdownWritingToolbar(props: {
               title={t("markdown." + kind)}
               aria-label={t("markdown." + kind)}
               disabled={props.disabled || (kind === "image" && props.uploading)}
-              onClick={() => {
-                if (kind === "link") { setInvalid(false); setLink("") }
-                else if (kind === "image") picker.click()
+              onClick={(event) => {
+                if (kind === "link") {
+                  linkTrigger = event.currentTarget
+                  setInvalid(false)
+                  setLink("")
+                } else if (kind === "image") picker.click()
                 else props.apply({ kind })
               }}
             >
@@ -115,7 +125,9 @@ export function MarkdownWritingToolbar(props: {
       <Show when={props.uploading}><span class="markdown-writing__status" role="status">{t("markdown.uploading")}</span></Show>
     </div>
     <Show when={link() !== undefined}>
-      <div class="document-tools document-tools--inline">
+      <div class="document-tools document-tools--inline" onKeyDown={(event) => {
+        if (!event.isComposing && event.key === "Escape") cancelLink(event)
+      }}>
         <TextField.Root size="sm" class="document-tools__field" invalid={invalid()}>
           <TextField.Input
             ref={el => queueMicrotask(() => el.focus())}
@@ -126,12 +138,11 @@ export function MarkdownWritingToolbar(props: {
             onKeyDown={e => {
               if (e.isComposing) return
               if (e.key === "Enter") { e.preventDefault(); insertLink() }
-              if (e.key === "Escape") setLink(undefined)
             }}
           />
         </TextField.Root>
         <Button type="button" variant="outline" size="sm" tone="accent" disabled={props.disabled} onClick={insertLink}>{t("markdown.link")}</Button>
-        <Button type="button" variant="ghost" size="icon" tone="neutral" aria-label={t("common.cancel")} title={t("common.cancel")} onClick={() => setLink(undefined)}>
+        <Button type="button" variant="ghost" size="icon" tone="neutral" aria-label={t("common.cancel")} title={t("common.cancel")} onClick={cancelLink}>
           <Icon name="close" size="compact" />
         </Button>
         <Show when={invalid()}><span class="document-tools__alert" role="alert">{t("markdown.destination")}</span></Show>

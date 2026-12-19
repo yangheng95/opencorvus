@@ -11,7 +11,6 @@ import type {
   ExpertSquadInstallPayloadResponse,
   ExpertSquadMarketResponse,
   ExpertSquadMarketDetailResponse,
-  ExpertSquadReleasePayloadResponse,
   ExpertSquadUpdateData,
   ExpertSquadUpdateResponse,
   ExpertSquadRepairBundledResponse,
@@ -44,7 +43,6 @@ export type ExpertSquadImportFileInput = ExpertSquadImportFileData["body"] & { d
 
 export type ExpertSquadImportResult = ExpertSquadImportFolderResponse | ExpertSquadImportFileResponse
 
-export type ExpertSquadReleasePayloadResult = ExpertSquadReleasePayloadResponse
 
 export type ExpertSquadMarketPage = ExpertSquadMarketResponse
 export type ExpertSquadMarketIndexItem = ExpertSquadMarketPage["entries"][number]
@@ -350,18 +348,6 @@ export async function importExpertSquadArchive(input: ExpertSquadImportFileInput
       }),
     },
   )) as ExpertSquadImportResult
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
-  return result
-}
-
-export async function releaseExpertSquadPayload(directory: string, authority = captureApiAuthority()): Promise<ExpertSquadReleasePayloadResult> {
-  const result = (await apiJson(
-    directoryScopedPath("expert-squad/release-payload", directory, "releaseExpertSquadPayload"),
-    {
-      authority,
-      method: "POST",
-    },
-  )) as ExpertSquadReleasePayloadResult
   if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
   return result
 }

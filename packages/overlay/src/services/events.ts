@@ -1,3 +1,4 @@
+import { eventTaskID } from "./task-runtime-activity"
 // ── SSE Event Router & Board/Task Lifecycle ──
 // Central dispatch for all incoming SSE events.
 // Executor protocol events are routed as protocol events only. Visible
@@ -451,18 +452,6 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
 function normalizedEventType(event: any): string {
   const raw = String(event?.type || "").trim()
   return raw
-}
-
-function eventTaskID(event: any): string {
-  return String(
-    event?.taskID ||
-      event?.task_id ||
-      event?.properties?.taskID ||
-      event?.properties?.task_id ||
-      event?.payload?.taskID ||
-      event?.payload?.task_id ||
-      "",
-  )
 }
 
 function eventSequence(event: any): number {

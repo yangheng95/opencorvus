@@ -3,9 +3,10 @@ import {
   artifactReadLocatorKey,
   type ArtifactReadLocator as CanonicalArtifactReadLocator,
 } from "@opencorvus-ai/plugin/artifact-read-locator-key"
-import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "./api"
+import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "./api-state"
 import type { ArtifactReadLocator } from "./conversation-artifact"
 import type { IconName } from "../components/ui/Icon"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { randomUUID } from "../utils/random-id"
 
 export type RightDockArtifactScope = {
@@ -57,25 +58,28 @@ export function registerRightDockArtifactPresenter(next: RightDockArtifactPresen
 }
 
 export function taskArtifactRightDockKey(taskID: string, locator: ArtifactReadLocator): string {
-  try {
-    return `task:${taskID}:${artifactReadLocatorKey(locator as CanonicalArtifactReadLocator)}`
-  } catch {
-    return `task:${taskID}:${JSON.stringify(locator)}`
-  }
+  return `task:${taskID}:${artifactReadLocatorKey(locator as CanonicalArtifactReadLocator)}`
 }
 
 export function interactiveArtifactRightDockKey(sessionID: string, artifactID: string): string {
   return `interactive:${sessionID}:${artifactID}`
 }
 
+export function rightDockArtifactOwnedBy(entry: RightDockArtifactEntry, directory: string): boolean {
+  const owner = entry.kind === "task-resource" ? entry.scope : entry
+  return isApiAuthorityCurrent(owner.authority) && projectDirectoryKey(owner.directory) === projectDirectoryKey(directory)
+}
+
 export function rightDockArtifactByTabID(tabID: string): RightDockArtifactEntry | undefined {
   return rightDockArtifacts().find((entry) => entry.tabID === tabID)
 }
 
-export function pinnedInteractiveArtifactTabID(sessionID: string, artifactID: string): string | undefined {
+export function pinnedInteractiveArtifactTabID(sessionID: string, artifactID: string, directory: string): string | undefined {
   if (!sessionID || !artifactID) return undefined
   const key = interactiveArtifactRightDockKey(sessionID, artifactID)
-  return rightDockArtifacts().find((entry) => entry.kind === "interactive" && entry.key === key)?.tabID
+  return rightDockArtifacts().find((entry) =>
+    entry.kind === "interactive" && entry.key === key && rightDockArtifactOwnedBy(entry, directory)
+  )?.tabID
 }
 
 export function openTaskArtifactInRightDock(input: {
@@ -88,7 +92,8 @@ export function openTaskArtifactInRightDock(input: {
 }): string {
   const authority = input.authority ?? captureApiAuthority()
   const key = taskArtifactRightDockKey(input.taskID, input.locator)
-  const existing = rightDockArtifacts().find((entry) => entry.key === key)
+  if (!isApiAuthorityCurrent(authority)) return ""
+  const existing = rightDockArtifacts().find((entry) => entry.key === key && rightDockArtifactOwnedBy(entry, input.directory))
   if (existing && existing.kind === "task-resource") {
     const nextEntry: RightDockTaskArtifactEntry = {
       ...existing,
@@ -128,7 +133,8 @@ export function openInteractiveArtifactInRightDock(input: {
 }): string {
   const authority = input.authority ?? captureApiAuthority()
   const key = interactiveArtifactRightDockKey(input.sessionID, input.artifactID)
-  const existing = rightDockArtifacts().find((entry) => entry.key === key)
+  if (!isApiAuthorityCurrent(authority)) return ""
+  const existing = rightDockArtifacts().find((entry) => entry.key === key && rightDockArtifactOwnedBy(entry, input.directory))
   if (existing && existing.kind === "interactive") {
     const nextEntry: RightDockInteractiveArtifactEntry = {
       ...existing,

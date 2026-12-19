@@ -157,6 +157,19 @@
 - **主代理独立复核与验证证据**：
   - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
   - `packages/opencorvus` 8 组核心测试（`mcp-discovery`、`scoped-connection-owner-recovery`、`personal-preferences-and-welcome-suggestions`、`research-domain-incomplete-settlement`、`research-runtime-path-contract`、`office-spreadsheet-plan`、`layout-navigation`、`attached-context`）：**186 pass, 0 fail**（364 断言；Astra 另验证全套 72 项聚焦单测 342 断言通过）。
+  - 提交：`e879ce0ef`（32 files changed）。
+
+### Wave 8 验收记录（2026-12-20）
+
+- **交付范围（83 个代码/配置/测试文件 + 本方案记录，含修改 80 个、新增 3 个）**：
+  - **跨包契约统一（`R2D-P1-08`～`10` + `R2D-P2-08` + `R2D-P2-14`）**：`packages/sdk/js/src/project-path.ts` 复用 `@opencorvus-ai/util/entry-basename` 的 `classifyEntryBasename`（一致拒绝 `COM¹.txt`/`lpt².xlsx`/`COM³`）；新建 `packages/util/src/base64.ts` 导出宿主无关 UTF-8 `encodeBasicAuthHeader`，由 `packages/transport-protocol` 重新导出并统一接入 `packages/overlay/src/services/api-state.ts`、`packages/sdk/js/src/client.ts` 与 `packages/opencorvus/src/server/in-process-client.ts`（同步对齐服务端环境变量原值语义）；统一 `artifactReadLocatorKey()` 消费并移除无效重复 `catch`；修复 `packages/inspect-benchmark/src/opencorvus_inspect/adapter.py` `/mission` 双游标翻页（避免 >100 条 Mission 漏检误中止）；将 `packages/transport-protocol` 纳入 `knip.config.js` 与根目录 `package.json` `check:dead-code`。
+  - **Overlay P0 批量替换根治（`R2D-P0-01` + `R2D-P0-02`）**：`packages/overlay/src/services/workspace-search.ts` 与 `WorkspaceSearchPanel.tsx` 在弹出确认框前构造并冻结不可变 `WorkspaceReplacePlan`（深冻结查询参数、排除行集合、连接归属与每文件实际 `revision`/精确替换数），200 行预览截断时仍以完整文件真实总替换处数确认，执行阶段严格携带 `expectedRevision` 写入并在连接/目录/选择轮次变化时返回部分完成回执、并发修改返回 `409 conflict`。
+  - **Overlay P1/P2 路径、右栏关闭历史、浏览器预览、媒体与消息树收敛（`R2D-P1-01`～`06` + `R2D-P2-01`/`03`/`04`/`07`/`09`～`11`）**：`project-directory.ts`、`workspace-search.ts`、`workspace-search-filter.ts` 统一消费 `server-path.ts` 保留 POSIX 字面反斜杠；右栏关闭历史绑定连接版本与项目目录并在切换/退役时清理，交互产物快照按项目隔离；`BrowserPreviewPanel.tsx` 与 `main.tsx` 统一原生批注至聊天桥并以 `acceptedWebProbe` 消除导航期陈旧 URL/标题；`FileEditorPane.tsx` 补齐媒体读取取消、对象 URL 释放与 `Feedback` 错误展示；`tree-writer.ts` 同步清理零用量与删除消息元数据并消除 `O(C × M)` 重算；统一任务事件身份解析、修复链接取消焦点恢复与分屏拖动清理、替换文件/搜索手写 DTO 为生成 SDK 类型、清理孤立 CSS 规则与死导出。
+- **主代理独立复核与验证证据**：
+  - `bun run check:package-topology`：10 workspace packages 无依赖环、与 `bun.lock` 对齐；
+  - 共享包 `typecheck` 与定向测试全部通过：`util`（31/31）、`transport-protocol`（36/36）、`sdk/js`（17/17）、`plugin`（38/38）、`inspect-benchmark`（`.venv\Scripts\pytest.exe tests/test_mission_adapter.py` **7 passed**，Astra 另跑通全部 11 passed + Ruff）、`in-process-client` UTF-8 含中文/Emoji/尾随空格原值认证验证通过；
+  - Overlay 静态与非 UI 验证：`check:css-tokens`（14,445 references，287 全局令牌无环）、`check:i18n`（2 locales，5,371 top-level keys）、`typecheck` 零诊断、10 组定向单测 **180 pass, 0 fail**（417 断言；Astra 另验证全量非 UI 单测 852/852 及 `build` + `check:renderer-surface` 通过）；
+  - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x，隔离 `/ui/` 服务）双语浅/深色人工目检**：完整验证 `en-US` 浅色与 `zh-CN` 深色下的 201 行×2 处匹配（预览 400 → 确认框精确展示 **402** → 真实磁盘落盘 402/402、原词归 0）、`FileEditorPane` Markdown 预览与工具栏、`BrowserPreviewPanel` 渲染，9 张截图逐一人工审阅通过，控制台错误 0、页面异常 0、异常 HTTP 响应 0。
 
 ### Wave 9 验收记录（2026-12-20）
 

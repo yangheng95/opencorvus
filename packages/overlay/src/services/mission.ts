@@ -22,7 +22,6 @@ import type {
   MissionStatusResponse,
   MissionWakeData,
   MissionWakeResponse,
-  TaskStatusResponse,
 } from "@opencorvus-ai/sdk"
 import {
   TaskArchiveRequestBody,
@@ -39,44 +38,6 @@ import { downloadProjectArchive } from "./project-archive"
 import type { BoardSource } from "../store/board"
 import type { WorkLedgerStreamEvent } from "./sse"
 import { randomUUID } from "../utils/random-id"
-
-// ── Gateway statistics ──
-
-export interface MissionStatsRecentTask {
-  id: string
-  title: string
-  status: string
-  priority?: string
-  directory?: string
-  updated?: number
-}
-
-export interface MissionStats {
-  generatedAt: number
-  project: {
-    id: string
-    name?: string
-    worktree: string
-    directory: string
-  }
-  tasks: {
-    total: number
-    status: Record<string, number>
-    summary: unknown
-    recent: MissionStatsRecentTask[]
-  }
-  capabilities: {
-    total: number
-    queries: number
-    mutations: number
-  }
-  channelRuntime?: {
-    running: boolean
-    status: string
-    channels: string[]
-    detail?: string
-  }
-}
 
 // Mission wake — single endpoint that starts or resumes the Mission agent
 // session for one mission. The generated SDK body is the request contract;
@@ -152,24 +113,7 @@ export function missionBoardCounts(records: readonly MissionRecord[]): MissionBo
   )
 }
 
-export interface MissionPage {
-  records: MissionRecord[]
-  hasMore: boolean
-  cursor: { updated: number; sessionID: string } | null
-}
-
-export type TaskStatusDetail = TaskStatusResponse
 export type MissionStatusSnapshot = MissionStatusResponse
-
-export function missionPage(records: MissionRecord[], visibleLimit: number): MissionPage {
-  const visible = records.slice(0, visibleLimit)
-  const last = visible.at(-1)
-  return {
-    records: visible,
-    hasMore: records.length > visibleLimit,
-    cursor: last ? { updated: last.updated, sessionID: last.sessionID } : null,
-  }
-}
 
 export interface MissionActionTarget {
   authority?: ApiAuthority
@@ -194,25 +138,6 @@ export interface MissionStatusRequest {
   missionID: string
   directory: string
   signal?: AbortSignal
-}
-
-export interface TaskStatusRequest {
-  authority?: ApiAuthority
-  taskID: string
-  directory: string
-  signal?: AbortSignal
-}
-
-// ── API helpers ──
-
-export async function loadMissionStats(
-  opts: { directory?: string; limit?: number; signal?: AbortSignal; authority?: ApiAuthority } = {},
-): Promise<MissionStats> {
-  const params = new URLSearchParams()
-  if (opts.directory) params.set("directory", opts.directory)
-  if (typeof opts.limit === "number") params.set("limit", String(opts.limit))
-  const suffix = params.toString() ? `?${params.toString()}` : ""
-  return (await apiJson(`gateway/stats${suffix}`, { signal: opts.signal, authority: opts.authority })) as MissionStats
 }
 
 export async function loadMissions(
@@ -250,17 +175,6 @@ export async function loadMissionStatus(input: MissionStatusRequest): Promise<Mi
   if (!missionID || !directory) throw new Error("loadMissionStatus: missionID and directory are required")
   const params = new URLSearchParams({ directory })
   return await apiJson<MissionStatusResponse>(`mission/${encodeURIComponent(missionID)}/status?${params.toString()}`, {
-    authority: input.authority,
-    signal: input.signal,
-  })
-}
-
-export async function loadTaskStatus(input: TaskStatusRequest): Promise<TaskStatusDetail> {
-  const taskID = input.taskID.trim()
-  const directory = input.directory.trim()
-  if (!taskID || !directory) throw new Error("loadTaskStatus: taskID and directory are required")
-  const params = new URLSearchParams({ directory })
-  return await apiJson<TaskStatusResponse>(`task/${encodeURIComponent(taskID)}/status?${params.toString()}`, {
     authority: input.authority,
     signal: input.signal,
   })

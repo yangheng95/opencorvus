@@ -172,6 +172,9 @@ import {
   isRightDockTabVisible,
   openRightDockSplitTab,
   openRightDockTab,
+  clearClosedRightDockHistory,
+  closedTabScope,
+  ownsClosedRightDockTab,
   popClosedRightDockTab,
   reconcileRightDockForContextChange,
   recordClosedRightDockTab,
@@ -2221,10 +2224,12 @@ function openBlankBrowserTab(tabID = `browser:${randomUUID()}`): void {
 }
 
 function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClosedRightDockTab>[0] | undefined {
+  const scope = closedTabScope(activeDirectory())
   if (tab.panel === "file") {
     const target = fileTargetForTab(tab.id)
     if (!target || target.attachment) return undefined
     return {
+      ...scope,
       id: tab.id,
       panel: "file",
       title: fileTabDisplayTitles().get(tab.id) || filePathLabel(target.displayName || target.path),
@@ -2234,6 +2239,7 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
   if (tab.panel === "browser") {
     const url = untrack(browserPreviewTabUrls)[tab.id] || tab.initialUrl
     return {
+      ...scope,
       id: tab.id,
       panel: "browser",
       title: untrack(browserPreviewPageTitles)[tab.id] || url,
@@ -2244,6 +2250,7 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
     const runtime = terminalTabState(tab.id)
     const title = runtime?.title || tab.title
     return {
+      ...scope,
       id: tab.id,
       panel: "terminal",
       title,
@@ -2258,6 +2265,7 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
     const entry = rightDockArtifactByTabID(tab.id)
     if (!entry) return undefined
     return {
+      ...scope,
       id: tab.id,
       panel: "artifact",
       title: entry.title,
@@ -2265,6 +2273,7 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
     }
   }
   return {
+    ...scope,
     id: tab.id,
     panel: tab.panel,
     payload: { kind: "panel", panel: tab.panel },
@@ -2280,7 +2289,7 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
     await runUserNavigation("workspace.close-file", async () => {
       closed = await closeFileTab(tabID)
     })
-    if (closed && reopenRecord) recordClosedRightDockTab(reopenRecord)
+    if (closed && reopenRecord) recordClosedRightDockTab(reopenRecord, activeDirectory())
     return closed
   }
   const termState = tab.panel === "terminal" ? terminalTabState(tabID) : undefined
@@ -2309,7 +2318,7 @@ async function closeRightDockTab(tabID: string): Promise<boolean> {
       }).catch(() => undefined)
     }
   }
-  if (reopenRecord) recordClosedRightDockTab(reopenRecord)
+  if (reopenRecord) recordClosedRightDockTab(reopenRecord, activeDirectory())
   return true
 }
 
@@ -2320,12 +2329,13 @@ async function closeRightDockTabBatch(tabIDs: readonly string[]): Promise<void> 
 }
 
 function reopenLastClosedRightDockTab(): void {
-  const record = popClosedRightDockTab()
+  const record = popClosedRightDockTab(activeDirectory())
   if (!record) return
   const payload = record.payload
   if (payload.kind === "file") {
     const target = payload.target
     runUserNavigation("right-dock.reopen-file", async () => {
+      if (!ownsClosedRightDockTab(record, activeDirectory())) return
       if (target.sourceAbsolutePath) {
         await openSourceFileEditor(target.sourceAbsolutePath, { directory: target.directory }, target.range, target.displayName)
       } else {
@@ -3500,6 +3510,8 @@ function OverlayRoot() {
     ),
   )
 
+  createEffect(on(() => projectDirectoryKey(activeDirectory()), clearClosedRightDockHistory, { defer: true }))
+
   // Request invalidation also advances during same-source recovery. Retire the
   // reader only when its actual connection, conversation or directory changes.
   const subagentSelectionScope = createMemo(() => {
@@ -4495,11 +4507,6 @@ function OverlayRoot() {
                 onPageTitleChange={(title) =>
                   setBrowserPreviewPageTitles((current) => ({ ...current, browser: title }))
                 }
-                onCommentDraft={(text) => {
-                  const key = panelComposerDraftKey()
-                  const existing = composerDraftText(key)
-                  setComposerDraft(key, existing ? `${existing}\n\n${text}` : text)
-                }}
               />
             </div>
           </TabPanel>
@@ -4534,11 +4541,6 @@ function OverlayRoot() {
                       onCurrentUrlChange={(url) =>
                         setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: url }))
                       }
-                      onCommentDraft={(text) => {
-                        const key = panelComposerDraftKey()
-                        const existing = composerDraftText(key)
-                        setComposerDraft(key, existing ? `${existing}\n\n${text}` : text)
-                      }}
                     />
                   </div>
                 </TabPanel>

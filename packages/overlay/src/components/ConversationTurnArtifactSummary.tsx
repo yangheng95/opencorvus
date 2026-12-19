@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createResource, createSignal } from "solid-js"
 
+import { artifactReadLocatorKey, type ArtifactReadLocator as CanonicalArtifactReadLocator } from "@opencorvus-ai/plugin/artifact-read-locator-key"
 import { formatErrorDetails } from "../utils/error-details"
 import { loadTurnCatalog, turnDetail, type TurnReceipt, type TurnDetail, type ArtifactReadLocator } from "../services/conversation-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
@@ -28,7 +29,7 @@ type DeclaredOutputRow = {
 }
 
 function artifactIdentity(entry: Entry): string {
-  return `${entry.source}:${JSON.stringify(entry.locator)}`
+  return `${entry.source}:${artifactReadLocatorKey(entry.locator as CanonicalArtifactReadLocator)}`
 }
 
 function artifactTypeLabel(entry: Entry): string {

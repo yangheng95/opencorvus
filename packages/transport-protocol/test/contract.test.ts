@@ -16,6 +16,7 @@ import {
   WorkLedgerList,
   ToolFailureCause,
   base64ToUint8,
+  encodeBasicAuthHeader,
   conversationMessageDisplayStage,
   projectConversationAgentActivityPart,
   isConversationDisplayMessagePartType,
@@ -519,6 +520,10 @@ describe("native command validation", () => {
 })
 
 describe("base64 codec (audit F4)", () => {
+  test("Basic authentication uses UTF-8 for both components", () => {
+    expect(encodeBasicAuthHeader("样例", "é🌏")).toBe("Basic 5qC35L6LOsOp8J+Mjw==")
+  })
+
   test("round-trips empty Uint8Array", () => {
     const out = base64ToUint8(uint8ToBase64(new Uint8Array(0)))
     expect(out.length).toBe(0)

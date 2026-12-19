@@ -14,7 +14,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 
 import { apiJson, ApiError, serverSettledRequest } from "./api"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { settleArchiveState } from "./archive-state"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
 import { retireChatRequestProjection, setChatAttachments, messageStore } from "../store/messages"
@@ -554,30 +554,4 @@ export async function cancelTask(
     reason: input.reason,
   })
   if (isApiAuthorityCurrent(authority)) await loadBoard({ authority })
-}
-
-// ── Public: interruptTask ──
-
-/**
- * Interrupt an active task: abort any in-flight chat request, then cancel
- * the task via direct API. This is the unified "stop" operation.
- */
-export async function interruptTask(taskID: string): Promise<boolean> {
-  const authority = captureApiAuthority()
-  if (!taskID) return false
-  try {
-    await requestTaskCancellation({
-      authority,
-      taskID,
-      directory: taskOwningDirectory(taskID),
-      surface: "overlay.interrupt_task",
-      reason: "Operator interrupted the active task",
-    })
-    if (isApiAuthorityCurrent(authority)) await loadBoard({ authority })
-    return true
-  } catch (e) {
-    if (e instanceof ApiAuthorityChangedError) throw e
-    console.error("[interruptTask] failed", { error: String(e), taskID })
-    return false
-  }
 }

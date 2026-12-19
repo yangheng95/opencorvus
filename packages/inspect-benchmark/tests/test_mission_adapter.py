@@ -18,12 +18,13 @@ from opencorvus_inspect.adapter import (
 @pytest.mark.asyncio
 async def test_real_mission_endpoint_waits_past_first_child_completion() -> None:
     mission_reads = 0
+    first_pages = 0
     activities = 0
     wake: dict[str, Any] = {}
     ingress: list[str] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal mission_reads, activities
+        nonlocal mission_reads, activities, first_pages
         if request.method == "POST" and request.url.path == "/project/current/init-git":
             ingress.append("project.initGit")
             assert request.url.params["directory"] == "D:/bench"
@@ -34,6 +35,18 @@ async def test_real_mission_endpoint_waits_past_first_child_completion() -> None
             return httpx.Response(200, json={"missionID": "mission-1", "sessionID": "session-1"})
         if request.method == "GET" and request.url.path in {"/mission", "/mission/"}:
             assert request.url.params["directory"] == "D:/bench"
+            assert request.url.params["limit"] == "100"
+            if "cursorUpdated" not in request.url.params:
+                first_pages += 1
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"missionID": f"other-{i}", "sessionID": f"s-{i}", "updated": 500}
+                        for i in range(199, 99, -1)
+                    ],
+                )
+            assert request.url.params["cursorUpdated"] == "500"
+            assert request.url.params["cursorSessionID"] == "s-100"
             mission_reads += 1
             return httpx.Response(
                 200,
@@ -102,7 +115,7 @@ async def test_real_mission_endpoint_waits_past_first_child_completion() -> None
         )
     assert isinstance(result, MissionResult)
     assert ingress == ["project.initGit", "mission.wake"]
-    assert mission_reads == 3
+    assert first_pages == mission_reads == 3
     assert activities == 2
     assert result.metadata() == {
         "schema_version": 1,
@@ -138,30 +151,35 @@ async def test_blocked_mission_returns_the_real_terminal_receipt_and_failed_chil
                 200, json={"missionID": "mission-blocked", "sessionID": "session-blocked"}
             )
         if request.method == "GET" and request.url.path in {"/mission", "/mission/"}:
-            return httpx.Response(200, json=[{
-                "missionID": "mission-blocked",
-                "sessionID": "session-blocked",
-                "directory": "D:/bench",
-                "boardLane": "attention",
-                "interruptible": False,
-                "tasks": [
+            return httpx.Response(
+                200,
+                json=[
                     {
-                        "id": "task-blocked",
-                        "source": "mission",
-                        "activityStatus": "inactive",
-                        "cancellationStatus": "none",
+                        "missionID": "mission-blocked",
+                        "sessionID": "session-blocked",
+                        "directory": "D:/bench",
+                        "boardLane": "attention",
+                        "interruptible": False,
+                        "tasks": [
+                            {
+                                "id": "task-blocked",
+                                "source": "mission",
+                                "activityStatus": "inactive",
+                                "cancellationStatus": "none",
+                            }
+                        ],
+                        "outcome": {
+                            "kind": "blocked",
+                            "messageID": "message-blocked",
+                            "summary": (
+                                "The authorized portal handoff is complete; "
+                                "direct submission remains external."
+                            ),
+                            "unresolvedCriteria": ["Direct portal submission"],
+                        },
                     }
                 ],
-                "outcome": {
-                    "kind": "blocked",
-                    "messageID": "message-blocked",
-                    "summary": (
-                        "The authorized portal handoff is complete; "
-                        "direct submission remains external."
-                    ),
-                    "unresolvedCriteria": ["Direct portal submission"],
-                },
-            }])
+            )
         if request.method == "GET" and request.url.path == "/task/task-blocked":
             return httpx.Response(
                 200,
@@ -227,7 +245,9 @@ async def test_mission_completion_with_two_business_tasks_is_a_protocol_error() 
                         },
                     ],
                     "outcome": {
-                        "kind": "accepted", "messageID": "message-2", "summary": "Two Tasks",
+                        "kind": "accepted",
+                        "messageID": "message-2",
+                        "summary": "Two Tasks",
                     },
                 }
             ],
@@ -390,3 +410,24 @@ async def test_mission_waits_for_child_task_physical_quiescence_after_outcome() 
     assert reads == 3
     assert result.task_id == "task-q"
     assert result.completion == "Settled after child quiescence"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_mission_scan_reports_exhaustion_or_stalled_cursor(stalled: bool) -> None:
+    cursors = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        cursors.append(request.url.params.get("cursorSessionID"))
+        page = [
+            {"missionID": f"other-{i}", "sessionID": f"s-{i}", "updated": 123}
+            for i in range(199, 99, -1)
+        ]
+        return httpx.Response(200, json=page if stalled or len(cursors) == 1 else [])
+
+    config = AdapterConfig.resolve(base_url="http://opencorvus.test", project_dir="D:/bench")
+    async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
+        message = "cursor did not advance" if stalled else "current Mission missing; found 0"
+        with pytest.raises(OpenCorvusProtocolError, match=message):
+            await client._find_mission("missing")
+    assert cursors == [None, "s-100"]

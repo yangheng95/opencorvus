@@ -5,12 +5,12 @@ const health = { healthy: true, version: "owned", paths: { database: "/data/test
 const directory = "C:\\owned project\\中文"
 
 function environment(options: { retryEventOnce?: boolean } = {}) {
-  const requests: Array<{ url: string; method: string; body: Uint8Array; mime: string | null }> = []
+  const requests: Array<{ authorization: string | null; url: string; method: string; body: Uint8Array; mime: string | null }> = []
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(request) {
       const url = new URL(request.url)
-      requests.push({ url: request.url, method: request.method, body: new Uint8Array(await request.arrayBuffer()), mime: request.headers.get("content-type") })
+      requests.push({ authorization: request.headers.get("authorization"), url: request.url, method: request.method, body: new Uint8Array(await request.arrayBuffer()), mime: request.headers.get("content-type") })
       if (url.pathname.endsWith("/event")) {
         if (options.retryEventOnce && requests.length === 1) return new Response("Owned temporary event failure", { status: 503 })
         return new Response('data: {"type":"server.connected","properties":{}}\n\n', { headers: { "Content-Type": "text/event-stream" } })
@@ -22,6 +22,13 @@ function environment(options: { retryEventOnce?: boolean } = {}) {
   })
   return { requests, origin: server.url.origin, [Symbol.dispose]() { server.stop(true) } }
 }
+
+test("client sends the UTF-8 Basic credentials on the HTTP request", async () => {
+  using env = environment()
+  const sdk = createOpenCorvusClient({ baseUrl: env.origin, username: "样例", password: "é🌏" })
+  await sdk.global.health()
+  expect(env.requests[0]?.authorization).toBe("Basic 5qC35L6LOsOp8J+Mjw==")
+})
 
 test("SSE reconnect applies the same logical project directory to the next request", async () => {
   using env = environment({ retryEventOnce: true })

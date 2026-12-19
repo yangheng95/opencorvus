@@ -4,7 +4,6 @@ import {
   loadTaskBrowserPreviewEvidenceCaptureObjectUrl,
   probeWebEmbedTarget,
   type BrowserPreviewEvidence,
-  type BrowserPreviewViewport,
   type BrowserPreviewViewportID,
   type WebEmbedProbeResult,
 } from "../services/browser-preview"
@@ -44,7 +43,7 @@ import { t } from "../utils/i18n"
 import { nativeOpen } from "../utils/native"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { formatErrorDetails } from "../utils/error-details"
-import { formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { documentChatTarget, formatBrowserUrlForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { BrowserLiveCanvas, BrowserLiveChrome, createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
 import { BrowserExtensionCard, createBrowserExtensionMonitor, refreshBrowserExtensionTabs } from "./BrowserExtensionCard"
 import { browserExtensionTabs } from "../utils/browser-extension"
@@ -177,7 +176,6 @@ export interface BrowserPreviewPanelProps {
   taskID: () => string | undefined
   targetRead?: TaskBrowserPreviewRead
   registerController?: (controller: BrowserPreviewPanelController) => () => void
-  onCommentDraft?: (text: string) => void
   onPageTitleChange?: (title: string) => void
   onCurrentUrlChange?: (url: string) => void
 }
@@ -212,7 +210,9 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   // sync. Zoom must not be pushed before this or Rust rejects the command with
   // "browser preview webview is not mounted".
   const [nativePreviewMounted, setNativePreviewMounted] = createSignal(false)
-  const [nodeSelectionEnabled, setNodeSelectionEnabled] = createSignal(false)
+  const [annotationTarget, setAnnotationTarget] = createSignal<string>()
+  const nodeSelectionEnabled = () => annotationTarget() !== undefined
+  const startNodeSelection = () => setAnnotationTarget(documentChatTarget())
   // User-driven page-content zoom (browser-style Ctrl +/-). Multiplied by the
   // viewport-fit base zoom to produce the WebView2 ZoomFactor we push to Rust.
   const [zoomFactor, setZoomFactor] = createSignal(1)
@@ -532,34 +532,43 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         authority: captureApiAuthority(),
       }
     },
-    async (scope): Promise<WebEmbedProbeResult> => {
+    async (scope) => {
       webProbeAbort?.abort()
       const controller = new AbortController()
       webProbeAbort = controller
       try {
-        return await probeWebEmbedTarget({
+        const probe = await probeWebEmbedTarget({
           url: scope.url,
           viewerOrigin: scope.viewerOrigin,
           authority: scope.authority,
           signal: controller.signal,
         })
+        return { scope, probe }
       } catch (error) {
-        if (controller.signal.aborted) throw error
-        return {
+        if (controller.signal.aborted) return
+        const probe: WebEmbedProbeResult = {
           url: scope.url,
           finalUrl: scope.url,
           embeddable: false,
           blockReason: "unreachable",
           detail: browserPreviewErrorMessage(error),
         }
+        return { scope, probe }
       } finally {
         if (webProbeAbort === controller) webProbeAbort = undefined
       }
     },
   )
   onCleanup(() => webProbeAbort?.abort())
+  const acceptedWebProbe = createMemo(() => {
+    if (isLive() || webProbeResult.loading) return
+    const result = webProbeResult()
+    if (!result || result.scope.url !== activeWebPreviewUrl() || result.scope.nonce !== webPreviewNonce() ||
+      !isApiAuthorityCurrent(result.scope.authority)) return
+    return result.probe
+  })
   const webCardUrlCopy = createClipboardCopy({
-    text: () => webProbeResult()?.finalUrl || activeWebPreviewUrl(),
+    text: () => acceptedWebProbe()?.finalUrl || activeWebPreviewUrl(),
     label: () => t("browser_preview.web.copy_url"),
     diagnosticID: "browser-preview-copy-url",
   })
@@ -738,8 +747,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     const scope = nativePreviewScope()
     if (scope) return { kind: "native-preview", scope }
     if (webEmbedHostMode() && activeWebPreviewUrl()) {
-      if (webProbeResult.loading) return { kind: "web-loading" }
-      const probe = webProbeResult()
+      const probe = acceptedWebProbe()
       if (probe) {
         return probe.embeddable ? { kind: "web-iframe", probe } : { kind: "web-card", probe }
       }
@@ -995,13 +1003,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     return details.join("\n")
   }
 
-  // Applies a comment authored inside the injected guest panel: build the
-  // composer draft, notify the parent, and reset selection state so the live
-  // preview keeps running.
   const applyGuestNodeComment = (selection: BrowserPreviewNativeSelection, comment: string) => {
+    const target = annotationTarget()
     const trimmed = comment.trim()
-    if (!trimmed) return
-    props.onCommentDraft?.(buildNodeCommentDraft(selection, trimmed))
+    if (target !== undefined && trimmed) sendContextToChat(buildNodeCommentDraft(selection, trimmed), target)
     clearNodeSelection()
   }
 
@@ -1224,7 +1229,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
   const clearNodeSelection = (_reportNativeDisableError = false) => {
     const lease = currentNativeLease()
-    setNodeSelectionEnabled(false)
+    setAnnotationTarget(undefined)
     disableNativeSelection(lease)
   }
 
@@ -1437,12 +1442,12 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   // actively editing it. Prefer the live native webview URL (post-redirect
   // reality) when the surface is mounted; otherwise use the Web preview URL or
   // the resolved backend target URL.
-  const pageTitle = () => isLive() ? live.current()?.title || "" : nativeCurrentPage()?.title || webProbeResult()?.title || ""
+  const pageTitle = () => isLive() ? live.current()?.title || "" : nativeCurrentPage()?.title || acceptedWebProbe()?.title || ""
   const displayedAddress = createMemo(
     () => isLive() ? live.current()?.url || "" :
       nativeCurrentPage()?.url ||
       manualNavigationRequest()?.url ||
-      (webEmbedHostMode() ? webProbeResult()?.finalUrl || webPreviewUrl() : "") ||
+      (webEmbedHostMode() ? acceptedWebProbe()?.finalUrl || webPreviewUrl() : "") ||
       targetUrl() ||
       "",
   )
@@ -1469,7 +1474,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
       return
     }
     if (webEmbedHostMode()) {
-      const probe = webProbeResult()
+      const probe = acceptedWebProbe()
       const url = probe?.finalUrl || activeWebPreviewUrl()
       const syntheticPage = probe?.title ? { url, title: probe.title, interactionReady: false, annotationRequested: false } : undefined
       props.onPageTitleChange?.(browserPreviewTabTitle(syntheticPage, url))
@@ -1497,7 +1502,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         {
           success: (page, owner) => {
             if (disposed || !page || !requestOwnerIsCurrent(lease, owner)) return
-            if (page.annotationRequested && !nodeSelectionEnabled()) setNodeSelectionEnabled(true)
+            if (page.annotationRequested && !nodeSelectionEnabled()) startNodeSelection()
             if (!page.interactionReady && !nodeSelectionEnabled()) pushNativePreviewInteractionContext()
             const current = nativeCurrentPage()
             if (current?.url !== page.url || current.title !== page.title) {
@@ -1731,7 +1736,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                 ? adjustZoom(BROWSER_PREVIEW_ZOOM_STEP)
                 : adjustWebZoom(WEB_EMBED_ZOOM_STEP),
             "copy-url": () => void chromeUrlCopy.copy(),
-            "select-element": () => setNodeSelectionEnabled((enabled) => !enabled),
+            "select-element": () => nodeSelectionEnabled() ? clearNodeSelection() : startNodeSelection(),
           }
           const action = actions[itemID]
           if (!action) throw new Error(`Unknown Browser menu action: ${itemID}`)
@@ -1902,12 +1907,10 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
           success: (selectionResult, owner) => {
             if (cancelled || !requestOwnerIsCurrent(lease, owner)) return
             if (selectionResult.kind === "comment") {
-              setNodeSelectionEnabled(false)
               applyGuestNodeComment(selectionResult.selection, selectionResult.comment)
               return
             }
             if (selectionResult.kind === "canceled") {
-              setNodeSelectionEnabled(false)
               clearNodeSelection()
               return
             }
@@ -2454,7 +2457,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </div>
           </Match>
           <Match when={stageKind() === "web-iframe"}>
-            <Show when={webProbeResult()}>
+            <Show when={acceptedWebProbe()}>
               {(probe) => {
                 const zoomed = () => webZoomFactor() !== 1
                 return (
@@ -2495,7 +2498,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </Show>
           </Match>
           <Match when={stageKind() === "web-card"}>
-            <Show when={webProbeResult()}>
+            <Show when={acceptedWebProbe()}>
               {(probe) => {
                 const isUnreachable = () => probe().blockReason === "unreachable"
                 const hostLabel = () => {

@@ -119,7 +119,7 @@ export function InteractiveArtifactPart(props: { part: unknown; inRightDock?: bo
   }
   const pinnedTabID = createMemo(() => {
     const current = source()
-    return current ? pinnedInteractiveArtifactTabID(current.sessionID, current.artifactID) : undefined
+    return current ? pinnedInteractiveArtifactTabID(current.sessionID, current.artifactID, current.directory) : undefined
   })
   const openInRightDock = () => {
     const current = source()

@@ -82,16 +82,25 @@ describe("right-dock artifact store", () => {
         title: "Sales Dashboard",
         part: { type: "interactive-artifact", sessionID: "ses_1", artifactID: "art_1" },
       })
-      expect(pinnedInteractiveArtifactTabID("ses_1", "art_1")).toBe(tabID)
-      expect(pinnedInteractiveArtifactTabID("ses_1", "art_other")).toBeUndefined()
+      expect(pinnedInteractiveArtifactTabID("ses_1", "art_1", "/repo")).toBe(tabID)
 
       focusRightDockArtifactTab(tabID)
       expect(opened).toEqual([tabID, tabID])
 
       removeRightDockArtifactTab(tabID)
-      expect(pinnedInteractiveArtifactTabID("ses_1", "art_1")).toBeUndefined()
+      expect(rightDockArtifacts()).toEqual([])
     } finally {
       unregister()
     }
   })
+})
+
+test("interactive snapshots with identical session and artifact IDs belong to their own projects", () => {
+  for (const directory of ["/repo/a", "/repo/b"]) {
+    openInteractiveArtifactInRightDock({
+      directory, sessionID: "session", artifactID: "chart", title: "Chart", part: { directory },
+    })
+  }
+  expect(rightDockArtifacts().map((entry) => entry.kind === "interactive" && entry.part))
+    .toEqual([{ directory: "/repo/a" }, { directory: "/repo/b" }])
 })

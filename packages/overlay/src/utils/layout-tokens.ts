@@ -58,10 +58,6 @@ export function layoutTokenPx(name: string): number {
   return createLayoutTokenResolver().tokenPx(name)
 }
 
-export function layoutTokenNumber(name: string): number {
-  return createLayoutTokenResolver().tokenNumber(name)
-}
-
 function resolveProbeWidth(signature: string, cacheKey: string, width: string): number {
   const cached = layoutTokenCache.get(cacheKey)
   if (cached?.signature === signature) return cached.value

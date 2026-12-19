@@ -12,7 +12,6 @@
 // conversation.
 
 import {
-  WorkLedgerActionEvent,
   WorkLedgerEvent,
 } from "@opencorvus-ai/transport-protocol"
 import { messageStore, setSseStatus, type SseConnectionStatus } from "../store/messages"
@@ -52,7 +51,6 @@ let sseHandle: StreamHandle | null = null
 let selectedStreamRetry: { timer: ReturnType<typeof setTimeout>; run: () => void } | undefined
 let sseWatchdogTimer: ReturnType<typeof setTimeout> | null = null
 let sseTaskID = ""
-let sseSource: BoardSource | null = null
 let selectedTaskStreamGeneration = 0
 
 // audit-2026-04-29 W2-V10 — reconnect tick extracted so the regression
@@ -360,7 +358,6 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
   const streamGeneration = ++selectedTaskStreamGeneration
   const owns = () => isApiAuthorityCurrent(authority) && streamGeneration === selectedTaskStreamGeneration
   setSseStatus(options.connectionStatus ?? "connecting")
-  sseSource = source
   const taskID = source.kind === "task" ? source.id : ""
   sseTaskID = taskID
   const replayLive = options.replayLive !== false
@@ -399,14 +396,12 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
     if (!isApiAuthorityCurrent(authority)) {
       sseHandle = null
       sseTaskID = ""
-      sseSource = null
       return
     }
     pauseSelectedTaskSseStreamActivity(taskID)
     setSseStatus(liveReplayExpiredClose ? "connecting" : failureStatus())
     sseHandle = null
     sseTaskID = ""
-    sseSource = null
     if (source.kind === "session") {
       scheduleSelectedStreamRetry(() => {
         performSessionSseReconnect({
@@ -544,7 +539,6 @@ function disposeSelectedStream() {
   pauseSelectedTaskSseStreamActivity(taskID)
   sseHandle = null
   sseTaskID = ""
-  sseSource = null
   if (handle) handle.close("consumer-dispose")
 }
 
@@ -557,10 +551,6 @@ export function stopSSE() {
 let workLedgerStream: { handle: StreamHandle; authority: ApiAuthority } | null = null
 let workLedgerRetryTimer: any = null
 export type WorkLedgerStreamEvent = Exclude<WorkLedgerEvent, { type: "mailbox.changed" | "work-ledger.heartbeat" }>
-
-export function parseWorkLedgerStreamEvent(value: unknown): WorkLedgerStreamEvent {
-  return WorkLedgerActionEvent.parse(value)
-}
 
 const workLedgerChangeHandlers = new Set<(event: WorkLedgerStreamEvent) => void>()
 const mailboxChangeHandlers = new Set<() => void>()

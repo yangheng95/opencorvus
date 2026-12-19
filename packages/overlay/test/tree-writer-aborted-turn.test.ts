@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { cardTreeStore } from "../src/store/card-tree"
-import { applyEvent, hydrateConversationView, ingestPersistedConversationMessage, resetWriter } from "../src/services/tree-writer"
+import { applyEvent, deferConversationTreeProjection, hydrateConversationView, ingestPersistedConversationMessage, resetWriter } from "../src/services/tree-writer"
 import { loadLocale } from "../src/utils/i18n"
 
 beforeAll(async () => {
@@ -330,4 +330,32 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
       }),
     ])
   })
+})
+
+test("recomputes a shared card after zero usage, message deletion and ID reuse", () => {
+  resetWriter({ cause: "test-metadata" })
+  const answer = resumedAssistantMessage()
+  const first = { ...answer.info, tokens: { input: 10, output: 3 }, cost: 1 }
+  const id = "msg_0005_step"
+  const created = first.time.created + 5
+  const step = {
+    ...first, id, time: { created }, orderKey: msgOrderKey(created, id),
+    tokens: { input: 20, output: 4 }, cost: 2, modelID: "second",
+  }
+  const card = () => Object.values(cardTreeStore.cards).find((item) => item.messageID === first.id)!
+  deferConversationTreeProjection(() => {
+    ingestPersistedConversationMessage(userMessage(USER_2_ID, first.time.created - 20, "p1", "Question"))
+    ingestPersistedConversationMessage({ info: first, parts: answer.parts })
+    ingestPersistedConversationMessage({ info: step, parts: [] })
+  })
+  expect(card().usage).toMatchObject({ totalTokens: 37, costUSD: 3 })
+  const zero = { ...step, tokens: { input: 0, output: 0 }, cost: 0 }
+  applyEvent({ type: "message.updated", orderKey: step.orderKey, properties: { info: zero } })
+  expect(card()).toMatchObject({ usage: { totalTokens: 13, costUSD: 1 }, contextTokens: 10 })
+  applyEvent({ type: "message.updated", orderKey: step.orderKey, properties: { info: step } })
+  expect(card().usage?.totalTokens).toBe(37)
+  applyEvent({ type: "message.removed", properties: { sessionID: SESSION_ID, messageID: id } })
+  expect(card()).toMatchObject({ usage: { totalTokens: 13 }, model: { modelID: first.modelID } })
+  ingestPersistedConversationMessage({ info: { ...zero, modelID: first.modelID }, parts: [] })
+  expect(card()).toMatchObject({ usage: { totalTokens: 13 }, model: { modelID: first.modelID } })
 })

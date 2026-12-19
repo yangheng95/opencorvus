@@ -1,4 +1,4 @@
-import { joinServerBaseUrl, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import { encodeBasicAuthHeader, joinServerBaseUrl, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import { DEFAULT_SERVER } from "./default-server"
 import type { StreamCloseInfo, TransportResponse } from "./host-transport"
 import { batch, createSignal, untrack } from "solid-js"
@@ -206,7 +206,7 @@ export function apiUrl(path: string, baseUrl = serverUrl): string {
 export function apiHeaders(): Record<string, string> {
   const headers: Record<string, string> = { Accept: "application/json" }
   if (authCredentials.password) {
-    headers.Authorization = `Basic ${btoa(`${authCredentials.username}:${authCredentials.password}`)}`
+    headers.Authorization = encodeBasicAuthHeader(authCredentials.username, authCredentials.password)
   }
   return headers
 }

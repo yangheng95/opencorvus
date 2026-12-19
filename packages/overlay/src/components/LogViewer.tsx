@@ -1,12 +1,5 @@
-// ── LogViewer Component ──
-// Full-featured log viewer dialog that merges overlay client logs, server logs,
-// and pipeline newline-delimited JSON (NDJSON) events. Ports renderLogViewer / renderNdjsonLogPanel /
-// renderLogEntryDetail / logViewerEntries ( lines 10947–11155) and all
-// supporting helpers (parseServerLogLine, stringifyLogValue, etc., lines
-// 10795–10926).
-
+// Merge the overlay log with the current server log.
 import { createEffect, createSignal, createMemo, For, on, onCleanup, Show } from "solid-js"
-import type { JSX } from "solid-js"
 import { VList, type VListHandle } from "virtua/solid"
 import { appStore, setAppStore, filteredLogEntries } from "../store/app"
 import type { LogEntry, LogLevel, LogSource } from "../store/app"
@@ -21,7 +14,7 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { SelectControl } from "./ui/SelectControl"
 import { SearchField } from "./ui/SearchField"
-import { fmtElapsed, formatLogText, logDetailFields, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog, stringifyLogValue } from "../utils/log"
+import { formatLogText, logDetailFields, matchesLogEntrySearch, parseServerLogLine, readServerRequestLog, stringifyLogValue } from "../utils/log"
 import { createLogTimestampFormatter, orderLogEntries } from "../utils/log-clock"
 import { copyText } from "../services/clipboard"
 import { formatErrorDetails } from "../utils/error-details"
@@ -81,7 +74,6 @@ function logPreviewValue(value: unknown): string {
 const LOG_SOURCE_KEYS = {
   overlay: "log.source_overlay",
   server: "log.source_server",
-  pipeline: "log.source_pipeline",
 } satisfies Record<LogSource, string>
 
 function logSourceLabel(source: LogSource): string {
@@ -103,7 +95,6 @@ function requestLogSummary(entry: LogEntry): string | undefined {
 function buildLogEntries(
   serverLogLines: readonly string[],
   overlayEntries: LogEntry[],
-  ndjsonEvents: any[],
   filterLevel: LogLevel,
 ): LogEntry[] {
   const levelOrder: Record<string, number> = {
@@ -126,44 +117,7 @@ function buildLogEntries(
     })
     .filter((e) => (levelOrder[e.level] ?? 0) >= threshold)
 
-  // Pipeline NDJSON events
-  const pipelineLines: LogEntry[] = (Array.isArray(ndjsonEvents) ? ndjsonEvents : [])
-    .filter((ev) => ev.kind !== "tool_delta")
-    .flatMap((ev) => {
-      const level: LogLevel = ev.kind === "error" ? "error" : "info"
-      if ((levelOrder[level] ?? 0) < threshold) return []
-      const stage = ev.stage || ""
-      const kind = ev.kind || ""
-      const toolName = ev.toolName || ""
-      const summary = ev.summary || ev.text || ""
-      const parts: string[] = []
-      if (kind === "tool_call" && toolName) parts.push(`→ ${toolName}`)
-      else if (kind === "tool_result" && toolName) parts.push(`← ${toolName}`)
-      else if (kind === "status") parts.push(summary)
-      else if (kind === "message_delta") parts.push("[text delta]")
-      if (kind !== "status" && summary) {
-        parts.push(summary.length > 150 ? summary.slice(0, 150) + "…" : summary)
-      }
-      const elapsed = typeof ev.elapsed_ms === "number" ? fmtElapsed(ev.elapsed_ms) : ""
-      return [
-        {
-          level,
-          ts: ev.at || "",
-          service: stage,
-          delta: elapsed,
-          message: parts.join(" "),
-          fields: {
-            kind,
-            ...(toolName ? { tool: toolName } : {}),
-            ...(ev.status ? { status: ev.status } : {}),
-          },
-          raw: "",
-          source: "pipeline" as LogSource,
-        },
-      ]
-    })
-
-  return orderLogEntries([...serverLines, ...pipelineLines, ...overlayEntries])
+  return orderLogEntries([...serverLines, ...overlayEntries])
 }
 
 // ── LogEntryDetail subcomponent ──
@@ -248,11 +202,6 @@ function LogLine(props: { entry: LogEntry; timestamp: string }) {
 // ── LogViewer component props ──
 
 export interface LogViewerProps {
-  /**
-   * NDJSON pipeline events array. Pass the live ndjsonEvents array from the
-   * or an empty array.
-   */
-  ndjsonEvents?: any[]
   /** Whether the dialog is open. */
   open?: boolean
   onClose?: () => void
@@ -286,7 +235,7 @@ export function LogViewer(props: LogViewerProps) {
 
   // Current level-qualified records, independent of the local search query.
   const loadedEntries = createMemo(() =>
-    buildLogEntries(currentServerLog()?.lines ?? [], filteredLogEntries(), props.ndjsonEvents ?? [], appStore.logFilterLevel),
+    buildLogEntries(currentServerLog()?.lines ?? [], filteredLogEntries(), appStore.logFilterLevel),
   )
 
   const entries = createMemo(() => {

@@ -1,6 +1,8 @@
 import { batch, createSignal } from "solid-js"
 import type { FileEditorTarget } from "../services/file-workbench"
-import type { RightDockArtifactEntry } from "../services/right-dock-artifact"
+import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../services/api-state"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { rightDockArtifactOwnedBy, type RightDockArtifactEntry } from "../services/right-dock-artifact"
 import { setRsiDockOpenState } from "./rsi-dock"
 
 export type RightDockPanel =
@@ -39,6 +41,8 @@ export type RightDockReopenPayload =
   | { kind: "artifact"; entry: RightDockArtifactEntry }
 
 export interface RightDockClosedTabRecord {
+  authorityRevision: number
+  directory: string
   id: string
   panel: RightDockPanel
   title?: string
@@ -282,18 +286,36 @@ export function selectRightDockTabByIndex(index: number): string | null {
   return target.id
 }
 
-export function recordClosedRightDockTab(record: Omit<RightDockClosedTabRecord, "closedAt">): void {
+export function closedTabScope(directory: string) {
+  return { authorityRevision: captureApiAuthority().revision, directory: projectDirectoryKey(directory) }
+}
+
+export function ownsClosedRightDockTab(record: Omit<RightDockClosedTabRecord, "closedAt">, directory: string): boolean {
+  const scope = closedTabScope(directory)
+  if (record.authorityRevision !== scope.authorityRevision || record.directory !== scope.directory) return false
+  const { payload } = record
+  if (payload.kind === "artifact") return rightDockArtifactOwnedBy(payload.entry, directory)
+  if (payload.kind === "file") {
+    const { target } = payload
+    return projectDirectoryKey(target.directory) === scope.directory &&
+      (!target.authority || isApiAuthorityCurrent(target.authority))
+  }
+  return true
+}
+
+export function recordClosedRightDockTab(record: Omit<RightDockClosedTabRecord, "closedAt">, directory: string): void {
+  if (!ownsClosedRightDockTab(record, directory)) return
   const next: RightDockClosedTabRecord = { ...record, closedAt: Date.now() }
   setRightDockClosedHistory((current) => [next, ...current].slice(0, MAX_CLOSED_TAB_HISTORY))
 }
 
-export function popClosedRightDockTab(): RightDockClosedTabRecord | undefined {
-  const current = rightDockClosedHistory()
-  if (current.length === 0) return undefined
-  const [latest, ...rest] = current
+export function popClosedRightDockTab(directory: string): RightDockClosedTabRecord | undefined {
+  const [latest, ...rest] = rightDockClosedHistory().filter((record) => ownsClosedRightDockTab(record, directory))
   setRightDockClosedHistory(rest)
   return latest
 }
+
+onAuthChange(clearClosedRightDockHistory)
 
 export function clearClosedRightDockHistory(): void {
   setRightDockClosedHistory([])
@@ -442,6 +464,7 @@ export function reconcileRightDockForContextChange(options: {
   scope: "same-project" | "project-changed"
   retainProjectFiles?: boolean
 }): RightDockTab[] {
+  if (options.scope === "project-changed") clearClosedRightDockHistory()
   const removed = removeRightDockTabs(
     (tab) => !shouldRetainRightDockTab(tab, options.scope, options.retainProjectFiles),
   )

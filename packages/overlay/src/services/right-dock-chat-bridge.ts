@@ -44,9 +44,8 @@ export interface DiffLineCommentChatInput {
 
 export interface WorkspaceSearchSummaryChatInput {
   query: string
-  totalMatches: number
   fileCount: number
-  matches: readonly { path: string; lineNumber: number; lineText: string }[]
+  matches: readonly { path: string; lineNumber: number; lineText: string; matchCount: number }[]
 }
 
 export interface BrowserUrlChatInput {
@@ -305,13 +304,15 @@ export function formatWorkspaceSearchResultsForChat(input: WorkspaceSearchSummar
   const cap = 25
   const shown = input.matches.slice(0, cap)
   const lines = shown.map((item) => {
-    const cleanPath = item.path.replace(/\\/g, "/").trim()
+    const cleanPath = item.path.replace(/[`\r\n]/g, encodeURI)
     const snippet = item.lineText.replace(/\r?\n$/, "").trim()
     return `- \`${cleanPath}:${item.lineNumber}\` — ${snippet}`
   })
-  const overflow =
-    input.totalMatches > shown.length ? `\n… (${input.totalMatches - shown.length} more matches)` : ""
-  return `Workspace search for \`${query}\` (${input.totalMatches} matches across ${input.fileCount} files):\n${lines.join("\n")}${overflow}`
+  const totalMatches = input.matches.reduce((sum, item) => sum + item.matchCount, 0)
+  const remaining = input.matches.slice(cap).reduce((sum, item) => sum + item.matchCount, 0)
+  const overflow = remaining > 0 ? `\n… (${remaining} more matches)` : ""
+  const fileLabel = input.fileCount === 1 ? "file" : "files"
+  return `Workspace search for \`${query}\` (${totalMatches} matches across ${input.fileCount} ${fileLabel}):\n${lines.join("\n")}${overflow}`
 }
 
 export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {

@@ -60,7 +60,6 @@ import { loadConfigInfo } from "./config-load"
 import { stopSSE } from "./sse"
 import { refreshProjectMemory } from "./project-memory"
 import { activeProjectDirectory, restoreWorkspaceDirectory, setProjectDirectoryContext } from "./project-directory"
-import { directoryScopedPath } from "./task-path"
 import { cancelConversationReplay, resetConversationProjection } from "./conversation"
 import { clearBrowserPreviewRevisionCursors } from "./browser-preview"
 import { restoreDraftComposerModel } from "./composer-model"
@@ -108,9 +107,6 @@ export interface EnterEmptyWorkspaceOptions {
   restoreDirectory?: boolean
 }
 
-// ── Module-level task sequence ──
-
-let tasksSeq = 0
 interface GlobalComposerProjectAllocation {
   authority: ApiAuthority
   originEpoch: number
@@ -122,88 +118,10 @@ interface GlobalComposerProjectAllocation {
 }
 let globalComposerProjectAllocation: GlobalComposerProjectAllocation | null = null
 
-// ── Internal: schedule-board timer (
-// These timers are held here so clearWorkspaceRuntime can cancel them.
-
-let boardKickTimer: ReturnType<typeof setTimeout> | null = null
-let tasksKickTimer: ReturnType<typeof setTimeout> | null = null
-
-export function setBoardKickTimer(timer: ReturnType<typeof setTimeout> | null): void {
-  boardKickTimer = timer
-}
-
-export function setTasksKickTimer(timer: ReturnType<typeof setTimeout> | null): void {
-  tasksKickTimer = timer
-}
-
-export function getBoardKickTimer(): ReturnType<typeof setTimeout> | null {
-  return boardKickTimer
-}
-
-export function getTasksKickTimer(): ReturnType<typeof setTimeout> | null {
-  return tasksKickTimer
-}
-
-// ── workspaceMode ──
-
-/**
- * Compute the current workspace mode based on reactive store state.
- * - "offline" — not connected to the server
- * - "task" — a task is selected
- * - "empty" — connected but no task selected
- * Mirrors workspace.js workspaceMode.
- */
 export function workspaceMode(): WorkspaceMode {
-  if (!activeTaskID() && !boardStore.board) {
-    // Check app connection state — treat no-board as offline proxy
-    // Real connected flag lives in appStore, but workspace.js keyed off
-    // state.connected. We approximate using boardStore + presence of data.
-    // Callers that need a precise offline check should read appStore.connected
-    // directly.
-  }
-  // Use the selected task source as the primary signal
-  if (activeTaskID()) return "task"
-  return "empty"
+  return activeTaskID() ? "task" : "empty"
 }
 
-/**
- * Compute the workspace mode with an explicit connected flag.
- * Mirrors workspace.js workspaceMode more precisely when the caller can
- * supply the connection status.
- */
-export function workspaceModeWithConnection(connected: boolean): WorkspaceMode {
-  if (!connected) return "offline"
-  if (activeTaskID()) return "task"
-  return "empty"
-}
-
-// ── hasWorkspaceSelection ──
-
-/**
- * Returns true when a task is currently selected.
- * Mirrors workspace.js hasWorkspaceSelection.
- */
-export function hasWorkspaceSelection(): boolean {
-  return !!activeTaskID()
-}
-
-// ── enterSessionWorkspace ──
-
-/**
- * Session workspaces are no longer supported by the overlay.
- * Throws unconditionally, mirroring workspace.js.
- */
-export function enterSessionWorkspace(): never {
-  throw new Error("Overlay no longer supports session workspaces")
-}
-
-// ── clearWorkspaceRuntime ──
-
-/**
- * Clear all volatile runtime state associated with the current workspace
- * (board, messages, runtime events, pending timers).
- * Increments workspaceEpoch so any in-flight requests can detect staleness.
- */
 function clearConversationRuntime(cause: string): void {
   retireChatRequestProjection()
   setChatAttachments([])
@@ -218,18 +136,6 @@ export function clearWorkspaceRuntime(): void {
 
   batch(() => {
     clearConversationRuntime("empty-workspace")
-
-    // Cancel pending board/task schedule timers
-    if (boardKickTimer !== null) {
-      clearTimeout(boardKickTimer)
-      boardKickTimer = null
-    }
-    if (tasksKickTimer !== null) {
-      clearTimeout(tasksKickTimer)
-      tasksKickTimer = null
-    }
-
-    tasksSeq += 1
 
     // Clear Solid board store
     setBoardStore({
@@ -276,7 +182,6 @@ export function clearProjectScopeData(): void {
     providerCatalog: null,
     providerAuth: null,
     providerLoadIssues: [],
-    providerTest: null,
     channelCatalog: null,
     skills: [],
     skillInventoryScope: null,
@@ -749,18 +654,6 @@ export function enterEmptyWorkspace(options: EnterEmptyWorkspaceOptions = {}): v
   })
 }
 
-// ── Epoch / sequence accessors ──
-
-/** Returns the current workspace epoch (incremented on every runtime clear). */
-export function getWorkspaceEpoch(): number {
-  return settingsStore.workspaceEpoch
-}
-
-/** Returns the current tasks sequence number (incremented on every runtime clear). */
-export function getTasksSeq(): number {
-  return tasksSeq
-}
-
 /** Produce a user-facing error message: translated key + error summary (with cause, without JS stack frames). */
 function errorText(key: string, error: unknown): string {
   const detail = formatErrorSummary(error)
@@ -850,20 +743,6 @@ export async function chooseWorkspaceDirectory(options: {
     okLabel: options.okLabel,
   })
   return result.confirmed ? checkedDirectory : ""
-}
-
-/** Open a native multi-file picker. Returns the array of selected paths. */
-export async function pickFiles(start?: string): Promise<string[]> {
-  const result = await getHostTransport().native({
-    kind: "workspace.pickFiles",
-    start,
-    multiple: true,
-  })
-  if (result === null || result === undefined) return []
-  if (!Array.isArray(result) || result.some((item) => typeof item !== "string")) {
-    throw new Error("workspace.pickFiles returned a non-string-array payload")
-  }
-  return result
 }
 
 // ── Directory helper functions ──
@@ -1055,7 +934,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const owns = () => ownsWorkspaceSelection(options.selectionEpoch) && isApiAuthorityCurrent(authority)
-  const selectionEpoch = options.selectionEpoch
   if (!owns()) return false
   const save = options.save === true ? next : options.save === false ? "" : null
 
@@ -1135,12 +1013,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     if (!owns()) return false
   }
 
-  // Clear transient provider-test state so a result from the previous project
-  // does not linger in the Settings › Providers panel after the switch. The
-  // Provider owners load providerCatalog / providerAuth when their UI opens;
-  // providerTest is user-triggered-only and otherwise never refreshed.
-  setAppStore("providerTest", null)
-
   // Clear stale workspace memory so restoreInitialWorkspace() won't revert the switch.
   setSettingsStore("workspaceTaskID", "")
   setSettingsStore("workspaceDirectory", "")
@@ -1158,7 +1030,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
 
   if (!owns()) return false
 
-
   // Capture epoch before entering async phase — if another applyDirectory
   // call supersedes us while we await, our epoch will be stale.
   const epoch = settingsStore.directoryEpoch
@@ -1175,26 +1046,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   )
   console.log("[applyDir] done, tasks=", boardStore.tasks.length)
   return true
-}
-
-// ── setActiveDirectory ──
-
-/**
- * Set the active directory without persisting.
- * No-ops when `value` is empty or already equals the current directory.
- */
-export async function setActiveDirectory(
-  value: string,
-  options: Omit<ApplyDirectoryOptions, "selectionEpoch"> = {},
-): Promise<void> {
-  const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
-  const next = typeof value === "string" ? value.trim() : ""
-  if (!next || next === settingsStore.directory) return
-  const admission = await requestWorkspaceSelection()
-  if (admission.kind === "unchanged") return
-  const applied = await applyDirectory(next, { ...options, authority, persist: false, selectionEpoch: admission.epoch })
-  if (!applied) throw new DOMException("Project navigation superseded", "AbortError")
 }
 
 // ── browseDirectory ──

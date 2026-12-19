@@ -12,7 +12,7 @@ import type { OverlayThemeID } from "@opencorvus-ai/transport-protocol"
 // ── Types ──
 
 export type LogLevel = "debug" | "info" | "warn" | "error"
-export type LogSource = "overlay" | "server" | "pipeline"
+export type LogSource = "overlay" | "server"
 
 export interface McpReadScope {
   kind: "project" | "effective"
@@ -65,10 +65,6 @@ export interface ChannelCatalogRead {
 export interface ProjectLoadIssue {
   resource: "locale" | "tasks" | "meta" | "extensions" | "config"
   message: string
-}
-
-export interface NdjsonEvent {
-  [key: string]: any
 }
 
 export interface AppState {
@@ -125,8 +121,6 @@ export interface AppState {
   providerAuthRefreshRevision: number
   /** Map of provider IDs whose auth prompt has been dismissed this session */
   providerAuthDismissed: Record<string, boolean>
-  /** In-progress provider connectivity test state */
-  providerTest: any
   // ── Extensions ──
   /** Channel catalog and read diagnostic for one project and connection. */
   channelCatalog: ChannelCatalogRead | null
@@ -138,11 +132,6 @@ export interface AppState {
   /** MCP (Model Context Protocol) config/status map keyed by name */
   mcp: Record<string, any>
   mcpReadScope: McpReadScope | null
-  // ── NdjsonLog (mirrors state.ndjsonEvents / state.ndjsonStartMs) ──
-  /** Raw ndjson log events accumulated for the current session */
-  ndjsonEvents: NdjsonEvent[]
-  /** Unix-ms timestamp at which the current ndjson log stream started */
-  ndjsonStartMs: number
   // ── Memory / Knowledge (mirrors state.memoryFiles / state.memorySearchMode) ──
   /** Memory file entries loaded from the server */
   memoryFiles: any[]
@@ -177,15 +166,12 @@ const DEFAULT_APP_STATE: AppState = {
   providerLoadIssues: [],
   providerAuthRefreshRevision: 0,
   providerAuthDismissed: {},
-  providerTest: null,
   channelCatalog: null,
   skills: [],
   skillInventoryScope: null,
   skillMounts: null,
   mcp: {},
   mcpReadScope: null,
-  ndjsonEvents: [],
-  ndjsonStartMs: 0,
   memoryFiles: [],
   memorySearchMode: false,
   projectMemory: null,
@@ -244,11 +230,6 @@ export function appendLog(entry: LogEntry): void {
   })
 }
 
-/** Clear all accumulated log entries. */
-export function clearLog(): void {
-  setAppStore("logEntries", [])
-}
-
 /** Return log entries filtered to at least the current filterLevel. */
 export function filteredLogEntries(): LogEntry[] {
   const min = LOG_LEVEL_ORDER[appStore.logFilterLevel] ?? 0
@@ -277,34 +258,11 @@ export function setLocaleState(locale: string): void {
   })
 }
 
-// ── NdjsonLog helpers ──
-
-const MAX_NDJSON_EVENTS = 5000
-
-export function appendNdjsonEvent(event: NdjsonEvent): void {
-  setAppStore("ndjsonEvents", (prev) => {
-    const next = [...prev, event]
-    return next.length > MAX_NDJSON_EVENTS ? next.slice(next.length - MAX_NDJSON_EVENTS) : next
-  })
-}
-
-export function clearNdjsonEvents(): void {
-  setAppStore({ ndjsonEvents: [], ndjsonStartMs: 0 })
-}
-
-export function setNdjsonStartMs(ms: number): void {
-  setAppStore("ndjsonStartMs", ms)
-}
-
 export function dismissProviderAuth(providerID: string): void {
   setAppStore("providerAuthDismissed", (prev) => ({
     ...prev,
     [providerID]: true,
   }))
-}
-
-export function setProviderTest(test: any): void {
-  setAppStore("providerTest", test ?? null)
 }
 
 // ── Extensions helpers ──

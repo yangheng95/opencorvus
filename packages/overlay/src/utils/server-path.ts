@@ -12,7 +12,8 @@ export function normalizeWorkspaceDirectoryInput(value: string): string {
 }
 
 export function isWindowsPath(path: string): boolean {
-  return /^(?:[A-Za-z]:[\\/]|\\\\[^\\]|\/\/[^/])/.test(path)
+  // A drive qualifier also selects Windows syntax for drive-relative paths (C:notes).
+  return WINDOWS_DRIVE_PREFIX.test(path) || /^(?:\\\\[^\\]|\/\/[^/])/.test(path)
 }
 
 /** Convert a persisted file URL using the server's path syntax. */

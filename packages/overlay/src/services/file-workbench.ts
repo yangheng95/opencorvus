@@ -1,6 +1,16 @@
 import { batch, createSignal } from "solid-js"
 import type {
   FileContent as SdkFileContent,
+  FileCopyData,
+  FileCopyResponse,
+  FileCreateData,
+  FileCreateResponse,
+  FileDeleteResponse,
+  FileListResponse,
+  FileMoveData,
+  FileMoveResponse,
+  FileUploadData,
+  FileUploadResponse,
   FileNode as SdkFileNode,
   FileListingNode as SdkFileListingNode,
   SourceFileRange,
@@ -33,39 +43,12 @@ export type FileListingNode = SdkFileListingNode
 
 export type FileContent = SdkFileContent
 
-export interface FileUploadPayload {
-  name: string
-  contentBase64: string
-  mimeType?: string
-}
-
-export interface FileUploadResult {
-  name: string
-  path: string
-  bytes: number
-}
-
-export interface FileCreateRequest {
-  path: string
-  type: "file" | "directory"
-  content?: string
-}
-
-export interface FileMoveResult {
-  previousPath: string
-  path: string
-  node: FileNode
-}
-
-export interface FileCopyResult {
-  sourcePath: string
-  path: string
-  node: FileNode
-}
-
-export interface FileDeleteResult {
-  path: string
-}
+type FileUploadPayload = FileUploadData["body"]["files"][number]
+export type FileUploadResult = FileUploadResponse[number]
+export type FileCreateRequest = FileCreateData["body"]
+export type FileMoveResult = FileMoveResponse
+export type FileCopyResult = FileCopyResponse
+export type FileDeleteResult = FileDeleteResponse
 
 export interface FileOperationScope {
   directory: string
@@ -250,10 +233,6 @@ export function activeFileTab(): OpenFileTab | null {
 
 export function selectedFileTarget(): FileEditorTarget | null {
   return activeFileTab()?.target ?? null
-}
-
-export function selectedFilePath(): string {
-  return selectedFileTarget()?.path ?? ""
 }
 
 export function fileWorkbenchOpen(): boolean {
@@ -1102,7 +1081,7 @@ function fileQueryPath(path: string, params: Record<string, string>, scope: File
 
 export async function loadFileDirectory(path: string, scope: FileOperationScope): Promise<FileListingNode[]> {
   const authority = scope.authority ?? captureApiAuthority()
-  return (await apiJson(fileQueryPath("file", { path }, scope), { authority })) as FileListingNode[]
+  return apiJson<FileListResponse>(fileQueryPath("file", { path }, scope), { authority })
 }
 
 export async function uploadDroppedFiles(
@@ -1121,12 +1100,12 @@ export async function uploadDroppedFiles(
   assertApiAuthorityCurrent(authority)
   assertFileEditorAvailable()
   beforeSend?.()
-  const result = (await apiJson(projectScopedPath("file/upload", scope.directory), {
+  const result = await apiJson<FileUploadResponse>(projectScopedPath("file/upload", scope.directory), {
     signal, authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ targetDir, files: payloads }),
-  })) as FileUploadResult[]
+    body: JSON.stringify({ targetDir, files: payloads } satisfies FileUploadData["body"]),
+  })
   bumpFileWorkbenchRevision()
   return result
 }
@@ -1135,12 +1114,12 @@ export async function createFileItem(input: FileCreateRequest, scope: FileOperat
   assertFileEditorAvailable()
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const result = (await apiJson(projectScopedPath("file/item", scope.directory), {
+  const result = await apiJson<FileCreateResponse>(projectScopedPath("file/item", scope.directory), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
-  })) as FileNode
+  })
   bumpFileWorkbenchRevision()
   return result
 }
@@ -1175,12 +1154,12 @@ export async function moveFileItem(path: string, newPath: string, scope: FileOpe
   )
   try {
     if (!admission) assertFileEditorAvailable()
-    result = (await apiJson(projectScopedPath("file/item", scope.directory), {
+    result = await apiJson<FileMoveResponse>(projectScopedPath("file/item", scope.directory), {
       authority,
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, newPath }),
-    })) as FileMoveResult
+      body: JSON.stringify({ path, newPath } satisfies FileMoveData["body"]),
+    })
     admission?.commit()
     bumpFileWorkbenchRevision()
     return result
@@ -1193,12 +1172,12 @@ export async function copyFileItem(path: string, newPath: string, scope: FileOpe
   assertFileEditorAvailable()
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const result = (await apiJson(projectScopedPath("file/item/copy", scope.directory), {
+  const result = await apiJson<FileCopyResponse>(projectScopedPath("file/item/copy", scope.directory), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, newPath }),
-  })) as FileCopyResult
+    body: JSON.stringify({ path, newPath } satisfies FileCopyData["body"]),
+  })
   bumpFileWorkbenchRevision()
   return result
 }
@@ -1219,10 +1198,10 @@ export async function deleteFileItem(path: string, scope: FileOperationScope): P
   )
   try {
     if (!admission) assertFileEditorAvailable()
-    const result = (await apiJson(fileQueryPath("file/item", { path }, scope), {
+    const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", { path }, scope), {
       authority,
       method: "DELETE",
-    })) as FileDeleteResult
+    })
     admission?.commit()
     bumpFileWorkbenchRevision()
     return result

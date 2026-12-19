@@ -52,11 +52,8 @@ export const [boardStore, setBoardStore] = createStore({
   /** Last failed task hydrate. The selected task remains visible so the
    *  conversation surface can explain the failure and retry the same load. */
   taskSelectionError: null as TaskSelectionError | null,
-  // ── Task list internals (mirrors state.pendingTasks / state.tasksSeq) ──
   /** Tasks that have been created locally but not yet confirmed by the server */
   pendingTasks: [] as any[],
-  /** Monotonic counter incremented on each tasks-list refresh */
-  tasksSeq: 0,
   // ── Board refresh internals (mirrors state.boardEtag / state.boardQueued / etc.) ──
   /** ETag of the last board response, used for conditional fetches */
   boardEtag: "" as string,
@@ -91,11 +88,6 @@ export const [boardStore, setBoardStore] = createStore({
   tasksError: "" as string,
   /** An actual task page has been accepted since the current list was established. */
   tasksLoaded: false as boolean,
-  tasksHasMore: false as boolean,
-  tasksLoadedLimit: 0 as number,
-  tasksCursorUpdated: null as number | null,
-  tasksCursorTaskID: "" as string,
-  tasksLoadingMore: false as boolean,
 })
 
 /** A selection is a complete union value; fields from the previous kind retire. */
@@ -118,22 +110,14 @@ let _boardLoading: { promise: Promise<void>; authority: ApiAuthority; selectionE
 let _boardQueued = false
 let _tasksLoading: { promise: Promise<void>; authority: ApiAuthority } | null = null
 let _taskListGeneration = 0
-let _taskListPaginationRequest = 0
 
-export const TASK_LIST_PAGE_SIZE = 10
-
-function invalidateTaskListPagination(): void {
-  _taskListGeneration += 1
-  _taskListPaginationRequest += 1
-  setBoardStore("tasksLoadingMore", false)
-}
+const TASK_LIST_PAGE_SIZE = 10
 
 // Board-derived goal evidence, interaction cards, and attachment controls are
 // projected by services/tree-writer.ts. Register a callback here so the
 // projection runs exactly once after each applied board delta instead of
 // relying on a shallow reactive read of `boardStore.board`.
 let _boardProjectionHandler: (() => void) | null = null
-let _taskListProjectionHandler: ((tasks: any[]) => void) | null = null
 
 export function setBoardProjectionHandler(handler: (() => void) | null): void {
   _boardProjectionHandler = handler
@@ -141,14 +125,6 @@ export function setBoardProjectionHandler(handler: (() => void) | null): void {
 
 function notifyBoardProjection(): void {
   _boardProjectionHandler?.()
-}
-
-export function setTaskListProjectionHandler(handler: ((tasks: any[]) => void) | null): void {
-  _taskListProjectionHandler = handler
-}
-
-function notifyTaskListProjection(tasks: any[]): void {
-  _taskListProjectionHandler?.(tasks)
 }
 
 function requireBoardSnapshotVersion(board: any): string {
@@ -456,7 +432,6 @@ export function applyTasks(tasks: any[], nextPending?: any[]): void {
     }
   })
   visibleTaskProjectionCache = null
-  notifyTaskListProjection(list)
 }
 
 function taskStableKey(item: any): string {
@@ -498,15 +473,14 @@ function reconcileTaskItems(next: any[], previous: any[]): any[] {
 
 export function retireTaskListRequests(): void {
   _tasksLoading = null
-  invalidateTaskListPagination()
-  setBoardStore({ tasksLoadingMore: false, tasksLoaded: false, tasksError: "" })
+  _taskListGeneration += 1
+  setBoardStore({ tasksLoaded: false, tasksError: "" })
 }
 
 export function clearTasksForMissingDirectory(): void {
   batch(() => {
     retireTaskListRequests()
     applyTasks([], [])
-    setBoardStore({ tasksHasMore: false, tasksLoadedLimit: 0, tasksCursorUpdated: null, tasksCursorTaskID: "" })
   })
 }
 
@@ -546,106 +520,22 @@ async function loadTasksOnce(authority: ApiAuthority): Promise<void> {
   // Let-it-crash: any fetch/parse error lands in boardStore.tasksError so the
   // UI surfaces the failure explicitly. The previous silent catch left the UI
   // stuck on an empty list with no indication that the backend was unreachable.
-  invalidateTaskListPagination()
-  const generation = _taskListGeneration
+  const generation = ++_taskListGeneration
   try {
-    const data = await apiJson(taskListPagePath({ limit: TASK_LIST_PAGE_SIZE + 1 }), { authority })
+    const data = await apiJson(`global/tasks?limit=${TASK_LIST_PAGE_SIZE}`, { authority })
     if (!isApiAuthorityCurrent(authority) || generation !== _taskListGeneration) return
-    const page = taskPageFromResponse(data, TASK_LIST_PAGE_SIZE)
-    const tasks = sortedTasks({ tasks: page.tasks })
+    const tasks = sortedTasks(data)
     const seen = new Set(tasks.map((item: any) => item?.task?.requestID).filter(Boolean))
     const nextPending = boardStore.pendingTasks.filter((item: any) => !seen.has(item?.requestID))
     batch(() => {
-      setBoardStore("tasksHasMore", page.hasMore)
       applyTasks(tasks, nextPending)
       setBoardStore("tasksError", "")
       setBoardStore("tasksLoaded", true)
-      setBoardStore("tasksLoadedLimit", tasks.length)
-      setBoardStore("tasksCursorUpdated", page.cursor?.updated ?? null)
-      setBoardStore("tasksCursorTaskID", page.cursor?.taskID ?? "")
     })
   } catch (e) {
     if (!isApiAuthorityCurrent(authority) || generation !== _taskListGeneration) return
     setBoardStore("tasksError", e instanceof Error ? e.message : String(e))
     throw e
-  }
-}
-
-export async function loadMoreTasks(authority = captureApiAuthority()): Promise<void> {
-  assertApiAuthorityCurrent(authority)
-  if (_tasksLoading && isApiAuthorityCurrent(_tasksLoading.authority)) {
-    await _tasksLoading.promise
-  }
-  assertApiAuthorityCurrent(authority)
-  if (!boardStore.tasksHasMore || boardStore.tasksLoadingMore) return
-  const generation = _taskListGeneration
-  const paginationRequest = _taskListPaginationRequest + 1
-  _taskListPaginationRequest = paginationRequest
-  const cursorUpdated = boardStore.tasksCursorUpdated
-  const cursorTaskID = boardStore.tasksCursorTaskID
-  if (!Number.isFinite(cursorUpdated) || !cursorTaskID) {
-    throw new Error("loadMoreTasks: missing task pagination cursor")
-  }
-  setBoardStore("tasksLoadingMore", true)
-  try {
-    const data = await apiJson(
-      taskListPagePath({
-        limit: TASK_LIST_PAGE_SIZE + 1,
-        cursorUpdated: cursorUpdated as number,
-        cursorTaskID,
-      }),
-      { authority },
-    )
-    const page = taskPageFromResponse(data, TASK_LIST_PAGE_SIZE)
-    if (!isApiAuthorityCurrent(authority) || generation !== _taskListGeneration) return
-    const currentByID = new Map(boardStore.tasks.map((item: any) => [item?.task?.id, item]))
-    for (const item of page.tasks) {
-      const id = item?.task?.id
-      if (typeof id === "string" && id) currentByID.set(id, item)
-    }
-    const tasks = sortedTasks({ tasks: [...currentByID.values()] })
-    batch(() => {
-      setBoardStore("tasksHasMore", page.hasMore)
-      applyTasks(tasks)
-      setBoardStore("tasksError", "")
-      setBoardStore("tasksLoaded", true)
-      setBoardStore("tasksLoadedLimit", tasks.length)
-      setBoardStore("tasksCursorUpdated", page.cursor?.updated ?? null)
-      setBoardStore("tasksCursorTaskID", page.cursor?.taskID ?? "")
-    })
-  } catch (e) {
-    if (!isApiAuthorityCurrent(authority) || generation !== _taskListGeneration) return
-    setBoardStore("tasksError", e instanceof Error ? e.message : String(e))
-    throw e
-  } finally {
-    if (isApiAuthorityCurrent(authority) && paginationRequest === _taskListPaginationRequest) {
-      setBoardStore("tasksLoadingMore", false)
-    }
-  }
-}
-
-function taskListPagePath(input: { limit: number; cursorUpdated?: number; cursorTaskID?: string }): string {
-  const params = new URLSearchParams({ limit: String(input.limit) })
-  if (input.cursorUpdated !== undefined && input.cursorTaskID) {
-    params.set("cursor", String(input.cursorUpdated))
-    params.set("cursorTaskID", input.cursorTaskID)
-  }
-  return `global/tasks?${params.toString()}`
-}
-
-function taskPageFromResponse(
-  data: { tasks?: any[] } | null | undefined,
-  visibleLimit: number,
-): { tasks: any[]; hasMore: boolean; cursor: { updated: number; taskID: string } | null } {
-  const raw = Array.isArray(data?.tasks) ? data!.tasks : []
-  const tasks = raw.slice(0, visibleLimit)
-  const last = tasks.at(-1)
-  const updated = last ? taskUpdatedAt(last) : undefined
-  const taskID = typeof last?.task?.id === "string" ? last.task.id : ""
-  return {
-    tasks,
-    hasMore: raw.length > visibleLimit,
-    cursor: Number.isFinite(updated) && taskID ? { updated: updated as number, taskID } : null,
   }
 }
 
@@ -767,16 +657,6 @@ export function rootTaskSessionID(): string {
   return typeof entry?.task?.sessionID === "string" ? entry.task.sessionID : ""
 }
 
-/**
- * True when a task is selected (a task scope is active). Under a selected
- * task the model picker must target the task-root session config and NEVER
- * the project /config — even when the root session is not yet resolved
- * (R5.1 item 9). When false, the picker is in project scope.
- */
-export function hasSelectedTask(): boolean {
-  return !!activeTaskID()
-}
-
 /** Returns the **selected task's** frozen working directory (the directory
  *  the task was created in, carried on `board.task.directory`).
  *
@@ -839,27 +719,21 @@ export function activeSessionID(): string {
   return source?.kind === "session" ? source.id : ""
 }
 
-// ── Changes setter ──
-
-export function setChanges(changes: any[]): void {
-  setBoardStore("changes", Array.isArray(changes) ? changes : [])
-}
-
 // ── Board refresh state setters ──
 
-export function setBoardEtag(etag: string): void {
+function setBoardEtag(etag: string): void {
   setBoardStore("boardEtag", typeof etag === "string" ? etag : "")
 }
 
-export function setBoardQueued(queued: boolean): void {
+function setBoardQueued(queued: boolean): void {
   setBoardStore("boardQueued", queued)
 }
 
-export function setBoardRetryCount(count: number): void {
+function setBoardRetryCount(count: number): void {
   setBoardStore("boardRetryCount", typeof count === "number" ? count : 0)
 }
 
-export function setSnapshotVersion(version: string): void {
+function setSnapshotVersion(version: string): void {
   const next = typeof version === "string" ? version : ""
   const board = boardStore.board
   if (board && typeof board === "object") {
@@ -878,23 +752,12 @@ export function setTaskSequence(sequence: number): void {
   setBoardStore("taskSequence", typeof sequence === "number" ? sequence : 0)
 }
 
-// ── Pending tasks setters ──
-
-export function setPendingTasks(tasks: any[]): void {
-  setBoardStore("pendingTasks", Array.isArray(tasks) ? tasks : [])
-  visibleTaskProjectionCache = null
-}
-
-export function bumpTasksSeq(): void {
-  setBoardStore("tasksSeq", (n) => n + 1)
-}
-
 // ── Task list derived utilities ──
 
 /**
  * Returns the authoritative global-task ordering timestamp.
  */
-export function taskUpdatedAt(item: any): number {
+function taskUpdatedAt(item: any): number {
   const task = item?.task ?? item
   const updated = task?.time?.updated
   if (typeof updated === "number" && Number.isFinite(updated)) return updated
@@ -911,7 +774,7 @@ function taskIDForGlobalOrder(item: any): string {
  * Match the backend's global-task order: updated time descending, then task
  * ID descending so equal timestamps retain the compound-cursor order.
  */
-export function sortedTasks(data: { tasks?: any[] } | null | undefined): any[] {
+function sortedTasks(data: { tasks?: any[] } | null | undefined): any[] {
   return [...(Array.isArray(data?.tasks) ? data!.tasks : [])].sort((a, b) => {
     const updatedDelta = taskUpdatedAt(b) - taskUpdatedAt(a)
     if (updatedDelta !== 0) return updatedDelta
@@ -927,22 +790,6 @@ export function sortedTasks(data: { tasks?: any[] } | null | undefined): any[] {
 export function taskByID(taskID: string | null | undefined): any | null {
   if (!taskID) return null
   return visibleTaskIndex().get(taskID) ?? null
-}
-
-/**
- * Find a task item by its requestID within a given list (defaults to boardStore.tasks).
- */
-export function taskByRequestID(requestID: string | null | undefined, list: any[] = boardStore.tasks): any | null {
-  if (!requestID || !Array.isArray(list)) return null
-  return list.find((item: any) => item?.task?.requestID === requestID) ?? null
-}
-
-/**
- * Returns the merged visible task list: pending (not yet confirmed) tasks
- * plus the confirmed task list, sorted by creation time descending.
- */
-export function visibleTasks(): any[] {
-  return visibleTaskProjection().items
 }
 
 let visibleTaskProjectionCache: {

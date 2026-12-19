@@ -337,10 +337,3 @@ export function logDetailFields(fields: unknown): Record<string, unknown> {
   if (!fields || typeof fields !== "object" || Array.isArray(fields)) return {}
   return Object.fromEntries(Object.entries(fields as Record<string, unknown>).filter(([key]) => key !== "service"))
 }
-
-// ── ndjsonEventTypeLabel ──
-// Format a dotted event-type string for display.
-
-export function ndjsonEventTypeLabel(type: string): string {
-  return (type || "").replace(/\./g, " › ")
-}

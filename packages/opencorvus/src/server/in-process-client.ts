@@ -1,3 +1,5 @@
+import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
+
 export const IN_PROCESS_BASE_URL = "http://opencorvus.internal"
 
 type InProcessServerApp = {
@@ -19,10 +21,10 @@ function serverApp(): InProcessServerApp {
 }
 
 function serverAuthorizationHeader() {
-  const password = process.env.OPENCORVUS_SERVER_PASSWORD?.trim()
+  const password = process.env.OPENCORVUS_SERVER_PASSWORD
   if (!password) return undefined
-  const username = process.env.OPENCORVUS_SERVER_USERNAME?.trim() || "opencorvus"
-  return `Basic ${Buffer.from(`${username}:${password}`, "utf8").toString("base64")}`
+  const username = process.env.OPENCORVUS_SERVER_USERNAME ?? "opencorvus"
+  return encodeBasicAuthHeader(username, password)
 }
 
 export function createInProcessRequest(

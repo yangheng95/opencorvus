@@ -9,14 +9,11 @@
 import { cardTreeStore } from "../store/card-tree"
 import type {
   CardNode,
-  CardKind,
   CardStatus,
-  BoundaryPart,
   ActivityCounts as StoreActivityCounts,
 } from "../store/card-tree"
 import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
 import { summarizeTodos, type TodoSummary } from "./todos"
-import { isBoundaryMessagePart, isCardBodyMessagePart } from "./message-part"
 import { isGoalControllerMessage, normalizeAgentRole } from "./message"
 import { activityHitTime, extractTodoList } from "./card-activity"
 import { partitionCardMessageRuns } from "./card-message-run"
@@ -159,27 +156,6 @@ export function collectCardAnswerText(node: CardNode): string {
   return chunks.join("\n\n")
 }
 
-export function reachableCardIDsFromTree(
-  order: readonly string[],
-  cards: Record<string, Pick<CardNode, "childIDs"> | undefined>,
-): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  const visit = (id: string) => {
-    if (!id || seen.has(id)) return
-    seen.add(id)
-    out.push(id)
-    const card = cards[id]
-    for (const childID of card?.childIDs ?? []) visit(childID)
-  }
-  for (const id of order) visit(id)
-  return out
-}
-
-export function orderedReachableCardIDs(): string[] {
-  return reachableCardIDsFromTree(cardTreeStore.order, cardTreeStore.cards)
-}
-
 export function parentIDChainForCard(
   cardID: string,
   cards: Record<string, Pick<CardNode, "parentID"> | undefined> = cardTreeStore.cards,
@@ -301,58 +277,6 @@ export function collectLatestActivityText(node: CardNode): string {
     }
   }
   return best.text
-}
-
-// ── Message segmentation ──
-//
-// A card aggregates N message turns into one flat `parts` array, with a
-// `BoundaryPart` (carrying the effective role + timestamp) marking each
-// turn transition. Splitting the array back at those boundaries yields the
-// individual messages — this is the single source for that operation,
-// shared by the Board streaming surfaces and the ConversationAgentRail
-// "latest message" preview. Role is preserved verbatim (empty string when
-// the boundary carried none); callers that require a role assert it
-// themselves rather than this splitter inventing an assistant role.
-
-export interface CardMessageSegment {
-  id: string
-  role: string
-  time: number
-  parts: any[]
-}
-
-export function cardMessageSegments(card: CardNode): CardMessageSegment[] {
-  const parts = card.parts || []
-  if (parts.length === 0) return []
-  const segments: CardMessageSegment[] = []
-  let boundary: BoundaryPart | null = null
-  let buffer: any[] = []
-  // A message-turn card IS one message and carries no in-card boundary
-  // (the card itself is the boundary). Use the card's own
-  // role/stage for that single segment. Phase-absorbed cards still carry
-  // boundary parts (they fold N sub-sessions) and split exactly as before.
-  const cardRole =
-    typeof card.role === "string" && card.role.length > 0 ? card.role : typeof card.stage === "string" ? card.stage : ""
-  const flush = () => {
-    if (buffer.length === 0) return
-    segments.push({
-      id: `${card.id}:msg:${segments.length}`,
-      role: typeof boundary?.role === "string" && boundary.role.length > 0 ? boundary.role : cardRole,
-      time: boundary?.time ?? card.time ?? 0,
-      parts: buffer,
-    })
-    buffer = []
-  }
-  for (const part of parts) {
-    if (isBoundaryMessagePart(part)) {
-      flush()
-      boundary = part as BoundaryPart
-      continue
-    }
-    buffer.push(part)
-  }
-  flush()
-  return segments
 }
 
 // ── Activity counts (collapsed header) ──

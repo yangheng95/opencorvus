@@ -858,33 +858,6 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.msg-read-reminder {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-sm);
-  margin-top: var(--ui-gap-md);
-  padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  border-radius: 0;
-  background: transparent;
-  border: 0 solid transparent;
-}
-
-.msg-read-reminder__label {
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-strong);
-}
-.msg-read-reminder__body .msg-text {
-  font-size: var(--ui-font-body);
-  line-height: var(--ui-line-height-reading);
-}
-.msg-read-reminder__body .msg-text > :first-child {
-  margin-top: 0;
-}
-.msg-read-reminder__body .msg-text > :last-child {
-  margin-bottom: 0;
-}
-
 .msg-img-wrap {
   margin: var(--ui-gap-xs) 0;
 }

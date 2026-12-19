@@ -2,7 +2,6 @@
 // Responsibilities:
 // - Manage pending chat metadata
 // - Manage the active chat AbortController and its exact remote abort target
-// - Provide conversationTarget / conversationTargetKey helpers
 // This module owns no render-side effects. Callers drive UI updates through
 // reactive Solid stores.
 
@@ -104,16 +103,6 @@ export function conversationTarget(): ConversationTarget {
     }
   }
   return { kind: "empty" }
-}
-
-// ── Public: conversationTargetKey ──
-
-/**
- * Stable string key for the current conversation target.
- */
-export function conversationTargetKey(target: ConversationTarget = conversationTarget()): string {
-  if (target.taskID) return `task:${target.taskID}`
-  return "empty"
 }
 
 // ── Public: canComposeChat ──

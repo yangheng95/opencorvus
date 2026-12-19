@@ -274,11 +274,15 @@ export function RightDock(props: RightDockProps): JSX.Element {
     return props.tabs().find((item) => item.id === splitID) ?? null
   })
 
+  let finishSplitDrag: (() => void) | undefined
+  onCleanup(() => finishSplitDrag?.())
+
   function handleSplitResizerPointerDown(event: PointerEvent) {
-    if (event.button !== 0 || !bodyEl || !props.onSplitRatioChange) return
+    if (finishSplitDrag || event.button !== 0 || !bodyEl || !props.onSplitRatioChange) return
     event.preventDefault()
     const target = event.currentTarget as HTMLElement
-    target.setPointerCapture?.(event.pointerId)
+    const { pointerId } = event
+    target.setPointerCapture(pointerId)
     setSplitDragging(true)
     const updateFromPointer = (clientX: number, clientY: number) => {
       const rect = bodyEl.getBoundingClientRect()
@@ -289,18 +293,25 @@ export function RightDock(props: RightDockProps): JSX.Element {
         : (clientY - rect.top) / rect.height
       props.onSplitRatioChange?.(raw)
     }
-    const onMove = (moveEvent: PointerEvent) => {
-      updateFromPointer(moveEvent.clientX, moveEvent.clientY)
-    }
-    const onUp = () => {
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    const finish = () => {
+      controller.abort()
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
+      finishSplitDrag = undefined
       setSplitDragging(false)
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onUp)
-      window.removeEventListener("pointercancel", onUp)
     }
-    window.addEventListener("pointermove", onMove)
-    window.addEventListener("pointerup", onUp)
-    window.addEventListener("pointercancel", onUp)
+    finishSplitDrag = finish
+    const endPointer = (event: PointerEvent) => {
+      if (event.pointerId === pointerId) finish()
+    }
+    window.addEventListener("pointermove", (event) => {
+      if (event.pointerId === pointerId) updateFromPointer(event.clientX, event.clientY)
+    }, options)
+    window.addEventListener("pointerup", endPointer, options)
+    window.addEventListener("pointercancel", endPointer, options)
+    target.addEventListener("lostpointercapture", endPointer, options)
+    window.addEventListener("blur", finish, options)
   }
 
   function handleStripWheel(event: WheelEvent) {

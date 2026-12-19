@@ -99,6 +99,10 @@ export default {
       ],
       project: ["src/**/*.ts!"],
     },
+    "packages/transport-protocol": {
+      entry: ["src/index.ts!"],
+      project: ["src/**/*.ts!"],
+    },
     "packages/util": {
       entry: ["src/**/*.ts!"],
       project: ["src/**/*.ts!"],

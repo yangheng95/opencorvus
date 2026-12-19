@@ -194,11 +194,10 @@ describe("right dock chat bridge", () => {
 
     const searchSummary = formatWorkspaceSearchResultsForChat({
       query: "rightDockSplitTabID",
-      totalMatches: 2,
       fileCount: 2,
       matches: [
-        { path: "src/store/right-dock.ts", lineNumber: 65, lineText: "const [rightDockSplitTabID] = createSignal()" },
-        { path: "src/main.tsx", lineNumber: 4010, lineText: "splitTabID={rightDockSplitTabID}" },
+        { path: "src/store/right-dock.ts", lineNumber: 65, matchCount: 1, lineText: "const [rightDockSplitTabID] = createSignal()" },
+        { path: "src/main.tsx", lineNumber: 4010, matchCount: 1, lineText: "splitTabID={rightDockSplitTabID}" },
       ],
     })
     expect(searchSummary).toContain("Workspace search for `rightDockSplitTabID` (2 matches across 2 files):")
@@ -208,6 +207,12 @@ describe("right dock chat bridge", () => {
       "[OpenCorvus](http://localhost:5173/ui)",
     )
     expect(formatBrowserUrlForChat({ url: "http://localhost:5173/ui" })).toBe("http://localhost:5173/ui")
+  })
+
+  test("reports multiple occurrences on a single POSIX search row", () => {
+    expect(formatWorkspaceSearchResultsForChat({
+      query: "foo", fileCount: 1, matches: [{ path: "a\\b", lineNumber: 1, lineText: "foo foo", matchCount: 2 }],
+    })).toBe("Workspace search for `foo` (2 matches across 1 file):\n- `a\\b:1` — foo foo")
   })
 
   test("formats exact file line references, screenshot references, and cleaned terminal output", () => {

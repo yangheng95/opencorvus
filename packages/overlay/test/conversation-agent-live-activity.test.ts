@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import {
   applyLiveConversationAgentMessageUpdated,
   applyLiveConversationAgentMessageRemoved,
@@ -47,7 +47,18 @@ function selectSource(): void {
   hydrateConversationAgentView(sourceKey, { sessions: [], messages: [], topLevelExecutionIDs: [] }, { validated: true })
 }
 
+// The service buffers deltas until the frame or an explicit synchronous flush.
+const originalFrame = globalThis.requestAnimationFrame
+const originalCancelFrame = globalThis.cancelAnimationFrame
+beforeAll(() => {
+  globalThis.requestAnimationFrame = (callback) => Number(setTimeout(() => callback(performance.now()), 0))
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
+})
 afterEach(() => resetConversationAgentView())
+afterAll(() => {
+  globalThis.requestAnimationFrame = originalFrame
+  globalThis.cancelAnimationFrame = originalCancelFrame
+})
 
 test("visible Text deltas update the exact child-Agent occurrence before the completed Part", () => {
   resetConversationAgentView()

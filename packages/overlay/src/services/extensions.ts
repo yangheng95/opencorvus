@@ -9,7 +9,6 @@ import type {
   GlobalSkillMarketSearchResponse,
   McpProjectStatusResponse,
   SkillMountsResponse,
-  SkillSetMountOverrideData,
   SkillUpdateData,
   SkillUpdateResponse,
 } from "@opencorvus-ai/sdk"
@@ -65,7 +64,6 @@ export interface SkillMarketInstallResult {
 }
 
 export type AgentSkillMountMatrix = SkillMountsResponse
-export type SkillMountOverrideInput = NonNullable<SkillSetMountOverrideData["body"]>
 
 export interface SkillMountRequestOptions {
   authority?: ApiAuthority
@@ -244,20 +242,6 @@ export async function loadSkillMountMatrix(options: SkillMountRequestOptions = {
   const matrix = await apiJson<AgentSkillMountMatrix>(skillMountPath("skill/mounts", options), { authority: options.authority })
   if (options.commit === false) return matrix
   return commitOwnedSkillMountMatrix(matrix, options)
-}
-
-export async function setSkillMountOverride(
-  input: SkillMountOverrideInput,
-  options: DirectoryOwnedRequestOptions & { commit?: boolean } = {},
-): Promise<AgentSkillMountMatrix> {
-  options = { ...options, authority: options.authority ?? captureApiAuthority() }
-  const matrix = await apiJson<AgentSkillMountMatrix>(directoryOwnedPath("skill/mount", options), {
-    authority: options.authority,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  })
-  return options.commit === false ? matrix : commitOwnedSkillMountMatrix(matrix, options)
 }
 
 export async function batchMountSkillToSquad(

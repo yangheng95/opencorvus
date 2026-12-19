@@ -189,16 +189,11 @@ describe("EvidenceLocator", () => {
 })
 
 describe("CrossTaskArtifactSource", () => {
-  test("parses completed delivery authority without copied locators and terminal recovery with one exact locator", () => {
-    expect(
-      CrossTaskArtifactSourceListSchema.parse([
-        { authority: "completion_decision", source_task_id: "completed-task" },
-        { authority: "terminal_lifecycle", source_task_id: "failed-task", locator: engineLocator },
-      ]),
-    ).toEqual([
-      { authority: "completion_decision", source_task_id: "completed-task" },
-      { authority: "terminal_lifecycle", source_task_id: "failed-task", locator: engineLocator },
-    ])
+  test("binds each exact locator to its source Task", () => {
+    const sources = ["first-task", "second-task"].map((source_task_id) => ({
+      authority: "task_artifact", source_task_id, locator: engineLocator,
+    }))
+    expect(CrossTaskArtifactSourceListSchema.parse(sources)).toEqual(sources)
   })
 })
 

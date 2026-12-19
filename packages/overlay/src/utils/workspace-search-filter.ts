@@ -1,18 +1,21 @@
 import type { WorkspaceSearchFileGroup } from "../services/workspace-search"
+import { isWindowsPath, normalizeProjectFilePath } from "./server-path"
 
-export function searchMatchKey(path: string, lineNumber: number): string {
-  return `${path.replace(/\\/g, "/")}:${lineNumber}`
+export function searchPathKey(path: string, directory: string): string {
+  const normalized = normalizeProjectFilePath(path, directory)
+  return isWindowsPath(directory) ? normalized.toLowerCase() : normalized
+}
+
+export function searchMatchKey(path: string, lineNumber: number, directory: string): string {
+  return `${searchPathKey(path, directory)}:${lineNumber}`
 }
 
 export interface WorkspaceSearchGroupFilterOptions {
+  directory: string
   dismissedFiles: ReadonlySet<string>
   dismissedMatchKeys: ReadonlySet<string>
   openEditorPaths?: readonly string[]
   openEditorsOnly?: boolean
-}
-
-function normalizeSearchPath(value: string): string {
-  return value.replace(/\\/g, "/").replace(/^\.\//, "")
 }
 
 export function filterWorkspaceSearchGroups(
@@ -20,17 +23,17 @@ export function filterWorkspaceSearchGroups(
   options: WorkspaceSearchGroupFilterOptions,
 ): WorkspaceSearchFileGroup[] {
   const openSet = options.openEditorsOnly
-    ? new Set((options.openEditorPaths ?? []).map(normalizeSearchPath))
+    ? new Set((options.openEditorPaths ?? []).map((path) => searchPathKey(path, options.directory)))
     : null
 
   const out: WorkspaceSearchFileGroup[] = []
   for (const group of groups) {
     if (options.dismissedFiles.has(group.path)) continue
-    if (openSet && !openSet.has(normalizeSearchPath(group.path))) continue
+    if (openSet && !openSet.has(searchPathKey(group.path, options.directory))) continue
     const matches =
       options.dismissedMatchKeys.size === 0
         ? group.matches
-        : group.matches.filter((match) => !options.dismissedMatchKeys.has(searchMatchKey(match.path, match.lineNumber)))
+        : group.matches.filter((match) => !options.dismissedMatchKeys.has(searchMatchKey(match.path, match.lineNumber, options.directory)))
     if (matches.length === 0) continue
     out.push(matches === group.matches ? group : { ...group, matches })
   }
@@ -40,13 +43,14 @@ export function filterWorkspaceSearchGroups(
 export function excludedLinesForFile(
   path: string,
   dismissedMatchKeys: ReadonlySet<string>,
+  directory: string,
 ): ReadonlySet<number> | undefined {
   if (dismissedMatchKeys.size === 0) return undefined
-  const prefix = `${path.replace(/\\/g, "/")}:`
+  const prefix = `${searchPathKey(path, directory)}:`
   const excluded = new Set<number>()
   for (const key of dismissedMatchKeys) {
     if (!key.startsWith(prefix)) continue
-    const lineNum = Number.parseInt(key.slice(prefix.length), 10)
+    const lineNum = Number(key.slice(prefix.length))
     if (Number.isSafeInteger(lineNum) && lineNum > 0) excluded.add(lineNum)
   }
   return excluded.size > 0 ? excluded : undefined

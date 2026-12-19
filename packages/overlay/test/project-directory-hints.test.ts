@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { projectDirectoryHints } from "../src/utils/project-directory"
+import { projectDirectoryHints, projectDirectoryKey, projectDirectoryLabel } from "../src/utils/project-directory"
 
 test("same-named workspaces retain enough ancestors to identify either directory", () => {
   const alpha = "C:\\work\\Alpha\\shared\\Review\\Workspace"
@@ -23,4 +23,10 @@ test("custom names shared by different folders use those real folder names", () 
 
   expect(hints.get(alpha)).toBe("checklist")
   expect(hints.get(beta)).toBe("notes")
+})
+
+test("project identity and labels follow the server's path syntax", () => {
+  expect(projectDirectoryKey("/repo/a\\b")).toBe("/repo/a\\b")
+  expect(projectDirectoryLabel("/repo/a\\b", "?")).toEqual({ name: "a\\b", parent: "repo" })
+  expect(projectDirectoryKey("C:\\repo\\A\\b")).toBe("c:/repo/a/b")
 })

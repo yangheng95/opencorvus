@@ -214,15 +214,6 @@ export function retireWorkLedgerProjection(): void {
   setRuntimeRowsRevision((revision) => revision + 1)
 }
 
-export function __resetWorkLedgerRuntimeRowsForTest(): void {
-  retireWorkLedgerProjection()
-}
-
-export function workLedgerSessionInterruptible(sessionID: string): boolean {
-  const row = workLedgerSessionExecution(sessionID)
-  return row?.kind === "mission" ? row.interruptible : row?.status === "active"
-}
-
 type WorkLedgerPageInput = {
   search?: string
   limit?: number

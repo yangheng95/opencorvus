@@ -564,27 +564,42 @@ export function FileEditorPane(props: {
   const mediaResource = createMemo(() => {
     const kind = mediaKind()
     const loaded = acceptedContent()
-    if (!kind || !loaded || !isApiAuthorityCurrent(loaded.readerAuthority)) return undefined
+    if (!props.active() || !kind || !loaded || !isApiAuthorityCurrent(loaded.readerAuthority)) return undefined
     return { kind, target: loaded.target, authority: loaded.readerAuthority }
   })
-  const [mediaSource] = createResource(mediaResource, async (source) => {
-    if (source.target.attachment) {
-      const url = await fetchResourceAsObjectUrl(source.target.attachment.url, { authority: source.authority })
-      return { url, owned: false }
-    }
+  const [mediaSource, setMediaSource] = createSignal<{ url: string }>()
+  const [mediaFailure, setMediaFailure] = createSignal<{ cause: unknown }>()
+  createEffect(() => {
+    const source = mediaResource()
+    setMediaSource(undefined)
+    setMediaFailure(undefined)
+    if (!source) return
     const controller = new AbortController()
-    const blob = await readFileOriginal(source.target, source.authority, controller.signal)
-    return { url: URL.createObjectURL(blob), owned: true }
-  })
-  createEffect<string | undefined>((previousOwnedUrl) => {
-    const current = mediaSource()
-    const nextOwned = current?.owned ? current.url : undefined
-    if (previousOwnedUrl && previousOwnedUrl !== nextOwned) URL.revokeObjectURL(previousOwnedUrl)
-    return nextOwned
-  })
-  onCleanup(() => {
-    const current = mediaSource()
-    if (current?.owned) URL.revokeObjectURL(current.url)
+    const { signal } = controller
+    let ownedUrl: string | undefined
+    onCleanup(() => {
+      controller.abort()
+      if (ownedUrl) URL.revokeObjectURL(ownedUrl)
+    })
+    const current = () => !signal.aborted && source === mediaResource() && isApiAuthorityCurrent(source.authority)
+    const load = async () => {
+      try {
+        // Attachment URLs belong to the shared resource cache. Only local file URLs belong to this read.
+        const attachment = source.target.attachment
+        const url = attachment
+          ? await fetchResourceAsObjectUrl(attachment.url, { authority: source.authority, signal })
+          : URL.createObjectURL(await readFileOriginal(source.target, source.authority, signal))
+        if (!current()) {
+          if (!attachment) URL.revokeObjectURL(url)
+          return
+        }
+        if (!attachment) ownedUrl = url
+        setMediaSource({ url })
+      } catch (cause) {
+        if (current()) setMediaFailure({ cause })
+      }
+    }
+    void load()
   })
   const pdfSource = createMemo(() => {
     const file = content()
@@ -2451,6 +2466,13 @@ export function FileEditorPane(props: {
                     <div class="file-editor-image">
                       <PreviewableImage src={src()} alt={displayName() ?? path()} filename={path()} triggerRef={setImagePreviewTrigger} />
                     </div>
+                  )}
+                </Match>
+                <Match when={mediaKind() && mediaFailure()}>
+                  {(failure) => (
+                    <Feedback tone="error" details={formatErrorDetails(failure().cause)}>
+                      {t("file_editor.preview_resource_failed", { name: fileIdentityLabel() })}
+                    </Feedback>
                   )}
                 </Match>
                 <Match when={mediaKind() && mediaSource()?.url}>

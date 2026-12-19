@@ -1,7 +1,5 @@
 // ── Transcript & context utilities ──
 // Exported surface:
-// boardArtifact – find a named artifact in board.artifacts
-// goalContextText – goals[] → plain text
 // permissionRequestTitle – original Tool identity → current-locale heading
 // interactionReplyLabel – permission reply enum → label
 // interactionAnswerLines – interaction answers → string[]
@@ -13,41 +11,6 @@ import { localeTag, t } from "./i18n"
 
 function record(value: any): boolean {
   return !!value && typeof value === "object" && !Array.isArray(value)
-}
-
-// ── Public exports ──
-
-/** Find a named artifact in board.artifacts. */
-export function boardArtifact(board: any, label: string): any {
-  const list: any[] = board?.artifacts || []
-  return list.find((item) => item.label === label)
-}
-
-/**
- * Build plain-text goal list context (
- * @param goals Goal entries from the task board
- */
-export function goalContextText(goals: any[]): string {
-  const accepted = goals.filter((goal) => goal?.acceptance?.accepted === true).length
-  const active = goals.filter(
-    (goal) => Array.isArray(goal?.activity?.activeSessionIDs) && goal.activity.activeSessionIDs.length > 0,
-  ).length
-  const reviews = goals.reduce(
-    (total, goal) => total + (Array.isArray(goal?.reviewAssociations) ? goal.reviewAssociations.length : 0),
-    0,
-  )
-  const header = t("goal.context.facts", { accepted, total: goals.length, active, reviews })
-  const lines = [header, ""]
-  for (const goal of goals) {
-    const icon = goal?.acceptance?.accepted
-      ? "\u2705"
-      : Array.isArray(goal?.activity?.activeSessionIDs) && goal.activity.activeSessionIDs.length > 0
-        ? "\u23F3"
-        : "\u2022"
-    lines.push(`${icon} **${goal.goalTitle}**`)
-    if (goal.goalObjective) lines.push(t("goal.context.criteria", { value: goal.goalObjective }))
-  }
-  return lines.join("\n")
 }
 
 /** Localize the product label while retaining the original technical Tool name. */

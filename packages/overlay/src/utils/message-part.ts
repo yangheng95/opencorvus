@@ -5,8 +5,6 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { requireTimelineOrderKey } from "./timeline-order"
 
-const CONTROL_PROTOCOL_MESSAGE_PART_TYPES = new Set(["step-start", "step-finish"])
-
 /** Pending delivery belongs to each canonical user input, not its Session's activity. */
 export function countPendingUserInputs(messages: Iterable<{ role?: unknown; pendingDelivery?: unknown }>): number {
   let count = 0
@@ -47,11 +45,6 @@ export function cardAttachmentFilename(parts: readonly any[], url: string, label
     }
   }
   return ambiguous ? undefined : name
-}
-
-export function isProtocolControlMessagePart(part: any): boolean {
-  const type = messagePartType(part)
-  return Boolean(type && CONTROL_PROTOCOL_MESSAGE_PART_TYPES.has(type))
 }
 
 export function isBoundaryMessagePart(part: any): boolean {

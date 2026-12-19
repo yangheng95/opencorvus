@@ -14,7 +14,6 @@
 // - renderPaneLayout (applies CSS custom properties)
 // - bindPaneResize (pointer drag for the sidebar and the right dock)
 // - initPaneResizers (attaches listeners to DOM handles)
-// - applyPaneWidths (imperatively set widths without dragging)
 // The service reads and writes the left sidebar width via the callbacks
 // supplied to initPaneResizers(), so the caller
 // controls where those values are stored (Solid store, plain state, etc.)
@@ -270,20 +269,6 @@ export function renderPaneLayout(state: PaneState, config: PaneConfig): void {
   const widths = resolvedPaneWidths(state, config)
   setPaneWidthProperty(config.sidebarVar, widths.sidebar)
   schedulePaneHandleSemantics(state, config)
-}
-
-/**
- * Imperatively set the sidebar width, re-render layout, and call onWidthsChanged.
- * Equivalent to calling state.sidebarWidth = x; renderPaneLayout().
- */
-export function applyPaneWidths(sidebarWidth: number | null, callbacks: PaneCallbacks, config: PaneConfig): void {
-  const state = callbacks.getState()
-  const next: PaneState = {
-    ...state,
-    sidebarWidth: sidebarWidth ?? state.sidebarWidth,
-  }
-  renderPaneLayout(next, config)
-  observePanePersistence("applyPaneWidths", Promise.resolve(callbacks.onWidthsChanged(next.sidebarWidth)))
 }
 
 // Capture keeps pointer movement and release on the separator when the

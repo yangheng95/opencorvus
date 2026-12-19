@@ -1,12 +1,3 @@
-// ── LLM Service ──
-// Pure logic extracted
-// and provider authentication flows.
-// Replaces functions:
-// providerEntry, providerLabel, providerConnected, providerAuthMethods,
-// providerState, providerPreferredOauthMethod, providerAuthPrompt,
-// providerAuthInputs, authorizeProvider, executeProviderAuth,
-// runProviderAuthMethod, authenticateSelectedProvider, testProviderConnection,
-// llmSelection, llmSelectionKey, llmCurrent.
 // This module reads provider state from appStore; it does NOT write to appStore
 // directly — callers are responsible for store mutations after API calls.
 
@@ -68,12 +59,6 @@ export interface ProviderStatusInfo {
   tone: "" | "active" | "ready" | "warn" | "error"
   label: string
   detail: string
-}
-
-export interface LlmSelection {
-  providerID: string
-  modelID: string
-  apiKey: string
 }
 
 export type ProviderTestResult = ProviderConnectionTestResult
@@ -268,14 +253,12 @@ export function providerPreferredOauthMethod(providerID: string): AuthMethodItem
 
 /**
  * Compute the current status info for a provider.
- * Accepts an optional modelID to match against providerTest.
  */
-export function providerState(providerID: string, currentModelID?: string): ProviderStatusInfo {
+export function providerState(providerID: string): ProviderStatusInfo {
   const item = providerEntry(providerID)
   const connected = providerConnected(providerID)
   const authMethods = providerAuthMethods(providerID)
   const apiKeyConfigured = providerApiKeyConfigured(providerID)
-  const tested = appStore.providerTest
 
   const unknownKey: ProviderStatusInfo = {
     tone: "warn",
@@ -283,15 +266,6 @@ export function providerState(providerID: string, currentModelID?: string): Prov
     detail: t("llm.detail.api_key_unknown"),
   }
   if (providerCatalogUnavailable()) return unknownKey
-
-  // If a test result is available for this exact (provider, model) pair, use it.
-  if (tested?.providerID === providerID && (currentModelID === undefined || tested?.modelID === currentModelID)) {
-    return {
-      tone: tested.ok ? "active" : "error",
-      label: tested.ok ? t("llm.status.connected") : t("llm.status.error"),
-      detail: tested.message ?? "",
-    }
-  }
 
   if (connected) {
     return {
@@ -326,40 +300,6 @@ export function providerState(providerID: string, currentModelID?: string): Prov
     tone: "",
     label: t("llm.status.available"),
     detail: t("llm.detail.available"),
-  }
-}
-
-// ── LLM selection helpers ──
-// These helpers work with explicit values rather than DOM reads,
-// so they are usable from both the Solid component and
-
-/**
- * Build a stable string key for a (providerID, modelID, apiKey) triple.
- * Used to detect whether a save is actually needed.
- */
-export function llmSelectionKey(providerID: string, modelID: string, apiKey: string): string {
-  return JSON.stringify([providerID, modelID, apiKey])
-}
-
-/**
- * Derive the current (providerID, modelID) from the saved config when there
- * are no explicit form values selected.
- * Pass empty strings for formProviderID / formModelID when the form has not
- * been touched.
- * Solid callers pass the current form values as formProviderID / formModelID.
- */
-export function llmCurrent(formProviderID: string, formModelID: string): { providerID: string; modelID: string } {
-  if (formProviderID || formModelID) {
-    return { providerID: formProviderID, modelID: formModelID }
-  }
-  const model = appStore.config?.model
-  if (typeof model !== "string" || !model.includes("/")) {
-    return { providerID: "", modelID: "" }
-  }
-  const parts = model.split("/")
-  return {
-    providerID: parts[0] ?? "",
-    modelID: parts.slice(1).join("/") ?? "",
   }
 }
 
@@ -432,25 +372,6 @@ export function connectedModelOptions(): ConnectedModelOption[] {
         })
         .sort((left, right) => left.modelLabel.localeCompare(right.modelLabel)),
     )
-}
-
-/**
- * Resolve the default model to select for a provider.
- * Falls back to the first available model.
- */
-export function defaultModelForProvider(providerID: string, config?: any): string {
-  const models = modelsForProvider(providerID)
-  const catalog = appStore.providerCatalog
-
-  if (typeof config?.model === "string" && config.model.startsWith(`${providerID}/`)) {
-    const candidate = config.model.slice(providerID.length + 1)
-    if (models.includes(candidate)) return candidate
-  }
-
-  const catalogDefault = catalog?.default?.[providerID]
-  if (catalogDefault && models.includes(catalogDefault)) return catalogDefault
-
-  return models[0] ?? ""
 }
 
 // ── Provider connection test ──

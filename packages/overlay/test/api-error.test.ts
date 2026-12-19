@@ -264,6 +264,11 @@ describe("apiJson + ApiError", () => {
     },
   )
 
+  test("encodes both non-ASCII Basic credentials as UTF-8", () => {
+    configure({ username: "样例", password: "é🌏" })
+    expect(apiHeaders().Authorization).toBe("Basic 5qC35L6LOsOp8J+Mjw==")
+  })
+
   test("applies an explicit empty Basic Auth username", () => {
     configure({ username: "", password: "secret" })
     expect(apiHeaders().Authorization).toBe("Basic OnNlY3JldA==")

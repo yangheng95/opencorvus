@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import {
   applyPreserveCase,
+  prepareWorkspaceReplacePlan,
+  executeWorkspaceReplacePlan,
   buildWorkspaceSearchGlobParam,
   computeWorkspaceTextReplacement,
   consumeWorkspaceSearchRequest,
@@ -57,7 +62,7 @@ describe("workspace search service", () => {
       },
     ]
 
-    const bounded = groupWorkspaceSearchMatches(raw, 2)
+    const bounded = groupWorkspaceSearchMatches(raw, "C:/repo", 2)
     expect(bounded.truncated).toBe(true)
     expect(bounded.totalMatches).toBe(2)
     expect(bounded.fileCount).toBe(1)
@@ -71,7 +76,11 @@ describe("workspace search service", () => {
       [9, 8],
     ])
 
-    const full = groupWorkspaceSearchMatches(raw, 10)
+    const posix = groupWorkspaceSearchMatches(raw, "/repo", 2)
+    expect(posix.groups.map((group) => group.path)).toEqual(["src\\app.ts", "src/app.ts"])
+    expect(posix.groups[0]?.fileName).toBe("src\\app.ts")
+
+    const full = groupWorkspaceSearchMatches(raw, "C:/repo", 10)
     expect(full.truncated).toBe(false)
     expect(full.fileCount).toBe(2)
     expect(full.groups[1]).toMatchObject({ path: "README.md", fileName: "README.md", directory: "" })
@@ -154,5 +163,104 @@ describe("workspace search service", () => {
       nextContent: "ACCOUNT, Account, account",
       replacementCount: 3,
     })
+  })
+})
+
+describe("workspace replacement receipts", () => {
+  afterEach(() => __setHostTransportForTest(undefined))
+
+  function workspace(paths: string[], content: string, onWrite?: () => void) {
+    const disk = new Map(paths.map((path) => [path, { content, revision: "original" }]))
+    const requests: string[] = []
+    __setHostTransportForTest({
+      kind: "browser",
+      async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
+        const body = req.body?.kind === "json"
+          ? req.body.value as { path: string; expectedRevision: string; content: string }
+          : undefined
+        const path = body?.path ?? String(req.query?.path)
+        requests.push(`${req.method} ${req.path} ${req.query?.directory} ${path}`)
+        const current = disk.get(path)!
+        if (body) {
+          if (body.expectedRevision !== current.revision) {
+            return { status: 409, ok: false, headers: {}, body: { name: "FileWriteConflictError", data: { path } } as T }
+          }
+          disk.set(path, { content: body.content, revision: "written" })
+          onWrite?.()
+        }
+        return { status: 200, ok: true, headers: {}, body: { type: "text", ...disk.get(path) } as T }
+      },
+    } as HostTransport)
+    const input = {
+      authority: captureApiAuthority(), directory: "/repo", selectionEpoch: 7,
+      pattern: "foo", replacement: "bar", regex: false, caseSensitive: true,
+      targets: paths.map((path) => ({ path, excludedLines: new Set<number>() })),
+    }
+    return { input, disk, requests }
+  }
+
+  test("200 visible rows show 400 matches and confirm exactly the 402 writes within the file", async () => {
+    const raw = Array.from({ length: 201 }, (_, index) => ({
+      path: { text: "a" }, lines: { text: "foo foo\n" }, line_number: index + 1, absolute_offset: index * 8,
+      submatches: [0, 4].map((start) => ({ match: { text: "foo" }, start, end: start + 3 })),
+    }))
+    const preview = groupWorkspaceSearchMatches(raw, "/repo")
+    expect(preview).toMatchObject({ truncated: true, totalMatches: 400, fileCount: 1 })
+    const { input, disk, requests } = workspace(preview.groups.map((g) => g.path), "foo foo\n".repeat(201))
+    const plan = (await prepareWorkspaceReplacePlan(input, () => true))!
+    expect(plan.totalReplacements).toBe(402)
+    expect(Object.isFrozen(plan.files[0])).toBe(true)
+    input.replacement = "changed"
+    const receipt = await executeWorkspaceReplacePlan(plan, () => true)
+    expect(receipt.totalReplacements).toBe(402)
+    expect(disk.get("a")?.content).toBe("bar bar\n".repeat(201))
+    expect(requests).toEqual(["GET file/content /repo a", "PATCH file/content /repo a"])
+  })
+
+  test("a mixed-case plan counts the occurrences that actually change", async () => {
+    const { input, disk } = workspace(["a"], "foo FOO Foo")
+    const plan = (await prepareWorkspaceReplacePlan({ ...input, replacement: "foo", caseSensitive: false }, () => true))!
+    expect(plan.totalReplacements).toBe(2)
+    expect((await executeWorkspaceReplacePlan(plan, () => true)).totalReplacements).toBe(2)
+    expect(disk.get("a")?.content).toBe("foo foo foo")
+  })
+
+  test("the first read freezes options and exclusions for every file", async () => {
+    const { input, disk } = workspace(["a", "b"], "foo\nfoo\n")
+    input.targets[1]!.excludedLines.add(2)
+    const pending = prepareWorkspaceReplacePlan(input, () => true)
+    input.targets[1]!.excludedLines.clear()
+    input.replacement = "changed"
+    const plan = (await pending)!
+    expect(plan.totalReplacements).toBe(3)
+    await executeWorkspaceReplacePlan(plan, () => true)
+    expect(disk.get("b")?.content).toBe("bar\nfoo\n")
+  })
+
+  test("a post-confirmation concurrent edit returns the server conflict receipt", async () => {
+    const { input, disk } = workspace(["a"], "foo")
+    const plan = (await prepareWorkspaceReplacePlan(input, () => true))!
+    disk.set("a", { content: "user edit", revision: "concurrent" })
+    const receipt = await executeWorkspaceReplacePlan(plan, () => true)
+    expect(receipt.outcomes).toMatchObject([{ path: "a", status: "conflict", error: { status: 409 } }])
+    expect(disk.get("a")).toEqual({ content: "user edit", revision: "concurrent" })
+  })
+
+  test.each(["connection", "selectionEpoch", "directory"])("reports partial work on %s retirement", async (reason) => {
+    let epoch = 7
+    let directory = "/repo"
+    const { input, requests } = workspace(["a", "b"], "foo", () => {
+      if (reason === "connection") renewApiAuthority()
+      if (reason === "selectionEpoch") epoch++
+      if (reason === "directory") directory = "/other"
+    })
+    const owns = (scope: { selectionEpoch: number; directory: string }) =>
+      scope.selectionEpoch === epoch && scope.directory === directory
+    const plan = (await prepareWorkspaceReplacePlan(input, owns))!
+    expect(await executeWorkspaceReplacePlan(plan, owns)).toEqual({
+      outcomes: [{ path: "a", status: "replaced", replacementCount: 1 }],
+      totalReplacements: 1, stopped: true, remaining: 1,
+    })
+    expect(requests).toEqual(["GET file/content /repo a", "GET file/content /repo b", "PATCH file/content /repo a"])
   })
 })
