@@ -94,7 +94,7 @@ function activate(
     )
       throw error
   }
-  Store.supersede(db, scopeKey)
+  Store.supersede(db, scopeKey, "revision")
   db.insert(Activation)
     .values({ id: op.id, scope_key: scopeKey, commit_sha: sha, prior_id: prior.id, recovery_id: recovery })
     .run()
@@ -356,7 +356,7 @@ export namespace RsiPublicationAuthority {
         }
         if (op.kind === "policy") {
           const details = updatePolicy(db, req as RsiPolicyUpdateRequest)
-          Store.supersede(db, scopeKey)
+          Store.supersede(db, scopeKey, "revision")
           Store.finish(db, op, "done", "policy_updated", { details })
           return
         }
@@ -780,7 +780,7 @@ export namespace RsiPublicationAuthority {
         .onConflictDoNothing()
         .run()
       if (eligible && !stage) return activate(db, { ...ctx, op: Store.row(db, operationID) }, scope, sha, req.expected)
-      if (stage) Store.supersede(db, scopeKey)
+      if (stage) Store.supersede(db, scopeKey, "stage")
       Store.finish(
         db,
         Store.row(db, operationID),

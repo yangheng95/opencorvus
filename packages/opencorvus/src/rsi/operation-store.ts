@@ -264,11 +264,16 @@ export namespace RsiOperationStore {
       options.event ?? "audit",
     )
   }
-  export function supersede(db: Database.TxOrDb, key: string) {
+  export function supersede(db: Database.TxOrDb, key: string, cause: "stage" | "revision") {
+    // Only a committed revision changes another scope's baseline. Every project
+    // depends on global, and a skill promotion also pins its source project.
+    const affected = cause === "stage"
+      ? sql`scope_key=${key}`
+      : sql`(${key}='global' OR scope_key=${key} OR json_extract(request,'$.source.scopeKey')=${key})`
     for (const op of db
       .select()
       .from(Ops)
-      .where(sql`state='staged' AND (${key}='global' OR scope_key=${key})`)
+      .where(sql`state='staged' AND ${affected}`)
       .all()) {
       finish(db, op, "superseded", "staged_superseded", { event: "supersede" })
     }

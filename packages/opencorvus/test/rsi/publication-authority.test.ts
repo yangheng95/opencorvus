@@ -7,6 +7,7 @@ import { FactoryGenomeAssets } from "../../src/rsi/factory-assets"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
+import { RsiEventFeed } from "../../src/rsi/event-feed"
 import { Database, eq } from "../../src/storage/db"
 import { RsiOperationTable as Ops } from "../../src/rsi/rsi.sql"
 import { resetMemoryDatabase } from "../fixture/memory"
@@ -84,6 +85,66 @@ test("policy revision atomically supersedes a staged approval", async () => {
     ),
   ).rejects.toMatchObject({ status: 409, code: "staged_superseded" })
 })
+test("replacing a global review preserves project reviews until the global deployment changes", async () => {
+  const global = await GenomeRepository.ensureInitialized(scope)
+  await using project = await rsiProject("independent project approval")
+  const local = await Instance.provide({
+    directory: project.path,
+    fn: () => GenomeRepository.ensureInitialized({ scope: "project", projectID: Instance.project.id }),
+  })
+  const stage = (target: typeof global, key: string) => {
+    const { op } = Store.enqueue("edit", {
+      scope: target.scope,
+      projectID: target.projectID,
+      expected: target.deployment,
+      idempotencyKey: key,
+    })
+    Database.immediateTransaction((db) => {
+      Store.supersede(db, target.scopeKey, "stage")
+      Store.finish(db, op, "staged", "approval_required", { event: "stage" })
+    })
+    return op.id
+  }
+  const projectID = stage(local, "project-review")
+  const priorID = stage(global, "prior-review")
+  const nextID = stage(global, "next-review")
+  expect([priorID, nextID, projectID].map((id) => Store.get(id).state)).toEqual(["superseded", "staged", "staged"])
+  await Daemon.submit("rollback", {
+    ...scope, expected: global.deployment, idempotencyKey: "restore", targetActivationID: "factory", reason: "Restore",
+  }, true)
+  expect([nextID, projectID].map((id) => Store.get(id).reasonCode)).toEqual(["staged_superseded", "staged_superseded"])
+}, 30000)
+
+test("global skill promotion follows the source project revision across restart", async () => {
+  const { deployment: expected } = await GenomeRepository.ensureInitialized(scope)
+  await using project = await rsiProject("skill source")
+  await using sibling = await rsiProject("independent sibling")
+  const open = (directory: string) =>
+    Instance.provide({
+      directory,
+      fn: () => GenomeRepository.ensureInitialized({ scope: "project", projectID: Instance.project.id }),
+    })
+  const source = await open(project.path)
+  const other = await open(sibling.path)
+  const { op } = Store.enqueue("skill", {
+    ...scope, expected, idempotencyKey: "promote", action: "promote_global", skillName: "inspect", source: source.deployment,
+  })
+  Database.immediateTransaction((db) => Store.finish(db, op, "staged", "approval_required", { event: "stage" }))
+  const revise = (target: typeof source) =>
+    Daemon.submit("policy", {
+      scope: "project", projectID: target.projectID, expected: target.deployment,
+      idempotencyKey: "revise", dailyBudgetUsd: 1,
+    }, true)
+  await revise(other)
+  expect(GenomeRepository.getPointerSync("global")?.stagedOperationID).toBe(op.id)
+  await revise(source)
+  await Daemon.stop()
+  Database.close()
+  expect(Store.get(op.id)).toMatchObject({ state: "superseded", reasonCode: "staged_superseded" })
+  expect(RsiEventFeed.page({ scope: "global", operationID: op.id, limit: 10 }).events.map((e) => e.kind))
+    .toEqual(["stage", "supersede"])
+}, 30000)
+
 test("manual asset without replay evidence is a reviewable draft", async () => {
   const expected = (await GenomeRepository.ensureInitialized(scope)).deployment
   const request = {
