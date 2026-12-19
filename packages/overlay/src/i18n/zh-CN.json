@@ -4849,6 +4849,7 @@
   "rsi.plan.timeout": "超时",
   "rsi.plan.cancelled": "已取消",
   "rsi.plan.budget": "预算已用尽",
+  "rsi.plan.not_started": "未启动",
   "rsi.friction.kind.verified_error_recovery": "修复后验收通过",
   "rsi.friction.kind.verifier_rejection_recovery": "驳回后通过",
   "rsi.friction.kind.repeat_execution": "重复执行",

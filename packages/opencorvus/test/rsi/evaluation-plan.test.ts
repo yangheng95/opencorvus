@@ -12,7 +12,7 @@ import { Database, sql } from "../../src/storage/db"
 import { EvalBank } from "../../src/rsi/eval-bank"
 import { EvaluationPlan, type FrozenPlan } from "../../src/rsi/evaluation-plan"
 import { RsiRecovery } from "../../src/rsi/recovery"
-import { withRsiLease } from "../../src/rsi/operation-store"
+import { RsiOperationStore, withRsiLease } from "../../src/rsi/operation-store"
 import { GenomeRepository } from "../../src/rsi/genome-repo"
 
 function execute(plan: FrozenPlan, signal: AbortSignal, run: Parameters<typeof EvaluationPlan.execute>[2]) {
@@ -147,11 +147,17 @@ test("cancellation retains the billed run", async () => {
   })
   expect(state).toBe("cancelled")
   expect(Database.use((db) => JSON.parse(EvaluationPlan.results(db, plan.id)[0]!.evidence_ref!).costMicro)).toBe(17)
+  const { runs } = RsiOperationStore.details(plan.operationID)
+  expect(runs.map((r) => r.state)).toEqual(["cancelled", ...Array(5).fill("not_started")])
 })
 for (const result of ["infra", "timeout", "budget"] as const)
   test("terminal plan " + result, async () => {
     const plan = await seal()
     expect(await execute(plan, new AbortController().signal, async () => ({ result }))).toBe(result)
+    Database.close()
+    const details = RsiOperationStore.details(plan.operationID)
+    expect(details.plans[0]?.state).toBe(result)
+    expect(details.runs.map((r) => r.state)).toEqual([result, result, ...Array(4).fill("not_started")])
   })
 test("unstable production calibration quarantines the revision", async () => {
   const plan = await seal()

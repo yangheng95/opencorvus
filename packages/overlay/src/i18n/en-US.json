@@ -4849,6 +4849,7 @@
   "rsi.plan.timeout": "Timed out",
   "rsi.plan.cancelled": "Cancelled",
   "rsi.plan.budget": "Budget reached",
+  "rsi.plan.not_started": "Not started",
   "rsi.friction.kind.verified_error_recovery": "Verified repair",
   "rsi.friction.kind.verifier_rejection_recovery": "Accepted after rejection",
   "rsi.friction.kind.repeat_execution": "Redundant execution",

@@ -118,7 +118,9 @@ export namespace RsiOperationStore {
         plans: db.all(
           sql`SELECT id,purpose,state,json_extract(frozen,'$.modelID') modelID,json_extract(frozen,'$.apiModelID') apiModelID FROM rsi_evaluation_plan WHERE op_id IN (${chain}) ORDER BY rowid`,
         ),
-        runs: db.all(sql`SELECT r.id,r.plan_id planID,r.pair_id pairID,r.arm,r.rep,r.attempt,r.state,m.revision_id revisionID FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
+        runs: db.all(sql`SELECT r.id,r.plan_id planID,r.pair_id pairID,r.arm,r.rep,r.attempt,
+          CASE WHEN r.started_ms IS NULL AND r.ended_ms IS NOT NULL THEN 'not_started' ELSE r.state END state,
+          m.revision_id revisionID FROM rsi_capsule_run r JOIN rsi_plan_member m USING(plan_id,pair_id)
           JOIN rsi_evaluation_plan p ON p.id=r.plan_id WHERE p.op_id IN (${chain}) ORDER BY r.rowid`),
         charges: db.all(
           sql`SELECT r.call_id callID,r.run_id runID,u.usage_id usageID,r.state,u.micro FROM rsi_budget_reservation r LEFT JOIN rsi_usage_link u USING(call_id) WHERE r.op_id IN (${chain}) ORDER BY r.created_ms`,
