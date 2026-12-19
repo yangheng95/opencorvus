@@ -255,7 +255,8 @@ export namespace EventService {
       async (event: EventEnvelope) => {
         await accept(event)
       },
-      { durableID: "scheduler.event-service", effect: "idempotent_by_occurrence" },
+      { durableID: "scheduler.event-service", effect: "idempotent_by_occurrence",
+        requiresProjection: event => Database.use(db => !matchingDefinitions(db, event).next().done) },
     )
     s.runtimeReopen = RuntimeExecutionSettlement.onAdmissionReopened("scheduler_event_fire", () => {
       runRecoveryOperation(s, recoverProjectFires)
@@ -526,6 +527,20 @@ export namespace EventService {
     })
   }
 
+  function* matchingDefinitions(db: Database.TxOrDb, event: EventEnvelope) {
+    let afterDefinitionID: string | undefined
+    while (true) {
+      const page = currentEventDefinitionPageInTransaction(db, { projectID: Instance.project.id, afterDefinitionID })
+      const completed = completedOneShotEventDefinitionIDsInTransaction(db, page.rows)
+      const matches = page.rows.filter(job => job.enabled && !completed.has(job.definition_id)
+        && Wildcard.match(event.type, job.event_type) && ok(event, job.match_json ?? {}))
+      if (matches.length) yield matches
+      if (!page.hasMore) return
+      afterDefinitionID = page.rows.at(-1)?.definition_id
+      if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
+    }
+  }
+
   async function accept(event: EventEnvelope): Promise<void> {
     if (event.type === Bus.InstanceDisposed.type) return
     const s = state()
@@ -591,36 +606,11 @@ export namespace EventService {
       // empty acceptance is an effect too; a later definition cannot consume it.
       if (outbox) db.insert(EventOccurrenceTable).values(occurrence).run()
       const accepted: EventJobFire[] = []
-      let afterDefinitionID: string | undefined
       let causation: FireCausation | undefined
-      while (true) {
-        const page = currentEventDefinitionPageInTransaction(db, {
-          projectID: Instance.project.id,
-          afterDefinitionID,
-        })
-        const completedOneShot = completedOneShotEventDefinitionIDsInTransaction(db, page.rows)
-        const matches = page.rows.filter(
-          (job) =>
-            job.enabled &&
-            !completedOneShot.has(job.definition_id) &&
-            Wildcard.match(event.type, job.event_type) &&
-            ok(event, job.match_json ?? {}),
-        )
-        if (matches.length > 0) {
-          if (!outbox && accepted.length === 0) db.insert(EventOccurrenceTable).values(occurrence).run()
-          causation ??= resolveCausation(event)
-          accepted.push(
-            ...createFires({
-              jobs: matches,
-              occurrenceID: event.occurrenceID,
-              causation,
-              now,
-            }),
-          )
-        }
-        if (!page.hasMore) break
-        afterDefinitionID = page.rows.at(-1)?.definition_id
-        if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
+      for (const jobs of matchingDefinitions(db, event)) {
+        if (!outbox && accepted.length === 0) db.insert(EventOccurrenceTable).values(occurrence).run()
+        causation ??= resolveCausation(event)
+        accepted.push(...createFires({ jobs, occurrenceID: event.occurrenceID, causation, now }))
       }
       return accepted
     })

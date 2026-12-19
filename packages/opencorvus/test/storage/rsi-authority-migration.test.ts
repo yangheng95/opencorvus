@@ -52,7 +52,7 @@ for (const variant of ["v15", "notes", "audit", "both", "v16"]) {
     try {
       expect(upgrade(db, file)).toMatchObject({
         from: version,
-        to: 19,
+        to: DATABASE_MIGRATIONS.at(-1)!.version,
         action: "migrated",
         backupPath: expect.any(String),
       })
@@ -61,7 +61,8 @@ for (const variant of ["v15", "notes", "audit", "both", "v16"]) {
     }
     const reopened = new SQLite(file)
     try {
-      expect(upgrade(reopened, file)).toMatchObject({ from: 19, to: 19, action: "validated" })
+      const current = DATABASE_MIGRATIONS.at(-1)!.version
+      expect(upgrade(reopened, file)).toMatchObject({ from: current, to: current, action: "validated" })
       expect(reopened.query("SELECT rowid,version_notes FROM rsi_genome_generation").get()).toEqual({
         rowid: 42,
         version_notes: saved ? "原始版本说明" : "",

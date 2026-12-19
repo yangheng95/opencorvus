@@ -1,6 +1,9 @@
 import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads"
 
-export type CheckpointResult = { busy: number; log: number; checkpointed: number; duration: number }
+export type CheckpointResult = {
+  busy: number; log: number; checkpointed: number; duration: number
+  maintenance?: { after: number; retired: number; free: number }
+}
 type Completion = {
   released: boolean
   result?: CheckpointResult
@@ -22,12 +25,36 @@ try {
   const { Database } = require("bun:sqlite");
   sqlite = new Database(workerData.filename, { readwrite: true });
   sqlite.run("PRAGMA synchronous = NORMAL");
+  sqlite.run("PRAGMA foreign_keys = ON");
+  sqlite.run("PRAGMA wal_autocheckpoint = 0");
   const started = performance.now();
+  if (workerData.after !== undefined) {
+    const read = (sql, ...values) => {
+      const stmt = sqlite.prepare(sql);
+      try { return stmt.get(...values); } finally { stmt.finalize(); }
+    };
+    const after = workerData.after;
+    const end = read("SELECT max(rowid) AS tip FROM (SELECT rowid FROM bus_publication_outbox WHERE rowid>? ORDER BY rowid LIMIT 64)", after).tip;
+    let retired = 0;
+    if (end != null && read("SELECT 1 FROM bus_retirable_projection WHERE source_position>? AND source_position<=? LIMIT 1", after, end)) {
+      // The view is re-evaluated under the write lock. Other processes can
+      // finish a sweep while this worker is waiting to enter the transaction.
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        sqlite.run("INSERT INTO bus_projection_retirement SELECT occurrence_id FROM bus_retirable_projection WHERE source_position>? AND source_position<=?", [after, end]);
+        retired = read("SELECT changes() AS n").n;
+        sqlite.exec("COMMIT");
+      } catch (error) { sqlite.exec("ROLLBACK"); throw error; }
+    }
+    const free = read("PRAGMA freelist_count").freelist_count;
+    if (free > 0) sqlite.exec("PRAGMA incremental_vacuum(128)");
+    completion.maintenance = { after: end ?? 0, retired, free };
+  }
   const statement = sqlite.prepare("PRAGMA wal_checkpoint(PASSIVE)");
   try {
     const result = statement.get();
     if (!result) throw new Error("SQLite checkpoint returned no result");
-    completion.result = { ...result, duration: performance.now() - started };
+    completion.result = { ...result, duration: performance.now() - started, maintenance: completion.maintenance };
   } finally { statement.finalize(); }
 } catch (error) { completion.error = failure(error); }
 try {
@@ -47,14 +74,14 @@ function completionError(completion: Completion) {
   })
 }
 
-export function startCheckpoint(filename: string) {
+export function startCheckpoint(filename: string, after?: number) {
   const control = new Int32Array(new SharedArrayBuffer(4))
   const { port1, port2 } = new MessageChannel()
   let worker: Worker
   try {
     worker = new Worker(source, {
       eval: true,
-      workerData: { filename, control: control.buffer, port: port2 },
+      workerData: { filename, after, control: control.buffer, port: port2 },
       transferList: [port2],
     })
   } catch (error) {

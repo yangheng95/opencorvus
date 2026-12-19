@@ -925,6 +925,7 @@ export namespace Message {
         info: VisibleInfo,
       }),
       { tier: 3 },
+      ({ info }) => ({ rebuildable: info.role === "assistant" }),
     ),
     Updated: BusEvent.define(
       "message.updated",
@@ -932,6 +933,12 @@ export namespace Message {
         info: VisibleInfo,
       }),
       { tier: 3 },
+      ({ info }) => ({
+        rebuildable: true,
+        peer: info.role === "assistant"
+          ? { sessionID: info.sessionID, lane: "assistant", messageID: info.id }
+          : { sessionID: info.sessionID, lane: "refresh" },
+      }),
     ),
     Removed: BusEvent.define(
       "message.removed",
@@ -941,6 +948,7 @@ export namespace Message {
         info: VisibleInfo,
       }),
       { tier: 3 },
+      ({ sessionID }) => ({ rebuildable: false, peer: { sessionID, lane: "refresh" } }),
     ),
     Moved: BusEvent.define(
       "message.moved",
@@ -958,6 +966,12 @@ export namespace Message {
         part: VisiblePart,
       }),
       { tier: 3 },
+      ({ part }) => ({
+        rebuildable: true,
+        peer: part.type === "tool"
+          ? { sessionID: part.sessionID, lane: "tool", messageID: part.messageID }
+          : { sessionID: part.sessionID, lane: "refresh" },
+      }),
     ),
     PartDelta: BusEvent.define(
       "message.part.delta",
@@ -981,6 +995,7 @@ export namespace Message {
         partType: z.string().min(1),
       }),
       { tier: 3 },
+      ({ sessionID }) => ({ rebuildable: false, peer: { sessionID, lane: "refresh" } }),
     ),
   }
 

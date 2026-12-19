@@ -4831,6 +4831,7 @@ const promptOwner = ApplicationSchema.SessionPromptOwnerTable
 const inboxVariant = ApplicationSchema.SessionInboxItemTable.variant
 const rsiGenerationVersionNotes = ApplicationSchema.RsiGenomeGenerationTable.version_notes
 const incrementalColumns = new Set<Column>([
+  ApplicationSchema.BusPublicationOwnerTable.retain_history,
   ApplicationSchema.ProjectTable.replay_run_id,
   promptOwner.inbox_wake_seq,
   promptOwner.inbox_closing,
@@ -4927,6 +4928,7 @@ export const WELCOME_SUGGESTION_CACHE_DDL = renderTable(ApplicationSchema.Welcom
 
 import { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL } from "./migrations/rsi-history-v15-v16"
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./migrations/rsi-replay-ownership-v19"
+import { BUS_RETENTION_V20_DDL } from "./migrations/bus-retention-v20"
 import { RSI_EVALUATION_V18_DDL } from "./migrations/rsi-evaluation-v18"
 import { RSI_AUTHORITY_V17_DDL } from "./migrations/rsi-authority-v17"
 export { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL }
@@ -4937,4 +4939,5 @@ export const SCHEMA_DDL = [
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
   TASK_WAIT_RECEIPT_TRIGGER, INPUT_REFERENCE_INDEX_DDL, WELCOME_SUGGESTION_CACHE_DDL, RSI_GENOME_DDL,
   RSI_AUDIT_AND_NOTES_DDL, RSI_AUTHORITY_V17_DDL, RSI_EVALUATION_V18_DDL, RSI_REPLAY_OWNERSHIP_V19_DDL,
+  BUS_RETENTION_V20_DDL,
 ].join("\n\n")

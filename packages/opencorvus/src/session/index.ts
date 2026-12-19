@@ -448,6 +448,8 @@ export namespace Session {
         titleChanged: z.literal(true).optional(),
         archiveUpdated: z.literal(true).optional(),
       }),
+      undefined,
+      () => ({ rebuildable: true }),
     ),
     Deleted: BusEvent.define(
       "session.deleted",

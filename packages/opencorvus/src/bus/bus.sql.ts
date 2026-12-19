@@ -57,6 +57,7 @@ export const BusPublicationOwnerTable = sqliteTable("bus_publication_owner", {
     .primaryKey()
     .references(() => BusPublicationOutboxTable.occurrence_id, { onDelete: "restrict" }),
   project_generation: text(),
+  retain_history: integer(),
   time_created: integer().notNull(),
 })
 

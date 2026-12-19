@@ -483,7 +483,8 @@ export namespace SessionRuntimeContext {
     // Match MessageStore's timeline and compactedHistory's post-checkpoint placement
     // (including CompactionCoverage open-assistant suffixes). A tool's position belongs
     // to its request, not the independently identified outcome or completion time.
-    // CROSS JOIN keeps the session index first instead of scanning all text parts.
+    // The sparse calendar indexes keep ordinary text and large tool outputs
+    // outside this lookup even when the selected Session has years of history.
     const updates = db.all<{ message_key: string; entry: string; part_key: string; whole: number; is_tool: number }>(sql`
       SELECT ${window?.userAfterCheckpoint ?? sql`1`} AS after_checkpoint,
              ${MessageTable.time_created} AS message_time, ${MessageTable.id} AS message_key,
@@ -491,7 +492,7 @@ export namespace SessionRuntimeContext {
              json_extract(${PartTable.data}, '$.metadata.runtime_context') AS entry,
              ${window?.whole ?? sql`1`} AS whole,
              0 AS is_tool
-      FROM ${MessageTable} CROSS JOIN ${PartTable} ON ${PartTable.message_id} = ${MessageTable.id}
+      FROM ${MessageTable} JOIN ${PartTable} INDEXED BY part_calendar_idx ON ${PartTable.message_id} = ${MessageTable.id}
       WHERE ${and(session, window?.users)} AND json_extract(${MessageTable.data}, '$.role') = 'user'
         AND json_extract(${MessageTable.data}, '$.pendingDelivery') IS NOT 1
         AND json_extract(${PartTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
@@ -507,7 +508,8 @@ export namespace SessionRuntimeContext {
              1,
              1
       FROM ${MessageTable} JOIN ${ToolPartRequestTable} ON ${ToolPartRequestTable.message_id} = ${MessageTable.id}
-      JOIN ${ToolPartOutcomeTable} ON ${ToolPartOutcomeTable.request_part_id} = ${ToolPartRequestTable.id}
+      JOIN ${ToolPartOutcomeTable} INDEXED BY tool_part_outcome_calendar_idx
+        ON ${ToolPartOutcomeTable.request_part_id} = ${ToolPartRequestTable.id}
       WHERE ${and(session, window?.assistant)} AND json_extract(${MessageTable.data}, '$.role') = 'assistant'
         AND json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
         AND json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'

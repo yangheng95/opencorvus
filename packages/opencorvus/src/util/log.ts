@@ -4,7 +4,7 @@ import pino from "pino"
 import { Global } from "../global"
 import z from "zod"
 import { Glob } from "./glob"
-import { sanitizeMessage } from "./log-safety"
+import { safeStringify, sanitizeMessage } from "./log-safety"
 import { SessionObservability } from "./session-observability"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Lock } from "./lock"
@@ -64,9 +64,10 @@ export namespace Log {
 
   const DEFAULT_LEVEL: Level = "INFO"
   const SEGMENT_BYTES = 8 * 1024 * 1024
-  const KEEP_RECENT = 10
   const KEEP_SEGMENTS = 2
-  export const retention = `Rotate at ${SEGMENT_BYTES} bytes between records, keeping ${KEEP_SEGMENTS} previous segments. Keep up to ${KEEP_RECENT} recent production files at startup. Development logs are retained separately.`
+  const MAX_STARTUP_BYTES = 1024 * 1024
+  const MAX_STARTUP_RECORDS = 512
+  export const retention = `One active file and ${KEEP_SEGMENTS} historical segments across development and production, up to ${SEGMENT_BYTES} bytes each.`
   let level: Level = DEFAULT_LEVEL
   let logpath = ""
   let generation = 0
@@ -74,7 +75,8 @@ export namespace Log {
   let durableDestination: ReturnType<typeof rotatingFile> | undefined
   let root = createRootLogger(stderrDestination, level)
   let pendingInitializations = 0
-  const pendingRecords: PendingRecord[] = []
+  const pendingRecords: { level: PinoLevel; bytes: Buffer }[] = []
+  let pendingBytes = 0
 
   export const Default = create({ service: "default" })
   export const FileName = z.string().regex(/^[^/\\:]+\.log$/, {
@@ -123,7 +125,6 @@ export namespace Log {
       const logDirectory = directory()
       await fs.mkdir(logDirectory, { recursive: true })
       await flushCurrent()
-      await cleanup(logDirectory)
       const nextLogPath = path.join(logDirectory, options.dev ? "dev.log" : productionLogFileName(generation + 1))
 
       if (nextLogPath === logpath) await fs.appendFile(nextLogPath, "")
@@ -150,6 +151,7 @@ export namespace Log {
         root = nextRoot
         generation++
         await previousDestination?.close()
+        await cleanup(logDirectory, nextLogPath)
       } catch (error) {
         if (durableDestination?.current() !== nextFileDestination) nextFileDestination.destroy()
         throw error
@@ -238,6 +240,7 @@ export namespace Log {
           }
         }
         destination = await openDestination(filename)
+        await cleanup(path.dirname(filename), filename)
         const next = pending.shift()!
         for (const record of next.records) destination.write(record)
         bytes = next.bytes
@@ -297,7 +300,7 @@ export namespace Log {
     return Boolean(error && typeof error === "object" && (error as { code?: string }).code === "ENOENT")
   }
 
-  async function cleanup(dir: string) {
+  async function cleanup(dir: string, current: string) {
     const files = await Glob.scan("*.log", {
       cwd: dir,
       absolute: true,
@@ -305,21 +308,21 @@ export namespace Log {
     })
     const stats = await Promise.all(
       files
-        .filter((file) => !/^dev(?:\.\d+)?\.log$/.test(path.basename(file)) && file !== logpath)
+        .filter(file => path.resolve(file) !== path.resolve(current) &&
+          /^(?:dev|\d{4}-\d\d-\d\dT\d{6}-\d+-\d+)(?:\.\d+)?\.log$/.test(path.basename(file)))
         .map(async (file) => {
           const stat = await fs.stat(file).catch((error) => {
             if (isMissingFile(error)) return undefined
             throw error
           })
           if (!stat) return undefined
-          return { file, modified: stat.mtimeMs }
+          return { file, modified: stat.mtimeMs, size: stat.size }
         }),
     )
-    const candidates = stats.filter((entry): entry is { file: string; modified: number } => Boolean(entry))
-    if (candidates.length <= KEEP_RECENT) return
-    const filesToDelete = candidates
-      .sort((left, right) => left.modified - right.modified || left.file.localeCompare(right.file))
-      .slice(0, -KEEP_RECENT)
+    let retained = 0
+    const filesToDelete = stats.filter(entry => entry !== undefined)
+      .sort((left, right) => right.modified - left.modified || left.file.localeCompare(right.file))
+      .filter(entry => entry.size > SEGMENT_BYTES || ++retained > KEEP_SEGMENTS)
     await Promise.all(
       filesToDelete.map((entry) =>
         fs.unlink(entry.file).catch((error) => {
@@ -501,16 +504,33 @@ export namespace Log {
     const prepared = prepareRecord(tags, extra, SessionObservability.logTags())
     const safeMessage = message === undefined || message === null ? undefined : sanitizeMessage(message)
     if (pendingInitializations > 0) {
-      pendingRecords.push({ ...prepared, level: recordLevel, message: safeMessage })
+      // Detach the bounded record from arbitrary caller object graphs while
+      // initialization owns the destination. Preserve higher severity first.
+      const record = { ...prepared, level: recordLevel, message: safeMessage }
+      let bytes = Buffer.from(safeStringify(record))
+      if (bytes.length > MAX_STARTUP_BYTES) {
+        bytes = Buffer.from(safeStringify({
+          bindings: { service: String(prepared.bindings.service ?? "").slice(0, 4096), ...SessionObservability.logTags() },
+          level: recordLevel,
+          message: safeMessage?.slice(0, 4096),
+          attributes: { truncated: true, originalBytes: bytes.length },
+        }))
+      }
+      pendingRecords.push({ level: recordLevel, bytes })
+      pendingBytes += bytes.length
+      while (pendingBytes > MAX_STARTUP_BYTES || pendingRecords.length > MAX_STARTUP_RECORDS) {
+        const victim = pendingRecords.reduce((index, item, i) =>
+          root.levels.values[item.level]! < root.levels.values[pendingRecords[index]!.level]! ? i : index, 0)
+        pendingBytes -= pendingRecords.splice(victim, 1)[0]!.bytes.length
+      }
       return
     }
     dispatch({ ...prepared, level: recordLevel, message: safeMessage })
   }
 
   function drainPendingRecords() {
-    for (const record of pendingRecords.splice(0)) {
-      dispatch(record)
-    }
+    pendingBytes = 0
+    for (const { bytes } of pendingRecords.splice(0)) dispatch(JSON.parse(bytes.toString()))
   }
 
   export function create(tags?: Record<string, any>) {

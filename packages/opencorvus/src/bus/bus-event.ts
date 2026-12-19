@@ -12,10 +12,16 @@ export namespace BusEvent {
     payload: z.infer<Properties>,
   ) => NotifyDescriptor | undefined
 
+  export type Projection = {
+    rebuildable: boolean
+    peer?: { sessionID: string; lane: "assistant" | "tool" | "refresh"; messageID?: string }
+  }
+
   export interface Definition<Type extends string = string, Properties extends ZodType = ZodType> {
     type: Type
     properties: Properties
     notify?: NotifyDescriptor | NotifyResolver<Properties>
+    projection?(properties: z.output<Properties>): Projection
   }
 
   const registry = new Map<string, Definition>()
@@ -24,6 +30,7 @@ export namespace BusEvent {
     type: Type,
     properties: Properties,
     notify?: NotifyDescriptor | NotifyResolver<Properties>,
+    projection?: (properties: z.output<Properties>) => Projection,
   ) {
     if (registry.has(type)) {
       throw new Error(`BusEvent duplicate event type registration: ${type}`)
@@ -32,6 +39,7 @@ export namespace BusEvent {
       type,
       properties,
       notify,
+      projection,
     }
     registry.set(type, result)
     return result

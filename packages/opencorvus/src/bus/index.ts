@@ -3,6 +3,7 @@ import { Log } from "../util/log"
 import { createInstanceState } from "../project/instance-state"
 import { currentProjectDirectory } from "../project/instance-context"
 import { BusEvent } from "./bus-event"
+import { busRuntimeID, recordPeerChange } from "./peer-change"
 import { DurableBusSubscriptionIdentityConflictError, GlobalBus } from "./global"
 import { isBusTraceEnabled, traceBus } from "../util/debug-trace"
 import { randomUUID } from "node:crypto"
@@ -32,6 +33,7 @@ import {
 } from "@/engine/control-lease"
 import { commitDeliveryTransaction } from "./delivery-transaction"
 import { ProjectTable } from "../project/project.sql"
+import { EventJobTable } from "../scheduler/event.sql"
 
 export namespace Bus {
   const log = Log.create({ service: "bus" })
@@ -55,29 +57,26 @@ export namespace Bus {
     return causationContext.provide(causation, fn)
   }
 
+  type DurableSubscription = {
+    durableID: string
+    effect: "idempotent_by_occurrence"
+    requiresProjection?: (payload: Envelope<any>) => boolean
+  }
+  type WildcardSubscription = DurableSubscription | { matches: (type: string) => boolean }
+
   type Subscription = {
     callback: (event: Envelope<any>) => unknown | Promise<unknown>
     callbackIdentity: unknown
     matches?: (type: string) => boolean
+    requiresProjection?: DurableSubscription["requiresProjection"]
     transaction?: (event: Envelope<any>, db: Database.TxOrDb) => unknown
     id: string
     durable: boolean
     effectContract?: "idempotent_by_occurrence"
     source?: string
   }
-  const runtimeSubscriptionID = randomUUID()
-  const runtimeSubscriberPrefix = `runtime:${runtimeSubscriptionID}:`
+  const runtimeSubscriberPrefix = `runtime:${busRuntimeID}:`
 
-  /** Only successful transient subscribers identify the physical runtime
-   * that observed a publication. Stable durable IDs carry no process identity. */
-  export function peerDeliveryCondition() {
-    const receipt = BusPublicationDeliveryReceiptTable
-    return and(
-      eq(receipt.phase, "exact"),
-      eq(receipt.outcome, "succeeded"),
-      sql`${receipt.subscriber_id} glob 'runtime:*' and ${receipt.subscriber_id} not glob ${runtimeSubscriberPrefix + "*"}`,
-    )
-  }
   let subscriptionSequence = 0
   export type Publication = Promise<void> & {
     readonly occurrenceID: string
@@ -942,7 +941,7 @@ export namespace Bus {
       if (prior === "succeeded" || prior === "ignored") continue
       await beforeDurableDeliveryLeaseForTest?.({ occurrenceID: payload.occurrenceID, phase, subscriberID: target.id })
       const deliveryID = `${payload.occurrenceID}\0${phase}\0${target.id}`
-      const ownerID = `bus:${runtimeSubscriptionID}`
+      const ownerID = `bus:${busRuntimeID}`
       // Receipts now end their own lease, so a live lease for this exact
       // delivery is a real concurrent owner rather than this runtime's own
       // leftover. Reusing one would have been a way of tolerating a lease that
@@ -1340,6 +1339,32 @@ export namespace Bus {
     }
   }
 
+  // Only transaction-owned, explicitly rebuildable projections can be live.
+  // Freeze the transient recipients in the writer snapshot so that a later
+  // scheduler definition cannot consume this change during post-commit drain.
+  function localProjection(db: Database.TxOrDb, projectID: string, payload: Envelope<any>) {
+    if (GlobalBus.hasDurableTargets()) return
+    const recipients = new Map<string, Subscription[]>()
+    let definitionsChecked = false
+    for (const key of [payload.type, "*"]) {
+      const local: Subscription[] = []
+      for (const sub of matchingSubscriptions(state().subscriptions, key, payload.type)) {
+        if (!sub.durable) {
+          local.push(sub)
+          continue
+        }
+        if (!sub.requiresProjection || sub.requiresProjection(payload)) return
+        definitionsChecked = true
+      }
+      recipients.set(key, local)
+    }
+    // Identity-only and bootstrap writers may run before the scheduler has
+    // attached. Only its live matcher can rule out a stored definition.
+    if (!definitionsChecked && db.select({ id: EventJobTable.id }).from(EventJobTable)
+      .where(eq(EventJobTable.project_id, projectID)).limit(1).get()) return
+    return recipients
+  }
+
   function publishForProjectInTransaction<Definition extends BusEvent.Definition>(
     def: Definition,
     properties: z.output<Definition["properties"]>,
@@ -1347,15 +1372,18 @@ export namespace Bus {
     operation: string,
     exactOccurrenceID?: string,
     drainAfterCommit = true,
+    allowProjection = false,
   ): Publication {
     Database.requireActiveTransaction(operation)
     const id = exactOccurrenceID ?? occurrenceID()
     const parsed = BusEvent.parseProperties(def, properties)
     const causation = causationContext.tryUse()
+    const projection = def.projection?.(parsed)
+    let retry = () => retryDurableOccurrence(id)
     const accepted = Promise.resolve() as Publication
     Object.defineProperties(accepted, {
       occurrenceID: { value: id, enumerable: true },
-      retry: { value: () => retryDurableOccurrence(id), enumerable: false },
+      retry: { value: () => retry(), enumerable: false },
     })
     const now = Date.now()
     const inserted = Database.use((db) => {
@@ -1392,6 +1420,26 @@ export namespace Bus {
         }
         return false
       }
+      if (projection?.peer) {
+        recordPeerChange(db, { projectID: owner.projectID, projectGeneration: project.generation }, projection.peer, busRuntimeID)
+      }
+      const disposable = allowProjection && !causation && !exactOccurrenceID && projection !== undefined
+      // Task-root message transfer needs the original immutable increments.
+      const local = disposable && projection.rebuildable && current?.project.id === owner.projectID &&
+        (!projection.peer || db.get<{ kind: string }>(sql`SELECT kind FROM session WHERE id=${projection.peer.sessionID}`)?.kind !== "root")
+      if (local) {
+        const payload = { occurrenceID: id, type: def.type, properties: parsed }
+        const recipients = localProjection(db, owner.projectID, payload)
+        if (recipients) {
+          retry = () => publishPrepared(payload, owner.directory, recipients)
+          Database.effect(() => Database.runOutsideContext(() =>
+            runAsInstanceActivity(() => publishPrepared(payload, owner.directory, recipients)).catch(error => {
+              log.warn("live projection failed", { type: def.type, error: String(error) })
+            }),
+          ))
+          return false
+        }
+      }
       db.insert(BusPublicationOutboxTable)
         .values({
           occurrence_id: id,
@@ -1404,7 +1452,8 @@ export namespace Bus {
         })
         .run()
       db.insert(BusPublicationOwnerTable)
-        .values({ occurrence_id: id, project_generation: project.generation, time_created: now })
+        .values({ occurrence_id: id, project_generation: project.generation, time_created: now,
+          retain_history: disposable ? 0 : 1 })
         .run()
       return true
     })
@@ -1435,6 +1484,9 @@ export namespace Bus {
       properties,
       { projectID: Instance.project.id, directory: currentProjectDirectory() },
       "Bus.publishOwnedInTransaction",
+      undefined,
+      true,
+      true,
     )
   }
 
@@ -1604,7 +1656,7 @@ export namespace Bus {
 
   export function subscribeAll(
     callback: (event: any) => unknown | Promise<unknown>,
-    options?: { durableID: string; effect: "idempotent_by_occurrence" } | { matches: (type: string) => boolean },
+    options?: WildcardSubscription,
   ) {
     return raw("*", callback, options)
   }
@@ -1735,7 +1787,7 @@ export namespace Bus {
   function raw(
     type: string,
     callback: (event: any) => unknown | Promise<unknown>,
-    scope?: { durableID: string; effect: "idempotent_by_occurrence" } | { matches: (type: string) => boolean },
+    scope?: WildcardSubscription,
     transaction?: Subscription["transaction"],
     callbackIdentity: unknown = callback,
   ) {
@@ -1781,6 +1833,7 @@ export namespace Bus {
       callback,
       callbackIdentity,
       matches: !options && scope && "matches" in scope ? scope.matches : undefined,
+      requiresProjection: options?.requiresProjection,
       transaction,
       id: options?.durableID ?? `${runtimeSubscriberPrefix}${++subscriptionSequence}`,
       durable: options !== undefined,

@@ -181,13 +181,16 @@ function saveSnapshotFile(
   let descriptor: number | undefined
   try {
     descriptor = fs.openSync(pending, "wx", 0o600)
-    const snapshot = sqlite.serialize()
-    // serialize includes the complete WAL snapshot. Its standalone copy must
-    // use rollback format so readers do not require companion WAL/SHM files.
-    // https://www.sqlite.org/c3ref/deserialize.html
-    snapshot[18] = 1
-    snapshot[19] = 1
-    fs.writeFileSync(descriptor, snapshot)
+    fs.closeSync(descriptor)
+    descriptor = undefined
+    // SQLite copies its consistent snapshot directly to the private file,
+    // including committed WAL frames, without a database-sized JS allocation.
+    // Only the destination is compacted. Source rowids are never rewritten.
+    sqlite.run("VACUUM main INTO ?", [pending])
+    descriptor = fs.openSync(pending, "r+")
+    if (fs.writeSync(descriptor, Buffer.from([1, 1]), 0, 2, 18) !== 2) {
+      throw new Error("Could not finalize the standalone backup header")
+    }
     fs.fsyncSync(descriptor)
     fs.closeSync(descriptor)
     descriptor = undefined
@@ -298,6 +301,18 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
   let legacyVersion: number | undefined
   let rebuiltDerivedIndexes: string[] | undefined
   const privateMemory = input.databasePath === ":memory:"
+  function backup(directory: "migration-backups" | "legacy-backups", tag: string) {
+    // Exclusive locking mode retains the physical file lock between these
+    // transactions. VACUUM INTO requires no open transaction. No source
+    // mutations have occurred and the entire migration chain still commits once.
+    if (!guarded || privateMemory) throw new Error("A file backup requires exclusive migration ownership")
+    sqlite.exec("COMMIT")
+    transaction = false
+    backupPath = saveSnapshotFile(sqlite, input.databasePath, directory, tag)
+    sqlite.exec("BEGIN IMMEDIATE")
+    transaction = true
+    if (schemaVersion(sqlite) !== from) throw new Error("Database version changed under exclusive migration ownership")
+  }
   try {
     sqlite.exec("BEGIN IMMEDIATE")
     transaction = true
@@ -314,7 +329,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
       }
       legacyVersion = from
       if (!privateMemory) {
-        backupPath = saveSnapshotFile(sqlite, input.databasePath, "legacy-backups", `legacy-v${from}`)
+        backup("legacy-backups", `legacy-v${from}`)
       }
       dropAllUserSchemaObjects(sqlite)
       sqlite.exec(input.currentDDL)
@@ -353,7 +368,7 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
             "The database became an older version during admission. Reopen it to acquire the migration file lock before upgrading.",
           )
         if (!privateMemory) {
-          backupPath = saveSnapshotFile(sqlite, input.databasePath, "migration-backups", `v${from}-to-v${version}`)
+          backup("migration-backups", `v${from}-to-v${version}`)
         }
         for (const migration of migrations) {
           if (migration.version <= from) continue

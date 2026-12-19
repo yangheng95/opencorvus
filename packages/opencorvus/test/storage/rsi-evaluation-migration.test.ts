@@ -37,13 +37,14 @@ test("v17 archives are lossless, untrusted capsules reopen in development and ba
  VALUES('global','readme','global','manual','active','[]',7,1,2);
  INSERT INTO rsi_operation(id,scope_key,correlation_id,idem,kind,request,state,phase,due_ms,created_ms,updated_ms) VALUES('o','global','o','o','import','{}','done','done',1,1,1);
  INSERT INTO rsi_budget_reservation(call_id,op_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms) VALUES('bill','o','one',1,'2026-12-19',50000,'{}','opening',1,2); COMMIT`)
-    expect(upgrade(db, file)).toMatchObject({ from: 17, to: 19, action: "migrated", backupPath: expect.any(String) })
+    expect(upgrade(db, file)).toMatchObject({ from: 17, to: DATABASE_MIGRATIONS.at(-1)!.version, action: "migrated", backupPath: expect.any(String) })
   } finally {
     db.close()
   }
   const reopened = new SQLite(file)
   try {
-    expect(upgrade(reopened, file)).toMatchObject({ from: 19, to: 19, action: "validated" })
+    const current = DATABASE_MIGRATIONS.at(-1)!.version
+    expect(upgrade(reopened, file)).toMatchObject({ from: current, to: current, action: "validated" })
     expect(reopened.query("SELECT task_prompt,bucket,oracle FROM rsi_capsule_v16").get()).toEqual({
       task_prompt: "original",
       bucket: "anchor_holdout",
@@ -82,13 +83,13 @@ test("v18 identifies evidence-only replay projects while retaining real projects
       INSERT INTO rsi_plan_member VALUES('plan','family','revision','{}',1);
       INSERT INTO rsi_capsule_run VALUES('run','plan','family','base',1,1,'s','pass','{"result":"pass"}',1,10);
       COMMIT`)
-    expect(upgrade(db, file)).toMatchObject({ from: 18, to: 19, action: "migrated", backupPath: expect.any(String) })
+    expect(upgrade(db, file)).toMatchObject({ from: 18, to: DATABASE_MIGRATIONS.at(-1)!.version, action: "migrated", backupPath: expect.any(String) })
   } finally {
     db.close()
   }
   const reopened = new SQLite(file)
   try {
-    expect(upgrade(reopened, file)).toMatchObject({ from: 19, action: "validated" })
+    expect(upgrade(reopened, file)).toMatchObject({ from: DATABASE_MIGRATIONS.at(-1)!.version, action: "validated" })
     expect(reopened.query("SELECT id FROM project WHERE replay_run_id IS NULL").all()).toEqual([{ id: "user" }])
     expect(
       reopened

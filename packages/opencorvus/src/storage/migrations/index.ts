@@ -1,3 +1,4 @@
+import { BUS_RETENTION_V20_DDL } from "./bus-retention-v20"
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./rsi-replay-ownership-v19"
 import { RSI_EVALUATION_V18_DDL } from "./rsi-evaluation-v18"
 import { prepareRsiDevV15, migrateRsiAuthorityV17, RSI_AUTHORITY_V17_DDL } from "./rsi-authority-v17"
@@ -111,4 +112,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     sql: RSI_EVALUATION_V18_DDL,
   },
   { version: 19, name: "Bind isolated replay projects to their durable run", sql: RSI_REPLAY_OWNERSHIP_V19_DDL },
+  { version: 20, name: "Scope projection retention and peer change cursors", sql: BUS_RETENTION_V20_DDL },
 ]

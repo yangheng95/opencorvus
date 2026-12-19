@@ -4,6 +4,7 @@ import { requireTask } from "@/engine/store"
 import { Project } from "@/project/project"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Log } from "@/util/log"
+import { ServeRuntimeMemoryMetrics } from "@/runtime/memory-metrics"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 
 /**
@@ -66,6 +67,7 @@ export namespace EngineEventLog {
   const log = Log.create({ service: "engine.event-log" })
   const tasks = new Map<string, TaskCtx>()
   let stopProtocolSubscription: (() => void) | undefined
+  let stopMetrics: (() => void) | undefined
 
   // -- I/O helpers --
 
@@ -280,9 +282,14 @@ export namespace EngineEventLog {
 
   export function init() {
     if (stopProtocolSubscription) return
+    stopMetrics = ServeRuntimeMemoryMetrics.register({
+      id: "task-event-log",
+      snapshot: () => ({ activeContexts: tasks.size }),
+    })
     stopProtocolSubscription = ProtocolStore.subscribeEvents(
       (event) => {
         const type = event?.type as string | undefined
+        if (type === "task.deleted" && event.taskID) tasks.delete(event.taskID)
         if (!type || !LOGGED_TYPES.has(type)) return
         const p = event.payload ?? {}
         const taskID = event.taskID ?? String(p.taskID ?? p.task_id ?? "")
@@ -310,6 +317,7 @@ export namespace EngineEventLog {
         const ctx = tasks.get(taskID)!
 
         handleMilestone(ctx, event)
+        if (type === "task.settled" || type === "task.stop.settled") tasks.delete(taskID)
       },
       { aggregate: "task" },
     )
@@ -318,6 +326,8 @@ export namespace EngineEventLog {
   export function disposeForTest() {
     stopProtocolSubscription?.()
     stopProtocolSubscription = undefined
+    stopMetrics?.()
+    stopMetrics = undefined
     tasks.clear()
   }
 }

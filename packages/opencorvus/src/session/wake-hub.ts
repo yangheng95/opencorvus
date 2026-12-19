@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util"
 import { Bus } from "@/bus"
-import { BusPublicationDeliveryReceiptTable, BusPublicationOutboxTable, BusPublicationOwnerTable } from "@/bus/bus.sql"
+import { peerMessageReader } from "@/bus/peer-change"
 import { subscribeControlLeaseRelease } from "@/engine/control-lease"
 import { ProjectTable } from "@/project/project.sql"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
-import { Database, NotFoundError, and, desc, eq, gt, inArray, lte, sql } from "@/storage/db"
+import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { isSettledReplyToUserMessage } from "./completed-reply"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
@@ -42,59 +42,7 @@ export namespace SessionWakeHub {
     return SessionEventLog.subscribeExternalDatabaseWake(listener)
   }
 
-  /** A receipt is only an invalidation. The ledger watches assistant activity
-   * across projects. Transcript subscribers stay scoped to a single generation. */
-  export function createPeerMessageReader(scope: "assistant" | { projectID: string; projectGeneration: string }) {
-    const receipt = BusPublicationDeliveryReceiptTable
-    const publication = BusPublicationOutboxTable
-    const owner = BusPublicationOwnerTable
-    const row = sql<number>`${receipt}.rowid`
-    const tip = () => Database.use((db) =>
-      db.select({ position: row }).from(receipt).orderBy(desc(row)).limit(1).get()?.position ?? 0,
-    )
-    const epoch = Database.physicalConnectionEpoch()
-    let position = tip()
-    return (onExternalCommit?: () => void): Array<{ sessionID: string; messageID?: string | null }> => {
-      if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Session stream database changed")
-      onExternalCommit?.()
-      const end = tip()
-      if (end === position) return []
-      if (end < position) throw new Error("Session stream receipt cursor invalidated")
-      const changes = Database.use((db) =>
-        db.selectDistinct({
-          sessionID: sql<string>`coalesce(json_extract(${publication.properties}, '$.info.sessionID'),
-            json_extract(${publication.properties}, '$.part.sessionID'), json_extract(${publication.properties}, '$.sessionID'))`,
-          messageID: scope === "assistant" ? sql<null>`null` : sql<string | null>`case
-            when json_extract(${publication.properties}, '$.info.role') = 'assistant'
-              then json_extract(${publication.properties}, '$.info.id')
-            when json_extract(${publication.properties}, '$.part.type') = 'tool'
-              then json_extract(${publication.properties}, '$.part.messageID')
-            end`,
-        })
-          .from(receipt)
-          // Keep the new receipt range outermost. Otherwise SQLite can
-          // start with every historical publication in this Project.
-          .crossJoin(publication)
-          .innerJoin(owner, eq(owner.occurrence_id, receipt.occurrence_id))
-          .where(and(
-            gt(row, position), lte(row, end), Bus.peerDeliveryCondition(),
-            eq(publication.occurrence_id, receipt.occurrence_id),
-            scope === "assistant" ? and(
-              eq(publication.event_type, Message.Event.Updated.type),
-              sql`json_extract(${publication.properties}, '$.info.role') = 'assistant'`,
-            ) : and(
-              eq(publication.project_id, scope.projectID), eq(owner.project_generation, scope.projectGeneration),
-              inArray(publication.event_type, [
-                Message.Event.Updated.type, Message.Event.Removed.type,
-                Message.Event.PartUpdated.type, Message.Event.PartRemoved.type,
-              ]),
-            ),
-          )).all(),
-      )
-      position = end
-      return scope === "assistant" ? changes.map(({ sessionID }) => ({ sessionID })) : changes
-    }
-  }
+  export const createPeerMessageReader = peerMessageReader
 
   type PeerConversation = {
     projectID: string
@@ -172,7 +120,7 @@ export namespace SessionWakeHub {
         const prior = previous
         previous = current
         for (const listener of listeners) {
-          // Task replay cursors are process-local. Any receipt still expires
+          // Task replay cursors are process-local. Any peer change expires
           // their retained live range, including intermediate tool results.
           if (changes.some(({ sessionID }) =>
             sessionID && (!listener.onMessage || refresh.has(sessionID)) && listener.ownsSession(sessionID)

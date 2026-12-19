@@ -166,6 +166,10 @@ class GlobalEventBus {
       )
   }
 
+  hasDurableTargets() {
+    return this.durableListeners.size > 0
+  }
+
   deliveryTargets(eventName: "event", event: GlobalEvent) {
     return this.matching(eventName, event).map((registration) => {
       return {

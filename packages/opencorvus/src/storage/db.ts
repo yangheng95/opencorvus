@@ -375,7 +375,9 @@ function configureSqlite(sqlite: BunDatabase) {
   // The connection owner checkpoints on a regular cadence. Avoid repeatedly
   // writing overlapping index pages inside a burst of otherwise small commits.
   sqlite.run("PRAGMA wal_autocheckpoint = 0")
-  sqlite.run("PRAGMA cache_size = -64000")
+  // This is per physical connection, independently of sqlite3 shell defaults.
+  sqlite.run("PRAGMA cache_size = -16384")
+  sqlite.run("PRAGMA mmap_size = 0")
   sqlite.run("PRAGMA foreign_keys = ON")
   // Limit retained allocation when a completed checkpoint permits WAL reuse.
   // Active readers and ongoing writes can keep a larger log temporarily.
@@ -415,6 +417,8 @@ export namespace Database {
     unavailable: undefined as DatabaseUnavailableErrorData | undefined,
     rollbackRequired: false,
     connectionEpoch: 0,
+    retentionAfter: 0,
+    nextRetention: 0,
     checkpointTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     checkpointJob: undefined as ReturnType<typeof startCheckpoint> | undefined,
     checkpointAdmission: undefined as RuntimeExecutionReservation | undefined,
@@ -460,11 +464,15 @@ export namespace Database {
             try {
               // Admission may reopen under another async runtime root. This
               // timer belongs to the physical connection that scheduled it.
-              job = startCheckpoint(sqlite.filename)
+              job = startCheckpoint(sqlite.filename, Date.now() >= state.nextRetention ? state.retentionAfter : undefined)
               state.checkpointJob = job
               const result = await job.exited
               if (state.sqlite !== sqlite || state.checkpointJob !== job) return
               state.checkpointJob = undefined
+              if (result.maintenance) {
+                state.retentionAfter = result.maintenance.after
+                state.nextRetention = state.retentionAfter || result.maintenance.free ? 0 : Date.now() + 60_000
+              }
               log.debug("checkpoint", {
                 source: "periodic",
                 mode: "PASSIVE",
@@ -791,6 +799,8 @@ export namespace Database {
     try {
       const existed = fsSync.existsSync(dbPath)
       const sqlite = openOwnedSqlite(dbPath, { configure: false })
+      state.retentionAfter = 0
+      state.nextRetention = 0
       if (!existed) configureSqlite(sqlite)
       const integrityDB = drizzle({ client: sqlite, schema: ApplicationSchema })
       let migration
