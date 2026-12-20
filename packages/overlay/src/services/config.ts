@@ -343,13 +343,6 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
       isCurrentDirectory: (candidate) => candidate === directory && owns(),
     })
     if (!owns()) return []
-    void loadProviderInfo(undefined, {
-      authority,
-      directory,
-      isCurrentDirectory: (candidate) => candidate === directory && owns(),
-    }).catch((error) => {
-      AppLog.warn("project-load", "provider catalog reload failed", { directory, error: String(error) })
-    })
     const issues = collectProjectLoadIssues({ config: { status: "fulfilled", value: configIssues } })
     setAppStore("projectLoadIssues", issues)
     return issues

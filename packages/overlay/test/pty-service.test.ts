@@ -9,7 +9,6 @@ import {
   parsePtyOutputEvent,
   quoteDirectoryForShell,
   removePtySession,
-  resolvePtyProcessExitCode,
   ownsTerminalInput,
   terminalStreamOutcome,
   resizePtySession,
@@ -36,24 +35,33 @@ describe("pty service", () => {
       type: "cursor",
       cursor: 42,
     })
-    expect(parsePtyOutputEvent(JSON.stringify({ type: "exit", code: 0, reason: "done" }))).toEqual({
+    expect(parsePtyOutputEvent(JSON.stringify({ type: "exit", exitCode: 0 }))).toEqual({
       type: "exit",
-      code: 0,
-      reason: "done",
+      exitCode: 0,
+    })
+    expect(parsePtyOutputEvent(JSON.stringify({ type: "exit", exitCode: null }))).toEqual({
+      type: "exit",
+      exitCode: null,
+    })
+    expect(parsePtyOutputEvent(JSON.stringify({ type: "close", code: 1000, reason: "PTY stream closed" }))).toEqual({
+      type: "close",
+      code: 1000,
+      reason: "PTY stream closed",
     })
     expect(parsePtyOutputEvent("not-json")).toBeNull()
     expect(parsePtyOutputEvent(JSON.stringify({ type: "unknown" }))).toBeNull()
   })
 
-  test("extracts real shell exit codes from PTY exit events rather than WebSocket close codes", () => {
-    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 0" })).toBe(0)
-    expect(resolvePtyProcessExitCode({ code: 4405, reason: "PTY host exited with code 127" })).toBe(127)
-    expect(terminalStreamOutcome({ code: 1000, reason: "PTY stream closed" })).toEqual({ status: "disconnected", exitCode: null })
+  test("maps canonical PTY stream end events and remote status to terminal outcomes", () => {
+    expect(terminalStreamOutcome({ type: "exit", exitCode: 0 })).toEqual({ status: "exited", exitCode: 0 })
+    expect(terminalStreamOutcome({ type: "exit", exitCode: 127 })).toEqual({ status: "exited", exitCode: 127 })
+    expect(terminalStreamOutcome({ type: "exit", exitCode: null })).toEqual({ status: "exited", exitCode: null })
+    expect(terminalStreamOutcome({ type: "close", code: 1000, reason: "PTY stream closed" })).toEqual({
+      status: "disconnected",
+      exitCode: null,
+    })
     expect(terminalStreamOutcome(undefined, "running")).toEqual({ status: "disconnected", exitCode: null })
     expect(terminalStreamOutcome(undefined, "exited")).toEqual({ status: "exited", exitCode: null })
-    expect(terminalStreamOutcome({ code: 4405, reason: "PTY host exited with code 127" })).toEqual({
-      status: "exited", exitCode: 127,
-    })
   })
 
   test("delayed terminal input is delivered only to its original live launch", () => {

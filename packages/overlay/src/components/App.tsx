@@ -518,7 +518,7 @@ export interface AppProps {
   sideChatVisible: boolean
   missionBoard: JSX.Element
   conversation: (container: HTMLDivElement) => JSX.Element
-  composer: (onGoal: (() => void) | undefined, goalHud: () => JSX.Element) => JSX.Element
+  composer: (onGoal: () => (() => void) | undefined, goalHud: () => JSX.Element) => JSX.Element
   homeActive: boolean
   rightDock: JSX.Element
   logViewer: JSX.Element
@@ -579,6 +579,9 @@ export function App(props: AppProps) {
   }
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
   const openGoalForm = () => setGoalOpenRequest((value) => value + 1)
+  const composerGoalAction = createMemo<(() => void) | undefined>(() =>
+    !props.homeActive && props.conversationItem() ? openGoalForm : undefined,
+  )
   const goalReadOnly = () => !props.homeActive && props.conversationItem()?.archived !== undefined
   const renderGoalHud = () => (
     <Show when={!props.homeActive && props.conversationItem()}>
@@ -1023,10 +1026,7 @@ export function App(props: AppProps) {
                                         <Show when={props.primarySurface() === "conversation"}>
                                           <ProjectMemoryBanner />
                                         </Show>
-                                        {props.composer(
-                                          !props.homeActive && props.conversationItem() ? openGoalForm : undefined,
-                                          renderGoalHud,
-                                        )}
+                                        {props.composer(composerGoalAction, renderGoalHud)}
                                       </div>
                                       <div id="solidChatHomeAfterMount" />
                                     </div>

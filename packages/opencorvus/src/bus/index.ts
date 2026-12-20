@@ -1455,11 +1455,13 @@ export namespace Bus {
         const recipients = localProjection(db, owner.projectID, payload)
         if (recipients) {
           retry = () => publishPrepared(payload, owner.directory, recipients)
-          Database.effect(() => Database.runOutsideContext(() =>
-            runAsInstanceActivity(() => publishPrepared(payload, owner.directory, recipients)).catch(error => {
-              log.warn("live projection failed", { type: def.type, error: String(error) })
-            }),
-          ))
+          Database.effect(() => {
+            Database.runOutsideContext(() => {
+              void runAsInstanceActivity(() => publishPrepared(payload, owner.directory, recipients)).catch((error) => {
+                log.warn("live projection failed", { type: def.type, error: String(error) })
+              })
+            })
+          })
           return false
         }
       }

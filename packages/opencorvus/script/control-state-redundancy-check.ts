@@ -47,6 +47,7 @@ const CONTROL_STATE_INVENTORY = {
   BusPublicationOwnerTable: inventory({
     identity: ["occurrence_id"],
     causal: ["project_generation"],
+    policy: ["retain_history"],
     fact: ["time_created"],
   }),
   BusPublicationDeliveryTable: inventory({

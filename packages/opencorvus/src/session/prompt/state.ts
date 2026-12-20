@@ -317,6 +317,37 @@ export namespace SessionPromptState {
     return admission.type === "owner" ? admission.abort : undefined
   }
 
+  function isIdleStandbyEntry(sessionID: string, match: PromptState[string] | undefined): match is PromptState[string] {
+    return Boolean(
+      match &&
+        match.standby &&
+        !match.terminating &&
+        !match.abort.signal.aborted &&
+        !match.cancellation &&
+        match.callbacks.length === 0 &&
+        !SessionStatus.isActive(sessionID),
+    )
+  }
+
+  /** Classify this process's local prompt occupancy for a Session without retiring it. */
+  export function localPromptOccupancy(
+    sessionID: string,
+  ): { status: "unowned" } | { status: "idle_standby"; generation: string } | { status: "busy" } {
+    if (
+      promptStartReservations.has(sessionID) ||
+      promptSettlementReservations.has(sessionID) ||
+      SessionStatus.isActive(sessionID)
+    ) {
+      return { status: "busy" }
+    }
+    const match = existingStateEntryBySessionID(sessionID)?.promptState[sessionID]
+    if (!match) return { status: "unowned" }
+    if (isIdleStandbyEntry(sessionID, match)) {
+      return { status: "idle_standby", generation: match.durableOwner.generation }
+    }
+    return { status: "busy" }
+  }
+
   /** Acquire exclusive local ownership for an operation that cannot attach to a
    *  Prompt loop (such as direct operator shell). Retires only an idle, unattached
    *  local standby owner in this process; cross-process peers and active executions
@@ -335,14 +366,7 @@ export namespace SessionPromptState {
         await awaitWithAbort(match.reusable, waitSignal)
         continue
       }
-      if (
-        match &&
-        match.standby &&
-        !match.abort.signal.aborted &&
-        !match.cancellation &&
-        match.callbacks.length === 0 &&
-        !SessionStatus.isActive(sessionID)
-      ) {
+      if (isIdleStandbyEntry(sessionID, match)) {
         const receipt = cancelOwned(sessionID, entry.key, match.abort.signal, {
           origin: createExecutionCancellationOrigin({
             actor: "runtime",

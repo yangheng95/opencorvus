@@ -386,7 +386,7 @@ export function OverlayRoot() {
       homeActive={homeActive()}
       composer={(onGoal, goalHud) => (
         <ChatComposer
-          onGoal={onGoal}
+          onGoal={onGoal()}
           goalHud={goalHud}
           onAcceptedSubmit={() => setAcceptedComposerSubmissionRevision((revision) => revision + 1)}
           onSideChat={async (prompt, sourceDraft) => requestSideChat(undefined, prompt, sourceDraft)}

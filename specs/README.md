@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus `0.3.0beta` 发布前全链路算法与前端深度审计及根因修复方案](records/2026-12/2026-12-20-v0-3-0-beta-pre-release-audit-and-fixes.md)
 - [后重构二轮稳定性双臂对照实验（Post-Wave-28 / M4-3）：专家团（Expert Squad）vs 单智能体（Single Agent）执行 `TraceForge` 分布式追踪分析工程任务](records/2026-12/2026-12-20-post-wave28-traceforge-two-arm-experiment.md)
 - [OpenCorvus 第六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 28–33）](records/2026-12/2026-12-20-round6-systemic-coherence-audit-and-consolidation.md)
 - [大规模重构后稳定性双臂对照实验：专家团（Expert Squad）vs 单智能体（Single Agent）执行中等工程任务与全链路缺陷修复方案](records/2026-12/2026-12-20-post-refactor-two-arm-stability-experiment.md)

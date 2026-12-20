@@ -96,8 +96,6 @@ describe("MCP overlay service", () => {
       active: { status: "connected" },
       paused: { status: "disabled", reason: "manual_disconnect" },
       configuredOff: { status: "disabled" },
-      browser: { status: "disabled", scope: "execution" },
-      computer: { status: "disconnected", scope: "execution" },
       idle: { status: "disconnected" },
       starting: { status: "connecting" },
       signIn: { status: "needs_auth" },
@@ -111,12 +109,15 @@ describe("MCP overlay service", () => {
     expect(appStore.mcp.project).toEqual({ scope: { kind: "project", directory: PROJECT_DIR, authority }, servers: body })
   })
 
-  test("reports the exact project entry with an invalid status receipt", async () => {
-    __setHostTransportForTest(fakeTransport(() => {}, { "bad result": { status: "failed" } }))
+  test.each([
+    ["bad result", { status: "failed" }],
+    ["browser", { status: "disabled", scope: "execution" }],
+  ] as const)("reports the exact project entry with an invalid status receipt (%s)", async (name, invalidStatus) => {
+    __setHostTransportForTest(fakeTransport(() => {}, { [name]: invalidStatus }))
     const authority = captureApiAuthority()
 
     await expect(loadProjectMcpStatus({ directory: PROJECT_DIR, authority })).rejects.toThrow(
-      'mcp/project returned an invalid status for "bad result"',
+      `mcp/project returned an invalid status for ${JSON.stringify(name)}`,
     )
   })
 

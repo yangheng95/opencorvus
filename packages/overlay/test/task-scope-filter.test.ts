@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import { setLocale } from "../src/utils/i18n"
 import {
   formatGoalContextForChat,
   formatRequirementContextForChat,
 } from "../src/services/right-dock-chat-bridge"
 import { countAcceptanceStates, filterByAcceptance } from "../src/utils/task-scope-filter"
+
+await setLocale("en-US")
 
 describe("task-scope-filter and chat formatting", () => {
   const items = [
