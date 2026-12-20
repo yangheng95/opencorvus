@@ -12,9 +12,10 @@ Source: `github/action.yml` (Action definition), `packages/opencorvus/src/cli/cm
 Published as a **composite action**. Runtime sequence:
 
 1. Sets up Bun for the runner.
-2. Runs the repository source entrypoint: `bun "$GITHUB_ACTION_PATH/../packages/opencorvus/src/index.ts" github run`.
-3. Parses the GitHub event payload, opens the target project, creates a session, and calls `SessionPrompt.prompt` in-process.
-4. Depending on the event, posts a reply, pushes changes to the existing branch or opens a pull request.
+2. Installs locked dependencies and builds the Software Development Kit (SDK) in `packages/sdk/js`.
+3. Runs the repository source entrypoint: `bun "$GITHUB_ACTION_PATH/../packages/opencorvus/src/index.ts" github run`.
+4. Parses the GitHub event payload, opens the target project, creates a session, and calls `SessionPrompt.prompt` in-process.
+5. Depending on the event, posts a reply, pushes changes to the existing branch or opens a pull request.
 
 Supported triggers (`packages/opencorvus/src/cli/cmd/github-impl.ts`):
 

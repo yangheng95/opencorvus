@@ -96,7 +96,7 @@ def opencorvus_task(
     init_git: bool | str | None = None,
     project_isolation: ProjectIsolation = "shared",
 ) -> Solver:
-    """Create a solver backed by the public OpenCorvus Task lifecycle."""
+    """Create a Task solver. Set prompt_profile or OPENCORVUS_INSPECT_PROMPT_PROFILE."""
 
     config = AdapterConfig.resolve(
         base_url=base_url,

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are provided for the latest tagged OpenCorvus beta release. Older beta releases may be asked to upgrade before a fix is evaluated.
+Security fixes target the latest tagged stable release and the latest tagged beta release. When reporting an issue on an older version, include its release channel and indicate whether you can reproduce it on the latest version of that channel.
 
 ## Reporting a vulnerability
 

@@ -2,18 +2,34 @@ import { describe, expect, test } from "bun:test"
 import { resolveRuntimeConfig } from "../src/runtime-config"
 
 describe("runtime config", () => {
-  test("merges channel profile permission into existing config permission", () => {
-    const input = JSON.stringify({
+  test("merges operator rules without dropping restrictions or duplicating entries", () => {
+    const input = {
       model: "alibaba-cn/qwen3.5-plus",
-      permission: {
-        bash: "ask",
+      permission_rules: { ask: ["bash"], deny: ["question", "edit"], allow: ["read"] },
+    }
+    const result = resolveRuntimeConfig(JSON.stringify(input), "standard")
+    expect(result.profile).toBe("standard")
+    expect(resolveRuntimeConfig(JSON.stringify(result.config), "standard")).toEqual(result)
+    expect(result.config).toMatchObject({
+      model: input.model,
+      security_preset: "auto",
+      permission_mode: "workspace_auto",
+      permission_rules: {
+        ask: ["bash"],
+        deny: ["question", "edit"],
+        allow: expect.arrayContaining(["read", "search_code", "external_code_search", "vision_inspect"]),
       },
     })
-    const result = resolveRuntimeConfig(input, "standard")
-    const permission = result.config.permission as Record<string, string>
-    expect(result.profile).toBe("standard")
-    expect(permission.bash).toBe("allow")
-    expect(permission["*"]).toBe("deny")
+  })
+
+  test("passthrough preserves explicit server settings", () => {
+    const input = { security_preset: "read-only", permission_mode: "ask", permission_rules: { deny: ["edit"] } }
+    expect(resolveRuntimeConfig(JSON.stringify(input), "passthrough").config).toEqual(input)
+  })
+
+  test("reports invalid policy shape at the configuration boundary", () => {
+    expect(() => resolveRuntimeConfig('{"permission":{}}', "standard")).toThrow("permission is retired")
+    expect(() => resolveRuntimeConfig('{"permission_rules":{"deny":"edit"}}', "standard")).toThrow("Invalid permission_rules.deny")
   })
 
   test("rejects invalid JSON and unknown profile instead of using defaults", () => {

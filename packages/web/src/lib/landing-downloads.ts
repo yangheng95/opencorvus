@@ -1,28 +1,13 @@
-import releaseManifest from "../../public/downloads/latest.json"
+import type { WebsiteDownloadAsset, WebsiteDownloadManifest } from "../../../../script/generate-website-download-manifest"
 
-/**
- * Desktop installers for the hero download control.
- *
- * Imported, not read from disk. The first version of this used `readFileSync` against a path
- * derived from `import.meta.url`, which resolves correctly in source and to nothing at all once the
- * SSR bundle is built — the manifest silently came back null in production and every reader saw the
- * bare fallback. A static import is resolved by the bundler, so it either builds or it does not.
- *
- * The menu is therefore server-rendered: every platform is a real link in the HTML before any
- * script runs. Detection only picks a default, and a reader with JavaScript off still gets every
- * installer rather than a dead button.
- */
+// The deployment workflow publishes this file before Astro runs. A source build
+// without a release has no installer menu and never emits a synthetic release.
+const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downloads/latest.json", {
+  eager: true,
+  import: "default",
+})
 
-export type DownloadAsset = {
-  readonly id: string
-  readonly platform: "windows" | "macos" | "linux"
-  readonly architecture: "x64" | "arm64"
-  readonly format: string
-  readonly fileName: string
-  readonly bytes: number
-  readonly url: string
-  readonly compatible?: boolean
-}
+export type DownloadAsset = WebsiteDownloadAsset
 
 export type DownloadGroup = {
   readonly platform: DownloadAsset["platform"]
@@ -50,40 +35,30 @@ const FORMAT_ORDER: Record<DownloadAsset["platform"], string[]> = {
 }
 
 export function readDownloadManifest(): DownloadManifest | null {
-  try {
-    const parsed = releaseManifest as unknown as {
-      version?: string
-      releaseUrl?: string
-      assets?: DownloadAsset[]
-    }
-    if (!parsed.releaseUrl || !parsed.assets?.length) return null
-
-    // Desktop installers only. The CLI tarballs belong with the source-build instructions, not in a
-    // control whose whole promise is "click this and the app runs".
-    const desktop = parsed.assets.filter((asset) => (asset as { product?: string }).product === "desktop")
-
-    const groups = (["windows", "macos", "linux"] as const)
-      .map((platform) => ({
-        platform,
-        label: PLATFORM_LABEL[platform],
-        assets: desktop
-          .filter((asset) => asset.platform === platform)
-          .sort((left, right) => {
-            const order = FORMAT_ORDER[platform]
-            const byArch = left.architecture.localeCompare(right.architecture)
-            const byFormat = order.indexOf(left.format) - order.indexOf(right.format)
-            return byArch !== 0 ? byArch : byFormat
-          }),
-      }))
-      .filter((group) => group.assets.length > 0)
-
-    if (groups.length === 0) return null
-    return { version: parsed.version ?? "", releaseUrl: parsed.releaseUrl, groups }
-  } catch {
-    // A missing or half-written manifest must not fail the build. The control falls back to the
-    // releases page, which is always a correct answer.
-    return null
+  const [parsed] = Object.values(manifests)
+  if (!parsed) return null
+  if (parsed.protocol !== "opencorvus/website-downloads@1" || !parsed.version || !parsed.releaseUrl || !Array.isArray(parsed.assets)) {
+    throw new Error("Invalid public/downloads/latest.json. Regenerate it with script/generate-website-download-manifest.ts")
   }
+
+  const desktop = parsed.assets.filter((asset) => asset.product === "desktop")
+  const groups = (["windows", "macos", "linux"] as const)
+    .map((platform) => ({
+      platform,
+      label: PLATFORM_LABEL[platform],
+      assets: desktop
+        .filter((asset) => asset.platform === platform)
+        .sort((left, right) => {
+          const order = FORMAT_ORDER[platform]
+          const byArch = left.architecture.localeCompare(right.architecture)
+          const byFormat = order.indexOf(left.format) - order.indexOf(right.format)
+          return byArch !== 0 ? byArch : byFormat
+        }),
+    }))
+    .filter((group) => group.assets.length > 0)
+
+  if (groups.length === 0) return null
+  return { version: parsed.version, releaseUrl: parsed.releaseUrl, groups }
 }
 
 /** Human file size. Kept here so the same rounding is used server- and client-side. */

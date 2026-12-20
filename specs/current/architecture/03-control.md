@@ -1,6 +1,6 @@
 # 03 — 控制面与消息路由
 
-> 对应代码：`src/channel/` · `src/control/` · `src/panel/capability.ts` ·
+> 对应代码：`src/channel/` · `packages/channel-runtime/src/` · `src/control/` · `src/panel/capability.ts` ·
 > `src/bus/` · `src/trace/` · `src/workspace/` · `src/server/`
 
 ## 设计原则
@@ -60,7 +60,7 @@ target 与 sandbox authority。identity drift 返回 typed conflict，未完整�
 不存在 catch-only rollback、随机重建或 registry-prune 后丢弃 branch authority 的成功路径。
 
 Directory occurrence 的 device、inode 和 birthtimeNs 使用 bigint stat 的规范十进制字符串，序列化不得经过 Number。
-ManagedRemovalPlan v3、reset operation v2、Project worktree deletion payload v3 与 Workspace delete payload v2
+ManagedRemovalPlan v3、reset operation v3（`requestOperationID` 区分每次显式重置）、Project worktree deletion payload v3 与 Workspace delete payload v2
 使用这一精确身份；scope/discovery namespace 保持稳定，使已有 journal 和 frontier 继续可见。旧数值格式不提供
 当前 mutation authority，也不通过重采样或转字符串升级。其解析错误保留原 journal/frontier；Workspace recovery
 可能因此拒绝启动恢复。Project child 的已 committed 旧回执也在同一 scope 内解析，可能阻止同路径重建后的
@@ -130,7 +130,7 @@ The Task-root write/renewal fence uses that same durable cancellation authority
 while the original lease and execution epoch still own an unconsumed activation.
 It rejects new work with the original typed cancellation, preserving its request
 and causation event through Message error projection. Replaced leases, consumed
-activations and superseded epochs retain their existing fence classification;
+activations and ingresses covered by settled stop waves retain their own fence classification;
 accepted activity settlement retains its separate exact-outcome contract.
 
 Orchestrator and standalone delegation treat an original typed Prompt
@@ -204,12 +204,11 @@ wait: they do not cancel settlement when physical cleanup completes later.
 Exact-owner and subtree waits attach to the same completion contract, including
 an already-aborted caller. Physical or publication errors retain the receipt and
 are observed independently of whether a request is still waiting.
-The handoff transaction reads the canonical lifecycle and writes new recovery
-evidence/ingress only for active Task occurrences. Cancelling and terminal Tasks
-retain their existing cancellation or conversation-input authority. All physically
-owned Prompts, including terminal cleanup tails and non-Task Sessions, still receive
-cancellation and are awaited before runtime ownership is released. One terminal
-Task therefore does not reject an active sibling's durable shutdown handoff.
+The handoff transaction uses the exact ingress, lease and stop frontier.
+An unsettled stop fences new execution. A settled stop covers only the
+captured frontier, preserving subsequent input for the next scan. The host
+awaits all physically owned Prompts, including cleanup tails and standalone
+Sessions, before releasing ownership. Each Task retains its own handoff.
 Task-control activation admission closes and its owned activation signals are
 cancelled in the initial runtime fence, before Session Prompt admission closes.
 Terminal publications still drain before the final activation idle wait. This
@@ -217,7 +216,7 @@ prevents a shutdown-induced prompt refusal from becoming a Task failure and
 retains the existing durable ingress for recovery. A rolled-back handoff reopens
 the same activation authority and reconciles the captured project frontiers.
 
-Task 的 execution epoch（执行轮次）、reopen（重新打开）准入、终态输入、native wait 和
+Task 的输入序列、停止波次、后续消息准入、原生等待和
 dispatch continuation 的唯一当前契约见 [Task control plane](task-control-plane.md)。
 公开控制输入进入同一 immutable ingress / protocol event（不可变入口与协议事件）链，
 由该契约的 reducer（归约器）和当前 lease（租约）决定可执行性。该概览不另行定义
@@ -351,9 +350,15 @@ their exact existing contracts across retry and restart.
 | `ingress.ts`                   | `ChannelIngress.message()` 入口；绑定查找；`panel_response` 回复；委托 ControlMessage |
 | `catalog.ts`                   | `ChannelId` / `ChannelSurface` 枚举                                                   |
 | `registry.ts`                  | channel 注册表                                                                        |
-| `supervisor.ts`                | channel runtime 子进程生命周期管理                                                    |
-| `slack.ts` + `slack-config.ts` | Slack 适配                                                                            |
+| `supervisor.ts`                | 按项目协调进程内运行时的启动、停止与重连                                                    |
+| `channel.sql.ts` | 渠道持久化结构                                                                            |
 | `attachment.ts`                | 附件处理                                                                              |
+
+服务端 `supervisor.ts` 在当前进程调用 `@opencorvus-ai/channel-runtime` 的
+`bootstrapChannelRuntime`，按实际适配器启动回执更新状态。独立进程入口
+`packages/channel-runtime/src/main.ts` 复用同一组装函数。连接已有服务时由该服务管理权限。
+Slack 适配器位于 `packages/channel-runtime/src/adapters/slack.ts`，字段目录由
+`packages/channel-config/src/index.ts` 定义，核心 `catalog.ts` 复用该目录。
 
 `engine_channel_binding` 表在 `engine/engine.sql.ts` 定义，记录 `(platform, channel, thread) ↔ task_id` 绑定关系。
 
@@ -463,7 +468,7 @@ SSE 消费者订阅 Bus → overlay 实时刷新。事件定义集中在 `engine
 ## Task Orchestrator 调度控制面
 
 Task 对内对外仅拥有 `running` 与 `inactive` 两种实时运行活动状态，以及瞬态波次停止围栏
-（`cancelling`，结清后立即恢复为 `inactive`）。Task 不存在 `completed` / `failed` / `cancelled` /
+（`cancelling`，结清后继续处理边界以外的输入，没有待处理工作时转为 `inactive`）。Task 不存在 `completed` / `failed` / `cancelled` /
 `execution_epoch` 终态生命周期状态机，也不提供 `complete_task` / `fail_task` / `cancel_task` /
 `no_action` 生命周期工具。
 Orchestrator 的自然回复或有效调度决策直接结算当前 `task_root_ingress`；当 Task 没有未结清的

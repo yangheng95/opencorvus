@@ -22,6 +22,14 @@ execution, concurrency, epochs, retries, logs, scoring and viewing. The register
 OpenCorvus solver delegates one sample occurrence to the public Task API. It does
 not own Provider calls, scheduling, messages or Task terminal decisions.
 
+Every entry point resolves a nonempty Expert Squad ID from `prompt_profile` or
+`OPENCORVUS_INSPECT_PROMPT_PROFILE` before execution. An explicit blank value
+is an error. Ordinary `POST /task` requests always carry `promptProfile`,
+`request` and `productPillar`. The caller selects the installed Squad and the
+Task freezes its revision. Mission trials pass the same selection as the sole
+entry in `expertSquadIDs` on `POST /mission/wake`. Mission and comparable
+runs additionally require an explicit model.
+
 Each solver attempt has a fresh request identity. `sample_epoch` creates a fresh
 project occurrence even when Inspect restores an existing sample UUID. Observation
 uses an inactivity window renewed by durable Task/Session execution facts and the

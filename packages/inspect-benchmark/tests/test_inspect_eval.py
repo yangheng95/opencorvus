@@ -59,6 +59,7 @@ def test_inspect_eval_records_task_score_and_trace_metadata(
             str(dataset),
             scorer="includes",
             base_url="http://localhost:7878",
+            prompt_profile="base",
             project_dir="D:/bench",
         ),
         model=None,

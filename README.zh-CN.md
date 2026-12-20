@@ -17,7 +17,7 @@
   <a href="https://github.com/yangheng95/opencorvus/actions/workflows/test.yml"><img alt="持续集成" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/test.yml?branch=main&style=flat-square&label=ci" /></a>
   <a href="https://github.com/yangheng95/opencorvus/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/codeql.yml?branch=main&style=flat-square&label=codeql" /></a>
   <a href="./LICENSE"><img alt="许可证：MIT" src="https://img.shields.io/github/license/yangheng95/opencorvus?style=flat-square&color=2554e8" /></a>
-  <a href="https://bun.sh"><img alt="运行时：Bun 1.4" src="https://img.shields.io/badge/runtime-Bun%201.4-111113?style=flat-square&logo=bun&logoColor=white" /></a>
+  <a href="https://bun.sh"><img alt="运行时：Bun 1.4.3" src="https://img.shields.io/badge/runtime-Bun%201.4.3-111113?style=flat-square&logo=bun&logoColor=white" /></a>
 </p>
 
 <p align="center">
@@ -112,7 +112,7 @@
 
 ### 方式二：从源码构建与运行
 
-需安装 [Bun 1.4+](https://bun.sh)：
+需安装 [Bun 1.4.3](https://bun.sh)：
 
 ```bash
 git clone https://github.com/yangheng95/opencorvus.git

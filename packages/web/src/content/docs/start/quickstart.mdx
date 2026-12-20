@@ -112,10 +112,10 @@ See [network configuration](../../network/) before exposing the service beyond l
 
 ## 3. Submit a bounded Task
 
-In a second terminal, change to the same project directory. The required fields are
-`productPillar` (`code` or `work`) and `request`. This example uses `code` because
-it inspects a repository. The configured model and active Expert Squad apply; use
-`model` or `promptProfile` in the request to select them explicitly.
+In a second terminal, change to the same project directory. Task creation requires
+`productPillar` (`code` or `work`), `request` and `promptProfile`. This example uses
+`code` and selects the installed `base` Expert Squad. Substitute the exact ID of
+your chosen Squad. Use `model` to override the configured model if needed.
 
 Bash:
 
@@ -125,6 +125,7 @@ curl --fail-with-body -X POST http://127.0.0.1:7878/task \
   -H "x-opencorvus-directory: $PWD" \
   -d '{
     "productPillar": "code",
+    "promptProfile": "base",
     "request": "Inspect this repository and create docs/architecture-overview.md. Explain the entry points, main modules, and available build or test commands with exact source paths. Verify those paths and distinguish facts from uncertainty. Do not modify application source."
   }'
 ```
@@ -136,6 +137,7 @@ $projectDir = (Get-Location).Path
 $headers = @{ "x-opencorvus-directory" = $projectDir }
 $body = @{
   productPillar = "code"
+  promptProfile = "base"
   request = "Inspect this repository and create docs/architecture-overview.md. Explain the entry points, main modules, and available build or test commands with exact source paths. Verify those paths and distinguish facts from uncertainty. Do not modify application source."
 } | ConvertTo-Json
 $accepted = Invoke-RestMethod -Method Post `
@@ -175,8 +177,7 @@ Invoke-RestMethod "http://127.0.0.1:7878/task/$taskId/board"
 
 Open `docs/architecture-overview.md`. Confirm the cited paths exist, the overview
 matches the repository, and any uncertainty or incomplete work is explicit. Inspect
-the Task's changes and evidence in the workbench. A terminal status alone is not
-proof that these conditions were met.
+the Task's changes and evidence in the workbench. An idle Task still requires review.
 
 For a correction, send ordinary follow-up input to the same Task:
 
@@ -197,8 +198,7 @@ Invoke-RestMethod -Method Post `
   -Headers $headers -ContentType "application/json" -Body $followUp
 ```
 
-A terminal Task can reopen on accepted new input while retaining its history and
-fixed Expert Squad. Read the response and refreshed Task state; an accepted message
+New input continues the same Task with its history and fixed Expert Squad. Read the response and refreshed Task state; an accepted message
 is not a completed correction.
 
 ## When you get stuck

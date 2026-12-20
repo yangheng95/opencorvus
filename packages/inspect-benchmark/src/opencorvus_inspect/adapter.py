@@ -108,7 +108,7 @@ class AdapterConfig:
     base_url: str
     project_dir: str
     model: str | None
-    prompt_profile: str | None
+    prompt_profile: str
     product_pillar: ProductPillar
     timeout_seconds: float
     poll_seconds: float
@@ -150,9 +150,15 @@ class AdapterConfig:
         if resolved_model and (resolved_model.startswith("/") or "/" not in resolved_model):
             raise ValueError("model must use provider/model form")
 
-        resolved_profile = (
-            prompt_profile or _environment("OPENCORVUS_INSPECT_PROMPT_PROFILE") or ""
-        ).strip() or None
+        profile = (
+            prompt_profile
+            if prompt_profile is not None
+            else _environment("OPENCORVUS_INSPECT_PROMPT_PROFILE")
+        )
+        if not isinstance(profile, str) or not profile.strip():
+            raise ValueError(
+                "prompt_profile or OPENCORVUS_INSPECT_PROMPT_PROFILE must identify an Expert Squad"
+            )
         resolved_pillar = (
             product_pillar or _environment("OPENCORVUS_INSPECT_PRODUCT_PILLAR") or "code"
         ).strip()
@@ -163,7 +169,7 @@ class AdapterConfig:
             base_url=resolved_url,
             project_dir=resolved_dir,
             model=resolved_model,
-            prompt_profile=resolved_profile,
+            prompt_profile=profile.strip(),
             product_pillar=cast(ProductPillar, resolved_pillar),
             timeout_seconds=_positive_float(
                 timeout_seconds
@@ -455,6 +461,7 @@ class OpenCorvusClient:
             "requestID": request_id,
             "source": "inspect-ai",
             "productPillar": self.config.product_pillar,
+            "promptProfile": self.config.prompt_profile,
             "title": title,
             "metadata": {
                 "inspect": {
@@ -466,8 +473,6 @@ class OpenCorvusClient:
         }
         if self.config.model:
             body["model"] = self.config.model
-        if self.config.prompt_profile:
-            body["promptProfile"] = self.config.prompt_profile
         try:
             return await asyncio.wait_for(
                 self._request_json(
@@ -746,8 +751,8 @@ class OpenCorvusClient:
         epoch: int,
     ) -> MissionResult:
         """Observe the real Mission decision, including any child Task repair epoch."""
-        if not self.config.model or not self.config.prompt_profile:
-            raise ValueError("Mission execution requires an explicit model and Expert Squad")
+        if not self.config.model:
+            raise ValueError("Mission execution requires an explicit model")
         if self.config.init_git:
             initialized = await self._request_json(
                 "POST",

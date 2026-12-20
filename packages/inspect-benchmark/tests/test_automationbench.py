@@ -274,7 +274,10 @@ async def test_sample_setup_settles_separate_worlds_and_releases_owned_endpoints
 
     async def occurrence(index: int) -> tuple[str, TaskState]:
         state = state_for(cases[0])
-        config = AdapterConfig.resolve(project_dir=str(tmp_path / str(index)))
+        config = AdapterConfig.resolve(
+            prompt_profile="automationbench",
+            project_dir=str(tmp_path / str(index)),
+        )
         async with setup(state, config):
             settings = json.loads(
                 (Path(config.project_dir) / ".opencorvus/opencorvus.jsonc").read_text()
@@ -298,7 +301,10 @@ async def test_mission_world_seals_after_accepted_or_blocked_business_outcome(
     tmp_path: Path,
 ) -> None:
     case = load_cases(MANIFEST)[0]
-    config = AdapterConfig.resolve(project_dir=str(tmp_path / "mission"))
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "mission"),
+    )
     setup = sample_environment([case], SQUAD, entrypoint="mission")
     state = state_for(case)
     async with setup(state, config):
@@ -310,7 +316,10 @@ async def test_mission_world_seals_after_accepted_or_blocked_business_outcome(
     assert state.metadata["automationbench_execution"] == {"status": "unscored"}
 
     accepted = state_for(case)
-    accepted_config = AdapterConfig.resolve(project_dir=str(tmp_path / "accepted"))
+    accepted_config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "accepted"),
+    )
     async with setup(accepted, accepted_config):
         accepted.metadata["opencorvus_result"] = {
             "entrypoint": "mission",
@@ -321,7 +330,10 @@ async def test_mission_world_seals_after_accepted_or_blocked_business_outcome(
     assert accepted.metadata["automationbench_score"]["strict"] == 0.0
 
     blocked = state_for(case)
-    blocked_config = AdapterConfig.resolve(project_dir=str(tmp_path / "blocked"))
+    blocked_config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "blocked"),
+    )
     async with setup(blocked, blocked_config):
         blocked.metadata["opencorvus_result"] = {
             "entrypoint": "mission",
@@ -338,7 +350,10 @@ async def test_mission_world_seals_after_accepted_or_blocked_business_outcome(
 async def test_setup_error_retains_unscored_evidence_and_releases_endpoint(tmp_path: Path) -> None:
     case = load_cases(MANIFEST)[0]
     state = state_for(case)
-    config = AdapterConfig.resolve(project_dir=str(tmp_path / "failed"))
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "failed"),
+    )
     with pytest.raises(RuntimeError, match="injected observation error"):
         async with sample_environment([case], SQUAD)(state, config):
             settings = json.loads(
@@ -400,7 +415,10 @@ async def test_solver_retains_exact_squad_input_when_operator_edits_source(tmp_p
     (source / "agents/automationbench-executor/system.md").write_text(
         "changed after solver construction"
     )
-    config = AdapterConfig.resolve(project_dir=str(tmp_path / "sample"))
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "sample"),
+    )
     state = state_for(case)
     async with setup(state, config):
         installed = Path(config.project_dir) / ".opencorvus/expert-squads/builtin/automationbench"
@@ -411,7 +429,10 @@ async def test_solver_retains_exact_squad_input_when_operator_edits_source(tmp_p
 async def test_cancellation_closes_owned_mcp_and_preserves_sample_evidence(tmp_path: Path) -> None:
     case = load_cases(MANIFEST)[0]
     state = state_for(case)
-    config = AdapterConfig.resolve(project_dir=str(tmp_path / "cancelled"))
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "cancelled"),
+    )
     ready = asyncio.Event()
     endpoint = ""
 

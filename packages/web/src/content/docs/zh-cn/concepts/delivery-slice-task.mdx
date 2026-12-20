@@ -13,12 +13,12 @@ Task
  ├─ dispatch lineage / execution attempts / Sessions
  ├─ domain Artifacts 与 Host observations
  ├─ 绑定精确 Slice revision 的 reviewer artifacts
- └─ task_completion_decision
+ └─ task.settled / task.stop.settled
 ```
 
-## Task 独占 business lifecycle
+## 任务活动与结算
 
-Task 是唯一 business-lifecycle container。Orchestrator 追加 completion decision 时，引用可选 workflow reference、精确 package revision/digest、已验收的当前 Delivery Slice revisions、reviewer artifacts 与真实 execution/message evidence。Reopen 保留历史 decision。
+任务的活动状态为 `running` 或 `inactive`。编排器回复或分派工作后，系统根据剩余输入、执行、等待和交互判断能否结算。停止请求只覆盖当时已接收的输入。后续消息沿用同一任务与专家团，停止波次结算后继续执行。判断是否交付时，需核对相应的会话、产物和评审证据。
 
 ## Goal 是 versioned Delivery Slice
 
@@ -47,9 +47,9 @@ UI 可以展示 `not_started`、`in_progress`、`in_review`、`changes_requested
 
 ## API 规则
 
-- Goal API 创建 Slice 或追加 revision，不完成、拒绝、retry 或绑定 workspace。
+- 编排器通过 `manage_task` 创建交付切片或追加修订。公开的 `client.goal` 只提供 `updateTitle` 和 `delete`，进度从任务看板读取。
 - Execution API 暴露 dispatch、Session、final-message/error 与 Host-observation facts。
-- Task API 暴露唯一 lifecycle 与 completion decision。
+- 任务接口提供活动状态、执行证据和各轮结算记录。
 - Artifact/review API 使用精确 immutable locator 与 Slice revision subject。
 
 详见[架构总览](/zh-cn/concepts/architecture/)、[Agent](../../agents/)和[评估器](../../reference/evaluator/)。

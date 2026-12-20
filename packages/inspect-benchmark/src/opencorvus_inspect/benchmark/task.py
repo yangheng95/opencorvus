@@ -85,8 +85,6 @@ def _validate_comparable_run(
     missing: list[str] = []
     if config.model is None:
         missing.append("model")
-    if config.prompt_profile is None:
-        missing.append("prompt_profile")
     if manifest is None:
         missing.append("manifest")
     if project_isolation != "sample_epoch":

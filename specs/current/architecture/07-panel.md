@@ -9190,10 +9190,10 @@ the background, while installation requires an explicit restart confirmation.
 
 ## Verification
 
-- `bun test packages/opencorvus/test/workbench/board.test.ts`
-- `bun test packages/opencorvus/test/interactive-artifact/interactive-artifact.test.ts packages/opencorvus/test/session/processor-duplicate-tool-call.test.ts`
-- `bun test packages/opencorvus/test/tool/send-mailbox-message.test.ts packages/opencorvus/test/server/mailbox-routes.test.ts`
-- `bun test packages/opencorvus/test/script/document-health.test.ts`
+- Run `bun run check:architecture-index` for the architecture catalog and links.
+- Run `bun run api:routes-check` for the backend route contract.
+- For focused non-visual coverage, use `bun test ./packages/opencorvus/test/interactive-artifact-tool-schema.test.ts ./packages/opencorvus/test/server/interactive-artifact-read-identity.test.ts ./packages/opencorvus/test/mailbox-protocol-envelope-projection.test.ts` to check artifact schema, read identity and mailbox envelopes.
+- Verify workbench behavior separately in a visible desktop session. Exercise the actual panel and inspect the resulting screenshots in the active language and theme.
 
 ### Resource and factual settings layout
 

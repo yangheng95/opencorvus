@@ -63,7 +63,7 @@ inline 和 managed 的覆盖语义保持。
 顶层：      $schema · logLevel · server · share · autoupdate · snapshot · watcher
            disabled_providers · enabled_providers · permission_mode
            provider · model · small_model · default_agent · agent · mcp ·
-           browser · computer · formatter · auto_format_on_write · compaction · preview · terminal
+           browser · computer · formatter · auto_format_on_write · compaction · lsp · terminal
            channel · command · skills · plugin · prompt · instructions ·
            username · locale · prompt_profile · runtime_templates · expert_squads
 
@@ -76,7 +76,7 @@ experimental: auto_question · disable_paste_summary
              memory{} · mcp_timeout · primary_tools · openTelemetry
 ```
 
-> 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `autoupdate` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `preview` / `terminal` —— 全部以 `config.ts` 现状为准。
+> 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `autoupdate` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `lsp` / `terminal` —— 全部以 `config.ts` 现状为准。
 
 历史配置中的 `small_model` 字段保留原值。模型选择和保存时的模型目录校验只使用活跃的模型引用。
 >
@@ -194,7 +194,7 @@ Overlay 的配置投影按当前实际目录选择读取范围：项目读取 `/
 
 - 连接：`serverUrl` · `autoServer` · `password`
 - 身份：`username`
-- 开发入口：`projectEditor` · `preferredProjectEditor` · `initGit`
+- 开发入口：`projectEditor` · `initGit`。桌面设置 v3 已退役 `preferredProjectEditor`，读取时移除该字段并保留实际启动器选择 `projectEditor`。
 
 `initGit` 默认关闭，只控制手动打开非 Git 目录时是否询问初始化；用户确认后才执行。
 客户端启动始终只读取目录现状，不自动初始化仓库。该选项在 General 的 Git 区域可见。
@@ -273,7 +273,7 @@ JSON Merge Patch（JavaScript Object Notation Merge Patch，JSON 合并补丁）
 
 创建子会话、校验项目归属和继承配置按父子连接计数。根会话为零跳，最多允许 64 跳。每次读取在同一条查询中取得仍有效的父级链，遇到已删除、缺失或跨项目的父级时报告该会话不可用。准备新会话时计入即将建立的连接。
 
-Session overlay 的 nested null 是删除当前覆盖的标记。preview 先将该标记应用到当前 overlay，再向 base 投影；缺席覆盖的删除仍形成合法空对象，删除已有覆盖恢复 base。持久 configOverlay 使用归一化后的 nextOverlay，原无 null 完整性校验保持。直接 mergeOverlay 对传入 base 的删除仍遵循同一 merge patch 语义。
+Session overlay 的 nested null 是删除当前覆盖的标记。预览配置变更时先将该标记应用到当前 overlay，再向 base 投影；缺席覆盖的删除仍形成合法空对象，删除已有覆盖恢复 base。持久 configOverlay 使用归一化后的 nextOverlay，原无 null 完整性校验保持。直接 mergeOverlay 对传入 base 的删除仍遵循同一 merge patch 语义。
 
 会话首次创建或完整替换元数据中的配置覆盖时，对空覆盖应用同一合并补丁。局部更新则对原覆盖应用补丁。两者均在发布前去除删除标记，保留显式空对象。配置服务、执行、普通分支与侧聊从同一解析器读取持久覆盖。若对象成员仍含删除标记，报告其字段路径，保留原始记录供排查。
 

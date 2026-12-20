@@ -76,6 +76,7 @@ def test_explicit_same_transport_judge_override_records_component_matches(
         str(dataset),
         judge_model="openai-api/judge/test-judge",
         base_url="http://localhost:7878",
+        prompt_profile="base",
         project_dir="D:/bench",
     )
 
@@ -113,6 +114,7 @@ def test_cross_transport_judge_override_requires_new_definition(tmp_path: Path) 
             BROWSECOMP.id,
             str(dataset),
             judge_model="google/gemini-judge",
+            prompt_profile="base",
             project_dir="D:/bench",
         )
 

@@ -100,10 +100,7 @@ PowerShell 请求应提供已配置的 Basic 身份验证凭据。
 
 ## 3. 提交一个范围明确的 Task
 
-打开第二个终端，进入同一个项目目录。必填字段是 `productPillar`
-（`code` 或 `work`）和 `request`。本例检查仓库，因此使用 `code`。
-任务使用已配置的模型和当前激活的专家团；也可以在请求中用 `model`
-或 `promptProfile` 明确选择。
+打开第二个终端，进入同一个项目目录。创建任务必须传入 `productPillar`（`code` 或 `work`）、`request` 和 `promptProfile`。本例选择 `code`，并指定已安装的 `base` 专家团。请按实际安装情况替换专家团标识。可选字段 `model` 用于覆盖已配置的模型。
 
 Bash：
 
@@ -113,6 +110,7 @@ curl --fail-with-body -X POST http://127.0.0.1:7878/task \
   -H "x-opencorvus-directory: $PWD" \
   -d '{
     "productPillar": "code",
+    "promptProfile": "base",
     "request": "检查此仓库并创建 docs/architecture-overview.md。说明入口、主要模块及已有的构建或测试命令，附上精确源码路径。核验这些路径，区分已证实事实与不确定项。不要修改应用源码。"
   }'
 ```
@@ -124,6 +122,7 @@ $projectDir = (Get-Location).Path
 $headers = @{ "x-opencorvus-directory" = $projectDir }
 $body = @{
   productPillar = "code"
+  promptProfile = "base"
   request = "检查此仓库并创建 docs/architecture-overview.md。说明入口、主要模块及已有的构建或测试命令，附上精确源码路径。核验这些路径，区分已证实事实与不确定项。不要修改应用源码。"
 } | ConvertTo-Json
 $accepted = Invoke-RestMethod -Method Post `
@@ -163,7 +162,7 @@ Invoke-RestMethod "http://127.0.0.1:7878/task/$taskId/board"
 
 打开 `docs/architecture-overview.md`，确认引用路径存在、概览与源码一致，
 并且不确定项和未完成工作都有明确说明。在工作台检查任务改动和证据。
-仅凭终态不能证明这些条件已经满足。
+任务空闲时仍需检查上述条件。
 
 需要修正时，向同一个 Task 发送普通后续消息：
 
@@ -185,7 +184,7 @@ Invoke-RestMethod -Method Post `
   -Body ([System.Text.Encoding]::UTF8.GetBytes($followUp))
 ```
 
-处于终态的 Task 可以在接受新输入后重新开始执行，同时保留历史和固定专家团。
+新输入在同一个任务中继续执行，保留已有历史和固定的专家团。
 检查消息响应与更新后的任务状态；消息被接受不代表修正已经完成。
 
 ## 遇到问题时

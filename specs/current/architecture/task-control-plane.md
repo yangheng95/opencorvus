@@ -86,11 +86,9 @@ of the already-allocated directory.
 Durable operator-message, scheduler-delivery and Mission acceptance-resume receipts acknowledge the committed ingress, not completion of its model Turn. `dispatchPersistedTaskLoop` validates current-project ownership and the exact accepted ingress, then requests the existing detached project-owned scan. The reconciler, FIFO leases, replay and restart sweep remain the sole execution authority; request lifetime cannot own or block the enabled Turn.
 
 A Task follow-up's author request ID binds its immutable Message and ingress
-across physical delivery and execution epochs. Exact replay reads that pair
+across physical delivery, retries and stop waves. Exact replay reads that pair
 before current model preflight, projects the real Message at its current Task
-Session location, and requests only the existing scan. It does not reopen a
-terminal Task. A different authored input under the same request ID is a
-conflict; a new request retains the ordinary terminal continuation contract.
+Session location, and requests only the existing scan. A different input under the same request ID conflicts. A new request appends a later ingress to the same Task.
 The Task tombstone still fences public access while preserving the accepted
 audit facts.
 
@@ -132,7 +130,7 @@ text Part for full text, inventory previews and exact reads. Digests join the
 redacted Parts before computing lengths and excerpts. The original Message and
 Part identities and their stored text remain unchanged.
 
-## Task lifecycle and execution epoch
+## Task activity, settlement and stop waves
 
 `protocol_event` is the sole Task lifecycle authority. Task aggregate identity is stored once as `(aggregate_type='task', aggregate_id=task_id)`; `protocol_event.task_id` is `NULL` for Task aggregate events and is reserved for correlation from non-Task aggregates.
 
@@ -200,7 +198,7 @@ task.deleted
 
 Tasks do not have `active` / `completed` / `failed` / `cancelled` lifecycle states or `execution_epoch` reopening. Runtime activity is strictly binary (`running` / `inactive`) derived from active Session execution, unsettled ingress/dispatch/wait work, and any unsettled `task.stop.requested` wave fence. `engine_task` stores durable Task definition and input metadata; stop-wave state, settlement facts, and rewind cursors are reduced from immutable Protocol Events and Artifacts.
 
-A stop request (`task.stop.requested`) atomically captures the latest accepted ingress frontier `(stoppedThroughEpoch, stoppedThroughSequence)`, converges active Prompts, child workers, pending Permissions, pending waits, and managed worktree owners, and commits `task.stop.settled`. Covered unsettled ingresses resolve as `terminal_inapplicable` and the Task returns immediately to `inactive` idle. Follow-up operator, Mission, or continuous-goal messages admitted during or after a stop wave carry a higher ingress sequence and execute cleanly once the stop wave settles, without reopening or bumping epochs; the same Task may be stopped and resumed arbitrarily many times.
+A stop request (`task.stop.requested`) atomically captures the latest accepted ingress frontier `(stoppedThroughEpoch, stoppedThroughSequence)`, converges active Prompts, child workers, pending Permissions, pending waits, and managed worktree owners, and commits `task.stop.settled`. Covered unsettled ingresses resolve as `terminal_inapplicable` and activity becomes `inactive` when all other work has settled. Follow-up operator, Mission, or continuous-goal messages admitted during or after a stop wave carry a higher ingress sequence and execute cleanly once the stop wave settles, without reopening or bumping epochs; the same Task may be stopped and resumed arbitrarily many times.
 
 When an ingress settles and the Task has no remaining unsettled ingress, dispatch, wait, interaction, or stop fence, the same transaction commits `task.settled` and, for Mission-owned child Tasks, enqueues an idempotent `task-settled:<ingressID>` scheduler notification to wake the parent Mission (and `task-stopped:<stopSettledEventID>` when a stop wave settles). Startup crash recovery discovers recoverable Tasks directly from durable unsettled facts (`listRecoverableTaskIDs`: unsettled ingress, unsettled dispatch, unsettled wait, incomplete assistant Message, or unsettled `task.stop.requested`).
 
@@ -230,7 +228,7 @@ IngressAccepted {
 
 The source locator is validated in the acceptance transaction. A Message source must belong to the Task root Session. A Protocol source must be a Task aggregate event for that Task. Inline input uses the ingress identity as its producer identity. The same normalized source can be accepted only once across all epochs.
 
-`sequence` is the immutable FIFO order inside an epoch. Lease acquisition itself verifies that every prior ingress has released head-of-line order — `resolved`, `terminal_inapplicable`, `input_rejected`, `exhausted`, or a durably `operator_abandoned` Host fault, the states with immutable release evidence; no caller-local queue check is trusted. That release is one predicate shared by the durable fence and the scan, so a state cannot hold the line in one and not the other.
+New Tasks start at epoch 1. A migrated Task keeps the epoch of its latest durable ingress. Stop and follow-up preserve that value. `sequence` supplies immutable first-in, first-out order within the retained epoch. Lease acquisition itself verifies that every prior ingress has released head-of-line order — `resolved`, `terminal_inapplicable`, `input_rejected`, `exhausted`, or a durably `operator_abandoned` Host fault, the states with immutable release evidence; no caller-local queue check is trusted. That release is one predicate shared by the durable fence and the scan, so a state cannot hold the line in one and not the other.
 
 Each synchronous ingress evaluation reads policy, activation leases, replies,
 activities and dispositions in one SQLite snapshot. Evidence and the reducer
@@ -248,13 +246,13 @@ reconciliation of unreceipted requests still precede successor execution.
 The ingress reducer first preserves an immutable operator abandonment, then detects source integrity errors and immutable input rejection. Otherwise its total order is:
 
 1. `host_fault` for a broken Host write invariant, named by which one;
-2. `terminal_inapplicable` for a cancelled, closed, or superseded epoch;
-3. `resolved` for exactly one valid assistant-owned decision set and no conflict; one completed assistant Turn may own multiple sibling `dispatch_agent` receipts, while one `dispatch_agents` receipt is itself the complete ordered collection occurrence and every other decision set contains exactly one receipt;
+2. `terminal_inapplicable` for deletion or an ingress covered by a settled stop frontier;
+3. `resolved` for a valid final reply or exactly one valid assistant-owned decision set with no conflict; one completed assistant Turn may own multiple sibling `dispatch_agent` receipts, while one `dispatch_agents` receipt is itself the complete ordered collection occurrence and every other decision set contains exactly one receipt;
 4. `leased` for one still-valid, unconsumed activation;
 5. `reconcile_required` for a write-ahead external request whose outcome is unknown;
-6. `waiting` for one unresolved explicit Interaction/deadline decision;
-7. `cancelling` for the active lifecycle fence;
-8. `exhausted` when immutable semantic/physical budget or deadline is exhausted;
+6. `cancelling` for an unsettled stop request, a transient ingress verdict carrying its request event ID;
+7. `exhausted` at the absolute deadline, otherwise `waiting` for a pending interaction;
+8. `exhausted` when the activation limit has been reached;
 9. `ready` otherwise.
 
 There is no mutable ingress disposition, delivery-result, semantic-attempt, activation-attempt, retry-owner, current-owner, or blocker row. Immutable `task_root_ingress_disposition` Artifacts memoize release evidence; the reducer remains the authority. A rejected input names its exact Mission extension outcome and original request; it does not fabricate an assistant-owned decision. A natural completed assistant reply (`boundary === "final"`) or valid scheduler Tool decision (`dispatch_agent` / `dispatch_agents` / `wait` / `respond_agent_coordination`) directly resolves the current ingress; `exhausted` remains only as an exceptional finite safety fence when malformed output or deadlines are hit.
@@ -501,7 +499,7 @@ writer has already settled the delivery.
 
 `sendSchedulerMessage` returns the durable enqueue receipt for requests, replies, and notifications in every direction. The sender's Tool does not join recipient materialization, activation, or execution completion: the recipient may itself need that sender to finish its current Tool before it can consume a correlated reply. The enqueue transaction signals the existing delivery owner; inbox scanning and restart recovery retain ownership of eventual delivery and settlement. Callers use the envelope and inbox identities to inspect later delivery facts, and never treat the enqueue receipt as business completion.
 
-Scheduler messages freeze exact source and target Task execution epochs. Materialization revalidates the target epoch before committing a real Message, Task ingress, Session control, or terminal receipt. The source body is reread from its exact Message/Part or terminal-event locator and never copied into a second authority.
+Scheduler messages retain the exact source and target occurrence. Materialization revalidates the target before committing a real Message, Task ingress, Session control or terminal receipt. A Task ingress participates in the same ordered stop frontier as direct input. The source body is reread from its exact Message/Part or terminal-event locator and never copied into a second authority.
 
 Every Scheduler Message, Automation run, and Event fire targeting a Mission freezes its exact causal lifecycle boundary. An active occurrence names the observed `mission.execution.opened`; a fact created after closing began names that exact `closing` or `closed` event as its terminal disposition. Actual wake admission reasserts the opened event. If the Mission closes before admission, all three surfaces reduce the first closure after that opened event to one exact `mission_closed` terminal disposition; they do not retry the old occurrence into a later reopen. Scheduler Message replay derives this reservation from the envelope's aggregate sequence, while Automation and Event persist the same strict union with their run/fire. Validation never resolves an old fact against the Mission's current frontier.
 
@@ -659,8 +657,8 @@ and its disposal owner. Project-scoped candidate reads preserve sibling isolatio
 
 Project reconciliation is the only Task-control recovery algorithm:
 
-1. enumerate Tasks whose lifecycle projection is open or cancelling;
-2. read epoch ingresses in sequence order;
+1. discover recoverable work from durable facts in the owning Project;
+2. read the Task’s ingresses in sequence order;
 3. reduce the FIFO head from immutable facts and valid leases;
 4. reconcile exact unknown effects before ordinary replay;
 5. acquire and hint only `ready` work;
@@ -674,7 +672,7 @@ Normal acceptance, prose-only completion, retry deadline, startup, process rollb
 Reduction is total, so safety never depends on scheduling. Liveness does, and the reducer cannot supply it: a `ready` ingress is executed only inside a scan, and scans are started by edges. The enabled set
 
 ```text
-E(t) = { i : Reduce(i,t) = ready and every prior epoch ingress is resolved | terminal_inapplicable | exhausted }
+E(t) = { i : Reduce(i,t) = ready and every prior ingress has released FIFO order }
 ```
 
 can grow in exactly two ways. Either a fact is appended — a newly accepted ingress, a decision receipt, a terminalized assistant, an answered Interaction, an effect outcome — or time crosses one of the finitely many instants reduction reads: a lease `expires_at`, an Interaction resume deadline, an absolute deadline. Reduction is piecewise-constant in time between those instants, so that enumeration is exhaustive.
@@ -683,7 +681,7 @@ The reconciler owns one liveness coordinate per Task, and it is process-local ru
 
 - every producer records demand by incrementing a monotone revision;
 - one owner scans, and re-scans while the revision it observed is stale, so a scan always *begins strictly after* any given append;
-- each scan re-reads its epoch ingress list, so an ingress accepted during a long activation is visible to the next pass;
+- each scan re-reads its ordered ingress list, so an ingress accepted during a long activation is visible to the next pass;
 - each settled scan arms one timer at the earliest instant its own projections can change, reading the immutable absolute deadline alongside the projection so a deadline is a real wake instant;
 - an activation that loses its acquisition paces on the projection the acquisition transaction reread, never on the `ready` that led into it.
 
@@ -691,9 +689,9 @@ Those are *edge* obligations distributed across every producer in the program, s
 
 The heartbeat discovers enabling facts even when their producer missed an edge. Admission shares the Project concurrency bound, so latency also depends on available capacity and the finite fault retry deadline. A partially admitted source page retains only its unadmitted suffix/items: a repeated fast prefix cannot starve the tail. Edges keep the common path immediate.
 
-The sweep covers exactly the Tasks whose lifecycle can still enable an ingress — `active`, `cancelling`, and one deliberate exception: a terminal Task holding an ingress accepted at-or-after its terminal instant. Acceptance keeps admitting operator and coordination input after the terminal boundary — the post-completion conversation — and that input relies on the same wake edges as everything else, so excluding its Task from the sweep reintroduces the lost-wake class the sweep exists to close. A terminal Task whose post-terminal ingresses this process has verified settled leaves the sweep; one with none never enters it, because an ordinary terminal Task absorbs every further fact and its dispatches are already settled by the completion gate. Recovery sweeps run once per scan rather than once per fixpoint pass, since their own effects re-enter the fixpoint and a later pass reads no new evidence.
+The sweep discovers work from durable obligations. `listRecoverableTaskIDs` excludes archived and deleted Tasks and checks the owning Project. An unsettled ingress, dispatch, wait, incomplete assistant Message or pending stop wave can require recovery. A new message after settlement participates in this same discovery and ordering. A Task with no outstanding work needs no terminal-status exception.
 
-The scan keeps two process-local absorbing-verdict caches: ingresses reduced to `resolved`, `terminal_inapplicable`, or `exhausted`, and dispatches verified settled-and-delivered or deliberately suppressed. Those verdicts are monotone in the durable facts — appends to a resolved activation are fenced, epochs only advance, budgets only fill — so a cached verdict cannot silently become wrong, and the caches hold no authority: losing one costs exactly one re-verification per entry. Without them each heartbeat re-reads full evidence for the entire settled history of every swept Task, a per-period cost that grows with the Task's lifetime instead of its frontier.
+The scan keeps two process-local absorbing-verdict caches: ingresses reduced to `resolved`, `terminal_inapplicable`, or `exhausted`, and dispatches verified settled-and-delivered or deliberately suppressed. Those verdicts are monotone in the durable facts — appends to a resolved activation are fenced, settled stop frontiers stay fixed, budgets only fill — so a cached verdict cannot silently become wrong, and the caches hold no authority: losing one costs exactly one re-verification per entry. Without them each heartbeat re-reads full evidence for the entire settled history of every swept Task, a per-period cost that grows with the Task's lifetime instead of its frontier.
 
 A project-wide reconciliation request drives every Task concurrently. A scan owns the whole Orchestrator Turn it activates, so sequential awaiting would make one Task's Provider call a prerequisite of the next Task's first scan, and one slow recovery would serialize the entire project behind it.
 
@@ -735,18 +733,17 @@ the missing error terminal through the existing Session Bus/protocol owner.
 It adds no final-message authority to interrupted narration. Existing physical
 terminals retain their own outcome; a failed preparation's predecessor snapshot
 cannot close another Turn. The original bounded descriptor pages discover these
-gaps even after delivery, epoch advancement or Task completion. This reconciliation
+gaps even after delivery, stop settlement or a later Task turn. This reconciliation
 publishes only the missing lifecycle fact and creates no new ingress or model
 input. Discovery carries a descriptor integrity fault to that Task's strict scan
 and backoff, so its Project's other source rows remain discoverable.
 
-Descriptor-backed delivery admits ordinary ingress only for the current active
-Task epoch. Its bounded recovery classifier reads the same immutable cancellation
-request boundary as lifecycle admission, so an already cancelling epoch settles
-its detached delivery without requesting another Orchestrator input. Exact worker
-outcomes remain durable; cancellation convergence continues through its dedicated
-Task-control source. A Session-only abort on an active Task still follows the
-normal failure-delivery contract.
+Descriptor-backed recovery retains the exact dispatch outcome and checks
+the stop frontier against its owning ingress. Work covered by a settled stop
+does not trigger another Orchestrator turn. The stop owner reconciles pending
+work while a wave is open. Later input keeps its own sequence and becomes
+eligible after settlement. A Session-only abort still follows the normal
+failure-delivery contract.
 
 Typed execution cancellation retains its exact identity and provenance across
 projected adapter error boundaries; ordinary execution failures retain adapter
@@ -815,13 +812,26 @@ A Host fault is local to the ingress that observed it. It executes nothing — t
 
 ### Well-founded retry
 
-Retry budgets are frozen per ingress, but an infrastructure failure mints a *new* ingress, and each arrives with a full budget. A worker failing the same way every time therefore had no bound at all, and each cycle cost a whole Orchestrator Turn. Automatic retry must be quantified over something the retry cannot create, so the infrastructure-failure budget is per **epoch** — which changes only at one of the two canonical reopen authorities above. Beyond it the failure is still recorded and surfaced; only the wake is suppressed. Recovery facts carry deterministic identities so a crash between settlement and acceptance replays to the same artifact and dedupes through the ingress source index, rather than minting a second wake with a second budget.
+Each ingress has its own activation budget. Because an infrastructure failure
+can create another ingress, automatic infrastructure retries share a separate
+limit (`TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET`) keyed by Task ID and the
+retained ingress epoch. The admission transaction reads the current epoch
+and counts prior infrastructure-failure ingresses before accepting another.
+Stopping, ordinary follow-up and Mission acceptance resume preserve that key.
+They do not replenish this budget. Once exhausted, failures remain visible
+and the durable suppression receipt prevents automatic redispatch. A restart
+reuses the same evidence and the same limit.
 
 The budget binds every path back in, not just the original wake. A settlement recorded before its wake was suppressed is later observed by the settled-undelivered recovery sweep, and an infrastructure settlement re-entering there is routed through the same infrastructure-failure gate — never as a generic recovery wake, which would continue the exact loop the budget terminates at one wake per crash cycle under a different event name. A suppressed re-entry closes the dispatch: the budget's own surfaced gate is its durable trace, and the sweep stops re-checking it.
 
-`cancelling` is a non-absorbing rest state that expects an owner to finish it. Where a converger is wired, the scan re-attempts convergence on each pass over the boundary; where none is — engine-only runtimes carry none — the periodic wake alone would poll silently forever, so the scan surfaces one deterministic unconverged-boundary gate per (Task, epoch, status) naming the exit. Settled ingress surfaces likewise name their exit, and neither holds the line: `host_fault` names the Host invariant to repair and `exhausted` names the spent budget; both are redone by the same ordinary act, a new operator message.
-
-A boundary request that fails midway leaves the Task in `cancelling`, a status no fact append can leave. Convergence is therefore re-attempted by the scan on every pass over such a Task, with a finite wake until it settles; running it only at project bootstrap made a restart the sole escape. Ownership of that convergence is bounded in the same spirit: the durable lease guarantees some process eventually acquires, so waiting forever only hides a stuck owner.
+An unmatched `task.stop.requested` event fences execution. On each pass the
+scan invokes the available stop reconciler and reads the pending wave again.
+If settlement is still outstanding, it schedules a finite wake. A runtime
+without the reconciler also reports the unconverged boundary. The reducer’s
+`cancelling` verdict identifies this pause. Only `task.stop.settled` with the
+matching cause releases the fence. The same scan can then activate an ingress
+beyond the captured sequence. Recovery after interruption follows this same
+path and retains the original Task identity.
 
 The completion closure is committed before the terminal transaction runs, and that transaction can refuse — an unsettled dispatch is the common case. The closure is released on refusal. Otherwise the Task rejects every completion for the full lease while the model retries into that window, and the conflict and the retry feed each other.
 

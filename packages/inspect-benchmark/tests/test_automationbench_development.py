@@ -256,7 +256,10 @@ async def test_development_setup_freezes_inputs_and_isolates_projects(tmp_path: 
 
     async def occurrence(index: int) -> TaskState:
         state = state_for(fixture)
-        config = AdapterConfig.resolve(project_dir=str(tmp_path / f"project-{index}"))
+        config = AdapterConfig.resolve(
+            prompt_profile="automationbench",
+            project_dir=str(tmp_path / f"project-{index}"),
+        )
         async with setup(state, config):
             settings = json.loads(
                 (Path(config.project_dir) / ".opencorvus/opencorvus.jsonc").read_text()
@@ -292,7 +295,10 @@ async def test_development_cancellation_retains_explicit_unassessed_state(tmp_pa
 
     async def occurrence() -> None:
         nonlocal endpoint
-        config = AdapterConfig.resolve(project_dir=str(tmp_path / "cancelled"))
+        config = AdapterConfig.resolve(
+            prompt_profile="automationbench",
+            project_dir=str(tmp_path / "cancelled"),
+        )
         async with setup(state, config):
             settings = json.loads(
                 (Path(config.project_dir) / ".opencorvus/opencorvus.jsonc").read_text()
@@ -336,7 +342,10 @@ async def test_development_ingress_requires_registered_input(tmp_path: Path, cha
         messages=[ChatMessageUser(content=request)],
         metadata={},
     )
-    config = AdapterConfig.resolve(project_dir=str(tmp_path / "mismatch"))
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        project_dir=str(tmp_path / "mismatch"),
+    )
     with pytest.raises(ValueError, match=error):
         async with development_environment(fixture, SQUAD)(state, config):
             raise AssertionError("mismatched fixture was admitted")

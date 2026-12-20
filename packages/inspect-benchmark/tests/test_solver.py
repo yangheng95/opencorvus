@@ -58,6 +58,7 @@ async def test_solver_projects_terminal_result_into_inspect_state(
     )
     solve = opencorvus_task(
         base_url="http://localhost:7878",
+        prompt_profile="base",
         project_dir="D:/bench",
         project_isolation="sample_epoch",
     )
@@ -80,6 +81,7 @@ async def test_solver_projects_terminal_result_into_inspect_state(
     assert state.messages[-1].text == "final accepted answer"
     assert state.metadata["opencorvus_result"]["task_id"] == "task-1"
     sample_config = cast(list[AdapterConfig], captured["configs"])[0]
+    assert sample_config.prompt_profile == "base"
     assert sample_config.init_git is True
     assert Path(sample_config.project_dir).name == "attempt-1"
     assert Path(sample_config.project_dir).parent.name == "epoch-2"

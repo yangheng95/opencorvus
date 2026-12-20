@@ -277,7 +277,6 @@ export class ChannelRuntime {
       )
     }
 
-    // Overlay is managed by OpenCorvus's overlay-client.ts (spawned on first tool use)
     return Object.freeze({
       channels: Object.freeze(this.adapters.map((adapter) => adapter.platform)),
       failedChannels: Object.freeze(
@@ -1189,8 +1188,6 @@ export class ChannelRuntime {
       }
 
       // Post tool progress for key tools so remote channel users can see what happened.
-      // Overlay hints (popup + window highlight) are handled natively by
-      // OpenCorvus's overlay-client.ts — no need to duplicate here.
       if (part.type === "tool") {
         const toolName = part.tool
         const toolInput = part.state?.input

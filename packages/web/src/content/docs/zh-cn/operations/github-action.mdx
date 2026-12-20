@@ -12,9 +12,10 @@ OpenCorvus GitHub Action 会从支持的 GitHub 事件触发 AI 编码代理，�
 以 **composite action** 发布。核心流程：
 
 1. 为 runner 设置 Bun。
-2. 直接运行仓库源码入口：`bun "$GITHUB_ACTION_PATH/../packages/opencorvus/src/index.ts" github run`。
-3. 解析 GitHub 事件 payload，打开目标项目、创建 session，并在进程内调用 `SessionPrompt.prompt`。
-4. 按触发事件回复评论、向已有分支推送变更，或创建拉取请求。
+2. 按锁文件安装依赖，并在 `packages/sdk/js` 构建软件开发工具包（SDK）。
+3. 直接运行仓库源码入口：`bun "$GITHUB_ACTION_PATH/../packages/opencorvus/src/index.ts" github run`。
+4. 解析 GitHub 事件 payload，打开目标项目、创建 session，并在进程内调用 `SessionPrompt.prompt`。
+5. 按触发事件回复评论、向已有分支推送变更，或创建拉取请求。
 
 支持触发事件（`packages/opencorvus/src/cli/cmd/github-impl.ts`）：
 

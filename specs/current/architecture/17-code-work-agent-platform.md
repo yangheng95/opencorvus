@@ -12,11 +12,7 @@ authorized Skill-family loaders belong to that permanent base, while Skill
 content is read on demand through the loader. Conditional `StructuredOutput` remains outside the Harness but
 inside the immutable Provider base and total definition budget. The
 complete current execution contract is
-[`capability-search-runtime.md`](capability-search-runtime.md). The evidence,
-industry comparison and hard-replacement plan are recorded in
-[`2026-08-30-search-native-capability-harness-refactor.md`](../../records/2026-08/2026-08-30-search-native-capability-harness-refactor.md).
-The exact A1 cut and exclusions are recorded in
-[`2026-08-30-search-native-capability-phase-a1.md`](../../records/2026-08/2026-08-30-search-native-capability-phase-a1.md).
+[`capability-search-runtime.md`](capability-search-runtime.md).
 
 ## Recall
 
@@ -102,15 +98,11 @@ The exact A1 cut and exclusions are recorded in
 
 ### Sources read
 
-- `/Users/yangheng/Downloads/deep-research-report.md`
 - `AGENTS.md`
-- `specs/current/architecture/{01-agents,02-data,03-control,04-extensions,05-config,08-agent-tool-adapter,15-agent-facts-and-turns,99-principles}.md`
-- `specs/records/2026-07/2026-07-29-code-work-composer-and-grouped-references.md`
-- `specs/records/2026-07/2026-07-29-conversation-backed-work-office-capability.md`
-- `specs/records/2026-07/2026-07-29-work-harness-chat-mission-infrastructure-convergence.md`
-- `specs/records/2026-07/2026-07-27-scheduled-automation-usability-repair.md`
-- `specs/records/2026-07/2026-07-17-permissions-first-launch-global-switch.md`
-- `specs/records/2026-07/2026-07-22-workbuddy-expert-squad-settings-parity.md`
+- [Architecture index](README.md), [Task control](task-control-plane.md),
+  [Extensions](04-extensions.md), [Permission authority](security-permission.md)
+- `packages/opencorvus/src/engine/model.ts`
+- `packages/opencorvus/src/engine/task-wait.ts`
 - `packages/opencorvus/src/work/harness.ts`
 - `packages/opencorvus/src/conversation/capability.ts`
 - `packages/opencorvus/src/agent/{primary-assistant-registry,tool-pool-data,role-contract}.ts`
@@ -119,9 +111,9 @@ The exact A1 cut and exclusions are recorded in
 - `packages/opencorvus/src/{agent/prompt-profile,tool/skill,tool/registry,tool/execution-surface}.ts`
 - `packages/opencorvus/src/agent/{tool-pool-contract,runtime-override,session-agent-runtime}.ts`
 - `packages/opencorvus/src/skill/{mounts,eligibility,surface}.ts`
-- `packages/opencorvus/src/permission/next.ts`
+- `packages/opencorvus/src/permission/authority.ts`
 - `packages/opencorvus/src/mcp/{auth,oauth-provider,index}.ts`
-- `packages/opencorvus/src/scheduler/{index,automation-service,event-service,delayed-wake-schedule,session-delay-admission,task-owner,task-wait-fire-identity,tool-occurrence,tool-recovery}.ts`
+- `packages/opencorvus/src/scheduler/{index,automation-service,event-service,delayed-wake-schedule,session-delay-admission,task-owner,tool-occurrence,tool-recovery}.ts`
 - `packages/opencorvus/src/engine/{task-root-ingress-reducer,task-root-ingress-delivery}.ts`
 - `packages/opencorvus/src/project/bootstrap.ts`
 - `packages/opencorvus/src/session/{loop,wake,runtime-contract}.ts`
@@ -142,7 +134,7 @@ primary_assistant_capabilities
 WORK_AGENT_ID / WORK_RUNTIME_PROMPT / wake_work / wake_mission
 promptProfile / prompt_profile / Task package revision binding
 ExpertSquadManifestV2Schema / ExpertSquadCatalog* / capability_projection / capability_sets
-PermissionNext.ask / PermissionNext.evaluate / ctx.ask
+PermissionAuthority.authorizeAndExecute / PermissionPolicyRules.evaluatePermissionRules
 McpAuth / OAuth / mcpPermissionPlan
 AutomationService / EventService / Task-root ingress delivery / SessionWake.wake
 fuzzysort / skill search / artifact search
@@ -176,17 +168,16 @@ storage, and mode `0600`. The current file store is not a general encrypted
 secret vault, so direct-provider credentials remain out of scope for the first
 slice.
 
-The Task-identity implementation makes `promptProfile` a Task creation input and
+Task creation requires `promptProfile` and
 persists one immutable package-revision binding in the same transaction as the
 Task row and root Session. Task messages and Session overlays must match that
 binding. Request-ID replay compares the bound profile and optional expected
 digest before returning the committed Task; a conflict fails with a typed error.
 
-The MCP permission search found that non-Browser MCP tools currently fall back
-to their runtime tool key with pattern `*`, while an unmatched
-`PermissionNext` rule evaluates to `allow`. The manifest has no provider-action
-permission declaration. A Gmail package cannot obtain recipient-aware
-`gmail.send` semantics merely by naming permissions in README or prompt text.
+The platform authorizes each projected Model Context Protocol (MCP) invocation
+through `PermissionAuthority`. Tool identity alone cannot establish a provider’s
+recipient-level policy. A Gmail package needs an explicit semantic mapping for
+`gmail.send` before requesting permission.
 
 The daemon search found that `InstanceBootstrap` also initializes Plugin,
 FileWatcher, Version Control System (VCS),
@@ -289,7 +280,7 @@ dedicated `work` conversation experience. Either may hand off to Mission.
 | Work harness | Fixed `work` identity, prompt, default capability assignment, Work-only Office tools, parent-only delivery. | Keep and extend through packages, not another base harness. |
 | Shared conversation runtime | Work already reuses Session, Message, streaming loop, provider, permission, Skill, MCP, attachment, artifact, delegation, lifecycle, and ledger. | Keep. |
 | Durable work | Work already recommends the real Mission path; Mission owns Tasks, Goals, scheduler, cancellation, archive, and receipts. | Keep. Make Work Mission packages a first-class catalog segment. |
-| Expert Squad projection | Manifest v2 typed CapabilityRefs/CapabilitySets, Registry, catalog, `prompt_profile.active`, Resolver, and virtual workflow contract exist. Mission supplies `promptProfile`, but current Task/message paths do not enforce lifetime immutability. | Keep the single v2 grant contract, extend with pillar applicability, and close Mission Task mutation without adding another active field. |
+| Expert Squad projection | Every creator supplies an exact `promptProfile`. The Task and root Session commit the same fixed identity and package revision. Task messages and Session updates must preserve that binding. | Validate pillar applicability at creation and create a separate Task for a different Squad. |
 | Office capability | First Work production slice already creates, validates, renders, reviews, and delivers PPTX through typed tools. | Use as the first proof that Work can ship vertical capability. |
 | Time scheduling | Lease-based recurring automation and run history already exist. | Reuse. |
 | Internal event scheduling | Persistent Bus event jobs already match, cool down, and wake Sessions. | Reuse for normalized events. |
@@ -334,20 +325,20 @@ result; it is not the enforcement owner.
 
 ### Task field
 
-Add one immutable Task creation field:
+The low-level creation contract includes these fields.
 
 ```ts
 interface CreateTaskInput {
   productPillar: "code" | "work"
-  promptProfile?: string
+  request: string
+  promptProfile: string
   expectedPackageDigest?: string
 }
 ```
 
 Every Task creation surface supplies an exact pillar; no Task infers it from a
 title, source string, directory, or profile name. Direct Code/Work ingress owns
-that explicit product choice. For Mission-owned Tasks `promptProfile` is also
-required. The Task transaction proves:
+that explicit product choice. Every caller must select a nonempty `promptProfile`, including direct clients and Mission. The Task transaction validates the pillar against the selected manifest.
 
 ```text
 selected manifest product_pillars contains productPillar
@@ -485,14 +476,14 @@ labels, and delete. Each action:
    persistable `always` patterns, and redacted visible metadata;
 3. calls one generic Host permission-and-MCP invocation adapter;
 4. invokes the configured exact MCP server/tool only after
-   `PermissionNext.ask` succeeds;
+   `PermissionAuthority.authorizeAndExecute` admits the invocation;
 5. returns a typed normalized result with provider identity and no credential
    material.
 
 The Host adapter owns no Gmail names, scopes, labels, recipients, or retry
 policy. It accepts a strict generic permission plan plus an exact configured MCP
 reference and reuses the existing MCP transport, OAuth, and
-`PermissionNext`. The package owns the Gmail mapping. Model-facing raw Gmail MCP
+`PermissionAuthority`. The package owns the Gmail mapping. Model-facing raw Gmail MCP
 tools are not projected alongside these package actions because that would
 bypass the semantic permission plan.
 
@@ -661,8 +652,8 @@ The mount hierarchy has seven levels:
 | 2. Harness assignment | Exact capability references for this context | Chat/Work `ConversationCapability`; Mission runtime; Task `PromptProfileResolver` | Yes: built-ins within level 1; package/provider refs within the owner's catalog |
 | 3. Turn projection | Bind the permanent routine base and fold exact extension reveal receipts | input-bound Catalog and reveal receipt reducer | No |
 | 4. Exact materialization | Instantiate the permanent base plus exact active specialist and extension providers | `ToolRegistry`, exact Skill/MCP owners, `RuntimeToolOwner` | No |
-| 5. Operator narrowing | Tool switches plus Agent/Session denies | execution surface and `PermissionNext` | No |
-| 6. Call authorization | Evaluate exact semantic action and arguments | Tool wrapper, package action mapper, `PermissionNext`, OAuth | No |
+| 5. Operator narrowing | Tool switches plus Agent/Session denies | execution surface and `PermissionAuthority` | No |
+| 6. Call authorization | Evaluate exact semantic action and arguments | Tool wrapper, package action mapper, `PermissionAuthority`, OAuth | No |
 
 The concrete context rules are:
 
@@ -830,10 +821,10 @@ Four checks remain distinct:
 | --- | --- | --- |
 | Discovery visibility | May this caller know safe metadata exists? | catalog owner's caller-specific view |
 | Projection/mount | Does this Harness own the exact reference? | `ConversationCapability`, Mission runtime, or `PromptProfileResolver` |
-| Execution authority | May this exact action run on these arguments now? | existing execution wrapper and `PermissionNext` |
+| Execution authority | May this exact action run on these arguments now? | existing execution wrapper and `PermissionAuthority` |
 | Provider authentication | Can the transport prove the connected account identity? | MCP OAuth/auth owner |
 
-Search does not call `PermissionNext.ask` for every result because metadata
+Search does not call `PermissionAuthority.authorizeAndExecute` for every result because metadata
 discovery is not authority. A discovery deny removes sensitive metadata before
 ranking; the caller may receive only a redacted `denied` tombstone when knowing
 that a capability is administratively blocked is itself safe. The catalog
@@ -844,7 +835,7 @@ does nothing. OAuth connection does not add an MCP server or Tool. Conversely,
 a projected and authenticated provider action still passes its exact
 permission check on every execution.
 
-Provider-specific typed package actions build generic `PermissionNext` plans:
+Provider-specific typed package actions build generic `PermissionAuthority` plans:
 
 ```text
 gmail.read                 mailbox/account pattern
@@ -867,12 +858,9 @@ This is an execution permission, not a workflow gate. The model still decides
 the workflow. Core checks only the irreversible tool call that actually
 crosses an external boundary.
 
-Mission and Task do not persist a parallel grant object. Their Session/Agent
-permission overlays remain the effective ruleset. Current
-`PermissionNext.merge(agent, session)` is ordered and last-match wins, while an
-unmatched permission defaults to `allow`; it does not by itself prove
-monotonic inheritance. Infrastructure completion therefore requires an
-explicit non-expansion contract:
+Mission and Task reuse the permission authority. Invocation policy evaluates
+`permission_rules` with deny, ask and allow precedence and applies the effective
+`permission_mode`. The package-action design must preserve these constraints.
 
 - projection is always checked before permission, so no permission rule can
   create a Tool;
@@ -1108,10 +1096,10 @@ Changes:
    live packages, Advanced, and the portable template.
 5. Project pillar through Registry, catalog, authoring, package payload, API,
    OpenAPI, and SDK.
-6. Add immutable Task `productPillar`; commit it and root Session
-   `prompt_profile.active` as one recoverable creation unit.
-7. Remove later profile mutation from Mission-created Task message/tool
-   surfaces and fingerprint the complete Task creation contract.
+6. Creation already commits `productPillar`, the selected `promptProfile`,
+   the root Session and the immutable package binding atomically.
+7. Later Task messages and Session changes preserve the selection. Idempotent
+   replay checks the original creation contract before returning its receipt.
 
 Exit criteria:
 
@@ -1245,7 +1233,7 @@ Exit criteria:
 | `prompt-profile-resolver.ts` | Remain sole projection owner; validate Task pillar compatibility without reading a second active-squad field. |
 | expert-squad routes, generated OpenAPI/SDK | Carry exact schema and catalog filter. |
 | `panel_create_task`, Task API/model/runtime contract | Persist immutable Task pillar, atomically establish root `prompt_profile.active`, fingerprint the full creation contract, and reject conflicting idempotent reuse. |
-| Task message and Mission Task tool projection | Remove later `promptProfile` mutation and profile-changing tools from every Task. |
+| Task message and Mission Task tool projection | Keep the original package binding fixed across Task messages and Mission calls. |
 | Mission and Orchestrator prompts | Require explicit pillar/profile per Mission Task; keep provider execution inside the fixed domain Task. |
 | new capability catalog module | Own typed-ref codec, normalized snapshot, revision, caller discovery view, and fuzzy ranking; own no mounting or execution. |
 | `ConversationCapability`, Mission Skill runtime, `PromptProfileResolver` | Publish the ephemeral Harness projection through their existing specialized ownership; do not create a generic mount Registry. |
@@ -1254,7 +1242,7 @@ Exit criteria:
 | ToolRegistry/execution surface/SessionLoop | Materialize exact projected refs, then apply switches and permission narrowing; remain exact execution owner. |
 | MCP index/auth/OAuth | Publish safe metadata and auth status; remain transport/auth owner; authentication does not mount; raw transactional provider tools are not separately model-visible. |
 | package ToolHost MCP invocation adapter | Accept one typed generic permission plan plus exact MCP reference; own no provider semantics. |
-| `PermissionNext` | Centralize precedence/non-expansion and evaluate package-action exact patterns through the existing store; no new grant engine. |
+| `PermissionAuthority` | Centralize precedence/non-expansion and evaluate package-action exact patterns through the existing store; no new grant engine. |
 | Automation/Event/Task-root ingress/SessionWake | Remain scheduling, event matching, Task execution ingress, and wake owners. |
 | project bootstrap/instance lifecycle | Extract reusable headless composition and project runtime ownership; never activate every registered sandbox. |
 | Work harness/conversation capability | Keep direct Work identity and assignments; hand durable work to Mission. |
@@ -1326,9 +1314,7 @@ Every implementation phase requires:
 - second review before commit;
 - one task-owned commit series with the required `dsw-33987` subject prefix.
 
-The next implementation starts at Milestone A and completes A -> B -> C as one
-foundation program. Their contracts may be developed in parallel, but the
-merge order stays Catalog identity, Harness projection, then authorization:
+The original milestone order records dependencies among Catalog identity, Harness projection and authorization. In particular,
 permission rules cannot compensate for an ambiguous capability identity, and
 fuzzy search cannot be accepted until the owning projection proves that a
 result remains non-executable. The Gmail vertical begins only after those three

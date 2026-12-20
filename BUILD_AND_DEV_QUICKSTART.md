@@ -6,26 +6,26 @@
 
 Windows 本地建议准备：
 
-- Bun：`1.3.14`
+- Bun：`1.4.3`
 - Rust/Cargo：`stable-x86_64-pc-windows-msvc`
 - PowerShell
-- 可访问 npm registry 和公司 LiteLLM/模型服务网络
+- 可访问项目依赖源。使用模型时需配置可用的提供商。
 
 当前 PowerShell 会话建议先设置：
 
 ```powershell
-$env:Path = "C:\Users\lichenxing\.cargo\bin;C:\Users\lichenxing\.bun\bin;$env:Path"
-$env:HUSKY = "0"
+$env:Path = "$HOME\.cargo\bin;$HOME\.bun\bin;$env:Path"
 $env:NODE_OPTIONS = "--max-old-space-size=8192"
-$env:OPENCORVUS_VERSION = "0.0.25-beta"
+$env:OPENCORVUS_VERSION = (Get-Content -Raw -LiteralPath packages/opencorvus/package.json | ConvertFrom-Json).version
 $env:OPENCORVUS_CHANNEL = "local"
-$env:OPENCORVUS_BUN_RUNTIME_DIR = "D:\mirror-git\mirror-new\opencorvus\.local-bun-runtimes-1"
 ```
 
-安装依赖：
+`<version>` 表示核心包声明的版本。离线编译时按 [本地打包指南](LOCAL_PACKAGING.md) 准备同版本的 Bun 编译运行时。
+
+在仓库根目录安装依赖。
 
 ```powershell
-bun install --registry=https://registry.npmmirror.com
+bun install --frozen-lockfile
 ```
 
 ## 2. 本地编译 CLI
@@ -93,14 +93,14 @@ Windows x64 输出：
 
 ```text
 packages/overlay/dist-artifacts/windows-x64/opencorvus-overlay.exe
-packages/overlay/dist-artifacts/windows-x64/OpenCorvus_0.0.25-beta_x64-setup.exe
-packages/overlay/dist-artifacts/windows-x64/OpenCorvus_0.0.25-beta_x64_en-US.msi
+packages/overlay/dist-artifacts/windows-x64/OpenCorvus_<version>_x64-setup.exe
+packages/overlay/dist-artifacts/windows-x64/OpenCorvus_<version>_x64_en-US.msi
 ```
 
 推荐分发安装包：
 
 ```text
-OpenCorvus_0.0.25-beta_x64-setup.exe
+OpenCorvus_<version>_x64-setup.exe
 ```
 
 ## 5. 启动客户端开发模式

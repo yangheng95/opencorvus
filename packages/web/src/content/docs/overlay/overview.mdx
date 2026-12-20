@@ -3,7 +3,7 @@ title: Overlay
 description: OpenCorvus's Tauri 2 desktop workbench hosting opencorvus serve with a unified Work Ledger, streaming conversation, interactive artifacts, and Right Dock review tools.
 ---
 
-Overlay is OpenCorvus's **Tauri 2 desktop workbench** (also served directly at `http://127.0.0.1:<port>/ui/` when running `opencorvus serve`). It manages the local `opencorvus serve` process and brings project navigation, streaming agent conversations, interactive charts and documents, file delivery cards, and Right Dock inspection (`Review`, `Explorer`, `Browser`, `Deliverables`) into a calm, frameless workspace.
+Overlay is OpenCorvus's **Tauri 2 desktop workbench** (also served directly at `http://127.0.0.1:<port>/ui/` when running `opencorvus serve`). It can manage a local `opencorvus serve` process or connect to an external server. It brings project navigation, streaming agent conversations, interactive charts and documents, file delivery cards, and Right Dock inspection (`Review`, `Explorer`, `Browser`, `Deliverables`) into a calm, frameless workspace.
 
 ![OpenCorvus Obsidian Carbon dark desktop workbench showing Work Ledger, Pulse Studio verification summary, File changes card, and Right Dock Review diff](/media/showcase/case-webapp-workbench-dark-en.png)
 
@@ -89,7 +89,9 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 
 ## Rust-side native capabilities
 
-The Rust entry point `src-tauri/src/main.rs` manages the application lifecycle and registers Tauri commands. A separate module, `src-tauri/src/macos_webview_keyboard.rs`, handles arrow keys in the macOS webview.
+`src-tauri/src/main.rs` declares 19 modules including conditional integration tests. `lifecycle` coordinates startup, `supervisor` owns managed processes and `commands` exposes desktop operations. macOS keyboard handling lives in `platform/macos_webview_keyboard.rs`.
+
+`commands, contracts, handoff, icons, integration_tests, lifecycle, menus, notification, occurrence, os, paths, payload, platform, preview, process_http, settings, supervisor, update, window`
 
 | Command                                           | Role                                                                                                                                                       |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -100,15 +102,13 @@ The Rust entry point `src-tauri/src/main.rs` manages the application lifecycle a
 | `overlay_notification_send`                       | System notification plus native informational attention (Dock bounce, taskbar flash, or desktop-environment urgency hint), cleared when the window focuses |
 | `overlay_toggle_devtools`                         | DevTools toggle                                                                                                                                            |
 
-Process cleanup: Windows uses a Job Object + `KILL_ON_JOB_CLOSE`; Unix uses SIGKILL on the process group — ensuring the backend (and its children) are reaped on overlay exit.
-
 ## Backend integration
 
-1. **On startup** (`main.rs` `setup`): locate embedded `opencorvus[.exe]`, pick a free port, spawn `opencorvus serve --hostname 127.0.0.1 --port <port>`.
-2. **Handshake**: frontend `initApp()` → `overlay_server_info` → updated API base URL.
-3. **Health probe**: `GET /global/health`, up to 8 retries.
-4. **Reconnect**: When connectivity returns, `openStream` reopens the WebSocket subscriptions.
+- In **managed mode**, the desktop host starts a local server, waits for health readiness and reports connection details to the frontend. Use **Restart** in the tray to restart the managed backend. The host cleans up its own process on exit.
+- In **external mode**, turn off automatic server startup and supply an existing server address. The owner of that server manages its lifecycle and recovery independently.
+
+Both modes reopen event subscriptions through `openStream` after reconnecting.
 
 ## Configuration
 
-The desktop app stores theme, window position, zoom and server address overrides under the runtime root in `<runtime-root>/config/overlay.jsonc`. The tray **Restart** menu restarts the backend process and reloads the frontend.
+The desktop app stores theme, window position, zoom and server settings in `<runtime-root>/config/overlay.jsonc`.

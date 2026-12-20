@@ -12,6 +12,11 @@ bun run --cwd packages/web build
 bun run --cwd packages/web check
 ```
 
+A source build works without `public/downloads/latest.json` and omits the installer menu.
+For a release build the deployment workflow runs `script/generate-website-download-manifest.ts`
+before Astro. Its `opencorvus/website-downloads@1` file supplies the desktop links and
+is published unchanged. `bun run build:landing-dist` archives that same site.
+
 ## Content
 
 - Product documentation lives in `packages/web/src/content/docs/**`.

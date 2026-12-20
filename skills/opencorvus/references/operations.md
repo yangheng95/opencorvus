@@ -79,7 +79,7 @@ After Task creation, retain:
 - authentication method;
 - Task product pillar, `code` or `work`.
 
-Observe progress through the Task event stream and board. Send ordinary user follow-up through `/task/<task_id>/message`. Reserve `inject` and session steering routes for callers that understand their narrower live-execution semantics.
+Observe progress through the Task event stream and board. Send ordinary user follow-up through `/task/<task_id>/message`. Use `text` and `source`, then read the returned Task state.
 
 The Work Ledger is the cheapest single poll — one call covers Missions, Tasks, and Chat/Work rows,
 and flags blocked work:
@@ -111,7 +111,7 @@ opencorvus task artifacts "$TASK_ID" --dir /absolute/path/to/project
 opencorvus task board "$TASK_ID" --dir /absolute/path/to/project
 ```
 
-After resolving a blocker or changing the requirements, send the concrete update through the same message route. Accepted new input can reopen a terminal Task while preserving its history and fixed Expert Squad. Read the response and subsequent Task evidence before reporting progress.
+After resolving a blocker or changing the requirements, send the concrete update through the same message route. New input continues the same Task with its history and fixed Expert Squad. Read the response and subsequent Task evidence before reporting progress.
 
 ## Stop safely
 

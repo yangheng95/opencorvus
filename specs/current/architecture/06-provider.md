@@ -4,12 +4,11 @@
 >
 > 实际目录：`provider/llm.ts` · `provider.ts` · `transform.ts` · `vendor.ts` ·
 > `vendor-headers.ts` · `vendor-messages.ts` · `auth.ts` · `bundled.ts` · `error.ts` ·
-> `base-url.ts` · `models.ts` · `dashscope.ts` · `install.ts` ·
-> `policy.ts` · `hexin-discovery.ts` · `hexin-profiles.ts`
+> `models.ts` · `dashscope.ts` · `install.ts` · `discovery.ts`
 >
-> `vendor.ts` 已拆分为三块：核心 loader 在 `vendor.ts`、HTTP header 注入在 `vendor-headers.ts`、
-> 消息修复在 `vendor-messages.ts`。`hexin-discovery.ts` / `hexin-profiles.ts` 是项目特化的内部供应商
-> 发现机制（同心同德）。`policy.ts` 提供模型策略 / 限制校验。原 `codex-live.ts` 已删除；Codex 认证由 Provider Auth Plugin 承担。
+> `discovery.ts` 发现可用的本地凭据、命令行环境与供应商配置。`provider.ts` 合并配置、
+> 模型目录和发现结果，解析服务地址并创建对应的客户端。`vendor.ts` 提供加载器，
+> `vendor-headers.ts` 注入请求头，`vendor-messages.ts` 处理消息适配。
 
 MCP OAuth uses the extension credential owner, not Provider account OAuth. Its persisted tokens and client information retain their authorization-server issuer; pre-registered clients declare `mcp.oauth.issuer`. Legacy unbound MCP credentials require explicit re-authorization. See [04-extensions.md](04-extensions.md) for the single revision/snapshot-bound lifecycle.
 
@@ -534,9 +533,7 @@ Project `MEMORY.MD` Organizer 是固定身份中的显式例外：配置 schema 
 | `provider/vendor.ts`                                | Custom Loaders — per-provider 特殊逻辑                                             |
 | `provider/vendor-headers.ts`                        | per-provider HTTP header 注入（拆自 vendor.ts）                                    |
 | `provider/vendor-messages.ts`                       | per-provider 消息修复（拆自 vendor.ts）                                            |
-| `provider/policy.ts`                                | 模型策略 / 输入限制校验                                                            |
-| `provider/hexin-discovery.ts` · `hexin-profiles.ts` | 内部供应商发现 / profile 管理（项目特化）                                          |
-| `provider/hexin-endpoint.ts`                        | Hexin 私网连接地址、原始 HTTPS hostname/TLS SNI 与共享请求 transport               |
+| `provider/discovery.ts` | 本地供应商发现、候选配置及导入 |
 | `provider/auth.ts`                                  | Auth 管理 — API Key / OAuth / IAM                                                  |
 | `provider/error.ts`                                 | Error Normalization + Overflow 检测                                                |
 | `provider/bundled.ts`                               | 24 个打包 Provider package 映射                                                     |
@@ -544,7 +541,6 @@ Project `MEMORY.MD` Organizer 是固定身份中的显式例外：配置 schema 
 | `usage/usage.sql.ts`                                | `provider_usage_event` 本地请求账本 schema                                          |
 | `usage/index.ts`                                    | 严格 IANA 自然周期、本地账本聚合与唯一 HTTP response contract                       |
 | `usage/official.ts`                                 | 官方组织用量/成本/额度 source inventory、分页、部分成功与对账                       |
-| `provider/base-url.ts`                              | 自定义 base URL 解析                                                               |
 | `provider/models.ts`                                | canonical model catalog 的读取、校验与显式刷新                                     |
 | `provider/dashscope.ts`                             | 特殊 provider 实现（动态密钥）                                                     |
 | `session/llm.ts`                                    | Session LLM — 复用 ProviderLLM helpers + plugin/trace/permission                   |

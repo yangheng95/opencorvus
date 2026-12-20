@@ -2,6 +2,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { READY_CHANNELS, PLANNED_CHANNELS } from "../../channel-runtime/src/registry"
+import { ENGINE_ARTIFACT_KINDS } from "../../opencorvus/src/engine/engine.sql"
 import { GLOBAL_TOOL_IDS } from "../../opencorvus/src/tool/tool-id-catalog"
 
 /**
@@ -108,6 +109,7 @@ export async function generatePlatformFacts(metadataPath = platformFactsMetadata
     "//   plannedChatChannels PLANNED_CHANNELS.length    (same file; not advertised as working)",
     "//   builtInTools        GLOBAL_TOOL_IDS.length     (tool/tool-id-catalog.ts)",
     `export const generatedPlatformFacts = ${JSON.stringify(facts, null, 2)} as const`,
+    `export const currentEngineArtifactKinds = ${JSON.stringify(ENGINE_ARTIFACT_KINDS, null, 2)} as const`,
     "",
   ].join("\n")
   await mkdir(path.dirname(metadataPath), { recursive: true })

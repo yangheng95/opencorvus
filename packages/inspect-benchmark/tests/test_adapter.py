@@ -14,6 +14,22 @@ from opencorvus_inspect.adapter import (
 )
 
 
+@pytest.mark.parametrize("profile", [None, "", "   "])
+def test_required_expert_squad(monkeypatch: pytest.MonkeyPatch, profile: str | None) -> None:
+    monkeypatch.delenv("OPENCORVUS_INSPECT_PROMPT_PROFILE", raising=False)
+    with pytest.raises(ValueError, match="prompt_profile or OPENCORVUS_INSPECT_PROMPT_PROFILE"):
+        AdapterConfig.resolve(project_dir="D:/bench", prompt_profile=profile)
+
+
+def test_profile_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENCORVUS_INSPECT_PROMPT_PROFILE", " automationbench ")
+    assert AdapterConfig.resolve(project_dir="D:/bench").prompt_profile == "automationbench"
+    config = AdapterConfig.resolve(project_dir="D:/bench", prompt_profile=" base ")
+    assert config.prompt_profile == "base"
+    with pytest.raises(ValueError, match="must identify an Expert Squad"):
+        AdapterConfig.resolve(project_dir="D:/bench", prompt_profile="")
+
+
 @pytest.mark.asyncio
 async def test_public_task_lifecycle_returns_exact_completion_decision_message() -> None:
     status_calls = 0
@@ -162,6 +178,7 @@ async def test_task_creation_deadline_returns_typed_api_observation_failure() ->
 
     config = AdapterConfig.resolve(
         base_url="http://opencorvus.test",
+        prompt_profile="base",
         project_dir="D:/bench",
         timeout_seconds=0.01,
         poll_seconds=0.001,
@@ -215,6 +232,7 @@ async def test_task_observation_deadline_returns_typed_timeout(
 
     config = AdapterConfig.resolve(
         base_url="http://opencorvus.test",
+        prompt_profile="base",
         project_dir="D:/bench",
         poll_seconds=0.001,
         timeout_seconds=0.01,

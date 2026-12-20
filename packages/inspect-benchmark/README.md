@@ -41,7 +41,9 @@ restarts, or stops it and never copies Provider credentials.
 opencorvus serve --hostname 127.0.0.1 --port 7878 --project-dir /absolute/benchmark/project
 ```
 
-Configure the benchmark process with the exact service and project identity:
+Select an installed Expert Squad with the required `prompt_profile` argument or
+`OPENCORVUS_INSPECT_PROMPT_PROFILE`. The adapter rejects missing or blank values
+before sending a Task. Configure the service and project for the same run.
 
 ```bash
 export OPENCORVUS_INSPECT_BASE_URL=http://127.0.0.1:7878

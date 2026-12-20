@@ -12,14 +12,14 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 - 多渠道运行时（Slack、Telegram、Discord、Feishu 等聊天渠道适配）。
 - JavaScript SDK、插件接口、专家团/技能扩展包。
 
-仓库是 Bun workspace + Turborepo monorepo，根 `package.json` 声明 `packageManager: bun@1.4.0`，workspace 覆盖 `packages/*` 和 `packages/sdk/js`。
+仓库是 Bun workspace + Turborepo monorepo，根 `package.json` 声明 `packageManager: bun@1.4.3`，workspace 覆盖 `packages/*` 和 `packages/sdk/js`。
 
 ## 2. 顶层目录
 
 | 路径 | 功能 |
 | --- | --- |
 | `packages/` | 主要源码包。核心服务、Overlay UI、SDK、插件协议、渠道运行时、文档站都在这里。 |
-| `script/` | 根级工程脚本，负责打包矩阵、版本同步、发布资产校验、缓存清理、统计和诊断。 |
+| `script/` | 根级工程脚本，负责打包矩阵、版本同步、发布资产校验、缓存清理和官网构建。 |
 | `docs/` | 仓库级工程文档。当前重点文档是 `docs/packaging.md`，描述 CLI、Overlay、Linux bundle、容器和发布 CI 的包形态。 |
 | `expert-squads/` | 可安装或内置的专家团包，如 frontend replica、research studio 和 review debug 等。 |
 | `github/` | GitHub Action 集成说明和相关入口。 |
@@ -53,7 +53,7 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 
 | 路径 | 功能 |
 | --- | --- |
-| `src/index.ts` | 主 CLI 入口。安装运行时 shim，初始化日志和 capability preflight，并通过 `yargs` 注册命令。 |
+| `src/index.ts` | 主 CLI 入口。安装运行时 shim，初始化日志和 capability preflight，由 `src/cli/registry.ts` 统一注册命令。 |
 | `src/launcher.ts` | 启动器相关入口。 |
 | `src/overlay-launcher.ts` | Overlay server sidecar 使用的入口。 |
 | `src/overlay-server.ts` | Overlay 绑定服务端入口。 |
@@ -210,7 +210,7 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | `src/content/docs/**` | 产品文档内容单一来源。 |
 | `src/pages/` | Astro 页面。 |
 | `src/components/` | 文档站组件。 |
-| `src/i18n/` | 文档站国际化资源。 |
+| `src/content/docs/zh-cn/` | 简体中文文档。 |
 | `config.mjs` | Starlight/Astro 站点配置。 |
 
 ## 9. Expert Squads
@@ -232,7 +232,7 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | `expert-squads/builtin/research-studio` | 研究写作与事实核查专家团。 |
 | `expert-squads/builtin/review-debug` | 审查与调试专家团。 |
 
-核心包内还带有 `packages/opencorvus/src/expert-squad/builtin/general`，这是运行时默认 general 专家团。
+核心包内还带有 `packages/opencorvus/src/expert-squad/builtin/` 下的内嵌专家团。创建 Task 时由调用方明确指定 `promptProfile`。
 
 ## 10. 构建、打包与发布脚本
 
@@ -248,9 +248,9 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | `sync-version.ts` | 同步 release family 版本，源头是 `packages/opencorvus/package.json`。 |
 | `check-release-assets.ts` / `release-asset-contract.ts` | 校验 release artifact 命名和必需文件。 |
 | `check-sdk-imports.ts` / `check-ai-runtime.ts` | 根 typecheck 前置校验。 |
-| `clean-cache.ts`, `clean-nul-files.ts` | 清理缓存和异常 NUL 文件。 |
+| `clean-cache.ts` | 清理工程缓存。 |
 | `secret-scan.ts` | Secret scan 工具。 |
-| `stats.ts`, `inspect-*.ts` | 本地诊断和统计脚本。 |
+| `generate-website-download-manifest.ts` / `build-landing-dist.ts` | 分别生成官网下载清单和构建站点归档。 |
 
 主要打包产物：
 
@@ -285,7 +285,7 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 2. `docs/packaging.md`：构建/打包产物和 release 边界。
 3. `packages/opencorvus/src/index.ts`：CLI 入口。
 4. `packages/opencorvus/src/server/routes/orchestrator.ts` 和 `src/task-api/*`：任务 API 入口。
-5. `packages/opencorvus/src/engine/task.ts`, `queue.ts`, `pipeline.ts`：任务生命周期核心。
+5. `packages/opencorvus/src/engine/task.ts`, `task-root-ingress-reducer.ts`, `task-root-ingress-delivery.ts`：任务生命周期核心。
 6. `packages/opencorvus/src/orchestrator/loop.ts` 和各 stage/tool 文件：编排主循环。
 7. `packages/opencorvus/src/agent/*`：agent runtime、prompt profile 和工具池。
 8. `packages/overlay/src/main.tsx`：桌面 UI 状态和交互入口。

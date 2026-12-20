@@ -567,7 +567,7 @@ Base 的原始请求、真实修订、权限与适用来源定义交付义务。
   Task，禁止修改既有阶段 Task。Task 创建事务会冻结 active profile 与精确 package revision；同 ID 的
   后续 wake 从创建绑定 revision 恢复，不读取已安装 package 的较新 bytes，任何换 ID 请求都返回 typed
   conflict，并要求创建新 Task。
-  Task 创建时无论 caller 是否显式传入 `promptProfile`，root Session 都在 Task row 可见前原子持久化
+  低层 `CreateTaskInput` 要求调用方传入非空 `promptProfile`，明确指定所选专家团。root Session 在 Task row 可见前原子持久化
   创建快照与显式 active ID；进程中断不能留下缺少 profile owner 的可执行 Task。
   Session config writer 从 Task-root ownership 与创建绑定校验 profile 不变性，禁止 caller 可选 guard；
   workflow binding writer 必须在同一事务证明 workflow package revision 等于 Task 创建绑定。

@@ -2,6 +2,12 @@
 
 This directory contains the one-time server bootstrap inputs and the ongoing runbook for `opencorvus.com`. The complete secret-free configuration ledger is [`specs/records/2026-08/2026-08-12-opencorvus-production-database-bootstrap-configuration.md`](../../specs/records/2026-08/2026-08-12-opencorvus-production-database-bootstrap-configuration.md). Caddy serves the immutable Astro client and proxies only Market, Registry API, and health routes to the Bun/Astro service backed by SQLite. The removed local filesystem Registry simulation is not a production interface.
 
+## Page views
+
+Caddy forwards the exact path `/api/site/v1/views` to the website runtime. Use `GET` for a read-only probe. A healthy response carries `Cache-Control: no-store` and `protocol: "opencorvus/site-views@1"` with the UTC `month`, `monthViews` and `totalViews`. Each page load with a footer counter records one view by `POST`. Recording requires the canonical `Origin` (production default `https://opencorvus.com`) and `Sec-Fetch-Site: same-origin`. A rejected origin returns `403`.
+
+These numbers measure page loads, including repeats. The service keeps monthly and lifetime counts together in `registry.sqlite3` (schema version 1). Back up and restore `site_view_month` and `site_view_summary` with the Registry. Their monthly sum and lifetime total must agree. No visitor token or cookie store is involved.
+
 ## Documentation and credential source of truth
 
 - This README is the committed, secret-free operating runbook. `production.env.example` is the complete configuration template.

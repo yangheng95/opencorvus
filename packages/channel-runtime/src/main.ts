@@ -18,16 +18,15 @@ if (bundled.expired) {
   }
 }
 
-const runtimeConfig = resolveRuntimeConfig(
-  process.env.OPENCORVUS_CONFIG_CONTENT,
-  process.env.OPENCORVUS_CHANNEL_PERMISSION_PROFILE,
-)
-process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify(runtimeConfig.config)
-console.log(`[ChannelRuntime] Permission profile: ${runtimeConfig.profile}`)
-
-console.log(
-  "[ChannelRuntime] Model/provider config source: opencorvus auth + opencorvus.jsonc + OPENCORVUS_CONFIG_CONTENT",
-)
+// Only a server launched by this process inherits its configuration.
+if (!process.env.OPENCORVUS_CHANNEL_SERVER_URL?.trim()) {
+  const { config, profile } = resolveRuntimeConfig(
+    process.env.OPENCORVUS_CONFIG_CONTENT,
+    process.env.OPENCORVUS_CHANNEL_PERMISSION_PROFILE,
+  )
+  if (profile !== "passthrough") process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify(config)
+  console.log(`[ChannelRuntime] Local server permission profile: ${profile}`)
+}
 
 // One composition root, shared with the in-process runtime OpenCorvus starts.
 const { runtime, adapterNames } = await bootstrapChannelRuntime({

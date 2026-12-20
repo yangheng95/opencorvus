@@ -2,36 +2,29 @@
 
 本文档记录在 Windows 本地安装依赖、编译并打包 OpenCorvus native CLI bundle 的环境信息和执行流程。
 
-## 已验证环境
+## 本地环境
 
 - 操作系统：Windows x64
 - Shell：PowerShell
-- Bun：`1.4.0`（项目固定版本，压缩事件流需要此版本的流式解码行为）
+- Bun：`1.4.3`（项目固定版本，压缩事件流需要此版本的流式解码行为）
 - Rust toolchain：`stable-x86_64-pc-windows-msvc`
-- Cargo 路径：`C:\Users\lichenxing\.cargo\bin`
-- Bun 路径：`C:\Users\lichenxing\.bun\bin`
+- Cargo 路径：`$HOME\.cargo\bin`
+- Bun 路径：`$HOME\.bun\bin`
 - Node 堆内存：建议设置 `NODE_OPTIONS=--max-old-space-size=8192`
-- 依赖 registry：建议使用 `https://registry.npmmirror.com`
 
 项目根目录 `package.json` 指定的包管理器是：
 
 ```text
-bun@1.4.0
+bun@1.4.3
 ```
 
 ## 一次性环境准备
 
-安装 Bun：
-
-```powershell
-irm bun.sh/install.ps1 | iex
-```
-
-如果需要安装项目指定版本，可以下载 Bun installer 后指定版本安装：
+安装与仓库声明一致的 Bun 版本。
 
 ```powershell
 Invoke-WebRequest https://bun.sh/install.ps1 -OutFile $env:TEMP\bun-install.ps1
-& $env:TEMP\bun-install.ps1 -Version 1.4.0
+& $env:TEMP\bun-install.ps1 -Version 1.4.3
 ```
 
 安装 Rust/Cargo：
@@ -44,39 +37,25 @@ Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile $env:TEMP\rustup-init.ex
 当前 PowerShell 会话中补齐工具路径：
 
 ```powershell
-$env:Path = "C:\Users\lichenxing\.cargo\bin;C:\Users\lichenxing\.bun\bin;$env:Path"
+$env:Path = "$HOME\.cargo\bin;$HOME\.bun\bin;$env:Path"
 ```
 
 ## 依赖安装
 
-从项目根目录执行：
+在仓库根目录按锁文件安装依赖。确认 `bun --version` 输出 `1.4.3`。
 
 ```powershell
-$env:HUSKY = "0"
-bun install --registry=https://registry.npmmirror.com
+bun install --frozen-lockfile
 ```
-
-当前环境中使用内部 npm registry 时，可能无法解析 `vite@^6`，因此建议显式指定 npmmirror registry。
-
-如果 Windows 下 `bun install` 在 `@univerjs-pro/collaboration@0.25.1` 处出现 link/copyfile 失败，可以先清理 Bun 缓存后重试：
-
-```powershell
-bun pm cache rm
-$env:HUSKY = "0"
-bun install --registry=https://registry.npmmirror.com
-```
-
-如果仍失败，需要确认 `node_modules/@univerjs-pro/collaboration/package.json` 是否存在。当前本机打包时通过补齐 Bun 缓存中的该包后继续完成了后续构建。
 
 ## 本地打包流程
 
 设置本次打包环境变量：
 
 ```powershell
-$env:Path = "C:\Users\lichenxing\.cargo\bin;C:\Users\lichenxing\.bun\bin;$env:Path"
-$env:HUSKY = "0"
+$env:Path = "$HOME\.cargo\bin;$HOME\.bun\bin;$env:Path"
 $env:NODE_OPTIONS = "--max-old-space-size=8192"
-$env:OPENCORVUS_VERSION = "0.0.25-beta"
+$env:OPENCORVUS_VERSION = (Get-Content -Raw -LiteralPath packages/opencorvus/package.json | ConvertFrom-Json).version
 $env:OPENCORVUS_CHANNEL = "local"
 ```
 
@@ -94,13 +73,13 @@ cargo build --manifest-path packages/opencorvus/native/process-supervisor/Cargo.
 准备 Bun runtime 目录。打包脚本需要普通 Windows x64 runtime 和 baseline runtime：
 
 ```powershell
-$env:OPENCORVUS_BUN_RUNTIME_DIR = "D:\mirror-git\mirror-new\opencorvus\.local-bun-runtimes-1"
+$env:OPENCORVUS_BUN_RUNTIME_DIR = Join-Path (Get-Location) ".local-bun-runtimes"
 ```
 
 目录结构需要类似：
 
 ```text
-.local-bun-runtimes-1/
+.local-bun-runtimes/
   bun-windows-x64/
     bun.exe
   bun-windows-x64-baseline/
@@ -161,28 +140,13 @@ Get-ChildItem -LiteralPath packages\opencorvus\dist -Filter "opencorvus-windows-
 & packages\opencorvus\dist\opencorvus-windows-x64-baseline\opencorvus.exe --version
 ```
 
-当前已验证输出：
-
-```text
-0.0.25-beta
-0.0.25-beta
-```
+两个程序的版本均应与 `packages/opencorvus/package.json` 中的 `version` 一致。
 
 ## 常见问题
 
-### npm registry 缺包
+### 依赖源缺包
 
-现象：
-
-```text
-No version matching "^6" found for specifier "vite"
-```
-
-处理：
-
-```powershell
-bun install --registry=https://registry.npmmirror.com
-```
+核实所用依赖源能提供锁文件中的精确版本，再执行 `bun install --frozen-lockfile`。
 
 ### Vite build 内存不足
 
@@ -202,7 +166,7 @@ $env:NODE_OPTIONS = "--max-old-space-size=8192"
 cargo: command not found
 ```
 
-处理：安装 Rust 后，把 `C:\Users\lichenxing\.cargo\bin` 加入当前会话 `Path`。
+处理：安装 Rust 后，把 `$HOME\.cargo\bin` 加入当前会话 `Path`。
 
 ### Bun baseline runtime 下载失败
 

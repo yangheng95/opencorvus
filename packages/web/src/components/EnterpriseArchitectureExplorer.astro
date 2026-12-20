@@ -5,12 +5,12 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
 <section class="oc-arch-explorer" data-oc-architecture-explorer data-locale={locale}>
   <header class="oc-arch-header">
     <div class="oc-arch-title-block">
-      <p class="oc-arch-kicker">{locale === "zh" ? "OpenCorvus current runtime map" : "OpenCorvus current runtime map"}</p>
+      <p class="oc-arch-kicker">{locale === "zh" ? "OpenCorvus 运行架构图" : "OpenCorvus current runtime map"}</p>
       <h1>{locale === "zh" ? "企业级架构工作台" : "Enterprise Architecture Workbench"}</h1>
       <p>
         {
           locale === "zh"
-            ? "用源码路径、artifact kind、agent 责任边界和 overlay 投影链路描述当前系统，而不是历史流程图。"
+            ? "跟随任务从输入到交付，查看各智能体的职责、执行证据及其在桌面工作台中的呈现方式。可按组件追溯源码。"
             : "A source-traceable map of the current runtime: artifact kinds, agent ownership, execution boundaries, and overlay projection."
         }
       </p>
@@ -19,7 +19,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
 
   <div class="oc-arch-control-strip">
     <label class="oc-arch-search">
-      <span>{locale === "zh" ? "检索组件 / 源码 / artifact" : "Search component / source / artifact"}</span>
+      <span>{locale === "zh" ? "检索组件、源码或产物" : "Search component / source / artifact"}</span>
       <input data-arch-search type="search" autocomplete="off" />
     </label>
     <div class="oc-arch-view-tabs" data-arch-view-tabs aria-label={locale === "zh" ? "架构视图" : "Architecture views"}></div>
@@ -740,9 +740,11 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
 </style>
 
 <script>
+  import { currentEngineArtifactKinds } from "../content/platform-facts.generated"
+
   type ArchLocale = "en" | "zh"
   type LocalizedText = { en: string; zh: string }
-  type ArchComponent = { id: string; title: string; responsibility: LocalizedText; sources: string[] }
+  type ArchComponent = { id: string; title: LocalizedText; responsibility: LocalizedText; sources: string[] }
   type ArchDomain = {
     id: string
     index: string
@@ -752,7 +754,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
     summary: LocalizedText
     responsibilities: LocalizedText[]
     boundaries: LocalizedText[]
-    records: string[]
+    records: (string | LocalizedText)[]
     sources: string[]
     components: ArchComponent[]
   }
@@ -803,49 +805,14 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       boundaries: "边界",
       sourcePaths: "源码路径",
       durableRecords: "持久记录",
-      highlightedStreams: "重点 artifact 流",
+      highlightedStreams: "主要产物流向",
       components: "组件",
       relatedContracts: "相关契约",
       selectionPath: "选中路径",
       noSearch: "没有当前架构项匹配这个检索。",
-      statLabels: ["当前运行领域", "可点击组件", "EngineArtifactKind 总数", "重点 artifact 流"],
+      statLabels: ["当前运行领域", "可点击组件", "引擎产物类型总数", "主要产物流向"],
     },
   }
-
-  const currentEngineArtifactKinds = [
-    "patch",
-    "log",
-    "image",
-    "link",
-    "git_ref",
-    "pr",
-    "host_verification_observation",
-    "visual_feedback_verification",
-    "build_host_observation",
-    "goal_graph_projection",
-    "integrity_review",
-    "fact_check_review",
-    "visual_review",
-    "requirement_set",
-    "research_brief",
-    "frontend_research_brief",
-    "frontend_design",
-    "design_resource_manifest",
-    "architect_contract_graph",
-    "goal_workload",
-    "dispatch_lineage",
-    "task_root_ingress",
-    "exploration",
-    "browser_preview_target",
-    "browser_preview_evidence",
-    "orchestrator-stream-error",
-    "task-infrastructure-error",
-    "tool-execute-error",
-    "agent_coordination_request",
-    "agent_coordination_response",
-    "agent_coordination_action",
-    "task_completion_decision",
-  ] as const
 
   const architectureViews: ArchView[] = [
     {
@@ -865,72 +832,72 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
         "overlay-projection",
       ],
       contracts: [
-        ["ingress-control", "engine-spine", { en: "Validated channel/control input becomes task/session work through EngineService.", zh: "经过校验的 channel/control 输入由 EngineService 转为 task/session 工作。" }],
-        ["engine-spine", "orchestrator-host", { en: "Snapshots, artifacts, decision log, and tools form the orchestrator's observable state.", zh: "snapshot、artifact、decision log 与工具构成 orchestrator 可观察状态。" }],
-        ["orchestrator-host", "agent-team", { en: "The orchestrator invokes explicit workflow tools; workers do not own task lifecycle.", zh: "orchestrator 调用显式 workflow tools；worker 不拥有 task 生命周期。" }],
-        ["agent-team", "worktree-execution", { en: "Build receives the Task request, contracts, attachments, and exact Delivery Slice revision subjects.", zh: "Build 接收 Task 请求、契约、附件和精确 Delivery Slice revision subjects。" }],
-        ["worktree-execution", "verification", { en: "Changed files, preview targets, screenshots, and verdicts become durable evidence.", zh: "改动文件、preview target、截图和 verdict 变成持久证据。" }],
-        ["verification", "overlay-projection", { en: "Event stream and persisted board data project into operator-facing cards.", zh: "事件流和持久 board 数据投影成操作者可见卡片。" }],
+        ["ingress-control", "engine-spine", { en: "Validated channel/control input becomes task/session work through EngineService.", zh: "渠道和控制层校验输入后，任务引擎创建相应的任务或会话。" }],
+        ["engine-spine", "orchestrator-host", { en: "Snapshots, artifacts, decision log, and tools form the orchestrator's observable state.", zh: "编排器根据快照、产物、决策日志和可用工具判断下一步。" }],
+        ["orchestrator-host", "agent-team", { en: "The orchestrator invokes explicit workflow tools; workers do not own task lifecycle.", zh: "编排器调用工作流工具并管理任务，执行智能体负责分派到的工作。" }],
+        ["agent-team", "worktree-execution", { en: "Build receives the Task request, contracts, attachments, and exact Delivery Slice revision subjects.", zh: "构建智能体接收任务请求、契约、附件和指定的交付切片版本。" }],
+        ["worktree-execution", "verification", { en: "Changed files, preview targets, screenshots, and verdicts become durable evidence.", zh: "变更文件、预览目标、截图和评审结论会保存为执行证据。" }],
+        ["verification", "overlay-projection", { en: "Event stream and persisted board data project into operator-facing cards.", zh: "工作台根据事件流和已保存的看板数据更新卡片。" }],
       ],
     },
     {
       id: "data",
-      title: { en: "Data spine", zh: "数据脊柱" },
+      title: { en: "Data spine", zh: "数据与证据" },
       summary: {
         en: "The current durable model centers on engine_artifact rows, not retired run/evaluation tables.",
-        zh: "当前持久模型以 engine_artifact 行为中心，不再叙述退役 run/evaluation 表。",
+        zh: "通过引擎产物表（engine_artifact）追溯分派、执行观察与交付决定。",
       },
       sequence: ["engine-spine", "a2a-coordination", "worktree-execution", "verification", "overlay-projection", "docs-ops"],
       contracts: [
-        ["engine-spine", "worktree-execution", { en: "dispatch_lineage identifies an immutable execution while build_host_observation records Host-owned Git, diff, and workspace facts.", zh: "dispatch_lineage 标识不可变执行，build_host_observation 记录 Host 所有的 Git、diff 与 workspace 事实。" }],
-        ["engine-spine", "verification", { en: "Host observations and integrity_review are artifact rows bound to the Task, dispatch lineage, and exact Delivery Slice revision subjects.", zh: "Host observation 与 integrity_review 是绑定 Task、dispatch lineage 和精确 Delivery Slice revision subjects 的 artifact 行。" }],
-        ["engine-spine", "a2a-coordination", { en: "agent_coordination_request/response/action are durable rows, not side-channel chat.", zh: "agent_coordination_request/response/action 是持久行，不是旁路聊天。" }],
-        ["overlay-projection", "engine-spine", { en: "Overlay reads backend task/board/event surfaces and does not create a second truth source.", zh: "Overlay 读取后端 task/board/event surface，不制造第二事实源。" }],
-        ["docs-ops", "engine-spine", { en: "Docs must describe artifact-backed current tables and reject retired vocabulary.", zh: "文档必须描述 artifact-backed 当前表并拒绝退役词汇。" }],
+        ["engine-spine", "worktree-execution", { en: "dispatch_lineage identifies an immutable execution while build_host_observation records Host-owned Git, diff, and workspace facts.", zh: "dispatch_lineage 记录分派来源，build_host_observation 保存宿主观察到的 Git、差异和工作区信息。" }],
+        ["engine-spine", "verification", { en: "Host observations and integrity_review are artifact rows bound to the Task, dispatch lineage, and exact Delivery Slice revision subjects.", zh: "宿主观察与完整性评审都关联到具体任务、分派记录和交付切片版本。" }],
+        ["engine-spine", "a2a-coordination", { en: "agent_coordination_request/response/action are durable rows, not side-channel chat.", zh: "系统分别保存智能体的协作请求、回应和后续动作。" }],
+        ["overlay-projection", "engine-spine", { en: "Overlay reads backend task/board/event surfaces and does not create a second truth source.", zh: "桌面端读取后端返回的任务、看板和事件数据。" }],
+        ["docs-ops", "engine-spine", { en: "Docs must describe artifact-backed current tables and reject retired vocabulary.", zh: "文档描述当前的产物存储结构及其对应的实现。" }],
       ],
     },
     {
       id: "agents",
-      title: { en: "Agent ownership", zh: "Agent 职责" },
+      title: { en: "Agent ownership", zh: "智能体职责" },
       summary: {
         en: "Specialist agents publish bounded artifacts; the orchestrator alone chooses lifecycle actions.",
-        zh: "专家 agent 发布边界明确的 artifact；只有 orchestrator 选择生命周期动作。",
+        zh: "专家智能体按职责发布产物，编排器决定任务何时继续或结束。",
       },
       sequence: ["orchestrator-host", "agent-team", "a2a-coordination", "worktree-execution", "verification"],
       contracts: [
         ["orchestrator-host", "agent-team", { en: "requirements, architect, workload_analysis, build, visual_qa, integrity are explicit tools.", zh: "requirements、architect、workload_analysis、build、visual_qa、integrity 都是显式工具。" }],
-        ["agent-team", "a2a-coordination", { en: "A worker asks for coordination through artifacts that the orchestrator must answer visibly.", zh: "worker 通过 artifact 请求协作，orchestrator 必须可见地回答。" }],
-        ["agent-team", "verification", { en: "visual_qa reviews visible product evidence; integrity owns final session-bound acceptance.", zh: "visual_qa 复核可见产品证据；integrity 拥有最终 session-bound acceptance。" }],
-        ["agent-team", "worktree-execution", { en: "Build owns implementation sessions and merge_back, not requirement mining.", zh: "Build 拥有实现 session 与 merge_back，不负责需求挖掘。" }],
+        ["agent-team", "a2a-coordination", { en: "A worker asks for coordination through artifacts that the orchestrator must answer visibly.", zh: "执行智能体提交协作请求，编排器通过可见消息回应。" }],
+        ["agent-team", "verification", { en: "visual_qa reviews visible product evidence; integrity owns final session-bound acceptance.", zh: "视觉评审检查可见效果，完整性评审基于本次会话的证据验收。" }],
+        ["agent-team", "worktree-execution", { en: "Build owns implementation sessions and merge_back, not requirement mining.", zh: "构建智能体负责实现会话和合并回写。" }],
       ],
     },
     {
       id: "overlay",
-      title: { en: "Overlay projection", zh: "Overlay 投影" },
+      title: { en: "Overlay projection", zh: "工作台投影" },
       summary: {
         en: "Backend events project into a single Solid store through tree-writer before UI rendering.",
-        zh: "后端事件先通过 tree-writer 投影到单一 Solid store，再渲染 UI。",
+        zh: "工作台通过 tree-writer 将后端事件写入共享的 Solid 状态，再更新卡片和面板。",
       },
       sequence: ["engine-spine", "verification", "overlay-projection", "operator-surfaces"],
       contracts: [
-        ["engine-spine", "overlay-projection", { en: "SSE events are routed through event-policy and tree-writer before they touch cardTreeStore.", zh: "SSE 事件先经过 event-policy 与 tree-writer，才写入 cardTreeStore。" }],
-        ["verification", "overlay-projection", { en: "Browser Preview uses saved backend preview target/evidence, not local iframe state.", zh: "Browser Preview 使用后端保存的 preview target/evidence，不使用本地 iframe 状态。" }],
-        ["overlay-projection", "operator-surfaces", { en: "Conversation, Board, BrowserPreview, and Screenshot surfaces read the projected store.", zh: "Conversation、Board、BrowserPreview、Screenshot surface 读取投影后的 store。" }],
+        ["engine-spine", "overlay-projection", { en: "SSE events are routed through event-policy and tree-writer before they touch cardTreeStore.", zh: "事件先经路由策略和卡片树写入器处理，再写入 cardTreeStore。" }],
+        ["verification", "overlay-projection", { en: "Browser Preview uses saved backend preview target/evidence, not local iframe state.", zh: "浏览器预览使用后端保存的预览目标和证据。" }],
+        ["overlay-projection", "operator-surfaces", { en: "Conversation, Board, BrowserPreview, and Screenshot surfaces read the projected store.", zh: "对话、看板、浏览器预览和截图视图读取同一份状态。" }],
       ],
     },
     {
       id: "a2a",
-      title: { en: "A2A coordination", zh: "A2A 协作" },
+      title: { en: "A2A coordination", zh: "智能体间协作" },
       summary: {
         en: "Agent-to-agent requests are persisted, answered, and optionally redispatched by orchestrator tools.",
-        zh: "Agent-to-agent request 由 orchestrator tools 持久化、回答，并在需要时 redispatch。",
+        zh: "编排工具保存并回应智能体的协作请求，在需要时重新分派工作。",
       },
       sequence: ["agent-team", "a2a-coordination", "orchestrator-host", "engine-spine"],
       contracts: [
-        ["agent-team", "a2a-coordination", { en: "Workers create coordination requests with evidence refs and expected owner.", zh: "Worker 创建带 evidence refs 与目标 owner 的协作请求。" }],
-        ["a2a-coordination", "orchestrator-host", { en: "respond_agent_coordination claims the request and records response/action artifacts.", zh: "respond_agent_coordination 认领请求并记录 response/action artifact。" }],
-        ["orchestrator-host", "agent-team", { en: "Redispatch is tied to the response action artifact and scheduler workflow binding.", zh: "Redispatch 绑定 response action artifact 和 scheduler workflow binding。" }],
-        ["a2a-coordination", "engine-spine", { en: "All A2A traffic remains queryable in engine_artifact.", zh: "所有 A2A 流量都可在 engine_artifact 中查询。" }],
+        ["agent-team", "a2a-coordination", { en: "Workers create coordination requests with evidence refs and expected owner.", zh: "执行智能体提交协作请求时注明负责人和证据引用。" }],
+        ["a2a-coordination", "orchestrator-host", { en: "respond_agent_coordination claims the request and records response/action artifacts.", zh: "respond_agent_coordination 认领请求并记录回应和后续动作。" }],
+        ["orchestrator-host", "agent-team", { en: "Redispatch is tied to the response action artifact and scheduler workflow binding.", zh: "重新分派时关联原回应、后续动作及调度工作流。" }],
+        ["a2a-coordination", "engine-spine", { en: "All A2A traffic remains queryable in engine_artifact.", zh: "可在 engine_artifact 中查询智能体间的协作记录。" }],
       ],
     },
   ]
@@ -944,18 +911,18 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       title: { en: "Ingress and control plane", zh: "入口与控制平面" },
       summary: {
         en: "Normalizes channel, panel, gateway, and CLI input before the task engine sees it.",
-        zh: "在任务引擎接收之前，统一规范 channel、panel、gateway 与 CLI 输入。",
+        zh: "统一处理来自渠道、面板、网关和命令行的输入，再交给任务引擎。",
       },
       responsibilities: [
         { en: "Parse external requests into ControlMessageInput and streamable results.", zh: "把外部请求解析为 ControlMessageInput 与可流式返回结果。" },
-        { en: "Bind channel replies to pending task interactions rather than inventing local state.", zh: "把 channel 回复绑定到 pending task interaction，而不是创建本地状态。" },
-        { en: "Expose gateway/panel/orchestrator routes as the API boundary.", zh: "通过 gateway/panel/orchestrator routes 暴露 API 边界。" },
+        { en: "Bind channel replies to pending task interactions rather than inventing local state.", zh: "将渠道回复关联到等待回应的任务交互。" },
+        { en: "Expose gateway/panel/orchestrator routes as the API boundary.", zh: "通过网关、面板和编排路由提供接口。" },
       ],
       boundaries: [
-        { en: "Does not decide task lifecycle; it delegates to EngineService.", zh: "不决定 task 生命周期；只委托 EngineService。" },
-        { en: "Does not own overlay projection or agent session execution.", zh: "不拥有 overlay 投影或 agent session 执行。" },
+        { en: "Does not decide task lifecycle; it delegates to EngineService.", zh: "将任务的执行和结算交给任务引擎。" },
+        { en: "Does not own overlay projection or agent session execution.", zh: "由工作台处理界面投影，由智能体执行会话。" },
       ],
-      records: ["control_account", "session message/tool parts", "task interaction reply/reject"],
+      records: ["control_account", { en: "session message/tool parts", zh: "会话消息与工具片段" }, { en: "task interaction reply/reject", zh: "任务交互的回复或拒绝" }],
       sources: [
         "packages/opencorvus/src/channel/ingress.ts",
         "packages/opencorvus/src/control/message.ts",
@@ -966,20 +933,20 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "channel-ingress",
-          title: "ChannelIngress",
-          responsibility: { en: "External channel adapter for Slack and future channel runtimes.", zh: "Slack 与后续 channel runtime 的外部入口适配器。" },
+          title: { en: "ChannelIngress", zh: "渠道入口" },
+          responsibility: { en: "Receive Slack and other channel messages and pass them to the control layer.", zh: "接收 Slack 等渠道的消息并转交控制层。" },
           sources: ["packages/opencorvus/src/channel/ingress.ts", "packages/channel-runtime/src/adapters/slack.ts"],
         },
         {
           id: "control-message",
-          title: "ControlMessage",
-          responsibility: { en: "Session-aware control dispatcher with streaming support.", zh: "具备 session 语义和流式输出的控制分发器。" },
+          title: { en: "ControlMessage", zh: "控制消息" },
+          responsibility: { en: "Session-aware control dispatcher with streaming support.", zh: "根据会话上下文分发控制消息并流式返回结果。" },
           sources: ["packages/opencorvus/src/control/message.ts", "packages/opencorvus/src/control/message-schema.ts"],
         },
         {
           id: "route-boundary",
-          title: "Gateway / panel / orchestrator routes",
-          responsibility: { en: "HTTP boundary for tasks, sessions, board, progress, and interactions.", zh: "task、session、board、progress、interaction 的 HTTP 边界。" },
+          title: { en: "Gateway / panel / orchestrator routes", zh: "网关、面板与编排路由" },
+          responsibility: { en: "HTTP boundary for tasks, sessions, board, progress, and interactions.", zh: "提供任务、会话、看板、进度和交互接口。" },
           sources: ["packages/opencorvus/src/server/routes/gateway.ts", "packages/opencorvus/src/server/routes/orchestrator.ts"],
         },
       ],
@@ -989,19 +956,19 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       index: "02",
       color: "#2f6f73",
       layer: { en: "Engine", zh: "引擎" },
-      title: { en: "Task engine and artifact spine", zh: "任务引擎与 artifact 脊柱" },
+      title: { en: "Task engine and artifact spine", zh: "任务引擎与产物存储" },
       summary: {
         en: "The durable source for Tasks, immutable Delivery Slice revisions, dispatch lineage, artifacts, trace, coordination records, and Board progress facts.",
-        zh: "Task、不可变 Delivery Slice revision、dispatch lineage、artifact、trace、协作记录和 Board progress facts 的持久事实源。",
+        zh: "保存任务、交付切片版本、分派来源、产物、执行轨迹、协作记录和看板进度。",
       },
       responsibilities: [
-        { en: "Persist task lifecycle and latest observable state.", zh: "持久化 task 生命周期和最新可观察状态。" },
-        { en: "Store dispatch_lineage, build_host_observation, host_verification_observation, integrity_review, task_completion_decision, and A2A artifacts.", zh: "存储 dispatch_lineage、build_host_observation、host_verification_observation、integrity_review、task_completion_decision 和 A2A artifacts。" },
-              { en: "Reconstruct board/progress/brief projections from durable records.", zh: "从持久记录重建 board、progress、brief 投影。" },
+        { en: "Persist task lifecycle and latest observable state.", zh: "保存任务事件和最新的可观察状态。" },
+        { en: "Store dispatch_lineage, build_host_observation, host_verification_observation, integrity_review, task_root_ingress_disposition, and A2A artifacts.", zh: "持久化分派、构建、宿主验证、完整性评审、输入处理结果与协作证据。" },
+              { en: "Reconstruct board/progress/brief projections from durable records.", zh: "从已保存的记录重建看板、进度和任务摘要。" },
       ],
       boundaries: [
-        { en: "No retired Goal attempt, Goal result, Goal workspace, or engine_evaluation record should be described as current.", zh: "不得把退役 Goal attempt、Goal result、Goal workspace 或 engine_evaluation 记录描述成当前实现。" },
-        { en: "Does not render operator UI; overlay projects from its events and snapshots.", zh: "不渲染操作者 UI；overlay 从事件和 snapshot 投影。" },
+        { en: "No retired Goal attempt, Goal result, Goal workspace, or engine_evaluation record should be described as current.", zh: "目标进度由交付切片版本和执行证据推导。" },
+        { en: "Does not render operator UI; overlay projects from its events and snapshots.", zh: "工作台根据引擎事件与快照渲染界面。" },
       ],
       records: [
         "engine_artifact kind=dispatch_lineage",
@@ -1020,26 +987,26 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "engine-service",
-          title: "EngineService",
-          responsibility: { en: "Task API namespace used by routes, tools, and channels.", zh: "被 routes、tools 与 channels 使用的 Task API 命名空间。" },
+          title: { en: "EngineService", zh: "任务引擎服务" },
+          responsibility: { en: "Task API namespace used by routes, tools, and channels.", zh: "为路由、工具和渠道提供统一的任务接口。" },
           sources: ["packages/opencorvus/src/task-api/index.ts"],
         },
         {
           id: "artifact-table",
-          title: "EngineArtifactTable",
-          responsibility: { en: "Append-only durable evidence and process stream.", zh: "append-only 的持久证据和过程流。" },
+          title: { en: "EngineArtifactTable", zh: "引擎产物表" },
+          responsibility: { en: "Append-only durable evidence and process stream.", zh: "通过追加记录保存执行过程与证据。" },
           sources: ["packages/opencorvus/src/engine/engine.sql.ts", "packages/opencorvus/src/engine/persist.ts"],
         },
         {
           id: "engine-store",
-          title: "Engine store/describe",
-          responsibility: { en: "Queries reconstruct current state from artifact-backed records.", zh: "查询从 artifact-backed 记录重建当前状态。" },
+          title: { en: "Engine store/describe", zh: "引擎存储与查询" },
+          responsibility: { en: "Queries reconstruct current state from artifact-backed records.", zh: "从产物及相关记录重建当前状态。" },
           sources: ["packages/opencorvus/src/engine/store.ts", "packages/opencorvus/src/engine/describe.ts"],
         },
         {
           id: "event-log",
-          title: "Trace and decision log",
-          responsibility: { en: "Observable audit trail for task decisions and replay.", zh: "task 决策与重放的可观察审计轨迹。" },
+          title: { en: "Trace and decision log", zh: "执行轨迹与决策日志" },
+          responsibility: { en: "Observable audit trail for task decisions and replay.", zh: "提供可追溯、可重放的任务决策记录。" },
           sources: ["packages/opencorvus/src/engine/event-log.ts", "packages/opencorvus/src/engine/writer.ts"],
         },
       ],
@@ -1049,21 +1016,21 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       index: "03",
       color: "#9b6b1d",
       layer: { en: "Decision", zh: "决策" },
-      title: { en: "Orchestrator host", zh: "Orchestrator 主机" },
+      title: { en: "Orchestrator host", zh: "编排器宿主" },
       summary: {
-        en: "The task-level decision owner that selects explicit tools, not a fixed planner/deliver pipeline.",
-        zh: "task-level 决策所有者，选择显式工具，不是固定 planner/deliver 流水线。",
+        en: "The orchestrator selects the next action from the Task context and available tools.",
+        zh: "编排器根据当前任务和可用工具选择下一步操作。",
       },
       responsibilities: [
-        { en: "Read task snapshots and choose the next visible tool or lifecycle action.", zh: "读取 task snapshot 并选择下一步可见工具或生命周期动作。" },
-        { en: "Dispatch stage agents with scoped inputs and materialized evidence.", zh: "用限定输入和已物化证据调度 stage agents。" },
-        { en: "Judge task completion from the latest post-build integrity_review alongside other visible facts.", zh: "结合最新 post-build integrity_review 与其他可见事实判断 task 是否完成。" },
+        { en: "Read task snapshots and choose the next visible tool or lifecycle action.", zh: "读取任务快照，选择要调用的工具或执行的任务操作。" },
+        { en: "Dispatch stage agents with scoped inputs and materialized evidence.", zh: "根据限定的输入和已有证据向各阶段的智能体分派工作。" },
+        { en: "Judge task completion from the latest post-build integrity_review alongside other visible facts.", zh: "结合构建后的完整性评审和其他可见证据判断是否完成任务。" },
       ],
       boundaries: [
-        { en: "Does not hide synthetic messages or private alternate conversations.", zh: "不隐藏 synthetic message，也不创建私有平行对话。" },
-        { en: "Does not use old planner/deliver/evaluation vocabulary as current runtime.", zh: "不把旧 planner/deliver/evaluation 词汇当作当前 runtime。" },
+        { en: "Does not hide synthetic messages or private alternate conversations.", zh: "所有参与者的消息都保留在可见的会话中。" },
+        { en: "Decisions follow the current role and tool contracts.", zh: "编排决策受当前角色和工具契约约束。" },
       ],
-      records: ["decision-log entries", "stage artifacts", "integrity_review ref for Orchestrator judgment"],
+      records: [{ en: "decision-log entries", zh: "决策日志" }, { en: "stage artifacts", zh: "阶段产物" }, { en: "integrity_review ref for Orchestrator judgment", zh: "编排器引用的完整性评审" }],
       sources: [
         "packages/opencorvus/src/orchestrator/agent.ts",
         "packages/opencorvus/src/orchestrator/tools.ts",
@@ -1074,20 +1041,20 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "orchestrator-agent",
-          title: "Orchestrator agent",
-          responsibility: { en: "Master task agent that reasons over snapshots and explicit tools.", zh: "基于 snapshot 与显式工具推理的 master task agent。" },
+          title: { en: "Orchestrator agent", zh: "编排智能体" },
+          responsibility: { en: "Master task agent that reasons over snapshots and explicit tools.", zh: "根据任务快照和可用工具作出决策的主智能体。" },
           sources: ["packages/opencorvus/src/orchestrator/agent.ts", "packages/opencorvus/src/prompt/core/orchestrator-core.txt"],
         },
         {
           id: "workflow-tools",
-          title: "Workflow tools",
-          responsibility: { en: "frontend_research, frontend_design, analyze_intent, requirements, architect, workload_analysis, build, visual_qa, integrity, fact_check, lifecycle, and coordination tools.", zh: "frontend_research、frontend_design、analyze_intent、requirements、architect、workload_analysis、build、visual_qa、integrity、fact_check、lifecycle 与 coordination tools。" },
+          title: { en: "Workflow tools", zh: "工作流工具" },
+          responsibility: { en: "frontend_research, frontend_design, analyze_intent, requirements, architect, workload_analysis, build, visual_qa, integrity, fact_check, lifecycle, and coordination tools.", zh: "提供前端调研与设计、意图分析、需求、架构、工作量评估、实现、评审及协作工具。" },
           sources: ["packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "orchestrator-loop",
-          title: "Loop and task events",
-          responsibility: { en: "Wakes, resumes, and emits task-observable progress.", zh: "唤醒、恢复并发出 task 可观察进度。" },
+          title: { en: "Loop and task events", zh: "执行循环与任务事件" },
+          responsibility: { en: "Wakes, resumes, and emits task-observable progress.", zh: "唤醒或恢复执行，并发布任务进度事件。" },
           sources: ["packages/opencorvus/src/orchestrator/loop.ts", "packages/opencorvus/src/orchestrator/task-event.ts"],
         },
       ],
@@ -1096,89 +1063,89 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       id: "agent-team",
       index: "04",
       color: "#b06c22",
-      layer: { en: "Agents", zh: "Agents" },
-      title: { en: "Specialist agent team", zh: "专家 Agent 团队" },
+      layer: { en: "Agents", zh: "智能体" },
+      title: { en: "Specialist agent team", zh: "专家智能体团队" },
       summary: {
         en: "Role-scoped agents publish requirements, architecture, build, visual, and integrity evidence.",
-        zh: "角色限定 agent 发布 requirements、architecture、build、visual 与 integrity evidence。",
+        zh: "各角色分别提交需求、架构、构建、视觉评审和完整性评审证据。",
       },
       responsibilities: [
-        { en: "Map tasks to role contracts and tool pools.", zh: "把任务映射到角色契约和 tool pool。" },
-        { en: "Produce bounded artifacts instead of owning the global task state.", zh: "产出边界明确的 artifact，而不是拥有全局 task 状态。" },
-        { en: "Separate visual QA from final integrity acceptance.", zh: "区分 visual QA 和最终 integrity acceptance。" },
+        { en: "Map tasks to role contracts and tool pools.", zh: "将任务映射到角色契约和工具集合。" },
+        { en: "Produce bounded artifacts instead of owning the global task state.", zh: "每个角色仅发布其职责范围内的产物。" },
+        { en: "Separate visual QA from final integrity acceptance.", zh: "将视觉复核和最终完整性验收分开记录。" },
       ],
       boundaries: [
-        { en: "Build implements; requirements and architect do not edit files.", zh: "Build 负责实现；requirements 和 architect 不编辑文件。" },
-        { en: "visual_qa is product review, not final task completion.", zh: "visual_qa 是产品复核，不是最终 task completion。" },
+        { en: "Build implements; requirements and architect do not edit files.", zh: "构建智能体负责修改文件，需求和架构角色提供输入。" },
+        { en: "visual_qa is product review, not final task completion.", zh: "视觉评审只核验产品呈现，最终结论由编排器根据证据决定。" },
       ],
-      records: ["requirements rows", "architect contract graph", "goal workload brief", "visual_review", "integrity_review"],
+      records: [{ en: "requirements rows", zh: "需求记录" }, { en: "architect contract graph", zh: "架构契约图" }, { en: "goal workload brief", zh: "目标工作量摘要" }, "visual_review", "integrity_review"],
       sources: [
         "packages/opencorvus/src/agent/role-contract.ts",
         "packages/opencorvus/src/agent/tool-pool-contract.ts",
         "packages/opencorvus/src/requirements/agent.ts",
         "packages/opencorvus/src/architect/agent.ts",
         "packages/opencorvus/src/visual-qa/output-tools.ts",
-        "packages/opencorvus/src/integrity/render-markdown.ts",
+        "packages/opencorvus/src/integrity/review-artifact.ts",
       ],
       components: [
         {
           id: "frontend-research-agent",
-          title: "frontend_research",
-          responsibility: { en: "Publishes source-page investigation packets when rendered webpage evidence is needed.", zh: "需要渲染网页证据时发布 source-page investigation packets。" },
+          title: { en: "frontend_research", zh: "前端调研" },
+          responsibility: { en: "Publishes source-page investigation packets when rendered webpage evidence is needed.", zh: "需要渲染网页时，提交来源页面的调研证据。" },
           sources: ["packages/opencorvus/src/research/agent.ts", "packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "frontend-design-agent",
-          title: "frontend_design",
-          responsibility: { en: "Produces frontend implementation templates and visual material manifests for downstream agents.", zh: "为下游 agent 产出前端实现模板和视觉材料 manifest。" },
+          title: { en: "frontend_design", zh: "前端设计" },
+          responsibility: { en: "Produces frontend implementation templates and visual material manifests for downstream agents.", zh: "为后续智能体提供前端实现模板和视觉资源清单。" },
           sources: ["packages/opencorvus/src/frontend-design", "packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "intent-agent",
-          title: "analyze_intent",
-          responsibility: { en: "Classifies task shape and escalation needs before heavy workflow stages.", zh: "在重型 workflow stage 前分类任务形态和升级需求。" },
+          title: { en: "analyze_intent", zh: "意图分析" },
+          responsibility: { en: "Classifies task shape and escalation needs before heavy workflow stages.", zh: "在进入复杂工作流前，识别任务类型和需要升级处理的问题。" },
           sources: ["packages/opencorvus/src/intent-analysis/agent.ts", "packages/opencorvus/src/agent/role-contract.ts"],
         },
         {
           id: "requirements-agent",
-          title: "requirements",
-          responsibility: { en: "Extracts user requirements and foundational decisions; does not produce goals.", zh: "提取用户需求和基础决策；不产出 goals。" },
+          title: { en: "requirements", zh: "需求分析" },
+          responsibility: { en: "Extracts user requirements and foundational decisions; does not produce goals.", zh: "提取用户需求与基础决策，供架构设计使用。" },
           sources: ["packages/opencorvus/src/requirements/agent.ts", "packages/opencorvus/src/agent/role-contract.ts"],
         },
         {
           id: "architect-agent",
-          title: "architect",
-          responsibility: { en: "Owns goal decomposition, interface contracts, and graph integrity.", zh: "负责 goal 分解、接口契约和 graph integrity。" },
+          title: { en: "architect", zh: "架构设计" },
+          responsibility: { en: "Owns goal decomposition, interface contracts, and graph integrity.", zh: "分解目标，定义接口契约，并检查依赖图的完整性。" },
           sources: ["packages/opencorvus/src/architect/agent.ts", "packages/opencorvus/src/architect/contract-graph.ts"],
         },
         {
           id: "workload-agent",
-          title: "workload_analysis",
-          responsibility: { en: "Reviews architect goals for under-specification and execution inventory before build.", zh: "build 前复核 architect goals 的欠规格风险和执行清单。" },
+          title: { en: "workload_analysis", zh: "工作量分析" },
+          responsibility: { en: "Reviews architect goals for under-specification and execution inventory before build.", zh: "在构建前检查目标定义中的缺漏，并列出执行事项。" },
           sources: ["packages/opencorvus/src/goal-workload-analyst/agent.ts", "packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "build-workflow-agent",
-          title: "build",
-          responsibility: { en: "Runs implementation sessions against scoped goals and publishes build evidence.", zh: "围绕 scoped goals 运行实现 session 并发布 build evidence。" },
+          title: { en: "build", zh: "实现与构建" },
+          responsibility: { en: "Runs implementation sessions against scoped goals and publishes build evidence.", zh: "围绕指定目标开展实现，并提交构建证据。" },
           sources: ["packages/opencorvus/src/build/agent.ts", "packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "visual-qa-agent",
-          title: "visual_qa",
-          responsibility: { en: "Reviews visible product evidence after build work.", zh: "在 build 工作后复核可见产品证据。" },
+          title: { en: "visual_qa", zh: "视觉质量评审" },
+          responsibility: { en: "Reviews visible product evidence after build work.", zh: "在构建后检查实际可见的产品效果。" },
           sources: ["packages/opencorvus/src/visual-qa/acceptance-semantics.ts", "packages/opencorvus/src/visual-qa/output-tools.ts"],
         },
         {
           id: "integrity-agent",
-          title: "integrity",
-          responsibility: { en: "Final session-bound acceptance reviewer.", zh: "最终 session-bound acceptance reviewer。" },
+          title: { en: "integrity", zh: "完整性评审" },
+          responsibility: { en: "Final session-bound acceptance reviewer.", zh: "依据本次会话里的执行证据开展最终完整性评审。" },
           sources: ["packages/opencorvus/src/integrity", "packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "fact-check-agent",
-          title: "fact_check",
-          responsibility: { en: "Verifies factual claims in visible worker messages and domain artifacts.", zh: "核验 worker 可见消息与领域 artifact 中的事实声明。" },
+          title: { en: "fact_check", zh: "事实核查" },
+          responsibility: { en: "Verifies factual claims in visible worker messages and domain artifacts.", zh: "核对执行智能体的可见消息和领域产物中的事实。" },
           sources: ["packages/opencorvus/src/fact-check/index.ts", "packages/opencorvus/src/agent/role-contract.ts"],
         },
       ],
@@ -1187,20 +1154,20 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       id: "a2a-coordination",
       index: "05",
       color: "#8f5d99",
-      layer: { en: "A2A", zh: "A2A" },
-      title: { en: "Artifact-backed A2A coordination", zh: "Artifact-backed A2A 协作" },
+      layer: { en: "A2A", zh: "协作" },
+      title: { en: "Artifact-backed A2A coordination", zh: "基于产物的智能体协作" },
       summary: {
         en: "Worker requests, orchestrator responses, and redispatch actions are all durable artifacts.",
-        zh: "Worker request、orchestrator response 与 redispatch action 都是持久 artifact。",
+        zh: "持久保存执行智能体的请求、编排器的回应和重新分派动作。",
       },
       responsibilities: [
-        { en: "Persist coordination requests with owner, evidence refs, and status.", zh: "持久化带 owner、evidence refs 和 status 的协作请求。" },
-        { en: "Bind answers to respond_agent_coordination tool execution.", zh: "把回答绑定到 respond_agent_coordination tool execution。" },
-        { en: "Record response/action artifacts for replay and audit.", zh: "记录 response/action artifact 用于重放和审计。" },
+        { en: "Persist coordination requests with owner, evidence refs, and status.", zh: "记录协作请求的负责人、证据引用与当前状态。" },
+        { en: "Bind answers to respond_agent_coordination tool execution.", zh: "将回应关联到实际执行的 respond_agent_coordination 调用。" },
+        { en: "Record response/action artifacts for replay and audit.", zh: "保存回应和动作，供重放和审计使用。" },
       ],
       boundaries: [
-        { en: "Not free-form peer chat between agents.", zh: "不是 agent 之间的自由聊天。" },
-        { en: "Redispatch must be tied to scheduler workflow binding and response/action artifacts.", zh: "Redispatch 必须绑定 scheduler workflow binding 与 response/action artifact。" },
+        { en: "Not free-form peer chat between agents.", zh: "每条协作记录都有明确的请求和责任人。" },
+        { en: "Redispatch must be tied to scheduler workflow binding and response/action artifacts.", zh: "重新分派必须关联调度工作流和回应记录。" },
       ],
       records: ["agent_coordination_request", "agent_coordination_response", "agent_coordination_action"],
       sources: [
@@ -1212,20 +1179,20 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "coordination-runtime",
-          title: "Agent coordination runtime",
-          responsibility: { en: "Creates, claims, answers, cancels, and redispatches requests.", zh: "创建、认领、回答、取消和 redispatch 请求。" },
+          title: { en: "Agent coordination runtime", zh: "智能体协作运行时" },
+          responsibility: { en: "Creates, claims, answers, cancels, and redispatches requests.", zh: "创建、认领、回应、取消或重新分派协作请求。" },
           sources: ["packages/opencorvus/src/engine/agent-coordination.ts"],
         },
         {
           id: "respond-tool",
-          title: "respond_agent_coordination",
-          responsibility: { en: "Orchestrator tool that answers pending requests and records visible action.", zh: "回答 pending request 并记录可见 action 的 orchestrator tool。" },
+          title: { en: "respond_agent_coordination", zh: "回应协作请求" },
+          responsibility: { en: "Orchestrator tool that answers pending requests and records visible action.", zh: "编排器使用该工具回应待处理请求并记录可见动作。" },
           sources: ["packages/opencorvus/src/orchestrator/tools.ts"],
         },
         {
           id: "coordination-snapshot",
-          title: "Coordination snapshot",
-          responsibility: { en: "Describes pending requests inside task snapshots.", zh: "在 task snapshot 中描述 pending request。" },
+          title: { en: "Coordination snapshot", zh: "协作快照" },
+          responsibility: { en: "Describes pending requests inside task snapshots.", zh: "在任务快照中列出待处理请求。" },
           sources: ["packages/opencorvus/src/engine/describe.ts"],
         },
       ],
@@ -1235,21 +1202,21 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       index: "06",
       color: "#596bb3",
       layer: { en: "Execution", zh: "执行" },
-      title: { en: "Task and Session worktree execution", zh: "Task 与 Session worktree 执行" },
+      title: { en: "Task and Session worktree execution", zh: "任务与会话的工作树执行" },
       summary: {
         en: "BuildAgent owns isolated implementation sessions and managed worktrees; Host tools own git, command, and merge observations.",
-        zh: "BuildAgent 拥有隔离实现 session 和 managed worktree；git、command 与 merge observations 由 Host 工具记录。",
+        zh: "构建智能体使用隔离会话和托管工作树，宿主工具记录版本控制、命令和合并结果。",
       },
       responsibilities: [
-        { en: "Record immutable dispatch lineage and real Session terminal facts for implementation executions.", zh: "为实现执行记录不可变 dispatch lineage 与真实 Session terminal facts。" },
-        { en: "Run projected workers through the internal SessionLoop with scoped contracts and task artifacts.", zh: "通过内部 SessionLoop 用限定契约和 task artifacts 运行投影 worker。" },
-        { en: "Record Host-observed changed files, diffs, command exits, and merge results.", zh: "记录 Host 观察到的 changed files、diff、command exits 和 merge 结果。" },
+        { en: "Record immutable dispatch lineage and real Session terminal facts for implementation executions.", zh: "记录不可变的分派来源和真实会话的结束事件。" },
+        { en: "Run projected workers through the internal SessionLoop with scoped contracts and task artifacts.", zh: "会话循环根据限定的契约和任务产物运行执行智能体。" },
+        { en: "Record Host-observed changed files, diffs, command exits, and merge results.", zh: "记录宿主观察到的文件变动、差异、命令退出状态和合并结果。" },
       ],
       boundaries: [
-        { en: "Does not decide final task completion.", zh: "不决定最终 task completion。" },
+        { en: "Does not decide final task completion.", zh: "最终交付决定由编排器作出。" },
         { en: "Does not edit the user main worktree outside the owned execution contract.", zh: "不在执行契约外编辑用户主工作区。" },
       ],
-      records: ["dispatch_lineage", "session messages", "build_host_observation", "command/test tool calls"],
+      records: ["dispatch_lineage", { en: "session messages", zh: "会话消息" }, "build_host_observation", { en: "command/test tool calls", zh: "命令与测试调用" }],
       sources: [
         "packages/opencorvus/src/build/agent.ts",
         "packages/opencorvus/src/build/types.ts",
@@ -1260,20 +1227,20 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "build-agent",
-          title: "BuildAgent.run",
-          responsibility: { en: "Task-level implementation owner with exact Delivery Slice revisions as evidence subjects.", zh: "Task 级实现 owner；精确 Delivery Slice revisions 仅作为 evidence subjects。" },
+          title: { en: "BuildAgent.run", zh: "构建智能体执行入口" },
+          responsibility: { en: "Task-level implementation owner with exact Delivery Slice revisions as evidence subjects.", zh: "负责整个任务的实现，执行证据指向具体的交付切片版本。" },
           sources: ["packages/opencorvus/src/build/agent.ts", "packages/opencorvus/src/build/types.ts"],
         },
         {
           id: "managed-worktree",
-          title: "Managed worktree",
-          responsibility: { en: "Canonical workspace identity owned jointly by the Task and physical Session.", zh: "由 Task 与物理 Session 共同拥有的 canonical workspace identity。" },
+          title: { en: "Managed worktree", zh: "托管工作树" },
+          responsibility: { en: "Canonical workspace identity owned jointly by the Task and physical Session.", zh: "用任务和执行会话共同确定工作区身份。" },
           sources: ["packages/opencorvus/src/worktree/index.ts", "packages/opencorvus/src/engine/persist.ts"],
         },
         {
           id: "internal-agent-runtime",
-          title: "Internal agent runtime",
-          responsibility: { en: "Single SessionLoop runtime used by BuildAgent for projected dynamic agents.", zh: "BuildAgent 为投影动态 agent 使用的单一 SessionLoop runtime。" },
+          title: { en: "Internal agent runtime", zh: "内部智能体运行时" },
+          responsibility: { en: "Single SessionLoop runtime used by BuildAgent for projected dynamic agents.", zh: "构建智能体通过统一会话循环运行动态智能体。" },
           sources: ["packages/opencorvus/src/session/loop.ts", "packages/opencorvus/src/agent/runtime-template-registry.ts"],
         },
       ],
@@ -1286,18 +1253,18 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       title: { en: "Verification and visual evidence", zh: "验证与视觉证据" },
       summary: {
         en: "Task-scoped preview targets, screenshots, visual QA, and integrity attempts make acceptance observable.",
-        zh: "task-scoped preview target、截图、visual QA 和 integrity attempt 让验收可观察。",
+        zh: "通过任务预览、截图、视觉复核和完整性评审追溯验收过程。",
       },
       responsibilities: [
-        { en: "Save backend preview targets and Playwright evidence per task.", zh: "按 task 保存后端 preview target 与 Playwright evidence。" },
-        { en: "Separate product visual review from final integrity acceptance.", zh: "区分产品视觉复核和最终 integrity acceptance。" },
-        { en: "Read concrete post-build integrity_review facts before judging complete_task.", zh: "判断 complete_task 前读取具体 post-build integrity_review 事实。" },
+        { en: "Save backend preview targets and Playwright evidence per task.", zh: "按任务保存后端预览目标及浏览器截图证据。" },
+        { en: "Separate product visual review from final integrity acceptance.", zh: "分别记录产品视觉复核与最终完整性验收。" },
+        { en: "Review the post-build integrity_review evidence before assessing delivery.", zh: "作出交付决定前读取本次构建后的完整性评审。" },
       ],
       boundaries: [
-        { en: "No headless-only visual acceptance for frontend work.", zh: "前端工作不得只有 headless 视觉验收。" },
-        { en: "No local iframe or query override as evidence source.", zh: "不得把本地 iframe 或 query override 当成证据源。" },
+        { en: "No headless-only visual acceptance for frontend work.", zh: "前端工作需在可见的浏览器窗口中进行视觉复核。" },
+        { en: "No local iframe or query override as evidence source.", zh: "验收证据以已保存的后端记录为准。" },
       ],
-      records: ["host_verification_observation", "integrity_review", "browser preview target", "screenshot evidence"],
+      records: ["host_verification_observation", "integrity_review", { en: "browser preview target", zh: "浏览器预览目标" }, { en: "screenshot evidence", zh: "截图证据" }],
       sources: [
         "packages/opencorvus/src/browser/webpage/extract.ts",
         "packages/opencorvus/src/tool/browser-preview.ts",
@@ -1308,20 +1275,20 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "browser-preview-tool",
-          title: "BrowserPreviewTool",
-          responsibility: { en: "Backend-owned preview target and capture tool.", zh: "后端拥有的 preview target 与 capture tool。" },
+          title: { en: "BrowserPreviewTool", zh: "浏览器预览工具" },
+          responsibility: { en: "Backend-owned preview target and capture tool.", zh: "管理后端预览目标并采集证据。" },
           sources: ["packages/opencorvus/src/tool/browser-preview.ts", "packages/opencorvus/src/browser/webpage/extract.ts"],
         },
         {
           id: "visual-evidence",
-          title: "host_verification_observation",
-          responsibility: { en: "Artifact kind for screenshot/runtime evidence.", zh: "截图/runtime evidence 对应的 artifact kind。" },
+          title: { en: "host_verification_observation", zh: "宿主验证记录" },
+          responsibility: { en: "Artifact kind for screenshot/runtime evidence.", zh: "保存截图和运行时验证证据的引擎产物。" },
           sources: ["packages/opencorvus/src/engine/engine.sql.ts", "packages/opencorvus/src/engine/store.ts"],
         },
         {
           id: "integrity-attempt",
-          title: "integrity_review",
-          responsibility: { en: "Final post-build acceptance evidence required by complete_task.", zh: "complete_task 要求的最终 post-build acceptance evidence。" },
+          title: { en: "integrity_review", zh: "完整性评审记录" },
+          responsibility: { en: "Final acceptance evidence from the post-build review.", zh: "记录构建后的最终验收证据。" },
           sources: ["packages/opencorvus/src/orchestrator/tools.ts", "packages/opencorvus/src/engine/persist.ts"],
         },
       ],
@@ -1330,22 +1297,22 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       id: "overlay-projection",
       index: "08",
       color: "#5d7f38",
-      layer: { en: "Overlay", zh: "Overlay" },
-      title: { en: "Overlay projection model", zh: "Overlay 投影模型" },
+      layer: { en: "Overlay", zh: "桌面端" },
+      title: { en: "Overlay projection model", zh: "工作台状态投影" },
       summary: {
         en: "SSE events become cardTreeStore writes through tree-writer, then Solid views render the operator workbench.",
-        zh: "SSE 事件经 tree-writer 写入 cardTreeStore，然后 Solid views 渲染操作者工作台。",
+        zh: "卡片树写入器将事件写入 cardTreeStore，Solid 视图据此更新工作台。",
       },
       responsibilities: [
-        { en: "Route task events through one projection writer.", zh: "把 task events 通过一个 projection writer 路由。" },
-        { en: "Keep cardTreeStore as the reactive UI source.", zh: "保持 cardTreeStore 为 reactive UI source。" },
-        { en: "Render Conversation, Board, BrowserPreview, Screenshot, and settings surfaces.", zh: "渲染 Conversation、Board、BrowserPreview、Screenshot 与 settings surfaces。" },
+        { en: "Route task events through one projection writer.", zh: "通过统一的写入器处理任务事件。" },
+        { en: "Keep cardTreeStore as the reactive UI source.", zh: "工作台订阅 cardTreeStore 的状态变更。" },
+        { en: "Render Conversation, Board, BrowserPreview, Screenshot, and settings surfaces.", zh: "呈现对话、看板、浏览器预览、截图与设置。" },
       ],
       boundaries: [
-        { en: "UI components do not mutate cardTreeStore directly.", zh: "UI components 不直接 mutate cardTreeStore。" },
-        { en: "Browser Preview uses task backend evidence, not transient local state.", zh: "Browser Preview 使用 task backend evidence，不使用瞬时本地状态。" },
+        { en: "UI components do not mutate cardTreeStore directly.", zh: "界面组件只能通过卡片树写入器更新状态。" },
+        { en: "Browser Preview uses task backend evidence, not transient local state.", zh: "浏览器预览读取后端保存的任务证据。" },
       ],
-      records: ["SSE event", "CardNode", "cardTreeStore.cards", "cardTreeStore.order", "screenshotItems"],
+      records: [{ en: "SSE event", zh: "服务端推送事件" }, "CardNode", "cardTreeStore.cards", "cardTreeStore.order", "screenshotItems"],
       sources: [
         "packages/overlay/src/services/events.ts",
         "packages/overlay/src/services/tree-writer.ts",
@@ -1358,26 +1325,26 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "event-policy",
-          title: "Event policy",
-          responsibility: { en: "SSE routing and task event policy before projection.", zh: "投影前的 SSE 路由和 task event policy。" },
+          title: { en: "Event policy", zh: "事件处理策略" },
+          responsibility: { en: "SSE routing and task event policy before projection.", zh: "确定事件在写入卡片树前的路由和处理方式。" },
           sources: ["packages/overlay/src/services/events.ts", "packages/overlay/src/services/event-policy.ts"],
         },
         {
           id: "tree-writer",
-          title: "tree-writer",
-          responsibility: { en: "Single mutation path into cardTreeStore.", zh: "写入 cardTreeStore 的单一 mutation 路径。" },
+          title: { en: "tree-writer", zh: "卡片树写入器" },
+          responsibility: { en: "Single mutation path into cardTreeStore.", zh: "统一管理 cardTreeStore 的更新。" },
           sources: ["packages/overlay/src/services/tree-writer.ts"],
         },
         {
           id: "card-tree-store",
-          title: "cardTreeStore",
-          responsibility: { en: "Solid reactive source for rendered task cards.", zh: "渲染 task cards 的 Solid reactive source。" },
+          title: { en: "cardTreeStore", zh: "卡片树状态" },
+          responsibility: { en: "Solid reactive source for rendered task cards.", zh: "为任务卡片提供可订阅的状态。" },
           sources: ["packages/overlay/src/store/card-tree.ts"],
         },
         {
           id: "operator-views",
-          title: "Operator views",
-          responsibility: { en: "Conversation, Board, Browser Preview, and Screenshot surfaces.", zh: "Conversation、Board、Browser Preview 与 Screenshot surfaces。" },
+          title: { en: "Operator views", zh: "工作台视图" },
+          responsibility: { en: "Conversation, Board, Browser Preview, and Screenshot surfaces.", zh: "展示对话、看板、浏览器预览和截图。" },
           sources: ["packages/overlay/src/components/Conversation.tsx", "packages/overlay/src/components/Board.tsx", "packages/overlay/src/components/BrowserPreviewPanel.tsx", "packages/overlay/src/components/ScreenshotBrowserPanel.tsx"],
         },
       ],
@@ -1387,21 +1354,21 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       index: "09",
       color: "#6a6f28",
       layer: { en: "Extension", zh: "扩展" },
-      title: { en: "Provider, MCP, plugin, and channel extensions", zh: "Provider、MCP、Plugin 与 Channel 扩展" },
+      title: { en: "Provider, MCP, plugin, and channel extensions", zh: "模型提供商、MCP、插件与渠道扩展" },
       summary: {
         en: "Integration layer for model providers, MCP tools, plugins, skills, and external channels.",
-        zh: "模型 provider、MCP tools、plugins、skills 与外部 channels 的集成层。",
+        zh: "接入模型提供商、外部工具、插件、技能和聊天渠道。",
       },
       responsibilities: [
-        { en: "Discover and transform provider/model capabilities.", zh: "发现并转换 provider/model capabilities。" },
-        { en: "Expose MCP and plugin capabilities through explicit tool surfaces.", zh: "通过显式 tool surface 暴露 MCP 与 plugin capabilities。" },
-        { en: "Keep channel runtimes behind ChannelIngress contracts.", zh: "把 channel runtime 放在 ChannelIngress 契约后面。" },
+        { en: "Discover and transform provider/model capabilities.", zh: "发现模型并转换提供商的能力声明。" },
+        { en: "Expose MCP and plugin capabilities through explicit tool surfaces.", zh: "按工具契约提供模型上下文协议和插件能力。" },
+        { en: "Keep channel runtimes behind ChannelIngress contracts.", zh: "通过 ChannelIngress 接入渠道运行时。" },
       ],
       boundaries: [
-        { en: "Extensions do not bypass orchestrator lifecycle ownership.", zh: "扩展不绕过 orchestrator lifecycle ownership。" },
-        { en: "Tool availability is explicit per role and session.", zh: "工具可用性按 role 与 session 显式定义。" },
+        { en: "Extensions do not bypass orchestrator lifecycle ownership.", zh: "扩展遵守编排器的任务管理边界。" },
+        { en: "Tool availability is explicit per role and session.", zh: "角色和会话共同决定工具的可用范围。" },
       ],
-      records: ["provider model catalog", "MCP auth/config", "plugin manifests", "channel bindings"],
+      records: [{ en: "provider model catalog", zh: "提供商模型目录" }, { en: "MCP auth/config", zh: "MCP 认证与配置" }, { en: "plugin manifests", zh: "插件清单" }, { en: "channel bindings", zh: "渠道绑定" }],
       sources: [
         "packages/opencorvus/src/provider/transform.ts",
         "packages/opencorvus/src/provider/models.ts",
@@ -1414,31 +1381,31 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "provider-layer",
-          title: "Provider layer",
-          responsibility: { en: "Normalizes external model/provider metadata.", zh: "规范化外部 model/provider metadata。" },
+          title: { en: "Provider layer", zh: "模型提供商" },
+          responsibility: { en: "Normalizes external model/provider metadata.", zh: "统一外部模型与提供商的元数据格式。" },
           sources: ["packages/opencorvus/src/provider/transform.ts", "packages/opencorvus/src/provider/models.ts"],
         },
         {
           id: "mcp-layer",
-          title: "MCP layer",
-          responsibility: { en: "Tool/resource integration with explicit auth and route boundaries.", zh: "带显式 auth 与 route 边界的 tool/resource 集成。" },
+          title: { en: "MCP layer", zh: "模型上下文协议（MCP）" },
+          responsibility: { en: "Tool/resource integration with explicit auth and route boundaries.", zh: "在明确的认证与路由范围内接入工具和资源。" },
           sources: ["packages/opencorvus/src/mcp/index.ts", "packages/opencorvus/src/mcp/auth.ts"],
         },
         {
           id: "plugin-layer",
-          title: "Plugin layer",
-          responsibility: { en: "Loads local plugin bundles and exposes extension points through server routes.", zh: "加载本地 plugin bundles，并通过 server routes 暴露扩展点。" },
+          title: { en: "Plugin layer", zh: "插件" },
+          responsibility: { en: "Loads local plugin bundles and exposes extension points through server routes.", zh: "加载本地插件包，并通过服务路由提供扩展点。" },
           sources: ["packages/opencorvus/src/plugin/index.ts", "packages/opencorvus/src/server/routes/plugin.ts"],
         },
         {
           id: "skill-layer",
-          title: "Skill layer",
-          responsibility: { en: "Discovers, mounts, and exposes skill instructions/tools to eligible agents.", zh: "发现、挂载并向符合条件的 agents 暴露 skill instructions/tools。" },
+          title: { en: "Skill layer", zh: "技能" },
+          responsibility: { en: "Discovers, mounts, and exposes skill instructions/tools to eligible agents.", zh: "发现并挂载技能，向获授权的智能体提供说明和工具。" },
           sources: ["packages/opencorvus/src/skill/manager.ts", "packages/opencorvus/src/skill/mounts.ts", "packages/opencorvus/src/tool/skill.ts"],
         },
         {
           id: "channel-runtime",
-          title: "Channel runtime",
+          title: { en: "Channel runtime", zh: "渠道运行时" },
           responsibility: { en: "External chat channel adapters behind ingress contracts.", zh: "入口契约后的外部聊天频道适配器。" },
           sources: ["packages/channel-runtime", "packages/opencorvus/src/channel"],
         },
@@ -1452,44 +1419,44 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       title: { en: "Docs, specs, and operational checks", zh: "文档、方案与运行检查" },
       summary: {
         en: "The architecture is governed by checked-in specs, generated API docs, benchmark scripts, and visual evidence rules.",
-        zh: "架构由已落盘 specs、生成 API 文档、benchmark 脚本和视觉证据规则治理。",
+        zh: "通过架构规范、自动生成的接口文档、基准脚本和视觉证据要求维护一致性。",
       },
       responsibilities: [
-        { en: "Keep current docs aligned with source and the consolidated spec index.", zh: "保持当前文档与源码、集中 spec 索引一致。" },
-        { en: "Generate API reference instead of manually editing generated docs.", zh: "生成 API reference，而不是手工编辑生成文档。" },
+        { en: "Keep current docs aligned with source and the consolidated spec index.", zh: "同步维护文档、源码和架构索引。" },
+        { en: "Generate API reference instead of manually editing generated docs.", zh: "从路由定义生成接口参考。" },
         { en: "Use screenshot-based validation for frontend-visible deliverables.", zh: "对前端可见交付使用截图验收。" },
       ],
       boundaries: [
-        { en: "Docs are not an alternate runtime truth source.", zh: "文档不是另一个 runtime 事实源。" },
-        { en: "Benchmarks do not replace final artifact review.", zh: "benchmark 不替代最终交付物复审。" },
+        { en: "Docs are not an alternate runtime truth source.", zh: "运行行为以源码和实际记录为准。" },
+        { en: "Benchmarks do not replace final artifact review.", zh: "基准测试后仍需复核最终交付物。" },
       ],
-      records: ["specs/current/architecture/**", "specs/records/YYYY-MM/**", "packages/web docs", "OpenAPI generated reference", "benchmark evidence"],
+      records: ["specs/current/architecture/**", "specs/records/YYYY-MM/**", { en: "packages/web docs", zh: "官网文档" }, { en: "OpenAPI generated reference", zh: "OpenAPI 接口参考" }, { en: "benchmark evidence", zh: "基准测试证据" }],
       sources: [
-        "specs/current/architecture/01-agents.md",
-        "specs/records/2026-06/2026-06-25-visual-evidence-no-hard-gate-root-repair.md",
-        "specs/current/architecture/09-verification-evidence.md",
+        "specs/current/architecture/17-code-work-agent-platform.md",
+        "specs/current/architecture/07-panel.md",
+        "specs/current/architecture/02-data.md",
         "packages/web/src/content/docs/concepts/architecture.mdx",
         "packages/web/src/content/docs/reference/api.mdx",
-        "packages/opencorvus/test/script/document-health.test.ts",
+        "packages/opencorvus/script/check/architecture-index.ts",
       ],
       components: [
         {
           id: "spec-ledger",
-          title: "New architecture specs",
+          title: { en: "New architecture specs", zh: "当前架构规范" },
           responsibility: { en: "Checked-in decision records for current architecture constraints.", zh: "当前架构约束的已落盘决策记录。" },
-          sources: ["specs/current/architecture/01-agents.md", "specs/records/2026-06/README.md"],
+          sources: ["specs/current/architecture/17-code-work-agent-platform.md", "specs/current/architecture/README.md"],
         },
         {
           id: "web-docs",
-          title: "Starlight docs",
+          title: { en: "Starlight docs", zh: "Starlight 文档" },
           responsibility: { en: "Published docs surface for concepts, guides, and generated references.", zh: "概念、指南和生成参考文档的发布面。" },
           sources: ["packages/web/src/content/docs", "packages/web/astro.config.mjs"],
         },
         {
           id: "document-health",
-          title: "Document health checks",
-          responsibility: { en: "Tests that protect generated docs and route/reference consistency.", zh: "保护生成文档和 route/reference 一致性的测试。" },
-          sources: ["packages/opencorvus/test/script/document-health.test.ts", "packages/opencorvus/test/script/routes-check-openapi.test.ts"],
+          title: { en: "Document health checks", zh: "文档一致性检查" },
+          responsibility: { en: "Check the architecture index and compare routes with the published interface.", zh: "核对架构索引、服务路由与公开接口的一致性。" },
+          sources: ["packages/opencorvus/script/check/architecture-index.ts", "packages/opencorvus/script/check/routes.ts"],
         },
       ],
     },
@@ -1504,18 +1471,18 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
         zh: "面向人的工作台，展示投影卡片、任务进度、预览、文件和设置。",
       },
       responsibilities: [
-        { en: "Render task cards and session replies from projected state.", zh: "从投影状态渲染 task cards 和 session replies。" },
-        { en: "Expose task list, worktree, file explorer, dialogs, and settings surfaces.", zh: "暴露 task list、worktree、file explorer、dialogs 与 settings surfaces。" },
-        { en: "Keep user interactions routed back through services and backend APIs.", zh: "把用户交互经 services 和后端 API 路由回系统。" },
+        { en: "Render task cards and session replies from projected state.", zh: "根据共享状态渲染任务卡片和会话回复。" },
+        { en: "Expose task list, worktree, file explorer, dialogs, and settings surfaces.", zh: "提供任务列表、工作树、文件浏览器、对话框和设置。" },
+        { en: "Keep user interactions routed back through services and backend APIs.", zh: "通过服务和后端接口处理用户操作。" },
       ],
       boundaries: [
-        { en: "Does not create independent task truth separate from EngineService.", zh: "不创建独立于 EngineService 的 task 事实。" },
-        { en: "Does not own card projection mutation logic.", zh: "不拥有 card projection mutation 逻辑。" },
+        { en: "Does not create independent task truth separate from EngineService.", zh: "任务事实由后端统一维护。" },
+        { en: "Does not own card projection mutation logic.", zh: "卡片状态由专用写入器更新。" },
       ],
-      records: ["Solid components", "overlay services", "settings store", "task store"],
+      records: [{ en: "Solid components", zh: "Solid 组件" }, { en: "overlay services", zh: "桌面工作台服务" }, { en: "settings store", zh: "设置状态" }, { en: "task store", zh: "任务状态" }],
       sources: [
         "packages/overlay/src/components/App.tsx",
-        "packages/overlay/src/components/TaskList.tsx",
+        "packages/overlay/src/components/WorkLedger.tsx",
         "packages/overlay/src/components/TaskStatusHeader.tsx",
         "packages/overlay/src/services/task.ts",
         "packages/overlay/src/services/api.ts",
@@ -1523,14 +1490,14 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       components: [
         {
           id: "overlay-app",
-          title: "Overlay App shell",
-          responsibility: { en: "Desktop operator shell and workbench composition.", zh: "桌面端操作者 shell 与 workbench 组合。" },
+          title: { en: "Overlay App shell", zh: "桌面工作台外壳" },
+          responsibility: { en: "Desktop operator shell and workbench composition.", zh: "组合桌面端外壳与工作台各区域。" },
           sources: ["packages/overlay/src/components/App.tsx", "packages/overlay/src/main.tsx"],
         },
         {
           id: "task-services",
-          title: "Task services",
-          responsibility: { en: "API-backed task selection, hydration, and action layer.", zh: "基于 API 的 task selection、hydrate 与 action 层。" },
+          title: { en: "Task services", zh: "任务服务" },
+          responsibility: { en: "API-backed task selection, hydration, and action layer.", zh: "通过接口选择任务、加载数据并执行操作。" },
           sources: ["packages/overlay/src/services/task.ts", "packages/overlay/src/services/api.ts"],
         },
       ],
@@ -1564,9 +1531,13 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
     throw new Error(`architecture explorer: unknown component ${id}`)
   }
 
+  function recordLabels(domain: ArchDomain, locale: ArchLocale): string[] {
+    return domain.records.map((record) => localize(record, locale))
+  }
+
   function itemSearchText(domain: ArchDomain, locale: ArchLocale): string {
     const componentText = domain.components
-      .map((component) => `${component.title} ${localize(component.responsibility, locale)} ${component.sources.join(" ")}`)
+      .map((component) => `${component.title.en} ${localize(component.title, locale)} ${localize(component.responsibility, locale)} ${component.sources.join(" ")}`)
       .join(" ")
     return [
       domain.id,
@@ -1577,7 +1548,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       domain.responsibilities.map((item) => localize(item, locale)).join(" "),
       domain.boundaries.map((item) => localize(item, locale)).join(" "),
       domain.sources.join(" "),
-      domain.records.join(" "),
+      recordLabels(domain, locale).join(" "),
       componentText,
     ].join(" ").toLowerCase()
   }
@@ -1660,7 +1631,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
     function componentMatches(component: ArchComponent): boolean {
       return (
         search.length === 0 ||
-        [component.id, component.title, localize(component.responsibility, locale), component.sources.join(" ")]
+        [component.id, component.title.en, localize(component.title, locale), localize(component.responsibility, locale), component.sources.join(" ")]
           .join(" ")
           .toLowerCase()
           .includes(search)
@@ -1681,7 +1652,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
     function selectionPath(domain: ArchDomain, component?: ArchComponent): string {
       const view = viewByID(activeViewID)
       const parts = [localize(view.title, locale), localize(domain.title, locale)]
-      if (component) parts.push(component.title)
+      if (component) parts.push(localize(component.title, locale))
       return parts.join(" / ")
     }
 
@@ -1745,7 +1716,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
         String(architectureDomains.length),
         String(architectureDomains.reduce((total, domain) => total + domain.components.length, 0)),
         String(currentEngineArtifactKinds.length),
-        String(["dispatch_lineage", "build_host_observation", "host_verification_observation", "visual_feedback_verification", "visual_review", "integrity_review", "task_completion_decision", "agent_coordination_request", "agent_coordination_response", "agent_coordination_action"].length),
+        String(["dispatch_lineage", "build_host_observation", "host_verification_observation", "visual_feedback_verification", "visual_review", "integrity_review", "task_root_ingress_disposition", "agent_coordination_request", "agent_coordination_response", "agent_coordination_action"].length),
       ]
       for (const [index, label] of copy.statLabels.entries()) {
         const card = createElement("div", "oc-arch-stat")
@@ -1838,7 +1809,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
         const chips = createElement("div", "oc-arch-component-list")
         for (const component of domain.components) {
           if (search.length > 0 && !componentMatches(component)) continue
-          const chip = createElement("button", "oc-arch-component-chip", component.title)
+          const chip = createElement("button", "oc-arch-component-chip", localize(component.title, locale))
           chip.type = "button"
           chip.dataset.componentId = component.id
           chip.style.setProperty("--domain-color", domain.color)
@@ -1852,7 +1823,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
         card.appendChild(chips)
 
         const records = createElement("ul", "oc-arch-records")
-        for (const record of domain.records.slice(0, 3)) records.appendChild(createElement("li", "", record))
+        for (const record of recordLabels(domain, locale).slice(0, 3)) records.appendChild(createElement("li", "", record))
         card.appendChild(records)
         els.grid.appendChild(card)
       }
@@ -1887,12 +1858,12 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       if (activeComponentID) {
         const found = componentByID(activeComponentID)
         inner.appendChild(createElement("div", "oc-arch-inspector-kicker", copy.selectedComponent))
-        inner.appendChild(createElement("h2", "", found.component.title))
+        inner.appendChild(createElement("h2", "", localize(found.component.title, locale)))
         inner.appendChild(createElement("p", "", localize(found.component.responsibility, locale)))
         inner.appendChild(detailList(copy.selectionPath, [selectionPath(found.domain, found.component)], "text"))
         inner.appendChild(detailList(copy.responsibilities, [localize(found.component.responsibility, locale)], "text"))
         inner.appendChild(detailList(copy.sourcePaths, found.component.sources, "code"))
-        inner.appendChild(detailList(copy.durableRecords, found.domain.records, "code"))
+        inner.appendChild(detailList(copy.durableRecords, recordLabels(found.domain, locale), "code"))
         inner.appendChild(detailList(copy.boundaries, found.domain.boundaries.map((item) => localize(item, locale)), "text"))
         inner.appendChild(detailList(copy.relatedContracts, relatedContracts(found.domain.id), "text"))
       } else {
@@ -1900,7 +1871,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
         inner.appendChild(createElement("h2", "", localize(domain.title, locale)))
         inner.appendChild(createElement("p", "", localize(domain.summary, locale)))
         inner.appendChild(detailList(copy.selectionPath, [selectionPath(domain)], "text"))
-        inner.appendChild(detailList(copy.durableRecords, domain.records, "code"))
+        inner.appendChild(detailList(copy.durableRecords, recordLabels(domain, locale), "code"))
         inner.appendChild(detailList(copy.sourcePaths, domain.sources, "code"))
         inner.appendChild(detailList(copy.responsibilities, domain.responsibilities.map((item) => localize(item, locale)), "text"))
         inner.appendChild(detailList(copy.boundaries, domain.boundaries.map((item) => localize(item, locale)), "text"))
@@ -1939,12 +1910,12 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
               { label: copy.selectionPath, value: selectionPath(found.domain, found.component) },
               { label: copy.responsibilities, value: localize(found.component.responsibility, locale) },
               ...found.component.sources.map((source) => ({ label: copy.sourcePaths, value: source })),
-              ...found.domain.records.map((record) => ({ label: copy.durableRecords, value: record })),
+              ...recordLabels(found.domain, locale).map((record) => ({ label: copy.durableRecords, value: record })),
             ]
           })()
         : [
             { label: copy.selectionPath, value: selectionPath(domain) },
-            ...domain.records.map((record) => ({ label: copy.highlightedStreams, value: record })),
+            ...recordLabels(domain, locale).map((record) => ({ label: copy.highlightedStreams, value: record })),
             ...domain.sources.map((source) => ({ label: copy.sourcePaths, value: source })),
           ]
       for (const item of evidenceItems) {

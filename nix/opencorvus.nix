@@ -9,7 +9,7 @@
   installShellFiles,
   versionCheckHook,
   writableTmpDirAsHomeHook,
-  node_modules ? callPackage ./node-modules.nix { },
+  node_modules ? callPackage ./node_modules.nix { },
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "opencorvus";
@@ -85,7 +85,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   meta = {
     description = "The open source coding agent";
-    homepage = "https://opencorvus.ai/";
+    homepage = "https://opencorvus.com";
     license = lib.licenses.mit;
     mainProgram = "opencorvus";
     inherit (node_modules.meta) platforms;

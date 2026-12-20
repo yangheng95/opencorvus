@@ -1069,10 +1069,10 @@ Control Agent 的文本、tool call 与 tool result 只写普通 Session message
 Project GC（Garbage Collection，垃圾回收）可以编排项目生命周期，但必须调用
 `Project.deleteRows` 等项目领域 API，不能直接写 `ProjectTable`。
 
-生产代码的直接表写入 registry 由
-`packages/opencorvus/test/script/db-write-boundary.test.ts` 强制维护：每个出现
-`.insert(Table)` / `.update(Table)` / `.delete(Table)` 的表都必须登记唯一 writer 文件。
-新增直接写表或第二个写文件会让该测试失败，不能用未登记表绕过分层边界。
+直接写表须遵守上面的领域所有权。复核写入边界时应检查表定义和所有写入调用点。
+`bun run check:database-migrations` 在内存数据库中重放迁移并与 `SCHEMA_DDL` 核对。
+事务行为由 `packages/opencorvus/test/storage/database-transaction-contract.test.ts` 验证。
+这两项检查分别覆盖结构和事务，写入者归属仍需按调用链审查。
 
 ## Project Storage Namespace
 

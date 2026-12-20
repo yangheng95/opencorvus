@@ -16,6 +16,7 @@ def test_task_loads_jsonl_dataset_with_model_free_solver(tmp_path: Path) -> None
         str(dataset),
         scorer="includes",
         base_url="http://localhost:7878",
+        prompt_profile="base",
         project_dir="D:/bench",
     )
 

@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url"
 import { defineConfig } from "astro/config"
 import starlight from "@astrojs/starlight"
 import solidJs from "@astrojs/solid-js"
@@ -57,6 +58,10 @@ export default defineConfig({
   },
   build: {},
   vite: {
+    // Resolve the workspace sources during dev and build without writing to a sibling package.
+    resolve: {
+      alias: { "@opencorvus-ai/util": fileURLToPath(new URL("../util/src", import.meta.url)) },
+    },
     // esbuild 0.28 no longer lowers destructuring for Safari 14.0. Safari 14.1 is the
     // narrowest target that preserves the site's previous baseline without making
     // Astro's own audit client fail the production build.

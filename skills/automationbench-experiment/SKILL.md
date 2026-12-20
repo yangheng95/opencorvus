@@ -45,29 +45,23 @@ If any product, adapter, scorer, evidence, timeout, credential/model projection,
 
 1. Mark every affected run `invalid_bug`. Keep it in the all-attempt evidence catalog, but exclude it from experiment tables, aggregates, rankings, and claims.
 2. Stop launching experiment runs. Diagnose and fix the shared root cause first; add focused positive coverage and perform the repository-required independent read-only review.
-4. Commit the repair on main, then rerun from a fresh AutomationBench world and new evidence directory. Never relabel an old run as fixed.
+3. Commit the repair on main, then rerun from a fresh AutomationBench world and new evidence directory. Never relabel an old run as fixed.
 
 An excessive call count, long duration while observable work continues, parallel Agents, repeated work, or a low official score is harness behavior—not a bug and not a reason to cancel. Use only true inactivity detection for a stuck run; do not impose a wall-clock deadline while work advances.
 
 ## Execute
 
-Run the committed Sol/Base supervisor. It schedules deterministic five-case batches and uses a ten-minute inactivity window so a legitimate long streaming model call is not mistaken for a stuck trial:
+Use the batch coordinator from the repository root. Prepare the locked dependencies and build the Software Development Kit with `bun run --cwd packages/sdk/js build`. Check `git status --short` and review generated changes. The coordinator requires a clean committed harness. Preserve any local work.
+
+Use a Python 3.13 evaluator and fresh, separate control and evidence directories. With authorization, bind the approved provider data including both `auth.json` and `models.json`. Check the provider connection, the selected model’s catalog entry and the actual request identity separately. Keep secrets out of arguments and logs. Verify the restricted shells, proxy connectivity and case isolation before starting a batch.
 
 ```bash
-apt-get update && apt-get install -y ripgrep nodejs
-bun install --frozen-lockfile
-bun run --cwd packages/sdk/js build
-# The SDK build refreshes this generated tracked source while producing ignored dist/.
-# Restore only this proven generated file so result source-state evidence stays clean.
-git restore -- packages/sdk/js/src/route-policy.ts
-test -z "$(git status --porcelain)"
-
-# Provision the approved auth.json, models.json, and exa.env without logging values.
-# Configure network.env with AUTOMATIONBENCH_PROXY_PORT for the active Windows proxy.
-# Confirm the shared helper completes a real HTTPS CONNECT before Provider preflight.
-
-bash packages/opencorvus/script/benchmark/external-agent/run-sol-mission-base-50.sh
+bun packages/opencorvus/script/benchmark/external-agent/run-automationbench-batch.ts   --python "$EVALUATOR_PYTHON" --source-data "$PROVIDER_DATA"   --output "$EVIDENCE_ROOT" --control-root "$CONTROL_ROOT"   --case-set "$FROZEN_MANIFEST" --batch-index 1   --base-restricted-shell "$BASE_SHELL" --extended-restricted-shell "$EXTENDED_SHELL"   --model openai/gpt-5.6-sol --profiles base --queue-concurrency 1 --inactivity-ms 600000
 ```
+
+Select ascending distinct one-based batch indexes from the frozen manifest, separated by commas. Choose exactly one profile per invocation. Keep the current round on Base. Each batch comprises five cases. The inactivity window resets on progress.
+
+The coordinator calls `run-automationbench.ts` once per trial with `--profile`, `--domain`, `--task`, `--model`, `--python`, `--source-data`, `--output`, `--case-set`, `--repetition 1` and `--inactivity-ms`. It supplies the approved `--batch-plan`, `--batch-run-id`, `--batch-index`, `--batch-authorization`, `--restricted-shell` and `--wave-index` (1 or 2). Never synthesize these values or launch an unapproved worker.
 
 Regenerate and verify this round with exact `--model openai/gpt-5.6-sol --profiles base --repetition 1`; use final mode after Base reaches 50/50. Do not add Luna, direct-Task, Terra, or Advanced rows to this Sol Mission/Base primary aggregate.
 

@@ -17,6 +17,7 @@ OpenCorvus ships a set of built-in tools the agent can call. Tools live under `p
 | `write`                | Create or overwrite a file (or save a canonical attachment) |
 | `edit`                 | Apply targeted string replacements                      |
 | `glob`                 | Find files by glob pattern                              |
+| `code_intel` | Look up definitions, references, hover information, symbols and diagnostics. |
 | `search_code`          | Search file contents                                    |
 | `list`                 | Directory listing                                       |
 | `webfetch`             | Fetch URL contents                                      |
@@ -25,15 +26,14 @@ OpenCorvus ships a set of built-in tools the agent can call. Tools live under `p
 | `todo`                 | Read or replace the current Session checklist           |
 | `external_code_search` | Search external code sources                            |
 | `skill`                | Load a projected Skill                                  |
-| `delegate_agent`       | Dispatch a bounded helper from coding or chat assistants |
+| `delegate_agent` | Delegate a bounded assignment from a `coding`, `chat` or `work` assistant |
 | `panel_*`              | Invoke the projected control-panel action tools        |
-| `planner`              | Manage the assistant planning surface                   |
 | `mission_state`        | Read Mission coordination state                         |
 | `wait`                 | Yield until an external wake condition                  |
 | `request_orchestrator_decision` / `send_mailbox_message` | Exchange visible worker coordination messages |
 | `question`             | Ask the user in app/CLI/desktop clients, or when explicitly enabled |
 | `schedule`             | Schedule follow-up actions                              |
-| `analytics`            | Emit telemetry events                                   |
+| `analytics` | Use `summary` for project activity, `search` to find tasks by title, request or status, and `goal_stats` for goal priorities. |
 
 ## Shared operation interfaces
 
@@ -74,7 +74,7 @@ Surface authorization still applies: `select_workspace` is local and is unavaila
 Task Orchestrator sessions receive scheduler tools from the active expert-squad projection. These are not global ToolRegistry entries:
 
 - `dispatch_agents` dispatches a collection of members using exact dynamic agent IDs declared by the active expert-squad projection.
-- `manage_task` owns Task lifecycle and creates or revises Delivery Slice contracts. It does not complete/reject/retry a Goal or bind Goal workspaces.
+- `manage_task` manages Delivery Slice contracts through `add_goal`, `modify_goal` and `delete_goal`.
 
 ## Disabling a tool
 

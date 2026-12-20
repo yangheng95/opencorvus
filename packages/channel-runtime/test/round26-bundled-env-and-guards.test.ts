@@ -79,7 +79,7 @@ describe("round 26 channel-runtime hardening", () => {
   test("resolveRuntimeConfig treats whitespace-only config as empty and reports explicit JSON parse errors", () => {
     const blank = resolveRuntimeConfig("   \n\t  ", "restricted")
     expect(blank.profile).toBe("restricted")
-    expect((blank.config.permission as Record<string, string>).bash).toBe("deny")
+    expect(blank.config.permission_rules).toMatchObject({ deny: expect.arrayContaining(["bash"]) })
 
     expect(() => resolveRuntimeConfig("{invalid", "standard")).toThrow("OPENCORVUS_CONFIG_CONTENT must be valid JSON")
   })

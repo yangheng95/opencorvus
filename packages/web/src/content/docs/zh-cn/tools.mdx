@@ -17,6 +17,7 @@ OpenCorvus 内置一组工具供 agent 调用。工具实现位于 `packages/ope
 | `write`                | 创建或覆盖文件（或保存规范附件）                     |
 | `edit`                 | 精确字符串替换                                       |
 | `glob`                 | 按 glob 查找文件                                     |
+| `code_intel` | 查询定义、引用、悬停提示、符号和诊断。 |
 | `search_code`          | 搜索文件内容                                         |
 | `list`                 | 目录列表                                             |
 | `webfetch`             | 抓取 URL                                             |
@@ -25,15 +26,14 @@ OpenCorvus 内置一组工具供 agent 调用。工具实现位于 `packages/ope
 | `todo`                 | 读取或替换当前 Session 的待办清单                    |
 | `external_code_search` | 搜索外部代码源                                       |
 | `skill`                | 加载 projected Skill                                 |
-| `delegate_agent`       | 从 coding 或 chat assistant 派发有边界的 helper     |
+| `delegate_agent` | 从 `coding`、`chat` 或 `work` 助手派发有明确范围的子任务 |
 | `panel_*`              | 调用当前投影的控制面板动作工具                       |
-| `planner`              | 管理 assistant planning surface                     |
 | `mission_state`        | 读取 Mission 协调状态                                |
 | `wait`                 | 等待外部 wake 条件                                   |
 | `request_orchestrator_decision` / `send_mailbox_message` | 交换可见的 worker 协调消息 |
 | `question`             | 在 app/CLI/desktop 客户端或显式启用时向用户提问      |
 | `schedule`             | 安排后续动作                                         |
-| `analytics`            | 上报遥测事件                                         |
+| `analytics` | `summary` 汇总项目任务活动，`search` 按标题、请求或状态查找任务，`goal_stats` 统计目标优先级。 |
 
 ## 合并后的操作接口
 
@@ -74,7 +74,7 @@ OpenCorvus 内置一组工具供 agent 调用。工具实现位于 `packages/ope
 Task Orchestrator session 从 active expert-squad projection 获得 scheduler 工具；它们不是全局 ToolRegistry 条目：
 
 - `dispatch_agents` 按当前 expert-squad projection 声明的精确 dynamic agent ID 派发成员集合。
-- `manage_task` 拥有 Task lifecycle，并创建或修订 Delivery Slice contract；它不完成、拒绝、retry Goal，也不绑定 Goal workspace。
+- `manage_task` 通过 `add_goal`、`modify_goal` 和 `delete_goal` 管理交付切片契约。
 
 ## 禁用某个工具
 

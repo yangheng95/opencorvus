@@ -5,6 +5,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { READY_CHANNELS, PLANNED_CHANNELS } from "../../channel-runtime/src/registry"
 import { GLOBAL_TOOL_IDS } from "../../opencorvus/src/tool/tool-id-catalog"
+import { ENGINE_ARTIFACT_KINDS } from "../../opencorvus/src/engine/engine.sql"
 import { generatedPlatformFacts } from "../src/content/platform-facts.generated"
 import { derivePlatformFacts, generatePlatformFacts } from "../script/generate-platform-facts"
 
@@ -28,6 +29,7 @@ describe("platform facts generator data", () => {
       const target = path.join(root, "platform-facts.ts")
       const facts = await generatePlatformFacts(target)
       const generated = await import(pathToFileURL(target).href)
+      expect(generated.currentEngineArtifactKinds).toEqual(ENGINE_ARTIFACT_KINDS)
       expect(generated.generatedPlatformFacts).toEqual(facts)
       expect(facts).toEqual(generatedPlatformFacts)
     } finally {

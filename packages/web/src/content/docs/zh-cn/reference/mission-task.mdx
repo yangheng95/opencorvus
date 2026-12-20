@@ -43,10 +43,10 @@ while (true) {
   if (result.error) throw result.error
 
   const task = result.data
-  console.log(`${task.status} ${task.progress.percent}%`)
+  console.log(task.status, task.activity)
 
   if (task.status !== "running") {
-    console.log("Task 已非进行中", task.lifecycleStatus, task.error)
+    console.log("任务当前空闲", task.goals)
     break
   }
 
@@ -94,15 +94,16 @@ Task 有自己的 ID、状态、进度、对话、执行证据和最终代码归
 | 下载代码 | `client.task.projectArchive({ taskID })`                                 | `GET /task/{taskID}/project-archive` |
 | 取消任务 | `client.task.cancel({ taskID, surface: "api", reason: "用户停止任务" })` | `POST /task/{taskID}/cancel`         |
 
-解决阻塞或需要修正结果时，通过上述消息接口发送普通输入。终态 Task 可以在接受新输入后重新开始执行，保留历史和固定专家团。检查消息响应与后续任务证据，再判断是否完成。
+解决阻塞或需要修正结果时，通过上述消息接口发送普通输入。同一任务沿用既有历史和专家团。停止期间接收的新输入会在停止操作结算后执行。检查消息响应与后续任务证据，再判断是否完成。
 
 ## 创建 Task
 
-最小请求需要 `productPillar`（`code` 或 `work`）和 `request`。先配置可用的模型提供商与精确模型，参见[快速开始](../../start/quickstart/)。
+最小请求需要 `productPillar`（`code` 或 `work`）、`request` 和 `promptProfile`。先配置可用的模型提供商与精确模型，参见[快速开始](../../start/quickstart/)。
 
 ```typescript
 const result = await client.task.create({
   productPillar: "code",
+  promptProfile: "base",
   request: "把用户列表改成分页加载。",
 })
 
@@ -138,7 +139,7 @@ const result = await client.task.create({
 | `request`       | 是       | 任务正文。这里要写清楚目标、限制、验收条件。                               |
 | `productPillar` | 是       | 仓库工作使用 `code`，知识交付使用 `work`。                                 |
 | `title`         | 否       | UI 里显示的标题。不传时系统会生成。                                        |
-| `promptProfile` | 否       | 本 Task 激活的精确专家团 package ID；不传则使用当前配置的 active package。 |
+| `promptProfile` | 是       | 创建者选定的已安装专家团的精确标识，创建后固定。 |
 | `priority`      | 否       | `critical`、`high`、`normal`、`low`。                                      |
 | `attachments`   | 否       | 图片、PDF、文本等附件。                                                    |
 | `checks`        | 否       | 让任务完成前跑构建、测试、视觉检查等验收。                                 |
@@ -153,6 +154,7 @@ const image = await readFile("./bug.png")
 
 await client.task.create({
   productPillar: "code",
+  promptProfile: "base",
   title: "修复截图里的按钮错位",
   request: "按截图修复按钮和输入框的对齐问题。",
   attachments: [
@@ -191,7 +193,7 @@ curl --user opencorvus \
   -X POST "http://127.0.0.1:7878/task" \
   -H "content-type: application/json" \
   -H "x-opencorvus-directory: D:\repo\my-project" \
-  -d "{\"productPillar\":\"code\",\"request\":\"修复登录页提交失败。\"}"
+  -d "{\"productPillar\":\"code\",\"promptProfile\":\"base\",\"request\":\"修复登录页提交失败。\"}"
 ```
 
 ## 查询 Task 状态
@@ -205,8 +207,7 @@ if (result.error) throw result.error
 
 const task = result.data
 console.log(task.status)
-console.log(task.lifecycleStatus)
-console.log(task.progress.percent)
+console.log(task.activity)
 ```
 
 curl：
@@ -220,31 +221,27 @@ curl "http://127.0.0.1:7878/task/task_.../status"
 | 字段                        | 例子      | 说明                                                                                           |
 | --------------------------- | --------- | ---------------------------------------------------------------------------------------------- |
 | `status`                    | `running` | 二态活动状态：`running` 或 `inactive`。                                                        |
-| `lifecycleStatus`           | `active`  | 诊断生命周期事实：`active`、`completed`、`failed`、`cancelled`。                               |
-| `progress.percent`          | `100`     | 当前 Task 的进行中比例；进行中为 100，非进行中为 0。                                           |
+| `activity` | `{...}` | 任务活动计数，含 `total`、`running` 和 `inactive`。 |
 | `goals`                     | `[]`      | 稳定 Delivery Slice 身份、当前 revision 合同与只读 execution/evidence/review/settlement 进度。 |
 | `sessionInvocationTopology` | `{...}`   | 可见父子 worker Session 调用拓扑。                                                             |
-| `error`                     | `"..."`   | 失败原因。                                                                                     |
 
-一个典型响应长这样：
+以下为部分响应字段。任务空闲后还需检查交付证据，确认工作是否成功。
 
 ```json
 {
   "taskID": "task_...",
   "title": "用户列表分页",
   "status": "running",
-  "lifecycleStatus": "active",
-  "progress": {
+  "activity": {
     "total": 1,
     "running": 1,
-    "inactive": 0,
-    "percent": 100
+    "inactive": 0
   },
   "goals": []
 }
 ```
 
-## 等任务完成
+## 等待任务空闲
 
 轮询版本：
 
@@ -289,7 +286,7 @@ await client.task.message({
 
 `source` 是必填字段，用来标识调用方，例如 `api`、`github-action` 或你的系统名。
 
-如果回执丢失，使用相同的 `requestID` 和输入重发，可找回原消息及入队标识，不会重新打开已结束的 Task。同一标识下修改输入会返回冲突。另一次跟进使用新的标识。
+如果回执丢失，使用相同的 `requestID` 和输入重发，可找回原消息及入队标识。同一标识下修改输入会返回冲突。另一次跟进使用新的标识。
 
 curl：
 
@@ -461,7 +458,7 @@ console.log(mission.status)
 console.log(mission.taskCounts)
 
 for (const task of mission.tasks) {
-  console.log(task.taskID, task.title, task.status, task.progress.percent)
+  console.log(task.taskID, task.title, task.status, task.activity)
 }
 ```
 
@@ -478,7 +475,7 @@ curl "http://127.0.0.1:7878/mission/a1b2c3d4/status" \
 | ------------------ | --------------------------------------------------- |
 | `status`           | Mission 聚合活动状态：`running` 或 `inactive`。     |
 | `taskCounts`       | 这个 Mission 下 Task 的总数、进行中和非进行中数量。 |
-| `progress.percent` | 进行中 Task 占比。                                  |
+| `activity` | 任务活动计数，含 `total`、`running` 和 `inactive`。 |
 | `tasks`            | Mission 派发出的每个 Task 的活动与诊断明细。        |
 
 ## 管理 Mission

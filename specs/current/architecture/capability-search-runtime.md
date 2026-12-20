@@ -503,7 +503,7 @@ enforces the identical rule.
   before final lifecycle input, the plugin hook, and business `tools/call`.
   Call-time MCP binding drift throws typed `McpCatalogBindingStaleError`
   (`src/mcp/index.ts`, treated as fatal in `src/session/processor.ts` and
-  `src/capability/dispatcher.ts`) before those final boundaries. An MCP App
+  `src/tool/dispatcher.ts`) before those final boundaries. An MCP App
   partial-input participant may already have been published; stale preflight
   settles that existing participant in its error lifecycle with the source
   failure message, while the outer Tool/assistant occurrence terminates with

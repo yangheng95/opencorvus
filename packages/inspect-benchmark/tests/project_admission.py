@@ -26,7 +26,7 @@ async def main() -> None:
         messages=[ChatMessageUser(content=case.request)],
     )
     async with sample_environment([case], squad)(
-        state, AdapterConfig.resolve(project_dir=str(project))
+        state, AdapterConfig.resolve(prompt_profile="automationbench", project_dir=str(project))
     ):
         config = json.loads((project / ".opencorvus/opencorvus.jsonc").read_text(encoding="utf-8"))
         print(

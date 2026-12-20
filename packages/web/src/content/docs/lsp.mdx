@@ -1,12 +1,42 @@
 ---
-title: LSP removed
-description: The Language Server Protocol subsystem was removed in OpenCorvus 0.0.55 beta.
+title: Language Server Protocol
+description: Look up definitions, inspect types and check diagnostics after edits.
 ---
 
-The Language Server Protocol (LSP) subsystem was removed in OpenCorvus 0.0.55 beta. OpenCorvus does not discover, download, start, or retain language-server processes.
+OpenCorvus starts a matching Language Server Protocol (LSP) server on demand and reuses it within the workspace. Install the server executable where the backend can find it. After `edit`, `write` or `apply_patch`, the agent receives diagnostics for changed files. A timeout or a missing server leaves coverage incomplete. Run the project’s own checks before accepting a change.
 
-The agent has no `lsp` tool. Reading, writing, editing, applying patches, opening projects, and attaching file ranges do not initialize an LSP runtime or request diagnostics. The strict `opencorvus.jsonc` schema rejects the removed `lsp` key, and no LSP environment flag remains.
+## Query code with `code_intel`
 
-The public `/lsp` and `/find/symbol` HTTP endpoints and the internal client/server subsystem were deleted because no production runtime owned them. This is a breaking removal, not a disabled compatibility surface.
+For `definition`, `references` or `hover`, pass `filePath` and a one-based `line` and `character`. Returned ranges also start at one.
 
-[Formatters](../formatters/) remain available and operate independently after file writes.
+```json
+{ "action": "definition", "filePath": "src/main.ts", "line": 12, "character": 8 }
+```
+
+Use `document_symbols` or `diagnostics` with a file path. For `workspace_symbols`, supply `query` and a representative file when no server is active. On small JavaScript files the local lexical initialization check can report issues independently. Local-only results cover that check alone.
+
+## Configure servers
+
+Add `lsp` to `opencorvus.jsonc`. Custom servers take precedence for overlapping extensions. Each entry requires a command array and extensions. Optional fields are `env`, `initialization_options` and `disabled`.
+
+```json
+{
+  "lsp": {
+    "enabled": true,
+    "diagnostics_timeout_ms": 400,
+    "idle_timeout_ms": 300000,
+    "servers": {
+      "python": {
+        "command": ["basedpyright-langserver", "--stdio"],
+        "extensions": [".py", ".pyi"]
+      }
+    }
+  }
+}
+```
+
+The post-edit wait accepts 50–5,000 milliseconds. Idle shutdown accepts 5,000–3,600,000 milliseconds. Set `"lsp": false` or `"enabled": false` inside `lsp` to disable language servers. [Formatters](../formatters/) have their own settings.
+
+## Editor requests
+
+Send project-scoped `POST` requests to `/lsp/diagnostics`, `/lsp/hover` and `/lsp/definition` with `path` and optional unsaved `content`. Hover and definition also require one-based `line` and `character`. Use `POST /lsp/problems` with optional `paths` and `limit` for workspace problems.

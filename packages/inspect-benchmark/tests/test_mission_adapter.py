@@ -425,7 +425,11 @@ async def test_mission_scan_reports_exhaustion_or_stalled_cursor(stalled: bool) 
         ]
         return httpx.Response(200, json=page if stalled or len(cursors) == 1 else [])
 
-    config = AdapterConfig.resolve(base_url="http://opencorvus.test", project_dir="D:/bench")
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench",
+        base_url="http://opencorvus.test",
+        project_dir="D:/bench",
+    )
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
         message = "cursor did not advance" if stalled else "current Mission missing; found 0"
         with pytest.raises(OpenCorvusProtocolError, match=message):

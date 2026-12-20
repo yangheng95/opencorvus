@@ -668,17 +668,6 @@ export const squadCompositions: readonly SquadComposition[] = [
   },
 ]
 
-/** Every squad identity any composition names, deduplicated, in declaration order. */
-export function declaredCompositionSquadIDs(): string[] {
-  const seen = new Set<string>()
-  for (const composition of squadCompositions) {
-    for (const step of composition.steps) seen.add(step.squadId)
-    for (const step of composition.expandedSteps ?? []) seen.add(step.squadId)
-    for (const id of composition.extras?.squadIds ?? []) seen.add(id)
-  }
-  return [...seen]
-}
-
 export function localized(value: LocalizedText, locale: PublicLocale): string {
   return value[locale]
 }

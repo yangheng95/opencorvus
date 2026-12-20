@@ -1,83 +1,36 @@
+import type { Config } from "@opencorvus-ai/sdk"
+
+const observations = [
+  "read", "glob", "list", "search_code", "code_intel", "external_code_search",
+  "websearch", "webfetch", "computer_observe", "vision_inspect",
+]
+
+// Deny takes precedence over allow. Unmatched tools follow the mode, so a
+// catch-all deny would also block every named observation.
 const profiles = {
   restricted: {
-    "*": "deny",
-    invalid: "allow",
-    screen: "allow",
-    read: "allow",
-    glob: "allow",
-    grep: "allow",
-    list: "allow",
-    websearch: "allow",
-    webfetch: "allow",
-    codesearch: "allow",
-    planner: "allow",
-    goal: "allow",
-    memory: "allow",
-    schedule: "allow",
-    vision_analyze: "allow",
-    question: "deny",
-    doom_loop: "deny",
-    input: "deny",
-    bash: "deny",
-    edit: "deny",
-    write: "deny",
-    task: "deny",
-    skill: "deny",
-    external_directory: "deny",
+    security_preset: "read-only",
+    permission_mode: "ask",
+    permission_rules: {
+      allow: observations,
+      deny: [
+        "question", "bash", "run_script", "edit", "write", "apply_patch", "computer_act",
+        "browser_act", "delegate_agent", "skill", "skill_market", "schedule", "memory",
+      ],
+    },
   },
   standard: {
-    "*": "deny",
-    invalid: "allow",
-    screen: "allow",
-    input: "allow",
-    bash: "allow",
-    edit: "allow",
-    write: "allow",
-    read: "allow",
-    glob: "allow",
-    grep: "allow",
-    list: "allow",
-    websearch: "allow",
-    webfetch: "allow",
-    codesearch: "allow",
-    memory: "allow",
-    schedule: "allow",
-    planner: "allow",
-    goal: "allow",
-    vision_analyze: "allow",
-    skill: "allow",
-    task: "allow",
-    automation: "allow",
-    question: "deny",
-    doom_loop: "deny",
-    external_directory: "deny",
+    security_preset: "auto",
+    permission_mode: "workspace_auto",
+    permission_rules: { allow: observations, deny: ["question"] },
   },
   permissive: {
-    doom_loop: "allow",
-    invalid: "allow",
-    screen: "allow",
-    input: "allow",
-    bash: "allow",
-    edit: "allow",
-    write: "allow",
-    read: "allow",
-    glob: "allow",
-    grep: "allow",
-    list: "allow",
-    websearch: "allow",
-    webfetch: "allow",
-    codesearch: "allow",
-    memory: "allow",
-    schedule: "allow",
-    planner: "allow",
-    goal: "allow",
-    vision_analyze: "allow",
-    external_directory: "allow",
-    task: "allow",
-    skill: "allow",
+    security_preset: "full-access",
+    permission_mode: "full_access",
+    permission_rules: {},
   },
   passthrough: {},
-} as const
+} satisfies Record<string, Pick<Config, "security_preset" | "permission_mode" | "permission_rules">>
 
 export type PermissionProfile = keyof typeof profiles
 
@@ -90,6 +43,6 @@ export function pickPermissionProfile(input: string | undefined): PermissionProf
   )
 }
 
-export function permissionForProfile(profile: PermissionProfile): Record<string, string> {
-  return { ...profiles[profile] }
+export function permissionForProfile(profile: PermissionProfile) {
+  return structuredClone(profiles[profile])
 }

@@ -13,12 +13,12 @@ Task
  ├─ dispatch lineage / execution attempts / Sessions
  ├─ domain Artifacts and Host observations
  ├─ reviewer artifacts bound to exact Slice revisions
- └─ task_completion_decision
+ └─ task.settled / task.stop.settled
 ```
 
-## Task owns business lifecycle
+## Task activity and settlement
 
-Task is the only business-lifecycle container. The Orchestrator completes a Task by appending one decision that cites optional workflow provenance, exact package revision/digest, accepted current Delivery Slice revisions, reviewer artifacts, and real execution/message evidence. Reopening preserves prior decisions.
+Task activity is `running` or `inactive`. After a reply or dispatch, the system checks outstanding inputs, execution, waits and interactions before settling. A stop covers the inputs already admitted at its recorded frontier. Later messages reuse the same Task and Expert Squad and run after the stop settles. Review the corresponding Session, artifacts and evidence to assess delivery.
 
 ## Goal is a versioned Delivery Slice
 
@@ -47,9 +47,9 @@ The UI may display `not_started`, `in_progress`, `in_review`, `changes_requested
 
 ## API rules
 
-- Goal APIs create a Slice or append a revision; they do not complete, reject, retry, or bind a workspace.
+- The orchestrator uses `manage_task` to create a Slice or append a revision. The public `client.goal` methods are `updateTitle` and `delete`. Read progress from the Task board.
 - Execution APIs expose dispatch, Session, final-message/error, and Host-observation facts.
-- Task APIs expose the sole lifecycle and completion decision.
+- Task APIs expose activity, execution evidence and turn settlements.
 - Artifact and review APIs use exact immutable locators and Slice revision subjects.
 
 See [Architecture](/concepts/architecture/), [Agents](../../agents/), and [Evaluator](../../reference/evaluator/).

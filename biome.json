@@ -12,6 +12,7 @@
       "packages/util/src/**",
       "packages/plugin/src/**",
       "packages/channel-config/src/**",
+      "packages/transport-protocol/src/**",
       "packages/channel-runtime/src/**",
       "packages/sdk/js/src/**",
       "packages/script/src/**"

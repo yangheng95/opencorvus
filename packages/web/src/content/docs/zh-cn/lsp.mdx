@@ -1,12 +1,42 @@
 ---
-title: LSP 已删除
-description: OpenCorvus 0.0.55 beta 已删除语言服务器协议子系统。
+title: 语言服务器协议
+description: 跳转到定义、查询类型，并在编辑后检查诊断结果。
 ---
 
-OpenCorvus 0.0.55 beta 已删除语言服务器协议（LSP）子系统，不会发现、下载、启动或保留任何语言服务器进程。
+OpenCorvus 按需启动匹配的语言服务器协议（LSP）服务，并在工作区内复用。请先在后端能够找到的位置安装对应的可执行程序。`edit`、`write` 和 `apply_patch` 修改文件后会返回诊断信息。超时或找不到服务时，诊断覆盖可能不完整。验收前仍需运行项目自身的检查。
 
-Agent 不再拥有 `lsp` 工具。读取、写入、编辑、应用补丁、打开项目和附加文件行范围都不会初始化 LSP 运行时或请求诊断。严格的 `opencorvus.jsonc` schema 会拒绝已删除的 `lsp` 键，也不再存在 LSP 环境开关。
+## 用 `code_intel` 查询代码
 
-公开的 `/lsp` 与 `/find/symbol` HTTP 接口及内部 client/server 子系统都已删除：此前没有生产运行时负责它们。这是破坏性删除，不是禁用的兼容面。
+查询定义（`definition`）、引用（`references`）或悬停信息（`hover`）时，需传入 `filePath`、行号 `line` 和列号 `character`。输入坐标和返回范围都从 1 开始。
 
-[Formatter](../formatters/) 仍可用，并在文件写入后独立运行。
+```json
+{ "action": "definition", "filePath": "src/main.ts", "line": 12, "character": 8 }
+```
+
+按文件查询符号或诊断时，使用 `document_symbols` 或 `diagnostics`。检索工作区符号时，使用 `workspace_symbols` 并传入 `query`。如果还没有活动服务，请同时提供一个对应语言的文件路径。对于较小的 JavaScript 文件，本地检查还能发现词法绑定初始化错误。仅有本地结果时，诊断范围限于这一项。
+
+## 配置语言服务器
+
+在 `opencorvus.jsonc` 中设置 `lsp`。扩展名相同时优先使用自定义服务。每项必须提供命令数组 `command` 和扩展名列表 `extensions`，也可以设置环境变量 `env`、初始化参数 `initialization_options` 和停用标记 `disabled`。
+
+```json
+{
+  "lsp": {
+    "enabled": true,
+    "diagnostics_timeout_ms": 400,
+    "idle_timeout_ms": 300000,
+    "servers": {
+      "python": {
+        "command": ["basedpyright-langserver", "--stdio"],
+        "extensions": [".py", ".pyi"]
+      }
+    }
+  }
+}
+```
+
+编辑后等待诊断的时间可设为 50 至 5,000 毫秒，空闲关闭时间可设为 5,000 至 3,600,000 毫秒。设置 `"lsp": false` 或在 `lsp` 内设置 `"enabled": false` 可关闭语言服务器。[格式化工具](../formatters/) 单独配置。
+
+## 编辑器接口
+
+在指定项目下向 `/lsp/diagnostics`、`/lsp/hover` 或 `/lsp/definition` 发送 `POST` 请求，传入 `path` 和可选的未保存内容 `content`。后两个接口还需要从 1 开始的 `line` 和 `character`。使用 `POST /lsp/problems` 查询工作区问题，可通过 `paths` 和 `limit` 指定范围及数量上限。

@@ -53,7 +53,12 @@ async def test_live_streaming_cursor_extends_the_inactivity_window(restart: bool
             },
         )
 
-    config = AdapterConfig.resolve(project_dir="D:/bench", timeout_seconds=0.15, poll_seconds=0.01)
+    config = AdapterConfig.resolve(
+        prompt_profile="base",
+        project_dir="D:/bench",
+        timeout_seconds=0.15,
+        poll_seconds=0.01,
+    )
     started = time.monotonic()
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
         status = await client.wait_for_terminal("task-progress")
@@ -85,7 +90,12 @@ async def test_observer_clock_with_unchanged_facts_reaches_typed_idle_timeout(
             }
         return httpx.Response(200, json=payload)
 
-    config = AdapterConfig.resolve(project_dir="D:/bench", timeout_seconds=0.05, poll_seconds=0.01)
+    config = AdapterConfig.resolve(
+        prompt_profile="base",
+        project_dir="D:/bench",
+        timeout_seconds=0.05,
+        poll_seconds=0.01,
+    )
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(OpenCorvusTaskTimeout) as caught:
             await client.wait_for_terminal("task-stalled")
@@ -95,7 +105,11 @@ async def test_observer_clock_with_unchanged_facts_reaches_typed_idle_timeout(
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), 0, -1])
 def test_invalid_timeout_has_explicit_configuration_error(value: float) -> None:
     with pytest.raises(ValueError, match="finite and greater than zero"):
-        AdapterConfig.resolve(project_dir="D:/bench", timeout_seconds=value)
+        AdapterConfig.resolve(
+            prompt_profile="base",
+            project_dir="D:/bench",
+            timeout_seconds=value,
+        )
 
 
 def test_failed_task_has_empty_accepted_completion_contract() -> None:
@@ -109,7 +123,12 @@ def test_failed_task_has_empty_accepted_completion_contract() -> None:
 @pytest.mark.parametrize("poll", [0.05, 0.1])
 def test_poll_window_conflict_is_an_explicit_configuration_error(poll: float) -> None:
     with pytest.raises(ValueError, match="poll_seconds must be less than timeout_seconds"):
-        AdapterConfig.resolve(project_dir="D:/bench", timeout_seconds=0.05, poll_seconds=poll)
+        AdapterConfig.resolve(
+            prompt_profile="base",
+            project_dir="D:/bench",
+            timeout_seconds=0.05,
+            poll_seconds=poll,
+        )
 
 
 @pytest.mark.asyncio
@@ -127,7 +146,7 @@ async def test_malformed_live_cursor_is_an_explicit_protocol_error(cursor: dict)
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=cursor)
 
-    config = AdapterConfig.resolve(project_dir="D:/bench")
+    config = AdapterConfig.resolve(prompt_profile="base", project_dir="D:/bench")
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(OpenCorvusProtocolError, match="Task live cursor requires"):
             await client.task_live_cursor("task-thinking", "session-root", None)
@@ -138,7 +157,7 @@ async def test_terminal_boundary_cursor_reset_is_a_valid_observation() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"liveEpoch": 1, "lastLiveSequence": 0})
 
-    config = AdapterConfig.resolve(project_dir="D:/bench")
+    config = AdapterConfig.resolve(prompt_profile="base", project_dir="D:/bench")
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
         assert await client.task_live_cursor("task-thinking", "session-root", (1, 5)) == (1, 0)
 

@@ -37,6 +37,10 @@ runs:
       shell: bash
       run: bun install --cwd "$GITHUB_ACTION_PATH/.." --frozen-lockfile
 
+    - name: Build the OpenCorvus Software Development Kit
+      shell: bash
+      run: bun run --cwd "$GITHUB_ACTION_PATH/../packages/sdk/js" build
+
     - name: Run opencorvus
       shell: bash
       id: run_opencorvus

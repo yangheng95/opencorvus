@@ -45,7 +45,7 @@ First check the [provider configuration guide](./packages/web/src/content/docs/p
 
 ## Developing OpenCorvus
 
-- Requirements: Bun 1.3.14 or newer and [Rust through rustup](https://rust-lang.org/tools/install/) for source runtime builds
+- Requirements: Bun 1.4.3 and [Rust through rustup](https://rust-lang.org/tools/install/) for source runtime builds
 - Install dependencies from the repo root:
 
   ```bash

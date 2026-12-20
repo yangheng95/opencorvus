@@ -93,7 +93,7 @@ test("projects every embedded package from its indexed authoring root into the R
   ])
   const dynamic = embedded.find((entry) => entry.identity.id === "dynamic")!
   expect(dynamic.identity.namespace).toBe("builtin")
-  expect(dynamic.agents.map((agent) => agent.id).sort()).toEqual(["dynamic-builder", "dynamic-generalist"])
+  expect(dynamic.agents.map((agent) => agent.id).sort()).toEqual(["dynamic-builder", "dynamic-generalist", "dynamic-verifier"])
   expect((await readFile(path.join(distributionRoot, dynamic.archive.path))).byteLength).toBe(dynamic.archive.bytes)
 })
 
@@ -104,7 +104,7 @@ test("projects a valid package with optional static workflows as an empty workfl
   delete loaded.manifest.capability_projection.virtual_workflows
   const facts = projectExpertSquadFacts(loaded)
   expect({ identity: facts.identity.id, agents: facts.agents.map((agent) => agent.id).sort(), workflows: facts.workflows })
-    .toEqual({ identity: "dynamic", agents: ["dynamic-builder", "dynamic-generalist"], workflows: [] })
+    .toEqual({ identity: "dynamic", agents: ["dynamic-builder", "dynamic-generalist", "dynamic-verifier"], workflows: [] })
 })
 
 test("rejects a seed whose disposition facts were swapped outside the signed catalog", async () => {

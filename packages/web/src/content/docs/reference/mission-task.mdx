@@ -64,11 +64,12 @@ const client = createOpenCorvusClient({
 
 ## Create A Task
 
-The minimal request needs `productPillar` (`code` or `work`) and `request`. Configure a reachable model provider and an exact model first; see [Quickstart](../../start/quickstart/).
+The minimal request needs `productPillar` (`code` or `work`), `request` and `promptProfile`. Configure a reachable model provider and an exact model first; see [Quickstart](../../start/quickstart/).
 
 ```typescript
 const created = await client.task.create({
   productPillar: "code",
+  promptProfile: "base",
   request: "Fix the login form submit failure and add tests.",
 })
 
@@ -83,7 +84,7 @@ Common fields:
 | `request`       | Required user request text.                                                                          |
 | `productPillar` | Required: `code` for repository work or `work` for knowledge deliverables.                           |
 | `title`         | Task title shown in the UI. The system generates one when omitted.                                   |
-| `promptProfile` | Exact expert-squad package ID to activate for the task; omitted means the configured active package. |
+| `promptProfile` | Required. Exact installed Expert Squad ID selected by the creator and fixed at creation. |
 | `priority`      | `critical`, `high`, `normal`, or `low`.                                                              |
 | `attachments`   | Files such as images, PDFs, and text inputs.                                                         |
 | `checks`        | Build, test, visual, and other acceptance checks.                                                    |
@@ -114,7 +115,7 @@ Use `GET /task/{taskID}/status` for polling or progress display:
 const status = await client.task.status({ taskID })
 
 if (status.error) throw status.error
-console.log(status.data.status, status.data.progress.percent)
+console.log(status.data.status, status.data.activity)
 ```
 
 Raw HTTP status reads do not need `directory`:
@@ -123,16 +124,14 @@ Raw HTTP status reads do not need `directory`:
 curl http://127.0.0.1:7878/task/task_.../status
 ```
 
-The response has two status layers:
+The snapshot reports whether work is running. Check delivery evidence before treating an idle Task as successful.
 
 | Field                       | Meaning                                                                                                                 |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `status`                    | Binary activity state: `running` or `inactive`.                                                                         |
-| `lifecycleStatus`           | Diagnostic lifecycle fact: `active`, `completed`, `failed`, or `cancelled`.                                             |
-| `progress`                  | Binary Task activity counts: total, running, inactive, and percent running.                                             |
+| `activity` | Counts of total, running and inactive Tasks. |
 | `goals[]`                   | Stable Delivery Slice identity, current revision contract, and read-only execution/evidence/review/settlement progress. |
 | `sessionInvocationTopology` | Visible parent/child worker-Session invocation topology.                                                                |
-| `error`                     | Failure or cancellation details.                                                                                        |
 
 Polling example:
 
@@ -143,7 +142,7 @@ while (true) {
 
   const snapshot = result.data
   if (snapshot.status !== "running") {
-    console.log("inactive", snapshot.lifecycleStatus, snapshot.error)
+    console.log("inactive", snapshot.goals)
     break
   }
 
@@ -163,7 +162,7 @@ for await (const event of stream) {
 
 ## Add Task Input
 
-Use `POST /task/{taskID}/message` when the user needs to add instructions while the task is running or after it ends. OpenCorvus appends the message to the task session and decides how to continue from the current task state.
+Use `POST /task/{taskID}/message` when the user needs to add instructions while the task is running or idle. OpenCorvus appends the message to the task session and decides how to continue from the current task state.
 
 ```typescript
 await client.task.message({
@@ -180,7 +179,7 @@ await client.task.message({
 | ------ | -------------------------------------------------------- |
 | Cancel | `POST /task/{taskID}/cancel` with `surface` and `reason` |
 
-To continue after a blocker or correct a result, send ordinary input with a new `requestID`. New input can reopen a terminal Task while retaining its history and fixed Expert Squad. If a response is lost, repeat the original `requestID` and input to recover the same Message and ingress without reopening the Task. A changed input under the same ID returns a conflict.
+To continue after a blocker or correct a result, send ordinary input with a new `requestID`. The Task retains its history and fixed Expert Squad. Input accepted beyond a stop frontier runs after that stop settles. If a response is lost, repeat the original `requestID` and input to recover the same Message and ingress without appending a duplicate. A changed input under the same ID returns a conflict.
 
 ```typescript
 await client.task.cancel({
@@ -302,7 +301,7 @@ console.log(snapshot.data.status, snapshot.data.taskCounts)
 | ------------ | -------------------------------------------- |
 | `status`     | `running` or `inactive`.                     |
 | `taskCounts` | Total, running, and inactive counts.         |
-| `progress`   | Aggregate activity with the percent running. |
+| `activity` | Counts of total, running and inactive Tasks. |
 | `tasks`      | One `TaskStatusDetail` per Task.             |
 
 ## Download Mission Project

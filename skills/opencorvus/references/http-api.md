@@ -21,7 +21,7 @@ Send the exact project directory in `x-opencorvus-directory` for project-scoped 
 
 ## Create a Task
 
-Choose `productPillar` deliberately:
+Send `request`, `productPillar` and `promptProfile`. Select the exact installed Expert Squad ID before creation. Replace `base` in the example if needed. Choose the pillar for the work.
 
 - `code`: repository implementation, debugging, refactoring, or code review;
 - `work`: research, analysis, writing, and other knowledge artifacts.
@@ -33,6 +33,7 @@ curl --user opencorvus \
   -H "x-opencorvus-directory: $PROJECT_DIR" \
   -d '{
     "productPillar": "code",
+    "promptProfile": "base",
     "request": "Implement the requested change, verify it, and stop only when it is review-ready or genuinely blocked."
   }'
 ```
@@ -123,7 +124,7 @@ curl --user opencorvus \
 
 The response reports `wake_status` as `accepted` or `not_woken`, with a message explaining the result. Inspect that response and the refreshed Task state. Acceptance is not completion.
 
-A terminal Task can reopen on accepted ordinary follow-up input, retaining its history and fixed Expert Squad. Use the same message route for corrected requirements or to continue after resolving a blocker. A new Task is needed when the work requires a different Expert Squad.
+Ordinary follow-up continues the same Task, retaining its history and fixed Expert Squad. Use the same message route for corrected requirements or to continue after resolving a blocker. A new Task is needed when the work requires a different Expert Squad.
 
 ## Answer pending interactions
 

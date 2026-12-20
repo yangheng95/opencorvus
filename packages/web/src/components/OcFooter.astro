@@ -12,7 +12,7 @@ const copy = zh
       product: "产品",
       resources: "资源",
       community: "社区",
-      docs: "文档",
+      docs: "安装指南",
       market: "专家团",
       download: "下载",
       quickstart: "快速开始",
@@ -27,7 +27,7 @@ const copy = zh
       product: "Product",
       resources: "Resources",
       community: "Community",
-      docs: "Documentation",
+      docs: "Installation",
       market: "Expert Squads",
       download: "Download",
       quickstart: "Quickstart",
@@ -50,8 +50,8 @@ const columns = [
   {
     title: copy.resources,
     links: [
-      { label: copy.docs, href: publicPath(locale, "/start/quickstart/") },
-      { label: copy.quickstart, href: publicPath(locale, "/start/install/") },
+      { label: copy.docs, href: publicPath(locale, "/start/install/") },
+      { label: copy.quickstart, href: publicPath(locale, "/start/quickstart/") },
       { label: copy.cli, href: publicPath(locale, "/reference/cli/") },
       { label: zh ? "博客" : "Blog", href: publicPath(locale, "/blog/") },
       { label: copy.paper, href: publicPath(locale, "/blog/research/") },

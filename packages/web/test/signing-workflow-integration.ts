@@ -135,9 +135,8 @@ async function freezeRelease(root: string, candidate: string, script: string, co
   return releaseId
 }
 
-const temporary = await mkdtemp(
-  process.platform === "win32" ? path.join(path.parse(repositoryRoot).root, "ocsw-") : path.join(os.tmpdir(), "ocsw-"),
-)
+// Use the caller's writable temp directory on every host, including Windows.
+const temporary = await mkdtemp(path.join(os.tmpdir(), "ocsw-"))
 try {
   const workflow = await readFile(workflowPath, "utf8")
   const script = workflowRunBody(workflow, "Sign catalog and assemble content-addressed bundle", "openssl pkeyutl -sign")

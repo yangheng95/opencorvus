@@ -13,7 +13,7 @@ Do not substitute a different package-manager installation path.
 
 ## Build or doctor failure
 
-1. Record `bun --version`; the repository currently declares Bun `1.3.14`.
+1. Record `bun --version`; the repository currently declares Bun `1.4.3`.
 2. Run the exact failing build command again from the repository root.
 3. Run `doctor --json --refresh` for structured capability evidence.
 4. Fix the reported dependency or platform capability, then rerun `doctor` and the original acceptance command.
@@ -41,7 +41,7 @@ An HTTP `401` indicates missing or incorrect authentication. A connection refusa
 ## Project or Task request rejected
 
 1. Confirm `x-opencorvus-directory` is an absolute, existing directory visible to the server.
-2. Confirm the Task body contains `request` and exact `productPillar` value `code` or `work`.
+2. Confirm the Task body contains `request`, `productPillar` (`code` or `work`) and `promptProfile` with the exact installed Expert Squad ID.
 3. Capture `x-opencorvus-request-id` from the response when present.
 4. Read the response body before retrying.
 5. Query `/task/<task_id>` by the returned identity; never infer identity from a title or recent ordering.
@@ -51,7 +51,7 @@ An HTTP `401` indicates missing or incorrect authentication. A connection refusa
 1. Treat transport disconnect separately from Task state.
 2. Read `/task/<task_id>` and `/task/<task_id>/board`.
 3. Reconnect the SSE endpoint if the Task remains active.
-4. If the Task is terminal, inspect its completion decision and deliverable Artifacts rather than waiting for more events.
+4. When the Task is inactive, inspect the latest settlement and deliverable Artifacts.
 
 ## Task failed or appears stuck
 
@@ -59,7 +59,7 @@ An HTTP `401` indicates missing or incorrect authentication. A connection refusa
 2. Check for an unanswered permission or question interaction with `opencorvus question list` and `opencorvus permission list`, then answer it as documented in [interactions.md](interactions.md). A Task waiting on an operator decision is blocked, not stuck.
 3. Identify the direct failing tool, provider, session, or evidence dependency.
 4. Send precise follow-up input when the Task can continue with new information.
-5. After resolving the cause, send ordinary follow-up input through `/task/<task_id>/message` with `text` and `source`. Check the response and Task state; accepted input can reopen a terminal Task.
+5. After resolving the cause, send ordinary follow-up input through `/task/<task_id>/message` with `text` and `source`. Check the receipt and subsequent execution evidence for the same Task.
 
 Do not use database reset, repeated cancellation/restart, or an alternate project directory to hide the cause.
 

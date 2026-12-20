@@ -78,6 +78,7 @@ def test_inspect_eval_runs_registered_suite_and_both_scorers(
             BROWSECOMP.id,
             str(dataset),
             base_url="http://localhost:7878",
+            prompt_profile="base",
             project_dir="D:/bench",
         ),
         model=None,
@@ -122,6 +123,7 @@ def test_inspect_eval_preserves_unavailable_judge_as_unscored(
         opencorvus_suite(
             BROWSECOMP.id,
             str(dataset),
+            prompt_profile="base",
             project_dir="D:/bench",
         ),
         model=None,

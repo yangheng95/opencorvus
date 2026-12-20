@@ -152,17 +152,15 @@ Version generation remains an explicit preparation step through `bun run version
 
 ## Local Overlay Build
 
-Use:
+For a distributable desktop installer, run the native matrix row on each supported host from the repository root.
 
 ```bash
-bun run --cwd packages/overlay build
+bun run package:gui-installer-matrix
 ```
 
-This build is bound to `opencorvus` packaging:
+The matrix builds the release resources and backend, invokes `packages/overlay/script/build.ts` and validates the installers under `packages/overlay/dist-artifacts/<platform>/`.
 
-1. Builds the current-platform `opencorvus` binary
-2. Stages it into overlay Tauri resources
-3. Builds the overlay installer/bundle
+For frontend assets and the renderer surface check, run `bun run --cwd packages/overlay build`. For a local development host with the embedded server and no installer bundle, run `bun run build:overlay`.
 
 ## Required CI Guards
 

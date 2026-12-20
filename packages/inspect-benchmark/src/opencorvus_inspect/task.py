@@ -34,7 +34,7 @@ def opencorvus_benchmark(
     poll_seconds: float | str | None = None,
     init_git: bool | str | None = None,
 ) -> Task:
-    """Build an Inspect Task that evaluates OpenCorvus as the agent system."""
+    """Evaluate OpenCorvus. Set prompt_profile or OPENCORVUS_INSPECT_PROMPT_PROFILE."""
 
     return Task(
         dataset=json_dataset(dataset),
