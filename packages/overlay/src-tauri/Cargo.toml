@@ -1,6 +1,6 @@
 [package]
 name = "opencorvus-overlay"
-version = "0.2.4"
+version = "0.3.0-beta"
 edition = "2021"
 
 [build-dependencies]
