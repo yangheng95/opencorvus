@@ -37,7 +37,7 @@ export interface DecisionEntry {
 
 export interface DecisionLog {
   /** Append a decision entry. Safe to call concurrently. */
-  append(entry: { goalID?: string; phase: string; key: string; value: string; reason: string }): void
+  append(entry: { goalID?: string; phase: string; key: string; value: string; reason: string }): DecisionEntry
   /** Read all decisions for this task, ordered by creation time. */
   read(): DecisionEntry[]
 }
@@ -112,7 +112,7 @@ export function createDecisionLog(taskID: string): DecisionLog {
       const now = Date.now()
       const value = redactInlinePayloads(entry.value)
       const reason = redactInlinePayloads(entry.reason)
-      Database.use((db) =>
+      const row = Database.use((db) =>
         db
           .insert(DecisionLogTable)
           .values({
@@ -125,9 +125,10 @@ export function createDecisionLog(taskID: string): DecisionLog {
             reason,
             time_created: now,
           })
-          .run(),
+          .returning().get(),
       )
       log.info("decision logged", { taskID, key: entry.key, value, phase: entry.phase })
+      return rowToEntry(row)
     },
 
     read(): DecisionEntry[] {

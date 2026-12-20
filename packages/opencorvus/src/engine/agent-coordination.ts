@@ -1753,13 +1753,6 @@ function appendAgentCoordinationActionOutcome(
   return Database.immediateTransaction((db) => appendAgentCoordinationActionOutcomeInTransaction(db, input))
 }
 
-export function completeAgentCoordinationActionInTransaction(
-  db: Database.TxOrDb,
-  input: Omit<AppendAgentCoordinationActionOutcomeInput, "status" | "error">,
-): { row: AgentCoordinationActionRow; createdNow: boolean } {
-  return appendAgentCoordinationActionOutcomeInTransaction(db, { ...input, status: "completed" })
-}
-
 export async function completeAgentCoordinationAction(input: {
   taskID: string
   actionID: string

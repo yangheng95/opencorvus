@@ -40,6 +40,7 @@ function installPermissionRuntime(sessionID: string, runtime: SessionRuntimeCont
 }
 
 type ProjectedPermissionRuntimeInput = {
+  signal?: AbortSignal
   session: Session.Info
   request: Pick<PermissionAuthority.Request, "id" | "toolName">
   assistant: Message.Assistant
@@ -148,6 +149,8 @@ async function reconstructWorkerRuntime(input: ProjectedPermissionRuntimeInput &
     }
     const recoveredStageFactory = createRecoveredDispatchStageToolFactory({
       continuationRequestID: input.request.id,
+      sessionID: input.session.id,
+      signal: input.signal,
       payload,
       occurrenceBinding: stageBindings[0]!,
       historyParts: MessageStore.occurrenceToolParts({
@@ -194,6 +197,7 @@ async function reconstructWorkerRuntime(input: ProjectedPermissionRuntimeInput &
       const binding = payload.tools.stageMaterializers[toolID]
       if (binding) {
         return materializeBoundStageTool({
+          signal: input.signal,
           adapterID: payload.identity.dispatchAdapterID,
           toolName: toolID,
           binding,

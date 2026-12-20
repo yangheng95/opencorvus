@@ -782,6 +782,7 @@ export const RsiAssetFileEntrySchema = z
 export type RsiAssetFileEntry = z.infer<typeof RsiAssetFileEntrySchema>
 
 export const RsiAuditActionSchema = z.enum([
+  "cancel",
   "evolution_cycle",
   "skill_crystallize",
   "ablation_prune",

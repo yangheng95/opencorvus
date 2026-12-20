@@ -105,10 +105,9 @@ export namespace ArchitectAgent {
     packageRevision: PromptProfileResolver.ResolvedPackageRevision
   }
 
-  export async function coordinate(input: CoordinateInput): Promise<CoordinateResult | AgentCoordinationHandoffResult> {
-    const projection = projectArchitectInput(input)
+  export function createTurnOutputTools(taskID: string) {
     const eligiblePriorLocators = () => {
-      const current = resolveCurrentGoalGraphProjectionArtifactLocator(input.taskID)
+      const current = resolveCurrentGoalGraphProjectionArtifactLocator(taskID)
       return current ? [current] : []
     }
     const priorBySourceKey = new Map<
@@ -121,7 +120,7 @@ export namespace ArchitectAgent {
     let outputToolKit: ReturnType<typeof createArchitectOutputTools>
     outputToolKit = createArchitectOutputTools({
       selectedExistingGoals: (options, toolName) => {
-        const turn = assertArchitectOutputToolTurnIdentity({ taskID: input.taskID, toolName, options })
+        const turn = assertArchitectOutputToolTurnIdentity({ taskID: taskID, toolName, options })
         const frozenSourceKey = outputToolKit.selectedExistingGoalSourceKey()
         if (frozenSourceKey) return priorBySourceKey.get(frozenSourceKey)?.seed
         const sourceArtifactLocators = selectedArtifactLocatorsBeforePublication({
@@ -130,16 +129,23 @@ export namespace ArchitectAgent {
           toolPartID: turn.toolPartID,
         })
         const roles = resolveArchitectSelectedArtifactRoles({
-          taskID: input.taskID,
+          taskID: taskID,
           sourceArtifactLocators,
           eligiblePriorGoalGraphProjectionArtifactLocators: eligiblePriorLocators,
         })
         const role = roles.currentGoalGraphProjection
-        const seed = selectedCurrentGoalSeed({ taskID: input.taskID, roles })
+        const seed = selectedCurrentGoalSeed({ taskID: taskID, roles })
         if (role && seed) priorBySourceKey.set(seed.sourceKey, { role, seed })
         return seed
       },
     })
+
+    return { eligiblePriorLocators, priorBySourceKey, outputToolKit }
+  }
+
+  export async function coordinate(input: CoordinateInput): Promise<CoordinateResult | AgentCoordinationHandoffResult> {
+    const projection = projectArchitectInput(input)
+    const { eligiblePriorLocators, priorBySourceKey, outputToolKit } = createTurnOutputTools(input.taskID)
 
     const completeOutput = async (out: RunAgentSessionOutput<ArchitectCollector>): Promise<CoordinateResult> => {
       await input.onTurnCompleted?.({

@@ -112,6 +112,7 @@ const identity = Object.freeze({
 } as const)
 
 export async function materializeBoundStageTool(input: {
+  signal?: AbortSignal
   adapterID: AgentDispatchAdapterID
   toolName: string
   binding: StageToolMaterializerBinding
@@ -162,7 +163,7 @@ export async function materializeBoundStageTool(input: {
     case "build.merge-back":
       return (await import("@/build/merge-back-tool")).materializeBuildMergeBackTool(binding.input)
     case "integrity.run-command":
-      return (await import("@/integrity/acceptance-tools")).materializeIntegrityRunCommandTool(binding.input)
+      return (await import("@/integrity/acceptance-tools")).materializeIntegrityRunCommandTool(binding.input, input.signal)
     case "visual-qa.problem-dom-region":
       return (await import("@/visual-qa/output-tools")).materializeVisualQaProblemDomRegionTool(binding.input)
     case "frontend-design.capture-visual-evidence":

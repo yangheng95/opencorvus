@@ -66,9 +66,16 @@ export namespace SkillAttribution {
       const tools: string[] = JSON.parse(load.evidence_ref).required ?? []
       // For procedural guidance the load itself is the use. Only a later receipt can verify it.
       const uses = tools.length ? rows.filter((x) => x.seq > row.seq && tools.includes(x.tool)) : [row]
+      const pending = new Set(tools)
+      let completeAt = row.seq
+      for (const use of uses) {
+        if (use.ok && pending.delete(use.tool)) completeAt = use.seq
+      }
+      if (pending.size) continue
       for (const use of uses) {
         if (tools.length) use.bundle = load.bundle_oid
-        const check = rows.find((x) => x.seq > row.seq && x.seq >= use.seq && x.verification)
+        if (!use.ok) continue
+        const check = rows.find((x) => x.seq > row.seq && x.seq >= completeAt && x.seq >= use.seq && x.verification)
         if (check)
           links.push({
             bundle: load.bundle_oid,

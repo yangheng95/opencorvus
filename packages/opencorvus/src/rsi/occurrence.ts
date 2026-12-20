@@ -1,4 +1,6 @@
 import path from "node:path"
+import type { ToolOutcomePartData } from "@/session/session.sql"
+import { completedToolOutcomeOutputs } from "@/session/tool-outcome-facts"
 import { reviewJudgment } from "@/workbench/review-judgment"
 import { createHash } from "node:crypto"
 import { Database, sql } from "@/storage/db"
@@ -37,6 +39,10 @@ export function occurrenceID(x: RuntimeOccurrence) {
   return JSON.stringify([x.kind, x.projectID, ...key])
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
 function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number) {
   const rows = db.all<{
     seq: number
@@ -44,37 +50,52 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
     tool: string
     input: string
     directory: string
-    files: string | null
-    result: string
-    status: string
-    exit: number | null
-    verdict: string | null
+    id: string
+    data: string
   }>(sql`
- SELECT e.seq,e.ref_id part,json_extract(q.data,'$.tool') tool,json_extract(q.data,'$.input') input,
- s.directory,json_extract(o.data,'$.metadata.files') files,
- json_extract(o.data,'$.output') result,json_extract(o.data,'$.outcome') status,json_extract(o.data,'$.metadata.exit') exit,
- json_extract(o.data,'$.metadata.verdict') verdict
+ SELECT e.seq,e.ref_id part,json_extract(q.data,'$.tool') tool,q.data -> '$.input' input,
+ s.directory,o.id,o.data
  FROM session_event e JOIN tool_part_request q ON q.id=e.ref_id JOIN tool_part_outcome o ON o.request_part_id=q.id
  JOIN message m ON m.id=q.message_id AND m.session_id=e.session_id JOIN session s ON s.id=e.session_id
  WHERE e.session_id=${x.sessionID} AND e.kind='tool_result' AND e.seq BETWEEN ${from} AND ${through}
  AND (${x.kind}!='session' OR json_extract(m.data,'$.parentID')=${x.kind === "session" ? x.userMessageID : null})
  ORDER BY e.seq`)
-  return rows.map((r): Outcome => {
-    const input = r.input ? JSON.parse(r.input) : {}
+  const results = rows.map(({ id, data }) => ({ id, data: JSON.parse(data) as ToolOutcomePartData }))
+  const unavailable = new Set<string>()
+  const outputs = completedToolOutcomeOutputs(db, results, (id) => unavailable.add(id))
+  return rows.map((r, index): Outcome => {
+    // The JSON operator keeps even invalid argument strings quoted. Only
+    // structured requests can supply filesystem paths or verification facts.
+    const value: unknown = JSON.parse(r.input ?? "null")
+    const input = record(value) ? value : {}
+    const { outcome, metadata } = results[index]!.data
+    const workdir = input.workdir
     const target =
       r.tool === "bash"
-        ? JSON.stringify([path.relative(r.directory, path.resolve(r.directory, input.workdir ?? ".")), input.command])
+        ? JSON.stringify([
+            typeof workdir === "string" ? path.relative(r.directory, path.resolve(r.directory, workdir)) : "",
+            input.command,
+          ])
         : (r.input ?? "")
+    const patch = metadata?.files
     const affected: unknown[] =
       r.tool === "apply_patch"
-        ? JSON.parse(r.files ?? "[]").map((file: { filePath: string }) => file.filePath)
+        ? Array.isArray(patch)
+          ? patch.map((file) => (record(file) ? file.filePath : undefined))
+          : []
         : r.tool === "edit" || r.tool === "write"
           ? [input.filePath]
           : []
+    const valid =
+      record(value) &&
+      (r.tool !== "bash" || workdir === undefined || typeof workdir === "string") &&
+      (r.tool !== "apply_patch" || (Array.isArray(patch) && affected.every((file) => typeof file === "string")))
     const files = affected
       .filter((f): f is string => typeof f === "string")
       .map((file) => path.relative(r.directory, path.resolve(r.directory, file)).split(path.sep).join("/"))
-    const ok = r.status === "completed" && (r.exit === null || r.exit === 0)
+    const result = outputs.get(r.id)
+    const ok =
+      valid && !unavailable.has(r.id) && outcome === "completed" && (metadata?.exit == null || metadata.exit === 0)
     return {
       seq: r.seq,
       part: r.part,
@@ -82,10 +103,14 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
       target,
       files,
       ok,
-      result: r.result ? createHash("sha256").update(r.result).digest("hex") : "",
+      result: result ? createHash("sha256").update(result).digest("hex") : "",
       change: ok && ["write", "edit", "apply_patch"].includes(r.tool) ? "assistant" : undefined,
       verification:
-        r.exit === 0 || r.verdict === "pass" ? "accepted" : r.verdict === "needs_correction" ? "rejected" : undefined,
+        ok && (metadata?.exit === 0 || metadata?.verdict === "pass")
+          ? "accepted"
+          : metadata?.verdict === "needs_correction"
+            ? "rejected"
+            : undefined,
     }
   })
 }
@@ -307,6 +332,7 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
         terminal,
         evidenceAvailable: observed,
         artifactRevision: review?.artifactRevision,
+        failed: rows.filter((r) => !r.ok).map((r) => r.part),
         verified: rows.filter((r) => r.verification === "accepted").map((r) => r.part),
         links,
       },

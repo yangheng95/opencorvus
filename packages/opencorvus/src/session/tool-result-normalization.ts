@@ -37,6 +37,7 @@ export type CanonicalToolResult = {
   title: string
   metadata: Record<string, unknown>
   attachments?: unknown
+  publications?: unknown
   display?: unknown
   sources?: unknown
 }

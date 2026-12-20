@@ -71,6 +71,7 @@ export function completedToolOutcomeOutput(
 export function completedToolOutcomeOutputs(
   db: Database.TxOrDb,
   outcomes: readonly { id: string; data: ToolOutcomePartData }[],
+  onProjectionFailure?: (outcomeID: string, error: unknown) => void,
 ): Map<string, string> {
   const outputs = new Map<string, string>()
   if (outcomes.length === 0) return outputs
@@ -103,14 +104,20 @@ export function completedToolOutcomeOutputs(
   for (const entry of outcomes) {
     if (entry.data.outcome !== "completed") continue
     if (!("resultAttemptID" in entry.data) || !entry.data.resultAttemptID) continue
-    outputs.set(
-      entry.id,
-      resolveDurableOutcomeOutput(
-        storedByAttemptID.get(entry.data.resultAttemptID),
-        entry.data.resultAttemptID,
-        () => `Tool outcome Part ${entry.id}`,
-      ),
-    )
+    try {
+      outputs.set(
+        entry.id,
+        resolveDurableOutcomeOutput(
+          storedByAttemptID.get(entry.data.resultAttemptID),
+          entry.data.resultAttemptID,
+          () => `Tool outcome Part ${entry.id}`,
+        ),
+      )
+    } catch (error) {
+      // Authoritative readers stay strict. A terminal observer records the failed fact.
+      if (!onProjectionFailure) throw error
+      onProjectionFailure(entry.id, error)
+    }
   }
   return outputs
 }

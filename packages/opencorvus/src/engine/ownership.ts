@@ -101,14 +101,6 @@ export namespace Ownership {
     return error
   }
 
-  export function isObservationFailure(error: unknown): error is ObservationFailure {
-    return (
-      Worktree.ObservationError.isInstance(error) &&
-      "diagnosticPath" in error &&
-      typeof error.diagnosticPath === "string"
-    )
-  }
-
   export function observationFailure(input: {
     operation: string
     code: string

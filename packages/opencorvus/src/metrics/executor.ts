@@ -57,6 +57,7 @@ export interface MetricSubject {
 }
 
 export interface MetricExecutorContext {
+  signal?: AbortSignal
   /** Exact Artifact reader for the evaluator Task. */
   evidenceReader: Pick<EngineArtifactHost, "read">
   /** Immutable evidence publisher owned by the evaluator Task. */
@@ -105,6 +106,7 @@ export async function executeMetrics(
   input: ExecuteMetricsInput,
   context: MetricExecutorContext,
 ): Promise<ExecuteMetricsOutcome> {
+  context.signal?.throwIfAborted()
   const locators = ArtifactReadLocatorListSchema.parse(input.selected_evidence_locators)
   const selectedBatch = await readExactArtifactsSettled(context.evidenceReader, locators)
   const selectedEvidence = selectedBatch.reads.map(selectedEvidenceIdentity)
@@ -119,6 +121,7 @@ export async function executeMetrics(
   const currentResults = new Map<string, MetricResult>()
 
   for (const spec of orderMetricSpecsForEvaluation(readSpecsForTask(input.task_id))) {
+    context.signal?.throwIfAborted()
     let attempt: EvaluationAttempt
     if (selectionFailure) {
       attempt = unavailableAttempt("selected_evidence_unavailable", selectionFailure, {
@@ -132,11 +135,13 @@ export async function executeMetrics(
       try {
         attempt = await evaluateSpec(spec, input, context, selectedBatch.reads, currentResults)
       } catch (cause) {
+        context.signal?.throwIfAborted()
         const message = errorMessage(cause)
         log.warn("metric evaluator failed", { spec_id: spec.id, name: spec.name, error: message })
         attempt = unavailableAttempt("execution_failed", message, { error: message })
       }
     }
+    context.signal?.throwIfAborted()
     const evidenceRef = await publishAttempt({
       taskArtifacts: context.taskArtifacts,
       spec,
@@ -145,6 +150,7 @@ export async function executeMetrics(
       selectedEvidence,
       attempt,
     })
+    context.signal?.throwIfAborted()
     const identity = {
       metric_spec_id: spec.id,
       task_id: input.task_id,
@@ -272,6 +278,39 @@ function currentIterationDependencies(spec: MetricSpec): string[] {
   return []
 }
 
+/**
+ * Strict freeze-time validation for a baseline scorer graph: rejects unknown
+ * current-iteration scorer references and dependency cycles before insertion.
+ */
+export function validateMetricSpecGraph(specs: readonly MetricSpec[]): MetricSpec[] {
+  const byID = new Map(specs.map((spec) => [spec.id, spec]))
+  const dependencies = new Map(specs.map((spec) => [spec.id, currentIterationDependencies(spec)]))
+  for (const [id, refs] of dependencies)
+    for (const ref of refs) if (!byID.has(ref)) throw new Error(`Metric ${id} references unknown scorer ${ref}`)
+  const remaining = new Set(byID.keys())
+  const completed = new Set<string>()
+  const ordered: MetricSpec[] = []
+
+  while (remaining.size > 0) {
+    const ready = [...remaining]
+      .filter((id) => dependencies.get(id)!.every((dependencyID) => completed.has(dependencyID)))
+      .sort()
+    if (!ready.length) throw new Error(`Cyclic metric dependencies: ${[...remaining].sort().join(", ")}`)
+    for (const id of ready) {
+      ordered.push(byID.get(id)!)
+      remaining.delete(id)
+      completed.add(id)
+    }
+  }
+
+  return ordered
+}
+
+/**
+ * Evaluation-time ordering: honors every acyclic dependency and breaks any
+ * pre-existing legacy missing-reference or cyclic row deterministically so
+ * executeMetrics still records explicit unavailable evidence for each spec.
+ */
 export function orderMetricSpecsForEvaluation(specs: readonly MetricSpec[]): MetricSpec[] {
   const byID = new Map(specs.map((spec) => [spec.id, spec]))
   const remaining = new Set(byID.keys())
@@ -424,6 +463,7 @@ async function runShell(spec: MetricSpec, context: MetricExecutorContext, taskID
 }
 
 export interface JudgeRequest {
+  signal?: AbortSignal
   spec: MetricSpec
   criteria: string
   rubric: Array<{ score: number; label: string; anchor: string; passes: boolean }>
@@ -476,6 +516,7 @@ async function runJudge(
   let score: number | undefined
   try {
     for await (const event of context.judge({
+      signal: context.signal,
       spec,
       criteria: parsed.data.criteria,
       rubric: parsed.data.rubric,
@@ -501,6 +542,7 @@ async function runJudge(
       score = event.score
     }
   } catch (cause) {
+    context.signal?.throwIfAborted()
     const reasonCode =
       cause instanceof MetricJudgeInactivityError
         ? "inactivity_timeout"

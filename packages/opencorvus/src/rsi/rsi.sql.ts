@@ -12,20 +12,8 @@ export type RsiEvaluationStatus = "evaluated" | "unevaluated"
 export type RsiFrictionKind = import("./types").RsiFrictionKind
 export type RsiFrictionSeverity = "low" | "medium" | "high"
 export type RsiEvalBucket = import("./types").RsiEvalBucket
-export type RsiSkillOrigin = "crystallized" | "evolved" | "builtin_override" | "manual"
 export type RsiSkillLifecycle = "experimental" | "active" | "candidate_global" | "prune_candidate" | "archived"
-export type RsiAuditAction =
-  | "evolution_cycle"
-  | "skill_crystallize"
-  | "ablation_prune"
-  | "generation_commit"
-  | "generation_promote"
-  | "generation_rollback"
-  | "circuit_breaker_rollback"
-  | "policy_update"
-  | "asset_edit"
-  | "skill_action"
-  | "daemon_maintenance"
+export type RsiAuditAction = import("./types").RsiAuditAction
 export type RsiAuditActor = "user" | "daemon" | "fast_loop" | "circuit_breaker" | "system"
 export type RsiAuditStatus = "ok" | "staged" | "noop" | "rejected" | "error"
 

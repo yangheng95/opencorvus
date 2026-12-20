@@ -72,7 +72,7 @@ function parseJsonBlock(raw: string): unknown {
   return JSON.parse(body.slice(start, end + 1))
 }
 
-function buildStructuredSkillMarkdown(input: {
+export function buildStructuredSkillMarkdown(input: {
   skillName: string
   description: string
   triggerSignature: string
@@ -82,17 +82,10 @@ function buildStructuredSkillMarkdown(input: {
   markdownBody: string
   existingSkillMarkdown?: string
 }): string {
-  // Preserve existing validated frontmatter fields (required_tools, auto_detect, aliases, platforms, etc.) during refine!
-  let existingData: Record<string, unknown> = {}
-  if (input.existingSkillMarkdown) {
-    try {
-      const parsed = ConfigMarkdown.parseText(input.existingSkillMarkdown, `existing:${input.skillName}`)
-      if (parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)) {
-        existingData = { ...(parsed.data as Record<string, unknown>) }
-      }
-    } catch {}
-  }
-
+  const existingData = input.existingSkillMarkdown
+    ? ConfigMarkdown.parseText(input.existingSkillMarkdown, "existing:" + input.skillName).data
+    : {}
+  const detect = existingData.auto_detect
   const frontmatter: Record<string, unknown> = {
     ...existingData,
     name: input.skillName,
@@ -101,10 +94,9 @@ function buildStructuredSkillMarkdown(input: {
     ...(input.requestTextAny?.length
       ? {
           auto_detect: {
-            ...(typeof existingData.auto_detect === "object" && existingData.auto_detect
-              ? existingData.auto_detect
-              : {}),
+            ...detect,
             task_signals: {
+              ...detect?.task_signals,
               request_text_any: input.requestTextAny,
             },
           },

@@ -1,3 +1,4 @@
+import { ProviderLLM } from "@/provider/llm"
 import { afterAll, describe, expect, test } from "bun:test"
 import path from "node:path"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -5,7 +6,7 @@ import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { ProviderTransform } from "../src/provider/transform"
-import { Database, eq } from "../src/storage/db"
+import { Database, eq, sql } from "../src/storage/db"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { EngineMetricResultTable, EngineMetricSpecTable } from "../src/metrics/metrics.sql"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
@@ -134,7 +135,7 @@ describe("Metric scorer exact evidence runtime", () => {
       }) as MetricJudgeRuntimeDependencies["streamText"],
     }
     const runner = createMetricJudgeRunnerWithDependencies(
-      { taskID: "task-production-judge", sessionID: "session-production-judge" } as TaskToolExecutionScope,
+      { taskID: "task-production-judge", sessionID: "session-production-judge", owner: { agentID: "reviewer" } } as TaskToolExecutionScope,
       dependencies,
     )
     const events = []
@@ -157,6 +158,7 @@ describe("Metric scorer exact evidence runtime", () => {
     expect(streamInput).toMatchObject({
       model: language,
       abortSignal: expect.any(AbortSignal),
+      usageAttribution: { sessionID: "session-production-judge", agentID: "reviewer" },
       instructions: expect.stringContaining("Evaluate only the immutable data in the user message"),
       messages: [{ role: "user" }],
       providerOptions: { openai: { store: false } },
@@ -167,12 +169,77 @@ describe("Metric scorer exact evidence runtime", () => {
     ])
   })
 
+  test("the streaming judge writes provider usage for the issuing session and projected agent", async () => {
+    const sessionID = Identifier.ascending("session")
+    const runner = createMetricJudgeRunnerWithDependencies(
+      { taskID: "task-production-judge", sessionID, owner: { agentID: "evidence-reviewer" } } as TaskToolExecutionScope,
+      {
+        effectiveConfig: async () => ({}),
+        getModel: async () => streamingModelMetadata,
+        getProvider: (async () => ({ options: {} })) as MetricJudgeRuntimeDependencies["getProvider"],
+        getAuth: async () => undefined,
+        getLanguage: (async () =>
+          streamingTextModel(["Complete.\nFINAL_SCORE=1"])) as MetricJudgeRuntimeDependencies["getLanguage"],
+        wrapModel: ProviderLLM.wrapModel,
+        streamText,
+      },
+    )
+    const events = []
+    const request = judgeRequest()
+    request.spec.evaluator_config.inactivity_timeout_ms = 10_000
+    for await (const event of runner(request)) events.push(event)
+    expect(events.at(-1)).toEqual({ type: "result", score: 1 })
+    expect(
+      Database.use((db) =>
+        db.all(sql`SELECT agent_id,purpose,input_tokens,output_tokens
+      FROM provider_usage_event WHERE session_id=${sessionID}`),
+      ),
+    ).toEqual([{ agent_id: "evidence-reviewer", purpose: "metric-judge", input_tokens: 1, output_tokens: 1 }])
+  })
+
+  test("external cancellation reaches the live judge stream with its original reason", async () => {
+    const controller = new AbortController()
+    const started = Promise.withResolvers<AbortSignal>()
+    const runner = createMetricJudgeRunnerWithDependencies(
+      {
+        taskID: "task-production-judge",
+        sessionID: "session-production-judge",
+        owner: { agentID: "reviewer" },
+      } as TaskToolExecutionScope,
+      {
+        effectiveConfig: async () => ({}),
+        getModel: async () => streamingModelMetadata,
+        getProvider: (async () => ({ options: {} })) as MetricJudgeRuntimeDependencies["getProvider"],
+        getAuth: async () => undefined,
+        getLanguage: (async () => streamingTextModel([])) as MetricJudgeRuntimeDependencies["getLanguage"],
+        wrapModel: (model) => model,
+        streamText: ((input: { abortSignal: AbortSignal }) => ({
+          textStream: (async function* () {
+            started.resolve(input.abortSignal)
+            await new Promise<void>((resolve) =>
+              input.abortSignal.addEventListener("abort", () => resolve(), { once: true }),
+            )
+            throw new Error("provider closed")
+          })(),
+        })) as MetricJudgeRuntimeDependencies["streamText"],
+      },
+    )
+    const pending = runner(judgeRequest({ signal: controller.signal }))
+      [Symbol.asyncIterator]()
+      .next()
+    const active = await started.promise
+    const reason = new Error("Review cancelled by caller")
+    controller.abort(reason)
+    expect(active.reason).toBe(reason)
+    await expect(pending).rejects.toBe(reason)
+  })
+
   for (const oauth of [false, true])
     test(`streams an evidence-grounded judge result through SDK and ${oauth ? "OAuth" : "API"} provider options`, async () => {
       const language = streamingTextModel(["The immutable evidence satisfies the criterion.\n", "FINAL_SCORE=1"])
       const request = judgeRequest()
       const runner = createMetricJudgeRunnerWithDependencies(
-        { taskID: "task-production-judge", sessionID: "session-production-judge" } as TaskToolExecutionScope,
+        { taskID: "task-production-judge", sessionID: "session-production-judge", owner: { agentID: "reviewer" } } as TaskToolExecutionScope,
         {
           effectiveConfig: (async () => ({})) as MetricJudgeRuntimeDependencies["effectiveConfig"],
           getModel: async () => ({ ...streamingModelMetadata, options: { reasoningEffort: "low" } }),
@@ -228,7 +295,7 @@ describe("Metric scorer exact evidence runtime", () => {
       }) as MetricJudgeRuntimeDependencies["streamText"],
     }
     const runner = createMetricJudgeRunnerWithDependencies(
-      { taskID: "task-production-judge", sessionID: "session-production-judge" } as TaskToolExecutionScope,
+      { taskID: "task-production-judge", sessionID: "session-production-judge", owner: { agentID: "reviewer" } } as TaskToolExecutionScope,
       dependencies,
     )
     let outcome: unknown

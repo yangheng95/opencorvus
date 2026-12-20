@@ -1792,7 +1792,7 @@ export namespace PromptProfileResolver {
               }),
             },
           })
-        })
+        }, abort)
         const truncated = await Truncate.output(
           result.output,
           { sessionID: scope.sessionID, executionAuthority: executionAuthorityFromTaskToolScope(scope) },

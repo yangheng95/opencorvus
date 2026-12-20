@@ -88,6 +88,7 @@ export namespace Tool {
         observedRevisions?: { key: string; revision: string }[]
         attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
         sources?: Message.SourcePayload[]
+        publications?: import("@/interactive-artifact/schema").InteractiveArtifactRecord[]
         display?: Omit<Message.InteractiveArtifactPart, "id" | "sessionID" | "messageID" | "orderKey">[]
       }>
       formatValidationError?(error: z.ZodError): string

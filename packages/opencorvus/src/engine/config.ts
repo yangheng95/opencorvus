@@ -93,11 +93,6 @@ export namespace EngineConfig {
   export function fromAssistantConfig(user?: Config.Info["assistant"]): EngineConfigType {
     return merge(user)
   }
-
-  /** 同步获取硬编码默认值（不读取配置文件），用于模块初始化阶段无法 await 的场景 */
-  export function getDefaults(): EngineConfigType {
-    return { ...DEFAULTS }
-  }
 }
 
 // ═══════════════════════════════════════════════════════════════════

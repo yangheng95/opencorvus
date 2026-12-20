@@ -420,10 +420,9 @@ export namespace Workspace {
 
   async function removeOwned(
     input: { id: string; projectID: string },
-    projectDeletionAdmission?: ProjectDeletionRegistryAdmission,
   ): Promise<Info> {
     const existing = await WorkspaceLifecycle.get(input.projectID, input.id, "deleting")
-    if (existing) return reduceDelete(existing as DeleteEntry, projectDeletionAdmission)
+    if (existing) return reduceDelete(existing as DeleteEntry)
     const row = persisted(input.id, input.projectID)
     if (!row) throw new NotFoundError({ message: `Workspace not found: ${input.id}` })
     const projectOccurrence = Project.occurrence(input.projectID)
@@ -431,29 +430,21 @@ export namespace Workspace {
     const removal = await Worktree.captureManagedRemovalPlan({
       projectID: input.projectID,
       directory: row.config.directory,
-      authority: projectDeletionAdmission ? "project_delete" : "public",
-      releaseSandboxOwnership: !projectDeletionAdmission,
+      authority: "public",
+      releaseSandboxOwnership: true,
     })
     assertWorkspaceRemovalSandbox(row, removal)
     const entry = await WorkspaceLifecycle.recordDelete({
       workspace: row,
       projectGeneration: projectOccurrence.generation,
       removal,
-      ...(projectDeletionAdmission ? { projectDeletionAdmission } : {}),
     })
-    return reduceDelete(entry, projectDeletionAdmission)
+    return reduceDelete(entry)
   }
 
   export const remove = fn(z.object({ id: Identifier.schema("workspace"), projectID: Info.shape.projectID }), (input) =>
     removeOwned(input),
   )
-
-  export function removeForProjectDeletion(
-    input: { id: string; projectID: string },
-    admission: ProjectDeletionRegistryAdmission,
-  ): Promise<Info> {
-    return removeOwned(input, admission)
-  }
 
   export async function prepareDeleteForProjectDeletion(
     input: {

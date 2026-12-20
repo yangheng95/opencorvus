@@ -1,3 +1,4 @@
+import { prepareAcceptanceDelivery } from "../../src/work-artifact/packaged-acceptance"
 import { afterAll, expect, spyOn, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { execFile } from "node:child_process"
@@ -26,7 +27,7 @@ import { acquirePinnedRuntimeDownload } from "../../script/build-runtime-binarie
 import { assertNativeArchiveClosure, assertNativeArchiveEntry } from "../../../../script/package-native-binary"
 import { Process } from "../../src/util/process"
 import { requireWorkArtifactValidationAuthority } from "../../src/work-artifact/validation-authority"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { createWorkArtifactTools } from "../../src/tool/work-artifact"
 import { Tool } from "../../src/tool/tool"
 import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "../../src/prompt/fragments/interactive-artifact-guidance"
@@ -61,7 +62,7 @@ async function presentationWithPart(name: string, payload: string): Promise<Buff
 }
 
 test("canonical validation receipt authorizes a fresh delivery revalidation", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -246,7 +247,6 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
           time: { start: validationTime, end: validationTime + 1 },
         },
       })
-      await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: Date.now() } })
       expect(
         await requireWorkArtifactValidationAuthority({
           sessionID: session.id,
@@ -255,20 +255,36 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         }),
       ).toEqual({ payload: validated.validation_receipt_payload, sourceFilename: "复核会原件.pptx" })
 
-      const delivered = await tools.deliver.init().then((tool) =>
-        tool.execute(
-          {
-            profile: "office.presentation@1",
-            title: "Qualified presentation",
-            source_url: source.url,
-            validation_receipt_url: validated.validation_receipt.url,
-            validation_receipt_sha: validated.validation_receipt.sha,
-            slides: [{ slide: 1, title: "Qualified", markdown: "Freshly revalidated." }],
-          },
-          context,
-        ),
-      )
+      const receiptInput = {
+        title: "Qualified presentation",
+        source_url: source.url,
+        validation_receipt_url: validated.validation_receipt.url,
+        validation_receipt_sha: validated.validation_receipt.sha,
+      }
+      const { Database, sql } = await import("../../src/storage/db")
+      const beforeDelivery = () =>
+        Database.use((db) => db.all(sql`SELECT id FROM interactive_artifact WHERE message_id=${assistant.id}`))
+      const original = beforeDelivery()
+      for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
+        const timeout = new DOMException("Office delivery timed out", "TimeoutError")
+        await expect((await tools.deliver.init()).execute({ ...receiptInput, profile }, {
+          ...context, abort: AbortSignal.abort(timeout),
+        })).rejects.toBe(timeout)
+      }
+      const { delivered, completion: publication } = await prepareAcceptanceDelivery(tools.deliver, {
+        ...receiptInput, profile: "office.presentation@1",
+        slides: [{ slide: 1, title: "Qualified", markdown: "Freshly revalidated." }],
+      }, context)
       const deliveredOutput = JSON.parse(delivered.output)
+      const reason = new Error("Delivery cancelled")
+      await expect(
+        Session.persistCompletedToolResult({ ...publication, signal: AbortSignal.abort(reason) }),
+      ).rejects.toBe(reason)
+      expect(beforeDelivery()).toEqual(original)
+      await Session.persistCompletedToolResult(publication)
+      await Session.persistCompletedToolResult(publication)
+      expect(beforeDelivery()).toEqual([{ id: deliveredOutput.artifactID }])
+      await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: Date.now() } })
       expect(deliveredOutput.source).toMatchObject({ url: source.url, filename: "复核会原件.pptx" })
       expect(delivered.attachments?.[0]).toMatchObject({ url: source.url, filename: "复核会原件.pptx" })
       expect(await AttachmentStore.readReference(Instance.project.id, path.basename(source.url)))

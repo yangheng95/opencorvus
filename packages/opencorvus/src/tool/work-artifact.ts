@@ -1,5 +1,5 @@
 import stringify from "json-stringify-pretty-compact"
-import { publishInteractiveArtifact } from "@/interactive-artifact/persist"
+import { prepareInteractiveArtifact } from "@/interactive-artifact/persist"
 import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "@/prompt/fragments/interactive-artifact-guidance"
 import {
   AuthorWorkArtifactInput as AuthorPresentationInput,
@@ -248,6 +248,14 @@ export function createWorkArtifactTools(
     async execute(args, ctx) {
       const limits = WorkArtifactProfileRegistry.require(args.profile).limits
       const deadline = performance.now() + limits.wallClockMs
+      const assertActive = () => {
+        ctx.abort.throwIfAborted()
+        if (performance.now() >= deadline) throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
+      }
+      assertActive()
+      const publication = {
+        requestPartID: ctx.extra?.toolPartID, ordinal: 0, signal: ctx.abort, sessionID: ctx.sessionID, messageID: ctx.messageID,
+      }
       if (args.profile !== "office.presentation@1") {
         const checked = await prepareAuthorizedOfficeDeliverable({
           raw: args,
@@ -258,9 +266,9 @@ export function createWorkArtifactTools(
           dependencies,
           deadline,
         })
-        const artifact = await publishInteractiveArtifact({
-          sessionID: ctx.sessionID,
-          messageID: ctx.messageID,
+        assertActive()
+        const artifact = await prepareInteractiveArtifact({
+          ...publication,
           payload: {
             schemaVersion: "1",
             renderer: "file-preview@1",
@@ -269,8 +277,7 @@ export function createWorkArtifactTools(
             source: checked.preview,
           },
         })
-        if (ctx.abort.aborted || performance.now() > deadline)
-          throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
+        assertActive()
         return {
           title: checked.parsed.title,
           metadata: {
@@ -300,6 +307,7 @@ export function createWorkArtifactTools(
               filename: reference.filename,
             }),
           ),
+          publications: [artifact],
           display: [{ type: "interactive-artifact" as const, artifactID: artifact.id }],
         }
       }
@@ -312,16 +320,11 @@ export function createWorkArtifactTools(
         dependencies,
         deadline,
       })
-      if (ctx.abort.aborted || performance.now() > deadline) {
-        throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
-      }
+      assertActive()
       const runtime = await dependencies.runtimeIdentity()
-      if (ctx.abort.aborted || performance.now() > deadline) {
-        throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
-      }
-      const artifact = await publishInteractiveArtifact({
-        sessionID: ctx.sessionID,
-        messageID: ctx.messageID,
+      assertActive()
+      const artifact = await prepareInteractiveArtifact({
+        ...publication,
         payload: {
           schemaVersion: "1",
           renderer: "presentation@1",
@@ -337,9 +340,7 @@ export function createWorkArtifactTools(
           })),
         },
       })
-      if (ctx.abort.aborted || performance.now() > deadline) {
-        throw new Error(`Work Artifact operation exceeded ${limits.wallClockMs}ms`)
-      }
+      assertActive()
       return {
         title: checked.parsed.title,
         metadata: {
@@ -381,6 +382,7 @@ export function createWorkArtifactTools(
             filename: render.filename,
           })),
         ],
+        publications: [artifact],
         display: [{ type: "interactive-artifact" as const, artifactID: artifact.id }],
       }
     },

@@ -1,19 +1,14 @@
 import { Config } from "@/config/config"
 import { AgentRoleContract, type AgentRoleID } from "@/agent/role-contract"
-import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { nativeAgentPermissionProfiles } from "@/agent/native-agent-permissions"
 import { materializeNativeAgentDefinitions } from "@/agent/native-agent-materializer"
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { CapabilityRules } from "@/capability/rules"
-import PROMPT_CHAT from "@/agent/prompt/chat.txt"
-import PROMPT_CODING from "@/agent/prompt/coding.txt"
-import MISSION_CORE from "@/prompt/core/mission-core.txt"
 import { SOFTWARE_ENGINEERING_DISCIPLINE } from "@/prompt/fragments/software-engineering-discipline"
 import { TASK_REQUEST_SCOPE_GUIDANCE } from "@/prompt/fragments/task-request-scope"
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
-import { WORK_RUNTIME_PROMPT } from "@/work/harness"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
-import { EffectiveGenome } from "@/rsi/effective-genome"
+import { factoryPrompt, resolvePrompt } from "@/config/prompt-resolution"
 
 export type PrimaryAssistantID = Extract<AgentRoleID, "coding" | "chat" | "work" | "control" | "mission">
 
@@ -24,43 +19,46 @@ const CONTROL_RUNTIME_PROMPT = [
   "Call the available exact `panel_<action>` tool required by the current request directly; use `capability_search` only if that leaf is not already callable.",
 ].join("\n")
 
-const CODING_RUNTIME_PROMPT = [PROMPT_CODING, SOFTWARE_ENGINEERING_DISCIPLINE].join("\n\n")
-
-const CHAT_RUNTIME_PROMPT = [PROMPT_CHAT, SOFTWARE_ENGINEERING_DISCIPLINE].join("\n\n")
+const engineering = (text: string) => [text, SOFTWARE_ENGINEERING_DISCIPLINE].join("\n\n")
+const assets = {
+  coding: { path: "prompts/modes/coding.txt", compose: engineering },
+  chat: { path: "prompts/modes/chat.txt", compose: engineering },
+  work: { path: "prompts/modes/work.txt" },
+  control: { fixed: CONTROL_RUNTIME_PROMPT },
+  mission: {
+    path: "prompts/core/mission-core.txt",
+    compose: (text: string) => withParticipantMessageLanguage([text, TASK_REQUEST_SCOPE_GUIDANCE].join("\n\n")),
+  },
+}
 
 const UNIVERSAL_CORE_PRIMARY_IDS: ReadonlySet<PrimaryAssistantID> = new Set(["coding", "chat", "work"])
 
 const definitions: Record<PrimaryAssistantID, NativeAgentInfo> = {
   coding: {
     name: "coding",
-    prompt: CODING_RUNTIME_PROMPT,
     permission: undefined,
     options: {},
   },
   chat: {
     name: "chat",
-    prompt: CHAT_RUNTIME_PROMPT,
     permission: undefined,
     options: {},
     hidden: true,
   },
   work: {
     name: "work",
-    prompt: WORK_RUNTIME_PROMPT,
     permission: undefined,
     options: {},
     hidden: true,
   },
   control: {
     name: "control",
-    prompt: CONTROL_RUNTIME_PROMPT,
     permission: undefined,
     options: {},
     hidden: true,
   },
   mission: {
     name: "mission",
-    prompt: withParticipantMessageLanguage([MISSION_CORE, TASK_REQUEST_SCOPE_GUIDANCE].join("\n\n")),
     permission: undefined,
     steps: 1000,
     options: {},
@@ -85,48 +83,35 @@ type PrimaryAssistantState = Partial<Record<PrimaryAssistantID, NativeAgentInfo>
 
 async function buildState(config: Config.Info): Promise<PrimaryAssistantState> {
   const permissions = nativeAgentPermissionProfiles(config)
-  const codingPrompt = [
-    EffectiveGenome.resolvePrompt("prompts/modes/coding.txt"),
-    SOFTWARE_ENGINEERING_DISCIPLINE,
-  ].join("\n\n")
-  const chatPrompt = [
-    EffectiveGenome.resolvePrompt("prompts/modes/chat.txt"),
-    SOFTWARE_ENGINEERING_DISCIPLINE,
-  ].join("\n\n")
-  const workPrompt = EffectiveGenome.resolvePrompt("prompts/modes/work.txt")
-  const missionPrompt = withParticipantMessageLanguage(
-    [EffectiveGenome.resolvePrompt("prompts/core/mission-core.txt"), TASK_REQUEST_SCOPE_GUIDANCE].join(
-      "\n\n",
-    ),
-  )
   const configuredDefinitions: Record<PrimaryAssistantID, NativeAgentInfo> = {
     ...definitions,
     coding: {
       ...definitions.coding,
-      prompt: codingPrompt,
+      ...PrimaryAssistantRegistry.prompt("coding", config).runtime,
       permission: permissions.nonDesign(CapabilityRules.fromConfig({ question: "allow", webfetch: "allow" })),
     },
     chat: {
       ...definitions.chat,
-      prompt: chatPrompt,
+      ...PrimaryAssistantRegistry.prompt("chat", config).runtime,
       permission: permissions.nonDesign(
         CapabilityRules.fromConfig({ question: "allow", webfetch: "allow", panel: "allow" }),
       ),
     },
     work: {
       ...definitions.work,
-      prompt: workPrompt,
+      ...PrimaryAssistantRegistry.prompt("work", config).runtime,
       permission: permissions.nonDesign(
         CapabilityRules.fromConfig({ question: "allow", webfetch: "allow", panel: "allow" }),
       ),
     },
     control: {
       ...definitions.control,
+      ...PrimaryAssistantRegistry.prompt("control", config).runtime,
       permission: permissions.nonDesign(CapabilityRules.fromConfig({ panel: "allow" })),
     },
     mission: {
       ...definitions.mission,
-      prompt: missionPrompt,
+      ...PrimaryAssistantRegistry.prompt("mission", config).runtime,
       permission: permissions.nonDesign(
         CapabilityRules.fromConfig({
           bash: "allow",
@@ -186,7 +171,11 @@ export namespace PrimaryAssistantRegistry {
   }
 
   export function nativeDefaultPrompt(id: PrimaryAssistantID): string {
-    return definitions[id].prompt ?? ""
+    return factoryPrompt(assets[id])
+  }
+
+  export function prompt(id: PrimaryAssistantID, config: Config.Info) {
+    return resolvePrompt(config, id, assets[id])
   }
 
   export function reset() {

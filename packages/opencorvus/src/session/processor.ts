@@ -962,6 +962,7 @@ export namespace SessionProcessor {
         toolCallId: string
         input?: unknown
         output: CanonicalToolResult
+        signal?: AbortSignal
       },
       onPartCreated: (partID: string) => void = () => {},
       toolDef?: object,
@@ -994,6 +995,8 @@ export namespace SessionProcessor {
             time: Message.completedToolTime(toolStartTime(match)),
             attachments: Array.isArray(attachments) ? attachments : undefined,
           } },
+          publications: value.output.publications,
+          signal: value.signal ?? input.abort,
           display: Array.isArray(display) ? display : undefined,
           sources: Array.isArray(sources) ? sources : undefined,
         })
@@ -1161,8 +1164,10 @@ export namespace SessionProcessor {
         toolCallID: string
         toolInput: unknown
         output: CanonicalToolResult
+        signal?: AbortSignal
       }) {
         return completeToolPart({
+          signal: input.signal,
           toolCallId: input.toolCallID,
           input: input.toolInput,
           output: input.output,
@@ -2174,6 +2179,7 @@ export namespace SessionProcessor {
                             {
                               toolCallId: value.toolCallId,
                               input: value.input,
+                              signal: run.signal,
                               output,
                             },
                             (partID) => trackCreatedPart(run.attempt, partID),
@@ -2529,6 +2535,7 @@ export namespace SessionProcessor {
                             toolCallId: call.toolCallId,
                             input: call.input,
                             output: { ...output, metadata: persistedMetadata },
+                            signal: batchMonitor.signal,
                           },
                           (partID) => trackCreatedPart(lastAttemptNumber, partID),
                           toolDef,

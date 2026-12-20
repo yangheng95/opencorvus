@@ -16,17 +16,10 @@ export function materializeNativeAgentDefinitions(input: {
   for (const key of Object.keys(input.definitions)) {
     const value: Config.NativeAgentOverride | undefined = input.config.agent?.[key as keyof NonNullable<Config.Info["agent"]>]
     if (!value) continue
-    const role = AgentRoleContract.get(key)
     const item = result[key]
     if (!item) throw new Error(`Native agent override ${key} has no fixed registry definition`)
     if ("model" in value && value.model) item.model = parseModelReference(value.model)
     item.variant = value.variant ?? item.variant
-    const promptConfigMode = role.promptConfigMode
-    if (promptConfigMode === "append" && value.prompt !== undefined) {
-      throw new Error(`config.agent.${key}.prompt is invalid for append-mode agents; use prompt_append`)
-    }
-    if (promptConfigMode === "override") item.prompt = value.prompt ?? item.prompt
-    if (promptConfigMode === "append") item.promptAppend = value.prompt_append ?? item.promptAppend
     item.description = value.description ?? item.description
     item.temperature = value.temperature ?? item.temperature
     item.topP = value.top_p ?? item.topP

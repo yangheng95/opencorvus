@@ -1,9 +1,6 @@
 import {
-  ArtifactReadLocatorInputListSchema,
-  ArtifactReadLocatorListSchema,
   EvidenceLocatorInputListSchema,
   EvidenceLocatorListSchema,
-  type ArtifactReadLocator,
   type EvidenceLocator,
   type EvidenceLocatorInput,
 } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -207,22 +204,6 @@ export async function resolveTaskEvidenceLocators(input: {
     }
   }
   return assertTaskEvidenceLocators({ taskID: input.taskID, evidenceLocators: completed })
-}
-
-/**
- * The Artifact-only projection of {@link resolveTaskEvidenceLocators}, for
- * surfaces whose locators are already narrowed to readable Artifacts.
- */
-export async function resolveTaskArtifactReadLocators(input: {
-  taskID: string
-  locators: unknown
-}): Promise<ArtifactReadLocator[]> {
-  const parsed = ArtifactReadLocatorInputListSchema.parse(input.locators)
-  const resolved = await resolveTaskEvidenceLocators({
-    taskID: input.taskID,
-    evidenceLocators: parsed,
-  })
-  return ArtifactReadLocatorListSchema.parse(resolved)
 }
 
 /**

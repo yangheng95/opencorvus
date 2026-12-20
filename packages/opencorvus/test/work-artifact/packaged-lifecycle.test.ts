@@ -1,3 +1,4 @@
+import { prepareAcceptanceDelivery } from "../../src/work-artifact/packaged-acceptance"
 import { afterAll, expect, test } from "bun:test"
 import { TextWriter, Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { createHash } from "node:crypto"
@@ -17,7 +18,7 @@ import { prepareWorkArtifactRuntimeEnvironment, type WorkArtifactPresentationDep
 import { WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, WorkArtifactTargetPackageManifestSchema, verifyWorkArtifactTargetPackageManifest } from "../../src/work-artifact/runtime/package-manifest"
 import { officeCliRuntime, parseWorkArtifactRuntimeLock, WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH } from "../../src/work-artifact/runtime/runtime-lock"
 import { requireWorkArtifactValidationAuthority } from "../../src/work-artifact/validation-authority"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const packageRoot = process.env.OPENCORVUS_WORK_ARTIFACT_PACKAGE_ROOT
 const packagedTest = packageRoot ? test : test.skip
@@ -63,7 +64,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       })
     },
   }
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -261,7 +262,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         state: { status: "completed", input: { profile: "office.presentation@1", source_url: source.url }, output: validated.output,
           title: validated.title, metadata: { truncated: false }, time: { start: now, end: now + 1 } },
       })
-      const delivered = await tools.deliver.init().then((tool) => tool.execute({
+      const { delivered, completion } = await prepareAcceptanceDelivery(tools.deliver, {
         profile: "office.presentation@1", title: "Packaged qualification", source_url: source.url,
         validation_receipt_url: validation.validation_receipt.url,
         validation_receipt_sha: validation.validation_receipt.sha,
@@ -270,7 +271,8 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
           { slide: 2, title: "Plain notes page", markdown: "An empty speaker-notes value." },
           { slide: 3, title: "Chinese notes page", markdown: "Actual native speaker notes." },
         ],
-      }, context))
+      }, context)
+      await Session.persistCompletedToolResult(completion)
       await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: Date.now() }, finish: "tool-calls" })
       expect({ authored: source.filename, delivered: JSON.parse(delivered.output).source.filename }).toEqual({
         authored: "演示资格验证.pptx", delivered: "演示资格验证.pptx",

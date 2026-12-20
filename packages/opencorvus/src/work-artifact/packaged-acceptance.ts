@@ -4,6 +4,8 @@ import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { requireRuntimePackage } from "../runtime/package-require"
 import { Session } from "../session"
+import { Message } from "../session/message"
+import { stampSessionToolParts } from "../tool/dispatcher"
 import { AttachmentStore } from "../storage/attachment-store"
 import { Tool } from "../tool/tool"
 import { createWorkArtifactTools } from "../tool/work-artifact"
@@ -14,6 +16,37 @@ const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution
 
 function conditionalAggregate(operation: "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX", equals: string, end_row: number) {
   return { formula: { function: operation, column: 2, start_row: 2, end_row, where: { column: 1, equals } } }
+}
+
+/** Exercise the same request identity and completion transaction as a live Tool invocation. */
+export async function prepareAcceptanceDelivery(
+  deliver: ReturnType<typeof createWorkArtifactTools>["deliver"],
+  args: Tool.InferParameters<typeof deliver>,
+  context: Tool.Context,
+) {
+  const { sessionID, messageID } = context
+  const id = Identifier.ascending("part")
+  const callID = "delivery-" + id
+  const request = { type: "tool" as const, tool: deliver.id, sessionID, messageID, id, callID }
+  const start = Date.now()
+  await Session.updatePart({ ...request, state: { status: "running", input: args, time: { start } } })
+  const delivered = await (await deliver.init()).execute(args, {
+    ...context, callID, extra: { ...context.extra, toolPartID: id },
+  })
+  const completion = {
+    tool: {
+      ...request,
+      state: {
+        status: "completed" as const, input: args, time: Message.completedToolTime(start),
+        title: delivered.title, output: delivered.output, metadata: delivered.metadata,
+        attachments: stampSessionToolParts(delivered.attachments, context)?.map((file) => Message.FilePart.parse(file)),
+      },
+    },
+    signal: context.abort,
+    publications: delivered.publications,
+    display: stampSessionToolParts(delivered.display, context),
+  }
+  return { delivered, completion }
 }
 
 export async function runPackagedWorkArtifactAcceptance(input: {
@@ -605,18 +638,18 @@ export async function runPackagedWorkArtifactAcceptance(input: {
     validation_receipt_url: validation.validation_receipt.url,
     validation_receipt_sha: validation.validation_receipt.sha,
   }
-  const delivered = await tools.deliver.init().then((tool) =>
-    tool.execute(
-      input.profile === "office.presentation@1"
-        ? {
-            ...deliveryReceipt,
-            profile: input.profile,
-            slides: [{ slide: 1, title: "Packaged qualification", markdown: "Compiled package acceptance." }],
-          }
-        : { ...deliveryReceipt, profile: input.profile },
-      context,
-    ),
+  const { delivered, completion } = await prepareAcceptanceDelivery(
+    tools.deliver,
+    input.profile === "office.presentation@1"
+      ? {
+          ...deliveryReceipt,
+          profile: input.profile,
+          slides: [{ slide: 1, title: "Packaged qualification", markdown: "Compiled package acceptance." }],
+        }
+      : { ...deliveryReceipt, profile: input.profile },
+    context,
   )
+  const committed = await Session.persistCompletedToolResult(completion)
   await Session.updateMessage({
     ...assistant,
     time: { ...assistant.time, completed: Date.now() },
@@ -631,7 +664,7 @@ export async function runPackagedWorkArtifactAcceptance(input: {
     source_sha: source.sha,
     receipt_sha: receiptDigest,
     delivered_sha: deliveredSource.sha,
-    display: delivered.display?.[0]?.type,
+    display: committed.parts.find((part) => part.type === "interactive-artifact")?.type,
     content: inspection.content,
   }
 }

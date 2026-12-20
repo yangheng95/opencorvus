@@ -170,18 +170,29 @@
   - `packages/overlay` 8 组聚焦非 UI 单测全部通过（Astra 另跑全套 15 组共 120 pass, 0 fail）。
   - **真实页面有头视觉验收**（Node.js Playwright `headless: false`，1480×920@2x，隔离服务 `/ui/`，覆盖 `en-US` Light 与 `zh-CN` Dark 全部受影响面板：`Explorer`、`Terminal`、`Evolution`、`General`、`Memory & Context`、`Browser & Desktop`、`MCP Connections`）：11 张截图全部由主代理 `read_file` 人工视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。
 
-### Wave 15 验收记录（2026-12-20）
+### Wave 15 验收记录（2026-12-20，提交 `c4286771f`）
 
-- **交付范围（`packages/overlay/src-tauri/**`、`packages/transport-protocol/**` 与 Overlay 原生桥接服务/非 UI 测试，不含任何 `.tsx`/`.html` 界面变更）**：
+- **交付范围（50 个文件：`packages/overlay/src-tauri/**`、`packages/transport-protocol/**` 与 Overlay 原生桥接服务/非 UI 测试，不含任何 `.tsx`/`.html` 界面变更）**：
   - **统一受管后端生命周期结果 `ManagedServerOutcome`（`R3H-P2-08`）**：引入结构化 `ManagedServerOutcome`（`External` / `Ready(OverlayServerInfo)` / `Failed(ManagedStartupFailure)`）；`overlay_server_info` 转为纯只读状态查询，首次启动、重试、手动重启、托盘重启与更新失败恢复统一进入同一串行生命周期执行器。
   - **单源 `devtools` 编译特性投影（`R3H-P2-09`）**：由 Rust `contracts::DEVTOOLS_ENABLED = cfg!(feature = "devtools")` 导出唯一事实，同步驱动 macOS 原生菜单与前端 `host-transport.ts`。
   - **跨语言参数对齐与强类型 `NativeResultMap`（`R3H-P2-10` + `R3H-P2-11`）**：统一 `surfaceID`（≤160 合法字符集）、编辑器 `u32` 行列边界与列依赖行校验、通知 `tag` 宿主能力；建立按 `NativeCommand["kind"]` 索引的强类型 `NativeResultMap` 与运行时解码器，Rust 17 种序列化回执双端解码 **34/34 一致**。
   - **`preferredProjectEditor` v3 无损迁移退役（`R3H-P2-12`）**：浏览器端 `overlay-settings-storage.ts` 升级至 IndexedDB v3，Rust 端 `settings.rs` 对历史磁盘配置移除 `preferredProjectEditor` 后经严格 `deny_unknown_fields` 校验并原子写回，完整保留 `projectEditor` 与其余用户偏好。
   - **原生菜单/托盘/启动文案双语化（`R3H-P2-13`）**：`contracts::NativeLocale` + `menus.rs` 支持 `en-US`/`zh-CN` 全量本地化（完整保留 21 个动作标识与快捷键），前端持久化语言后调用 `menu.refresh` 同步刷新。
-  - **`main.rs` L0–L6 19 模块无环拆分（`R3H-P2-14`）**：原 8,734 行 `main.rs` 精简为 **255 行** 纯装配入口，按 L0（`contracts`/`paths`/`platform/`）→ L1（`settings`/`window`/`os`/`preview/`/`icons`/`notification`/`process_http`/`payload`/`occurrence`）→ L2（`supervisor`/`handoff`/`menus`）→ L3（`lifecycle`）→ L4（`update`）→ L5（`commands`）→ L6（`main`）无环拆分，独立保留 `integration_tests.rs`；删除已迁入 `platform/` 的旧 `macos_webview_keyboard.rs`。
+  - **`main.rs` L0–L6 19 模块无环拆分（`R3H-P2-14`）**：原 8,734 行 `main.rs` 精简为 **255 行** 纯装配入口，按 L0（`contracts`/`paths`/`platform/`）→ L1（`settings`/`window`/`os`/`preview/`/`icons`/`notification`/`process_http`/`payload`/`occurrence`）→ L2（`supervisor`/`handoff`/`menus`）→ L3（`lifecycle`）→ L4（`update`）→ L5（`commands`）→ L6（`main`）无环拆分，独立保留 `integration_tests.rs`；将 `macos_webview_keyboard.rs` 无损迁入 `platform/`（`R100`）。
 - **主代理独立复核与验证证据**：
   - `cargo check --manifest-path packages/overlay/src-tauri/Cargo.toml`（默认 `devtools`）与 `--no-default-features`：均零警告、零错误通过。
   - `cargo test --manifest-path packages/overlay/src-tauri/Cargo.toml`（默认 `devtools`）与 `--no-default-features`：均 **90 passed, 0 failed**。
   - `bun run --cwd packages/transport-protocol typecheck` & `bun test packages/transport-protocol/test/{contract,server-base-url}.test.ts`：**70 passed, 0 failed**（1,285 断言）。
   - `bun run --cwd packages/overlay typecheck`、`bun run --cwd packages/overlay build`（含 `check:renderer-surface`）及 8 组受影响非 UI 单测：**60 passed, 0 failed**（222 断言）。
   - **交付边界说明**：macOS 原生菜单已完成代码、双语动作/快捷键与 Rust 单测契约验收，当前验收宿主机为 Windows，尚未在 macOS 实机目检。
+
+### Wave 12 验收记录（2026-12-20）
+
+- **交付范围（60 个 `packages/opencorvus` 文件：新增 4 个 `src/config/prompt-resolution.ts`、`test/wave12-{rsi,artifacts-cleanup,stage-metrics}.test.ts`，修改 55 个，删除 1 个死文件 `src/engine/internal-git-commit-subject.ts` + 本方案；零数据库 schema 变更）**：
+  - **RSI 主事务与项目生命周期加固（`R3E-P1-01`, `R3E-P1-02`, `R3E-P1-10`, `R3E-P1-11`, `R3E-P2-01`～`03`）**：`rsi/occurrence.ts` 安全解析异常工具参数与 `files` 元数据、复用 `completedToolOutcomeOutputs` 批量恢复权限回执型工具输出；`project/delete.ts` 与 `rsi/{operation-store,recovery}.ts` 在项目删除事务结算未完成 RSI 操作并过滤全局自动演化容量、回收失去指针的孤立操作；新增 `config/prompt-resolution.ts` 统一 `prompt-catalog.ts`/`session/system.ts` 基因组覆盖解析并保留显式 `core_header: ""`；`rsi/skill-crystallizer.ts` 精炼保留既有嵌套 `auto_detect`、`rsi/skill-attribution.ts` 要求全部必要工具验证通过、新增 `cancel` 审计动作类型。
+  - **Office/交互产物单事务原子提交（`R3E-P1-05`）**：`interactive-artifact/persist.ts` 事务外校验并基于 `(requestPartID, ordinal)` 派生确定性发布身份，`tool/work-artifact.ts`/`tool/publish-interactive-artifact.ts`/`session/index.ts` 在取消/超时检查后于 `Session.persistCompletedToolResult()` 同一 `Database.immediateTransaction` 内原子插入产物、展示分片与工具结果（同载荷幂等重放、异载荷报 `InteractiveArtifactConflictError`），零 schema 迁移。
+  - **专家阶段恢复工厂、视觉区域隔离、Metrics 原子冻结与删除残留闭环（`R3E-P1-03`, `R3E-P1-04`, `R3E-P1-07`～`09`, `R3E-P2-04`～`08` + 9 处死符号）**：补齐 `agent/dispatch-stage-tool-factory.ts` 全部专家阶段收集器及 `frontend_design` `read_attachment`；`frontend-design/visual-region-binding-tool.ts` 按任务与调用隔离裁剪/清单并原子写入；统一 `frontend-design/output-tools.ts` 草稿与最终分析；`requirements/output-tools.ts` 决策入库成功后写入收集器；`tool/metric-evaluation-host.ts` 与 `metrics/store.ts` 预分配逻辑→物理映射并在单事务内原子冻结整套评分器；`tool/metric-judge-runner.ts` 与 `metrics/executor.ts` 透传 `AbortSignal` 与 `usageAttribution`；`task-api/index.ts`/`storage/attachment-store.ts`/`snapshot/checkpoint.ts` 闭环运行时释放、复合扩展名与暂存清理、检查点删除残留；清理 Slice E 全部 9 处零引用死符号并删除 `engine/internal-git-commit-subject.ts`。
+  - **主代理独立复核捕获并修复的回归缺陷**：独立运行全量未过滤 `test/metrics-evidence-runtime.test.ts` 时捕获 `orderMetricSpecsForEvaluation` 在执行期对历史异常/循环指标直接抛错导致 `publishes measured and unavailable attempts` 用例失败；主代理在 `metrics/executor.ts` 与 `tool/metric-evaluation-host.ts` 将冻结期严格校验抽离为 `validateMetricSpecGraph`（由 `ensureFrozenScorers` 强制拦截未知引用与环），保留 `orderMetricSpecsForEvaluation` 执行期容错排序以产出明确 `unavailable` 证据，重跑全量未过滤用例 10/10 通过。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
+  - `test/wave12-rsi.test.ts`（7/7）、`test/wave12-artifacts-cleanup.test.ts`（3/3）、`test/wave12-stage-metrics.test.ts`（6/6）、全量未过滤 `test/metrics-evidence-runtime.test.ts`（10/10）及 `test/work-artifact/qualification.test.ts` 的 `canonical validation receipt authorizes a fresh delivery revalidation`（1/1）：全部通过，零失败。

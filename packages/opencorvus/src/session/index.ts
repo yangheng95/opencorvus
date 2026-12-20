@@ -37,7 +37,8 @@ import { Log } from "../util/log"
 import { Message } from "./message"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
-import { copyMessageInteractiveArtifactsInTransaction } from "@/interactive-artifact/persist"
+import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
+import { copyMessageInteractiveArtifactsInTransaction, insertInteractiveArtifactInTransaction, interactivePublicationID } from "@/interactive-artifact/persist"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { settleCompletedReply,assistantAcceptsInputSql, isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -55,7 +56,6 @@ import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
-import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
@@ -1972,7 +1972,6 @@ export namespace Session {
           FileTime.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID, directory).catch(() => undefined)
           await PersistentShellRegistry.disposeSession(sessionID, "session deleted", directory).catch(() => undefined)
-          await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
           void dispatchLifecycleHook({
             name: "session.end",
             projectDir: directory,
@@ -3158,11 +3157,30 @@ export namespace Session {
     tool: Message.ToolPart
     display?: readonly unknown[]
     sources?: readonly unknown[]
+    publications?: unknown
+    signal?: AbortSignal
     expectedResultAttemptID?: string
   }): Promise<{ tool: Message.ToolPart; parts: Message.Part[] }> {
     const tool = Message.ToolPart.parse(input.tool)
     if (tool.state.status !== "completed") throw new HostProcessingFaultError("Completed Tool result required")
-    const display = (input.display ?? []).map((candidate) => Message.InteractiveArtifactPart.parse(candidate))
+    const publications =
+      input.publications === undefined ? [] : z.array(InteractiveArtifactRecord).parse(input.publications)
+    if (publications.length) input.signal?.throwIfAborted()
+    const display = (input.display ?? []).map((candidate, index) => {
+      const part = Message.InteractiveArtifactPart.parse(candidate)
+      const record = publications[index]
+      if (!record) return part
+      if (
+        record.sessionID !== tool.sessionID ||
+        record.messageID !== tool.messageID ||
+        record.id !== interactivePublicationID(tool.id, index) ||
+        part.artifactID !== record.id
+      )
+        throw new HostProcessingFaultError(`Interactive publication does not match Tool request ${tool.id}`)
+      return { ...part, id: Identifier.deterministic("part", `interactive-display\0${record.id}`) }
+    })
+    if (publications.length && publications.length !== display.length)
+      throw new HostProcessingFaultError(`Interactive publication count does not match Tool request ${tool.id}`)
     const sources = (input.sources ?? []).map((source) => Message.SourcePayload.parse(source))
     for (const part of display) {
       if (part.sessionID !== tool.sessionID || part.messageID !== tool.messageID) {
@@ -3173,6 +3191,7 @@ export namespace Session {
       }
     }
     return Database.immediateTransaction((db) => {
+      if (publications.length) input.signal?.throwIfAborted()
       if (input.expectedResultAttemptID !== undefined) {
         const receipt = completedToolExecutionResult(db, tool)
         if (receipt?.attemptID !== input.expectedResultAttemptID) {
@@ -3185,6 +3204,7 @@ export namespace Session {
           return { tool: projectToolPartInTransaction(db, request)!, parts: [] }
         }
       }
+      for (const record of publications) insertInteractiveArtifactInTransaction(db, record)
       const completed = updatePartRow(tool, { publish: true }, db).outputPart as Message.ToolPart
       const parts: Message.Part[] = []
       for (const part of display) {

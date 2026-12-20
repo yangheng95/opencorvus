@@ -1,3 +1,5 @@
+import { readSessionGenomePin } from "@/rsi/session-pin"
+import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -181,7 +183,9 @@ export const ConfigRoutes = lazy(() =>
         if (!query.sessionID) return c.json(await PromptCatalog.list())
         await assertActiveProjectSession(query.sessionID)
         const config = await EffectiveConfig.effective({ sessionID: query.sessionID })
-        return c.json(await PromptCatalog.list({ config }))
+        const pin = readSessionGenomePin(query.sessionID)
+        const list = () => PromptCatalog.list({ config })
+        return c.json(await (pin ? GenomeTreeCache.providePin(pin, list) : list()))
       },
     )
     .get(

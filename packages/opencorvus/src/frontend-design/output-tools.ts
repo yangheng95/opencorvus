@@ -750,42 +750,15 @@ async function frontendDesignFactStatus(
     processIdentity: Readonly<{ taskID: string; cwd: string }>
   },
 ): Promise<string> {
-  const missing = frontendDraftMissingActions(collector)
+  const { missing, status, error } = await analyzeFrontendDesignSnapshot({ ...options, collector })
   const draft = collector.draft
-  let status = missing.length > 0 ? "incomplete" : "snapshot_shape_complete"
-  const diagnostics: string[] = []
-  if (missing.length === 0 && draft.frontend_project?.role === "visual_baseline_input") {
-    try {
-      const parsed = FrontendDesignDraftSchema.parse(normalizeFrontendDesignDraft(draft))
-      const design = normalizeFrontendDesignPayload(FrontendDesignPayloadSchema.parse(parsed), collector.mode)
-      assertVisualEvidenceAuthority(design, collector.mode)
-      const quality = await inspectVisualBaselineQualityForSnapshot(design, {
-        artifactRoot: options.artifactRoot,
-        artifactRootRelative: options.artifactRootRelative,
-        requireArtifactVerification: true,
-        processIdentity: options.processIdentity,
-      })
-      if (quality.status !== "high_fidelity_evidence_reported") {
-        status = "visual_evidence_missing_or_inconsistent"
-        if (quality.diagnostic) diagnostics.push(formatVisualEvidenceDiagnostic(quality.diagnostic))
-      }
-    } catch (err) {
-      status = "snapshot_validation_findings"
-      diagnostics.push(err instanceof Error ? err.message : String(err))
-    }
-  }
   const lines = [
     `FRONTEND_DESIGN_FACT_STATUS: ${status}`,
     `registered: template_items=${draft.frontend_template_sections?.length ?? 0}, design_directions=${draft.design_directions?.length ?? 0}, selected_direction=${draft.selected_design_direction_id || ""}, anti_slop_review=${draft.anti_slop_review?.length ?? 0}, competitor_evidence=${draft.competitor_reference_evidence?.length ?? 0}, fillable_items=${draft.fillable_module_items?.length ?? 0}, component_reuse=${draft.component_reuse_plan?.length ?? 0}, material_items=${draft.material_inventory_items?.length ?? 0}, quality_items=${draft.quality_project_items?.length ?? 0}, visual_items=${draft.visual_consistency_items?.length ?? 0}, data_items=${draft.ui_data_contract_items?.length ?? 0}, phase_outcomes=${draft.implementation_phase_outcomes?.length ?? 0}, visual_evidence=${draft.visual_validation_evidence?.length ?? 0}, visual_region_bindings=${draft.visual_region_bindings?.length ?? 0}, iteration_notes=${draft.template_iteration_notes?.length ?? 0}`,
   ]
-  if (collector.semantic_error) lines.push(`last_validation_error: ${collector.semantic_error}`)
-  for (const diagnostic of diagnostics) lines.push(`visual_evidence_error: ${diagnostic}`)
+  if (error) lines.push(`validation_error: ${error}`)
   if (missing.length > 0) {
     lines.push("next_required_update_calls:", markdownList(missing))
-  } else if (status === "visual_evidence_missing_or_inconsistent") {
-    lines.push(
-      "next: repair the visual-html-skeleton, then recapture it with capture_frontend_visual_evidence.",
-    )
   } else if (status === "snapshot_validation_findings") {
     lines.push("next: correct the invalid frontend result fragment named above.")
   } else {
@@ -818,19 +791,24 @@ function assertVisualEvidenceAuthority(design: FrontendDesignPayload, mode: Fron
   }
 }
 
-async function snapshotFrontendDesignFacts(input: {
+async function analyzeFrontendDesignSnapshot(input: {
   collector: FrontendDesignCollector
   artifactRoot: string
   artifactRootRelative?: string
   workspaceRoot: string
   mode: FrontendDesignMode
   processIdentity: Readonly<{ taskID: string; cwd: string }>
-}): Promise<FrontendDesignPayload | undefined> {
+}) {
   const missing = frontendDraftMissingActions(input.collector)
-  if (missing.length > 0) {
-    input.collector.semantic_error = `frontend template fragments are incomplete: ${missing.join("; ")}`
-    return undefined
+  const result = (
+    status: "incomplete" | "snapshot_validation_findings" | "complete",
+    error?: string,
+    design?: FrontendDesignPayload,
+  ) => {
+    input.collector.semantic_error = error
+    return { missing, status, error, design }
   }
+  if (missing.length) return result("incomplete", `frontend template fragments are incomplete: ${missing.join("; ")}`)
 
   let design: FrontendDesignPayload
   try {
@@ -842,11 +820,6 @@ async function snapshotFrontendDesignFacts(input: {
       }),
       input.mode,
     )
-  } catch (err) {
-    input.collector.semantic_error = err instanceof Error ? err.message : String(err)
-    return undefined
-  }
-  try {
     assertVisualEvidenceAuthority(design, input.mode)
     await inspectFrontendDesignSnapshot(design, {
       artifactRoot: input.artifactRoot,
@@ -856,15 +829,12 @@ async function snapshotFrontendDesignFacts(input: {
       processIdentity: input.processIdentity,
     })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    input.collector.semantic_error = msg
-    return design
+    return result("snapshot_validation_findings", err instanceof Error ? err.message : String(err))
   }
   if (design.frontend_project.role === "visual_baseline_input") {
     artifactValidatedVisualDesigns.add(design)
   }
-  input.collector.semantic_error = undefined
-  return design
+  return result("complete", undefined, design)
 }
 
 async function inspectFrontendDesignSnapshot(
@@ -911,6 +881,9 @@ async function inspectFrontendDesignSnapshot(
         "report a real implementation_target scaffold or role=blocked with the missing implementation/screenshot evidence.",
     )
   }
+  if (design.final_acceptance_mode === "visual_baseline_allowed" && design.frontend_project.role !== "visual_baseline_input") {
+    throw new Error("visual_baseline_allowed requires frontend_project.role=visual_baseline_input and rendered review evidence.")
+  }
   const normalizedProjectRoot = normalizeProjectRootForReport(design.frontend_project.project_root)
   if (
     design.frontend_project.role === "implementation_target" &&
@@ -931,7 +904,7 @@ async function inspectFrontendDesignSnapshot(
     )
   }
   if (design.frontend_project.role === "visual_baseline_input") {
-      const quality = await inspectVisualBaselineQualityForSnapshot(design, {
+    const quality = await inspectVisualBaselineQualityForSnapshot(design, {
       ...options,
       requireArtifactVerification: true,
     })
@@ -2371,11 +2344,8 @@ export function createFrontendDesignOutputTools(
         semantic_error: collector.semantic_error,
       }
     },
-    missingActions() {
-      return frontendDraftMissingActions(collector)
-    },
     async snapshotCurrent() {
-      return snapshotFrontendDesignFacts({
+      return analyzeFrontendDesignSnapshot({
         collector,
         artifactRoot,
         artifactRootRelative,

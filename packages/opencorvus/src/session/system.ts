@@ -15,7 +15,7 @@ import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
-import { EffectiveGenome } from "@/rsi/effective-genome"
+import { resolveCoreHeader } from "@/config/prompt-resolution"
 import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import type { ResolvedSkillSurface } from "@/skill/surface"
@@ -249,18 +249,19 @@ export namespace SystemPrompt {
     ].join("\n")
   }
 
-  function promptConfig(sessionID?:string){
-    return ProjectInstanceContext.tryUse()?EffectiveConfig.effective(sessionID?{sessionID}:undefined):Config.getGlobal()
+  function promptConfig(sessionID?: string) {
+    return ProjectInstanceContext.tryUse()
+      ? EffectiveConfig.effective(sessionID ? { sessionID } : undefined)
+      : Config.getGlobal()
   }
 
   /** Resolve the core system prompt string, respecting config.prompt.core_header override and active Harness Genome. */
   export async function instructions(): Promise<string> {
-    return (await promptConfig()).prompt?.["core_header"] ?? EffectiveGenome.resolvePrompt("prompts/system.txt")
+    return resolveCoreHeader(await promptConfig()).effective_prompt
   }
 
   export async function provider(model: Provider.Model, opts?: { sessionID?: string }) {
-    const config=await promptConfig(opts?.sessionID)
-    const override=config.prompt?.["core_header"]
+    const config = await promptConfig(opts?.sessionID)
     const pin = opts?.sessionID
       ? ensureSessionGenomePin({
           sessionID: opts.sessionID,
@@ -271,15 +272,15 @@ export namespace SystemPrompt {
           configRevision: canonicalWireSha256("rsi-config", config),
         })
       : undefined
-    if (override) return [override]
     return [
-      EffectiveGenome.resolvePrompt("prompts/system.txt", {
+      resolveCoreHeader(config, {
         sessionID: opts?.sessionID,
         providerID: model.providerID,
-        modelID: model.id, apiModelID: model.api.id,
-          catalogFamily: model.family,
+        modelID: model.id,
+        apiModelID: model.api.id,
+        catalogFamily: model.family,
         pin,
-      }),
+      }).effective_prompt,
     ]
   }
 

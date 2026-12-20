@@ -1,3 +1,5 @@
+import { Instance } from "@/project/instance"
+import { DispatchAdapterInputSchemas } from "./dispatch-adapter-input"
 import type { Tool as AITool } from "ai"
 import type { WorkerTurnDescriptor } from "./worker-turn-descriptor"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -38,6 +40,8 @@ export function compareDispatchStageCollectorHistory(
 
 export function createRecoveredDispatchStageToolFactory(input: {
   continuationRequestID: string
+  sessionID?: string
+  signal?: AbortSignal
   payload: WorkerTurnDescriptor.Payload
   occurrenceBinding: DispatchStageOccurrenceBindingV2
   historyParts: readonly Message.Part[]
@@ -104,18 +108,31 @@ export function createRecoveredDispatchStageToolFactory(input: {
     )
     .sort(compareDispatchStageCollectorHistory)
 
-  const replayCollectorHistory = async (resolve: (toolID: string) => AITool | undefined | Promise<AITool | undefined>) => {
+  const replayCollectorHistory = async (
+    resolve: (toolID: string) => AITool | undefined | Promise<AITool | undefined>,
+  ) => {
     for (const part of collectorHistory) {
       const exact = await resolve(part.tool)
       const execute = exact?.execute
       if (!execute) {
         return recoveryAuthorityError(`Dispatch-stage collector ${adapterID}:${part.tool} has no reducer execution.`)
       }
+      input.signal?.throwIfAborted()
       const replayed = await execute(part.state.input, {
+        ...(adapterID === "architect" && {
+          opencorvus: {
+            projectID: Instance.project.id,
+            sessionID: part.sessionID,
+            messageID: part.messageID,
+            toolPartID: part.id,
+            toolCallID: part.callID,
+            providerName: part.tool,
+          },
+        }),
         toolCallId: part.callID,
         messages: [],
         context: {},
-        abortSignal: new AbortController().signal,
+        abortSignal: input.signal,
       })
       const output = normalizeToolResult(replayed)
       if (output.output !== rawToolResultOutput(part.state.output, part.state.metadata)) {
@@ -132,11 +149,7 @@ export function createRecoveredDispatchStageToolFactory(input: {
       return recoveryAuthorityError(`Dispatch-stage collector ${adapterID}:${toolID} has no occurrence binding.`)
     }
     const expectedOwner = `dispatch-stage:${adapterID}`
-    if (
-      binding.ref.kind !== "tool" ||
-      binding.ref.owner_ref !== expectedOwner ||
-      binding.ref.local_ref !== toolID
-    ) {
+    if (binding.ref.kind !== "tool" || binding.ref.owner_ref !== expectedOwner || binding.ref.local_ref !== toolID) {
       recoveryAuthorityError(
         `Dispatch-stage collector ${adapterID}:${toolID} has mismatched ref ${CapabilityRefCodec.encode(binding.ref)}.`,
       )
@@ -160,8 +173,42 @@ export function createRecoveredDispatchStageToolFactory(input: {
   const effectfulInput = (toolID: string): Record<string, unknown> | undefined =>
     input.payload.tools.stageMaterializers[toolID]?.input
 
+  const { taskID } = input.payload.lifecycle
+  const lineage = async () => {
+    const dispatchID = input.payload.dispatchTurn?.current_dispatch_id
+    if (!dispatchID) return
+    const { findDispatchLineageByDispatchID } = await import("@/engine/dispatch-lineage")
+    const row = findDispatchLineageByDispatchID({ taskID, dispatchID })?.payload
+    if (
+      !row ||
+      (input.sessionID && row.child_session_id !== input.sessionID) ||
+      row.target_agent_id !== input.payload.identity.agentID ||
+      row.projected_worker_identity.dispatchAdapterID !== adapterID
+    )
+      return recoveryAuthorityError(`Dispatch-stage ${adapterID} no longer owns dispatch ${dispatchID}.`)
+    return row
+  }
+
   const createCollector = async () => {
+    input.signal?.throwIfAborted()
     switch (adapterID) {
+      case "architect":
+        return (await import("@/architect/agent")).ArchitectAgent.createTurnOutputTools(taskID).outputToolKit
+      case "analyze_intent":
+        return (await import("@/intent-analysis/output-tools")).createIntentOutputTools()
+      case "fact_check":
+        return (await import("@/fact-check/tools")).createFactCheckOutputTools()
+      case "workload_analysis":
+        return (await import("@/goal-workload-analyst/output-tools")).createGoalWorkloadOutputTools({
+          knownGoalIDs: input.payload.dispatchTurn?.delivery_slice_revision_ids ?? [],
+        })
+      case "frontend_research":
+      case "deep_research": {
+        const row = adapterID === "frontend_research" ? await lineage() : undefined
+        const expectedWebpageSourceUrl =
+          row && DispatchAdapterInputSchemas.frontend_research.parse(row.adapter_input).source_urls[0]
+        return (await import("@/research/output-tools")).createResearchOutputTools({ expectedWebpageSourceUrl })
+      }
       case "requirements": {
         const { createRequirementsOutputToolFactory } = await import("@/requirements/output-tools")
         return createRequirementsOutputToolFactory({ taskID: input.payload.lifecycle.taskID })
@@ -169,8 +216,8 @@ export function createRecoveredDispatchStageToolFactory(input: {
       case "frontend_design": {
         const options = effectfulInput("capture_frontend_visual_evidence")
         if (!options) return
-        const { createFrontendDesignOutputTools } = await import("@/frontend-design/output-tools")
-        return createFrontendDesignOutputTools(options as Parameters<typeof createFrontendDesignOutputTools>[0])
+        const { createFrontendDesignToolKit } = await import("@/frontend-design/agent")
+        return createFrontendDesignToolKit(options as Parameters<typeof createFrontendDesignToolKit>[0])
       }
       case "visual_qa": {
         const options = effectfulInput("register_visual_qa_problem_dom_region")
@@ -180,7 +227,22 @@ export function createRecoveredDispatchStageToolFactory(input: {
       }
       case "integrity": {
         const team = await import("@/integrity/team-agent")
+        const { completeArtifactReadLocatorsForSession } = await import("./artifact-read-facts")
+        const { projectIntegrityPromptFacts } = await import("@/integrity/fact-projection")
+        const row = await lineage()
+        const args = row && DispatchAdapterInputSchemas.integrity.parse(row.adapter_input)
+        const sessionID = row?.child_session_id ?? input.sessionID
+        const factRefs = () => ({
+          taskID,
+          instruction: args?.reason ?? "Review the selected Integrity facts.",
+          goalIDs: args?.goal_ids ?? [],
+          attachmentRefs: args?.attachment_refs ?? [],
+          artifactLocators: sessionID ? completeArtifactReadLocatorsForSession(sessionID) : [],
+        })
         return team.createSingleSessionIntegrityToolKit({
+          factRefs,
+          requirements: () => projectIntegrityPromptFacts(factRefs()).requirements,
+          signal: input.signal,
           agentID: input.payload.identity.agentID,
           collector: team.emptyConsensusCollector(),
         })
@@ -204,24 +266,20 @@ export function createRecoveredDispatchStageToolFactory(input: {
 
   const materializeProjectedRuntimeExact = async (toolID: string): Promise<AITool | undefined> => {
     if (adapterID === "frontend_design") {
-      const output = await (await collector())?.materializeExact(toolID)
-      if (output) return output
-      const visualRegion = (
-        await import("@/frontend-design/visual-region-binding-tool")
-      ).createVisualRegionBindingPackageToolFactory({ taskID: input.payload.lifecycle.taskID })
-      return visualRegion.materializeExact(toolID)
+      return (await collector())?.materializeExact(toolID)
     }
     if (adapterID === "visual_qa") {
       return (await import("@/visual-qa/agent")).createVisualQaEvidenceToolExact(toolID, {
         agentID: input.payload.identity.agentID,
-        taskID: input.payload.lifecycle.taskID,
+        taskID,
+        signal: input.signal,
       })
     }
     if (adapterID === "frontend_research") {
       return (await import("@/research/agent")).createResearchWebpageEvidenceToolExact(
         toolID,
         input.payload.identity.agentID,
-        { taskID: input.payload.lifecycle.taskID },
+        { taskID, signal: input.signal },
       )
     }
     return undefined

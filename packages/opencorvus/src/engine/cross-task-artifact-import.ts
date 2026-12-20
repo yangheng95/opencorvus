@@ -279,21 +279,6 @@ export function resolveCrossTaskArtifactSources(input: {
   })
 }
 
-function assertCrossTaskArtifactDeliveryAuthority(input: {
-  sourceTaskID: string
-  locator: ArtifactReadLocator
-}): CrossTaskArtifactSourceAuthority {
-  requireTask(input.sourceTaskID)
-  const observation = currentTaskObservationAnchor(input.sourceTaskID)
-  if (!observation.settled) {
-    throw new CrossTaskArtifactDeliveryAuthorityError(input.sourceTaskID, input.locator, [])
-  }
-  return {
-    kind: "task_artifact",
-    observation,
-  }
-}
-
 function assertCrossTaskArtifactSourceAuthorityCurrent(
   db: Database.TxOrDb,
   item: Readonly<{
@@ -531,23 +516,6 @@ async function prepareResolvedCrossTaskArtifactImports(input: {
     )
   }
   return Object.freeze(prepared)
-}
-
-export async function prepareCrossTaskArtifactImports(input: {
-  imports: readonly CrossTaskArtifactImport[]
-  projectID: string
-  targetProjectDirectory: string
-  targetTaskID: string
-  importer: CrossTaskArtifactImporter
-}): Promise<readonly PreparedCrossTaskArtifactImport[]> {
-  const imports = normalizedImportSet(input.imports).map((item) => ({
-    ...item,
-    sourceAuthority: assertCrossTaskArtifactDeliveryAuthority({
-      sourceTaskID: item.source_task_id,
-      locator: item.locator,
-    }),
-  }))
-  return prepareResolvedCrossTaskArtifactImports({ ...input, imports })
 }
 
 export async function prepareCrossTaskArtifactSourceImports(input: {

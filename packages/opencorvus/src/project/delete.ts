@@ -1,3 +1,5 @@
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { RsiOperationStore } from "@/rsi/operation-store"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -328,8 +330,8 @@ function deleteProjectRows(
   projectID: string,
   taskIDs: string[],
   workspaceDeletionOccurrenceIDs: readonly string[],
-): void {
-  Database.immediateTransaction((db) => {
+): string[] {
+  return Database.immediateTransaction((db) => {
     const fence = db
       .select()
       .from(ProjectMaintenanceFenceTable)
@@ -372,6 +374,7 @@ function deleteProjectRows(
       throw new Error(`Project ${projectID} still owns unsettled Workspace children`)
     }
     Workspace.assertProjectDeletionFrontiers(db, projectID, workspaceDeletionOccurrenceIDs)
+    RsiOperationStore.settleUnavailableScopes(db, projectID)
     deleteDecisionLogsForTasks(taskIDs, db)
     deleteProjectNotes({ projectID }, db)
     expireProjectPermissionGrantsInTransaction({
@@ -384,9 +387,16 @@ function deleteProjectRows(
     // Project: some immutable Session-owned facts also carry a direct Project
     // foreign key, and their delete guards reject the Project cascade while
     // the owning Session still exists.
+    const sessionIDs = db
+      .select({ id: SessionTable.id })
+      .from(SessionTable)
+      .where(eq(SessionTable.project_id, projectID))
+      .all()
+      .map((row) => row.id)
     db.delete(EngineTaskTable).where(eq(EngineTaskTable.project_id, projectID)).run()
     db.delete(SessionTable).where(eq(SessionTable.project_id, projectID)).run()
     db.delete(ProjectTable).where(eq(ProjectTable.id, admission.projectID)).run()
+    return sessionIDs
   })
 }
 
@@ -405,6 +415,7 @@ export async function deleteProject(
     directories: projectDeletionInstanceDirectories(currentProject),
   })
   let taskIDs: string[] = []
+  let deletedSessionIDs: string[] = []
   let cleanupPlan: ProjectDeletionCleanupPlan | undefined
   let directoryAdmissions: ProjectDeletionDirectoryAdmissions | undefined
   let workspaceDeletionOccurrenceIDs: string[] = []
@@ -465,7 +476,7 @@ export async function deleteProject(
     }
     await beforeProjectDeletionDatabaseCommit?.({ projectID, taskIDs: finalTaskIDs })
     stage = "database-commit"
-    deleteProjectRows(registryAdmission, projectID, finalTaskIDs, workspaceDeletionOccurrenceIDs)
+    deletedSessionIDs = deleteProjectRows(registryAdmission, projectID, finalTaskIDs, workspaceDeletionOccurrenceIDs)
     committed = true
   } catch (error) {
     if (committed) throw error
@@ -527,6 +538,7 @@ export async function deleteProject(
 
   const residue = cleanupPlan ? await cleanupCommittedProjectDeletion(cleanupPlan, { directoryAdmissions }) : []
 
+  residue.push(...await FileCheckpoints.clearDeletedSessions(deletedSessionIDs))
   return ProjectDeleteResult.parse({
     ok: true,
     status: residue.length > 0 ? "committed_with_residue" : "committed",

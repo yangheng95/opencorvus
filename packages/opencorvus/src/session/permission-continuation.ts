@@ -59,6 +59,7 @@ export type PermissionContinuationDependencies = {
     onSuccess: (output: unknown) => void
   }) => { name: string; owner: ProviderToolNameOwner; tool: AITool } | undefined
   prepareProjectedPermissionRuntime: (input: {
+    signal: AbortSignal
     session: Session.Info
     request: PermissionAuthority.Request
     assistant: Message.Assistant
@@ -110,7 +111,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       throw new Error(`Permission continuation ${request.id} parent ${assistant.parentID} is not a user message`)
     }
     const config = await EffectiveConfig.effective({ sessionID: request.sessionID })
-    const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, assistant })
+    const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, signal: abort, assistant })
     await using recovered = await runtime.reconstruct?.(config)
     const continuationRuntimeContract = recovered?.contract ?? runtime.contract
     using _runtimeUse = SessionRuntimeContractStore.claimOperation(
@@ -231,6 +232,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       toolCallID: request.toolCallID,
       toolInput: toolPart.state.input,
       output: normalizeToolResult(raw),
+      signal: call.signal,
     })
     if (assistant.structured !== undefined && assistant.time.completed === undefined) {
       await Session.updateMessage(assistant)
@@ -330,7 +332,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         if (settled.status !== "waiting") PermissionAuthority.retireMessageContinuations(request)
         if (recoveredAny && !primaryFailure && settled.status === "completed" && settled.disposition === "continue") {
           // A detached projected turn belongs to its Task owner. No Tool remains to reconstruct.
-          const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, assistant: settled.info })
+          const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, signal: abort, assistant: settled.info })
           if (!runtime.reconstruct) {
             // The first reply can resolve while the loop is delivering a
             // queued turn. Its own finalizer now owns the prompt generation.

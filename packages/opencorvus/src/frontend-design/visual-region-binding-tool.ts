@@ -1,3 +1,5 @@
+import { Filesystem } from "@/util/filesystem"
+import { Identifier } from "@/id/id"
 import { tool } from "ai"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 import fs from "node:fs/promises"
@@ -37,7 +39,9 @@ const VisualRegionBindingInputSchema = z.object({
     .string()
     .min(1)
     .optional()
-    .describe("VisualRegionBinding manifest output path. Defaults to docs/visual-region-binding.json."),
+    .describe(
+      "VisualRegionBinding manifest output path. Defaults to the isolated invocation directory. Set an explicit project path to export.",
+    ),
   packageName: z
     .string()
     .min(1)
@@ -84,154 +88,169 @@ type MaterializedVisualRegionAtlasImage = {
   height?: number
 }
 
+type VisualInvocation = { sessionID: string; toolPartID: string }
+
+function visualInvocation(options: unknown): VisualInvocation {
+  const meta = (options as { opencorvus?: Partial<VisualInvocation> })?.opencorvus
+  if (!meta?.sessionID || !meta.toolPartID) throw new Error("Visual regions require a Session and Tool request Part")
+  return { sessionID: meta.sessionID, toolPartID: meta.toolPartID }
+}
+
+function invocationDirectory(input: VisualInvocation) {
+  return Identifier.deterministic("part", JSON.stringify(["visual-regions", input.sessionID, input.toolPartID]))
+}
+
 export function createVisualRegionBindingPackageToolFactory(input: {
   taskID?: string
   onToolEvent?: (event: FrontendVisualRegionBindingToolEvent) => void | Promise<void>
   onToolMaterialized?: (toolID: string) => void
 }) {
   const toolFactories = {
-    create_visual_region_coordinate_atlas: () => tool({
-      description:
-        "Create a screenshot coordinate atlas from a real full-page source PNG before authoring VisualRegionBinding bboxes. " +
-        "Writes an overview plus vertical band images with absolute x/y grid labels, returns those PNGs as visible tool attachments, and writes an atlas manifest. " +
-        "Use the attached atlas images as the visual source for bbox decisions; DOM parent boxes and guessed section containers are not authoritative region cuts.",
-      inputSchema: VisualRegionCoordinateAtlasInputSchema,
-      execute: async (params) => {
-        await input.onToolEvent?.({
-          name: "create_visual_region_coordinate_atlas",
-          status: "started",
-          details: { sourceImagePath: params.sourceImagePath },
-        })
-        try {
-          const result = await materializeVisualRegionCoordinateAtlas({
-            ...params,
-            taskID: input.taskID,
-          })
+    create_visual_region_coordinate_atlas: () =>
+      tool({
+        description:
+          "Create a screenshot coordinate atlas from a real full-page source PNG before authoring VisualRegionBinding bboxes. " +
+          "Writes an overview plus vertical band images with absolute x/y grid labels, returns those PNGs as visible tool attachments, and writes an atlas manifest. " +
+          "Use the attached atlas images as the visual source for bbox decisions; DOM parent boxes and guessed section containers are not authoritative region cuts.",
+        inputSchema: VisualRegionCoordinateAtlasInputSchema,
+        execute: async (params, options) => {
           await input.onToolEvent?.({
             name: "create_visual_region_coordinate_atlas",
-            status: "passed",
-            details: {
-              manifestPath: result.manifestPath,
-              atlasImageCount: result.atlasImages.length,
-              sourceImageDimensions: result.sourceImageDimensions,
-            },
+            status: "started",
+            details: { sourceImagePath: params.sourceImagePath },
           })
-          const multimodal = await buildFrontendDesignImageResult({
-            text: [
-              "# Visual region coordinate atlas materialized",
-              "",
-              `- Manifest: \`${result.manifestPath}\``,
-              `- Source PNG: \`${result.sourceImagePath}\``,
-              `- Source dimensions: ${result.sourceImageDimensions.width}x${result.sourceImageDimensions.height}`,
-              `- Band height: ${result.bandHeight}`,
-              `- Grid step: ${result.gridStep}`,
-              "",
-              "Read the attached atlas images and author VisualRegionBinding bboxes from visible region boundaries. Do not use DOM parent containers as the source of truth for region cuts.",
-              "After choosing bboxes, call `create_visual_region_binding_package`, then inspect the returned overlay/contact sheet attachments and rerun if any cut is too broad, duplicated, missing, or visually off-boundary.",
-            ].join("\n"),
-            images: result.atlasImages.map((artifact) => ({
-              path: artifact.absolutePath,
-              filename: artifact.filename,
-            })),
-          })
-          return {
-            title: "Visual region coordinate atlas materialized",
-            output: multimodal.text,
-            attachments: multimodal.attachments,
-            metadata: result,
+          try {
+            const result = await materializeVisualRegionCoordinateAtlas({
+              ...params,
+              ...visualInvocation(options),
+              taskID: input.taskID,
+            })
+            await input.onToolEvent?.({
+              name: "create_visual_region_coordinate_atlas",
+              status: "passed",
+              details: {
+                manifestPath: result.manifestPath,
+                atlasImageCount: result.atlasImages.length,
+                sourceImageDimensions: result.sourceImageDimensions,
+              },
+            })
+            const multimodal = await buildFrontendDesignImageResult({
+              text: [
+                "# Visual region coordinate atlas materialized",
+                "",
+                `- Manifest: \`${result.manifestPath}\``,
+                `- Source PNG: \`${result.sourceImagePath}\``,
+                `- Source dimensions: ${result.sourceImageDimensions.width}x${result.sourceImageDimensions.height}`,
+                `- Band height: ${result.bandHeight}`,
+                `- Grid step: ${result.gridStep}`,
+                "",
+                "Read the attached atlas images and author VisualRegionBinding bboxes from visible region boundaries. Do not use DOM parent containers as the source of truth for region cuts.",
+                "After choosing bboxes, call `create_visual_region_binding_package`, then inspect the returned overlay/contact sheet attachments and rerun if any cut is too broad, duplicated, missing, or visually off-boundary.",
+              ].join("\n"),
+              images: result.atlasImages.map((artifact) => ({
+                path: artifact.absolutePath,
+                filename: artifact.filename,
+              })),
+            })
+            return {
+              title: "Visual region coordinate atlas materialized",
+              output: multimodal.text,
+              attachments: multimodal.attachments,
+              metadata: result,
+            }
+          } catch (error) {
+            await input.onToolEvent?.({
+              name: "create_visual_region_coordinate_atlas",
+              status: "failed",
+              details: { error: error instanceof Error ? error.message : String(error) },
+            })
+            throw error
           }
-        } catch (error) {
-          await input.onToolEvent?.({
-            name: "create_visual_region_coordinate_atlas",
-            status: "failed",
-            details: { error: error instanceof Error ? error.message : String(error) },
-          })
-          throw error
-        }
-      },
-    }),
-    create_visual_region_binding_package: () => tool({
-      description:
-        "Materialize a VisualRegionBinding handoff package from a real source reference PNG and source bboxes. " +
-        "Writes real per-region PNG crops, a bbox overlay image, a region contact sheet, and a JSON manifest with source_reference_artifact, source_bbox, viewport, region_scope, crop_intent, target_route, implementation_locator, and component_files. " +
-        "Use this after reading a coordinate atlas and authoring bbox JSON from visible region boundaries. Do not use SVG wrappers, screenshot-only HTML, prose-only references, fake crops, DOM parent-container guesses, or uninspected bbox guesses.",
-      inputSchema: VisualRegionBindingInputSchema,
-      execute: async (params) => {
-        await input.onToolEvent?.({
-          name: "create_visual_region_binding_package",
-          status: "started",
-          details: { regionCount: params.regions.length },
-        })
-        try {
-          const result = await materializeVisualRegionBindingPackage({
-            ...params,
-            taskID: input.taskID,
-          })
+        },
+      }),
+    create_visual_region_binding_package: () =>
+      tool({
+        description:
+          "Materialize a VisualRegionBinding handoff package from a real source reference PNG and source bboxes. " +
+          "Writes real per-region PNG crops, a bbox overlay image, a region contact sheet, and a JSON manifest with source_reference_artifact, source_bbox, viewport, region_scope, crop_intent, target_route, implementation_locator, and component_files. " +
+          "Use this after reading a coordinate atlas and authoring bbox JSON from visible region boundaries. Do not use SVG wrappers, screenshot-only HTML, prose-only references, fake crops, DOM parent-container guesses, or uninspected bbox guesses.",
+        inputSchema: VisualRegionBindingInputSchema,
+        execute: async (params, options) => {
           await input.onToolEvent?.({
             name: "create_visual_region_binding_package",
-            status: "passed",
-            details: {
-              manifestPath: result.manifestPath,
-              cropCount: result.regions.length,
-              cropArtifacts: result.regions.map((region) => region.source_reference_artifact),
-              bboxOverlayArtifact: result.bboxOverlayArtifact,
-              contactSheetArtifact: result.contactSheetArtifact,
-            },
+            status: "started",
+            details: { regionCount: params.regions.length },
           })
-          const multimodal = await buildFrontendDesignImageResult({
-            text: [
-              "# VisualRegionBinding package materialized",
-              "",
-              `- Manifest: \`${result.manifestPath}\``,
-              `- Source PNG: \`${result.sourceImagePath}\``,
-              `- Regions: ${result.regions.length}`,
-              `- BBox overlay: \`${result.bboxOverlayArtifact}\``,
-              `- Contact sheet: \`${result.contactSheetArtifact}\``,
-              "",
-              "The overlay and contact sheet are attached to this tool result. Inspect them before the visible final message; if any crop boundary is wrong, rerun this tool with corrected bboxes.",
-            ].join("\n"),
-            images: [
-              {
-                path: resolveProjectPath(
-                  result.bboxOverlayArtifact,
-                  "bboxOverlayArtifact",
-                  frontendDesignTaskProjectRoot(input.taskID),
-                ),
+          try {
+            const result = await materializeVisualRegionBindingPackage({
+              ...params,
+              ...visualInvocation(options),
+              taskID: input.taskID,
+            })
+            await input.onToolEvent?.({
+              name: "create_visual_region_binding_package",
+              status: "passed",
+              details: {
+                manifestPath: result.manifestPath,
+                cropCount: result.regions.length,
+                cropArtifacts: result.regions.map((region) => region.source_reference_artifact),
+                bboxOverlayArtifact: result.bboxOverlayArtifact,
+                contactSheetArtifact: result.contactSheetArtifact,
               },
-              {
-                path: resolveProjectPath(
-                  result.contactSheetArtifact,
-                  "contactSheetArtifact",
-                  frontendDesignTaskProjectRoot(input.taskID),
-                ),
-              },
-            ],
-          })
-          return {
-            title: "VisualRegionBinding package materialized",
-            output: multimodal.text,
-            attachments: multimodal.attachments,
-            metadata: result,
+            })
+            const multimodal = await buildFrontendDesignImageResult({
+              text: [
+                "# VisualRegionBinding package materialized",
+                "",
+                `- Manifest: \`${result.manifestPath}\``,
+                `- Source PNG: \`${result.sourceImagePath}\``,
+                `- Regions: ${result.regions.length}`,
+                `- BBox overlay: \`${result.bboxOverlayArtifact}\``,
+                `- Contact sheet: \`${result.contactSheetArtifact}\``,
+                "",
+                "The overlay and contact sheet are attached to this tool result. Inspect them before the visible final message; if any crop boundary is wrong, rerun this tool with corrected bboxes.",
+              ].join("\n"),
+              images: [
+                {
+                  path: resolveProjectPath(
+                    result.bboxOverlayArtifact,
+                    "bboxOverlayArtifact",
+                    frontendDesignTaskProjectRoot(input.taskID),
+                  ),
+                },
+                {
+                  path: resolveProjectPath(
+                    result.contactSheetArtifact,
+                    "contactSheetArtifact",
+                    frontendDesignTaskProjectRoot(input.taskID),
+                  ),
+                },
+              ],
+            })
+            return {
+              title: "VisualRegionBinding package materialized",
+              output: multimodal.text,
+              attachments: multimodal.attachments,
+              metadata: result,
+            }
+          } catch (error) {
+            await input.onToolEvent?.({
+              name: "create_visual_region_binding_package",
+              status: "failed",
+              details: { error: error instanceof Error ? error.message : String(error) },
+            })
+            throw error
           }
-        } catch (error) {
-          await input.onToolEvent?.({
-            name: "create_visual_region_binding_package",
-            status: "failed",
-            details: { error: error instanceof Error ? error.message : String(error) },
-          })
-          throw error
-        }
-      },
-    }),
+        },
+      }),
   }
   return {
-    materializeExact: (toolID: string) =>
-      materializeExactTool(toolFactories, toolID, input.onToolMaterialized),
+    materializeExact: (toolID: string) => materializeExactTool(toolFactories, toolID, input.onToolMaterialized),
   }
 }
 
 export async function materializeVisualRegionCoordinateAtlas(
-  input: VisualRegionCoordinateAtlasInput & { taskID?: string },
+  input: VisualRegionCoordinateAtlasInput & VisualInvocation & { taskID?: string },
 ): Promise<{
   manifestPath: string
   sourceImagePath: string
@@ -258,7 +277,12 @@ export async function materializeVisualRegionCoordinateAtlas(
   const bandHeight = input.bandHeight ?? 900
   const gridStep = input.gridStep ?? 100
   const atlasName = safePathSegment(input.atlasName ?? "visual-region-coordinate-atlas")
-  const atlasDirectory = path.join(runtime.paths.absoluteDir, "visual-region-atlases", atlasName)
+  const atlasDirectory = path.join(
+    runtime.paths.absoluteDir,
+    "visual-region-atlases",
+    invocationDirectory(input),
+    atlasName,
+  )
   assertInsideProject(atlasDirectory, "atlasDirectory", runtime.projectRoot)
   await fs.mkdir(atlasDirectory, { recursive: true })
 
@@ -313,7 +337,7 @@ export async function materializeVisualRegionCoordinateAtlas(
     atlas_directory: publicPath(atlasDirectory, runtime.projectRoot),
     atlas_images: atlasImages.map(({ absolutePath: _absolutePath, ...artifact }) => artifact),
   }
-  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), "utf8")
+  await Filesystem.writeAtomic(manifestPath, JSON.stringify(manifest, null, 2))
 
   return {
     manifestPath: publicPath(manifestPath, runtime.projectRoot),
@@ -327,7 +351,7 @@ export async function materializeVisualRegionCoordinateAtlas(
 }
 
 export async function materializeVisualRegionBindingPackage(
-  input: VisualRegionBindingInput & { taskID?: string },
+  input: VisualRegionBindingInput & VisualInvocation & { taskID?: string },
 ): Promise<{
   manifestPath: string
   sourceImagePath: string
@@ -355,7 +379,12 @@ export async function materializeVisualRegionBindingPackage(
   assertHorizontalComponentBandCuts(input.regions)
 
   const packageName = safePathSegment(input.packageName ?? manifestStem(input.manifestPath ?? "visual-region-binding"))
-  const cropDirectory = path.join(runtime.paths.absoluteDir, "visual-region-bindings", packageName)
+  const cropDirectory = path.join(
+    runtime.paths.absoluteDir,
+    "visual-region-bindings",
+    invocationDirectory(input),
+    packageName,
+  )
   assertInsideProject(cropDirectory, "cropDirectory", runtime.projectRoot)
   await fs.mkdir(cropDirectory, { recursive: true })
 
@@ -371,15 +400,18 @@ export async function materializeVisualRegionBindingPackage(
     bindingKeys.add(bindingKey)
     const cropFileName = cropFileNameFor(index, region, { width: sourceMeta.width, height: sourceMeta.height })
     const cropPath = path.join(cropDirectory, cropFileName)
-    await sharp(sourceImagePath)
-      .extract({
-        left: region.source_bbox.x,
-        top: region.source_bbox.y,
-        width: region.source_bbox.width,
-        height: region.source_bbox.height,
-      })
-      .png()
-      .toFile(cropPath)
+    await Filesystem.writeAtomic(
+      cropPath,
+      await sharp(sourceImagePath)
+        .extract({
+          left: region.source_bbox.x,
+          top: region.source_bbox.y,
+          width: region.source_bbox.width,
+          height: region.source_bbox.height,
+        })
+        .png()
+        .toBuffer(),
+    )
     const materialized = {
       ...region,
       reference_region_key: visualRegionReferenceKey(region),
@@ -403,7 +435,9 @@ export async function materializeVisualRegionBindingPackage(
   )
   await writeContactSheet({ outputPath: contactSheetPath, cropArtifacts })
 
-  const manifestPath = resolveManifestPath(input.manifestPath, runtime.projectRoot)
+  const manifestPath = input.manifestPath
+    ? resolveProjectPath(input.manifestPath, "manifestPath", runtime.projectRoot)
+    : path.join(cropDirectory, "manifest.json")
   if (path.extname(manifestPath).toLowerCase() !== ".json") {
     throw new Error(`VisualRegionBinding manifestPath must be a JSON file: ${input.manifestPath}`)
   }
@@ -421,7 +455,7 @@ export async function materializeVisualRegionBindingPackage(
     contact_sheet_artifact: publicPath(contactSheetPath, runtime.projectRoot),
     regions,
   })
-  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), "utf8")
+  await Filesystem.writeAtomic(manifestPath, JSON.stringify(manifest, null, 2))
 
   return {
     manifestPath: publicPath(manifestPath, runtime.projectRoot),
@@ -439,10 +473,6 @@ function resolveProjectPath(input: string, label: string, projectRoot: string): 
   const resolved = path.isAbsolute(input) ? path.resolve(input) : path.resolve(projectRoot, input)
   assertInsideProject(resolved, label, projectRoot)
   return resolved
-}
-
-function resolveManifestPath(input: string | undefined, projectRoot: string): string {
-  return resolveProjectPath(input ?? path.join("docs", "visual-region-binding.json"), "manifestPath", projectRoot)
 }
 
 function manifestStem(input: string): string {
@@ -497,7 +527,7 @@ function safePathSegment(input: string): string {
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
-  if (!value) throw new Error(`Invalid VisualRegionBinding path segment: ${input}`)
+  if (!value || value === "." || value === "..") throw new Error(`Invalid VisualRegionBinding path segment: ${input}`)
   return value
 }
 
@@ -547,10 +577,13 @@ async function writeBBoxOverlay(input: {
         .join("\n")}
     </svg>
   `
-  await sharp(input.sourceImagePath)
-    .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
-    .png()
-    .toFile(input.outputPath)
+  await Filesystem.writeAtomic(
+    input.outputPath,
+    await sharp(input.sourceImagePath)
+      .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
+      .png()
+      .toBuffer(),
+  )
 }
 
 async function writeCoordinateOverview(input: {
@@ -574,11 +607,14 @@ async function writeCoordinateOverview(input: {
     )
   }
   const overlay = `<svg width="${outputWidth}" height="${outputHeight}" xmlns="http://www.w3.org/2000/svg">${lines.join("\n")}</svg>`
-  await sharp(input.sourceImagePath)
-    .resize({ width: outputWidth })
-    .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
-    .png()
-    .toFile(input.outputPath)
+  await Filesystem.writeAtomic(
+    input.outputPath,
+    await sharp(input.sourceImagePath)
+      .resize({ width: outputWidth })
+      .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
+      .png()
+      .toBuffer(),
+  )
 }
 
 async function writeCoordinateBand(input: {
@@ -612,10 +648,13 @@ async function writeCoordinateBand(input: {
   const header = `<rect x="0" y="0" width="${input.sourceDimensions.width}" height="30" fill="#ffffff" opacity="0.84"/>
     <text x="12" y="21" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#111827">absolute screenshot coordinates: src=${input.sourceDimensions.width}x${input.sourceDimensions.height}, band y=${input.y}-${input.y + input.height}</text>`
   const overlay = `<svg width="${input.sourceDimensions.width}" height="${input.height}" xmlns="http://www.w3.org/2000/svg">${verticalLines.join("\n")}${horizontalLines.join("\n")}${header}</svg>`
-  await sharp(crop)
-    .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
-    .png()
-    .toFile(input.outputPath)
+  await Filesystem.writeAtomic(
+    input.outputPath,
+    await sharp(crop)
+      .composite([{ input: Buffer.from(overlay), left: 0, top: 0 }])
+      .png()
+      .toBuffer(),
+  )
 }
 
 async function writeContactSheet(input: {
@@ -647,17 +686,20 @@ async function writeContactSheet(input: {
       .toBuffer()
     composites.push({ input: thumbnail, left: left + 12, top: top + labelHeight + 8 })
   }
-  await sharp({
-    create: {
-      width: columns * cellWidth,
-      height: Math.max(cellHeight, rows * cellHeight),
-      channels: 4,
-      background: "#ffffff",
-    },
-  })
-    .composite(composites)
-    .png()
-    .toFile(input.outputPath)
+  await Filesystem.writeAtomic(
+    input.outputPath,
+    await sharp({
+      create: {
+        width: columns * cellWidth,
+        height: Math.max(cellHeight, rows * cellHeight),
+        channels: 4,
+        background: "#ffffff",
+      },
+    })
+      .composite(composites)
+      .png()
+      .toBuffer(),
+  )
 }
 
 function overlayColor(index: number): string {

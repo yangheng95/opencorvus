@@ -32,6 +32,7 @@ export async function recoverCompletedToolResult(part: Message.ToolPart): Promis
       metadata: result.metadata, attachments,
       time: Message.completedToolTime(part.state.time.start, receipt.completedAt),
     } },
+    publications: result.publications,
     display, sources: Array.isArray(result.sources) ? result.sources : [],
     expectedResultAttemptID: receipt.attemptID,
   })

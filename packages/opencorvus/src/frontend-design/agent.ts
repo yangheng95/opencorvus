@@ -43,6 +43,16 @@ import {
 
 const log = Log.create({ service: "frontend-design" })
 
+export function createFrontendDesignToolKit(captureFactoryInput: Parameters<typeof createFrontendDesignOutputTools>[0]) {
+  const outputToolKit = createFrontendDesignOutputTools(captureFactoryInput)
+  const visualRegionFactory = createVisualRegionBindingPackageToolFactory({ taskID: captureFactoryInput.taskID })
+  const materializeExact = async (toolID: string) =>
+    outputToolKit.materializeExact(toolID) ??
+    visualRegionFactory.materializeExact(toolID) ??
+    (toolID === "read_attachment" ? createReadAttachmentTool(Instance.project.id).read_attachment : undefined)
+  return { ...outputToolKit, materializeExact }
+}
+
 export namespace FrontendDesignAgent {
   export interface Result {
     outcome: "complete"
@@ -124,12 +134,7 @@ export namespace FrontendDesignAgent {
       workspaceRoot: Instance.worktree,
       taskID: input.taskID,
     }
-    const outputToolKit = createFrontendDesignOutputTools(captureFactoryInput)
-    const visualRegionFactory = createVisualRegionBindingPackageToolFactory({ taskID: input.taskID })
-    const materializeExact = async (toolID: string) =>
-      outputToolKit.materializeExact(toolID) ??
-      visualRegionFactory.materializeExact(toolID) ??
-      createReadAttachmentTool(Instance.project.id)[toolID as "read_attachment"]
+    const outputToolKit = createFrontendDesignToolKit(captureFactoryInput)
     log.info("frontend design starting", {
       taskID: input.taskID,
       selectedAttachmentCount: input.attachments.length,
@@ -162,7 +167,7 @@ export namespace FrontendDesignAgent {
             input: captureFactoryInput,
           }),
         },
-        materializeExact,
+        materializeExact: outputToolKit.materializeExact,
         getCollector: () => outputToolKit.getCollector(),
       },
       buildUserPrompt: () => buildUserPrompt(projection, input.agentID),
@@ -173,7 +178,7 @@ export namespace FrontendDesignAgent {
     if (coordinationHandoff) return coordinationHandoff
 
     const collector = out.collector as FrontendDesignCollector
-    const structured = await outputToolKit.snapshotCurrent()
+    const { design: structured, missing, error } = await outputToolKit.snapshotCurrent()
     const snapshotCollector = outputToolKit.getCollector()
     const specs = collector.specs
 
@@ -189,9 +194,9 @@ export namespace FrontendDesignAgent {
         finalMessageID: out.finalMessage.info.id,
         specs,
         factSnapshot: snapshotCollector,
-        missing: outputToolKit.missingActions(),
-        completenessFindings: snapshotCollector.semantic_error ? [snapshotCollector.semantic_error] : [],
-        ...(snapshotCollector.semantic_error ? { error: snapshotCollector.semantic_error } : {}),
+        missing,
+        completenessFindings: error ? [error] : [],
+        ...(error ? { error } : {}),
       }
     }
 
@@ -223,7 +228,7 @@ export namespace FrontendDesignAgent {
       antiSlopReview: structured.anti_slop_review,
       competitorReferenceEvidence: structured.competitor_reference_evidence,
       finalMessageID: out.finalMessage.info.id,
-      completenessFindings: snapshotCollector.semantic_error ? [snapshotCollector.semantic_error] : [],
+      completenessFindings: [],
       artifact: structured,
       sessionID: out.session.id,
     }

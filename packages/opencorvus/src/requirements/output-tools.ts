@@ -55,9 +55,9 @@ export function materializeRequirementsRegisterDecisionTool(
         "Register a foundational technical or scope-calibration decision in the Task Decision Log.",
       inputSchema: DecisionRegistrationSchema,
       execute: async ({ key, value, reason }) => {
-        options?.onDecision?.({ key, value, reason })
-        decisionLog.append({ phase: input.decisionPhase, key, value, reason })
-        return `OK: decision "${key}=${value}" registered`
+        const stored = decisionLog.append({ phase: input.decisionPhase, key, value, reason })
+        options?.onDecision?.({ key: stored.key, value: stored.value, reason: stored.reason })
+        return `OK: decision "${stored.key}=${stored.value}" registered`
       },
     }),
     { id: "requirements.register-decision", input },

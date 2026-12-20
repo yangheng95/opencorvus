@@ -30,10 +30,6 @@ export const TaskArtifactObservationFields = {
 export const TaskArtifactObservationSchema = z.object(TaskArtifactObservationFields).strict()
 export type TaskArtifactObservation = z.infer<typeof TaskArtifactObservationSchema>
 
-export function taskObservationAnchor(value: TaskObservationAnchor): TaskObservationAnchor {
-  return TaskObservationAnchorSchema.parse(value)
-}
-
 export function sameTaskObservationAnchor(left: TaskObservationAnchor, right: TaskObservationAnchor): boolean {
   return (
     left.taskID === right.taskID &&

@@ -1,4 +1,4 @@
-import { publishInteractiveArtifact } from "@/interactive-artifact/persist"
+import { prepareInteractiveArtifact } from "@/interactive-artifact/persist"
 import {
   canonicalPublishableInteractiveArtifactFromToolPayload,
   PublishableInteractiveArtifactToolPayload,
@@ -21,7 +21,10 @@ export const PublishInteractiveArtifactTool = Tool.define("publish_interactive_a
   parameters: PublishInteractiveArtifactParameters,
   async execute(args, ctx) {
     const payload = canonicalPublishableInteractiveArtifactFromToolPayload(args.artifact)
-    const artifact = await publishInteractiveArtifact({
+    const artifact = await prepareInteractiveArtifact({
+      requestPartID: ctx.extra?.toolPartID,
+      ordinal: 0,
+      signal: ctx.abort,
       sessionID: ctx.sessionID,
       messageID: ctx.messageID,
       payload,
@@ -30,8 +33,9 @@ export const PublishInteractiveArtifactTool = Tool.define("publish_interactive_a
   },
 })
 
-function resultForArtifact(artifact: Awaited<ReturnType<typeof publishInteractiveArtifact>>) {
+function resultForArtifact(artifact: Awaited<ReturnType<typeof prepareInteractiveArtifact>>) {
   return {
+    publications: [artifact],
     title: artifact.payload.title,
     metadata: {
       artifactID: artifact.id,
@@ -55,11 +59,21 @@ export function createPublishInteractiveArtifactAiTool() {
       const meta = (options as { opencorvus?: Record<string, unknown> } | undefined)?.opencorvus
       const sessionID = typeof meta?.sessionID === "string" ? meta.sessionID : ""
       const messageID = typeof meta?.messageID === "string" ? meta.messageID : ""
-      if (!sessionID || !messageID) {
+      const requestPartID = meta?.toolPartID
+      if (!sessionID || !messageID || typeof requestPartID !== "string") {
         throw new Error("publish_interactive_artifact requires real SessionLoop message ownership")
       }
       const payload = canonicalPublishableInteractiveArtifactFromToolPayload(args.artifact)
-      return resultForArtifact(await publishInteractiveArtifact({ sessionID, messageID, payload }))
+      return resultForArtifact(
+        await prepareInteractiveArtifact({
+          sessionID,
+          messageID,
+          payload,
+          requestPartID,
+          ordinal: 0,
+          signal: options.abortSignal,
+        }),
+      )
     },
   })
 }

@@ -106,6 +106,7 @@ export function createMetricJudgeRunnerWithDependencies(
   dependencies: MetricJudgeRuntimeDependencies,
 ): JudgeRunner {
   return async function* runMetricJudge(request) {
+    request.signal?.throwIfAborted()
     const runtime = JudgeMetricEvaluatorConfigSchema.parse(request.spec.evaluator_config)
     const config = await dependencies.effectiveConfig({ taskID: scope.taskID, sessionID: scope.sessionID })
     const model = await dependencies.getModel(runtime.provider_id, runtime.model_id, { config })
@@ -123,7 +124,9 @@ export function createMetricJudgeRunnerWithDependencies(
       ),
     })
     const language = dependencies.wrapModel(baseLanguage, model)
+    request.signal?.throwIfAborted()
     const activity = withStreamActivity({
+      signal: request.signal,
       idleMs: runtime.inactivity_timeout_ms,
       label: `metric-judge:${request.spec.id}`,
     })
@@ -132,6 +135,7 @@ export function createMetricJudgeRunnerWithDependencies(
       const result = dependencies.streamText({
         model: language,
         usagePurpose: "metric-judge",
+        usageAttribution: { sessionID: scope.sessionID, agentID: scope.owner.agentID },
         instructions: prompt.instructions,
         providerOptions: ProviderTransform.providerOptions(model, prompt.options),
         messages: metricJudgeMessages(request),
@@ -139,12 +143,14 @@ export function createMetricJudgeRunnerWithDependencies(
       })
       // The shared streamText wrapper owns cancellation and event-loop fairness.
       for await (const delta of result.textStream) {
+        request.signal?.throwIfAborted()
         if (!delta) continue
         activity.observe()
         output += delta
         yield { type: "rationale_delta", text: delta }
       }
     } catch (error) {
+      request.signal?.throwIfAborted()
       if (activity.timedOut())
         throw new MetricJudgeInactivityError(
           `Streaming metric judge had no real output for ${runtime.inactivity_timeout_ms}ms`,
@@ -154,6 +160,7 @@ export function createMetricJudgeRunnerWithDependencies(
     } finally {
       activity.dispose()
     }
+    request.signal?.throwIfAborted()
     yield {
       type: "result",
       score: parseMetricJudgeFinalScore(

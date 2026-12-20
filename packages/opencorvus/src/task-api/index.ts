@@ -384,7 +384,7 @@ export const SessionDeleteResult = z
         sessionID: z.string().min(1),
         sessionHistoryRetained: z.literal(true),
         authorizationAuditRetained: z.literal(true),
-        residue: z.array(SessionDeletionResidue).max(0),
+        residue: z.array(SessionDeletionResidue),
       })
       .strict(),
     z
@@ -3405,6 +3405,7 @@ export namespace EngineService {
     })
     let ids = requested.sessionIDs
     const deletionSessions = requested.promptSessions
+    const runtimeResidue = new Map<string, { path: string; message: string }>()
     const settleRuntime = async (options: { allowTreeExpansion?: boolean; deadline?: number } = {}) => {
       const cancellation = await requestSessionPromptSubtreeCancellation({
         sessionID,
@@ -3450,11 +3451,17 @@ export namespace EngineService {
                     import("@/browser-use/service"),
                     import("@/computer-use/service"),
                   ])
-                  await Promise.allSettled([
-                    HostSessionMcpRuntime.dispose(id),
-                    getBrowserUseService().disposeConversation(id),
-                    getComputerUseService().disposeConversation(id),
-                  ])
+                  const releases = [
+                    ["mcp", () => HostSessionMcpRuntime.dispose(id)],
+                    ["browser", () => getBrowserUseService().disposeConversation(id)],
+                    ["computer", () => getComputerUseService().disposeConversation(id)],
+                  ] as const
+                  const results = await Promise.allSettled(releases.map(async ([, dispose]) => dispose()))
+                  for (const [index, result] of results.entries()) {
+                    const path = `session/${id}/${releases[index]![0]}`
+                    if (result.status === "fulfilled") runtimeResidue.delete(path)
+                    else runtimeResidue.set(path, { path, message: String(result.reason) || "Resource release failed" })
+                  }
                 }),
               )
             },
@@ -3561,7 +3568,7 @@ export namespace EngineService {
         sessionID,
         sessionHistoryRetained: true,
         authorizationAuditRetained: true,
-        residue: [],
+        residue: [...runtimeResidue.values()],
       })
     }
     const tasksForDelete: TaskRow[] = []
@@ -3672,7 +3679,7 @@ export namespace EngineService {
         Database.effect(() => Database.incrementalVacuum())
       })
       committed = true
-      const residue = await cleanupCommittedSessionDeletion(cleanupPlan, claim.authority)
+      const residue = [...runtimeResidue.values(), ...await cleanupCommittedSessionDeletion(cleanupPlan, claim.authority)]
       return SessionDeleteResult.parse({
         ok: true,
         status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
@@ -3699,12 +3706,12 @@ export namespace EngineService {
       if (winner?.status === "committed") {
         return SessionDeleteResult.parse({
           ok: true,
-          status: winner.residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
+          status: runtimeResidue.size + winner.residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
           sessionID,
           sessionHistoryRetained: false,
           authorizationAuditRetained: true,
           cleanupOperationID: winner.operationID,
-          residue: winner.residue,
+          residue: [...runtimeResidue.values(), ...winner.residue],
         })
       }
       if (winner?.status === "rolled_back") throw error

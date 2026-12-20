@@ -57,31 +57,46 @@ export interface BaselineSpecInput {
  * Baseline rows are immutable after insert; the SQL trigger enforces this.
  */
 export function registerBaselineSpec(input: BaselineSpecInput): MetricSpec {
-  validateScopeInvariant(input.scope, input.goal_id)
-  return Database.transaction((tx) => {
-    const now = Date.now()
-    const id = Identifier.ascending("metric_spec")
-    const row = MetricSpec.parse({
-      id,
-      task_id: input.task_id,
-      scope: input.scope,
-      goal_id: input.goal_id,
-      name: input.name,
-      description: input.description,
-      unit: input.unit,
-      direction: input.direction,
-      target: input.target,
-      floor: input.floor,
-      weight: input.weight,
-      observation_class: input.observation_class,
-      evaluator_kind: input.evaluator_kind,
-      evaluator_config: input.evaluator_config,
-      source: "baseline" as const,
-      frozen_at: now,
-      created_by: "architect" as const,
-    })
-    tx.insert(EngineMetricSpecTable).values(row).run()
+  return Database.immediateTransaction((db) => {
+    const row = baselineSpec(input, Identifier.ascending("metric_spec"), Date.now())
+    db.insert(EngineMetricSpecTable).values(row).run()
     return row
+  })
+}
+
+function baselineSpec(input: BaselineSpecInput, id: string, frozen_at: number) {
+  validateScopeInvariant(input.scope, input.goal_id)
+  return MetricSpec.parse({ ...input, id, frozen_at, source: "baseline", created_by: "architect" })
+}
+
+/** Allocate the whole namespace under the writer lock, including forward references. */
+export function freezeBaselineSpecs(
+  taskID: string,
+  names: readonly string[],
+  build: (ids: ReadonlyMap<string, string>) => BaselineSpecInput[],
+  validateGraph: (rows: MetricSpec[]) => void,
+) {
+  return Database.immediateTransaction((db) => {
+    const existing = db.select().from(EngineMetricSpecTable).where(eq(EngineMetricSpecTable.task_id, taskID)).all()
+    const byName = new Map(existing.map((row) => [row.name, MetricSpec.parse(row)]))
+    if (!names.length || new Set(names).size !== names.length ||
+        (existing.length && (existing.length !== names.length || names.some((name) => !byName.has(name)))))
+      throw new Error(`Metric scorer set for Task ${taskID} differs from its frozen campaign scorer set`)
+    const ids = new Map(names.map((name) => [name, byName.get(name)?.id ?? Identifier.ascending("metric_spec")]))
+    const now = Date.now()
+    const inputs = build(ids)
+    if (inputs.length !== names.length || inputs.some((input, index) => input.name !== names[index]))
+      throw new Error(`Metric scorer identities changed during freeze for Task ${taskID}`)
+    const rows = inputs.map((input) => {
+      const prior = byName.get(input.name)
+      const row = baselineSpec(input, ids.get(input.name)!, prior?.frozen_at ?? now)
+      if (input.task_id !== taskID || (prior && canonicalMetricJSON(prior) !== canonicalMetricJSON(row)))
+        throw new Error(`Metric scorer ${input.name} conflicts with the frozen Task scorer definition`)
+      return row
+    })
+    validateGraph(rows)
+    if (!existing.length) for (const row of rows) db.insert(EngineMetricSpecTable).values(row).run()
+    return ids
   })
 }
 

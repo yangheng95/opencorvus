@@ -268,6 +268,7 @@ export namespace RsiOperationStore {
     const scope = op.scope_key === "global" ? "global" : "project"
     const request = op.request as Command
     const actions: Record<string, RecordRsiAuditInput["action"]> = {
+      cancel: "cancel",
       policy: "policy_update",
       approve: "generation_promote",
       rollback: "generation_rollback",
@@ -375,16 +376,7 @@ export namespace RsiOperationStore {
       finish(db, op, "superseded", "staged_superseded", { event: "supersede" })
     }
   }
-  export function interrupt(db: Database.TxOrDb, op: Operation, error: unknown) {
-    const bill = RsiBudgetLedger.reconcile(db, op.id)
-    const cancelled = op.state === "cancelling"
-    const outcome = cancelled ? "cancelled" : "infra"
-    const reason =
-      bill.cost > 0 && RsiBudgetLedger.overrun(db, op.scope_key)
-        ? "quote_overrun"
-        : cancelled
-          ? "cancelled"
-          : domainError(error).code
+  function settleEvaluation(db: Database.TxOrDb, op: Operation, outcome: "cancelled" | "infra", reason: string) {
     const running = db.all<{ id: string }>(sql`
       SELECT r.id FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id
       WHERE p.op_id=${op.id} AND r.state='running'`)
@@ -398,6 +390,53 @@ export namespace RsiOperationStore {
     db.run(
       sql`UPDATE rsi_evaluation_plan SET state=${outcome} WHERE op_id=${op.id} AND state IN ('sealed','running','draining')`,
     )
+  }
+
+  // Global patrols share the same slots as live, non-replay projects.
+  const liveScopes = sql`SELECT p.scope_key FROM rsi_genome_pointer p LEFT JOIN project pr ON pr.id=p.project_id
+    WHERE p.scope_key='global' OR (p.scope_key='project:' || pr.id AND pr.replay_run_id IS NULL)`
+
+  export function settleUnavailableScopes(db: Database.TxOrDb, deletingProjectID?: string) {
+    const target =
+      deletingProjectID !== undefined
+        ? sql`scope_key=${"project:" + deletingProjectID}`
+        : sql`scope_key NOT IN (${liveScopes})`
+    for (const op of db
+      .select()
+      .from(Ops)
+      .where(
+        sql`${target}
+      AND state IN ('queued','running','cancelling','reconciling','staged')`,
+      )
+      .all()) {
+      const reason =
+        deletingProjectID !== undefined ||
+        (op.scope_key !== "global" && !db.get(sql`SELECT 1 FROM project WHERE id=${op.scope_key.slice(8)}`))
+          ? "project_deleted"
+          : "genome_unavailable"
+      // Keep sent reservations uncertain for late billing, but revoke execution immediately.
+      RsiBudgetLedger.reconcile(db, op.id)
+      settleEvaluation(db, op, "cancelled", reason)
+      finish(db, op, "cancelled", reason, { audit: { actor: "system", action: "cancel" } })
+      Database.effect(() => jobs.get(op.id)?.abort.abort())
+    }
+    if (deletingProjectID !== undefined) {
+      // Keep scope_key, audit and event history across the Project foreign key cascade.
+      db.run(sql`UPDATE rsi_audit_log SET project_id=NULL WHERE project_id=${deletingProjectID}`)
+    }
+  }
+
+  export function interrupt(db: Database.TxOrDb, op: Operation, error: unknown) {
+    const bill = RsiBudgetLedger.reconcile(db, op.id)
+    const cancelled = op.state === "cancelling"
+    const outcome = cancelled ? "cancelled" : "infra"
+    const reason =
+      bill.cost > 0 && RsiBudgetLedger.overrun(db, op.scope_key)
+        ? "quote_overrun"
+        : cancelled
+          ? "cancelled"
+          : domainError(error).code
+    settleEvaluation(db, op, outcome, reason)
     if (bill.blocking) {
       RsiConversation.settleStreamingInTransaction(db, op.id, "error", op.correlation_id)
       RsiConversation.notifyStateInTransaction(db, op.correlation_id)
@@ -465,7 +504,7 @@ export namespace RsiOperationStore {
   }
   export function automaticCapacity(db: Database.TxOrDb, includeQueued: boolean) {
     const { n } = db.get<{ n: number }>(sql`SELECT count(*) n FROM rsi_operation
-      WHERE kind='evolve' AND json_extract(request,'$.automatic')=1
+      WHERE scope_key IN (${liveScopes}) AND kind='evolve' AND json_extract(request,'$.automatic')=1
       AND (state IN ('running','cancelling') OR (${includeQueued ? 1 : 0} AND state='queued' AND due_ms<=${Date.now()}))`)!
     return daemonLimits.automaticParallelism - n
   }

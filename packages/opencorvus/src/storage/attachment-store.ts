@@ -76,7 +76,8 @@ const MIME_EXT: Record<string, string> = {
   "video/quicktime": "mov",
 }
 
-const SAFE_EXTENSION_RE = /^[a-z0-9][a-z0-9_-]{0,15}$/
+const SAFE_EXTENSION = "[a-z0-9][a-z0-9_-]{0,15}"
+const SAFE_EXTENSION_RE = new RegExp(`^${SAFE_EXTENSION}$`)
 
 function mediaTypeOf(mime: string): string {
   return (mime || "").split(";", 1)[0]!.trim().toLowerCase()
@@ -313,6 +314,7 @@ export namespace AttachmentStore {
     blob: string
     metadata: string
     bytes: number
+    staging: boolean
   }): Promise<SweepDeletionOutcome> {
     let blobWasAbsent = false
     try {
@@ -335,7 +337,8 @@ export namespace AttachmentStore {
       }
     }
     try {
-      await fs.unlink(input.metadata)
+      // Hidden staging files are enumerated and aged independently, including metadata-only remnants.
+      if (!input.staging) await fs.unlink(input.metadata)
     } catch (error) {
       if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
         return {
@@ -975,7 +978,19 @@ export namespace AttachmentStore {
   /** Keep fresh, incomplete blobs while their publication may still be in flight. */
   const GC_MIN_AGE_MS = 60_000
 
-  const REFERENCE_RE = /\/attachment\/[^/"\s]+\/([0-9a-f]{64})\.[0-9a-z]+/gi
+  const blobPattern = String.raw`([0-9a-f]{64})\.${SAFE_EXTENSION}`
+  const REFERENCE_RE = new RegExp(String.raw`/attachment/[^/"\s]+/${blobPattern}(?![a-z0-9_-])`, "gi")
+  const blobName = new RegExp(`^${blobPattern}$`, "i")
+  const stagingName = new RegExp(
+    String.raw`^\.(${blobPattern})\.staging-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\.metadata\.json)?$`, "i",
+  )
+
+  async function fileState(file: string) {
+    return fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined
+      throw error
+    })
+  }
 
   /**
    * Enumerate every `<sha>.<ext>` currently on disk under the project's
@@ -989,6 +1004,7 @@ export namespace AttachmentStore {
       abs: string
       size: number
       mtimeMs: number
+      stagingFor?: string
     }[]
   > {
     const project = Project.get(projectID)
@@ -998,14 +1014,19 @@ export namespace AttachmentStore {
       if (err.code === "ENOENT") return [] as string[]
       throw err
     })
-    const out: { sha: string; name: string; abs: string; size: number; mtimeMs: number }[] = []
+    const out: { sha: string; name: string; abs: string; size: number; mtimeMs: number; stagingFor?: string }[] = []
     for (const name of entries) {
-      const m = name.match(/^([0-9a-f]{64})\.[0-9a-z]+$/i)
-      if (!m) continue
+      const staging = stagingName.exec(name)
+      const canonical = staging?.[1] ?? name
+      const match = blobName.exec(canonical)
+      if (!match) continue
       const abs = path.join(dir, name)
-      const stat = await fs.stat(abs).catch(() => null)
-      if (!stat || !stat.isFile()) continue
-      out.push({ sha: m[1].toLowerCase(), name, abs, size: stat.size, mtimeMs: stat.mtimeMs })
+      const stat = await fileState(abs)
+      if (!stat?.isFile()) continue
+      out.push({
+        sha: match[1]!.toLowerCase(), name, abs, size: stat.size, mtimeMs: stat.mtimeMs,
+        ...(staging && { stagingFor: path.join(dir, canonical) }),
+      })
     }
     return out
   }
@@ -1226,26 +1247,20 @@ export namespace AttachmentStore {
     const retries: Array<{ blob: string; metadata: string; code: "EBUSY" | "EPERM" }> = []
     const failures: Array<{ blob: string; metadata: string; phase: "blob" | "metadata"; error: string }> = []
     for (const f of files) {
-      if (referenced.has(f.sha)) {
+      if (!f.stagingFor && referenced.has(f.sha)) {
         kept++
         continue
       }
       const metadata = metadataPath(f.abs)
-      const outcome = await withAttachmentPairLock(f.abs, async () => {
-        const current = await fs.stat(f.abs).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return undefined
-          throw error
-        })
+      const outcome = await withAttachmentPairLock(f.stagingFor ?? f.abs, async () => {
+        const current = await fileState(f.abs)
         if (!current?.isFile()) return { status: "absent" as const }
-        const publication = await fs.lstat(metadata).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return undefined
-          throw error
-        })
+        const publication = !f.stagingFor && await fileState(metadata)
         if (publication) return { status: "published" as const }
         // Re-read age inside the writer's lock; a fresh incomplete publication
         // may have replaced the older directory snapshot.
         if (now - current.mtimeMs < GC_MIN_AGE_MS) return { status: "young" as const }
-        return deleteAttachmentPair({ blob: f.abs, metadata, bytes: current.size })
+        return deleteAttachmentPair({ blob: f.abs, metadata, bytes: current.size, staging: !!f.stagingFor })
       })
       if (outcome.status === "absent") continue
       if (outcome.status === "published") {

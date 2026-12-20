@@ -1,3 +1,4 @@
+import { FileCheckpoints } from "@/snapshot/checkpoint"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -539,7 +540,7 @@ export async function cleanupCommittedSessionDeletion(
     throw new Error(`Session deletion cleanup authority does not match ${plan.manifest.operationID}`)
   }
   Database.use((db) => assertSessionDeletionAuthorityInTransaction(db, authority))
-  const residue: SessionDeletionCleanupResidue[] = []
+  const residue = await FileCheckpoints.clearDeletedSessions(plan.manifest.sessionIDs)
   for (const target of plan.manifest.targets) {
     try {
       if ((await pathState(target.source)) === "present") {

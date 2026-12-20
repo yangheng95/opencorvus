@@ -19,9 +19,11 @@ export namespace RsiRecovery {
     function wakeAt(at: number) {
       nextWakeAt = Math.min(nextWakeAt ?? Infinity, at)
     }
-    const keys = Database.use((db) =>
-      db.all<{ scope_key: string; repo_path: string }>(sql`SELECT scope_key,repo_path FROM rsi_genome_pointer`),
-    )
+    const keys = Database.immediateTransaction((db) => {
+      if (signal?.aborted) return []
+      Store.settleUnavailableScopes(db)
+      return db.all<{ scope_key: string; repo_path: string }>(sql`SELECT scope_key,repo_path FROM rsi_genome_pointer`)
+    })
     const ready: Operation[] = []
     for (const { scope_key: key, repo_path } of keys) {
       if (signal?.aborted) break
@@ -29,6 +31,7 @@ export namespace RsiRecovery {
         const queued = await withRsiLease("recover", key, async (fence) =>
           Database.immediateTransaction((db) => {
             assertControlLeaseInTransaction(db, fence)
+            if (!db.get(sql`SELECT 1 FROM rsi_genome_pointer WHERE scope_key=${key} AND repo_path=${repo_path}`)) return []
             const pending: Operation[] = []
             const now = Date.now()
             const reviewExpiry = Store.reconcileStagedReview(db, key, now)

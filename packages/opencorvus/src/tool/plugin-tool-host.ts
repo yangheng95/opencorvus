@@ -235,6 +235,7 @@ async function runCommand(input: ToolCommandRunInput, taskID: string): Promise<T
 export async function withTaskScopedPluginToolHost<T>(
   scope: TaskToolExecutionScope,
   callback: (host: ToolHost) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const execution = createTaskArtifactStoreExecution(scope)
   const commandAbort = new AbortController()
@@ -388,7 +389,7 @@ export async function withTaskScopedPluginToolHost<T>(
         ),
     }),
     expertSquadPackages: createExpertSquadPackageHost(execution, scope),
-    metrics: createMetricEvaluationHost(scope, execution),
+    metrics: createMetricEvaluationHost(scope, execution, PhysicalOperationScope.current()?.combine(signal) ?? signal),
   })
   let output: T | undefined
   let completed = false

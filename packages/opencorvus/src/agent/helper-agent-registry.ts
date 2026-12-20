@@ -1,14 +1,10 @@
-import PROMPT_COMPACTION from "@/agent/prompt/compaction.txt"
-import PROMPT_TITLE from "@/agent/prompt/title.txt"
-import PROMPT_PREDICTION from "@/agent/prompt/prediction.txt"
-import PROMPT_MEMORY from "@/agent/prompt/memory.txt"
 import { Config } from "@/config/config"
 import { AgentRoleContract, type AgentRoleID } from "@/agent/role-contract"
 import { nativeAgentPermissionProfiles } from "@/agent/native-agent-permissions"
 import { materializeNativeAgentDefinitions } from "@/agent/native-agent-materializer"
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
-import { EffectiveGenome } from "@/rsi/effective-genome"
+import { factoryPrompt, resolvePrompt } from "@/config/prompt-resolution"
 
 type HelperAgentID = Extract<AgentRoleID, "title" | "summary" | "compaction" | "memory" | "prediction">
 
@@ -17,14 +13,12 @@ const definitions = {
     name: "compaction",
     hidden: true,
     steps: 1,
-    prompt: PROMPT_COMPACTION,
     options: {},
   },
   title: {
     name: "title",
     hidden: true,
     temperature: 0.5,
-    prompt: PROMPT_TITLE,
     options: {},
   },
   summary: {
@@ -36,14 +30,12 @@ const definitions = {
     name: "prediction",
     hidden: true,
     steps: 1,
-    prompt: PROMPT_PREDICTION,
     options: {},
   },
   memory: {
     name: "memory",
     hidden: true,
     steps: 1,
-    prompt: PROMPT_MEMORY,
     options: {},
   },
 } satisfies Record<HelperAgentID, NativeAgentInfo>
@@ -74,14 +66,12 @@ async function buildState(config: Config.Info): Promise<HelperAgentState> {
   const permissions = nativeAgentPermissionProfiles(config)
   const base = Object.fromEntries(
     Object.entries(definitions).map(([id, definition]) => {
-      const promptAsset = HELPER_PROMPT_ASSETS[id as HelperAgentID]
+      const resolved = HelperAgentRegistry.prompt(id as HelperAgentID, config)
       return [
         id,
         {
           ...definition,
-          ...(promptAsset
-            ? { prompt: EffectiveGenome.resolvePrompt(promptAsset.path) }
-            : {}),
+          ...resolved?.runtime,
           ...(id === "summary" ? {} : { permission: permissions.nonDesign() }),
         },
       ]
@@ -117,8 +107,13 @@ export namespace HelperAgentRegistry {
 
   export function nativeDefaultPrompt(id: HelperAgentID): string | undefined {
     if (!isID(id)) throw new Error(`Unknown helper agent: ${id}`)
-    const definition = definitions[id]
-    return "prompt" in definition ? definition.prompt : undefined
+    const asset = HELPER_PROMPT_ASSETS[id]
+    return asset && factoryPrompt(asset)
+  }
+
+  export function prompt(id: HelperAgentID, config: Config.Info) {
+    const asset = HELPER_PROMPT_ASSETS[id]
+    return asset && resolvePrompt(config, id, asset)
   }
 
   export function reset() {

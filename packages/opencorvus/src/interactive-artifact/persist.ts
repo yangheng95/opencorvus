@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { Identifier } from "@/id/id"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
@@ -158,7 +159,19 @@ export async function validateInteractiveArtifact(
   )
 }
 
-export async function publishInteractiveArtifact(input: {
+export function interactivePublicationID(requestPartID: string, ordinal: number) {
+  if (typeof requestPartID !== "string" || !requestPartID.trim() || !Number.isSafeInteger(ordinal) || ordinal < 0)
+    throw new Error("Interactive publication requires a Tool request Part and ordinal")
+  return Identifier.deterministic("artifact", `interactive-artifact\0${requestPartID}\0${ordinal}`)
+}
+
+export const InteractiveArtifactConflictError = NamedError.create(
+  "InteractiveArtifactConflictError",
+  z.object({ artifactID: z.string(), message: z.string() }),
+)
+
+async function prepareRecord(input: {
+  id: string
   sessionID: string
   messageID: string
   payload: unknown
@@ -181,26 +194,64 @@ export async function publishInteractiveArtifact(input: {
     AttachmentStore.readVerifiedReference({ projectID: owner.projectID, url, mime }),
   )
   const timeCreated = Date.now()
-  const id = Identifier.ascending("artifact")
-  Database.use((db) => {
-    db.insert(InteractiveArtifactTable)
-      .values({
-        id,
-        message_id: input.messageID,
-        payload,
-        time_created: timeCreated,
-        time_updated: timeCreated,
-      })
-      .run()
-  })
   return {
-    id,
+    id: input.id,
     sessionID: input.sessionID,
     messageID: input.messageID,
     payload,
     timeCreated,
     timeUpdated: timeCreated,
   }
+}
+
+export async function prepareInteractiveArtifact(input: {
+  sessionID: string
+  messageID: string
+  requestPartID: string
+  ordinal: number
+  payload: unknown
+  signal?: AbortSignal
+}) {
+  input.signal?.throwIfAborted()
+  const record = await prepareRecord({ ...input, id: interactivePublicationID(input.requestPartID, input.ordinal) })
+  input.signal?.throwIfAborted()
+  return record
+}
+
+export function insertInteractiveArtifactInTransaction(db: Database.TxOrDb, record: InteractiveArtifactRecord) {
+  const { id, messageID, sessionID, payload } = record
+  const owner = db
+    .select({ sessionID: MessageTable.session_id })
+    .from(MessageTable)
+    .where(eq(MessageTable.id, messageID))
+    .get()
+  if (owner?.sessionID !== sessionID) throw new Error(`Interactive artifact owner message not found: ${messageID}`)
+  const table = InteractiveArtifactTable
+  const prior = db.select().from(table).where(eq(table.id, id)).get()
+  if (prior) {
+    if (prior.message_id !== messageID || !isDeepStrictEqual(prior.payload, JSON.parse(JSON.stringify(payload))))
+      throw new InteractiveArtifactConflictError({
+        artifactID: id,
+        message: `Conflicting interactive artifact publication ${id}`,
+      })
+    return { ...record, timeCreated: prior.time_created, timeUpdated: prior.time_updated }
+  }
+  db.insert(table)
+    .values({
+      id,
+      message_id: messageID,
+      payload,
+      time_created: record.timeCreated,
+      time_updated: record.timeUpdated,
+    })
+    .run()
+  return record
+}
+
+/** Streaming MCP App snapshots have their own lifecycle before Tool completion. */
+export async function publishInteractiveArtifact(input: { sessionID: string; messageID: string; payload: unknown }) {
+  const record = await prepareRecord({ ...input, id: Identifier.ascending("artifact") })
+  return Database.immediateTransaction((db) => insertInteractiveArtifactInTransaction(db, record))
 }
 
 export function findInteractiveArtifact(input: {

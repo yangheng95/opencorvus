@@ -341,7 +341,7 @@ async function revertFiles(
 async function clearSessionCheckpoints(sessionID: string): Promise<void> {
   const root = sessionCheckpointRoot(sessionID)
   await withSessionWriteLock(sessionID, async () => {
-    await rm(root, { recursive: true, force: true }).catch(() => undefined)
+    await rm(root, { recursive: true, force: true })
   })
 }
 
@@ -356,4 +356,15 @@ export const FileCheckpoints = {
   revert: revertCheckpoints,
   revertFiles,
   clearSession: clearSessionCheckpoints,
+  async clearDeletedSessions(sessionIDs: readonly string[]) {
+    const residue: { path: string; message: string }[] = []
+    for (const id of sessionIDs) {
+      try {
+        await FileCheckpoints.clearSession(id)
+      } catch (error) {
+        residue.push({ path: sessionCheckpointRoot(id), message: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    return residue
+  },
 }

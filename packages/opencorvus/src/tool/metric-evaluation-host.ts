@@ -11,9 +11,13 @@ import {
 } from "@opencorvus-ai/plugin"
 import { readTaskArtifact } from "@/artifact-catalog"
 import { readTaskAssistantProducerToolRequest } from "@/engine/producer-turn"
-import { executeMetrics, type MetricSubject, type MetricSubjectWorkspace } from "@/metrics/executor"
-import { canonicalMetricJSON } from "@/metrics/canonical-json"
-import { readSpecsForTask, registerBaselineSpec, readRecordedMetricResult, readMetricResultsForTask, assertMetricResultIDs } from "@/metrics/store"
+import {
+  executeMetrics,
+  validateMetricSpecGraph,
+  type MetricSubject,
+  type MetricSubjectWorkspace,
+} from "@/metrics/executor"
+import { readSpecsForTask, freezeBaselineSpecs, readRecordedMetricResult, readMetricResultsForTask, assertMetricResultIDs } from "@/metrics/store"
 import { MetricExecutionEvidence, type MetricResult } from "@/metrics/types"
 import {
   TaskArtifactGitCommitUnavailableError,
@@ -24,15 +28,16 @@ import type { TaskToolExecutionScope } from "./task-tool-execution-scope"
 import { createMetricJudgeRunner } from "./metric-judge-runner"
 
 function evaluatorConfig(scorer: MetricScorerSpec, physicalIDs: ReadonlyMap<string, string>): Record<string, unknown> {
-  if (scorer.evaluator_kind !== "aggregator") return scorer.evaluator_config
-  return {
-    ...scorer.evaluator_config,
-    of: scorer.evaluator_config.of.map((logicalID) => {
-      const physicalID = physicalIDs.get(logicalID)
-      if (!physicalID) throw new Error(`Aggregator scorer ${scorer.scorer_id} references unknown scorer ${logicalID}`)
-      return physicalID
-    }),
+  function physical(logical: string) {
+    const id = physicalIDs.get(logical)
+    if (!id) throw new Error(`Metric scorer ${scorer.scorer_id} references unknown scorer ${logical}`)
+    return id
   }
+  const config = scorer.evaluator_config
+  if (scorer.evaluator_kind === "aggregator") return { ...config, of: scorer.evaluator_config.of.map(physical) }
+  if (scorer.evaluator_kind === "query" && scorer.evaluator_config.query === "metric_result_value")
+    return { ...config, metric_spec_id: physical(scorer.evaluator_config.metric_spec_id) }
+  return config
 }
 
 function semanticSpec(taskID: string, scorer: MetricScorerSpec, physicalIDs: ReadonlyMap<string, string>) {
@@ -50,38 +55,16 @@ function semanticSpec(taskID: string, scorer: MetricScorerSpec, physicalIDs: Rea
     observation_class: scorer.observation_class,
     evaluator_kind: scorer.evaluator_kind,
     evaluator_config: evaluatorConfig(scorer, physicalIDs),
-    source: "baseline" as const,
-    created_by: "architect" as const,
   }
 }
 
-function ensureFrozenScorers(taskID: string, scorers: readonly MetricScorerSpec[]): Map<string, string> {
-  const existing = readSpecsForTask(taskID)
-  const physicalIDs = new Map(existing.map((spec) => [spec.name, spec.id]))
-  if (existing.length === 0) {
-    for (const scorer of [
-      ...scorers.filter((candidate) => candidate.evaluator_kind !== "aggregator"),
-      ...scorers.filter((candidate) => candidate.evaluator_kind === "aggregator"),
-    ]) {
-      const registered = registerBaselineSpec(semanticSpec(taskID, scorer, physicalIDs))
-      physicalIDs.set(scorer.scorer_id, registered.id)
-    }
-    return physicalIDs
-  }
-
-  const existingByName = new Map(existing.map((spec) => [spec.name, spec]))
-  if (existing.length !== scorers.length) {
-    throw new Error(`Metric scorer set for Task ${taskID} differs from its frozen campaign scorer set`)
-  }
-  for (const scorer of scorers) {
-    const persisted = existingByName.get(scorer.scorer_id)
-    if (!persisted) throw new Error(`Metric scorer ${scorer.scorer_id} is absent from Task ${taskID}`)
-    const { id: _id, frozen_at: _frozenAt, ...persistedSemantic } = persisted
-    if (canonicalMetricJSON(persistedSemantic) !== canonicalMetricJSON(semanticSpec(taskID, scorer, physicalIDs))) {
-      throw new Error(`Metric scorer ${scorer.scorer_id} conflicts with the frozen Task scorer definition`)
-    }
-  }
-  return physicalIDs
+export function ensureFrozenScorers(taskID: string, scorers: readonly MetricScorerSpec[]) {
+  return freezeBaselineSpecs(
+    taskID,
+    scorers.map((s) => s.scorer_id),
+    (ids) => scorers.map((s) => semanticSpec(taskID, s, ids)),
+    validateMetricSpecGraph,
+  )
 }
 
 type MetricTaskArtifacts = Pick<TaskArtifactStoreExecution, "stage" | "publish" | "read" | "materializeGitCommit">
@@ -145,6 +128,7 @@ async function readMetricSubject(taskArtifacts: MetricTaskArtifacts, resource: T
 export function createMetricEvaluationHost(
   scope: TaskToolExecutionScope,
   taskArtifacts: MetricTaskArtifacts,
+  signal?: AbortSignal,
 ): MetricEvaluationHost {
   const projectRecorded = async (row: MetricResult) => {
     const source = await readTaskArtifactSnapshotManifest({
@@ -191,8 +175,10 @@ export function createMetricEvaluationHost(
       assertMetricResultIDs(scope.taskID, input.result_ids)
     },
     async evaluate(rawInput) {
+      signal?.throwIfAborted()
       const input = MetricEvaluationRequestSchema.parse(rawInput)
       const subject = await readMetricSubject(taskArtifacts, input.subject)
+      signal?.throwIfAborted()
       const physicalIDs = ensureFrozenScorers(scope.taskID, input.scorers)
       const logicalIDs = new Map([...physicalIDs].map(([logical, physical]) => [physical, logical]))
       const outcome = await executeMetrics(
@@ -217,6 +203,7 @@ export function createMetricEvaluationHost(
                 read,
               }),
           },
+          signal,
           judge: createMetricJudgeRunner(scope),
         },
       )

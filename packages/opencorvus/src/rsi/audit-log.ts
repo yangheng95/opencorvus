@@ -1,6 +1,6 @@
 import { Identifier } from "@/id/id"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { sliceUtf16 } from "@/util/utf8"
 import { wakeRsiReaders } from "./events"
 import { RsiAuditLogTable, RsiEventTable } from "./rsi.sql"
@@ -122,6 +122,14 @@ export namespace RsiAuditLog {
     kind: string,
   ) {
     const row = buildRow(input)
+    // Recovery may settle an operation after its project has already been removed.
+    if (
+      row.project_id &&
+      input.actor === "system" &&
+      input.action === "cancel" &&
+      !db.get(sql`SELECT 1 FROM project WHERE id=${row.project_id}`)
+    )
+      row.project_id = null
     db.insert(RsiAuditLogTable).values(row).run()
     const event = db.insert(RsiEventTable).values({ audit_id: row.id, op_id: operationID, kind }).returning().get()
     Database.effect(() => wakeRsiReaders(event.seq, row.scope_key))
