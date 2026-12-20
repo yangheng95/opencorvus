@@ -8,6 +8,7 @@ import { Instance } from "../project/instance"
 import { Identifier } from "../id/id"
 import PROMPT_INITIALIZE from "./template/initialize.txt"
 import PROMPT_REVIEW from "./template/review.txt"
+import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { MCP } from "../mcp"
 import { NotFoundError } from "../storage/db"
 import { Flag } from "@/flag/flag"
@@ -190,7 +191,7 @@ export namespace Command {
     for (const root of roots) await loadExternalCommandDirectory(root, target, requested)
   }
 
-  async function definitions(requested?: string) {
+  async function definitions(requested?: string, sessionID?: string) {
     const cfg = await Config.getForProjectRuntime()
 
     const result: Record<string, Definition> = Object.create(null)
@@ -224,7 +225,7 @@ export namespace Command {
         hints: hints(command.template),
       }
     }
-    for (const [name, prompt] of entries(await MCP.prompts(cfg))) {
+    for (const [name, prompt] of entries({ ...await MCP.prompts(cfg), ...sessionID ? HostSessionMcpRuntime.attachedPrompts(sessionID) : {} })) {
       if (requested !== undefined && requested !== name) continue
       const argumentsInfo = prompt.arguments ?? []
       result[name] = {
@@ -253,18 +254,18 @@ export namespace Command {
     return result
   }
 
-  export async function find(name: string): Promise<Definition | undefined> {
-    return (await definitions(name))[name]
+  export async function find(name: string, sessionID?: string): Promise<Definition | undefined> {
+    return (await definitions(name, sessionID))[name]
   }
 
-  export async function get(name: string) {
-    const command = await find(name)
+  export async function get(name: string, sessionID?: string) {
+    const command = await find(name, sessionID)
     if (!command) throw new NotFoundError({ message: `Command not found: ${name}` })
     return command
   }
 
-  export async function catalog() {
-    return objectValues(await definitions()).map((definition) => ({
+  export async function catalog(sessionID?: string) {
+    return objectValues(await definitions(undefined, sessionID)).map((definition) => ({
       name: definition.name,
       description: definition.description,
       hints: definition.hints,

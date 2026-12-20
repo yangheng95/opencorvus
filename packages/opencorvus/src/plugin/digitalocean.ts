@@ -231,18 +231,18 @@ export async function DigitalOceanAuthPlugin(input: PluginInput): Promise<Hooks>
         const stale = Date.now() - fetchedAt > ROUTER_REFRESH_INTERVAL_MS
         const bearerValid = oauthAccess && oauthExpires > Date.now()
 
-        if (bearerValid && stale) {
+        if (bearerValid && stale && ctx.credentialGeneration) {
           routers = await listRouters(oauthAccess)
           const updated: Record<string, string> = {
-            ...metadata,
             routers: JSON.stringify(routers.map((r) => ({ name: r.name, uuid: r.uuid, description: r.description }))),
             routers_fetched_at: String(Date.now()),
           }
-          await input.credentials.updateApiMetadata({
+          const result = await input.credentials.updateApiMetadata({
             providerID: "digitalocean",
-            current: { type: "api", key: ctx.auth.key, metadata },
-            metadata: updated,
+            generation: ctx.credentialGeneration,
+            patch: updated,
           })
+          if (result === "generation_conflict") return baseModels
         }
 
         const merged: Record<string, Model> = { ...baseModels }

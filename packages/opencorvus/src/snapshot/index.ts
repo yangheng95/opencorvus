@@ -231,7 +231,7 @@ export namespace Snapshot {
       const digest = (entry?: TreeEntry) => {
         if (!entry) return undefined
         const body = blobs.get(entry.id)?.body
-        return body && entry.mode === "100644" ? sha256(body) : null
+        return body && (entry.mode === "100644" || entry.mode === "100755") ? sha256(body) : null
       }
       for (const { file, before, after, continuous } of batch) {
         const first = digest(before)
@@ -239,8 +239,10 @@ export namespace Snapshot {
         files.push({
           filePath: path.resolve(cwd, file), existedBefore: Boolean(before),
           beforeHash: first ?? undefined, afterHash: last ?? undefined,
+          beforeMode: before && process.platform !== "win32" ? (before.mode === "100755" ? 0o755 : 0o644) : undefined,
           snapshot: {
             known: continuous && first !== null && last !== null,
+            executableAfter: after && process.platform !== "win32" ? after.mode === "100755" : undefined,
             readBefore: async () => before ? (await read([{ before }])).get(before.id)?.body : undefined,
           },
         })

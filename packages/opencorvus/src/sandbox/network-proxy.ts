@@ -160,7 +160,7 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
   let allowedRequests = 0
   let blockedRequests = 0
   const blockedHosts = new Set<string>()
-  let closed = false
+  let closing: Promise<void> | undefined
 
   const trackSocket = (socket: net.Socket) => {
     activeSockets.add(socket)
@@ -339,15 +339,13 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
   const port = address.port
   const url = `http://127.0.0.1:${port}`
 
-  const close = async () => {
-    if (closed) return
-    closed = true
+  const close = () => closing ??= Promise.resolve().then(async () => {
     for (const socket of activeSockets) {
       socket.destroy()
     }
     activeSockets.clear()
     await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
+  })
 
   return {
     port,

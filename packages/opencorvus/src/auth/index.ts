@@ -110,10 +110,14 @@ export namespace Auth {
     }
   }
 
+  function observation(entry: Entry): Observation {
+    return structuredClone(entry)
+  }
+
   export async function get(providerID: string) {
     if (!providerID || UNSAFE_PROVIDER_KEYS.has(providerID)) return undefined
     const entries = await readEntries()
-    return Object.hasOwn(entries, providerID) ? entries[providerID]?.info : undefined
+    return Object.hasOwn(entries, providerID) ? observation(entries[providerID]).info : undefined
   }
 
   async function readEntries(options?: { bypassCache?: boolean }): Promise<Record<string, Entry>> {
@@ -254,7 +258,7 @@ export namespace Auth {
 
   function credentialsFor(entries: Record<string, Entry>): Record<string, Info> {
     return Object.fromEntries(
-      Object.entries(entries).flatMap(([key, entry]) => (entry.info ? [[key, entry.info] as const] : [])),
+      Object.entries(entries).flatMap(([key, entry]) => (entry.info ? [[key, observation(entry).info!] as const] : [])),
     )
   }
 
@@ -272,7 +276,7 @@ export namespace Auth {
     await setWithGeneration(key, info, crypto.randomUUID())
   }
 
-  export async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
+  async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
     assertSafeProviderKey(key)
     await mutate(async () => {
       const entries = await readEntries({ bypassCache: true })
@@ -296,7 +300,7 @@ export namespace Auth {
         entries[key] = entry
       }
       if (!entry.info) await writeEntries(entries)
-      return { generation: entry.generation, info: entry.info }
+      return observation(entry)
     })
   }
 
@@ -305,7 +309,7 @@ export namespace Auth {
     if (!key || UNSAFE_PROVIDER_KEYS.has(key)) return undefined
     const entries = await readEntries()
     const entry = Object.hasOwn(entries, key) ? entries[key] : undefined
-    return entry ? { generation: entry.generation, info: entry.info } : undefined
+    return entry ? observation(entry) : undefined
   }
 
   /** Commit only while the exact observed credential generation is current. */
@@ -333,22 +337,13 @@ export namespace Auth {
    */
   export async function updateApiMetadata(
     key: string,
-    current: Extract<Info, { type: "api" }>,
-    metadata: Record<string, string>,
-  ): Promise<void> {
-    assertSafeProviderKey(key)
-    await mutate(async () => {
-      const entries = await readEntries({ bypassCache: true })
-      const latest = Object.hasOwn(entries, key) ? entries[key]?.info : undefined
-      if (latest?.type !== "api" || latest.key !== current.key) return
-      const updated: Extract<Info, { type: "api" }> = {
-        type: "api",
-        key: latest.key,
-        metadata: { ...(latest.metadata ?? {}), ...metadata },
-      }
-      entries[key] = { generation: crypto.randomUUID(), info: updated }
-      await writeEntries(entries)
-    })
+    generation: string,
+    patch: Record<string, string>,
+  ): Promise<"updated" | "generation_conflict"> {
+    const observed = await inspect(key)
+    if (observed?.info?.type !== "api" || observed.generation !== generation) return "generation_conflict"
+    const updated = { ...observed.info, metadata: { ...observed.info.metadata, ...patch } }
+    return await setIfGeneration(key, generation, updated, crypto.randomUUID()) ? "updated" : "generation_conflict"
   }
 
   export async function remove(key: string) {

@@ -1465,7 +1465,7 @@ export namespace McpAuth {
   export async function isTokenExpired(authKey: string): Promise<boolean | null> {
     const entry = await get(authKey)
     if (!entry?.tokens) return null
-    if (!entry.tokens.expiresAt) return false
-    return entry.tokens.expiresAt < Date.now() / 1000
+    if (entry.tokens.expiresAt === undefined) return false
+    return entry.tokens.expiresAt <= Date.now() / 1000
   }
 }

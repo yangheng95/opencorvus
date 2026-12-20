@@ -29,7 +29,7 @@ import {
 } from "./app-binding"
 import { createHash } from "node:crypto"
 import { canonicalConfigValue } from "./identity"
-import { PermissionAuthority } from "@/permission/authority"
+import * as PermissionEffects from "@/permission/authority-effects"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 
 const appToolResults = new WeakMap<object, CallToolResult>()
@@ -149,7 +149,7 @@ export async function callToolWithTaskRecovery(input: {
 }): Promise<CallToolResult> {
   const { client, tool, signal } = input
   const options = { ...mcpRequestOptions(input.timeout), signal }
-  let { task } = PermissionAuthority.requireMcpExecutionContext()
+  let { task } = PermissionEffects.requireMcpExecutionContext()
   if (!task) {
     const params = { name: tool.name, arguments: input.args }
     const support = tool.execution?.taskSupport
@@ -160,7 +160,7 @@ export async function callToolWithTaskRecovery(input: {
       ...options,
       task: {},
     })
-    task = PermissionAuthority.recordMcpTask(created.task)
+    task = PermissionEffects.recordMcpTask(created.task)
   }
 
   while (task.status === "working") {
@@ -178,7 +178,7 @@ export async function callToolWithTaskRecovery(input: {
       if (signal?.aborted) aborted()
       else signal?.addEventListener("abort", aborted, { once: true })
     })
-    task = PermissionAuthority.recordMcpTask(await client.experimental.tasks.getTask(task.taskId, options))
+    task = PermissionEffects.recordMcpTask(await client.experimental.tasks.getTask(task.taskId, options))
   }
   if (task.status === "failed" || task.status === "cancelled") {
     throw new McpError(
@@ -190,7 +190,7 @@ export async function callToolWithTaskRecovery(input: {
   // Both completed and input_required use the result channel. The latter
   // also carries requests for input until the operation reaches a terminal state.
   const response = await client.experimental.tasks.getTaskResult(task.taskId, ResultSchema, options)
-  PermissionAuthority.markMcpTaskResultReceived()
+  PermissionEffects.markMcpTaskResultReceived()
   const parsed = CallToolResultSchema.safeParse(response)
   if (!parsed.success)
     throw new McpError(ErrorCode.InvalidParams, `Invalid result for ${tool.name}: ${z.prettifyError(parsed.error)}`)

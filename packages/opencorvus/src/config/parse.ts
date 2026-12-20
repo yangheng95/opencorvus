@@ -84,10 +84,14 @@ export function parseSourceLayer(value: unknown, source: string, base: Info = In
 // A candidate must validate its own references. Only existing documents can refer to retired defaults.
 export function parseStoredLayer(value: unknown, source: string, base?: Info) {
   if (isRecord(value) && isRecord(value.hooks)) {
-    const hooks = readHookEntries(value.hooks, (event, index) =>
-      log.warn("invalid declarative hook entry", { source, event, index }),
-    )
-    value = { ...value, hooks }
+    let invalid = false
+    const hooks = readHookEntries(value.hooks, (event, index) => {
+      invalid = true
+      log.warn("invalid declarative hook entry", { source, event, index })
+    })
+    // Preserve independent valid declarations. A wholly invalid hook source
+    // goes through the normal typed Config error instead of becoming empty.
+    if (!invalid || Object.values(hooks).some(entries => entries?.length)) value = { ...value, hooks }
   }
   const declared = parseSourceLayer(value, source, base)
   migrateBuiltinAssignments(declared, base)

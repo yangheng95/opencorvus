@@ -13,7 +13,7 @@ import {
 } from "./contracts"
 import { entries, values as objectValues } from "@/util/object"
 import { mcpConfigIdentity, isMcpDisabledOverride, isMcpConfigured } from "./identity"
-import { closeConnection } from "./connection-cleanup"
+import { queueConnectionCleanup, settleConnectionCleanup } from "./connection-cleanup"
 import { pendingOAuthFlows } from "./oauth-flow-state"
 import { Global } from "@/global"
 
@@ -81,28 +81,7 @@ export const stateSource = createInstanceState(
     }
     return snapshot
   },
-  async (state) => {
-    const connecting = [...state.connectionAttempts]
-    const settledConnections = await Promise.allSettled(connecting)
-    await Promise.all([...state.scopedOwners].map((owner) => owner.close?.()))
-    for (const key of Object.keys(state.connecting)) delete state.connecting[key]
-    for (const key of Object.keys(state.connectingIdentity)) delete state.connectingIdentity[key]
-    const connections = new Set([
-      ...objectValues(state.connections),
-      ...[...state.connectionCleanupPending.values()].flatMap((pending) => [...pending]),
-    ])
-    await Promise.all([...connections].map((connection) => closeConnection(connection.key, connection)))
-    for (const key of Object.keys(state.connections)) delete state.connections[key]
-    for (const key of Object.keys(state.clients)) delete state.clients[key]
-    const projectAuthPrefix = McpAuth.projectScopePrefix(state.projectID)
-    for (const [key, flow] of pendingOAuthFlows) {
-      if (flow.root === Global.Path.root && flow.authKey.startsWith(projectAuthPrefix)) pendingOAuthFlows.delete(key)
-    }
-    const connectionError = settledConnections.find(
-      (result): result is PromiseRejectedResult => result.status === "rejected",
-    )
-    if (connectionError) throw connectionError.reason
-  },
+  disposeMcpState,
   "mcp",
 )
 
@@ -147,4 +126,28 @@ export async function connectionStats() {
       0,
     ),
   }
+}
+
+export async function disposeMcpState(state: McpState) {
+  const attempts = await Promise.allSettled([...state.connectionAttempts])
+  for (const key of Object.keys(state.connecting)) delete state.connecting[key]
+  for (const key of Object.keys(state.connectingIdentity)) delete state.connectingIdentity[key]
+
+  const projectAuthPrefix = McpAuth.projectScopePrefix(state.projectID)
+  const flows = [...pendingOAuthFlows].filter(([, flow]) =>
+    flow.root === Global.Path.root && flow.authKey.startsWith(projectAuthPrefix))
+  for (const connection of objectValues(state.connections)) queueConnectionCleanup(state, connection.key, connection)
+  const settlements = await Promise.allSettled([
+    ...[...state.scopedOwners].map(async (owner) => {
+      await owner.close?.()
+      state.scopedOwners.delete(owner)
+    }),
+    ...[...state.connectionCleanupPending].flatMap(([name, pending]) =>
+      [...pending].map(connection => settleConnectionCleanup(state, name, connection))),
+    ...flows.map(async ([key, flow]) => {
+      if (pendingOAuthFlows.get(key) === flow) pendingOAuthFlows.delete(key)
+    }),
+  ])
+  const errors = [...attempts, ...settlements].flatMap(outcome => outcome.status === "rejected" ? [outcome.reason] : [])
+  if (errors.length) throw new AggregateError(errors, "MCP instance disposal failed")
 }

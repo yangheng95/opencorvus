@@ -1,0 +1,229 @@
+import { Bus } from "@/bus"
+import path from "path"
+import fs from "fs"
+import { Filesystem } from "../util/filesystem"
+import { Instance } from "../project/instance"
+import { createInstanceState } from "../project/instance-state"
+import { Project } from "../project/project"
+import { readProjectIndex, type ProjectIndex } from "./project-index"
+import fuzzysort from "fuzzysort"
+import { Global } from "../global"
+import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
+import { Vcs } from "../project/vcs"
+import { FileWatcher } from "./watcher"
+import { Event, FILE_INDEX_CACHE_TTL_MS, Info, ListingNode, log } from "./contracts"
+import { isPathAllowed, fileInvalidPath, isMissingPathError, fileNotFound, createIgnoreMatcher, nodeForEntry } from "./paths"
+
+
+const state = createInstanceState(
+  () => {
+    let current: { result: Promise<ProjectIndex>; expiresAt: number } | undefined
+    const invalidate = () => {
+      current = undefined
+    }
+    const unsubscribeWatcher = Bus.subscribe(FileWatcher.Event.Updated, (event) => {
+      if (event.properties.event !== "change") invalidate()
+    })
+    const unsubscribeEdited = Bus.subscribe(Event.Edited, invalidate)
+
+    const isHomeDirectory = Filesystem.resolve(Instance.directory) === Filesystem.resolve(Global.Path.home)
+
+    const scan = async (): Promise<ProjectIndex> => {
+      // Disable scanning if in root of file system
+      if (Instance.directory === path.parse(Instance.directory).root) return { files: [], dirs: [] }
+
+      if (isHomeDirectory) {
+        const dirs = new Set<string>()
+        const ignore = new Set<string>()
+
+        if (process.platform === "darwin") {
+          ignore.add("Library")
+          ignore.add(".Trash")
+          ignore.add("Caches")
+        }
+        if (process.platform === "win32") {
+          ignore.add("AppData")
+          ignore.add("$Recycle.Bin")
+          ignore.add("System Volume Information")
+        }
+
+        const ignoreNested = new Set(["node_modules", "dist", "build", "target", "vendor"])
+        const shouldIgnore = (name: string) => name.startsWith(".") || ignore.has(name)
+        const shouldIgnoreNested = (name: string) => name.startsWith(".") || ignoreNested.has(name)
+
+        const top = await fs.promises
+          .readdir(Instance.directory, { withFileTypes: true })
+          .catch(() => [] as fs.Dirent[])
+
+        for (const entry of top) {
+          if (!entry.isDirectory()) continue
+          if (shouldIgnore(entry.name)) continue
+          dirs.add(entry.name + "/")
+
+          const base = path.join(Instance.directory, entry.name)
+          const children = await fs.promises.readdir(base, { withFileTypes: true }).catch(() => [] as fs.Dirent[])
+          for (const child of children) {
+            if (!child.isDirectory()) continue
+            if (shouldIgnoreNested(child.name)) continue
+            dirs.add(entry.name + "/" + child.name + "/")
+          }
+        }
+
+        return { files: [], dirs: Array.from(dirs).toSorted() }
+      }
+
+      const result = await readProjectIndex(Instance.directory)
+      // Enumeration order must not decide equal-score search windows.
+      result.files.sort()
+      result.dirs.sort()
+      return result
+    }
+
+    return {
+      async files() {
+        if (current && Date.now() < current.expiresAt) return current.result
+        // Invalidation detaches this scan. A late completion only updates its own entry.
+        const entry = { result: scan(), expiresAt: Infinity }
+        current = entry
+        try {
+          const result = await entry.result
+          entry.expiresAt = Date.now() + FILE_INDEX_CACHE_TTL_MS
+          return result
+        } catch (error) {
+          if (current === entry) invalidate()
+          throw error
+        }
+      },
+      dispose() {
+        unsubscribeWatcher()
+        unsubscribeEdited()
+      },
+    }
+  },
+  async (entry) => {
+    entry.dispose()
+  },
+  "file-index",
+)
+
+export async function status() {
+  if (!Project.isGitRepo(Instance.directory)) return []
+  return (await Vcs.diff("git", { patch: false }))
+    .map(({ file, status, additions, deletions }): Info => ({
+      path: path.normalize(file),
+      status,
+      added: additions,
+      removed: deletions,
+    }))
+    .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+}
+
+export async function list(dir?: string) {
+  const exclude = [".git", ".DS_Store"]
+  const resolved = dir ? path.join(Instance.directory, dir) : Instance.directory
+
+  if (!(await isPathAllowed(resolved))) {
+    throw fileInvalidPath({ path: dir ?? "", message: `Access denied: path escapes project directory` })
+  }
+
+  const entries = await fs.promises.readdir(resolved, {
+    withFileTypes: true,
+  }).catch((error) => {
+    if (isMissingPathError(error)) {
+      throw fileNotFound({ path: dir ?? "", message: `Directory entry not found: ${dir || "."}` })
+    }
+    throw error
+  })
+  const ignored = await createIgnoreMatcher(resolved)
+  const nodes: ListingNode[] = []
+  for (const child of entries) {
+    if (exclude.includes(child.name)) continue
+    const fullPath = path.join(resolved, child.name)
+    const entry = await fs.promises.lstat(fullPath, { bigint: true }).catch((error) => {
+      if (!isMissingPathError(error)) throw error
+    })
+    if (!entry) continue
+    let directoryTarget = entry.isDirectory()
+    if (entry.isSymbolicLink() && (await isPathAllowed(fullPath))) {
+      try {
+        directoryTarget = (await fs.promises.stat(fullPath)).isDirectory()
+      } catch (error) {
+        if (!isMissingPathError(error)) throw error
+      }
+    }
+    nodes.push({ ...nodeForEntry(fullPath, entry, ignored), directoryTarget })
+  }
+  return nodes.sort((a, b) => {
+    if (a.directoryTarget !== b.directoryTarget) {
+      return a.directoryTarget ? -1 : 1
+    }
+    return a.name.localeCompare(b.name)
+  })
+}
+
+export async function search(input: { query: string; limit?: number; dirs?: boolean; type?: "file" | "directory" }) {
+  const searchKey = (item: string) => item.split(path.sep).join("/")
+  const text = input.query.trim()
+  const pathText = text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1) : text
+  const absolutePath = path.isAbsolute(pathText) ? pathText : undefined
+  const directory = Instance.directory
+  const query = searchKey(text)
+  const limit = input.limit ?? 100
+  const kind = input.type ?? (input.dirs === false ? "file" : "all")
+  log.info("search", { query, kind })
+
+  const result = await state().files()
+
+  const hidden = (item: string) => {
+    const normalized = searchKey(item).replace(/\/+$/, "")
+    return normalized.split("/").some((p) => p.startsWith(".") && p.length > 1)
+  }
+  const preferHidden = query.startsWith(".") || query.includes("/.")
+  const sortHiddenLast = (items: string[]) => {
+    if (preferHidden) return items
+    const visible: string[] = []
+    const hiddenItems: string[] = []
+    for (const item of items) {
+      const isHidden = hidden(item)
+      if (isHidden) hiddenItems.push(item)
+      if (!isHidden) visible.push(item)
+    }
+    return [...visible, ...hiddenItems]
+  }
+  if (!query) {
+    if (kind === "file") return result.files.slice(0, limit)
+    return sortHiddenLast(result.dirs).slice(0, limit)
+  }
+
+  const items =
+    kind === "file" ? result.files : kind === "directory" ? result.dirs : [...result.files, ...result.dirs].sort()
+
+  if (text.startsWith('"') && text.endsWith('"')) {
+    const labelledPath = items.find((item) => {
+      const candidate = searchKey(item)
+      return filePathLabel(candidate) === text || filePathLabel(candidate.replace(/\/$/, "")) === text
+    })
+    if (labelledPath !== undefined) return [labelledPath]
+  }
+
+  if (absolutePath) {
+    if (!Filesystem.contains(directory, absolutePath)) return []
+    const indexedPath = items.find((item) => path.relative(absolutePath, path.join(directory, item)) === "")
+    return indexedPath === undefined ? [] : [indexedPath]
+  }
+
+  const fuzzyQuery = unicodeFuzzySearchKey(query)
+  const match = (candidates: string[]) => Array.from(fuzzysort.go(fuzzyQuery, candidates, {
+    key: (item) => unicodeFuzzySearchKey(searchKey(item)),
+    limit,
+  }))
+    .sort((a, b) => b.score - a.score || (a.obj < b.obj ? -1 : a.obj > b.obj ? 1 : 0))
+    .map((r) => r.obj)
+  const output = kind === "directory" && !preferHidden
+    ? [...match(items.filter((item) => !hidden(item))), ...match(items.filter(hidden))].slice(0, limit)
+    : match(items)
+
+  log.info("search", { query, kind, results: output.length })
+  return output
+}

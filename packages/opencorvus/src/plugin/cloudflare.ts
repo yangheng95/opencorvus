@@ -1,6 +1,6 @@
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/cloudflare.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
-import type { PhysicalProviderHooks } from "@/plugin"
+import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
 
 export async function CloudflareWorkersAuthPlugin(_input: PluginInput): Promise<Hooks> {
   const prompts = !process.env.CLOUDFLARE_ACCOUNT_ID

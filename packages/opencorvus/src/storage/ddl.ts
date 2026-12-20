@@ -4922,8 +4922,7 @@ ${TASK_WAIT_RECEIPT_TRIGGER}`
 
 // The unique sequence index already covers (task_id, execution_epoch, sequence).
 // Input protection also runs inside part triggers, before a task is known.
-export const INPUT_REFERENCE_INDEX_DDL = `DROP INDEX engine_task_root_ingress_epoch_idx;
-CREATE INDEX IF NOT EXISTS engine_task_root_ingress_source_id_idx
+export const INPUT_REFERENCE_INDEX_DDL = `CREATE INDEX IF NOT EXISTS engine_task_root_ingress_source_id_idx
   ON engine_task_root_ingress (source_id);
 CREATE INDEX IF NOT EXISTS protocol_event_input_message_idx
   ON protocol_event (json_extract(payload, '$.inputMessageID'))

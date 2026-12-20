@@ -197,6 +197,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         try {
           for (const change of fileChanges) {
             ctx.abort.throwIfAborted()
+            const beforeMode = change.oldBytes ? (await taskFileHost.stat(change.filePath)).mode : undefined
             const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
             let submittedBytes: Buffer | undefined
 
@@ -245,7 +246,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                 checkpointEntries.push({
                   filePath: change.filePath,
                   existedBefore: true,
-                  beforeBytes: change.oldBytes,
+                  beforeMode, beforeBytes: change.oldBytes,
                 })
                 checkpointEntries.push({
                   filePath: change.movePath,
@@ -256,7 +257,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                 checkpointEntries.push({
                   filePath: edited,
                   existedBefore: change.type !== "add",
-                  ...(change.oldBytes ? { beforeBytes: change.oldBytes } : {}),
+                  ...(change.oldBytes ? { beforeMode, beforeBytes: change.oldBytes } : {}),
                   afterBytes,
                 })
               }
@@ -265,7 +266,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               checkpointEntries.push({
                 filePath: change.filePath,
                 existedBefore: true,
-                beforeBytes: change.oldBytes,
+                beforeMode, beforeBytes: change.oldBytes,
               })
             }
 

@@ -1,3 +1,6 @@
+import { withKeyedLock } from "@/util/lock"
+import { isDeepStrictEqual } from "node:util"
+import { realpathSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { createInstanceState } from "@/project/instance-state"
@@ -69,21 +72,40 @@ const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 400
 // A cold project load can take seconds before the first editor diagnostic is published.
 const DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS = 5_000
 
-const activeClients = new Map<string, { client: LspClient; idleTimeoutMs: number }>()
-const pendingStarts = new Map<string, Promise<LspClient | undefined>>()
+type ManagedClient = { client: LspClient; definition: LspServerSpec; idleTimeoutMs: number; closing: boolean }
+const activeClients = new Map<string, ManagedClient>()
+const workspaceLocks = new Map<string, Promise<unknown>>()
+
+async function retireClient(key: string, entry: ManagedClient) {
+  entry.closing = true
+  await entry.client.dispose()
+  if (activeClients.get(key) === entry) activeClients.delete(key)
+  if (activeClients.size === 0) stopIdleSweep()
+}
+
+async function settleWorkspaces(roots: Iterable<string>) {
+  const outcomes = await Promise.allSettled([...roots].map(disposeWorkspace))
+  const errors = outcomes.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+  if (errors.length) throw new AggregateError(errors, "LSP workspaces have pending process exits")
+}
+
 let sweepTimer: ReturnType<typeof setInterval> | undefined
 let sweepIntervalMs: number | undefined
 
 function canonicalWorkspaceKey(workspaceRoot: string): string {
-  return Filesystem.normalizeForCompare(path.resolve(workspaceRoot))
+  const absolute = path.resolve(workspaceRoot)
+  try {
+    return Filesystem.normalizeForCompare(realpathSync.native(absolute))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    return Filesystem.normalizeForCompare(absolute)
+  }
 }
 
 const workspaceCleanupState = createInstanceState(
   () => ({ workspaces: new Set<string>() }),
   async (state) => {
-    for (const workspaceRoot of state.workspaces) {
-      await disposeWorkspace(workspaceRoot)
-    }
+    await settleWorkspaces(state.workspaces)
     state.workspaces.clear()
   },
   "lsp-manager-workspace",
@@ -181,8 +203,7 @@ function ensureIdleSweep() {
     for (const [key, entry] of activeClients.entries()) {
       const idleMs = entry.client.idleMs
       if (entry.client.isClosed || (idleMs !== undefined && idleMs >= entry.idleTimeoutMs)) {
-        activeClients.delete(key)
-        void entry.client.dispose().catch(() => undefined)
+        if (!entry.closing) void retireClient(key, entry).catch(error => log.warn("LSP idle release pending", { error }))
       }
     }
     if (activeClients.size === 0) {
@@ -199,64 +220,57 @@ async function getOrStartClient(input: {
   whichFn?: (bin: string) => string | null
   resolvedSpec?: LspServerSpec
 }): Promise<LspClient | undefined> {
+  if (input.config === false || input.config?.enabled === false) return undefined
   const spec = input.resolvedSpec ?? findServerForFile(input.filePath, input.config, input.whichFn)
-  if (!spec) return undefined
-  const key = clientKey(input.workspaceRoot, spec.id)
-  const idleTimeoutMs =
-    input.config && typeof input.config === "object" && input.config.idle_timeout_ms
-      ? input.config.idle_timeout_ms
-      : DEFAULT_IDLE_TIMEOUT_MS
-  const existing = activeClients.get(key)
-  if (existing && !existing.client.isClosed) {
-    existing.idleTimeoutMs = idleTimeoutMs
-    ensureIdleSweep()
-    try {
-      await existing.client.ready()
-      if (activeClients.get(key) === existing && !existing.client.isClosed) return existing.client
-      return undefined
-    } catch {
-      return undefined
+  if (!spec || spec.disabled) return undefined
+  const root = canonicalWorkspaceKey(input.workspaceRoot)
+  const key = clientKey(root, spec.id)
+  const idleTimeoutMs = input.config?.idle_timeout_ms ?? DEFAULT_IDLE_TIMEOUT_MS
+  registerWorkspaceForInstanceCleanup(root)
+  const definition = structuredClone(spec)
+  return withKeyedLock(workspaceLocks, root, async () => {
+    const existing = activeClients.get(key)
+    if (existing) {
+      if (!existing.closing && !existing.client.isClosed && isDeepStrictEqual(existing.definition, definition)) {
+        existing.idleTimeoutMs = idleTimeoutMs
+        ensureIdleSweep()
+        return existing.client
+      }
+      await retireClient(key, existing)
     }
-  }
-  const inflight = pendingStarts.get(key)
-  if (inflight) {
-    return inflight
-  }
-  let startPromise!: Promise<LspClient | undefined>
-  startPromise = (async (): Promise<LspClient | undefined> => {
     const client = new LspClient({
-      id: spec.id,
-      command: spec.command,
-      cwd: input.workspaceRoot,
-      env: spec.env,
-      initializationOptions: spec.initializationOptions,
+      id: definition.id,
+      command: definition.command,
+      cwd: root,
+      env: definition.env,
+      initializationOptions: definition.initializationOptions,
     })
-    const entry = { client, idleTimeoutMs }
+    const entry = { client, definition, idleTimeoutMs, closing: false }
     activeClients.set(key, entry)
-    registerWorkspaceForInstanceCleanup(input.workspaceRoot)
-    ensureIdleSweep()
     try {
       await client.ready()
-      if (activeClients.get(key) === entry && !client.isClosed) return client
-      await client.dispose().catch(() => undefined)
-      return undefined
-    } catch (error) {
-      if (activeClients.get(key) === entry) activeClients.delete(key)
-      if (activeClients.size === 0) stopIdleSweep()
-      await client.dispose().catch(() => undefined)
-      log.warn("failed to initialize LSP server", {
-        serverID: spec.id,
-        error: error instanceof Error ? error.message : String(error),
-      })
-      return undefined
-    } finally {
-      if (pendingStarts.get(key) === startPromise) {
-        pendingStarts.delete(key)
+      if (!client.isClosed) {
+        ensureIdleSweep()
+        return client
       }
+    } catch (error) {
+      log.warn("failed to initialize LSP server", { serverID: spec.id, error })
     }
-  })()
-  pendingStarts.set(key, startPromise)
-  return startPromise
+    await retireClient(key, entry)
+    return undefined
+  })
+}
+
+async function workspaceClient(workspaceRoot: string, config?: LspConfigInput | false) {
+  for (const spec of resolveServerCatalog(config)) {
+    const entry = activeClients.get(clientKey(workspaceRoot, spec.id))
+    if (!entry || entry.closing) continue
+    const executable = resolveExecutable(spec.command, which)
+    if (!executable) continue
+    return getOrStartClient({ workspaceRoot, config, filePath: "", resolvedSpec: {
+      ...spec, command: [executable, ...spec.command.slice(1)],
+    } })
+  }
 }
 
 function formatDiagnosticsFeedback(
@@ -373,14 +387,11 @@ async function queryCodeIntelligence(input: {
 }): Promise<{ serverID?: string; localChecks?: string[]; result: unknown }> {
   input.signal?.throwIfAborted()
   if (input.action === "workspace_symbols") {
-    const prefix = `${canonicalWorkspaceKey(input.workspaceRoot)}\0`
     const client = input.filePath
       ? await getOrStartClient({
           workspaceRoot: input.workspaceRoot, filePath: input.filePath, config: input.config,
         })
-      : [...activeClients.entries()].find(
-          ([key, entry]) => key.startsWith(prefix) && !entry.client.isClosed,
-        )?.[1].client
+      : await workspaceClient(input.workspaceRoot, input.config)
     input.signal?.throwIfAborted()
     if (!client) {
       throw new Error(
@@ -581,23 +592,19 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
 
 async function disposeWorkspace(workspaceRoot: string): Promise<void> {
   scripts.disposeWorkspace(workspaceRoot)
-  const prefix = `${canonicalWorkspaceKey(workspaceRoot)}\0`
-  const matching = [...activeClients.entries()].filter(([key]) => key.startsWith(prefix))
-  for (const [key, entry] of matching) {
-    activeClients.delete(key)
-    pendingStarts.delete(key)
-    await entry.client.dispose().catch(() => undefined)
-  }
-  if (activeClients.size === 0) stopIdleSweep()
+  const root = canonicalWorkspaceKey(workspaceRoot)
+  await withKeyedLock(workspaceLocks, root, async () => {
+    const matching = [...activeClients.entries()].filter(([key]) => key.startsWith(root + "\0"))
+    const outcomes = await Promise.allSettled(matching.map(([key, entry]) => retireClient(key, entry)))
+    const errors = outcomes.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+    if (errors.length) throw new AggregateError(errors, "LSP workspace disposal failed")
+  })
 }
 
 async function disposeAll(): Promise<void> {
   scripts.disposeAll()
   stopIdleSweep()
-  const all = [...activeClients.values()]
-  activeClients.clear()
-  pendingStarts.clear()
-  await Promise.all(all.map((entry) => entry.client.dispose().catch(() => undefined)))
+  await settleWorkspaces(new Set([...workspaceLocks.keys(), ...[...activeClients.keys()].map(key => key.split("\0")[0])]))
 }
 
 export const LspManager = {

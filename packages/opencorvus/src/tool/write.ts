@@ -162,6 +162,7 @@ export const WriteTool = Tool.define("write", {
           {
             filePath: filepath,
             existedBefore: exists,
+            beforeMode: stat?.mode,
             ...(priorBytesForCheckpoint ? { beforeBytes: priorBytesForCheckpoint } : {}),
             afterBytes: committedBytes,
           },

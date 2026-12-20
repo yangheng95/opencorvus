@@ -13,6 +13,10 @@ export class ACPSessionManager {
     this.sdk = sdk
   }
 
+  active() {
+    return [...this.sessions.values()]
+  }
+
   tryGet(sessionId: string): ACPSessionState | undefined {
     return this.sessions.get(sessionId)
   }

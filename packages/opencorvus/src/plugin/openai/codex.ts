@@ -1,7 +1,7 @@
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/openai/codex.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 // OpenCorvus adaptation: product headers, managed OAuth and model-family projection; HTTP transport only.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
-import type { PhysicalProviderHooks } from "@/plugin"
+import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
 import { Installation } from "../../installation"
 import { Auth, OAUTH_DUMMY_KEY } from "../../auth"
 import os from "os"

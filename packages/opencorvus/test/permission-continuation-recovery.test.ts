@@ -204,7 +204,7 @@ describe("Permission continuation recovery", () => {
         try {
           // The fault neither ends the scan nor retires a continuation that a
           // later attempt could still complete.
-          expect(await PermissionAuthority.resumeApprovedContinuations()).toBe(1)
+          expect((await PermissionAuthority.resumeApprovedContinuations()).resumed).toBe(1)
         } finally {
           resume.mockRestore()
         }
@@ -216,7 +216,7 @@ describe("Permission continuation recovery", () => {
         const retry = spyOn(SessionLoop, "resumePermissionContinuation").mockImplementation((request) =>
           PermissionAuthority.resumeExactContinuation(request, () => settleFixtureInvocation(request)))
         try {
-          expect(await PermissionAuthority.resumeApprovedContinuations()).toBe(1)
+          expect((await PermissionAuthority.resumeApprovedContinuations()).resumed).toBe(1)
         } finally {
           retry.mockRestore()
         }
@@ -269,7 +269,7 @@ describe("Permission continuation recovery", () => {
         const local = await approvedInvocation({ directory: bystander.path, callID: "local-continuation" })
         using replay = spyOn(SessionLoop, "resumePermissionContinuation").mockImplementation(request =>
           PermissionAuthority.resumeExactContinuation(request, () => settleFixtureInvocation(request)))
-        expect(await PermissionAuthority.resumeApprovedContinuations()).toBe(1)
+        expect((await PermissionAuthority.resumeApprovedContinuations()).resumed).toBe(1)
         expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual([
           "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
@@ -354,7 +354,7 @@ describe("Permission continuation recovery", () => {
 
         // The first scan after the Turn released ownership settles the same
         // continuation and retires it.
-        expect(await PermissionAuthority.resumeApprovedContinuations()).toBe(1)
+        expect((await PermissionAuthority.resumeApprovedContinuations()).resumed).toBe(1)
         expect(ledgerEvents("stale")).toHaveLength(1)
         const settled = await MessageStore.get({
           sessionID: invocation.session.id,

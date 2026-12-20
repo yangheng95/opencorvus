@@ -1,7 +1,7 @@
 // Upstream source: anomalyco/opencode packages/opencode/src/plugin/github-copilot/copilot.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 // OpenCorvus adaptation: package/client names and explicit fail-fast behavior replace upstream discovery/request fallbacks.
 import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
-import type { PhysicalProviderHooks } from "@/plugin"
+import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
 import type { Model } from "@opencorvus-ai/sdk"
 import { Installation } from "../../installation"
 import { iife } from "@/util/iife"
@@ -29,7 +29,7 @@ function userUrl(enterpriseUrl?: string) {
   return `${enterpriseUrl ? `https://api.${normalizeDomain(enterpriseUrl)}` : "https://api.github.com"}/copilot_internal/user`
 }
 
-export function copilotEntitlementError(user: {
+function copilotEntitlementError(user: {
   chat_enabled?: boolean
   can_signup_for_limited?: boolean
 }): string | undefined {

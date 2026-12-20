@@ -47,11 +47,11 @@ import { Installation } from "@/installation"
 import { Global } from "@/global"
 import {
   activeHookDirectory,
-  dispatchLifecycleHook as dispatchRegisteredLifecycleHook,
+  dispatchRegisteredLifecycleHook,
   dispatchRuntimeDeclarativeHook,
   hasRuntimeDeclarativeHooksForEvent,
   registerExtensionHostHookDispatcher,
-} from "@/hooks/runtime"
+} from "@/hooks/dispatch"
 import { DeclarativeHooks } from "@/hooks"
 import {
   ExtensionHost,
@@ -67,19 +67,8 @@ import { SessionEventLog } from "@/session/event-log"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 
-export type ChatParamsOutput = Parameters<Required<Hooks>["chat.params"]>[1]
-type ChatHeadersOutput = Parameters<Required<Hooks>["chat.headers"]>[1]
-type ChatMessageInput = Parameters<Required<Hooks>["chat.params"]>[0]
-
-type PhysicalProviderRequest = Omit<ChatMessageInput, "message"> & {
-  requestID: string
-  message?: ChatMessageInput["message"]
-}
-
-export type PhysicalProviderHooks = {
-  "provider.chat.params"?: (input: PhysicalProviderRequest, output: ChatParamsOutput) => Promise<void>
-  "provider.chat.headers"?: (input: PhysicalProviderRequest, output: ChatHeadersOutput) => Promise<void>
-}
+import type { PhysicalProviderHooks } from "./physical-provider-hooks"
+export type { ChatParamsOutput, PhysicalProviderHooks } from "./physical-provider-hooks"
 
 type RuntimeHooks = Hooks & PhysicalProviderHooks
 type HookEntry = {
@@ -179,9 +168,7 @@ export namespace Plugin {
 
   const credentials: PluginInput["credentials"] = {
     refresh: ProviderCredentialExchange.refresh,
-    updateApiMetadata: async (input) => {
-      await Auth.updateApiMetadata(input.providerID, input.current, input.metadata)
-    },
+    updateApiMetadata: (input) => Auth.updateApiMetadata(input.providerID, input.generation, input.patch),
   }
 
   const sessions: PluginInput["sessions"] = {
@@ -792,8 +779,8 @@ export namespace Plugin {
           ctx.registerService(
             "builtin:mcp-connector",
             Object.freeze({
-              status: async () => (await import("@/mcp")).MCP.status(),
-              observedCatalogSnapshot: async () => (await import("@/mcp")).MCP.observedCatalogSnapshot(),
+              status: async () => (await import("@/mcp/project-catalog")).status(),
+              observedCatalogSnapshot: async () => (await import("@/mcp/project-catalog")).observedCatalogSnapshot(),
             }),
           )
         },
@@ -858,7 +845,6 @@ export namespace Plugin {
       host,
       unregisterLifecycle,
       input: pluginInput(),
-      services: undefined as Promise<Map<string, PluginServiceInfo>> | undefined,
     }
   }
 
@@ -890,9 +876,9 @@ export namespace Plugin {
     return entry.serviceID ? `${entry.specifier}\u0000${entry.serviceID}` : undefined
   }
 
-  export async function services() {
-    const current = await state()
-    current.services ??= (async () => {
+  const registeredServices = createInstanceState(
+    async () => {
+      const current = await state()
       const services = new Map<string, PluginServiceInfo>()
       const manifestOwners = new Map<string, { specifier: string; serviceID: string }>()
       const fulfilledManifestOwners = new Set<string>()
@@ -960,8 +946,13 @@ export namespace Plugin {
         })
       }
       return services
-    })()
-    return current.services
+    },
+    undefined,
+    "plugin-services",
+  )
+
+  export function services() {
+    return registeredServices()
   }
 
   export async function trigger<
@@ -1027,7 +1018,7 @@ export namespace Plugin {
     input: Record<string, unknown>
     output: Output
   }): Promise<Output> {
-    await dispatchRegisteredLifecycleHook(input)
+    await dispatchRegisteredLifecycleHook(input, extensionHost)
     return input.output
   }
 

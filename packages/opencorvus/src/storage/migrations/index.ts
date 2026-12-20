@@ -1,3 +1,12 @@
+import {
+  INBOX_WAKE_DDL,
+  INBOX_CLOSING_DDL,
+  PROMPT_ACTIVE_INPUT_DDL,
+  INBOX_VARIANT_DDL,
+  CROSS_SESSION_MEMORY_DDL,
+  WELCOME_SUGGESTION_CACHE_DDL,
+  INPUT_REFERENCE_INDEX_DDL,
+} from "./platform-history-v3-v14"
 import { MCP_APP_CALL_BINDING_AND_RETIRE_MEMORY_EMBEDDING_V23_DDL } from "./mcp-app-call-binding-and-retire-memory-embedding-v23"
 import { RSI_CONVERSATION_V22_DDL } from "./rsi-conversation-v22"
 import { BUS_RETENTION_V20_DDL } from "./bus-retention-v20"
@@ -5,20 +14,13 @@ import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./rsi-replay-ownership-v19"
 import { RSI_EVALUATION_V18_DDL } from "./rsi-evaluation-v18"
 import { prepareRsiDevV15, migrateRsiAuthorityV17, RSI_AUTHORITY_V17_DDL } from "./rsi-authority-v17"
 import {
-  CROSS_SESSION_MEMORY_DDL,
-  INBOX_CLOSING_DDL,
-  INBOX_VARIANT_DDL,
-  INBOX_WAKE_DDL,
-  INPUT_REFERENCE_INDEX_DDL,
   MESSAGE_ACTIVATION_INDEX_DDL,
   OCV2_BASELINE_DDL,
   PENDING_DELIVERY_INDEX_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL,
-  PROMPT_ACTIVE_INPUT_DDL,
   RSI_AUDIT_AND_NOTES_DDL,
   RSI_GENOME_DDL,
   TASK_WAIT_RECEIPT_DDL,
-  WELCOME_SUGGESTION_CACHE_DDL,
 } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
 

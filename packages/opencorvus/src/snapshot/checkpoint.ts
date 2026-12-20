@@ -7,6 +7,7 @@ import { Global } from "@/global"
 import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
+import { withProcessLock, CROSS_PROCESS_LOCK_RETRY } from "@/util/process-lock"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { existingRewindDirectory, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind-target"
@@ -17,12 +18,16 @@ const blobHash = z.string().regex(/^[a-f0-9]{64}$/, "Invalid checkpoint blob has
 async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
   const key = Filesystem.normalizeForCompare(sessionCheckpointRoot(sessionID))
   using _ = await Lock.write(`file-checkpoint:${key}`)
-  return await fn()
+  const root = sessionCheckpointRoot(sessionID)
+  await mkdir(path.dirname(root), { recursive: true })
+  // The lock lives beside the session directory so clearing it never unlinks a live lock.
+  return withProcessLock(root, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, fn)
 }
 
 const checkpointEntry = z.object({
   filePath: z.string().refine(file => path.isAbsolute(file) && !file.includes("\0")),
   existedBefore: z.boolean(),
+  beforeMode: z.number().int().min(0).max(0o777).optional(),
   beforeHash: blobHash.optional(),
   afterHash: blobHash.optional(),
 }).strict().refine(file => file.existedBefore || file.beforeHash === undefined)
@@ -79,12 +84,12 @@ function manifestPath(sessionID: string): string {
 }
 
 /** Undefined is absence. Null marks an entry that is not an eligible regular file. */
-async function smallRegularFile(file: string, plain = false) {
+async function smallRegularFile(file: string) {
   const stat = await lstat(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error
   })
   if (!stat) return undefined
-  if (!stat.isFile() || stat.size > MAX_SINGLE_FILE_BYTES || (plain && (stat.mode & 0o100))) return null
+  if (!stat.isFile() || stat.size > MAX_SINGLE_FILE_BYTES) return null
   return readFile(file)
 }
 
@@ -133,6 +138,7 @@ export type FileCheckpointChange = {
   filePath: string
   existedBefore: boolean
   beforeBytes?: Uint8Array
+  beforeMode?: number
 } & ({ afterBytes?: Uint8Array; oversizedAfterHash?: never } | { afterBytes?: never; oversizedAfterHash: string })
 
 interface CheckpointInput {
@@ -158,6 +164,7 @@ async function saveCheckpoint(input: CheckpointInput) {
       entries.push({
         filePath: absPath,
         existedBefore: file.existedBefore,
+        ...(beforeHash && file.beforeMode !== undefined && process.platform !== "win32" ? { beforeMode: file.beforeMode & 0o777 } : {}),
         ...(beforeHash ? { beforeHash } : {}),
         ...(afterHash ? { afterHash } : {}),
       })
@@ -205,7 +212,7 @@ async function recordCommitted(input: CheckpointInput, changedFiles = input.file
 }
 
 async function listSessionCheckpoints(sessionID: string): Promise<FileCheckpointRecord[]> {
-  return readManifest(sessionID)
+  return withSessionWriteLock(sessionID, () => readManifest(sessionID))
 }
 
 async function checkpointsForMessages(
@@ -214,20 +221,21 @@ async function checkpointsForMessages(
 ): Promise<FileCheckpointRecord[]> {
   sessionCheckpointRoot(sessionID)
   if (messageIDs.size === 0) return []
-  const records = await readManifest(sessionID)
+  const records = await listSessionCheckpoints(sessionID)
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-async function observeTarget(filePath: string, mixed: boolean) {
+async function observeTarget(filePath: string, executableAfter?: boolean) {
   const directory = await existingRewindDirectory(filePath)
   if (!directory) return
-  const bytes = await smallRegularFile(filePath, mixed)
+  const bytes = await smallRegularFile(filePath)
+  if (bytes && executableAfter !== undefined && Boolean((await lstat(filePath)).mode & 0o100) !== executableAfter) return
   if (bytes !== null) return { directory, hash: bytes && sha256(bytes) }
 }
 
 type PreparedChange = {
   filePath: string
-  mixed: boolean
+  executableAfter?: boolean
   after?: string
   replace?: { temp: string; key: string; revision: string }
 }
@@ -235,7 +243,7 @@ type PreparedChange = {
 type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
 
 export type RewindFile = FileCheckpointEntry & {
-  snapshot?: { known: boolean; readBefore: () => Promise<Buffer | undefined> }
+  snapshot?: { known: boolean; executableAfter?: boolean; readBefore: () => Promise<Buffer | undefined> }
 }
 
 async function revertCheckpoints(sessionID: string, records: readonly FileCheckpointRecord[]) {
@@ -250,17 +258,20 @@ async function revertFiles(
   operation?: { paths: string[]; apply: () => Promise<RevertResult | undefined> },
 ): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
-  const changes = new Map<string, { first: RewindFile; after?: string; continuous: boolean; mixed: boolean }>()
+  const changes = new Map<string, { first: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean }>()
   for (const file of files) {
     const key = Filesystem.normalizeForCompare(file.filePath)
     const prior = changes.get(key)
     const continuous = file.snapshot?.known ?? true
     if (!prior) {
-      changes.set(key, { first: file, after: file.afterHash, continuous, mixed: !!file.snapshot })
+      changes.set(key, { first: file, after: file.afterHash, continuous, executableAfter: file.snapshot?.executableAfter })
       continue
     }
     prior.continuous &&= continuous && prior.after === file.beforeHash && file.existedBefore === Boolean(prior.after)
-    prior.mixed ||= !!file.snapshot
+    if (prior.executableAfter !== undefined && file.beforeMode !== undefined) {
+      prior.continuous &&= Boolean(file.beforeMode & 0o100) === prior.executableAfter
+    }
+    prior.executableAfter = file.snapshot?.executableAfter
     prior.after = file.afterHash
   }
 
@@ -270,19 +281,20 @@ async function revertFiles(
     const prepared: PreparedChange[] = []
     try {
       // Stage verified bytes one file at a time before changing any Git or checkpoint target.
-      for (const { first, after, continuous, mixed } of changes.values()) {
+      for (const { first, after, continuous, executableAfter } of changes.values()) {
         const filePath = path.resolve(first.filePath)
         if (!continuous || (first.existedBefore && !first.beforeHash)) {
           skippedFiles.push(filePath)
           continue
         }
-        const current = await observeTarget(filePath, mixed)
-        if (current && current.hash === first.beforeHash) continue
+        const current = await observeTarget(filePath, executableAfter)
+        if (current && current.hash === first.beforeHash &&
+          (first.beforeMode === undefined || ((await lstat(filePath)).mode & 0o777) === first.beforeMode)) continue
         if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue
         }
-        const change: PreparedChange = { filePath, after, mixed }
+        const change: PreparedChange = { filePath, after, executableAfter }
         prepared.push(change)
         if (first.beforeHash) {
           const bytes = first.snapshot
@@ -297,6 +309,7 @@ async function revertFiles(
           try {
             change.replace = { temp, key, revision: contentRevision(key, bytes) }
             await handle.writeFile(bytes)
+            if (first.beforeMode !== undefined && process.platform !== "win32") await handle.chmod(first.beforeMode)
           } finally {
             await handle.close()
           }
@@ -306,8 +319,8 @@ async function revertFiles(
       const revertedFiles = result?.revertedFiles ?? []
       if (result) skippedFiles.push(...result.skippedFiles)
       for (const change of prepared) {
-        const { filePath, after, replace, mixed } = change
-        const current = await observeTarget(filePath, mixed)
+        const { filePath, after, replace, executableAfter } = change
+        const current = await observeTarget(filePath, executableAfter)
         if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue

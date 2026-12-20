@@ -11354,6 +11354,9 @@
             "const": "base64",
             "type": "string"
           },
+          "formatWarning": {
+            "type": "string"
+          },
           "mimeType": {
             "type": "string"
           },
@@ -11564,6 +11567,9 @@
             ],
             "type": "string"
           },
+          "formatWarning": {
+            "type": "string"
+          },
           "ignored": {
             "type": "boolean"
           },
@@ -11608,6 +11614,9 @@
               "directory",
               "symlink"
             ],
+            "type": "string"
+          },
+          "formatWarning": {
             "type": "string"
           },
           "ignored": {
@@ -91771,6 +91780,14 @@
                           "minimum": 0,
                           "type": "integer"
                         },
+                        "from": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        },
                         "type": {
                           "const": "cursor",
                           "type": "string"
@@ -91778,7 +91795,9 @@
                       },
                       "required": [
                         "type",
-                        "cursor"
+                        "cursor",
+                        "from",
+                        "truncated"
                       ],
                       "type": "object"
                     },

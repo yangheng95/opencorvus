@@ -95,7 +95,7 @@ export namespace SessionCommand {
     prompt: (input: PromptInput, hooks: { prepared: PreparedUserMessage }) => Promise<Message.WithParts>,
   ) {
     log.info("command", input)
-    const cmd = await Command.get(input.command)
+    const cmd = await Command.get(input.command, input.sessionID)
     const session = await Session.get(input.sessionID)
     const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
     const config = await layers.effective()

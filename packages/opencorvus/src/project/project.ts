@@ -1,72 +1,63 @@
-import {ProjectReplayContext} from "./instance-context"
+import { ProjectReplayContext } from "./instance-context"
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
 import { randomUUID } from "crypto"
-import { and, Database, eq, notExists, NotFoundError } from "../storage/db"
+import { and, Database, eq, NotFoundError } from "../storage/db"
 import { ProjectMaintenanceFenceTable, ProjectTable, registeredProject } from "./project.sql"
-import { Log } from "../util/log"
 import { Flag } from "@/flag/flag"
 import { fn } from "@opencorvus-ai/util/fn"
-import { BusEvent } from "@/bus/bus-event"
 import { iife } from "@/util/iife"
 import { GlobalBus } from "@/bus/global"
-import { readFile, realpath, readdir, stat } from "fs/promises"
 import { hostGit as git } from "../util/git"
 import { Glob } from "../util/glob"
 import { whichAsync } from "@/util/which"
-import { NamedError } from "@opencorvus-ai/util/error"
-import { assertProjectDurableAdmissionOpen, ProjectDurableAdmissionClosedError } from "./deletion-registry"
-import { Identifier } from "@/id/id"
 import { assertProjectDeletionCleanupAdmissionOpen } from "./deletion-cleanup-admission"
 import { ProjectDirectoryAdmission } from "./directory-admission"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
+import { type Row, log } from "./project-contracts"
+import { assertDirectoryIntegrity, findExactWorktreeRow, discoverGitDirectory, identify, resolveNonGitDirectoryIdentity, sameDirectoryList, isMissingPathError, comparePath } from "./project-identity"
+import { findByRegisteredSandbox, assertRegistryAdmissionOpen, assertRegisteredDirectoryAvailable, launchDirectory, explicitLaunchProjectDirectory, immediateDirectories, projectName, hasOpenCorvusMarker, addSandboxRow, removeExactSandboxRows, emitSandboxRelease } from "./project-registry"
+import * as ProjectRegistry from "./project-registry"
+import * as ProjectContracts from "./project-contracts"
+import * as ProjectIdentity from "./project-identity"
 
 export namespace Project {
-  export const DurableAdmissionClosedError = ProjectDurableAdmissionClosedError
+  export const DurableAdmissionClosedError = ProjectRegistry.DurableAdmissionClosedError
+  export const assertDurableAdmissionOpen = ProjectRegistry.assertDurableAdmissionOpen
+  export const assertDirectoryOwnerAdmissionOpen = ProjectRegistry.assertDirectoryOwnerAdmissionOpen
+  export const DirectoryIntegrityError = ProjectContracts.DirectoryIntegrityError
+  export const DirectoryOccurrenceChangedError = ProjectContracts.DirectoryOccurrenceChangedError
+  export const GitDiscoveryError = ProjectContracts.GitDiscoveryError
+  export const RegisteredDirectoryConflictError = ProjectContracts.RegisteredDirectoryConflictError
+  export const DuplicateWorktreeIdentityError = ProjectContracts.DuplicateWorktreeIdentityError
+  export const directoryProjectID = ProjectIdentity.directoryProjectID
+  export const inspectWorkspaceDirectory = ProjectIdentity.inspectWorkspaceDirectory
+  export const worktreeBoundary = ProjectIdentity.worktreeBoundary
+  export const samePath = ProjectIdentity.samePath
+  export const sameFilesystemLocation = ProjectIdentity.sameFilesystemLocation
+  export const localGitDirectory = ProjectIdentity.localGitDirectory
+  export const WorktreeIdentityConflictError = ProjectIdentity.WorktreeIdentityConflictError
+  export type WorktreeIdentityConflictError = ProjectIdentity.WorktreeIdentityConflictError
+  export const isGitRepo = ProjectIdentity.isGitRepo
+  export const Info = ProjectContracts.Info
+  export type Info = ProjectContracts.Info
+  export const InitGitResult = ProjectContracts.InitGitResult
+  export const DiscoveredProject = ProjectContracts.DiscoveredProject
+  export type DiscoveredProject = ProjectContracts.DiscoveredProject
+  export const Discovery = ProjectContracts.Discovery
+  export type Discovery = ProjectContracts.Discovery
+  export const Event = ProjectContracts.Event
+  export const fromRow = ProjectContracts.fromRow
+  export const replayOwner = ProjectRegistry.replayOwner
+  export const isReplay = ProjectRegistry.isReplay
+  export const list = ProjectRegistry.list
+  export const registeredDirectories = ProjectRegistry.registeredDirectories
+  export const findByRegisteredDirectory = ProjectRegistry.findByRegisteredDirectory
+  export const occurrence = ProjectRegistry.occurrence
+  export const get = ProjectRegistry.get
+  export const sandboxes = ProjectRegistry.sandboxes
 
-  export function assertDurableAdmissionOpen(db: Database.TxOrDb, projectID: string): void {
-    if (!assertProjectDurableAdmissionOpen(db, projectID)) {
-      throw new DurableAdmissionClosedError({
-        projectID,
-        message: `Project ${projectID} durable admission is closed during deletion`,
-      })
-    }
-  }
-
-  /** Admit a new durable Session/Task owner only when its exact physical
-   * directory is outside every active reclamation for this Project. Existing
-   * Task facts keep using `assertDurableAdmissionOpen` and therefore continue
-   * on primary or sibling directories. */
-  export function assertDirectoryOwnerAdmissionOpen(db: Database.TxOrDb, projectID: string, directory: string): void {
-    assertDurableAdmissionOpen(db, projectID)
-    let reclamation = ProjectDirectoryAdmission.projectReclamation(db, projectID, directory)
-    if (!reclamation && !ProjectDirectoryAdmission.directoryPresentSync(directory)) {
-      const project = db.select().from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
-      if (project?.sandboxes.some((sandbox) => samePath(sandbox, directory))) {
-        reclamation = ProjectDirectoryAdmission.projectReclamation(db, projectID)
-      }
-    }
-    if (reclamation) {
-      throw new ProjectDirectoryAdmission.ClosedError({
-        directory: reclamation.directory,
-        operationID: reclamation.operation_id,
-        kind: reclamation.kind,
-        message: `Project ${projectID} durable owner admission is closed by directory reclamation ${reclamation.operation_id}`,
-      })
-    }
-  }
-
-  function assertRegistryAdmissionOpen(db: Database.TxOrDb, projectID: string) {
-    if (!assertProjectDurableAdmissionOpen(db, projectID)) {
-      throw new DurableAdmissionClosedError({
-        projectID,
-        message: `Project ${projectID} registry admission is closed during deletion`,
-      })
-    }
-  }
-  const log = Log.create({ service: "project" })
-  type Row = typeof ProjectTable.$inferSelect
   type DiscoveryCommitHook = (input: {
     projectID: string
     directory: string
@@ -204,446 +195,6 @@ export namespace Project {
         const currentRows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all()))
         assertNoPhysicalOwner(currentCandidates, await resolveRegistered(currentRows))
       },
-    }
-  }
-
-  export const DirectoryIntegrityError = NamedError.create(
-    "ProjectDirectoryIntegrityError",
-    z.object({
-      directory: z.string(),
-      reason: z.enum(["missing", "not-directory"]),
-      message: z.string(),
-    }),
-  )
-
-  export const DirectoryOccurrenceChangedError = NamedError.create(
-    "ProjectDirectoryOccurrenceChangedError",
-    z.object({
-      directory: z.string(),
-      message: z.string(),
-    }),
-  )
-
-  export const GitDiscoveryError = NamedError.create(
-    "ProjectGitDiscoveryError",
-    z.object({
-      directory: z.string(),
-      reason: z.enum(["command-unavailable", "command-failed", "invalid-output"]),
-      message: z.string(),
-    }),
-  )
-
-  export const RegisteredDirectoryConflictError = NamedError.create(
-    "ProjectRegisteredDirectoryConflictError",
-    z.object({
-      directory: z.string(),
-      projectIDs: z.array(z.string()).min(2),
-      message: z.string(),
-    }),
-  )
-
-  export const DuplicateWorktreeIdentityError = NamedError.create(
-    "ProjectDuplicateWorktreeIdentityError",
-    z.object({
-      worktree: z.string(),
-      projectIDs: z.array(z.string()).min(2),
-      message: z.string(),
-    }),
-  )
-
-  function gitpath(cwd: string, name: string) {
-    name = Filesystem.windowsPath(name)
-    return Filesystem.resolve(path.isAbsolute(name) ? name : path.join(cwd, name))
-  }
-
-  function marker(dir: string) {
-    return path.join(dir, "opencorvus")
-  }
-
-  function generated(seed: string) {
-    return Identifier.deterministic("project", comparePath(path.resolve(seed)))
-  }
-
-  function currentMarkerIdentity(value: string | undefined) {
-    return value && value.length <= Identifier.MAX_LENGTH && Identifier.isCanonical("project", value)
-      ? value
-      : undefined
-  }
-
-  export function directoryProjectID(directory: string) {
-    return generated(path.join(directory, ".git"))
-  }
-
-  async function gitRepositoryPaths(directory: string) {
-    // Windows directory names exclude line-control characters. POSIX names
-    // can contain them, so those hosts read each scalar path independently.
-    const commands =
-      process.platform === "win32"
-        ? [["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]]
-        : [
-            ["rev-parse", "--show-toplevel"],
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-          ]
-    // A damaged local .git must report its own failure, rather than silently
-    // discovering a parent repository. Keep Git's ordinary ownership checks.
-    const env = { GIT_CEILING_DIRECTORIES: path.dirname(directory) }
-    const outcomes = await Promise.allSettled(commands.map((args) => git(args, { cwd: directory, env })))
-    const errors = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []))
-    if (errors.length === 1) throw errors[0]
-    if (errors.length > 1) throw new AggregateError(errors, `Git discovery execution failed: ${directory}`)
-    const results = outcomes.flatMap((outcome) => (outcome.status === "fulfilled" ? [outcome.value] : []))
-    const failed = results.filter((result) => result.exitCode !== 0)
-    if (failed.length) {
-      throw new GitDiscoveryError({
-        directory,
-        reason: "command-failed",
-        message: `Cannot discover Git repository ${directory}: ${failed.map((result) => result.stderr.toString().trim()).join("; ")}`,
-      })
-    }
-    const paths =
-      process.platform === "win32"
-        ? results[0]!
-            .text()
-            .replace(/\r?\n$/, "")
-            .split(/\r?\n/)
-        : results.map((result) => result.text().replace(/\n$/, ""))
-    if (
-      paths.length !== 2 ||
-      paths.some(
-        (value) =>
-          !path.isAbsolute(Filesystem.windowsPath(value)) ||
-          value.includes("\0") ||
-          (process.platform === "win32" && /[\x01-\x1f]/.test(value)),
-      )
-    ) {
-      throw new GitDiscoveryError({
-        directory,
-        reason: "invalid-output",
-        message: `Git discovery did not return two valid repository paths: ${directory}`,
-      })
-    }
-    return { top: paths[0]!, common: paths[1]! }
-  }
-
-  async function discoverGitDirectory(directory: string) {
-    if (!(await Filesystem.exists(path.join(directory, ".git")))) return undefined
-    if (!(await whichAsync("git"))) {
-      throw new GitDiscoveryError({
-        directory,
-        reason: "command-unavailable",
-        message: `Git is required to discover the existing repository: ${directory}`,
-      })
-    }
-    const paths = await SkillReadDiagnostics.phase("project.identity.git", () => gitRepositoryPaths(directory))
-    const sandbox = await displayGitTop(directory, gitpath(directory, paths.top))
-    const common = gitpath(directory, paths.common)
-    const rawWorktree = common === sandbox ? sandbox : path.dirname(common)
-    const worktree = await displayGitTop(directory, rawWorktree)
-    return { sandbox, worktree, common }
-  }
-
-  /** Resolve an existing directory without registering a Project. */
-  export async function inspectWorkspaceDirectory(directory: string) {
-    const resolved = Filesystem.resolve(directory)
-    await assertDirectoryIntegrity(resolved)
-    return resolved
-  }
-
-  /** Read the selected directory's sandbox boundary without registering a Project. */
-  export async function worktreeBoundary(directory: string) {
-    const resolved = await inspectWorkspaceDirectory(directory)
-    const repository = await discoverGitDirectory(resolved)
-    return repository ? repository.sandbox : resolved
-  }
-
-  function comparePath(value: string) {
-    const normalized = path.normalize(Filesystem.windowsPath(value)).replace(/[\\/]+$/, "")
-    return process.platform === "win32" ? normalized.toLowerCase() : normalized
-  }
-
-  export function samePath(a: string, b: string) {
-    return comparePath(a) === comparePath(b)
-  }
-
-  function isMissingPathError(error: unknown) {
-    const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
-    return code === "ENOENT" || code === "ENOTDIR"
-  }
-
-  async function assertDirectoryIntegrity(directory: string): Promise<void> {
-    let info
-    try {
-      info = await stat(directory)
-    } catch (error) {
-      if (!isMissingPathError(error)) throw error
-      throw new DirectoryIntegrityError({
-        directory,
-        reason: "missing",
-        message: `Project directory does not exist: ${directory}`,
-      })
-    }
-    if (info.isDirectory()) return
-    throw new DirectoryIntegrityError({
-      directory,
-      reason: "not-directory",
-      message: `Project directory is not a directory: ${directory}`,
-    })
-  }
-
-  async function realComparePath(value: string) {
-    try {
-      return comparePath(await realpath(value))
-    } catch (error) {
-      if (isMissingPathError(error)) return undefined
-      throw error
-    }
-  }
-
-  async function statIdentity(value: string) {
-    try {
-      const info = await stat(value, { bigint: true })
-      if (info.ino === 0n) return undefined
-      return `${info.dev}:${info.ino}`
-    } catch (error) {
-      if (isMissingPathError(error)) return undefined
-      throw error
-    }
-  }
-
-  function filesystemObservation(value: string) {
-    let physical: Promise<string | undefined> | undefined
-    let identity: Promise<string | undefined> | undefined
-    return {
-      path: value,
-      physical: () => (physical ??= realComparePath(value)),
-      identity: () => (identity ??= statIdentity(value)),
-    }
-  }
-
-  async function sameObservedLocation(
-    a: ReturnType<typeof filesystemObservation>,
-    b: ReturnType<typeof filesystemObservation>,
-  ) {
-    if (samePath(a.path, b.path)) return true
-    const [leftIdentity, rightIdentity] = await Promise.all([a.identity(), b.identity()])
-    if (leftIdentity !== undefined && rightIdentity !== undefined) return leftIdentity === rightIdentity
-    const [left, right] = await Promise.all([a.physical(), b.physical()])
-    return left !== undefined && right !== undefined && left === right
-  }
-
-  export async function sameFilesystemLocation(a: string, b: string) {
-    return sameObservedLocation(filesystemObservation(a), filesystemObservation(b))
-  }
-
-  function sameDirectoryList(a: readonly string[], b: readonly string[]) {
-    return a.length === b.length && a.every((directory, index) => directory === b[index])
-  }
-
-  async function standaloneCommon(worktree: string, common: string) {
-    const localCommon = path.join(worktree, ".git")
-    return samePath(common, localCommon) || (await sameFilesystemLocation(common, localCommon))
-  }
-
-  export async function localGitDirectory(worktree: string): Promise<string | undefined> {
-    const dotgit = path.join(worktree, ".git")
-    const info = await stat(dotgit).catch((error) => {
-      if (isMissingPathError(error)) return undefined
-      throw error
-    })
-    if (!info) return undefined
-    if (info.isDirectory()) return dotgit
-    if (!info.isFile()) {
-      throw new Error(`Unsupported .git filesystem entry: ${dotgit}`)
-    }
-
-    const content = await readFile(dotgit, "utf8")
-    const match = /^gitdir:\s*(.+?)\s*$/i.exec(content.trim())
-    if (!match?.[1]) {
-      throw new Error(`Malformed .git file: ${dotgit}`)
-    }
-    const gitdir = Filesystem.windowsPath(match[1])
-    return Filesystem.resolve(path.isAbsolute(gitdir) ? gitdir : path.join(worktree, gitdir))
-  }
-
-  async function findExactWorktreeRow(worktree: string) {
-    return SkillReadDiagnostics.phase("project.identity.lookup", () => scanExactWorktreeRows(worktree))
-  }
-
-  async function scanExactWorktreeRows(worktree: string) {
-    const rows = Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all())
-    const matches: Row[] = []
-    const target = filesystemObservation(worktree)
-    for (const row of rows) {
-      if (await sameObservedLocation(filesystemObservation(row.worktree), target)) matches.push(row)
-    }
-    if (matches.length <= 1) return matches[0]
-    const projectIDs = matches.map((row) => row.id).sort()
-    throw new DuplicateWorktreeIdentityError({
-      worktree: path.resolve(worktree),
-      projectIDs,
-      message: `Worktree ${path.resolve(worktree)} belongs to multiple Projects: ${projectIDs.join(", ")}`,
-    })
-  }
-
-  async function displayGitTop(directory: string, gitTop: string) {
-    return (await sameFilesystemLocation(directory, gitTop)) ? directory : gitTop
-  }
-
-  async function identify(common: string, worktree: string) {
-    const markerPath = marker(common)
-    const localID = generated(common)
-    const cachedValue = await Filesystem.readText(marker(common))
-      .then((x) => x.trim())
-      .catch(() => undefined)
-    const cached = currentMarkerIdentity(cachedValue)
-    const selectedRow = await findExactWorktreeRow(worktree)
-    if (!cached) {
-      const id = selectedRow?.id ?? localID
-      await Filesystem.write(markerPath, id).catch(() => undefined)
-      return id
-    }
-
-    if (selectedRow && selectedRow.id !== cached) {
-      await Filesystem.write(markerPath, selectedRow.id).catch(() => undefined)
-      return selectedRow.id
-    }
-
-    const row = Database.use((db) => db.select().from(ProjectTable).where(eq(ProjectTable.id, cached)).get())
-    if (!row) return cached
-    if (samePath(row.worktree, worktree) || (await sameFilesystemLocation(row.worktree, worktree))) return cached
-
-    // A standalone repository must never reuse another local project's ID.
-    // Copied starter repos can share both the root commit and a stale marker;
-    // rewrite only this repo's marker to its local .git identity.
-    if (await standaloneCommon(worktree, common)) {
-      await Filesystem.write(markerPath, localID).catch(() => undefined)
-      return localID
-    }
-
-    return cached
-  }
-
-  async function resolveNonGitDirectoryIdentity(input: {
-    directory: string
-    dotgit: string
-  }): Promise<{ id: string; sandbox: string; worktree: string }> {
-    const localID = generated(input.dotgit)
-    const markerPath = marker(input.dotgit)
-    const cachedValue = await Filesystem.readText(markerPath)
-      .then((x) => x.trim())
-      .catch(() => undefined)
-    const cached = currentMarkerIdentity(cachedValue)
-    const selectedRow = await findExactWorktreeRow(input.directory)
-    const id = selectedRow?.id ?? cached ?? localID
-    return {
-      id,
-      sandbox: input.directory,
-      worktree: input.directory,
-    }
-  }
-
-  export class WorktreeIdentityConflictError extends Error {
-    constructor(input: { projectID: string; existingWorktree: string; nextWorktree: string }) {
-      super(
-        `Project identity conflict for ${input.projectID}: existing worktree ${input.existingWorktree}, next worktree ${input.nextWorktree}`,
-      )
-      this.name = "ProjectWorktreeIdentityConflictError"
-    }
-  }
-
-  /**
-   * The single source of truth for "is this directory a git repository."
-   * Sync `.git` probe (file or directory — `.git` is a file in linked
-   * worktrees). No DB cache, no Instance cache: rule 22 forbids double-source,
-   * and the prior cached `Info.vcs` column silently lied whenever `.git` was
-   * deleted between Instance initializations, making auto-init never run and
-   * `Worktree.create` throw WorktreeCreateFailedError forever.
-   */
-  export function isGitRepo(directory: string): boolean {
-    return Filesystem.isGitRepo(directory)
-  }
-
-  export const Info = z
-    .object({
-      id: z.string(),
-      worktree: z.string(),
-      name: z.string().optional(),
-      icon: z
-        .object({
-          url: z.string().optional(),
-          override: z.string().optional(),
-          color: z.string().optional(),
-        })
-        .optional(),
-      commands: z
-        .object({
-          start: z.string().optional().describe("Startup script to run when creating a new workspace (worktree)"),
-        })
-        .optional(),
-      time: z.object({
-        created: z.number(),
-        updated: z.number(),
-        pinned: z.number().optional(),
-        initialized: z.number().optional(),
-      }),
-      sandboxes: z.array(z.string()),
-    })
-    .meta({
-      ref: "Project",
-    })
-  export type Info = z.infer<typeof Info>
-  export const InitGitResult = z
-    .object({
-      created: z.boolean(),
-      project: Info,
-    })
-    .meta({
-      ref: "ProjectInitGitResult",
-    })
-  export const DiscoveredProject = z
-    .object({
-      id: z.string().optional(),
-      directory: z.string(),
-      name: z.string(),
-      marker: z.string(),
-    })
-    .meta({
-      ref: "DiscoveredProject",
-    })
-  export type DiscoveredProject = z.infer<typeof DiscoveredProject>
-  export const Discovery = z
-    .object({
-      root: z.string(),
-      defaultDirectory: z.string(),
-      projects: DiscoveredProject.array(),
-    })
-    .meta({
-      ref: "ProjectDiscovery",
-    })
-  export type Discovery = z.infer<typeof Discovery>
-
-  export const Event = {
-    Updated: BusEvent.define("project.updated", Info),
-  }
-
-  export function fromRow(row: Row): Info {
-    const icon =
-      row.icon_url || row.icon_color
-        ? { url: row.icon_url ?? undefined, color: row.icon_color ?? undefined }
-        : undefined
-    return {
-      id: row.id,
-      worktree: row.worktree,
-      name: row.name ?? undefined,
-      icon,
-      time: {
-        created: row.time_created,
-        updated: row.time_updated,
-        pinned: row.time_pinned ?? undefined,
-        initialized: row.time_initialized ?? undefined,
-      },
-      sandboxes: row.sandboxes,
-      commands: row.commands ?? undefined,
     }
   }
 
@@ -972,40 +523,6 @@ export namespace Project {
     )
   }
 
-  export function replayOwner(id: string) {
-    return Database.use(db =>
-      db.select({ run: ProjectTable.replay_run_id }).from(ProjectTable).where(eq(ProjectTable.id, id)).get()?.run ?? undefined,
-    )
-  }
-
-  export function isReplay(id: string): boolean {
-    return Boolean(replayOwner(id))
-  }
-
-  export function list() {
-    return Database.use((db) =>
-      db
-        .select()
-        .from(ProjectTable)
-        .where(and(
-          registeredProject,
-          notExists(
-            db
-              .select({ projectID: ProjectMaintenanceFenceTable.project_id })
-              .from(ProjectMaintenanceFenceTable)
-              .where(
-                and(
-                  eq(ProjectMaintenanceFenceTable.project_id, ProjectTable.id),
-                  eq(ProjectMaintenanceFenceTable.kind, "promotion"),
-                ),
-              ),
-          ),
-        ))
-        .all()
-        .map((row) => fromRow(row)),
-    )
-  }
-
   export function relocate(
     input: {
       projectID: string
@@ -1156,110 +673,6 @@ export namespace Project {
       .run()
   }
 
-  export function registeredDirectories(): string[] {
-    const directories: string[] = []
-    for (const project of list()) {
-      for (const directory of [project.worktree, ...project.sandboxes]) {
-        if (!directories.some((candidate) => samePath(candidate, directory))) directories.push(directory)
-      }
-    }
-    return directories
-  }
-
-  function registeredDirectoryMatches(directory: string, projects: Info[]) {
-    const target = path.resolve(directory)
-    const matches = new Map<string, { project: Info; directory: string }>()
-    for (const project of projects) {
-      if (samePath(project.worktree, target)) {
-        matches.set(project.id, { project, directory: project.worktree })
-        continue
-      }
-      const sandbox = project.sandboxes.find((candidate) => samePath(candidate, target))
-      if (sandbox) matches.set(project.id, { project, directory: sandbox })
-    }
-    return [...matches.values()]
-  }
-
-  function assertRegisteredDirectoryAvailable(projectID: string, directory: string, projects: Info[]) {
-    const target = path.resolve(directory)
-    const conflictingProjectIDs = [
-      ...new Set(
-        registeredDirectoryMatches(target, projects)
-          .map((match) => match.project.id)
-          .filter((value) => value !== projectID),
-      ),
-    ]
-    if (conflictingProjectIDs.length === 0) return
-    const projectIDs = [projectID, ...conflictingProjectIDs].sort()
-    throw new RegisteredDirectoryConflictError({
-      directory: target,
-      projectIDs,
-      message: `Cannot register ${target} for Project ${projectID}; it belongs to Project${conflictingProjectIDs.length === 1 ? "" : "s"} ${conflictingProjectIDs.join(", ")}`,
-    })
-  }
-
-  export function findByRegisteredDirectory(directory: string) {
-    const target = path.resolve(directory)
-    const matches = registeredDirectoryMatches(target, list())
-    if (matches.length > 1) {
-      const projectIDs = matches.map((match) => match.project.id).sort()
-      throw new RegisteredDirectoryConflictError({
-        directory: target,
-        projectIDs,
-        message: `Registered directory ${target} belongs to multiple Projects: ${projectIDs.join(", ")}`,
-      })
-    }
-    return matches[0]
-  }
-
-  function findByRegisteredSandbox(directory: string) {
-    const target = path.resolve(directory)
-    const matches: Array<{ project: Info; directory: string }> = []
-    for (const project of list()) {
-      const sandbox = project.sandboxes.find((candidate) => samePath(candidate, target))
-      if (sandbox) matches.push({ project, directory: sandbox })
-    }
-    if (matches.length > 1) {
-      const projectIDs = matches.map((match) => match.project.id).sort()
-      throw new RegisteredDirectoryConflictError({
-        directory: target,
-        projectIDs,
-        message: `Registered sandbox ${target} belongs to multiple Projects: ${projectIDs.join(", ")}`,
-      })
-    }
-    return matches[0]
-  }
-
-  function explicitLaunchProjectDirectory() {
-    const value = process.env.OPENCORVUS_PROJECT_DIR
-    return typeof value === "string" && value.trim() ? Filesystem.resolve(value) : ""
-  }
-
-  function launchDirectory() {
-    return explicitLaunchProjectDirectory() || Filesystem.resolve(process.cwd())
-  }
-
-  function projectName(directory: string) {
-    return path.basename(directory.replace(/[\\/]+$/, "")) || directory
-  }
-
-  async function hasOpenCorvusMarker(directory: string) {
-    try {
-      return (await stat(path.join(directory, ".opencorvus"))).isDirectory()
-    } catch (error) {
-      if (isMissingPathError(error)) return false
-      throw error
-    }
-  }
-
-  async function immediateDirectories(root: string) {
-    const entries = await readdir(root, { withFileTypes: true })
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => path.join(root, entry.name))
-      .sort((a, b) => a.localeCompare(b))
-  }
-
   export async function discoverFromLaunchDirectory(): Promise<Discovery> {
     const root = launchDirectory()
     let candidates: string[]
@@ -1306,37 +719,6 @@ export namespace Project {
       })
     }
     return Discovery.parse({ root, defaultDirectory, projects: [...projects.values()] })
-  }
-
-  export function occurrence(id: string): { project: Info; generation: string } | undefined {
-    const row = Database.use((db) =>
-      db
-        .select()
-        .from(ProjectTable)
-        .where(
-          and(
-            eq(ProjectTable.id, id),
-            notExists(
-              db
-                .select({ projectID: ProjectMaintenanceFenceTable.project_id })
-                .from(ProjectMaintenanceFenceTable)
-                .where(
-                  and(
-                    eq(ProjectMaintenanceFenceTable.project_id, ProjectTable.id),
-                    eq(ProjectMaintenanceFenceTable.kind, "promotion"),
-                  ),
-                ),
-            ),
-          ),
-        )
-        .get(),
-    )
-    if (!row) return undefined
-    return { project: fromRow(row), generation: row.generation }
-  }
-
-  export function get(id: string): Info | undefined {
-    return occurrence(id)?.project
   }
 
   export async function initGit(directory: string, options?: Parameters<typeof fromDirectory>[1]) {
@@ -1436,37 +818,6 @@ export namespace Project {
       return data
     },
   )
-
-  export async function sandboxes(id: string) {
-    const row = Database.use((db) => db.select().from(ProjectTable).where(eq(ProjectTable.id, id)).get())
-    if (!row) return []
-    const data = fromRow(row)
-    const valid: string[] = []
-    for (const dir of data.sandboxes) {
-      const s = Filesystem.stat(dir)
-      if (s?.isDirectory()) valid.push(dir)
-    }
-    return valid
-  }
-
-  function addSandboxRow(db: Database.TxOrDb, id: string, target: string) {
-    assertRegistryAdmissionOpen(db, id)
-    const rows = db.select().from(ProjectTable).where(registeredProject).all()
-    const row = rows.find((candidate) => candidate.id === id)
-    if (!row) throw new Error(`Project not found: ${id}`)
-    const projects = rows.map((candidate) => fromRow(candidate))
-    assertRegisteredDirectoryAvailable(id, target, projects)
-    const matches = registeredDirectoryMatches(target, projects)
-    if (matches.some((match) => match.project.id === id)) return fromRow(row)
-    return fromRow(
-      db
-        .update(ProjectTable)
-        .set({ sandboxes: [...row.sandboxes, target], time_updated: Date.now() })
-        .where(eq(ProjectTable.id, id))
-        .returning()
-        .get(),
-    )
-  }
 
   export async function addSandbox(id: string, directory: string) {
     const target = Filesystem.resolve(directory)
@@ -1621,46 +972,6 @@ export namespace Project {
       },
     })
     return data
-  }
-
-  function removeExactSandboxRows(
-    db: Database.TxOrDb,
-    id: string,
-    directories: readonly string[],
-    expected: { sandboxes: readonly string[]; timeUpdated: number },
-  ): Info {
-    const targets = new Set(directories)
-    assertRegistryAdmissionOpen(db, id)
-    const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, id)).get()
-    if (!row) throw new Error(`Project not found: ${id}`)
-    if (
-      row.time_updated !== expected.timeUpdated ||
-      row.sandboxes.length !== expected.sandboxes.length ||
-      row.sandboxes.some((sandbox, index) => sandbox !== expected.sandboxes[index])
-    ) {
-      throw new Error(`Project sandbox authority changed during explicit release: ${id}`)
-    }
-    const remainingTargets = new Set(targets)
-    for (const sandbox of row.sandboxes) remainingTargets.delete(sandbox)
-    if (remainingTargets.size > 0) {
-      throw new Error(`Project sandbox authority changed during explicit release: ${id}`)
-    }
-    if (targets.size === 0) return fromRow(row)
-    return fromRow(
-      db
-        .update(ProjectTable)
-        .set({ sandboxes: row.sandboxes.filter((sandbox) => !targets.has(sandbox)), time_updated: Date.now() })
-        .where(eq(ProjectTable.id, id))
-        .returning()
-        .get(),
-    )
-  }
-
-  function emitSandboxRelease(result: Info): Info {
-    GlobalBus.emit("event", {
-      payload: { type: Event.Updated.type, properties: result },
-    })
-    return result
   }
 
   export function removeExactSandboxesWithAdmission(input: {

@@ -109,9 +109,14 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     release:
       "The unique session.deleted boundary and exact delete intent release together after canonical Session/Task cleanup; every pre-boundary error hands the lease back, while owner death leaves the immutable intent for bounded-lease takeover.",
   },
-  "permission/authority.ts": {
+  "permission/authority-effects.ts": {
     targets: ["effect"],
-    sites: 2,
+    sites: 1,
+    release: "Fresh effect admission settles through completeExecution, appendEffectOutcome or explicit abandonEffectLease handback.",
+  },
+  "permission/authority-execution.ts": {
+    targets: ["effect"],
+    sites: 1,
     release:
       "Fresh admission and exact MCP continuation acquire the same effect namespace. completeExecution and appendEffectOutcome release with their terminal receipt; abandonEffectLease explicitly hands ownership back when a durable task stays open. Physical-death recovery releases a still-valid original lease with outcome_unknown in one transaction; an already expired dead lease retains its original expiry.",
   },

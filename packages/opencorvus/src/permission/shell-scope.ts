@@ -370,7 +370,7 @@ function isReadOnlyInvocation(inv: { executable: string; arguments: readonly str
   return false
 }
 
-export function classifyShellSafety(input: {
+function classifyShellSafety(input: {
   invocations: ReadonlyArray<{ executable: string; arguments: readonly string[] }>
   hasFileWriteRedirect: boolean
   parseMode: "ast" | "raw"

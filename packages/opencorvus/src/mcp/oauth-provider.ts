@@ -300,7 +300,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       access_token: this.tokenSnapshot.accessToken,
       token_type: "Bearer",
       refresh_token: this.tokenSnapshot.refreshToken,
-      expires_in: this.tokenSnapshot.expiresAt
+      expires_in: this.tokenSnapshot.expiresAt !== undefined
         ? Math.max(0, Math.floor(this.tokenSnapshot.expiresAt - Date.now() / 1000))
         : undefined,
       scope: this.tokenSnapshot.scope,
@@ -316,7 +316,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       issuer: z.string().url().parse(tokens.issuer),
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
-      expiresAt: tokens.expires_in ? Date.now() / 1000 + tokens.expires_in : undefined,
+      expiresAt: tokens.expires_in !== undefined ? Date.now() / 1000 + tokens.expires_in : undefined,
       scope: tokens.scope,
     }
     try {

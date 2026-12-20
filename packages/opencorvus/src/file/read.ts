@@ -1,0 +1,293 @@
+import { formatPatch, structuredPatch } from "diff"
+import path from "path"
+import fs from "fs"
+import { Filesystem } from "../util/filesystem"
+import { Instance } from "../project/instance"
+import { Project } from "../project/project"
+import { PromotionJournal } from "../project/promotion-journal"
+import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
+import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
+import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { Readable } from "node:stream"
+import { isUtf8 } from "node:buffer"
+import { hostGit } from "../util/git"
+import { AttachmentStore } from "../storage/attachment-store"
+import { contentResourceID, contentRevision } from "./content-revision"
+import { isMissingPathError, fileNotFound, assertAllowedFilePath, realpathIfExists, statReadableFile, isImage, isImageByExtension, getImageMimeType, isTextByExtension, isTextByName, isBinaryByExtension, shouldEncode, assertReadableFile, fileInvalidPath, isPathAllowed, normalizeCanonicalPath, canonicalPath } from "./paths"
+import { Content, MAX_INLINE_READ_BYTES, log } from "./contracts"
+
+
+async function readFileBytes(file: string, full: string): Promise<Buffer> {
+  try {
+    return await Filesystem.readBytes(full)
+  } catch (error) {
+    if (isMissingPathError(error)) throw fileNotFound({ path: file })
+    throw error
+  }
+}
+
+function fileAttachment(file: string, full: string) {
+  const stored = AttachmentStore.nameFromAbsolutePath(Instance.project.id, full)
+  if (!stored) return
+  const { projectID, name } = stored
+  function fail(error: unknown): never {
+    if (isMissingPathError(error)) {
+      throw fileNotFound({ path: file, message: `Attachment metadata not found for file: ${file}` })
+    }
+    throw error
+  }
+  return {
+    metadata: () => AttachmentStore.readReference(projectID, name).catch(fail),
+    read: (options: { maxBytes?: number; signal?: AbortSignal }) =>
+      AttachmentStore.readVerifiedFile(projectID, name, options).catch(fail),
+  }
+}
+
+function attachmentFilename(reference: AttachmentStore.Reference) {
+  return reference.filename ?? AttachmentStore.displayFilename(reference)
+}
+
+/** An explicit original-file read, independent of preview encoding and models. */
+export async function openDownload(file: string, signal?: AbortSignal, scope: "project" | "source" = "project") {
+  let physical: string
+  if (scope === "source") {
+    physical = await resolveSourceFilePath(file)
+  } else {
+    const full = path.resolve(Instance.directory, file)
+    await assertAllowedFilePath({ file, fullPath: full })
+    const resolved = await realpathIfExists(full)
+    if (!resolved) throw fileNotFound({ path: file })
+    await assertAllowedFilePath({ file, fullPath: resolved })
+    physical = resolved
+  }
+  await statReadableFile(file, physical)
+  const attachment = fileAttachment(file, physical)
+  if (attachment) {
+    const { reference, bytes } = await attachment.read({ signal })
+    signal?.throwIfAborted()
+    let offset = 0
+    const stream = new Readable({
+      signal,
+      read(size) {
+        const chunk = bytes.subarray(offset, offset + size)
+        offset += chunk.length
+        this.push(chunk.length ? chunk : null)
+      },
+    })
+    return { filename: attachmentFilename(reference), stream }
+  }
+  const filename = path.basename(file)
+  const handle = await fs.promises.open(physical, "r").catch((error) => {
+    if (isMissingPathError(error)) throw fileNotFound({ path: file })
+    throw error
+  })
+  try {
+    if (!(await handle.stat()).isFile()) throw fileNotFound({ path: file, message: `File entry is not a file: ${file}` })
+    return { filename, stream: handle.createReadStream({ signal }) }
+  } catch (error) {
+    await handle.close()
+    throw error
+  }
+}
+
+export function isUtf8Text(bytes: Uint8Array): boolean {
+  return isUtf8(bytes) && !bytes.includes(0)
+}
+
+function previewFormat(file: string, full: string, reference?: AttachmentStore.Reference): {
+  kind: "text" | "base64" | "binary"
+  mimeType?: string
+} {
+  if (reference) {
+    const mimeType = baseMediaType(reference.mime)
+    if (mimeType === "application/pdf" || isImage(mimeType)) return { kind: "base64", mimeType }
+    if (isDecodableText(reference.mime, reference.filename)) return { kind: "text", mimeType }
+    return mimeType === "application/octet-stream" ? { kind: "binary" } : { kind: "binary", mimeType }
+  }
+  if (path.extname(file).toLowerCase() === ".pdf") return { kind: "base64", mimeType: "application/pdf" }
+  if (isImageByExtension(file)) return { kind: "base64", mimeType: getImageMimeType(file) }
+  const text = isTextByExtension(file) || isTextByName(file)
+  if (!text && isBinaryByExtension(file)) return { kind: "binary" }
+  const mimeType = Filesystem.mimeType(full)
+  if (!text && shouldEncode(mimeType)) return { kind: isImage(mimeType) ? "base64" : "binary", mimeType }
+  return { kind: "text", mimeType }
+}
+
+export async function readResolvedContent(file: string, full: string, identity?: string): Promise<Content> {
+  const stat = await statReadableFile(file, full)
+  await assertReadableFile(file, full)
+  const attachment = fileAttachment(file, full)
+  const oversized = stat.size > MAX_INLINE_READ_BYTES
+  const snapshot = attachment && !oversized ? await attachment.read({ maxBytes: MAX_INLINE_READ_BYTES }) : undefined
+  const reference = snapshot?.reference ?? await attachment?.metadata()
+  if (reference && reference.size !== stat.size) throw new Error(`attachment blob does not match canonical metadata: ${reference.url}`)
+  const label = reference && identity !== undefined ? { displayName: attachmentFilename(reference) } : {}
+  const { kind, mimeType } = previewFormat(file, full, reference)
+  if (oversized || kind === "binary") {
+    return { type: "binary", content: "", sizeBytes: stat.size, ...(mimeType && { mimeType }), ...label }
+  }
+
+  const bytes = snapshot?.bytes ?? await readFileBytes(file, full)
+  if (kind === "base64") {
+    return { type: "text", content: bytes.toString("base64"), mimeType, encoding: "base64", ...label }
+  }
+  let content: string
+  try {
+    content = decodeText(bytes, reference?.mime, { ignoreBOM: true })
+  } catch (error) {
+    if (!(error instanceof TextDecodingError)) throw error
+    return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
+  }
+  if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
+  const text = { type: "text" as const, content, ...label, ...(delimitedTextFormat(mimeType) && { mimeType }) }
+  if (reference || identity === undefined || !isUtf8Text(bytes)) return text
+  return { ...text, revision: contentRevision(identity, bytes), resourceID: contentResourceID(identity) }
+}
+
+export async function readSource(file: string): Promise<Content> {
+  using _ = log.time("read-source", { file })
+  return readResolvedContent(file, await resolveSourceFilePath(file))
+}
+
+async function resolveSourceFilePath(file: string): Promise<string> {
+  if (!path.isAbsolute(file)) {
+    throw fileInvalidPath({ path: file, message: `Source file path must be absolute: ${file}` })
+  }
+  const source = await PromotionJournal.resolveSourcePath({
+    projectID: Instance.project.id,
+    projectGeneration: Instance.projectGeneration,
+    worktree: Instance.worktree,
+    file: path.resolve(file),
+  })
+  const physical = await realpathIfExists(source)
+  if (!physical) throw fileNotFound({ path: file })
+  return physical
+}
+
+async function readGitFileBaseline(file: string, full: string): Promise<string | undefined> {
+  const gitPath = path.relative(Instance.worktree, full).split(path.sep).join("/")
+  const git = async (args: string[], operation: string) => {
+    const result = await hostGit(["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args], {
+      cwd: Instance.worktree,
+      timeoutProfile: "default",
+    })
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `Git ${operation} failed for file ${file}: ${result.stderr.toString().trim() || `exit ${result.exitCode}`}`,
+      )
+    }
+    return result.text()
+  }
+  const status = await git(
+    ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no", "--", gitPath],
+    "file status",
+  )
+  const records = status.split("\0")
+  if (records.pop() !== "") throw new Error(`Invalid Git file status for ${file}: unterminated record`)
+  let head: string | undefined
+  let changed = false
+  for (let index = 0; index < records.length; index++) {
+    const record = records[index]!
+    if (record.startsWith("# ")) {
+      const separator = record.indexOf(" ", 2)
+      if (separator < 0) throw new Error(`Invalid Git file status header for ${file}`)
+      if (record.slice(2, separator) === "branch.oid") {
+        const value = record.slice(separator + 1)
+        if (head !== undefined || (value !== "(initial)" && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value))) {
+          throw new Error(`Invalid Git HEAD status for ${file}`)
+        }
+        head = value
+      }
+      continue
+    }
+    const kind = record.slice(0, 2)
+    const fields = kind === "1 " ? 8 : kind === "2 " ? 9 : kind === "u " ? 10 : kind === "? " || kind === "! " ? 1 : 0
+    if (!fields) throw new Error(`Invalid Git file status entry for ${file}`)
+    let pathStart = 0
+    for (let field = 0; field < fields; field++) {
+      const separator = record.indexOf(" ", pathStart)
+      if (separator <= pathStart) throw new Error(`Invalid Git file status fields for ${file}`)
+      pathStart = separator + 1
+    }
+    const currentPath = record.slice(pathStart)
+    if (!currentPath) throw new Error(`Invalid Git file status path for ${file}`)
+    let originalPath: string | undefined
+    if (kind === "2 ") {
+      originalPath = records[++index]
+      if (!originalPath) throw new Error(`Invalid Git rename source for ${file}`)
+    }
+    if (kind !== "? " && kind !== "! " && (currentPath === gitPath || originalPath === gitPath)) changed = true
+  }
+  if (head === undefined) throw new Error(`Git file status omitted HEAD for ${file}`)
+  if (!changed) return undefined
+  // The protocol identifies an unborn branch; a failed object read does not.
+  if (head === "(initial)") return ""
+  const tree = await git(["ls-tree", "-z", "--full-tree", head, "--", gitPath], "file tree read")
+  const entries = tree.split("\0")
+  if (entries.pop() !== "") throw new Error(`Invalid Git file tree for ${file}`)
+  let object: string | null | undefined
+  for (const entry of entries) {
+    const separator = entry.indexOf("\t")
+    if (separator < 0) throw new Error(`Invalid Git file tree entry for ${file}`)
+    if (entry.slice(separator + 1) !== gitPath) continue
+    const [mode, type, candidate, extra] = entry.slice(0, separator).split(" ")
+    if (
+      object !== undefined ||
+      extra !== undefined ||
+      !candidate ||
+      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate)
+    ) {
+      throw new Error(`Invalid Git HEAD file entry: ${file}`)
+    }
+    if (type === "blob" && (mode === "100644" || mode === "100755" || mode === "120000")) {
+      object = candidate
+    } else if ((type === "tree" && mode === "040000") || (type === "commit" && mode === "160000")) {
+      object = null
+    } else {
+      throw new Error(`Invalid Git HEAD file mode and type: ${file}`)
+    }
+  }
+  // A successful tree query proves whether an old file blob existed at this path.
+  return object == null ? "" : git(["cat-file", "blob", object], "file blob read")
+}
+
+export async function read(file: string, options: { includeDiff?: boolean } = {}): Promise<Content> {
+  using _ = log.time("read", { file })
+  const full = path.join(Instance.directory, file)
+
+  if (!(await isPathAllowed(full))) {
+    throw fileInvalidPath({ path: file, message: `Access denied: path escapes project directory` })
+  }
+
+  const physical = await realpathIfExists(full)
+  if (!physical) throw fileNotFound({ path: file })
+  if (!(await isPathAllowed(physical))) {
+    throw fileInvalidPath({ path: file, message: `Access denied: path escapes project directory` })
+  }
+  const result = await readResolvedContent(file, physical, normalizeCanonicalPath(physical))
+  if (options.includeDiff === false || result.type !== "text" || result.encoding || result.revision === undefined) return result
+  const content = result.content
+
+  if (Project.isGitRepo(Instance.directory)) {
+    const original = await readGitFileBaseline(file, full)
+    if (original !== undefined) {
+      const patch = structuredPatch(file, file, original, content, "old", "new", {
+        context: Infinity,
+        ignoreWhitespace: true,
+      })
+      const diff = formatPatch(patch)
+      return { ...result, patch, diff }
+    }
+  }
+  return result
+}
+
+export function readOnlyFile(file: string) {
+  return fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
+}
+
+/** A published original remains immutable even when the caller can write its parent directory. */
+export async function assertEditableTarget(file: string, physical?: string) {
+  const target = physical ?? await canonicalPath(file)
+  if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) throw readOnlyFile(file)
+}

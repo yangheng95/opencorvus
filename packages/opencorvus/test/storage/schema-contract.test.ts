@@ -228,11 +228,19 @@ test("uses one explicit application table registry for the canonical SQLite sche
     sqlite.exec(SCHEMA_DDL)
     const physicalTableNames = sqlite
       .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'memory_fts%' AND name NOT LIKE 'conversation_user_fts%' ORDER BY name",
+        "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
       .all()
       .map((row) => row.name)
-    expect(physicalTableNames).toEqual(registeredNames.map((entry) => entry.name).sort())
+    // Include the migration-owned command table, v16 history and the peer cursor log.
+    expect(physicalTableNames).toEqual([
+      ...registeredNames.map(entry => entry.name),
+      "bus_projection_retirement", "rsi_capsule_v16", "rsi_pointer_v16", "rsi_skill_v16", "session_peer_change",
+    ].sort())
+    const searchTables = sqlite.query<{name: string}, []>(
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'virtual' ORDER BY name",
+    ).all()
+    expect(searchTables.map(row => row.name)).toEqual(["conversation_user_fts", "memory_fts", "memory_rollout_fts"])
   } finally {
     sqlite.close(true)
   }

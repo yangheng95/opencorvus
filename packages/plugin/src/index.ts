@@ -14,7 +14,6 @@ import type { Hono } from "hono"
 export * from "./tool.js"
 
 type OAuthCredential = Extract<Auth, { type: "oauth" }>
-type ApiCredential = Extract<Auth, { type: "api" }>
 
 export type PluginCredentials = {
   /**
@@ -30,9 +29,9 @@ export type PluginCredentials = {
   /** Update non-secret API credential metadata without exposing auth.set. */
   updateApiMetadata(input: {
     providerID: string
-    current: ApiCredential
-    metadata: Record<string, string>
-  }): Promise<void>
+    generation: string
+    patch: Record<string, string>
+  }): Promise<"updated" | "generation_conflict">
 }
 
 /**
@@ -223,6 +222,7 @@ export type AuthOAuthResult = {
 
 export type ProviderHookContext = {
   auth?: Auth
+  credentialGeneration?: string
 }
 
 export type ProviderHook = {

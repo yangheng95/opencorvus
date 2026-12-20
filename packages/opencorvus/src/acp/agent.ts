@@ -1,300 +1,27 @@
-import {
-  RequestError,
-  type Agent as ACPAgent,
-  type AgentSideConnection,
-  type AvailableCommand,
-  type AuthenticateRequest,
-  type AuthMethod,
-  type CancelNotification,
-  type ForkSessionRequest,
-  type ForkSessionResponse,
-  type InitializeRequest,
-  type InitializeResponse,
-  type ListSessionsRequest,
-  type ListSessionsResponse,
-  type LoadSessionRequest,
-  type NewSessionRequest,
-  type PermissionOption,
-  type PlanEntry,
-  type PromptRequest,
-  type ResumeSessionRequest,
-  type ResumeSessionResponse,
-  type SessionInfo,
-  type SetSessionConfigOptionRequest,
-  type SessionConfigOption,
-  type SetSessionModeRequest,
-  type SetSessionModeResponse,
-  type ToolCallContent,
-  type ToolKind,
-} from "@agentclientprotocol/sdk"
-
-import { Log } from "../util/log"
-import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
-import { isDecodableText } from "@opencorvus-ai/util/text-mime"
-import { mediaInputModality } from "@opencorvus-ai/util/mime"
-import { isAbsolute, posix } from "node:path"
-import { toolTextEvidence } from "@opencorvus-ai/transport-protocol"
-import { pathToFileURL } from "node:url"
-import { ACPSessionManager } from "./session"
+import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
+import { RequestError, type Agent as ACPAgent, type AgentSideConnection, type AvailableCommand, type AuthenticateRequest, type AuthMethod, type CancelNotification, type ForkSessionRequest, type ForkSessionResponse, type InitializeRequest, type InitializeResponse, type ListSessionsRequest, type ListSessionsResponse, type LoadSessionRequest, type NewSessionRequest, type PromptRequest, type ResumeSessionRequest, type ResumeSessionResponse, type SessionInfo, type SetSessionConfigOptionRequest, type SetSessionModeRequest, type SetSessionModeResponse } from "@agentclientprotocol/sdk"
 import { acpCompactionResponse, acpPromptResponse } from "./prompt-response"
 import type { ACPConfig, ACPSessionState } from "./types"
-import { Provider } from "../provider/provider"
 import { Identifier } from "../id/id"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { AgentRoleContract } from "@/agent/role-contract"
 import { rightSidebarConversationAgentID } from "@/chat/identity"
 import { Installation } from "@/installation"
-import { Message, Todo } from "@/session"
-import { rawToolResultOutput } from "@/session/tool-result-normalization"
+import { Message } from "@/session"
 import { Command } from "@/command"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
-import { z } from "zod"
 import { LoadAPIKeyError } from "ai"
-import type {
-  Event,
-  OpenCorvusClient,
-  PermissionRequest,
-  SessionMessageResponse,
-  ToolPart,
-  VisibleMessage,
-} from "@opencorvus-ai/sdk"
-import { renderToolFailureCause } from "@/session/tool-failure-cause"
-import { AttachmentStore } from "@/storage/attachment-store"
-import { decodeDataUrlBase64, decodeRawBase64Payload } from "@/session/text-mime"
+import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { decodeMcpResourceBlob } from "@/mcp/resource-content"
-import { durablePendingPermissionsForSession } from "@/permission/pending-projection"
-
-type ModeOption = { id: string; name: string; description?: string }
-type AcpPrimarySurface = { availableModes: ModeOption[]; selectableModeIDs: string[]; defaultModeID: string }
-
-function selectableAcpModes(surface: AcpPrimarySurface, currentModeID: string): ModeOption[] {
-  return surface.availableModes.filter((mode) => mode.id === currentModeID || surface.selectableModeIDs.includes(mode.id))
-}
-type ModelOption = {
-  modelId: string
-  name: string
-  model: { providerID: string; modelID: string }
-  variant?: string
-}
-type AssistantMessage = Extract<VisibleMessage, { role: "assistant" }>
-
-const DEFAULT_VARIANT_VALUE = "default"
-
-function resolveAcpPrimaryMode(input: {
-  availableModes: readonly ModeOption[]
-  currentModeID?: string
-  defaultModeID: string
-}): string {
-  const selected = input.currentModeID ?? input.defaultModeID
-  if (!input.availableModes.some((mode) => mode.id === selected)) {
-    const source = input.currentModeID !== undefined ? "current" : "default"
-    throw new Error(`ACP ${source} primary assistant ${JSON.stringify(selected)} is not available`)
-  }
-  return selected
-}
-
-function resolvePersistedAcpPrimaryMode(
-  input: AcpPrimarySurface & {
-    messages: readonly { info: { id?: string; role: string; agent?: unknown } }[]
-  },
-): string {
-  const lastUser = input.messages.findLast((message) => message.info.role === "user")?.info
-  if (!lastUser) {
-    return resolveAcpPrimaryMode({
-      availableModes: input.availableModes,
-      defaultModeID: input.defaultModeID,
-    })
-  }
-  if (typeof lastUser.agent !== "string" || lastUser.agent.length === 0 || lastUser.agent.trim() !== lastUser.agent) {
-    throw new Error(
-      `ACP persisted user message ${JSON.stringify(lastUser.id ?? "<unknown>")} requires an exact primary assistant agent`,
-    )
-  }
-  return resolveAcpPrimaryMode({
-    availableModes: input.availableModes,
-    currentModeID: lastUser.agent,
-    defaultModeID: input.defaultModeID,
-  })
-}
-
-type AcpSessionListCursor = {
-  updated: number
-  sessionID: string
-}
-
-function invalidAcpSessionListCursor(cursor: string): RequestError {
-  return RequestError.invalidParams(
-    { cursor },
-    "ACP session list cursor must be the nextCursor token returned by listSessions",
-  )
-}
-
-function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(cursor)
-  } catch {
-    throw invalidAcpSessionListCursor(cursor)
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw invalidAcpSessionListCursor(cursor)
-  }
-
-  const record = parsed as Record<string, unknown>
-  const updated = record.updated
-  const sessionID = record.sessionID
-  if (
-    typeof updated !== "number" ||
-    !Number.isFinite(updated) ||
-    typeof sessionID !== "string" ||
-    sessionID.trim() !== sessionID ||
-    sessionID.length === 0
-  ) {
-    throw invalidAcpSessionListCursor(cursor)
-  }
-  return { updated, sessionID }
-}
-
-function committedEditDiffs(part: ToolPart): ToolCallContent[] {
-  if (part.state.status !== "completed" && part.state.status !== "error") return []
-  const metadata = part.state.metadata
-  if (!metadata) return []
-  const changes = Message.observedFileChanges(part) ?? []
-  const rows = part.tool === "edit" || part.tool === "write" ? [metadata.filediff] : metadata.files
-  if (!Array.isArray(rows)) return []
-  const result: ToolCallContent[] = []
-  for (const change of changes) {
-    const path = change.movePath ?? change.filePath
-    const row = rows[change.fileIndex]
-    if (!isAbsolute(path) || !row || typeof row !== "object") continue
-    const evidence = toolTextEvidence(row)
-    if (evidence?.kind !== "text") continue
-    result.push({
-      type: "diff",
-      path,
-      oldText: change.status === "added" ? null : evidence.before,
-      newText: evidence.after,
-    })
-  }
-  return result
-}
-
-function attachmentSourceUri(sdk: OpenCorvusClient, url: string): string {
-  return AttachmentStore.nameFromUrl(url) ? sdk.resourceUrl(url) : url
-}
-
-async function toolImageAttachmentContent(
-  sdk: OpenCorvusClient,
-  directory: string,
-  attachments: Message.FilePart[] | undefined,
-): Promise<ToolCallContent[]> {
-  if (!attachments?.length) return []
-  const content: ToolCallContent[] = []
-  for (const attachment of attachments) {
-    if (mediaInputModality(attachment.mime) !== "image") continue
-    const label = `ACP tool image attachment ${attachment.filename ?? attachment.url}`
-    let payload: string
-    if (attachment.url.startsWith("data:")) {
-      payload = decodeDataUrlBase64(attachment.url, label)
-    } else {
-      const { bytes } = await Instance.provide({
-        directory,
-        fn: () => AttachmentStore.readVerifiedReference({
-          projectID: Instance.project.id,
-          url: attachment.url,
-          mime: attachment.mime,
-        }),
-      })
-      if (bytes.length === 0) throw new Error(`${label} is empty`)
-      payload = bytes.toString("base64")
-    }
-    content.push({
-      type: "content",
-      content: {
-        type: "image",
-        mimeType: attachment.mime,
-        data: payload,
-        uri: attachmentSourceUri(sdk, attachment.url),
-      },
-    })
-  }
-  return content
-}
+import { log, sendUsageUpdate } from "./agent-usage"
+import { defaultModel, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
+import { parseUri, isHttpUri } from "./agent-content"
+import { AcpEvents } from "./agent-events"
 
 export namespace ACP {
-  const log = Log.create({ service: "acp-agent" })
 
-  async function getContextLimit(
-    sdk: OpenCorvusClient,
-    providerID: string,
-    modelID: string,
-    directory: string,
-  ): Promise<number | null> {
-    const providers = await sdk.config
-      .providers({ directory })
-      .then((x) => x.data?.providers ?? [])
-      .catch((error) => {
-        log.error("failed to get providers for context limit", { error })
-        return []
-      })
 
-    const provider = providers.find((p) => p.id === providerID)
-    const model = provider?.models[modelID]
-    return model?.limit.context ?? null
-  }
-
-  async function sendUsageUpdate(
-    connection: AgentSideConnection,
-    sdk: OpenCorvusClient,
-    sessionID: string,
-    directory: string,
-    history?: readonly SessionMessageResponse[],
-  ): Promise<void> {
-    const messages =
-      history ??
-      (await sdk.session
-        .messages({ sessionID, directory }, { throwOnError: true })
-        .then((x) => x.data)
-        .catch((error) => {
-          log.error("failed to fetch messages for usage update", { error })
-          return undefined
-        }))
-
-    if (!messages) return
-
-    const assistantMessages = messages.filter(
-      (m): m is { info: AssistantMessage; parts: SessionMessageResponse["parts"] } => m.info.role === "assistant",
-    )
-
-    const lastAssistant = assistantMessages[assistantMessages.length - 1]
-    if (!lastAssistant) return
-
-    const msg = lastAssistant.info
-    const size = await getContextLimit(sdk, msg.providerID, msg.modelID, directory)
-
-    if (!size) {
-      // Cannot calculate usage without known context size
-      return
-    }
-
-    const used = msg.tokens.input + (msg.tokens.cache?.read ?? 0)
-    const totalCost = assistantMessages.reduce((sum, m) => sum + m.info.cost, 0)
-
-    await connection
-      .sessionUpdate({
-        sessionId: sessionID,
-        update: {
-          sessionUpdate: "usage_update",
-          used,
-          size,
-          cost: { amount: totalCost, currency: "USD" },
-        },
-      })
-      .catch((error) => {
-        log.error("failed to send usage update", { error })
-      })
-  }
 
   export async function init({ sdk: _sdk }: { sdk: OpenCorvusClient }) {
     return {
@@ -304,205 +31,7 @@ export namespace ACP {
     }
   }
 
-  export class Agent implements ACPAgent {
-    private connection: AgentSideConnection
-    private config: ACPConfig
-    private sdk: OpenCorvusClient
-    private sessionManager: ACPSessionManager
-    private eventAbort = new AbortController()
-    private activeEventStream?: AsyncIterable<unknown>
-    private eventStarted = false
-    private toolProgress = new Map<string, string | undefined>()
-    private permissionQueues = new Map<string, Promise<void>>()
-    private projectedPermissionRequests = new Set<string>()
-    constructor(connection: AgentSideConnection, config: ACPConfig) {
-      this.connection = connection
-      this.config = config
-      this.sdk = config.sdk
-      this.sessionManager = new ACPSessionManager(this.sdk)
-      const abortEvents = (reason: unknown) => {
-        this.eventAbort.abort(reason)
-        const stream = this.activeEventStream as { return?: (value?: unknown) => Promise<unknown> } | undefined
-        this.activeEventStream = undefined
-        void stream?.return?.(undefined)?.catch(() => undefined)
-      }
-      // AgentSideConnection invokes its Agent factory before its internal
-      // transport field is assigned. Bind on the next microtask, once the
-      // official SDK constructor has finished establishing the connection.
-      queueMicrotask(() => {
-        if (connection.signal.aborted) abortEvents(connection.signal.reason)
-        else
-          connection.signal.addEventListener("abort", () => abortEvents(connection.signal.reason), {
-            once: true,
-          })
-      })
-      this.startEventSubscription()
-    }
-
-    private startEventSubscription() {
-      if (this.eventStarted) return
-      this.eventStarted = true
-      this.runEventSubscription().catch((error) => {
-        if (this.eventAbort.signal.aborted) return
-        log.error("event subscription failed", { error })
-      })
-    }
-
-    private async sleepBeforeReconnect(delayMs: number): Promise<void> {
-      const signal = this.eventAbort.signal
-      if (signal.aborted) return
-      await new Promise<void>((resolve) => {
-        const onAbort = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-        const timer = setTimeout(() => {
-          signal.removeEventListener("abort", onAbort)
-          resolve()
-        }, delayMs)
-        ;(timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
-        signal.addEventListener("abort", onAbort, { once: true })
-      })
-    }
-
-    private async runEventSubscription() {
-      let backoffMs = 100
-      while (!this.eventAbort.signal.aborted) {
-        try {
-          const events = await this.sdk.global.event({
-            signal: this.eventAbort.signal,
-          })
-          if (this.eventAbort.signal.aborted) {
-            void (events.stream as { return?: (value?: unknown) => Promise<unknown> }).return?.(undefined)?.catch(() => undefined)
-            return
-          }
-          this.activeEventStream = events.stream
-          try {
-            for await (const event of events.stream) {
-              if (this.eventAbort.signal.aborted) return
-              backoffMs = 100
-              const payload = (event as any)?.payload
-              if (!payload) continue
-              await this.handleEvent(payload as Event).catch((error) => {
-                log.error("failed to handle event", { error, type: payload.type })
-              })
-            }
-          } finally {
-            if (this.activeEventStream === events.stream) this.activeEventStream = undefined
-          }
-        } catch (error) {
-          if (this.eventAbort.signal.aborted) return
-          log.error("event subscription error, reconnecting", { error, backoffMs })
-        }
-        if (this.eventAbort.signal.aborted) return
-        await this.sleepBeforeReconnect(backoffMs)
-        backoffMs = Math.min(backoffMs * 2, 5_000)
-      }
-    }
-
-    private async handleEvent(event: Event) {
-      switch (event.type) {
-        case "permission.asked": {
-          this.projectPermissionRequest(event.properties)
-          return
-        }
-
-        case "message.part.updated": {
-          log.info("message part updated", { event: event.properties })
-          const props = event.properties
-          const part = props.part
-          const session = this.sessionManager.tryGet(part.sessionID)
-          if (!session) return
-          const sessionId = session.id
-
-          if (part.type === "tool") await this.projectTool(part, session.cwd)
-          return
-        }
-
-        case "message.part.delta": {
-          const { sessionID, partType, messageID, delta } = event.properties
-          const session = this.sessionManager.tryGet(sessionID)
-          if (!session || (partType !== "text" && partType !== "reasoning")) return
-          await this.connection
-            .sessionUpdate({
-              sessionId: session.id,
-              update: {
-                sessionUpdate: partType === "reasoning" ? "agent_thought_chunk" : "agent_message_chunk",
-                messageId: messageID,
-                content: { type: "text", text: delta },
-              },
-            })
-            .catch((error) => {
-              log.error("failed to send message delta to ACP", { partType, error })
-            })
-          return
-        }
-      }
-    }
-
-    private projectPermissionRequest(permission: PermissionRequest): void {
-      if (this.projectedPermissionRequests.has(permission.id)) return
-      const session = this.sessionManager.tryGet(permission.sessionID)
-      if (!session) return
-      this.projectedPermissionRequests.add(permission.id)
-
-      const prev = this.permissionQueues.get(permission.sessionID) ?? Promise.resolve()
-      const next = prev
-        .then(async () => {
-          const directory = session.cwd
-          const current = (await durablePendingPermissionsForSession({ sdk: this.sdk, sessionID: permission.sessionID, directory }))
-            .find(request => request.id === permission.id)
-          if (!current) return
-          const res = await this.connection.requestPermission({
-            sessionId: current.sessionID,
-            toolCall: {
-              toolCallId: current.toolCallID,
-              status: "pending",
-              title: current.summary,
-              rawInput: current.scope,
-              kind: toToolKind(current.toolName),
-              locations: toLocations(current.toolName, current.scope),
-            },
-            options: current.choices.map((decision) => {
-              if (decision === "allow_once") {
-                return { optionId: decision, kind: "allow_once", name: "Allow once" } satisfies PermissionOption
-              }
-              if (decision === "deny") {
-                return { optionId: decision, kind: "reject_once", name: "Deny" } satisfies PermissionOption
-              }
-              return {
-                optionId: decision,
-                kind: "allow_always",
-                name: decision === "allow_task" ? "Allow for this task" : "Always allow this exact scope",
-              } satisfies PermissionOption
-            }),
-          })
-          if (res.outcome.outcome !== "selected") return
-          await this.sdk.permission.reply({
-            requestID: permission.id,
-            decision: res.outcome.optionId as "allow_once" | "allow_task" | "allow_project" | "deny",
-            actorID: "acp-operator",
-            directory,
-          }, { throwOnError: true })
-        })
-        .catch((error) => {
-          log.error("failed to handle permission", { error, permissionID: permission.id, sessionID: permission.sessionID })
-        })
-        .finally(() => {
-          // Deduplicate only queued and visible requests. The ledger owns the outcome across reconnects.
-          this.projectedPermissionRequests.delete(permission.id)
-          if (this.permissionQueues.get(permission.sessionID) === next) {
-            this.permissionQueues.delete(permission.sessionID)
-          }
-        })
-      this.permissionQueues.set(permission.sessionID, next)
-    }
-
-    private async hydratePendingPermissions(sessionID: string, directory: string): Promise<void> {
-      for (const permission of await durablePendingPermissionsForSession({ sdk: this.sdk, sessionID, directory })) {
-        this.projectPermissionRequest(permission)
-      }
-    }
+  export class Agent extends AcpEvents implements ACPAgent {
 
     async initialize(params: InitializeRequest): Promise<InitializeResponse> {
       log.info("initialize", { protocolVersion: params.protocolVersion })
@@ -582,6 +111,7 @@ export namespace ACP {
           { model, primarySurface },
         )
 
+        await this.hydratePendingPermissions(sessionId, directory)
         return {
           sessionId,
           configOptions: load.configOptions,
@@ -603,6 +133,7 @@ export namespace ACP {
       const directory = params.cwd
       const sessionId = params.sessionId
       const previousState = this.sessionManager.snapshot(sessionId)
+      const previousAttachment = this.serverAttachments.get(sessionId)
 
       try {
         const [model, messages] = await Promise.all([
@@ -642,6 +173,7 @@ export namespace ACP {
           sessionId,
           directory,
           previousState,
+          previousAttachment,
           deletePersistent: false,
         })
       }
@@ -752,6 +284,7 @@ export namespace ACP {
       const sessionId = params.sessionId
       const mcpServers = params.mcpServers ?? []
       const previousState = this.sessionManager.snapshot(sessionId)
+      const previousAttachment = this.serverAttachments.get(sessionId)
 
       try {
         const [model, messages] = await Promise.all([
@@ -783,309 +316,12 @@ export namespace ACP {
           sessionId,
           directory,
           previousState,
+          previousAttachment,
           deletePersistent: false,
         })
       }
     }
 
-    private async processMessage(message: SessionMessageResponse, directory: string) {
-      log.debug("process message", message)
-      if (message.info.role !== "assistant" && message.info.role !== "user") return
-      const sessionId = message.info.sessionID as string
-      const messageId = message.info.id
-
-      for (const rawPart of message.parts) {
-        const part = rawPart as Record<string, unknown>
-        if (rawPart.type === "tool") {
-          await this.projectTool(rawPart, directory, true)
-        } else if (part["type"] === "text") {
-          const textStr = part["text"] as string | undefined
-          if (typeof textStr === "string") {
-            await this.connection
-              .sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: message.info.role === "user" ? "user_message_chunk" : "agent_message_chunk",
-                  messageId,
-                  content: {
-                    type: "text",
-                    text: textStr,
-                  },
-                },
-              })
-              .catch((err) => {
-                log.error("failed to send text to ACP", { error: err })
-              })
-          }
-        } else if (part["type"] === "file") {
-          // Read canonical originals directly; an empty resource is valid even
-          // though the separate inline-media data URL contract requires bytes.
-          const url = part["url"] as string | undefined
-          const filename = (part["filename"] as string | undefined) ?? "file"
-          const mime = (part["mime"] as string | undefined) || "application/octet-stream"
-          const messageChunk = message.info.role === "user" ? "user_message_chunk" : "agent_message_chunk"
-
-          const storedAttachment = url ? AttachmentStore.nameFromUrl(url) : undefined
-          let decodedBytes: Buffer | undefined
-          let effectiveMime = mime
-          if (storedAttachment) {
-            const snapshot = await Instance.provide({
-              directory,
-              fn: () => AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: url!, mime }),
-            })
-            decodedBytes = snapshot.bytes
-          } else if (url?.startsWith("data:")) {
-            const payload = decodeDataUrlBase64(url, `ACP replay file URL ${filename}`)
-            decodedBytes = decodeRawBase64Payload(payload, `ACP replay file URL ${filename}`)
-            effectiveMime = url.slice("data:".length, url.indexOf(",") - ";base64".length)
-          }
-
-          if (url && (url.startsWith("http://") || url.startsWith("https://"))) {
-            await this.connection
-              .sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: messageChunk,
-                  messageId,
-                  content: { type: "resource_link", uri: url, name: filename, mimeType: mime },
-                },
-              })
-              .catch((err) => {
-                log.error("failed to send remote resource_link to ACP", { error: err })
-              })
-          } else if (url && url.startsWith("file://")) {
-            // Local file reference - send as resource_link
-            await this.connection
-              .sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: messageChunk,
-                  messageId,
-                  content: { type: "resource_link", uri: url, name: filename, mimeType: mime },
-                },
-              })
-              .catch((err) => {
-                log.error("failed to send resource_link to ACP", { error: err })
-              })
-          } else if (decodedBytes !== undefined) {
-            const base64Data = decodedBytes.toString("base64")
-            if (mediaInputModality(effectiveMime) === "image") {
-              // Image - send as image block
-              await this.connection.sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: messageChunk,
-                  messageId,
-                  content: {
-                    type: "image",
-                    mimeType: effectiveMime,
-                    data: base64Data,
-                    uri: attachmentSourceUri(this.sdk, url!),
-                  },
-                },
-              })
-            } else {
-              const sourceUri = attachmentSourceUri(this.sdk, url!)
-              // A resource has Unicode text only when its original bytes decode.
-              // Otherwise the protocol's native blob preserves the exact original.
-              let resource: { uri: string; mimeType: string } & ({ text: string } | { blob: string }) = {
-                uri: sourceUri, mimeType: effectiveMime, blob: base64Data,
-              }
-              if (isDecodableText(effectiveMime)) {
-                try {
-                  resource = { uri: sourceUri, mimeType: effectiveMime, text: decodeText(decodedBytes, effectiveMime) }
-                } catch (error) {
-                  if (!(error instanceof TextDecodingError)) throw error
-                }
-              }
-
-              await this.connection
-                .sessionUpdate({
-                  sessionId,
-                  update: {
-                    sessionUpdate: messageChunk,
-                    messageId,
-                    content: { type: "resource", resource },
-                  },
-                })
-                .catch((err) => {
-                  log.error("failed to send resource to ACP", { error: err })
-                })
-            }
-          } else {
-            throw new Error(`ACP replay file URL ${url ?? "<missing>"} is not supported`)
-          }
-        } else if (part["type"] === "reasoning") {
-          const textStr = part["text"] as string | undefined
-          if (textStr) {
-            await this.connection
-              .sessionUpdate({
-                sessionId,
-                update: {
-                  sessionUpdate: "agent_thought_chunk",
-                  messageId,
-                  content: {
-                    type: "text",
-                    text: textStr,
-                  },
-                },
-              })
-              .catch((err) => {
-                log.error("failed to send reasoning to ACP", { error: err })
-              })
-          }
-        }
-      }
-    }
-
-    private async projectTool(part: ToolPart, directory: string, replay = false) {
-      const sessionId = part.sessionID
-      const kind = toToolKind(part.tool)
-      // Provider call IDs are scoped to a message. The request part is stable across every progress update.
-      if (replay || !this.toolProgress.has(part.id)) {
-        this.toolProgress.set(part.id, undefined)
-        await this.connection
-          .sessionUpdate({
-            sessionId,
-            update: {
-              sessionUpdate: "tool_call",
-              toolCallId: part.callID,
-              title: part.tool,
-              kind,
-              status: "pending",
-              locations: [],
-              rawInput: {},
-            },
-          })
-          .catch((error) => {
-            log.error("failed to send tool pending to ACP", { error })
-          })
-      }
-
-      if (part.state.status === "pending") return
-      if (part.state.status === "running") {
-        const output = part.state.metadata?.output
-        const content: ToolCallContent[] = []
-        if (kind === "execute" && typeof output === "string" && output && output !== this.toolProgress.get(part.id)) {
-          this.toolProgress.set(part.id, output)
-          content.push({ type: "content", content: { type: "text", text: output } })
-        }
-        await this.connection
-          .sessionUpdate({
-            sessionId,
-            update: {
-              sessionUpdate: "tool_call_update",
-              toolCallId: part.callID,
-              status: "in_progress",
-              kind,
-              title: part.tool,
-              locations: toLocations(part.tool, part.state.input),
-              rawInput: part.state.input,
-              ...(content.length > 0 && { content }),
-            },
-          })
-          .catch((error) => {
-            log.error("failed to send tool in_progress to ACP", { error })
-          })
-        return
-      }
-
-      this.toolProgress.delete(part.id)
-      switch (part.state.status) {
-        case "completed": {
-          const content: ToolCallContent[] = [
-            {
-              type: "content",
-              content: {
-                type: "text",
-                text: part.state.output,
-              },
-            },
-          ]
-          content.push(...(await toolImageAttachmentContent(this.sdk, directory, part.state.attachments)))
-
-          content.push(...committedEditDiffs(part))
-
-          if (
-            part.tool === "todo" &&
-            z.object({ action: z.literal("write") }).safeParse(part.state.input).success
-          ) {
-            let rawTodos: unknown
-            try {
-              rawTodos = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
-            } catch {
-              rawTodos = undefined
-            }
-            const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
-            if (parsedTodos.success) {
-              await this.connection
-                .sessionUpdate({
-                  sessionId,
-                  update: {
-                    sessionUpdate: "plan",
-                    entries: parsedTodos.data.map((todo) => {
-                      const status: PlanEntry["status"] =
-                        todo.status === "cancelled" ? "completed" : (todo.status as PlanEntry["status"])
-                      return {
-                        priority: "medium",
-                        status,
-                        content: todo.content,
-                      }
-                    }),
-                  },
-                })
-                .catch((error) => {
-                  log.error("failed to send session update for todo", { error })
-                })
-            } else {
-              log.error("failed to parse todo output", { error: parsedTodos.error })
-            }
-          }
-
-          await this.connection.sessionUpdate({
-            sessionId,
-            update: {
-              sessionUpdate: "tool_call_update",
-              toolCallId: part.callID,
-              status: "completed",
-              kind,
-              content,
-              title: part.state.title,
-              rawInput: part.state.input,
-              rawOutput: {
-                output: part.state.output,
-                metadata: part.state.metadata,
-              },
-            },
-          })
-          return
-        }
-        case "error": {
-          const cause = renderToolFailureCause(part.state.failure)
-          await this.connection
-            .sessionUpdate({
-              sessionId,
-              update: {
-                sessionUpdate: "tool_call_update",
-                toolCallId: part.callID,
-                status: "failed",
-                kind,
-                title: part.tool,
-                rawInput: part.state.input,
-                content: [{ type: "content", content: { type: "text", text: cause } }, ...committedEditDiffs(part)],
-                rawOutput: {
-                  error: cause,
-                  metadata: part.state.metadata,
-                },
-              },
-            })
-            .catch((error) => {
-              log.error("failed to send tool error to ACP", { error })
-            })
-          return
-        }
-      }
-    }
 
     private async loadPrimarySurface(
       directory: string,
@@ -1170,7 +406,7 @@ export namespace ACP {
         currentModeId: this.sessionManager.get(sessionId).modeId,
       }
 
-      const mcpServers: Record<string, Config.Mcp> = {}
+      const mcpServers: Record<string, Config.Mcp> = Object.create(null)
       for (const server of params.mcpServers) {
         if ("type" in server && server.type === "acp") {
           throw RequestError.invalidParams({
@@ -1201,21 +437,12 @@ export namespace ACP {
         }
       }
 
-      await Promise.all(
-        Object.entries(mcpServers).map(async ([key, mcp]) => {
-          const response = await this.sdk.mcp.add(
-            {
-              directory,
-              name: key,
-              config: mcp,
-            },
-            { throwOnError: true },
-          )
-          assertMcpServerAttached(key, response)
-        }),
-      )
-
-      const commands = await Instance.provide({ directory, fn: Command.catalog })
+      const commands = await Instance.provide({ directory, fn: async () => {
+        const detach = await HostSessionMcpRuntime.attachSessionServers(sessionId, mcpServers, this.eventAbort.signal)
+        this.serverAttachments.set(sessionId, detach)
+        this.eventAbort.signal.throwIfAborted()
+        return Command.catalog(sessionId)
+      } })
       const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
         const command = { name, description: description ?? "" }
         const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))
@@ -1254,10 +481,16 @@ export namespace ACP {
       sessionId: string | undefined
       directory: string
       previousState: ACPSessionState | undefined
+      previousAttachment?: () => Promise<void>
       deletePersistent: boolean
     }) {
       if (!params.sessionId) return
+      const detach = this.serverAttachments.get(params.sessionId)
       this.sessionManager.restore(params.sessionId, params.previousState)
+      if (detach && detach !== params.previousAttachment) {
+        this.serverAttachments.delete(params.sessionId)
+        await detach()
+      }
       if (!params.deletePersistent) return
       await this.sdk.session.delete(
         {
@@ -1273,6 +506,7 @@ export namespace ACP {
       sessionId: string | undefined
       directory: string
       previousState: ACPSessionState | undefined
+      previousAttachment?: () => Promise<void>
       deletePersistent: boolean
     }): Promise<never> {
       try {
@@ -1373,7 +607,7 @@ export namespace ACP {
       })()
 
       // Registered commands own their names, including "compact". Resolve before importing attachments.
-      if (cmd && !(await Instance.provide({ directory, fn: () => Command.find(cmd.name) }))) {
+      if (cmd && !(await Instance.provide({ directory, fn: () => Command.find(cmd.name, sessionID) }))) {
         if (cmd.name !== "compact") {
           throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
         }
@@ -1505,204 +739,4 @@ export namespace ACP {
     }
   }
 
-  function toToolKind(toolName: string): ToolKind {
-    const tool = toolName.toLocaleLowerCase()
-    switch (tool) {
-      case "bash":
-      case "run_script":
-        return "execute"
-      case "webfetch":
-        return "fetch"
-
-      case "edit":
-      case "apply_patch":
-      case "write":
-        return "edit"
-
-      case "search_code":
-      case "external_code_search":
-      case "glob":
-      case "context7_resolve_library_id":
-      case "context7_get_library_docs":
-        return "search"
-
-      case "list":
-      case "read":
-        return "read"
-
-      default:
-        return "other"
-    }
-  }
-
-  function toLocations(toolName: string, rawInput: unknown): { path: string }[] {
-    // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/Error.input to
-    // `z.unknown()` — narrow to an object surface before keyed access; treat
-    // any non-string field as absent.
-    const input: Record<string, unknown> =
-      rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {}
-    const tool = toolName.toLocaleLowerCase()
-    const filePath = typeof input["filePath"] === "string" ? input["filePath"] : ""
-    const dirPath = typeof input["path"] === "string" ? input["path"] : ""
-    switch (tool) {
-      case "read": {
-        if (filePath) return [{ path: filePath }]
-        if (Array.isArray(input["files"])) {
-          return input["files"].flatMap((item) => {
-            if (typeof item === "string" && item.trim()) return [{ path: item }]
-            if (item && typeof item === "object" && !Array.isArray(item)) {
-              const entryPath = (item as Record<string, unknown>)["filePath"]
-              if (typeof entryPath === "string" && entryPath.trim()) return [{ path: entryPath }]
-            }
-            return []
-          })
-        }
-        return []
-      }
-      case "edit":
-      case "write":
-        return filePath ? [{ path: filePath }] : []
-      case "glob":
-      case "search_code":
-        return dirPath ? [{ path: dirPath }] : []
-      case "bash":
-        return []
-      case "list":
-        return dirPath ? [{ path: dirPath }] : []
-      default:
-        return []
-    }
-  }
-
-  // R5.1 item 8: the ACP default model has exactly ONE source — the single
-  // `resolveConfiguredModelRef` resolver (session overlay > project base).
-  // The previous `config.defaultModel` short-circuit was a parallel
-  // production model source (rule 8) and is removed (rule 16, no compat).
-  async function defaultModel(_config: ACPConfig, cwd?: string, sessionID?: string) {
-    const directory = cwd ?? process.cwd()
-    const { resolveConfiguredModelRef } = await import("@/agent/model")
-    return Instance.provide({
-      directory,
-      fn: () => resolveConfiguredModelRef({ sessionID }),
-    })
-  }
-
-  function parseUri(
-    uri: string,
-  ): { type: "file"; url: string; filename: string; mime: string } | { type: "text"; text: string } {
-    try {
-      let fileUri = uri
-      if (uri.startsWith("zed://")) {
-        const editorPath = new URL(uri).searchParams.get("path")
-        if (editorPath) fileUri = pathToFileURL(editorPath).href
-      }
-      if (fileUri.startsWith("file://")) {
-        const pathname = new URL(fileUri).pathname
-        return {
-          type: "file",
-          url: fileUri,
-          filename: decodeURIComponent(posix.basename(pathname)),
-          mime: "text/plain",
-        }
-      }
-    } catch {
-      // A URI that cannot be interpreted as a file remains literal text.
-    }
-    return { type: "text", text: uri }
-  }
-
-  function isHttpUri(uri: string): boolean {
-    try {
-      const protocol = new URL(uri).protocol
-      return protocol === "http:" || protocol === "https:"
-    } catch {
-      return false
-    }
-  }
-
-  function sortProvidersByName<T extends { name: string }>(providers: T[]): T[] {
-    return [...providers].sort((a, b) => {
-      const nameA = a.name.toLowerCase()
-      const nameB = b.name.toLowerCase()
-      if (nameA < nameB) return -1
-      if (nameA > nameB) return 1
-      return 0
-    })
-  }
-
-  function modelConfigOptions(currentModelId: string, availableModels: Map<string, ModelOption>): SessionConfigOption[] {
-    return [
-      {
-        id: "model",
-        name: "Model",
-        category: "model",
-        type: "select",
-        currentValue: currentModelId,
-        options: Array.from(availableModels.values(), (model) => ({ value: model.modelId, name: model.name })),
-      },
-    ]
-  }
-
-  function modelVariants(options: Map<string, ModelOption>, model: ModelOption["model"]) {
-    const variants: string[] = []
-    for (const option of options.values()) {
-      if (option.variant && option.model.providerID === model.providerID && option.model.modelID === model.modelID) {
-        variants.push(option.variant)
-      }
-    }
-    return variants
-  }
-
-  function buildAvailableModels(providers: Array<{ id: string; name: string; models: Record<string, any> }>) {
-    const options = new Map<string, ModelOption>()
-    for (const provider of sortProvidersByName(providers)) {
-      for (const model of Provider.sort(Object.values(provider.models))) {
-        const base = {
-          modelId: `${provider.id}/${model.id}`,
-          name: `${provider.name}/${model.name}`,
-          model: { providerID: provider.id, modelID: model.id },
-        }
-        options.set(base.modelId, base)
-        for (const variant of Object.keys(model.variants ?? {})) {
-          if (!variant || variant === DEFAULT_VARIANT_VALUE) continue
-          const modelId = `${base.modelId}/${variant}`
-          // Both names may contain slashes. An exact model wins, then the longest declared model prefix.
-          const existing = options.get(modelId)
-          if (existing && existing.model.modelID.length >= model.id.length) continue
-          options.set(modelId, { modelId, name: `${base.name} (${variant})`, model: base.model, variant })
-        }
-      }
-    }
-    return options
-  }
-
-  function buildVariantMeta(input: {
-    model: { providerID: string; modelID: string }
-    variant?: string
-    availableVariants: string[]
-  }) {
-    return {
-      opencorvus: {
-        modelId: `${input.model.providerID}/${input.model.modelID}`,
-        variant: input.variant ?? null,
-        availableVariants: input.availableVariants,
-      },
-    }
-  }
-}
-
-function assertMcpServerAttached(name: string, response: unknown): void {
-  const data =
-    response && typeof response === "object" && "data" in response ? (response as { data?: unknown }).data : undefined
-  const status =
-    data && typeof data === "object" && !Array.isArray(data)
-      ? (data as Record<string, { status?: unknown; error?: unknown }>)[name]
-      : undefined
-  if (!status || typeof status !== "object") {
-    throw new Error(`MCP server ${name} did not return an attachment status`)
-  }
-  if (status.status !== "connected") {
-    const reason = typeof status.error === "string" && status.error.trim() ? `: ${status.error.trim()}` : ""
-    throw new Error(`MCP server ${name} failed to attach with status ${String(status.status)}${reason}`)
-  }
 }

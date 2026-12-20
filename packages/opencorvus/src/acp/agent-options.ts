@@ -1,0 +1,180 @@
+import { RequestError, type SessionConfigOption } from "@agentclientprotocol/sdk"
+import type { ACPConfig } from "./types"
+import { Provider } from "../provider/provider"
+import { Instance } from "@/project/instance"
+import type { VisibleMessage } from "@opencorvus-ai/sdk"
+
+
+type ModeOption = { id: string; name: string; description?: string }
+export type AcpPrimarySurface = { availableModes: ModeOption[]; selectableModeIDs: string[]; defaultModeID: string }
+
+export function selectableAcpModes(surface: AcpPrimarySurface, currentModeID: string): ModeOption[] {
+  return surface.availableModes.filter((mode) => mode.id === currentModeID || surface.selectableModeIDs.includes(mode.id))
+}
+type ModelOption = {
+  modelId: string
+  name: string
+  model: { providerID: string; modelID: string }
+  variant?: string
+}
+export type AssistantMessage = Extract<VisibleMessage, { role: "assistant" }>
+
+const DEFAULT_VARIANT_VALUE = "default"
+
+export function resolveAcpPrimaryMode(input: {
+  availableModes: readonly ModeOption[]
+  currentModeID?: string
+  defaultModeID: string
+}): string {
+  const selected = input.currentModeID ?? input.defaultModeID
+  if (!input.availableModes.some((mode) => mode.id === selected)) {
+    const source = input.currentModeID !== undefined ? "current" : "default"
+    throw new Error(`ACP ${source} primary assistant ${JSON.stringify(selected)} is not available`)
+  }
+  return selected
+}
+
+export function resolvePersistedAcpPrimaryMode(
+  input: AcpPrimarySurface & {
+    messages: readonly { info: { id?: string; role: string; agent?: unknown } }[]
+  },
+): string {
+  const lastUser = input.messages.findLast((message) => message.info.role === "user")?.info
+  if (!lastUser) {
+    return resolveAcpPrimaryMode({
+      availableModes: input.availableModes,
+      defaultModeID: input.defaultModeID,
+    })
+  }
+  if (typeof lastUser.agent !== "string" || lastUser.agent.length === 0 || lastUser.agent.trim() !== lastUser.agent) {
+    throw new Error(
+      `ACP persisted user message ${JSON.stringify(lastUser.id ?? "<unknown>")} requires an exact primary assistant agent`,
+    )
+  }
+  return resolveAcpPrimaryMode({
+    availableModes: input.availableModes,
+    currentModeID: lastUser.agent,
+    defaultModeID: input.defaultModeID,
+  })
+}
+
+export type AcpSessionListCursor = {
+  updated: number
+  sessionID: string
+}
+
+function invalidAcpSessionListCursor(cursor: string): RequestError {
+  return RequestError.invalidParams(
+    { cursor },
+    "ACP session list cursor must be the nextCursor token returned by listSessions",
+  )
+}
+
+export function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cursor)
+  } catch {
+    throw invalidAcpSessionListCursor(cursor)
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw invalidAcpSessionListCursor(cursor)
+  }
+
+  const record = parsed as Record<string, unknown>
+  const updated = record.updated
+  const sessionID = record.sessionID
+  if (
+    typeof updated !== "number" ||
+    !Number.isFinite(updated) ||
+    typeof sessionID !== "string" ||
+    sessionID.trim() !== sessionID ||
+    sessionID.length === 0
+  ) {
+    throw invalidAcpSessionListCursor(cursor)
+  }
+  return { updated, sessionID }
+}
+
+// R5.1 item 8: the ACP default model has exactly ONE source — the single
+// `resolveConfiguredModelRef` resolver (session overlay > project base).
+// The previous `config.defaultModel` short-circuit was a parallel
+// production model source (rule 8) and is removed (rule 16, no compat).
+export async function defaultModel(_config: ACPConfig, cwd?: string, sessionID?: string) {
+  const directory = cwd ?? process.cwd()
+  const { resolveConfiguredModelRef } = await import("@/agent/model")
+  return Instance.provide({
+    directory,
+    fn: () => resolveConfiguredModelRef({ sessionID }),
+  })
+}
+
+function sortProvidersByName<T extends { name: string }>(providers: T[]): T[] {
+  return [...providers].sort((a, b) => {
+    const nameA = a.name.toLowerCase()
+    const nameB = b.name.toLowerCase()
+    if (nameA < nameB) return -1
+    if (nameA > nameB) return 1
+    return 0
+  })
+}
+
+export function modelConfigOptions(currentModelId: string, availableModels: Map<string, ModelOption>): SessionConfigOption[] {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: currentModelId,
+      options: Array.from(availableModels.values(), (model) => ({ value: model.modelId, name: model.name })),
+    },
+  ]
+}
+
+export function modelVariants(options: Map<string, ModelOption>, model: ModelOption["model"]) {
+  const variants: string[] = []
+  for (const option of options.values()) {
+    if (option.variant && option.model.providerID === model.providerID && option.model.modelID === model.modelID) {
+      variants.push(option.variant)
+    }
+  }
+  return variants
+}
+
+export function buildAvailableModels(providers: Array<{ id: string; name: string; models: Record<string, any> }>) {
+  const options = new Map<string, ModelOption>()
+  for (const provider of sortProvidersByName(providers)) {
+    for (const model of Provider.sort(Object.values(provider.models))) {
+      const base = {
+        modelId: `${provider.id}/${model.id}`,
+        name: `${provider.name}/${model.name}`,
+        model: { providerID: provider.id, modelID: model.id },
+      }
+      options.set(base.modelId, base)
+      for (const variant of Object.keys(model.variants ?? {})) {
+        if (!variant || variant === DEFAULT_VARIANT_VALUE) continue
+        const modelId = `${base.modelId}/${variant}`
+        // Both names may contain slashes. An exact model wins, then the longest declared model prefix.
+        const existing = options.get(modelId)
+        if (existing && existing.model.modelID.length >= model.id.length) continue
+        options.set(modelId, { modelId, name: `${base.name} (${variant})`, model: base.model, variant })
+      }
+    }
+  }
+  return options
+}
+
+export function buildVariantMeta(input: {
+  model: { providerID: string; modelID: string }
+  variant?: string
+  availableVariants: string[]
+}) {
+  return {
+    opencorvus: {
+      modelId: `${input.model.providerID}/${input.model.modelID}`,
+      variant: input.variant ?? null,
+      availableVariants: input.availableVariants,
+    },
+  }
+}

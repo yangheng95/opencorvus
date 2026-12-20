@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 import { createHash } from "node:crypto"
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -64,7 +66,8 @@ function sourceExportPathStem(target: string, label: string): string {
   return stem
 }
 
-function resolveDependencyVersion(name: string, version: unknown, versions: PublishDependencyVersions): unknown {
+function resolveDependencyVersion(name: string, version: unknown, versions: PublishDependencyVersions): string {
+  if (typeof version !== "string") throw new Error("Dependency version must be a string")
   if (version === "catalog:") {
     const resolved = versions.catalog[name]
     if (!resolved) throw new Error(`Catalog dependency ${name} has no publication version`)
@@ -81,12 +84,19 @@ function resolveDependencyVersion(name: string, version: unknown, versions: Publ
   return version
 }
 
-export function buildPublishPackageJson<T extends PluginPackageJson>(
-  source: T,
+export type PublishManifest = PluginPackageJson & {
+  exports: Record<string, { types: string; import: string; default: string }>
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+}
+
+export function buildPublishPackageJson(
+  source: PluginPackageJson,
   versions: PublishDependencyVersions = { catalog: {}, workspace: {} },
-): T {
-  const output = structuredClone(source)
-  output.exports = Object.fromEntries(
+): PublishManifest {
+  const output: PublishManifest = { ...structuredClone(source), exports: Object.fromEntries(
     Object.entries(source.exports).map(([subpath, target]) => {
       const stem = sourceExportStem(target, `exports.${subpath}`)
       return [
@@ -98,7 +108,7 @@ export function buildPublishPackageJson<T extends PluginPackageJson>(
         },
       ]
     }),
-  ) as T["exports"]
+  ) }
   for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const) {
     const dependencies = output[field]
     if (dependencies === undefined) continue
@@ -200,27 +210,10 @@ export async function stagePluginPackage(input: {
   })
   await mkdir(stagingDirectory, { recursive: true })
   const compilerEntry = path.join(workspaceDirectory, "node_modules", "typescript", "bin", "tsc")
-  const compiler = Bun.spawn(
-    [
-      process.execPath,
-      compilerEntry,
-      "--project",
-      path.join(sourceDirectory, "tsconfig.json"),
-      "--rootDir",
-      path.join(sourceDirectory, "src"),
-      "--outDir",
-      path.join(stagingDirectory, "dist"),
-    ],
-    { cwd: sourceDirectory, stdout: "pipe", stderr: "pipe" },
-  )
-  const [compilerExitCode, compilerStdout, compilerStderr] = await Promise.all([
-    compiler.exited,
-    new Response(compiler.stdout).text(),
-    new Response(compiler.stderr).text(),
-  ])
-  if (compilerExitCode !== 0) {
-    throw new Error(`Plugin publication compilation failed (${compilerExitCode})\n${compilerStdout}\n${compilerStderr}`)
-  }
+  await promisify(execFile)(process.execPath, [
+    compilerEntry, "--project", path.join(sourceDirectory, "tsconfig.json"),
+    "--rootDir", path.join(sourceDirectory, "src"), "--outDir", path.join(stagingDirectory, "dist"),
+  ], { cwd: sourceDirectory, windowsHide: true })
   await writeFile(path.join(stagingDirectory, "package.json"), `${JSON.stringify(packageJson, null, 2)}\n`)
 
   for (const [subpath, conditions] of Object.entries(packageJson.exports)) {

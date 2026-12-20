@@ -427,7 +427,12 @@ export type PtyStreamEnd = z.infer<typeof PtyStreamEnd>
 
 export const PtyOutputStreamEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("data"), data: z.string() }).strict(),
-  z.object({ type: z.literal("cursor"), cursor: z.number().int().nonnegative() }).strict(),
+  z.object({
+    type: z.literal("cursor"),
+    cursor: z.number().int().nonnegative(),
+    from: z.number().int().nonnegative(),
+    truncated: z.boolean(),
+  }).strict(),
   ...PtyStreamEnd.options,
 ])
 export type PtyOutputStreamEvent = z.infer<typeof PtyOutputStreamEvent>

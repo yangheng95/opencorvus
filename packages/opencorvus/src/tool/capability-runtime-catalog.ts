@@ -703,9 +703,11 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
   }
 
   if (!contract && (caller === "conversation" || caller === "mission")) {
+    const attachedServers = HostSessionMcpRuntime.attachedServerNames(input.sessionID)
     const assignedMcpServerRefs = discoverableGrantRefs
       .filter((ref) => ref.kind === "mcp_server" && ref.owner_ref === "mcp-config")
       .map((ref) => ref.local_ref)
+    assignedMcpServerRefs.push(...attachedServers)
     const mcpCatalog = await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(input.config))
     await HostSessionMcpRuntime.prepareCatalog(input.config, input.sessionID, assignedMcpServerRefs)
     const hostSessionCatalogs = await readOwner("host-session-mcp", () =>
@@ -752,7 +754,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
       ]),
     )
     directlyProjectedMcpToolDescriptors = [...projectedMcpChildren.values()]
-    const mcpServerDescriptors = Object.keys(input.config.mcp ?? {})
+    const mcpServerDescriptors = [...new Set([...Object.keys(input.config.mcp ?? {}), ...attachedServers])]
       .sort(compareCanonicalStrings)
       .map((serverID) => {
         const name = displayMcpName(serverID)

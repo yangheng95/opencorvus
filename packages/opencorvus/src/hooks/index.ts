@@ -42,31 +42,30 @@ class DeclarativeHookBlockedError extends Error {
   }
 }
 
-async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig | undefined> {
+type HookSource =
+  | { status: "absent" }
+  | { status: "valid"; config: DeclarativeHooksConfig }
+  | { status: "failed"; source: string; cause: unknown; config?: DeclarativeHooksConfig }
+
+async function readHooksFile(source: string): Promise<HookSource> {
   try {
-    const file = await Filesystem.readJson<unknown>(filePath)
-    if (file && typeof file === "object" && Object.keys(file).length === 1 && "hooks" in file &&
-        file.hooks && typeof file.hooks === "object" && !Array.isArray(file.hooks)) {
-      return parseInlineHooks(file.hooks as Record<string, unknown>, filePath)
+    const raw = await Filesystem.readJson<unknown>(source)
+    if (raw && typeof raw === "object" && Object.keys(raw).length === 1 && "hooks" in raw &&
+        raw.hooks && typeof raw.hooks === "object" && !Array.isArray(raw.hooks)) {
+      return parseInlineHooks(raw.hooks as Record<string, unknown>, source)
     }
-    return DeclarativeHooksFileSchema.parse(file)
-  } catch (error) {
-    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return
-    log.warn("failed to parse declarative hooks file", {
-      filePath,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return undefined
+    return { status: "valid", config: DeclarativeHooksFileSchema.parse(raw) }
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return { status: "absent" }
+    return { status: "failed", source, cause }
   }
 }
 
-function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined, source = "config.hooks"): DeclarativeHooksConfig | undefined {
-  if (!inlineHooks) return undefined
-  return {
-    hooks: readHookEntries(inlineHooks, (event, index) => {
-      log.warn("invalid declarative hook entry", { source, event, index })
-    }),
-  }
+function parseInlineHooks(hooks: Record<string, unknown> | undefined, source = "config.hooks"): HookSource {
+  if (hooks === undefined) return { status: "absent" }
+  const errors: string[] = []
+  const config = { hooks: readHookEntries(hooks, (event, index) => errors.push(event + "[" + (index ?? "*") + "]")) }
+  return errors.length ? { status: "failed", source, cause: errors, config } : { status: "valid", config }
 }
 
 function canonicalProjectKey(directory: string): string {
@@ -88,11 +87,13 @@ export type LoadHooksOptions = {
   projectInlineHooks?: Record<string, unknown>
   trustedProjects?: readonly string[]
   trustProjectHooks?: boolean
+  sourceFailures?: readonly string[]
 }
 
 export type LoadedHooksResult = {
   entries: Array<{ source: string; entry: DeclarativeHookEntry }>
   skippedUntrustedSources: string[]
+  sourceFailures: string[]
 }
 
 function collectEnabledEntries(
@@ -119,14 +120,26 @@ async function loadHooksForDirectory(
   const events: readonly DeclarativeHookEvent[] = event ? [event] : ALL_DECLARATIVE_HOOK_EVENTS
   const entries: Array<{ source: string; entry: DeclarativeHookEntry }> = []
   const skippedUntrustedSources: string[] = []
+  const sourceFailures = [...(options?.sourceFailures ?? [])]
+  function resolve(source: HookSource, trusted = true) {
+    if (source.status === "valid") return source.config
+    if (source.status === "failed") {
+      if (trusted) sourceFailures.push(source.source)
+      else skippedUntrustedSources.push(source.source)
+      log.warn("declarative hook configuration failed", {
+        source: source.source, event, trusted, reason: source.cause instanceof Error ? source.cause.name : "invalid",
+      })
+      return source.config
+    }
+  }
 
   const globalFile = path.join(Global.Path.config, "hooks.json")
-  const globalFileConfig = await readHooksFile(globalFile)
+  const globalFileConfig = resolve(await readHooksFile(globalFile))
   if (globalFileConfig) {
     entries.push(...collectEnabledEntries(globalFile, globalFileConfig, events))
   }
 
-  const parsedGlobalInline = parseInlineHooks(inlineHooks)
+  const parsedGlobalInline = resolve(parseInlineHooks(inlineHooks))
   if (parsedGlobalInline) {
     entries.push(...collectEnabledEntries("config.hooks", parsedGlobalInline, events))
   }
@@ -141,7 +154,7 @@ async function loadHooksForDirectory(
 
   if (projectDir && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
     const projectFile = path.join(projectDir, ".opencorvus", "hooks.json")
-    const projectFileConfig = await readHooksFile(projectFile)
+    const projectFileConfig = resolve(await readHooksFile(projectFile), projectTrusted)
     if (projectFileConfig) {
       const matched = collectEnabledEntries(projectFile, projectFileConfig, events)
       if (matched.length > 0) {
@@ -161,7 +174,7 @@ async function loadHooksForDirectory(
     }
   }
 
-  const parsedProjectInline = parseInlineHooks(options?.projectInlineHooks)
+  const parsedProjectInline = resolve(parseInlineHooks(options?.projectInlineHooks, "project:config.hooks"), projectTrusted)
   if (parsedProjectInline) {
     const matched = collectEnabledEntries("project:config.hooks", parsedProjectInline, events)
     if (matched.length > 0) {
@@ -182,7 +195,7 @@ async function loadHooksForDirectory(
 
   entries.push(...collectEnabledEntries("genome:project:hooks/hooks.json", genome.project, events))
 
-  return { entries, skippedUntrustedSources }
+  return { entries, skippedUntrustedSources, sourceFailures }
 }
 
 type HookExecutionResult = {
@@ -559,6 +572,7 @@ export interface DeclarativeHookDispatchInput {
   projectInlineHooks?: Record<string, unknown>
   trustedProjects?: readonly string[]
   trustProjectHooks?: boolean
+  sourceFailures?: readonly string[]
   input: unknown
   output: unknown
 }
@@ -586,11 +600,16 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
     projectInlineHooks: input.projectInlineHooks,
     trustedProjects: input.trustedProjects,
     trustProjectHooks: input.trustProjectHooks,
+    sourceFailures: input.sourceFailures,
   })
+  const sourceFeedback = loaded.sourceFailures.map(source => "Invalid or unreadable hook configuration at " + source)
+  if (sourceFeedback.length && BLOCKABLE_HOOK_EVENTS.has(event)) {
+    throw new DeclarativeHookBlockedError(event, "configuration", sourceFeedback.join("\n"))
+  }
   const hooks = loaded.entries
   if (hooks.length === 0) {
     return {
-      feedback: [],
+      feedback: sourceFeedback,
       ...(loaded.skippedUntrustedSources.length > 0 ? { skippedUntrustedSources: loaded.skippedUntrustedSources } : {}),
     }
   }
@@ -611,7 +630,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   const callID = textField(meta.callID) ?? textField(meta.toolCallID)
   const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
 
-  const collectedFeedback: string[] = []
+  const collectedFeedback = sourceFeedback
   let mergedUpdatedInput: Record<string, unknown> | undefined
 
   for (const { source, entry } of hooks) {

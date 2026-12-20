@@ -460,13 +460,6 @@ export namespace AgentTrace {
     fs.writeFileSync(indexPath, JSON.stringify({ sessionID, taskID }) + "\n", "utf8")
   }
 
-  function firstExisting(candidates: string[]): string | undefined {
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) return candidate
-    }
-    return undefined
-  }
-
   /** Capture the LLM request at `LLM.stream` entry. */
   export function recordLLMRequest(input: {
     sessionID: string
@@ -593,11 +586,7 @@ export namespace AgentTrace {
   /** Read the bounded tail from the task's single canonical trace source. */
   export function readTaskEvents(taskID: string): TraceEvent[] {
     if (!taskID) return []
-    const runtimeRoot = taskTraceDir(taskID)
-    const file =
-      firstExisting(
-        ProjectRuntimePaths.taskAbsoluteReadCandidatesFromRuntimeRoot(runtimeRoot, taskID, "trace.jsonl"),
-      ) ?? taskFile(taskID)
+    const file = taskFile(taskID)
     const all = readJsonlTail(file)
     all.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0))
     return all

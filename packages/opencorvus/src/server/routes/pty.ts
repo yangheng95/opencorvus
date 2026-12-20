@@ -67,8 +67,8 @@ async function streamPtyOutput(
       }
       const bytes = chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : chunk
       if (bytes[0] !== 0) return
-      const meta = JSON.parse(new TextDecoder().decode(bytes.slice(1))) as { cursor: number }
-      void write({ type: "cursor", cursor: meta.cursor })
+      const meta = JSON.parse(new TextDecoder().decode(bytes.slice(1))) as { cursor: number; from: number; truncated: boolean }
+      void write({ type: "cursor", cursor: meta.cursor, from: meta.from, truncated: meta.truncated })
     },
     close,
   })

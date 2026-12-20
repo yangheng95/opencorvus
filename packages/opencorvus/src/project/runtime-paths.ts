@@ -85,16 +85,12 @@ export namespace ProjectRuntimePaths {
     return path.join(taskCollectionRoot(projectDir), typedIdentitySegment("task", taskID))
   }
 
-  export function taskRootFromRuntimeRoot(runtimeRoot: string, taskID: string): string {
+  function taskRootFromRuntimeRoot(runtimeRoot: string, taskID: string): string {
     return path.join(runtimeRoot, "tasks", typedIdentitySegment("task", taskID))
   }
 
   export function taskCollectionRoot(projectDir: string): string {
     return path.join(projectRuntimeRoot(projectDir), "tasks")
-  }
-
-  export function taskRootReadCandidatesFromRuntimeRoot(runtimeRoot: string, taskID: string): string[] {
-    return [taskRootFromRuntimeRoot(runtimeRoot, taskID)]
   }
 
   export function taskRelative(taskID: string, ...parts: string[]): string {
@@ -135,14 +131,6 @@ export namespace ProjectRuntimePaths {
 
   export function taskArtifactReadMaterializationRoot(projectDir: string, taskID: string): string {
     return path.join(taskArtifactRoot(projectDir, taskID), "materializations", "reads")
-  }
-
-  export function taskAbsoluteReadCandidatesFromRuntimeRoot(
-    runtimeRoot: string,
-    taskID: string,
-    ...parts: string[]
-  ): string[] {
-    return taskRootReadCandidatesFromRuntimeRoot(runtimeRoot, taskID).map((root) => path.join(root, ...parts))
   }
 
   export function sessionRoot(projectDir: string, taskID: string, sessionID: string): string {

@@ -19,7 +19,7 @@ import { errorMessage, mcpConfigIdentity, isMcpConfigured, requireMcpEntry, mcpN
 import { Config } from "../config/config"
 import { Instance } from "../project/instance"
 import { createSafely } from "./connection-factory"
-import { runWithIndependentProjectIdentity } from "../project/independent-project-owner"
+import { runWithIndependentProjectIdentity } from "../project/independent-project-identity"
 import { entries } from "@/util/object"
 import { state } from "./instance-state"
 

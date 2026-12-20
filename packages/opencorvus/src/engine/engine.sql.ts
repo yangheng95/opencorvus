@@ -228,7 +228,6 @@ export const EngineTaskRootIngressTable = sqliteTable(
   (table) => [
     uniqueIndex("engine_task_root_ingress_sequence_idx").on(table.task_id, table.execution_epoch, table.sequence),
     uniqueIndex("engine_task_root_ingress_source_idx").on(table.task_id, table.source, table.source_id),
-    index("engine_task_root_ingress_epoch_idx").on(table.task_id, table.execution_epoch, table.sequence),
     // SQLite stores rowid as the implicit final key of this ordinary index;
     // the control frontier keysets on that database-assigned append locator.
     index("engine_task_root_ingress_frontier_idx").on(table.project_id),

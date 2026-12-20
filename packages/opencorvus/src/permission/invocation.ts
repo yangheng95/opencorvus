@@ -217,7 +217,7 @@ export function workspaceRootForPaths(paths: readonly string[]): string | undefi
   if (paths.every(file => Filesystem.contains(directory, file) || Filesystem.contains(worktree, file))) return worktree
 }
 
-export async function resolveSessionOwnedToolOutputDir(input: {
+async function resolveSessionOwnedToolOutputDir(input: {
   sessionID?: string
   taskID?: string | null
 }): Promise<string | undefined> {

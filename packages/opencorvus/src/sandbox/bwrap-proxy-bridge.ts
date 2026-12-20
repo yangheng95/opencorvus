@@ -141,10 +141,8 @@ export async function startBwrapProxyBridge(options: BwrapProxyBridgeOptions): P
     throw error
   }
 
-  let closed = false
-  const close = async () => {
-    if (closed) return
-    closed = true
+  let closing: Promise<void> | undefined
+  const close = () => closing ??= Promise.resolve().then(async () => {
     for (const socket of activeSockets) {
       socket.destroy()
     }
@@ -153,7 +151,7 @@ export async function startBwrapProxyBridge(options: BwrapProxyBridgeOptions): P
     if (tempDir) {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
     }
-  }
+  })
 
   return {
     socketPath,

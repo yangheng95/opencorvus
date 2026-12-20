@@ -44,7 +44,7 @@ export const GitlabAuthTestHooks = {
     | undefined,
 }
 
-export function normalizeGitLabInstanceUrl(value?: string): string {
+function normalizeGitLabInstanceUrl(value?: string): string {
   const raw = value?.trim() || process.env.GITLAB_INSTANCE_URL || DEFAULT_INSTANCE_URL
   const url = new URL(raw)
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("GitLab instance URL must use HTTP(S)")

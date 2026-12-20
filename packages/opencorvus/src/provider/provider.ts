@@ -357,7 +357,8 @@ export namespace Provider {
       const provider = database[projection.id]
       if (!provider) continue
       try {
-        const models = await projection.models(provider, { auth: await Auth.get(projection.id) })
+        const observed = await Auth.inspect(projection.id)
+        const models = await projection.models(provider, { auth: observed?.info, credentialGeneration: observed?.generation })
         provider.models = Object.fromEntries(
           Object.entries(models).map(([modelID, model]) => [
             modelID,

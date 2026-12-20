@@ -11,19 +11,26 @@ import {
   CatalogBindingStaleError,
   McpRuntimeNameCollisionError,
   hostProcessAuthority,
+  mcpRequestOptions,
 } from "./contracts"
-import { scopedConnectionGeneration } from "./identity"
+import { projectMcpRuntimeNames, scopedConnectionGeneration } from "./identity"
 import { catalogToolBindings, catalogPromptBindings, catalogResourceBindings } from "./catalog-bindings"
 import { bindExactToolAssertion, exactToolAssertion, toolAuthorityBinding } from "./tool-binding"
-import { createScopedConnectionOwner } from "./scoped-connections"
+import { createScopedConnectionOwner, withScopedClient } from "./scoped-connections"
 import { inspectScopedCapabilitySnapshot, exactScopedCatalogTool } from "./scoped-tools"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { capabilityRef, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 
 type HostSessionRuntimeKind = `mcp:${string}`
 
+type SessionConnection = {
+  owner: ScopedConnectionOwner
+  generation: string
+  attachment?: ScopedConnectionInput
+}
+
 const connectionOwners = createInstanceState(
-  () => new Map<string, { owner: ScopedConnectionOwner; generation: string }>(),
+  () => new Map<string, SessionConnection>(),
   async (owners) => {
     const results = await Promise.allSettled([...owners.values()].map(({ owner }) => owner.close()))
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
@@ -67,6 +74,97 @@ async function settleOwners(sessionID: string, kinds: readonly HostSessionRuntim
 }
 
 export namespace HostSessionMcpRuntime {
+  function attachments(sessionID: string) {
+    return [...connectionOwners()].filter(([key, entry]) => entry.attachment && key.endsWith(":" + sessionID))
+  }
+
+  export function attachedServerNames(sessionID: string) {
+    return attachments(sessionID).map(([, entry]) => entry.attachment!.key)
+  }
+
+  /** Build the complete inventory before publishing anything to this Session. */
+  export async function attachSessionServers(
+    sessionID: string,
+    servers: Record<string, Config.Mcp>,
+    signal: AbortSignal,
+  ) {
+    const owners = connectionOwners()
+    const staged = new Map<string, SessionConnection>()
+    const prior = attachments(sessionID)
+    const detach = async () => {
+      const results = await Promise.allSettled([...staged].map(async ([key, entry]) => {
+        if (owners.get(key) === entry) owners.delete(key)
+        await entry.owner.close()
+      }))
+      const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+      if (errors.length) throw new AggregateError(errors, "ACP session MCP release failed")
+    }
+    try {
+      for (const [name, mcp] of Object.entries(servers)) {
+        signal.throwIfAborted()
+        const key = ownerKey(`mcp:${name}`, sessionID)
+        const connectionIdentity = "acp:" + projectServerOwnerID(sessionID, name)
+        const owner = createScopedConnectionOwner(connectionIdentity)
+        const scope: ScopedConnectionInput = {
+          key: name, mcp, cwd: Instance.directory, connectionIdentity, connectionOwner: owner,
+          credentialAuthority: { kind: "independent" }, processAuthority: hostProcessAuthority(Instance.directory),
+        }
+        staged.set(key, { owner, generation: scopedConnectionGeneration(scope), attachment: scope })
+        await inspectScopedCapabilitySnapshot({ ...scope, signal })
+      }
+      signal.throwIfAborted()
+    } catch (error) {
+      try {
+        await detach()
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], "ACP session MCP attachment failed")
+      }
+      throw error
+    }
+    const displaced = new Set<ScopedConnectionOwner>()
+    for (const [key, entry] of prior) {
+      if (owners.get(key) !== entry) continue
+      owners.delete(key)
+      displaced.add(entry.owner)
+    }
+    for (const [key, entry] of staged) {
+      const old = owners.get(key)
+      if (old) displaced.add(old.owner)
+      owners.set(key, entry)
+    }
+    const closed = await Promise.allSettled([...displaced].map(owner => owner.close()))
+    const errors = closed.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+    if (errors.length) {
+      await detach()
+      throw new AggregateError(errors, "Could not release previous session MCP attachment")
+    }
+    return detach
+  }
+
+  export function attachedPrompts(sessionID: string) {
+    const capabilities = attachments(sessionID).flatMap(([key, entry]) => {
+      const scope = entry.attachment!
+      return entry.owner.catalogSnapshot().entries.flatMap(server =>
+        server.inventory.prompt_definitions.map(prompt => ({
+          serverID: scope.key,
+          capabilityName: prompt.name,
+          value: {
+            ...prompt,
+            read(args: Record<string, string>) {
+              if (connectionOwners().get(key) !== entry) throw new CatalogBindingStaleError([key])
+              return withScopedClient(scope, async (client, timeout, connection) => {
+                if (connection.capabilitySnapshot !== server.inventory) throw new CatalogBindingStaleError([key])
+                return client.getPrompt({ name: prompt.name, arguments: args }, mcpRequestOptions(timeout))
+              }, { skipToolListVerification: true })
+            },
+          },
+        })),
+      )
+    })
+    return Object.fromEntries(projectMcpRuntimeNames({ ownerRef: "acp:" + sessionID, separator: ":", capabilities })
+      .map(({ runtimeName, value }) => [runtimeName, value]))
+  }
+
   export class CatalogPreparationError extends Error {
     override readonly name = "HostSessionMcpCatalogPreparationError"
 
@@ -155,6 +253,8 @@ export namespace HostSessionMcpRuntime {
       }
     | undefined
   > {
+    const attached = connectionOwners().get(ownerKey(`mcp:${input.serverName}`, input.sessionID))
+    if (attached?.attachment) return { owner: attached.owner, scope: attached.attachment }
     const configured = input.config.mcp?.[input.serverName]
     if (!configured || !("type" in configured) || configured.enabled === false) return
     const owners = connectionOwners()
@@ -198,6 +298,7 @@ export namespace HostSessionMcpRuntime {
     )
     const sessionSuffix = `:${sessionID}`
     const staleKinds = [...connectionOwners().keys()]
+      .filter(key => !connectionOwners().get(key)?.attachment)
       .filter((key) => key.endsWith(sessionSuffix))
       .map((key) => key.slice(0, -sessionSuffix.length) as HostSessionRuntimeKind)
       .filter((kind) => !desiredKinds.has(kind) && (settleUnselected || selected.includes(kind.slice("mcp:".length))))

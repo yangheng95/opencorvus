@@ -169,24 +169,19 @@ export class LspClient {
     this.proc = proc
     resolveSpawn(proc)
 
-    if (this.closed) {
-      await proc.terminate().catch(() => undefined)
-      this.exited = true
-      throw new Error(`LSP server ${this.id} disposed before initialization`)
-    }
-
     void proc.exited.then(
       (code) => {
         this.exited = true
         this.handleShutdown(new Error(`LSP server ${this.id} exited with code ${code}`))
       },
       (error) => {
-        this.exited = true
         this.handleShutdown(
           new Error(`LSP server ${this.id} exit error: ${error instanceof Error ? error.message : String(error)}`),
         )
       },
     )
+
+    if (this.closed) throw new Error("LSP server disposed before initialization")
 
     if (proc.stdout) {
       const stdout = proc.stdout
@@ -593,10 +588,19 @@ export class LspClient {
         await raceWithTimeout(proc.exited.catch(() => undefined), 400)
       }
       if (!this.exited) {
-        await proc.terminate().catch(() => undefined)
+        let terminationError: unknown
+        try {
+          await proc.terminate()
+        } catch (error) {
+          terminationError = error
+        }
         await raceWithTimeout(proc.exited.catch(() => undefined), 1_500)
+        if (!this.exited) throw new LspTerminationPendingError(this.id, terminationError)
       }
-    })()
+    })().catch(error => {
+      this.disposePromise = undefined
+      throw error
+    })
     return this.disposePromise
   }
 }
@@ -613,5 +617,12 @@ async function raceWithTimeout(promise: Promise<unknown>, ms: number): Promise<v
     ])
   } finally {
     if (timer) clearTimeout(timer)
+  }
+}
+
+export class LspTerminationPendingError extends Error {
+  readonly code = "lsp_termination_pending"
+  constructor(readonly serverID: string, cause?: unknown) {
+    super("LSP process exit has not been confirmed for " + serverID, { cause })
   }
 }

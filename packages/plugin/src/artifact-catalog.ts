@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto"
 import { z } from "zod"
-import { artifactReadLocatorKey } from "./artifact-read-locator-key.js"
+import { serializeLocator } from "./serialize-locator.js"
 
-export { artifactReadLocatorKey } from "./artifact-read-locator-key.js"
+export const artifactReadLocatorKey: (locator: EvidenceLocator | EvidenceLocatorInput) => string = serializeLocator
 import {
   ArtifactIdentifierSchema,
   ArtifactProducerSchema,

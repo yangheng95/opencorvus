@@ -108,7 +108,7 @@ function authHeaders() {
 // to make trust decisions, so unsigned decode is safe. Returns false for
 // opaque tokens (no JWT shape), which conservatively skips the proactive
 // refresh and lets the 401-on-call path drive the refresh instead.
-export function accessTokenIsExpiring(
+function accessTokenIsExpiring(
   token: string | undefined,
   skewMs: number = ACCESS_TOKEN_REFRESH_SKEW_MS,
 ): boolean {
@@ -209,7 +209,7 @@ interface DeviceTokenErrorBody {
   error_description?: string
 }
 
-export async function requestDeviceCode(options: XaiAuthPluginOptions = {}): Promise<DeviceCodeResponse> {
+async function requestDeviceCode(options: XaiAuthPluginOptions = {}): Promise<DeviceCodeResponse> {
   const response = await fetch(options.deviceAuthorizationUrl ?? DEVICE_AUTHORIZATION_URL, {
     signal: AbortSignal.timeout(OAUTH_AUTHORIZATION_TIMEOUT_MS),
     method: "POST",

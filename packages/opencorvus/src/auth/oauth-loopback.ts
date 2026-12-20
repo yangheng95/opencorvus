@@ -105,7 +105,7 @@ export interface LoopbackCodeFlow {
   dispose(): Promise<void>
 }
 
-export async function openLoopbackCodeFlow(options: LoopbackCodeFlowOptions): Promise<LoopbackCodeFlow> {
+async function openLoopbackCodeFlow(options: LoopbackCodeFlowOptions): Promise<LoopbackCodeFlow> {
   const host = options.host ?? "127.0.0.1"
   const callbackPath = options.path ?? "/callback"
   const timeoutMs = options.timeoutMs ?? OAUTH_AUTHORIZATION_TIMEOUT_MS

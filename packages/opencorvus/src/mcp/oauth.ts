@@ -431,8 +431,7 @@ export type AuthStatus = "authenticated" | "expired" | "not_authenticated"
  * Get the authentication status for an MCP server.
  */
 export async function getAuthStatus(mcpName: string): Promise<AuthStatus> {
-  const hasTokens = await hasStoredTokens(mcpName)
-  if (!hasTokens) return "not_authenticated"
+  await state()
   const expired = await McpAuth.isTokenExpired(mcpAuthKey(mcpName))
-  return expired ? "expired" : "authenticated"
+  return expired === null ? "not_authenticated" : expired ? "expired" : "authenticated"
 }

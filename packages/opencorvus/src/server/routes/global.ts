@@ -936,7 +936,7 @@ export const GlobalRoutes = lazy(() =>
         try {
           return c.json(await McpDiscovery.importItems({ scope: "global", request: c.req.valid("json") }))
         } catch (error) {
-          if (McpDiscovery.TargetNotFoundError.isInstance(error)) {
+          if (McpDiscovery.TargetChangedError.isInstance(error) || McpDiscovery.TargetNotFoundError.isInstance(error)) {
             return c.json(error.toObject(), 400)
           }
           throw error

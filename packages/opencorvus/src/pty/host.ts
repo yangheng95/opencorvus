@@ -142,8 +142,8 @@ const state = createInstanceState(
   "pty-host",
 )
 
-function meta(cursor: number) {
-  const json = JSON.stringify({ cursor })
+function meta({ cursor, from, truncated }: ReturnType<typeof readPtyBuffer>) {
+  const json = JSON.stringify({ cursor, from, truncated })
   const bytes = encoder.encode(json)
   const out = new Uint8Array(bytes.length + 1)
   out[0] = 0
@@ -797,7 +797,6 @@ export namespace PtyHost {
     if (!session?.process || session.status !== "running" || session.id !== input.id) {
       throw new Error("PTY session not found")
     }
-    const retained = readPtyBuffer(session, input.cursor)
     return {
       attach(connection) {
         if (!session.process || session.status !== "running") {
@@ -809,6 +808,7 @@ export namespace PtyHost {
             onClose() {},
           }
         }
+        const retained = readPtyBuffer(session, input.cursor)
         session.connections.add(connection)
         if (retained.data) {
           for (let i = 0; i < retained.data.length;) {
@@ -817,7 +817,7 @@ export namespace PtyHost {
             i += chunk.length
           }
         }
-        connection.send(meta(retained.cursor))
+        connection.send(meta(retained))
         return {
           onMessage(data) {
             if (!session.process || session.status !== "running") return

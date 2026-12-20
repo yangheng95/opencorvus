@@ -3113,6 +3113,7 @@ export type FileContent = {
    */
   displayName?: string
   encoding?: "base64"
+  formatWarning?: string
   mimeType?: string
   patch?: {
     hunks: Array<{
@@ -3174,6 +3175,7 @@ export type FileListingNode = {
   directoryTarget: boolean
   entryIdentity: string
   entryKind: "file" | "directory" | "symlink"
+  formatWarning?: string
   ignored: boolean
   name: string
   path: string
@@ -3184,6 +3186,7 @@ export type FileNode = {
   absolute: string
   entryIdentity: string
   entryKind: "file" | "directory" | "symlink"
+  formatWarning?: string
   ignored: boolean
   name: string
   path: string
@@ -29503,6 +29506,8 @@ export type PtyOutputResponses = {
       }
     | {
         cursor: number
+        from: number
+        truncated: boolean
         type: "cursor"
       }
     | {

@@ -202,7 +202,7 @@ export const EditTool = Tool.define("edit", {
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
         tool: "edit",
-        files: [{ filePath, existedBefore: true, beforeBytes, afterBytes }],
+        files: [{ filePath, existedBefore: true, beforeMode: stats?.mode, beforeBytes, afterBytes }],
       })
       await publishFileChanges(processAuthority, [{ file: filePath, event: "change" }])
       return warning

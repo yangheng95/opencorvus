@@ -658,7 +658,7 @@ test("ACP exposes a real HTTP missing-session error and an invalid command", asy
   ).rejects.toMatchObject({ code: -32603, data: { sessionID: sessionId, error: { name: "NotFoundError" } } })
 }, 60_000)
 
-test("ACP announces command input hints after attaching project connections and executes the selected commands", async () => {
+test("ACP announces command input hints after attaching session connections and executes the selected commands", async () => {
   let notification = Promise.withResolvers<SessionNotification>()
   await using env = await environment({
     sessionUpdate(update) {
@@ -690,13 +690,11 @@ test("ACP announces command input hints after attaching project connections and 
     { name: "inspect", description: "Owned ACP command", input: { hint: "[arguments]" } },
     { name: "review-note", description: "Review the project note" },
   ]
-  const prompts: typeof expected = []
   async function announce(name: keyof typeof descriptions, start: () => Promise<unknown>) {
     notification = Promise.withResolvers<SessionNotification>()
     const response = await start()
     const update = await withTimeout(notification.promise, 10_000, `${name} command announcement`)
-    prompts.push({ name: `${name}:editor_report`, description: descriptions[name], input: { hint: "<date> [scope]" } })
-    prompts.sort((left, right) => left.name.localeCompare(right.name))
+    const prompts = [{ name: `${name}:editor_report`, description: descriptions[name], input: { hint: "<date> [scope]" } }]
     expect(response).toMatchObject({ sessionId: update.sessionId })
     expect(update.update).toEqual({
       sessionUpdate: "available_commands_update",
@@ -728,7 +726,7 @@ test("ACP announces command input hints after attaching project connections and 
     expect.arrayContaining([expect.objectContaining({ type: "text", text: literal })]),
   )
 
-  const promptName = "editor_new:editor_report"
+  const promptName = "editor_resume:editor_report"
   for (const [argument, expected] of [
     ['2026-11-12 "field  guide"', "Read the 2026-11-12 report for field  guide."],
     ["2026-11-13", "Read the 2026-11-13 report for all topics."],
@@ -1697,6 +1695,7 @@ test("ACP HTTP attachment initializes a Streamable HTTP server with the declared
     })
     const directory = env.project.path
     const name = "editor_http"
+    const before = await env.sdk.config.get({ directory }, { throwOnError: true })
     const session = await env.client.newSession({
       cwd: directory,
       mcpServers: [
@@ -1711,18 +1710,14 @@ test("ACP HTTP attachment initializes a Streamable HTTP server with the declared
       },
     })
     const config = await env.sdk.config.get({ directory }, { throwOnError: true })
-    expect(config.data?.mcp?.[name]).toMatchObject({ type: "remote", transport: "streamable-http", url: remote.url.href })
-    const status = await env.sdk.mcp.status({ directory }, { throwOnError: true })
-    expect(status.data?.[name]).toMatchObject({ status: "connected" })
-    const commands = await env.sdk.command.list({ directory }, { throwOnError: true })
-    expect(commands.data).toContainEqual({
-      name: `${name}:read_report`,
-      source: "mcp",
-      description: "Read the HTTP report",
-      arguments: [],
-      hints: [],
-      template: "Current HTTP report.",
+    expect(config.data?.mcp).toEqual(before.data?.mcp)
+    const reply = await env.client.prompt({
+      sessionId: session.sessionId,
+      prompt: [{ type: "text", text: "/" + name + ":read_report" }],
     })
+    expect(reply.stopReason).toBe("end_turn")
+    const user = (await env.messages(session.sessionId)).find(message => message.info.role === "user")
+    expect(user?.parts).toContainEqual(expect.objectContaining({ type: "text", text: "Current HTTP report." }))
     expect(requests).toEqual(
       expect.arrayContaining([
         { method: "POST", operation: "initialize", header: "editor-http" },

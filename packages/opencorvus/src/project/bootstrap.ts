@@ -177,7 +177,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     // `backgroundGC`, `memoryOrganizer`, `terminalProfile`, `channelSupervisor`).
     await mountIndependentWorkspaceSubsystems()
     await mountIndependentPostGcSubsystems()
-    const { PermissionAuthority } = await import("@/permission/authority")
+    const PermissionAuthority = await import("@/permission/authority-execution")
     Bus.configureDelivery(profile.features)
     await Bus.resumeDurablePublications()
     await ProjectOpenLifecycle.stage("permission.reconcile-interrupted-attempts", lifecycleContext, async () => {
@@ -200,7 +200,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     { reconcileBuildObservationCleanups },
     { EngineEventLog },
     { EngineInteraction },
-    { PermissionAuthority },
+    PermissionAuthority,
     { Command },
     { Project },
   ] = await Promise.all([
@@ -216,7 +216,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     import("@/engine/build-observation-cleanup"),
     import("@/engine/event-log"),
     import("@/engine/interaction"),
-    import("@/permission/authority"),
+    import("@/permission/authority-execution"),
     import("../command"),
     import("./project"),
   ])

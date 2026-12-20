@@ -1,4 +1,4 @@
-import type { Project } from "./project"
+import type * as Project from "./project-contracts"
 import { Context } from "../util/context"
 import { Filesystem } from "@/util/filesystem"
 

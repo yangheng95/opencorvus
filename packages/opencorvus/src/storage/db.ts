@@ -1,22 +1,13 @@
 import { queryAllFinalized } from "./sqlite-statement"
-import { validateCurrentPermissionLedger } from "@/permission/ledger-facts"
-import { startCheckpoint, type CheckpointResult } from "./checkpoint-worker"
-import {
-  RuntimeExecutionAdmissionClosedError,
-  RuntimeExecutionSettlement,
-  type RuntimeExecutionReservation,
-} from "../runtime/execution-settlement"
+import { startCheckpoint } from "./checkpoint-worker"
+import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "../runtime/execution-settlement"
 import { Database as BunDatabase } from "bun:sqlite"
 import { eq, sql } from "drizzle-orm"
-import { drizzle, type SQLiteBunDatabase } from "drizzle-orm/bun-sqlite"
-import { type SQLiteTransaction } from "drizzle-orm/sqlite-core"
-export * from "drizzle-orm"
+import { drizzle } from "drizzle-orm/bun-sqlite"
 import { Context } from "../util/context"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Global } from "../global"
 import { Log } from "../util/log"
-import { NamedError } from "@opencorvus-ai/util/error"
-import z from "zod"
 import path from "path"
 import * as fsSync from "fs"
 import * as fsPromises from "fs/promises"
@@ -26,366 +17,24 @@ import { SCHEMA_DDL } from "./ddl"
 import { DATABASE_APPLICATION_ID, migrateSchema, SchemaMigrationError } from "./schema-migration"
 import { DATABASE_MIGRATIONS } from "./migrations"
 import { rebuildDerivedIndexes as rebuildDerivedIndexesOnSqlite, reconcileDerivedIndexesInTransaction } from "./derived-index"
-import { standaloneScheduledConversationIdentityIssues } from "@/scheduler/scheduled-conversation-identity"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { EngineArtifactTable } from "@/engine/engine.sql"
-import { assertEngineArtifactPayloadIdentity } from "@/engine/artifact-catalog-metadata"
-import { GoalWorkloadArtifactSchema } from "@/engine/goal-workload-types"
-import { validateGoalWorkloadArtifactRelationalIntegrity } from "@/engine/goal-workload-relational-integrity"
-import {
-  TASK_PROCESS_BINDING_INVALID_INDEX,
-  TASK_NATIVE_PROCESS_BINDING_PROTOCOL,
-  TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL,
-  TASK_PROCESS_BINDING_INVALID_SQL,
-} from "@/engine/task-process-binding-contract"
+import { type DatabaseUnavailableErrorData, log, DatabaseUnavailableError, stringField, DatabaseEffectAdmissionClosedError, errorGraph, unavailableDataFromSqlite, sqliteUnavailableSource, DatabaseResetTargetRemovalError } from "./db-errors"
+import { isCheckpointBlocked, checkpointSqlite, configureSqlite } from "./db-pragmas"
+import { assertCurrentDataIntegrity } from "./db-integrity"
+export { NotFoundError } from "./db-errors"
+export { isSqliteUniqueConstraintError } from "./db-errors"
+export { isSqliteIdentityConstraintError } from "./db-errors"
+export type { DatabaseUnavailableErrorData } from "./db-errors"
+export { DatabaseUnavailableError } from "./db-errors"
+export { DatabaseResetTargetRemovalError } from "./db-errors"
+export { DatabaseEffectAdmissionClosedError } from "./db-errors"
+import * as DbTypes from "./db-types"
 
-export const NotFoundError = NamedError.create(
-  "NotFoundError",
-  z.object({
-    message: z.string(),
-  }),
-)
-
-/** Driver-level classification for a durable unique winner. Callers may
- * re-read their canonical fact after this code, but must never parse SQLite's
- * localized or version-dependent English message text. */
-export function isSqliteUniqueConstraintError(error: unknown): boolean {
-  return Boolean(
-    error && typeof error === "object" && (error as { code?: unknown }).code === "SQLITE_CONSTRAINT_UNIQUE",
-  )
-}
-
-export function isSqliteIdentityConstraintError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false
-  const code = (error as { code?: unknown }).code
-  return code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY"
-}
-
-export type DatabaseUnavailableErrorData = {
-  message: string
-  path: string
-  operation: string
-  code: string
-  errno?: number
-  byteOffset?: number
-}
-
-export const DatabaseUnavailableError = NamedError.create(
-  "DatabaseUnavailableError",
-  z.object({
-    message: z.string(),
-    path: z.string(),
-    operation: z.string(),
-    code: z.string(),
-    errno: z.number().optional(),
-    byteOffset: z.number().optional(),
-  }),
-)
-
-export const DatabaseResetTargetRemovalError = NamedError.create(
-  "DatabaseResetTargetRemovalError",
-  z.object({
-    message: z.string(),
-    target: z.object({
-      label: z.string(),
-      path: z.string(),
-    }),
-    completed: z.array(
-      z.object({
-        label: z.string(),
-        path: z.string(),
-      }),
-    ),
-  }),
-)
-
-export class DatabaseEffectAdmissionClosedError extends Error {
-  override readonly name = "DatabaseEffectAdmissionClosedError"
-
-  constructor(public readonly operation: string) {
-    super(`${operation} rejected because database effect admission is closed during runtime settlement`)
-  }
-}
-
-const log = Log.create({ service: "db" })
-
-const SQLITE_UNAVAILABLE_CODE_PREFIXES = ["SQLITE_IOERR", "SQLITE_CANTOPEN", "SQLITE_CORRUPT", "SQLITE_READONLY"]
-const SQLITE_UNAVAILABLE_CODES = new Set(["SQLITE_NOTADB", "SQLITE_FULL"])
-
-function objectField(input: unknown, key: string): unknown {
-  if (!input || typeof input !== "object") return undefined
-  return (input as Record<string, unknown>)[key]
-}
-
-function stringField(input: unknown, key: string): string | undefined {
-  const value = objectField(input, key)
-  return typeof value === "string" ? value : undefined
-}
-
-function numberField(input: unknown, key: string): number | undefined {
-  const value = objectField(input, key)
-  return typeof value === "number" ? value : undefined
-}
-
-function errorGraph(input: unknown): unknown[] {
-  const pending = [input]
-  const visited = new Set<unknown>()
-  const result: unknown[] = []
-  while (pending.length > 0) {
-    const current = pending.shift()
-    if (current === undefined || current === null || visited.has(current)) continue
-    if (typeof current === "object" || typeof current === "function") visited.add(current)
-    result.push(current)
-
-    const cause = objectField(current, "cause")
-    if (cause !== undefined && cause !== current) pending.push(cause)
-    if (current instanceof AggregateError) pending.push(...current.errors)
-  }
-  return result
-}
-
-function isSqliteUnavailableCode(code: string): boolean {
-  if (SQLITE_UNAVAILABLE_CODES.has(code)) return true
-  return SQLITE_UNAVAILABLE_CODE_PREFIXES.some((prefix) => code === prefix || code.startsWith(`${prefix}_`))
-}
-
-function sqliteUnavailableSource(error: unknown): { error: unknown; code: string } | undefined {
-  for (const candidate of errorGraph(error)) {
-    const code = stringField(candidate, "code")
-    if (code && isSqliteUnavailableCode(code)) return { error: candidate, code }
-  }
-}
-
-function unavailableDataFromSqlite(
-  error: unknown,
-  operation: string,
-  dbPath: string,
-): DatabaseUnavailableErrorData | undefined {
-  const source = sqliteUnavailableSource(error)
-  if (!source) return undefined
-  const sourceMessage = source.error instanceof Error ? source.error.message : String(source.error)
-  const data: DatabaseUnavailableErrorData = {
-    path: dbPath,
-    operation,
-    code: source.code,
-    message: `OpenCorvus database is unavailable at ${dbPath} during ${operation}: ${sourceMessage}`,
-  }
-  const errno = numberField(source.error, "errno")
-  if (errno !== undefined) data.errno = errno
-  const byteOffset = numberField(source.error, "byteOffset")
-  if (byteOffset !== undefined) data.byteOffset = byteOffset
-  return data
-}
-
-function assertGoalWorkloadCoverageIntegrity(db: SQLiteBunDatabase<typeof ApplicationSchema>, dbPath: string): void {
-  const rows = db
-    .select()
-    .from(EngineArtifactTable)
-    .where(eq(EngineArtifactTable.kind, "goal_workload"))
-    .orderBy(EngineArtifactTable.catalog_revision, EngineArtifactTable.id)
-    .all()
-  for (const row of rows) {
-    try {
-      assertEngineArtifactPayloadIdentity({
-        id: row.id,
-        kind: row.kind,
-        payload: row.payload,
-        payloadSHA256: row.payload_sha256,
-        payloadBytes: row.payload_bytes,
-      })
-      const payload = GoalWorkloadArtifactSchema.parse(row.payload)
-      validateGoalWorkloadArtifactRelationalIntegrity({ db, row, payload })
-    } catch (cause) {
-      throw new DatabaseUnavailableError({
-        message: `OpenCorvus database contains an invalid Goal Workload coverage Artifact ${row.id} at ${dbPath}; a validated data migration or repair is required. ${cause instanceof Error ? cause.message : String(cause)}`,
-        path: dbPath,
-        operation: "Database.Client.dataIntegrity.goalWorkloadCoverage",
-        code: "DATA_INTEGRITY_ERROR",
-      })
-    }
-  }
-}
-
-function assertCurrentDataIntegrity(
-  sqlite: BunDatabase,
-  db: SQLiteBunDatabase<typeof ApplicationSchema>,
-  dbPath: string,
-): void {
-  const missingPublicationOwner = queryAllFinalized<{ occurrence_id: string }>(
-    sqlite,
-    `SELECT source.occurrence_id FROM bus_publication_outbox AS source
-     LEFT JOIN bus_publication_owner AS owner ON owner.occurrence_id=source.occurrence_id
-     WHERE owner.occurrence_id IS NULL LIMIT 1`,
-  )[0]
-  if (missingPublicationOwner)
-    throw new DatabaseUnavailableError({
-      message: `Durable publication ${missingPublicationOwner.occurrence_id} is missing its immutable owner fact; original source data is retained.`,
-      path: dbPath,
-      operation: "Database.Client.dataIntegrity.publicationOwner",
-      code: "DATA_INTEGRITY_ERROR",
-    })
-  const mutationProjectionIssue = queryAllFinalized<{ id: string }>(sqlite, `
-    SELECT report.id FROM engine_artifact AS report
-    LEFT JOIN expert_squad_mutation_receipt AS receipt ON receipt.artifact_id=report.id
-    WHERE report.kind='expert_output'
-      AND json_extract(report.payload,'$.artifact_type')='evolution-lab/promotion-receipt'
-      AND json_extract(report.payload,'$.producer.owner_kind')='core'
-      AND json_extract(report.payload,'$.producer.component_id')='expert-squad-package-manager'
-      AND json_type(report.payload,'$.import_lineage') IS NULL
-      AND (receipt.artifact_id IS NULL OR receipt.task_id<>report.task_id OR receipt.envelope<>report.payload)
-    LIMIT 1`)[0]
-  if (mutationProjectionIssue)
-    throw new DatabaseUnavailableError({
-      message: `Package mutation report ${mutationProjectionIssue.id} differs from its immutable installation receipt; original data is retained.`,
-      path: dbPath,
-      operation: "Database.Client.dataIntegrity.installationMutationReceipt",
-      code: "DATA_INTEGRITY_ERROR",
-    })
-  const scheduledConversationIssue = standaloneScheduledConversationIdentityIssues(sqlite)[0]
-  if (scheduledConversationIssue) {
-    throw new DatabaseUnavailableError({
-      message: `Scheduled result Session ${scheduledConversationIssue.sessionID} requires a valid visible conversation identity. Its data is retained.`,
-      path: dbPath,
-      operation: "Database.Client.dataIntegrity.scheduledConversationIdentity",
-      code: scheduledConversationIssue.kind === "missing" ? "DATA_MIGRATION_REQUIRED" : "DATA_INTEGRITY_ERROR",
-    })
-  }
-  try {
-    validateCurrentPermissionLedger(db)
-  } catch (cause) {
-    throw new DatabaseUnavailableError(
-      {
-        message: `OpenCorvus database contains invalid Permission ledger facts at ${dbPath}.`,
-        path: dbPath,
-        operation: "Database.Client.dataIntegrity.permissionLedger",
-        code: "DATA_INTEGRITY_ERROR",
-      },
-      { cause },
-    )
-  }
-  const invalidTaskProcessBinding = queryAllFinalized<{
-    id: string
-    protocol: string | null
-  }>(
-    sqlite,
-    `SELECT id,
-            CASE WHEN json_valid(payload) THEN json_extract(payload, '$.protocol') ELSE NULL END AS protocol
-     FROM engine_artifact INDEXED BY ${TASK_PROCESS_BINDING_INVALID_INDEX}
-     WHERE ${TASK_PROCESS_BINDING_INVALID_SQL}
-     ORDER BY id
-     LIMIT 1`,
-  )[0]
-  if (invalidTaskProcessBinding) {
-    throw new DatabaseUnavailableError({
-      message:
-        `OpenCorvus database contains Task process binding ${invalidTaskProcessBinding.id} ` +
-        `with protocol ${invalidTaskProcessBinding.protocol ?? "<invalid>"} at ${dbPath}. ` +
-        "Its immutable process authority is invalid for the current database epoch; a validated data migration or repair is required.",
-      path: dbPath,
-      operation: "Database.Client.dataIntegrity.taskProcessBindingEpoch",
-      code:
-        invalidTaskProcessBinding.protocol === TASK_NATIVE_PROCESS_BINDING_PROTOCOL ||
-        invalidTaskProcessBinding.protocol === TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL
-          ? "DATA_INTEGRITY_ERROR"
-          : "DATA_MIGRATION_REQUIRED",
-    })
-  }
-
-  const malformedGoalWorkload = queryAllFinalized<{ id: string }>(
-    sqlite,
-    `SELECT id
-     FROM engine_artifact
-     WHERE kind = 'goal_workload'
-       AND json_valid(payload) = 0
-     ORDER BY id
-     LIMIT 1`,
-  )[0]
-  if (malformedGoalWorkload) {
-    throw new DatabaseUnavailableError({
-      message:
-        `OpenCorvus database contains malformed Goal Workload Artifact ${malformedGoalWorkload.id} at ${dbPath}. ` +
-        "Its immutable coverage receipt cannot be validated; a validated data migration or repair is required.",
-      path: dbPath,
-      operation: "Database.Client.dataIntegrity.goalWorkloadCoverage",
-      code: "DATA_INTEGRITY_ERROR",
-    })
-  }
-
-  const malformedTaskIngress = queryAllFinalized<{ id: string }>(
-    sqlite,
-    `SELECT id
-     FROM engine_task_root_ingress
-     WHERE execution_epoch <= 0 OR sequence <= 0 OR length(source_id) = 0
-     ORDER BY id
-     LIMIT 1`,
-  )[0]
-  if (malformedTaskIngress) {
-    throw new DatabaseUnavailableError({
-      message: `OpenCorvus database contains malformed root ingress fact ${malformedTaskIngress.id} at ${dbPath}.`,
-      path: dbPath,
-      operation: "Database.Client.dataIntegrity.taskIngressOccurrenceEpoch",
-      code: "DATA_INTEGRITY_ERROR",
-    })
-  }
-
-  assertGoalWorkloadCoverageIntegrity(db, dbPath)
-}
-
-function checkpointSqlite(sqlite: BunDatabase, mode: "PASSIVE" | "TRUNCATE", source: "open" | "close" | "maintenance") {
-  const started = performance.now()
-  const result = queryAllFinalized<Omit<CheckpointResult, "duration">>(sqlite, `PRAGMA wal_checkpoint(${mode})`)[0]
-  if (!result) throw new Error("SQLite checkpoint did not return its completion result")
-  log.debug("checkpoint", {
-    source,
-    mode,
-    busy: result.busy,
-    logFrames: result.log,
-    checkpointedFrames: result.checkpointed,
-    duration: performance.now() - started,
-  })
-  return result
-}
-
-function isCheckpointBlocked(error: unknown) {
-  return errorGraph(error).some((cause) => {
-    const code = stringField(cause, "code")
-    return (
-      code === "SQLITE_BUSY" ||
-      code?.startsWith("SQLITE_BUSY_") ||
-      code === "SQLITE_LOCKED" ||
-      code?.startsWith("SQLITE_LOCKED_")
-    )
-  })
-}
-
-function configureSqlite(sqlite: BunDatabase) {
-  // auto_vacuum must be set before any table is created. An existing database
-  // retains that physical setting during schema migration; changing it needs
-  // an explicit VACUUM operation rather than deleting user history.
-  sqlite.run("PRAGMA encoding = 'UTF-8'")
-  const encoding = queryAllFinalized<{ encoding: string }>(sqlite, "PRAGMA encoding")[0]?.encoding
-  if (encoding !== "UTF-8") {
-    throw new Error(
-      `OpenCorvus database encoding is ${encoding ?? "unknown"}; an explicit encoding migration is required because Artifact byte locators require UTF-8`,
-    )
-  }
-  sqlite.run("PRAGMA auto_vacuum = INCREMENTAL")
-  sqlite.run("PRAGMA journal_mode = WAL")
-  sqlite.run("PRAGMA synchronous = NORMAL")
-  // The connection owner checkpoints on a regular cadence. Avoid repeatedly
-  // writing overlapping index pages inside a burst of otherwise small commits.
-  sqlite.run("PRAGMA wal_autocheckpoint = 0")
-  // This is per physical connection, independently of sqlite3 shell defaults.
-  sqlite.run("PRAGMA cache_size = -16384")
-  sqlite.run("PRAGMA mmap_size = 0")
-  sqlite.run("PRAGMA foreign_keys = ON")
-  // Limit retained allocation when a completed checkpoint permits WAL reuse.
-  // Active readers and ongoing writes can keep a larger log temporarily.
-  sqlite.run("PRAGMA journal_size_limit = 67108864")
-  checkpointSqlite(sqlite, "PASSIVE", "open")
-}
-
+export * from "drizzle-orm"
 export namespace Database {
+  export type Transaction = DbTypes.Transaction
+  export type TxOrDb = DbTypes.TxOrDb
+
   const RESET_EFFECT_INACTIVITY_TIMEOUT_MS = 60_000
   const CHECKPOINT_INTERVAL_MS = 1_000
 
@@ -399,11 +48,6 @@ export namespace Database {
   export function Path() {
     return path.join(Global.Path.data, "opencorvus.db")
   }
-  type Schema = typeof ApplicationSchema
-  export type Transaction = SQLiteTransaction<"sync", void, Schema>
-
-  type Client = SQLiteBunDatabase<Schema>
-  export type TxOrDb = Transaction | Client
 
   const ctx = Context.create<{
     tx: TxOrDb
@@ -415,7 +59,6 @@ export namespace Database {
   const state = {
     sqlite: undefined as BunDatabase | undefined,
     unavailable: undefined as DatabaseUnavailableErrorData | undefined,
-    rollbackRequired: false,
     connectionEpoch: 0,
     retentionAfter: 0,
     nextRetention: 0,
@@ -683,36 +326,28 @@ export namespace Database {
     const sqlite = state.sqlite
     if (!sqlite) {
       stopCheckpoint()
-      state.rollbackRequired = false
       if (input.clearUnavailable) state.unavailable = undefined
       client.reset()
       return
     }
 
-    if (state.rollbackRequired) {
-      sqlite.run("ROLLBACK")
-      state.rollbackRequired = false
-    }
     if (input.checkpoint && state.unavailable === undefined) checkpointSqlite(sqlite, "TRUNCATE", "close")
     sqlite.close(input.closeMode === "strict")
 
     stopCheckpoint()
     state.sqlite = undefined
-    state.rollbackRequired = false
     if (input.clearUnavailable) state.unavailable = undefined
     client.reset()
   }
 
-  function openOwnedSqlite(dbPath: string, options: { configure: boolean } = { configure: true }) {
+  function openOwnedSqlite(dbPath: string) {
     const sqlite = new BunDatabase(dbPath, { create: true })
     state.sqlite = sqlite
     state.connectionEpoch += 1
-    state.rollbackRequired = false
     // Install the connection's busy handler before even inspecting schema.
     // Independent OpenCorvus processes can open the same database while
     // another opener is confirming WAL, auto-vacuum, or schema state.
     sqlite.run("PRAGMA busy_timeout = 5000")
-    if (options.configure) configureSqlite(sqlite)
     return sqlite
   }
 
@@ -798,7 +433,7 @@ export namespace Database {
 
     try {
       const existed = fsSync.existsSync(dbPath)
-      const sqlite = openOwnedSqlite(dbPath, { configure: false })
+      const sqlite = openOwnedSqlite(dbPath)
       state.retentionAfter = 0
       state.nextRetention = 0
       if (!existed) configureSqlite(sqlite)
@@ -1422,7 +1057,7 @@ export namespace Database {
     assertDatabaseAccess("Database.transaction")
     throwIfUnavailable()
     const active = ctx.tryUse()
-    if (active) return runSavepoint(active.tx, () => callback(active.tx), "Database.transaction")
+    if (active && active.transactionDepth > 0) return runSavepoint(active.tx, () => callback(active.tx), "Database.transaction")
 
     try {
       throwIfUnavailable()
@@ -1453,7 +1088,7 @@ export namespace Database {
     assertDatabaseAccess("Database.immediateTransaction")
     throwIfUnavailable()
     const active = ctx.tryUse()
-    if (active) return runSavepoint(active.tx, () => callback(active.tx), "Database.immediateTransaction")
+    if (active && active.transactionDepth > 0) return runSavepoint(active.tx, () => callback(active.tx), "Database.immediateTransaction")
 
     try {
       const effects: (() => void | Promise<void>)[] = []
