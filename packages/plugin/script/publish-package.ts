@@ -136,7 +136,6 @@ export async function listPackageFiles(directory: string): Promise<string[]> {
   const files: string[] = []
   const visit = async (current: string, prefix: string): Promise<void> => {
     const entries = await readdir(current, { withFileTypes: true })
-    entries.sort((left, right) => left.name.localeCompare(right.name))
     for (const entry of entries) {
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name
       const absolute = path.join(current, entry.name)
@@ -149,7 +148,7 @@ export async function listPackageFiles(directory: string): Promise<string[]> {
     }
   }
   await visit(directory, "")
-  return files
+  return files.sort()
 }
 
 export async function packageContentDigest(directory: string, inputFiles?: string[]): Promise<string> {

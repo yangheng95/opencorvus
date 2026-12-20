@@ -1,3 +1,4 @@
+import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, beforeEach, describe, expect, test } from "bun:test"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -12,11 +13,9 @@ import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-res
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { ExpertSquadConfigurationStore } from "../../src/expert-squad/configuration"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
-import {
-  EffectiveGenome,
-  GatewayRsiDaemon,
-  verifyGenomeExpertSquadRuntimeLoad,
-} from "../../src/rsi"
+import { EffectiveGenome } from "../../src/rsi/effective-genome"
+import { GatewayRsiDaemon } from "../../src/rsi/gateway-daemon"
+import { verifyGenomeExpertSquadRuntimeLoad } from "../../src/rsi/expert-squad-bridge"
 import { RsiActivationTable, RsiFrictionEventTable, RsiOperationTable } from "../../src/rsi/rsi.sql"
 import { GenomeRepository, createGitCommitPlumbing } from "../../src/rsi/genome-repo"
 import { RsiOperationStore } from "../../src/rsi/operation-store"
@@ -854,8 +853,10 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
       targetModules: ["expert_squad"],
       recommendedTier: 2,
     })
+    const revisionID = crypto.randomUUID()
     const proposerDecision = JSON.stringify({
       action: "propose",
+      evidenceRefs: [revisionID],
       title: "Distill Daily Release Triage Expert Squad",
       hypothesis: "Consolidate recurring daily release checks into a full-attribute Expert Squad v2 package.",
       versionNotes: "Added evolved/daily-release-triage with scheduler, 3 specialist agents, 2 virtual workflows, configuration fields, and bundled skills.",
@@ -946,7 +947,6 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
               parentID: userID,
               modelID: "squad-e2e-model",
               providerID: "local-rsi",
-              mode: "coding",
               agent: "coding",
               path: { cwd: project.path, root: project.path },
               cost: 0,
@@ -968,7 +968,6 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
               parentID: userID,
               modelID: "squad-e2e-model",
               providerID: "local-rsi",
-              mode: "coding",
               agent: "coding",
               path: { cwd: project.path, root: project.path },
               cost: 0,
@@ -1009,11 +1008,12 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
             db.run(sql`
               INSERT INTO rsi_capsule_revision(id, scope_key, family_id, rev, spec_ref, verifier_ref, state, expires_ms)
               VALUES(
-                ${crypto.randomUUID()},
+                ${revisionID},
                 ${`project:${projectID}`},
                 'fam-daily-release-audit',
                 1,
                 ${JSON.stringify({
+                  evidenceProjection,
                   sourceOccurrenceIDs: occIDs,
                   turns: occIDs.map((_, index) => ({
                     text: `Daily release audit #${index + 1}: inspect diffs, verify versions, build and audit CHANGELOG.`,
@@ -1039,7 +1039,10 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
           })
           await RsiOperationStore.launch(parent, RsiPublicationAuthority.execute)
           expect(RsiOperationStore.get(parent.id)).toMatchObject({ state: "done", reasonCode: "evolution_requested" })
-          expect(mockServer.requests[0]?.body).toContain("Active Evolved Expert Squads & Recurring Daily Workflow Patterns")
+          const curator = JSON.parse(mockServer.requests[0]!.body)
+          expect(curator).toMatchObject({ stream: true, model: "squad-e2e-model" })
+          const packed = JSON.parse(curator.messages.at(-1).content.split("\n").at(-1))
+          expect(packed.workflowPatterns).toMatchObject([{ toolSequence: "repeat_execution", occurrences: 2 }])
           const child = Database.use((db) => {
             const row = db.get<{ id: string }>(sql`SELECT id FROM rsi_operation WHERE idem=${"curated:" + parent.id}`)!
             return RsiOperationStore.row(db, row.id)
@@ -1051,8 +1054,17 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
             Database.immediateTransaction((db) => RsiOperationStore.cancel(db, child.id, child.scope_key))
           })
           expect(proposal).toMatchObject({ kind: "propose", targetModules: ["expert_squad"] })
-          expect(mockServer.requests[1]?.body).toContain("Expert Squad v2 Distillation Contract")
-          expect(mockServer.requests[1]?.body).toContain("Gateway Long-Term Window Curation Brief")
+          expect(proposal).toMatchObject({ evidenceRefs: [revisionID] })
+          const proposer = JSON.parse(mockServer.requests[1]!.body)
+          expect(proposer).toMatchObject({ stream: true, model: "squad-e2e-model" })
+          expect(proposer.messages.at(-1).content).toContain(parent.id)
+          const turns = Database.use(db => db.all(sql`
+            SELECT operation_id AS operationID, participant, status FROM rsi_conversation_message
+            WHERE correlation_id=${parent.correlation_id} AND kind='assistant_turn' ORDER BY seq`))
+          expect(turns).toEqual([
+            { operationID: parent.id, participant: "curator", status: "completed" },
+            { operationID: child.id, participant: "proposer", status: "completed" },
+          ])
 
           // Prepare candidate & run real runtime capsule smoke-load
           const prepared = prepareCandidate({

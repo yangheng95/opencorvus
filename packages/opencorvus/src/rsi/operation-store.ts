@@ -1,3 +1,4 @@
+import { currentEvidence } from "./evidence-projection"
 import {
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
@@ -349,7 +350,7 @@ export namespace RsiOperationStore {
   // to a replacement revision, even if the family itself stays eligible.
   export function reconcileStagedReview(db: Database.TxOrDb, key: string, now: number) {
     const review = db.get<{ id: string; deadline: number }>(sql`
-      SELECT o.id,min(CASE WHEN r.state='eligible' AND r.scope_key=o.scope_key
+      SELECT o.id,min(CASE WHEN ${currentEvidence} AND r.state='eligible' AND r.scope_key=o.scope_key
         AND json_extract(p.frozen,'$.verifierRevision')=${verifierRevision} THEN r.expires_ms ELSE 0 END) deadline
       FROM rsi_operation o JOIN rsi_evaluation_plan p ON p.op_id=o.id
         AND (p.id=json_extract(o.result,'$.replayPlanID') OR p.purpose='meta')

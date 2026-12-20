@@ -1,3 +1,4 @@
+import { memoryDeadline } from "./deadline"
 import * as GlobalFacts from "./global-user-memory-facts"
 import { GlobalMemoryTokenLimit } from "@/config/schema"
 import { randomUUID } from "node:crypto"
@@ -27,6 +28,12 @@ import {
 
 const log = Log.create({ service: "memory.global-user" })
 const GLOBAL_LEASE_TTL_MS = 10 * 60_000
+const scheduleGlobal = memoryDeadline("global-user-memory.recovery")
+function wake(at: number | null) {
+  Database.effect(() => scheduleGlobal(at, async abort => {
+    await GlobalUserMemory.organize({ abort })
+  }))
+}
 const globalOrganizerLocks = new Map<string, Promise<unknown>>()
 
 const GlobalCandidateSchema = z.discriminatedUnion("disposition", [
@@ -160,12 +167,14 @@ export namespace GlobalUserMemory {
       const current = ensureEnvelopeInTransaction(db)
       const now = Date.now()
       if (current.revision !== snapshot.revision || (current.organizerLease && current.organizerLease.expiresAt > now)) {
+        wake(current.organizerLease?.expiresAt ?? now)
         return { status: current.status, revision: current.revision }
       }
       if (!diff.hasChanges) {
         writeGlobalEnvelope(db, { ...current, status: "idle", organizerLease: undefined, timeUpdated: now })
         return { status: "idle" as const, revision: current.revision }
       }
+      wake(now + GLOBAL_LEASE_TTL_MS)
       writeGlobalEnvelope(db, {
         ...current,
         status: "organizing",
@@ -183,8 +192,8 @@ export namespace GlobalUserMemory {
           return { status: current.status, revision: current.revision }
         }
         const now = Date.now()
+        const latest = collectActiveGlobalSources(db)
         if (document || status === "capacity_reached" || lease.expiresAt <= now) {
-          const latest = collectActiveGlobalSources(db)
           // Reordering alone does not invalidate the evidence already sent.
           const changed = [...live.values()].some(item => latest.live.get(item.sourceKey)?.digest !== item.digest)
           const restored = diff.removed.some(item => latest.live.has(item.sourceKey))
@@ -201,12 +210,16 @@ export namespace GlobalUserMemory {
           .filter(item => live.has(item.sourceKey))
           .map(item => [item.sourceKey, item]))
         for (const item of sources) consolidated.set(item.sourceKey, live.get(item.sourceKey)!)
+        const consolidatedSources = document ? [...consolidated.values()] : current.consolidatedSources
+        const outstanding = diffGlobalSources(consolidatedSources, latest).hasChanges
+        if (document && outstanding) status = "retry_wait"
+        // A new source does not invalidate the just-written document. It does
+        // own a subsequent revision. Back off only on unsuccessful attempts.
+        wake(status === "retry_wait" && outstanding ? (document || lease.expiresAt <= now ? now : lease.expiresAt) : null)
         writeGlobalEnvelope(db, {
           ...current, ...document, status, revision, organizerLease: undefined, timeUpdated: now,
           manualBaselineSources: document ? retainedManualBaseline : current.manualBaselineSources,
-          consolidatedSources: document
-            ? [...consolidated.values()]
-            : current.consolidatedSources,
+          consolidatedSources,
         })
         return { status, revision }
       })

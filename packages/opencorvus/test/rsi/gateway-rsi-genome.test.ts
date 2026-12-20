@@ -16,14 +16,11 @@ import { Identifier } from "../../src/id/id"
 import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
-import {
-  GatewayRsiDaemon,
-  EffectiveGenome,
-  GenomeTreeCache,
-  SkillCrystallizer,
-  ensureSessionGenomePin,
-  readSessionGenomePin,
-} from "../../src/rsi"
+import { GatewayRsiDaemon } from "../../src/rsi/gateway-daemon"
+import { EffectiveGenome } from "../../src/rsi/effective-genome"
+import { GenomeTreeCache } from "../../src/rsi/tree-cache"
+import { SkillCrystallizer } from "../../src/rsi/skill-crystallizer"
+import { ensureSessionGenomePin, readSessionGenomePin } from "../../src/rsi/session-pin"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { LLM } from "../../src/session/llm"
@@ -141,6 +138,38 @@ async function loadHistory(input: {
 }
 
 describe("Gateway Global RSI Harness Genome & Automatic Skill Crystallization", () => {
+  test("overview reads one deployment after activation races initialization", async () => {
+    await using project = await rsiProject("overview-read")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const init = GenomeRepository.ensureInitialized
+      const initialized = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      const pending = spyOn(GenomeRepository, "ensureInitialized").mockImplementationOnce(async input => {
+        const pointer = await init(input)
+        initialized.resolve()
+        await resume.promise
+        return pointer
+      })
+      try {
+        const reading = GatewayRsiDaemon.overview({ scope: "project", projectID: Instance.project.id })
+        await initialized.promise
+        const content = "New deployment overview evidence"
+        await loadHistory({ scope: "global", title: "Change system prompt during initialization",
+          mutate: tree => { tree.set("prompts/system.txt", content) } })
+        resume.resolve()
+        const view = await reading
+        expect(view.global.deployment).toEqual(GenomeRepository.getPointerSync("global")!.deployment)
+        expect(view.assets.find(a => a.path === "prompts/system.txt")).toMatchObject({
+          effectiveSource: "global", bytes: Buffer.byteLength(content),
+        })
+        expect(view.gatewayInstanceID).toBe(Database.Identity())
+      } finally {
+        resume.resolve()
+        pending.mockRestore()
+      }
+    } })
+  }, 60000)
+
   test("overview uses the deployed global project minimum even in a project with its own meta policy", async () => {
     await using project = await rsiProject("global-trigger-policy")
     await Instance.provide({

@@ -63,7 +63,7 @@ function start(op: Operation) {
   })
 }
 
-test("v22 upgrades a populated v21 database and keeps ordered, sanitized conversation rows across reopen", async () => {
+test("upgrades a populated v21 database and keeps ordered, sanitized conversation rows across reopen", async () => {
   await using temp = await memoryDirectory()
   const databasePath = path.join(temp.path, "v21.sqlite")
   const sqlite = new SQLite(databasePath)
@@ -82,7 +82,7 @@ test("v22 upgrades a populated v21 database and keeps ordered, sanitized convers
         currentDDL: SCHEMA_DDL,
         validate: () => expect(sqlite.query("pragma integrity_check").get()).toEqual({ integrity_check: "ok" }),
       }),
-    ).toMatchObject({ action: "migrated", from: 21, to: 22 })
+    ).toMatchObject({ action: "migrated", from: 21, to: DATABASE_MIGRATIONS.at(-1)!.version })
     expect(sqlite.query("SELECT id,state FROM rsi_operation").get()).toEqual({ id: "before", state: "noop" })
     expect(
       sqlite.query("SELECT name,strict FROM pragma_table_list WHERE name='rsi_conversation_message'").get(),
@@ -104,7 +104,7 @@ test("v22 upgrades a populated v21 database and keeps ordered, sanitized convers
     [1, "user", "Check exports"],
     [2, "assistant", "token=<redacted>"],
   ])
-  expect(snapshot.messages[1].reasoning).toBe("a".repeat(31_999))
+  expect(snapshot.messages[1].reasoning).toBe("a".repeat(31_999) + "🚀")
   expect(snapshot.messages[1].metadata).toEqual({
     modelID: "curator",
     nested: { apiKey: "[redacted]", label: "password=<redacted>" },

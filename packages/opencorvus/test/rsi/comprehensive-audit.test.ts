@@ -1,3 +1,4 @@
+import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { GlobalBus } from "../../src/bus/global"
 import { RsiPublicationAuthority } from "../../src/rsi/publication-authority"
@@ -549,7 +550,7 @@ async function observations() {
         .run()
       db.run(sql`INSERT INTO rsi_family(id,bucket) VALUES(${id},'hot')`)
       db.run(sql`INSERT INTO rsi_capsule_revision VALUES(${id},${projectKey},${id},1,
-        ${JSON.stringify({ sourceOccurrenceIDs: [id], turns: [{ text: "Weekly " + kind }] })},'{}','eligible',${throughMs + index})`)
+        ${JSON.stringify({ evidenceProjection, sourceOccurrenceIDs: [id], turns: [{ text: "Weekly " + kind }] })},'{}','eligible',${throughMs + index})`)
     }
   })
   const ptr = await Repo.ensureInitialized(project)

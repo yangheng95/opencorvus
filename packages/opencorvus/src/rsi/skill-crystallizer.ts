@@ -126,7 +126,7 @@ export namespace SkillCrystallizer {
   }
 
   export async function propose(input: {
-    conversation?: RsiConversation.Context
+    conversation: RsiConversation.Context
     note?: string
     allowedModules: readonly RsiAssetKind[]
     research?: { genome: EffectiveGenome.Compiled; training: readonly PublicDevelopmentEvidence[]; global: boolean }
@@ -231,7 +231,7 @@ export namespace SkillCrystallizer {
   }
 
   async function streamCrystallizeDecision(input: {
-    conversation?: RsiConversation.Context
+    conversation: RsiConversation.Context
     note?: string
     global?: boolean
     sessionID: string

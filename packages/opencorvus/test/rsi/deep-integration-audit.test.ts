@@ -1,3 +1,4 @@
+import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -487,6 +488,11 @@ test("H5 unpinned failures and aborts, repeated settlement, mission administrati
             refID: terminalAssistantMessageID,
             payload: { completed_at: 2, finish: "error", error_name },
           })
+          db.run(sql`INSERT INTO message(id,session_id,time_created,time_updated,data)
+            VALUES(${terminalAssistantMessageID},${sessionID},1,2,${JSON.stringify({
+              role: "assistant", author: "assistant", parentID: userMessageID,
+              acceptedInputMessageIDs: [userMessageID], time: { created: 1, completed: 2 },
+            })})`)
           const event = { kind: "session", sessionID, projectID, userMessageID, terminalAssistantMessageID } as const
           settleOccurrence(db, event)
           settleOccurrence(db, event)
@@ -814,6 +820,7 @@ async function publication(projects = 5) {
         scopeKey: "global",
         familyID: id,
         modelFamily: basis.modelFamily,
+        evidenceProjection,
         sourceOccurrenceIDs,
         workspace: { projectID, runtimeProfileID: plan.runtimeProfileID },
         agentID: "coding",
@@ -1437,6 +1444,7 @@ test("I5 streaming crystallization restricts proposals to the effective module i
       const { id: sessionID } = await Session.create({ kind: "assistant" })
       const propose = (allowedModules: RsiAssetKind[]) =>
         SkillCrystallizer.propose({
+          conversation: { operationID: sessionID, correlationID: sessionID, scopeKey: "project:" + projectID },
           projectID,
           sessionID,
           allowedModules,

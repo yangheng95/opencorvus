@@ -1,3 +1,5 @@
+import { GenomeTreeCache } from "../../src/rsi/tree-cache"
+import { PermissionAuthority } from "../../src/permission/authority"
 import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
 import { SystemPrompt } from "../../src/session/system"
 import { SessionEventLog } from "../../src/session/event-log"
@@ -636,3 +638,82 @@ test("retries and long tasks share the original plan deadline", () => {
   expect(replayDeadline(700000, start, true)).toBe(601000)
   expect(replayDeadline(700000, 500000, true)).toBe(700000)
 })
+
+test("isolated replay settles host escalation as a durable denial and keeps workspace execution available", async () => {
+  await using project = await rsiProject("permission boundary")
+  const plan = await seal()
+  await withRsiLease("operation", plan.operationID, async (operationFence) => {
+    const replayRunID = Database.immediateTransaction((db) => {
+      const [run] = EvaluationPlan.results(db, plan.id)
+      db.run(sql`UPDATE rsi_operation SET lease_id=${operationFence.leaseID} WHERE id=${plan.operationID}`)
+      db.run(sql`UPDATE rsi_evaluation_plan SET state='running' WHERE id=${plan.id}`)
+      db.run(sql`UPDATE rsi_capsule_run SET state='running',started_ms=${Date.now()} WHERE id=${run!.id}`)
+      return run!.id
+    })
+    const context = {
+      operationID: plan.operationID,
+      correlationID: plan.operationID,
+      operationFence,
+      runID: replayRunID,
+      scopeKey: "global",
+    }
+    const pin = {
+      globalCommit: "factory",
+      projectCommit: "factory",
+      projectID: null,
+      replayRunID,
+      modelFamily: plan.basis.modelFamily,
+      factoryRevision: GenomeTreeCache.factoryRevision(),
+    }
+    await ProjectReplayContext.provide(project.path, replayRunID, async () => {
+      try {
+        await RsiBudgetLedger.run(context, () =>
+          GenomeTreeCache.providePin(pin, () =>
+            Instance.provide({
+              directory: project.path,
+              replayRunID,
+              fn: async () => {
+                const session = await Session.create({ kind: "assistant" })
+                const invocation = {
+                  projectID: Instance.project.id,
+                  sessionID: session.id,
+                  messageID: "msg_workspace",
+                  providerKind: "builtin" as const,
+                  providerID: "builtin",
+                  toolName: "bash",
+                }
+                const args = { command: "echo ready", description: "Print the workspace readiness marker" }
+                await expect(
+                  PermissionAuthority.authorizeAndExecute(
+                    {
+                      ...invocation,
+                      toolCallID: "call_host",
+                      args: {
+                        ...args,
+                        sandbox_permissions: "require_escalated",
+                        justification: "Request host execution",
+                      },
+                    },
+                    async () => "host",
+                  ),
+                ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+                const allowed = await PermissionAuthority.authorizeAndExecute(
+                  { ...invocation, toolCallID: "call_workspace", args },
+                  async () => "workspace",
+                )
+                expect(allowed).toBe("workspace")
+                const history = await PermissionAuthority.history()
+                expect(history.find((row) => row.event_type === "denied")).toMatchObject({
+                  actor_id: "replay-sandbox-policy",
+                  decision_scope: "invocation",
+                })
+              },
+            }),
+          ),
+        )
+      } finally {
+        await Instance.disposeAll()
+      }
+    })
+  })
+}, 60000)

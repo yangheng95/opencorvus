@@ -25,24 +25,20 @@ export namespace ExpertSquadCleanup {
     operation: () => Promise<T>,
     cleanup: () => Promise<void>,
     failureMessage: string,
+    onCommittedCleanupFailure?: (receipt: T, error: unknown) => void,
   ): Promise<T> {
-    let operationFailed = false
-    let operationFailure: unknown
+    let result: T
     try {
-      return await operation()
+      result = await operation()
     } catch (error) {
-      operationFailed = true
-      operationFailure = error
-      throw error
-    } finally {
-      try {
-        await cleanup()
-      } catch (cleanupFailure) {
-        if (operationFailed) {
-          throw new AggregateError([operationFailure, cleanupFailure], failureMessage, { cause: operationFailure })
-        }
-        throw cleanupFailure
-      }
+      return rethrowWithFailures(error, failureMessage, [cleanup])
     }
+    try {
+      await cleanup()
+    } catch (error) {
+      if (!onCommittedCleanupFailure) throw error
+      onCommittedCleanupFailure(result, error)
+    }
+    return result
   }
 }

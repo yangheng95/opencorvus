@@ -1,3 +1,4 @@
+import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, expect, spyOn, test } from "bun:test"
 import { ProjectTable } from "../../src/project/project.sql"
 import { SessionTable } from "../../src/session/session.sql"
@@ -132,6 +133,7 @@ async function publication(rows: ReturnType<typeof members>) {
         scopeKey: key,
         familyID,
         modelFamily: plan.basis.modelFamily,
+        evidenceProjection,
         sourceOccurrenceIDs: ["turn-" + familyID],
         workspace: { projectID, runtimeProfileID: plan.runtimeProfileID },
         agentID: "coding",
@@ -430,7 +432,7 @@ test("A5 guidance receipts, causal sample size and Wilson confidence determine s
         .run()
       db.run(sql`INSERT INTO rsi_family VALUES(${id},'hot')`)
       db.run(
-        sql`INSERT INTO rsi_capsule_revision VALUES(${id},'global',${id},1,'{}','{}','eligible',${Date.now() + hour})`,
+        sql`INSERT INTO rsi_capsule_revision VALUES(${id},'global',${id},1,${JSON.stringify({ evidenceProjection })},'{}','eligible',${Date.now() + hour})`,
       )
       db.run(sql`INSERT INTO rsi_evaluation_plan VALUES(${id},${id},'ablation',${JSON.stringify(plan)},1,0,
         ${helps ? "regressed" : "passed"})`)
@@ -735,6 +737,23 @@ test("A9 a rejected first successor consumes its opportunity and preserves both 
     expect(plans.map((p) => JSON.parse(p.frozen).generation)).toEqual([1, 2])
     expect(JSON.parse(plans[0]!.frozen).candidateTreeOID).toBe(basis.candidateTreeOID)
     expect(report.runs).toEqual(plans.map((p) => p.id))
+    expect(
+      propose.mock.calls
+        .map(([input]) => input.conversation)
+        .sort(
+          (a, b) => a.research!.generation - b.research!.generation || a.research!.arm.localeCompare(b.research!.arm),
+        ),
+    ).toEqual(
+      [1, 2].flatMap((generation) =>
+        (["base", "candidate"] as const).map((arm) => ({
+          operationID: op.id,
+          correlationID: op.correlation_id,
+          scopeKey: key,
+          research: { generation, arm, purpose: "successor" as const },
+        })),
+      ),
+    )
+    expect(review.mock.calls.map(([input]) => input.conversation.research?.purpose)).toContain("critic_regression")
   } finally {
     review.mockRestore()
     propose.mockRestore()

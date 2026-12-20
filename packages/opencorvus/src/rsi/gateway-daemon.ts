@@ -348,25 +348,23 @@ export namespace GatewayRsiDaemon {
     })
     const projectID = resolvedProject?.id ?? null
     if (input?.scope === "project" && !projectID) throw new RsiDomainError("project_identity_required")
-    const globalPtr = await GenomeRepository.ensureInitialized({ scope: "global" })
-    const globalTree = await GenomeRepository.readTree({
-      scope: "global",
-      commitSha: globalPtr.activeCommit,
-    })
+    await GenomeRepository.ensureInitialized({ scope: "global" })
+    if (projectID) await GenomeRepository.ensureInitialized({ scope: "project", projectID })
+    // All reads below (including effective assets and the log cursor) share
+    // one SQLite snapshot. Immutable tree lookups are synchronous by commit.
+    return Database.readSnapshot(() => overviewSnapshot(projectID, input?.scope))
+  }
 
-    let projectPtr: RsiPointerState | null = null
-    let projectTree: ReadonlyMap<string, string> | null = null
-    if (projectID) {
-      projectPtr = await GenomeRepository.ensureInitialized({ scope: "project", projectID })
-      projectTree = await GenomeRepository.readTree({
-        scope: "project",
-        commitSha: projectPtr.activeCommit,
-        projectID,
-      })
-    }
-
-    const activeViewScope: RsiScope = input?.scope === "project" && projectID ? "project" : "global"
-    const recentGenerations = await GenomeRepository.listGenerations({
+  function overviewSnapshot(projectID: string | null, scope?: RsiScope) {
+    const globalPtr = GenomeRepository.getPointerSync("global")
+    const projectPtr = projectID ? GenomeRepository.getPointerSync("project", projectID) ?? null : null
+    if (!globalPtr || (projectID && !projectPtr)) throw new RsiDomainError("genome_conflict")
+    const globalTree = GenomeRepository.readTreeSync({ scope: "global", commitSha: globalPtr.activeCommit })
+    const projectTree = projectPtr
+      ? GenomeRepository.readTreeSync({ scope: "project", projectID, commitSha: projectPtr.activeCommit })
+      : null
+    const activeViewScope: RsiScope = scope === "project" && projectID ? "project" : "global"
+    const recentGenerations = GenomeRepository.generationPage({
       scope: activeViewScope,
       projectID: activeViewScope === "project" ? projectID : null,
       limit: 20,

@@ -1,3 +1,5 @@
+import { ContextBudget } from "@/session/context-budget"
+import { RequestBudget } from "@/session/request-budget"
 import * as RolloutFacts from "./rollout-summary-facts"
 import { isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import z from "zod"
@@ -31,7 +33,6 @@ const log = Log.create({ service: "memory.rollout" })
 const EXTRACTION_RETRY_DELAY_MS = 5 * 60_000
 const RUNTIME_RESERVE_TOKENS = 2_500
 const MAX_ROLLOUT_INPUT_TOKENS = 64_000
-const DEFAULT_ROLLOUT_INPUT_TOKENS = 32_000
 const MAX_SCANNED_MESSAGES = 320
 const TOOL_OUTPUT_MAX_BYTES = 4_800
 const ROW_MAX_BYTES = 10_000
@@ -165,7 +166,8 @@ export function serializeTieredSessionRollout(input: {
   gitBranch?: string | null
   messages: readonly Message.WithParts[]
   tokenBudget: number
-}): { rendered: string; userTurnCount: number; completedAssistantCount: number } {
+  measure?: (rendered: string) => number
+}) {
   const rows: TieredRow[] = []
   let userTurnCount = 0
   let completedAssistantCount = 0
@@ -268,41 +270,41 @@ export function serializeTieredSessionRollout(input: {
     }
   }
 
-  const gapTokens = Math.max(1, Token.estimate(OMITTED_GAP_LINE))
-  let remaining = Math.max(256, input.tokenBudget - gapTokens)
-  const selected: Array<string | undefined> = new Array(rows.length).fill(undefined)
-
-  for (const tier of [0, 1, 2, 3, 4, 5] as const) {
-    for (let index = rows.length - 1; index >= 0; index--) {
-      const row = rows[index]!
-      if (row.tier !== tier) continue
-      if (remaining <= gapTokens) break
-      if (row.tokens <= remaining) {
-        selected[index] = row.text
-        remaining -= row.tokens
-      } else if (tier <= 1 && remaining > 120) {
-        const approxBytes = Math.max(256, remaining * 3)
-        const clipped = `${truncateUtf8(row.text.trimEnd(), approxBytes)}\n\n`
-        const clippedTokens = Math.max(1, Token.estimate(clipped))
-        selected[index] = clipped
-        remaining = Math.max(0, remaining - clippedTokens)
-      }
-    }
+  const measure = input.measure ?? Token.estimate
+  const selected = new Set<TieredRow>()
+  const render = () => {
+    let omitted = false
+    return rows.map(row => {
+      if (selected.has(row)) return row.text
+      if (omitted) return ""
+      omitted = true
+      return OMITTED_GAP_LINE
+    }).join("").trim()
   }
-
-  let rendered = ""
-  let inGap = false
-  for (const item of selected) {
-    if (item !== undefined) {
-      rendered += item
-      inGap = false
-    } else if (!inGap) {
-      rendered += OMITTED_GAP_LINE
-      inGap = true
-    }
+  // Reserve the newest request and its delivery before filling lower tiers.
+  // Keep whole records, and charge the single omission notice as message text.
+  const human = rows.findLast(row => row.tier === 0)
+  const delivery = rows.findLast(row => row.tier === 1)
+  if (human) selected.add(human)
+  if (delivery) selected.add(delivery)
+  const required = selected.size
+  let remaining = input.tokenBudget - measure(render())
+  const optional: TieredRow[] = []
+  for (const row of rows.toReversed().sort((a,b) => a.tier - b.tier)) {
+    if (selected.has(row) || row.tokens > remaining) continue
+    const cost = input.measure ? RequestBudget.estimateJsonValueTokens(row.text) : row.tokens
+    if (cost > remaining) continue
+    selected.add(row)
+    optional.push(row)
+    remaining -= cost
   }
-
-  return { rendered: rendered.trim(), userTurnCount, completedAssistantCount }
+  let rendered = render()
+  while (measure(rendered) > input.tokenBudget && selected.size > required) {
+    selected.delete(optional.pop()!)
+    rendered = render()
+  }
+  const status = measure(rendered) > input.tokenBudget ? "insufficient_context" as const : "ready" as const
+  return { status, rendered: status === "ready" ? rendered : "", userTurnCount, completedAssistantCount }
 }
 
 function parseExtractionDecision(rawText: string): z.infer<typeof ExtractionDecisionSchema> {
@@ -313,11 +315,24 @@ function parseExtractionDecision(rawText: string): z.infer<typeof ExtractionDeci
   return ExtractionDecisionSchema.parse(JSON.parse(unwrapped))
 }
 
-function usableRolloutInputTokens(model: Provider.Model): number {
-  const declared = model.limit.input && model.limit.input > 0 ? model.limit.input : model.limit.context
-  if (!declared || declared <= RUNTIME_RESERVE_TOKENS) return DEFAULT_ROLLOUT_INPUT_TOKENS
-  const seventyPercent = Math.floor((declared - RUNTIME_RESERVE_TOKENS) * 0.7)
-  return Math.max(4_000, Math.min(MAX_ROLLOUT_INPUT_TOKENS, seventyPercent))
+export function rolloutRequest(input: Omit<Parameters<typeof serializeTieredSessionRollout>[0], "tokenBudget" | "measure"> & {
+  model: Provider.Model
+  config: Config.Info
+  prompt: string
+  priorSignalsBlock: string
+}) {
+  const { usableBudget } = ContextBudget.forRequest(input)
+  const tokenBudget = Math.max(0, Math.min(MAX_ROLLOUT_INPUT_TOKENS, Math.floor((usableBudget - RUNTIME_RESERVE_TOKENS) * 0.7)))
+  const messages = (rendered: string): ModelMessage[] => [{
+    role: "user",
+    content: `EXTRACT SESSION ROLLOUT EVIDENCE\n\n${rendered}${input.priorSignalsBlock}`,
+  }]
+  const measure = (rendered: string) =>
+    RequestBudget.estimate({ system: [input.prompt], messages: messages(rendered) }).totalTokensEst
+  const packed = serializeTieredSessionRollout({ ...input, tokenBudget, measure })
+  if (!packed.userTurnCount || !packed.completedAssistantCount) return { status: "noop" as const }
+  if (packed.status === "insufficient_context") return { status: packed.status, tokenBudget }
+  return { status: packed.status, messages: messages(packed.rendered), tokenBudget }
 }
 
 export namespace SessionRolloutMemory {
@@ -396,7 +411,7 @@ export namespace SessionRolloutMemory {
             last_error: error === undefined ? null : sliceUtf16(sanitizeMemoryText(error), 0, 800),
             retry_after: error === undefined ? null : now + EXTRACTION_RETRY_DELAY_MS,
             source_updated_at: error === undefined ? candidate.latestActivityAt : undefined,
-            extraction_status: sql`CASE WHEN ${table.extraction_status} = 'ready' THEN 'ready' ELSE ${outcome} END`,
+            extraction_status: sql`CASE WHEN ${table.extraction_status} IN ('ready','noop') THEN ${table.extraction_status} ELSE ${outcome} END`,
           })
           .where(active(now))
           .returning({ id: table.session_id })
@@ -411,6 +426,10 @@ export namespace SessionRolloutMemory {
       const scope = candidate.taskID ? { taskID: candidate.taskID } : { sessionID: candidate.sessionID }
       const config = await EffectiveConfig.effective(scope)
       if (config.experimental?.memory?.enabled === false || config.experimental?.memory?.rollout_extraction === false) {
+        // A session override may disable extraction inside an enabled project.
+        // Defer that source so it cannot monopolize every bounded page.
+        Database.immediateTransaction(db => db.update(table)
+          .set({ ...released, retry_after: Date.now() + EXTRACTION_RETRY_DELAY_MS }).where(owned).run())
         return { outcome: "skipped", hasGlobalSignals: false }
       }
 
@@ -418,19 +437,6 @@ export namespace SessionRolloutMemory {
       abort?.throwIfAborted()
 
       const messages = await loadRecentChronologicalMessages(candidate.sessionID, candidate.orchestratorSessionID)
-      const serialized = serializeTieredSessionRollout({
-        sessionID: candidate.sessionID,
-        sessionTitle: candidate.title,
-        sessionKind: candidate.kind,
-        directory: candidate.directory,
-        messages,
-        tokenBudget: usableRolloutInputTokens(organizer.model),
-      })
-
-      if (serialized.userTurnCount === 0 || serialized.completedAssistantCount === 0 || !serialized.rendered) {
-        return finishWithoutSummary()
-      }
-
       const globalEnabled = config.experimental?.memory?.global_enabled !== false &&
         (await Config.get()).experimental?.memory?.global_enabled !== false
       const priorSignalsRaw =
@@ -454,18 +460,18 @@ export namespace SessionRolloutMemory {
           ? `\n\nEXISTING SESSION PREFERENCE SIGNALS (retain unless superseded by newer [human user] turns):\n${priorSignals.map((item) => `- ${item}`).join("\n")}`
           : ""
 
-      const promptMessages: ModelMessage[] = [
-        {
-          role: "user",
-          content: `EXTRACT SESSION ROLLOUT EVIDENCE\n\n${serialized.rendered}${priorSignalsBlock}`,
-        },
-      ]
-
+      const prompt = globalEnabled ? STAGE_ONE_SYSTEM_PROMPT : rolloutExtractionPrompt(false)
+      const request = rolloutRequest({
+        sessionID: candidate.sessionID, sessionTitle: candidate.title, sessionKind: candidate.kind,
+        directory: candidate.directory, messages, model: organizer.model, config, prompt, priorSignalsBlock,
+      })
+      if (request.status === "noop") return finishWithoutSummary()
+      if (request.status === "insufficient_context") return finishWithoutSummary(request.status)
       const rawResponse = await organizer.stream({
         sessionID: candidate.sessionID,
         requestID: `rollout-extract:${candidate.sessionID}:${candidate.latestActivityAt}`,
-        prompt: globalEnabled ? STAGE_ONE_SYSTEM_PROMPT : rolloutExtractionPrompt(false),
-        messages: promptMessages,
+        prompt,
+        messages: request.messages,
         abort,
       })
       abort?.throwIfAborted()
@@ -621,6 +627,7 @@ export namespace SessionRolloutMemory {
     excludeSessionID?: string
     minIdleMs?: number
     maxClaimed?: number
+    schedule?: (deadline: number | null, minIdleMs: number) => void
     abort?: AbortSignal
   }): Promise<{
     claimed: number
@@ -656,11 +663,23 @@ export namespace SessionRolloutMemory {
       maxRolloutAgeDays,
       maxClaimed: input?.maxClaimed ?? 4,
     }
-    const candidates = findEligibleSessions(scope, now)
-    const outcomes = await mapBounded(candidates, EXTRACTION_CONCURRENCY, async ({ sessionID }) => {
-      input?.abort?.throwIfAborted()
-      const job = tryClaimSessionLease(scope, sessionID)
-      if (job) return extractSingleCandidate(job.candidate, job.leaseID, input?.abort)
+    const { batch } = findEligibleSessions(scope, now)
+    const schedule = () => {
+      if (!input?.schedule) return
+      // A scoped request may coincide with an older project-wide deadline.
+      // Recompute the entire project before replacing its wake.
+      const next = findEligibleSessions({ ...scope, sessionID: undefined, excludeSessionID: undefined, maxClaimed: 0 }, Date.now())
+      input.schedule(next.remaining > 0 ? Date.now() : next.deadline, scope.minIdleMs)
+    }
+    if (!batch.length) schedule()
+    const outcomes = await mapBounded(batch, EXTRACTION_CONCURRENCY, async ({ sessionID }) => {
+      try {
+        input?.abort?.throwIfAborted()
+        const job = tryClaimSessionLease(scope, sessionID)
+        if (job) return await extractSingleCandidate(job.candidate, job.leaseID, input?.abort)
+      } finally {
+        schedule()
+      }
     })
     const result = { claimed: 0, ready: 0, noop: 0, failed: 0, pruned: prunedIDs.length, hasGlobalSignals: false }
     for (const item of outcomes) {

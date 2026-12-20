@@ -2,7 +2,7 @@ import { skillExposure, microToolExposure } from "./skill-exposure"
 import { Database, sql } from "@/storage/db"
 import { Sandbox } from "@/sandbox"
 import { EffectiveGenome } from "./effective-genome"
-import { coordinate } from "./replay-coordination"
+import { coordinate, taskReplayInterruption } from "./replay-coordination"
 import { EvaluationPlan, type ReplayReceipt, type FrozenPlan, type Run } from "./evaluation-plan"
 import type { CapsuleRevision } from "./eval-bank"
 import { RsiDomainError } from "./types"
@@ -169,6 +169,9 @@ export namespace ReplayHarness {
                   skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionID, tools)),
                   coordination,
                   ...final,
+                }
+                if (coordination?.taskSettlement && !coordination.accepted) {
+                  return { ...evidence, ...taskReplayInterruption(coordination.taskSettlement.disposition) }
                 }
                 if (question)
                   return {

@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 第九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 46–51）](records/2026-12/2026-12-21-round9-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第八轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 40–45）](records/2026-12/2026-12-21-round8-systemic-coherence-audit-and-consolidation.md)
 - [英文版 Office 场景自进化产品宣传片与英文官网主页更新方案](records/2026-12/2026-12-21-english-office-rsi-video-and-homepage.md)
 - [基于用户习惯的智能体交付自动质检与拦截方案（Habit Delivery Guard）](records/2026-12/2026-12-21-habit-delivery-guard.md)

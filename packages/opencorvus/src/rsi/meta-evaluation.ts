@@ -1,3 +1,4 @@
+import { currentEvidence } from "./evidence-projection"
 import { Database, sql } from "@/storage/db"
 import { RsiBudgetLedger as Ledger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
@@ -109,7 +110,7 @@ export async function evaluateMeta(
       .all<{
         id: string
       }>(
-        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE r.scope_key=${ctx.scopeKey} AND r.state='eligible' AND r.expires_ms>${Date.now()} AND f.bucket='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${basis.modelFamily} ORDER BY r.family_id`,
+        sql`SELECT r.id FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id WHERE r.scope_key=${ctx.scopeKey} AND ${currentEvidence} AND r.state='eligible' AND r.expires_ms>${Date.now()} AND f.bucket='meta_holdout' AND json_extract(r.spec_ref,'$.modelFamily')=${basis.modelFamily} ORDER BY r.family_id`,
       )
       .map((r) => EvalBank.read(db, r.id))
     return { hot, holdout }
@@ -142,6 +143,12 @@ export async function evaluateMeta(
       )
   })
   const armContext = (arm: Arm) => ({ ...ctx, experiment: { arm, cap: plan.perArmCostMicroUsd } })
+  const research = (arm: Arm, generation: number, purpose: "critic_regression" | "successor" | "review") => ({
+    correlationID: ctx.correlationID,
+    operationID: ctx.operationID,
+    scopeKey: ctx.scopeKey,
+    research: { arm, generation, purpose },
+  })
   const regression: Partial<Record<Arm, Awaited<ReturnType<typeof measureCritic>>>> = {}
   const critic = changed.includes("meta/critic.md")
   if (critic) {
@@ -152,6 +159,7 @@ export async function evaluateMeta(
           ctx.signal.throwIfAborted()
           return RsiEvolutionEngine.streamIndependentCritic({
             ...scope,
+            conversation: research(arm, 0, "critic_regression"),
             criticPrompt: prompt,
             abort: ctx.signal,
             regression: true,
@@ -186,6 +194,7 @@ export async function evaluateMeta(
         const source = frozen[(depth - 1) % frozen.length]!
         const response = useSkill
           ? await SkillCrystallizer.propose({
+              conversation: research(arm, depth, "successor"),
               allowedModules: modules,
               projectID: source.projectID,
               sessionID: source.sessionID,
@@ -194,6 +203,7 @@ export async function evaluateMeta(
             })
           : await RsiEvolutionEngine.streamMetaProposal({
               ...scope,
+              conversation: research(arm, depth, "successor"),
               genome,
               training: frozen,
               maxTier: 3,
@@ -224,6 +234,7 @@ export async function evaluateMeta(
         if (critic) {
           const verdict = await RsiEvolutionEngine.streamIndependentCritic({
             ...scope,
+            conversation: research(arm, depth, "review"),
             criticPrompt: genome.files.get("meta/critic.md")!,
             abort: ctx.signal,
             aggregate: { depth },
@@ -308,7 +319,7 @@ export function metaQualified(db: Database.TxOrDb, basis: GenerationBasis) {
         candidateTreeOID !== (previous ? previous.candidateTreeOID : meta.metaCandidate.treeOID) &&
         meta.immutableRegressionSuiteRevision === BadCandidateRegressionSuite.revision &&
         !db.get(
-          sql`SELECT 1 FROM rsi_plan_member m JOIN rsi_capsule_revision c ON c.id=m.revision_id WHERE m.plan_id=${id} AND (c.state!='eligible' OR c.expires_ms<=${Date.now()})`,
+          sql`SELECT 1 FROM rsi_plan_member m JOIN rsi_capsule_revision c ON c.id=m.revision_id WHERE m.plan_id=${id} AND (NOT (${currentEvidence}) OR c.state!='eligible' OR c.expires_ms<=${Date.now()})`,
         ) &&
         !db.get(
           sql`SELECT 1 FROM rsi_capsule_run r WHERE r.plan_id=${id} AND r.state IN ('pass','fail') AND NOT EXISTS(SELECT 1 FROM rsi_budget_reservation b WHERE b.run_id=r.id AND b.state='settled')`,

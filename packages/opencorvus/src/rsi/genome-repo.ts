@@ -875,8 +875,17 @@ export namespace GenomeRepository {
     limit?: number
   }): Promise<RsiGenerationItem[]> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
-    const scopeKey = rsiScopeKey(input.scope, projectID)
     await ensureInitialized({ scope: input.scope, projectID })
+    return generationPage(input)
+  }
+
+  export function generationPage(input: {
+    scope: RsiScope
+    projectID?: string | null
+    limit?: number
+  }): RsiGenerationItem[] {
+    const projectID = input.scope === "project" ? (input.projectID ?? null) : null
+    const scopeKey = rsiScopeKey(input.scope, projectID)
     const limit = Math.min(Math.max(input.limit ?? 30, 1), 100)
     return Database.transaction((db) => {
       const pointer = getPointerSync(input.scope, projectID)

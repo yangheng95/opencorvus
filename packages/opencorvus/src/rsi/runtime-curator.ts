@@ -460,7 +460,7 @@ export namespace RsiRuntimeCurator {
   export async function curate(input: {
     requirements: ReturnType<typeof observationRequirements>
     operationID: string
-    correlationID?: string
+    correlationID: string
     note?: string
     scope: RsiScope
     projectID: string | null
@@ -567,9 +567,7 @@ export namespace RsiRuntimeCurator {
 
     const external = input.abort ?? new AbortController().signal
     const curateSessionID = `rsi-curate:${digest.summary.scopeKey}:${Date.now()}`
-    const conversation = input.correlationID
-      ? { correlationID: input.correlationID, operationID: input.operationID, scopeKey: digest.summary.scopeKey }
-      : undefined
+    const conversation = { correlationID: input.correlationID, operationID: input.operationID, scopeKey: digest.summary.scopeKey }
     const parsed = await RsiConversation.observeDecision(conversation, "curator", model, async (observer) => {
       const raw = await collectLLMText({
         ...observer,

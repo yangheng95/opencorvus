@@ -3,6 +3,8 @@ import { RsiBudgetLedger } from "./budget-ledger"
 import type { ModelMessage } from "ai"
 import z from "zod"
 import { Log } from "@/util/log"
+import { RequestBudget } from "@/session/request-budget"
+import { ContextBudget } from "@/session/context-budget"
 import { packContext } from "./context-packing"
 import { reflectiveLessons } from "./reflective-lessons"
 import { inspectionSnapshot, inspectionTools } from "./inspection-tools"
@@ -140,7 +142,7 @@ export namespace RsiEvolutionEngine {
   }
 
   export async function propose(
-    input: RsiEvolveRequest & { conversation?: RsiConversation.Context },
+    input: RsiEvolveRequest,
     abort: AbortSignal,
     modelFamily: string,
     admitted?: ObservationWindow,
@@ -163,6 +165,8 @@ export namespace RsiEvolutionEngine {
       if (input.mode === "prune") return prune(input)
       const accounting = RsiBudgetLedger.current()
       if (!accounting || accounting.scopeKey !== pointer.scopeKey) throw new RsiDomainError("evaluation_incomplete")
+      const { correlationID, operationID, scopeKey } = accounting
+      const conversation = { correlationID, operationID, scopeKey }
       const window = curation
         ? parentWindow(curation.curationOperationID, pointer.scopeKey, accounting.correlationID)
         : admitted
@@ -176,7 +180,7 @@ export namespace RsiEvolutionEngine {
         const [source] = evidence
         if (!source) return null
         const result = await SkillCrystallizer.propose({
-          conversation: input.conversation,
+          conversation,
           note: input.note,
           allowedModules: targetModules,
           projectID,
@@ -189,7 +193,7 @@ export namespace RsiEvolutionEngine {
         return result ? { ...result, evidenceRefs: refs } : null
       }
       const response = await streamMetaProposal({
-        conversation: input.conversation,
+        conversation,
         note: input.note,
         scope,
         projectID,
@@ -226,7 +230,7 @@ export namespace RsiEvolutionEngine {
   }
 
   export async function streamMetaProposal(input: {
-    conversation?: RsiConversation.Context
+    conversation: RsiConversation.Context
     note?: string
     training: ReturnType<typeof developmentEvidence>
     genome?: EffectiveGenome.Compiled
@@ -430,7 +434,7 @@ export namespace RsiEvolutionEngine {
    */
   export async function streamIndependentCritic(
     input: {
-      conversation?: RsiConversation.Context
+      conversation: RsiConversation.Context
       note?: string
       scope: RsiScope
       projectID: string | null
@@ -516,6 +520,11 @@ export namespace RsiEvolutionEngine {
     ]
 
     const external = input.abort ?? new AbortController().signal
+    const { usableBudget } = ContextBudget.forRequest({ config, model })
+    const { totalTokensEst } = RequestBudget.estimate({ system: [criticSystem], messages })
+    if (totalTokensEst > usableBudget - decisionLimits.safetyMargin(usableBudget)) {
+      return { verdict: "inconclusive", notes: `Complete review requires ${totalTokensEst} tokens in a ${usableBudget}-token input window.` }
+    }
     const criticSessionID = `rsi-critic:${rsiScopeKey(input.scope, input.projectID)}:${crypto.randomUUID()}`
     let validationFailed = false
     try {

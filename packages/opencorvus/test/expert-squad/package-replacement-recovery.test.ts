@@ -119,3 +119,30 @@ describe("Expert Squad package replacement recovery", () => {
     }
   })
 })
+
+test("first-install recovery restores the prior catalog and retains validated publication across cleanup failure", async () => {
+  await using project = await memoryProject()
+  const source = payloadPackageSources[2]!
+  const sourceDirectory = path.join(project.path, "first-install")
+  await materializePayloadSource(sourceDirectory, source, "")
+  const expected = await ExpertSquadRegistry.loadSourcePackage(sourceDirectory)
+  const install = () =>
+    ExpertSquadPackageManager.importDirectory({
+      projectDirectory: project.path,
+      installationScope: "project",
+      sourceDirectory,
+    })
+  const interrupt = ExpertSquadPackageManager.TestHooks.interruptAfterTargetInstallBeforeBackupCleanupOnce()
+  try {
+    await expect(install()).rejects.toBeInstanceOf(ExpertSquadPackageManager.PackageMutationAbruptTerminationForTest)
+  } finally {
+    interrupt()
+  }
+  const cleanup = ExpertSquadPackageManager.TestHooks.failAfterBackupRemovalBeforeJournalRemovalOnce()
+  try {
+    expect(await install()).toMatchObject({ operation: "installed", after: { packageDigest: expected.packageDigest } })
+    expect(await install()).toMatchObject({ operation: "unchanged", after: { packageDigest: expected.packageDigest } })
+  } finally {
+    cleanup()
+  }
+}, 120_000)

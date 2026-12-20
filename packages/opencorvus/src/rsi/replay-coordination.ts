@@ -1,3 +1,4 @@
+import { latestTaskIngressInTransaction } from "@/engine/task-stop-fence"
 import { Database, sql } from "@/storage/db"
 import { sleepAbortable } from "@/util/abort"
 import type { CapsuleRevision } from "./eval-bank"
@@ -10,6 +11,57 @@ export interface Coordination {
   taskIDs: string[]
   receiptID: string
   accepted: boolean
+  taskSettlement?: TaskSettlement
+}
+
+type TaskSettlement = {
+  ingressID: string
+  executionEpoch: number
+  dispositionID: string
+  disposition: import("@/engine/task-root-ingress-disposition").TaskRootIngressDispositionPayload["disposition"] | "budget_suppressed"
+  assistantMessageID: string | null
+}
+
+// Called only after the engine has established quiescence in this snapshot.
+// An administrative closure has a release proof but no idle event. A budget
+// suppression can settle a previously released ingress with a different proof.
+export function settledReplayTask(db: Database.TxOrDb, taskID: string): Coordination | undefined {
+  const latest = latestTaskIngressInTransaction(db, taskID)
+  if (!latest) return
+  const row = db.get<TaskSettlement & { sessionID: string; receiptID: string }>(sql`
+    SELECT i.id ingressID,i.execution_epoch executionEpoch,d.id dispositionID,
+      json_extract(d.payload,'$.disposition') disposition,
+      a.id assistantMessageID,
+      coalesce(e.id,d.id) receiptID,coalesce(a.session_id,t.session_id) sessionID
+    FROM engine_task_root_ingress i JOIN engine_task t ON t.id=i.task_id
+    LEFT JOIN protocol_event e ON e.type='task.settled' AND json_extract(e.payload,'$.ingressID')=i.id
+      AND e.aggregate_type='task' AND e.aggregate_id=t.id
+    JOIN engine_artifact d ON d.task_id=t.id AND json_extract(d.payload,'$.execution_epoch')=i.execution_epoch
+      AND (d.id=json_extract(e.payload,'$.dispositionID') OR
+        (e.id IS NULL AND d.kind='task_root_ingress_disposition' AND json_extract(d.payload,'$.ingress_id')=i.id))
+    LEFT JOIN message a ON a.id=json_extract(e.payload,'$.assistantMessageID') AND json_extract(a.data,'$.role')='assistant'
+    WHERE i.id=${latest.id} AND (e.id IS NOT NULL OR json_extract(d.payload,'$.disposition')!='resolved')
+    ORDER BY e.seq DESC LIMIT 1`)
+  if (!row) return
+  const { sessionID, receiptID, ...taskSettlement } = row
+  return {
+    taskIDs: [taskID], sessionID, receiptID, taskSettlement,
+    accepted: taskSettlement.disposition === "resolved" && !!taskSettlement.assistantMessageID,
+  }
+}
+
+export function taskReplayInterruption(disposition: TaskSettlement["disposition"]) {
+  switch (disposition) {
+    case "operator_abandoned":
+    case "terminal_inapplicable":
+      return { result: "cancelled", reason: disposition } as const
+    case "resolved":
+      return { result: "infra", reason: "task_delivery_unavailable" } as const
+    case "budget_suppressed":
+    case "input_rejected":
+    case "exhausted":
+      return { result: "infra", reason: disposition } as const
+  }
 }
 
 export async function coordinate(
@@ -49,18 +101,9 @@ export async function coordinate(
       while (true) {
         signal.throwIfAborted()
         const receipt = Database.readSnapshot((db) => {
-          const error = db.get<{ disposition: string }>(sql`SELECT json_extract(payload,'$.disposition') disposition
-            FROM engine_artifact WHERE task_id=${taskID} AND kind='task_root_ingress_disposition'
-            AND json_extract(payload,'$.disposition') IN ('exhausted','operator_abandoned','input_rejected') LIMIT 1`)
-          if (error) throw new RsiDomainError("task_execution_failed")
-          if (taskWorkInTransaction(db, taskID) !== "settled") return
-          return db.get<{ receiptID: string; sessionID: string }>(sql`
-            SELECT e.id receiptID,a.session_id sessionID FROM engine_task_root_ingress i
-            JOIN protocol_event e ON e.type='task.settled' AND json_extract(e.payload,'$.ingressID')=i.id
-            JOIN message a ON a.id=json_extract(e.payload,'$.assistantMessageID')
-            WHERE i.task_id=${taskID} ORDER BY i.execution_epoch DESC,i.sequence DESC LIMIT 1`)
+          if (taskWorkInTransaction(db, taskID) === "settled") return settledReplayTask(db, taskID)
         })
-        if (receipt) return { ...receipt, taskIDs: [taskID], accepted: true }
+        if (receipt) return receipt
         await sleepAbortable(1000, signal)
       }
     } catch (error) {

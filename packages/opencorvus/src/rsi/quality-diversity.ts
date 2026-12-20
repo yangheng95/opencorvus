@@ -1,3 +1,4 @@
+import { currentEvidence } from "./evidence-projection"
 import { publicationFamilies } from "./generalization"
 import { EvaluationPlan } from "./evaluation-plan"
 import { sql, type Database } from "@/storage/db"
@@ -93,7 +94,7 @@ export namespace QualityDiversity {
    FROM rsi_evaluation_plan p JOIN rsi_operation o ON o.id=p.op_id
    WHERE p.purpose='publication' AND p.state='passed' AND o.scope_key=${key} AND o.state IN ('promoted','activated')
    AND json_extract(o.result,'$.evaluation.critic')='approved'
-   AND NOT EXISTS (SELECT 1 FROM rsi_plan_member m JOIN rsi_capsule_revision c ON c.id=m.revision_id WHERE m.plan_id=p.id AND (c.state!='eligible' OR c.expires_ms<=${Date.now()}))
+   AND NOT EXISTS (SELECT 1 FROM rsi_plan_member m JOIN rsi_capsule_revision c ON c.id=m.revision_id WHERE m.plan_id=p.id AND (NOT (${currentEvidence}) OR c.state!='eligible' OR c.expires_ms<=${Date.now()}))
    AND NOT EXISTS (SELECT 1 FROM rsi_budget_reservation b WHERE b.op_id=o.id AND b.state NOT IN ('settled','released'))
    AND NOT EXISTS(SELECT 1 FROM rsi_activation old JOIN rsi_activation next ON next.prior_id=old.id
     JOIN rsi_operation restore ON restore.id=next.id WHERE old.scope_key=o.scope_key AND old.commit_sha=o.commit_sha AND restore.kind IN ('rollback','circuit_break'))

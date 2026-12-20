@@ -47,7 +47,7 @@ const owners = [
   ["engine/agent-coordination", "engine/coordination-projection"],
   ["engine/persist", "engine/goal-graph-integrity"],
   ["bus/index", "bus/outbox-facts"],
-  ["expert-squad/manager", "expert-squad/package-archive-input"],
+  ["expert-squad/manager/import", "expert-squad/package-archive-input"],
   ["engine/git", "engine/repository-tree"],
   ["orchestrator/agent", "orchestrator/invocation-failure"],
   ["provider/transform", "provider/transform-schema"],
@@ -60,7 +60,7 @@ const owners = [
   ["util/process-facade", "shell/process-supervisor/spawn"],
   ["shell/process-supervisor/task-spawn", "engine/task-process-execution"],
   ["config/effective", "session/ownership-reader"],
-  ["memory/project-memory", "memory/global-user-memory-facts"],
+  ["memory/project/read", "memory/global-user-memory-facts"],
   ["session/index", "memory/rollout-summary-facts"],
   ["session/message", "session/compaction-context"],
 ] as const

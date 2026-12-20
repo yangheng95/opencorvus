@@ -205,10 +205,7 @@ async function proposalFor(
       }
     case "evolve":
       return RsiEvolutionEngine.propose(
-        {
-          ...({ ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest),
-          conversation: { correlationID: ctx.correlationID, operationID: ctx.operationID, scopeKey: ctx.scopeKey },
-        },
+        { ...req, sessionID: req.sessionID ?? ctx.op.result?.sessionID } as RsiEvolveRequest,
         ctx.signal,
         modelFamily,
         ctx.op.result?.window ? { ...ctx.op.result.window as ObservationWindow, operationID: ctx.operationID } : undefined,

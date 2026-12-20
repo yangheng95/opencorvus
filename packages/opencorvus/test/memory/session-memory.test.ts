@@ -22,7 +22,6 @@ import { LLM } from "../../src/session/llm"
 import { SessionLoop } from "../../src/session/loop"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
-import { SessionProcessor } from "../../src/session/processor"
 import { Database, and, eq } from "../../src/storage/db"
 import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
@@ -53,6 +52,65 @@ function providerModel(): ProviderType.Model {
     status: "active",
     release_date: "2026-08-08",
   } as ProviderType.Model
+}
+
+function checkpointProvider(checkpoint: string) {
+  const providerPrompts: string[] = []
+  const providerUsage = {
+    inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 1, text: 1, reasoning: 0 },
+  }
+  const language = new MockLanguageModelV3({
+    provider: model.providerID,
+    modelId: model.modelID,
+    async doStream(options) {
+      providerPrompts.push(JSON.stringify(options.prompt))
+      return {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            { type: "reasoning-start", id: "reasoning-summary" },
+            { type: "reasoning-delta", id: "reasoning-summary", delta: "Synthesize inline evidence." },
+            { type: "reasoning-end", id: "reasoning-summary" },
+            { type: "text-start", id: "checkpoint-text" },
+            { type: "text-delta", id: "checkpoint-text", delta: checkpoint },
+            { type: "text-end", id: "checkpoint-text" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: "stop" },
+              usage: providerUsage,
+            },
+          ],
+        }),
+      }
+    },
+  })
+  const resolvedModel = providerModel()
+  const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(resolvedModel)
+  const languageSpy = spyOn(Provider, "getLanguage").mockResolvedValue(language)
+  const providerInfoSpy = spyOn(Provider, "getProvider").mockResolvedValue({
+    id: model.providerID,
+    name: "Memory Test",
+    source: "custom",
+    env: [],
+    options: {},
+    models: { [resolvedModel.id]: resolvedModel },
+  } as never)
+  const authSpy = spyOn(Auth, "get").mockResolvedValue({ type: "api", key: "local-test-key" })
+  const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue({
+    compaction: { tail_turns: 0 },
+  } as never)
+  return {
+    providerPrompts,
+    resolvedModel,
+    restore() {
+      configSpy.mockRestore()
+      authSpy.mockRestore()
+      providerInfoSpy.mockRestore()
+      languageSpy.mockRestore()
+      providerSpy.mockRestore()
+    },
+  }
 }
 
 async function createCompactionCheckpoint(sessionID: string, content: string, sourceMessageID?: string) {
@@ -445,33 +503,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
           }),
         )
 
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue({
-          compaction: { tail_turns: 0 },
-        } as never)
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
-          const assistant = input.assistantMessage as Message.Assistant
-          return {
-            message: assistant,
-            async process(processInput: any) {
-              expect(Object.keys(processInput.tools)).toEqual([])
-              expect(processInput.stopWhen).toBeDefined()
-              await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: assistant.id,
-                type: "text",
-                text: "# Generated checkpoint\n\n- implementation verified\n- next: inspect release evidence",
-              })
-              assistant.finish = "stop"
-              await input.beforeAssistantCompletion?.(assistant)
-              assistant.time.completed = Date.now()
-              await Session.updateMessage(assistant)
-              return "stop"
-            },
-          } as any
-        })
-
+        const { restore } = checkpointProvider("# Generated checkpoint\n\n- implementation verified\n- next: inspect release evidence")
         try {
           const compaction = await SessionCompaction.process({
             parentID: compactSource.id,
@@ -521,12 +553,10 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             summaryPartTypes: storedSummary?.parts.map((part) => part.type),
           }).toEqual({
             sourcePartTypes: ["text"],
-            summaryPartTypes: ["text", "compaction"],
+            summaryPartTypes: ["step-start", "reasoning", "text", "step-finish", "compaction"],
           })
         } finally {
-          processorSpy.mockRestore()
-          providerSpy.mockRestore()
-          configSpy.mockRestore()
+          restore()
         }
       },
     })
@@ -632,51 +662,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
           })
 
           const checkpoint = "# Single-step checkpoint\n\n- inline evidence preserved"
-          const providerPrompts: string[] = []
-          const providerUsage = {
-            inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
-            outputTokens: { total: 1, text: 1, reasoning: 0 },
-          }
-          const language = new MockLanguageModelV3({
-            provider: model.providerID,
-            modelId: model.modelID,
-            async doStream(options) {
-              providerPrompts.push(JSON.stringify(options.prompt))
-              return {
-                stream: simulateReadableStream({
-                  chunks: [
-                    { type: "stream-start", warnings: [] },
-                    { type: "reasoning-start", id: "reasoning-summary" },
-                    { type: "reasoning-delta", id: "reasoning-summary", delta: "Synthesize inline evidence." },
-                    { type: "reasoning-end", id: "reasoning-summary" },
-                    { type: "text-start", id: "checkpoint-text" },
-                    { type: "text-delta", id: "checkpoint-text", delta: checkpoint },
-                    { type: "text-end", id: "checkpoint-text" },
-                    {
-                      type: "finish",
-                      finishReason: { unified: "stop", raw: "stop" },
-                      usage: providerUsage,
-                    },
-                  ],
-                }),
-              }
-            },
-          })
-          const resolvedModel = providerModel()
-          const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(resolvedModel)
-          const languageSpy = spyOn(Provider, "getLanguage").mockResolvedValue(language)
-          const providerInfoSpy = spyOn(Provider, "getProvider").mockResolvedValue({
-            id: model.providerID,
-            name: "Memory Test",
-            source: "custom",
-            env: [],
-            options: {},
-            models: { [resolvedModel.id]: resolvedModel },
-          } as never)
-          const authSpy = spyOn(Auth, "get").mockResolvedValue({ type: "api", key: "local-test-key" })
-          const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue({
-            compaction: { tail_turns: 0 },
-          } as never)
+          const { providerPrompts, resolvedModel, restore } = checkpointProvider(checkpoint)
           const compactedEvents: string[] = []
           const unsubscribe = Bus.subscribe(SessionCompaction.Event.Compacted, (event) => {
             compactedEvents.push(event.properties.sessionID)
@@ -698,11 +684,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             expect(result).toBe("stop")
           } finally {
             unsubscribe()
-            configSpy.mockRestore()
-            authSpy.mockRestore()
-            providerInfoSpy.mockRestore()
-            languageSpy.mockRestore()
-            providerSpy.mockRestore()
+            restore()
           }
 
           const messages = await Session.messages({ sessionID: session.id })
@@ -987,20 +969,13 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         }
 
         expect({
-          throwable:
-            observed instanceof Error
-              ? { name: observed.name, message: observed.message, cause: observed.cause }
-              : observed,
+          throwable: observed,
           control: (() => {
             const row = SessionControl.get(control.id)
             return row ? { status: row.status, payload: row.payload } : undefined
           })(),
         }).toEqual({
-          throwable: {
-            name: "ProviderAuthenticationError",
-            message: "DeepSeek rejected the configured credential.",
-            cause: serialized,
-          },
+          throwable: serialized,
           control: {
             status: "failed",
             payload: {

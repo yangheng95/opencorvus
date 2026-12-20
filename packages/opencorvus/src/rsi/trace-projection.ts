@@ -1,3 +1,4 @@
+import { currentEvidence } from "./evidence-projection"
 import { Database, sql } from "@/storage/db"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { assistantAcceptsInputSql } from "@/session/reply-boundary"
@@ -129,7 +130,7 @@ export function observationWindow(scopeKey: string, sinceMs: number, throughMs: 
   ), development AS (
     SELECT r.id revision,r.spec_ref,r.verifier_ref
     FROM rsi_capsule_revision r JOIN rsi_family f ON f.id=r.family_id
-    WHERE r.scope_key=${scopeKey} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${throughMs}
+    WHERE r.scope_key=${scopeKey} AND ${currentEvidence} AND f.bucket='hot' AND r.state='eligible' AND r.expires_ms>${throughMs}
   ), qualified_friction AS (
     SELECT s.*, r.revision FROM development r
     JOIN json_each(r.spec_ref,'$.sourceOccurrenceIDs') j JOIN signals s ON s.occurrence=j.value

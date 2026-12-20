@@ -1,3 +1,4 @@
+import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -161,4 +162,41 @@ test("micro-tool registration reports invalid effect records as invalid oracles"
     }))
     expect(() => EvalBank.validate({ kind: "micro_tool", toolID: "write_note", cases })).toThrow("invalid_oracle")
   }
+})
+
+test("micro-tool provider and executor share nested constraints", async () => {
+  const parameters = {
+    type: "object",
+    additionalProperties: false,
+    required: ["mode", "steps", "target"],
+    properties: {
+      mode: { type: "string", enum: ["plan", "run"] },
+      steps: { type: "array", minItems: 1, maxItems: 3, items: { type: "integer", minimum: 2, maximum: 5 } },
+      target: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 2, maxLength: 10, pattern: "^[A-Z]+$" },
+        },
+      },
+    },
+  }
+  const tool = await createGenomeMicroToolInfo({
+    spec: { id: "check_run", description: "Check", timeout_ms: 5000, readonly: true, parameters },
+    code: "return args",
+    source: "project",
+  }).init()
+  const binding = canonicalToolInputSchema(tool.parameters)
+  expect(binding.jsonSchema).toMatchObject(parameters)
+  const valid = { mode: "plan", steps: [2, 5], target: { name: "OK" } }
+  expect(await binding.validate!(valid)).toMatchObject({ success: true, value: valid })
+  const missing = tool.parameters.safeParse({ mode: "run", steps: [3], target: {} })
+  expect(missing.error?.issues[0]?.path).toEqual(["target", "name"])
+  const parsed = tool.parameters.safeParse({ mode: "other", steps: [1], target: { name: "a" } })
+  expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toEqual([
+    "mode",
+    "steps.0",
+    "target.name",
+    "target.name",
+  ])
 })

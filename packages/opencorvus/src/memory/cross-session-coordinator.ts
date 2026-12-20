@@ -1,3 +1,4 @@
+import { memoryDeadline } from "./deadline"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -22,6 +23,7 @@ const DEFAULT_ROLLOUT_IDLE_MS = 15_000
 const STARTUP_CATCHUP_DELAY_MS = 2_500
 const ROOT_SESSION_KINDS = new Set(["assistant", "root", "mission"])
 
+const scheduleExtraction = memoryDeadline("cross-session-memory.extraction")
 const syncLocks = new Map<string, Promise<unknown>>()
 const scheduledSyncs = new Map<
   string,
@@ -109,6 +111,10 @@ export namespace CrossSessionMemoryCoordinator {
           sessionID: input?.sessionID,
           excludeSessionID: input?.excludeSessionID,
           minIdleMs: input?.minIdleMs,
+          schedule: (at, minIdleMs) => {
+            if (projectID !== Instance.project.id) return
+            scheduleExtraction(at, async () => scheduleBackgroundSync({ projectID, minIdleMs }))
+          },
           abort: input?.abort,
         })
         input?.abort?.throwIfAborted()

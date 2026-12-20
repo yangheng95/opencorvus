@@ -101,7 +101,8 @@ const PackageReplacementJournalSchema = z
     projectDirectory: z.string().min(1).nullable(),
     namespace: ExpertSquadNamespaceSchema,
     id: ExpertSquadIDSchema,
-    beforePackageDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    beforePackageDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+    firstInstallValidated: z.literal(true).optional(),
     afterPackageDigest: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict()
@@ -262,6 +263,22 @@ export async function reconcilePackageReplacementJournal(input: {
     packageStateAt(journal.backup),
     packageStateAt(journal.discard),
   ])
+
+  // A first install has no backup to mark its commit point. Validation
+  // publishes that fact atomically before the temporary journal is retired.
+  if (journal.beforePackageDigest === null) {
+    if (backupState.kind !== "absent" || discardState.kind !== "absent" ||
+        !packageStateIsDisposable(stagingState, journal.afterPackageDigest))
+      throw new Error("Unexpected first-install recovery paths")
+    const published = packageStateHasDigest(targetState, journal.afterPackageDigest)
+    if (journal.firstInstallValidated ? !published : !published && targetState.kind !== "absent")
+      throw new Error("First-install target differs from its journal")
+    if (published && !journal.firstInstallValidated) await rm(journal.target, { recursive: true, force: true })
+    await rm(journal.staging, { recursive: true, force: true })
+    await invalidateAvailable()
+    await rm(journalPath)
+    return journal.firstInstallValidated ? "committed" : "rolled-back"
+  }
 
   if (
     packageStateHasDigest(targetState, journal.beforePackageDigest) &&

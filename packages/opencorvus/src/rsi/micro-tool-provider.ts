@@ -8,57 +8,9 @@ const ajv = new Ajv({ strict: false, allErrors: true, addUsedSchema: false })
 
 function zodSchemaWithAuthoritativeJsonSchema(rawSchema: Record<string, unknown>): z.ZodType<Record<string, unknown>> {
   const validate = ajv.compile(rawSchema)
-  const propsRaw =
-    rawSchema &&
-    typeof rawSchema.properties === "object" &&
-    rawSchema.properties &&
-    !Array.isArray(rawSchema.properties)
-      ? (rawSchema.properties as Record<string, Record<string, unknown>>)
-      : {}
-  const requiredSet = new Set(
-    Array.isArray(rawSchema?.required) ? rawSchema.required.filter((k): k is string => typeof k === "string") : [],
-  )
-  const shape: Record<string, z.ZodTypeAny> = {}
-  for (const [key, prop] of Object.entries(propsRaw)) {
-    const desc = typeof prop?.description === "string" ? prop.description : undefined
-    let field: z.ZodTypeAny
-    switch (prop?.type) {
-      case "string":
-        field = z.string()
-        break
-      case "number":
-        field = z.number()
-        break
-      case "integer":
-        field = z.number().int()
-        break
-      case "boolean":
-        field = z.boolean()
-        break
-      case "array":
-        field = z.array(z.unknown())
-        break
-      case "object":
-        field = z.record(z.string(), z.unknown())
-        break
-      default:
-        field = z.unknown()
-        break
-    }
-    if (desc) field = field.describe(desc)
-    if (!requiredSet.has(key)) field = field.optional()
-    shape[key] = field
-  }
-
-  const base =
-    Object.keys(shape).length > 0
-      ? rawSchema.additionalProperties === false
-        ? z.object(shape).strict()
-        : z.object(shape).passthrough()
-      : z.record(z.string(), z.unknown())
-
-  // Enforce the complete declared JSON Schema (enums, nested shapes, bounds, patterns, additionalProperties).
-  return base.superRefine((value, ctx) => {
+  // Standard Schema exports the declaration through Zod metadata. Ajv owns
+  // validation, including nested objects, unions and additional properties.
+  return z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
     const ok = validate(value)
     if (ok) return
     for (const issue of validate.errors ?? []) {
@@ -66,13 +18,18 @@ function zodSchemaWithAuthoritativeJsonSchema(rawSchema: Record<string, unknown>
         .split("/")
         .filter(Boolean)
         .map((seg) => seg.replaceAll("~1", "/").replaceAll("~0", "~"))
+      if (issue.keyword === "required") pathSegments.push(issue.params.missingProperty)
+      if (issue.keyword === "additionalProperties") {
+        ctx.addIssue({ code: "unrecognized_keys", path: pathSegments, keys: [issue.params.additionalProperty] })
+        continue
+      }
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: pathSegments,
         message: issue.message ?? "Micro-tool argument failed JSON Schema validation",
       })
     }
-  })
+  }).meta(rawSchema)
 }
 
 export function createGenomeMicroToolInfo(resolved: ResolvedGenomeMicroTool): Tool.Info {

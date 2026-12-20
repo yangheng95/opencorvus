@@ -1,3 +1,5 @@
+import { retireShellRuntime } from "../src/plugin/host/mount"
+import { ExtensionHost } from "../src/runtime/extension-host"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -45,7 +47,7 @@ describe("Plugin materialization revision", () => {
       await writeFile(dependency, 'export const behavior = "second"\n')
       const after = await Plugin.TestHooks.moduleRevision(specifier)
 
-      expect(after).not.toBe(before)
+      expect(new Set([before, after]).size).toBe(2)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -82,7 +84,7 @@ describe("Plugin materialization revision", () => {
       expect(await Plugin.TestHooks.moduleRevision(specifier)).toBe(before)
 
       await writeFile(dependencyEntry, 'export const behavior = "second"\n')
-      expect(await Plugin.TestHooks.moduleRevision(specifier)).not.toBe(before)
+      expect(new Set([before, await Plugin.TestHooks.moduleRevision(specifier)]).size).toBe(2)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -114,7 +116,7 @@ describe("Plugin materialization revision", () => {
       const before = await Plugin.TestHooks.moduleRevision(specifier)
 
       await writeFile(dependencyEntry, 'export const behavior = "second"\n')
-      expect(await Plugin.TestHooks.moduleRevision(specifier)).not.toBe(before)
+      expect(new Set([before, await Plugin.TestHooks.moduleRevision(specifier)]).size).toBe(2)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -157,7 +159,7 @@ describe("Plugin materialization revision", () => {
       const specifier = pathToFileURL(entry).href
       const before = await Plugin.TestHooks.moduleRevision(specifier)
       await writeFile(dependency, 'export const behavior = "second"\n')
-      expect(await Plugin.TestHooks.moduleRevision(specifier)).not.toBe(before)
+      expect(new Set([before, await Plugin.TestHooks.moduleRevision(specifier)]).size).toBe(2)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -192,7 +194,7 @@ describe("Plugin materialization revision", () => {
       await writeFile(path.join(rootDependency, "index.js"), 'export const owner = "root-changed"\n')
       expect(await Plugin.TestHooks.moduleRevision(specifier)).toBe(before)
       await writeFile(nestedEntry, 'export const owner = "nested-second"\n')
-      expect(await Plugin.TestHooks.moduleRevision(specifier)).not.toBe(before)
+      expect(new Set([before, await Plugin.TestHooks.moduleRevision(specifier)]).size).toBe(2)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -226,7 +228,7 @@ describe("Plugin materialization revision", () => {
 
       expect(before.description).toBe("first-loaded-artifact")
       expect(after.description).toBe("second-loaded-artifact")
-      expect(after.revision).not.toBe(before.revision)
+      expect(new Set([before.revision, after.revision]).size).toBe(2)
     } finally {
       Plugin.TestHooks.afterModuleArtifactBuilt = undefined
       await Instance.disposeAll()
@@ -309,10 +311,67 @@ describe("Plugin materialization revision", () => {
 
       expect(first.description).toBe("first-resource-snapshot")
       expect(second.description).toBe("second-resource-snapshot")
-      expect(second.revision).not.toBe(first.revision)
+      expect(new Set([first.revision, second.revision]).size).toBe(2)
     } finally {
       await Instance.disposeAll()
       await rm(root, { recursive: true, force: true })
     }
   })
+})
+
+test("ordered plugin hooks own stable, distinct materializations", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "ordered-hooks-"))
+  try {
+    const entries = await Promise.all(
+      ["a", "b"].map(async (name) => {
+        const entry = path.join(root, name + ".ts")
+        await writeFile(
+          entry,
+          `export default async () => ({ "tool.definition": async (_, out) => { out.description += "${name}" } })`,
+        )
+        return pathToFileURL(entry).href
+      }),
+    )
+    const load = async (plugin: string[]) => {
+      await Instance.disposeAll()
+      const config = path.join(root, ".opencorvus")
+      await mkdir(config, { recursive: true })
+      await writeFile(path.join(config, "opencorvus.jsonc"), JSON.stringify({ plugin }))
+      return loadedToolDefinition(root)
+    }
+    const first = await load(entries)
+    const second = await load(entries.toReversed())
+    expect([first.description, second.description]).toEqual(["unsetab", "unsetba"])
+    expect(new Set([first.revision, second.revision]).size).toBe(2)
+    expect(await load(entries)).toEqual(first)
+  } finally {
+    await Instance.disposeAll()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 60_000)
+
+test("extension disposal settles every shell owner and preserves retirement failure identity", async () => {
+  const host = ExtensionHost.create()
+  const failure = new Error("retirement denied")
+  const settled: string[] = []
+  await host.register({
+    id: "builtin:shell-runtime",
+    kind: "subsystem",
+    register(ctx) {
+      ctx.onDispose(() =>
+        retireShellRuntime({
+          persistentShells: async () => {
+            throw failure
+          },
+          backgroundProcesses: async () => {
+            settled.push("background")
+          },
+        }),
+      )
+    },
+  })
+  const result = await host.dispose().catch((error) => error)
+  expect(settled).toEqual(["background"])
+  expect(result).toBeInstanceOf(AggregateError)
+  expect(result.errors[0]).toMatchObject({ message: "Failed to retire persistentShells", cause: failure })
 })

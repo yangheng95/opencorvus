@@ -1,6 +1,5 @@
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
 import { Database, eq, sql } from "@/storage/db"
-import { sliceUtf16 } from "@/util/utf8"
 import { Log } from "@/util/log"
 import { RsiBudgetLedger } from "./budget-ledger"
 import type { DecisionObserver } from "./decision-stream"
@@ -24,12 +23,11 @@ import {
 } from "./types"
 
 const log = Log.create({ service: "rsi.conversation" })
-const maxChars = 32_000
 const secretKey =
   /secret|password|api_?key|authorization|credential|access_?token|refresh_?token|auth_?token|id_?token|bearer|^token$/i
 
 function clean(text: string) {
-  return sliceUtf16(sanitizeMemoryText(text), 0, maxChars)
+  return sanitizeMemoryText(text)
 }
 
 function sanitize(value: unknown, depth = 0): unknown {
@@ -157,7 +155,9 @@ function finishMessage(id: string, status: "completed" | "error", metadata?: Met
 }
 
 export namespace RsiConversation {
-  export type Context = Pick<Message, "correlationID" | "operationID" | "scopeKey">
+  export type Context = Pick<Message, "correlationID" | "operationID" | "scopeKey"> & {
+    research?: { arm: "base" | "candidate"; generation: number; purpose: "critic_regression" | "successor" | "review" }
+  }
 
   export function subscribe(correlationID: string, listener: Listener) {
     const group = listeners.get(correlationID) ?? new Set<Listener>()
@@ -219,8 +219,8 @@ export namespace RsiConversation {
     // as an unlabelled suffix. Only the sanitized projection leaves this closure.
     const raw = { content: "", reasoning: "" }
     function append(field: "content" | "reasoning", delta: string) {
-      if (!delta || buffers.get(id) !== buffer || raw[field].length >= maxChars) return
-      raw[field] = sliceUtf16(raw[field] + delta, 0, maxChars)
+      if (!delta || buffers.get(id) !== buffer) return
+      raw[field] += delta
       const next = clean(
         raw[field].replace(
           /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*$/i,
@@ -267,7 +267,7 @@ export namespace RsiConversation {
         participant: "tool",
         kind: "tool_call",
         status: "streaming",
-        metadata: { toolCallID, toolName, input: args },
+        metadata: { ...context.research, toolCallID, toolName, input: args },
       }),
     )
   }
@@ -301,19 +301,18 @@ export namespace RsiConversation {
   // One assistant turn per actual model step. Tools keep their own identities
   // even when multiple inspections from the same step complete out of order.
   export async function observeDecision<T>(
-    context: Context | undefined,
+    context: Context,
     participant: "curator" | "proposer" | "crystallizer" | "critic",
     model: { providerID: string; id: string },
     collect: (observer: DecisionObserver) => Promise<T>,
   ): Promise<T> {
-    if (!context) return collect({})
     const begin = () =>
       startStream({
         ...context,
         role: "assistant",
         participant,
         kind: "assistant_turn",
-        metadata: { modelProviderID: model.providerID, modelID: model.id },
+        metadata: { ...context.research, modelProviderID: model.providerID, modelID: model.id },
       })
     let turn = begin()
     const calls = new Map<string, string>()

@@ -88,7 +88,7 @@ export default {
       project: ["src/**/*.ts!"],
     },
     "packages/script": {
-      entry: ["src/index.ts!"],
+      entry: ["src/index.ts!", "src/packaged-task.ts!"],
       project: ["src/**/*.ts!"],
     },
     "packages/sdk/js": {

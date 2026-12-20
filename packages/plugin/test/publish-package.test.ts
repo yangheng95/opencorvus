@@ -45,8 +45,8 @@ async function run(command: string[], cwd: string): Promise<void> {
 
 beforeAll(async () => {
   await run([process.execPath, "run", "build"], packageDirectory)
-  scratchRoot = await mkdtemp(path.join(path.dirname(packageDirectory), "plugin-publication-test-"))
-})
+  scratchRoot = await mkdtemp(path.join(packageDirectory, "plugin-publication-test-"))
+}, 30_000)
 
 afterAll(async () => {
   if (scratchRoot) await rm(scratchRoot, { recursive: true, force: true })
@@ -177,7 +177,7 @@ describe("Plugin publication package", () => {
     )
     for (const [subpath, conditions] of Object.entries(unpackedManifest.exports)) {
       const targets = conditions as unknown as { types: string; import: string }
-      expect(await readFile(path.resolve(packageRoot, targets.types), "utf8")).not.toHaveLength(0)
+      expect((await readFile(path.resolve(packageRoot, targets.types), "utf8")).length).toBeGreaterThan(0)
       const specifier =
         subpath === "." ? unpackedManifest.name : `${unpackedManifest.name}/${subpath.slice("./".length)}`
       await run([process.execPath, "-e", `await import(${JSON.stringify(specifier)})`], consumerDirectory)

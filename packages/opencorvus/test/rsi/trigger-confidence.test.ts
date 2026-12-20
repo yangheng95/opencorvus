@@ -1,3 +1,4 @@
+import { evidenceProjection } from "../../src/rsi/evidence-projection"
 import { afterAll, beforeEach, expect, test } from "bun:test"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
@@ -101,6 +102,7 @@ function seedObservation(
         ${input.hotCapsule.familyID},
         1,
         ${JSON.stringify({
+          evidenceProjection,
           sourceOccurrenceIDs: [input.occurrenceID],
           turns: [{ text: `Resolved ${input.occurrenceID} build recovery`, requiredReplyRef: "sealed" }],
         })},
@@ -473,6 +475,7 @@ test("a checked first delivery informs a project without a second request or a f
     db.insert(ProjectTable).values({ id: projectID, worktree: "/tmp/daily", sandboxes: [] }).run()
     seedObservation(db, { projectID, kind: "session", occurrenceID: "inventory", createdAt: now - 10 })
     const spec = {
+      evidenceProjection,
       sourceOccurrenceIDs: ["inventory"], turns,
       transition: { failure: { pass: false }, success: { pass: true, checks: [{ path: "items", pass: true }] } },
     }
@@ -502,6 +505,7 @@ test("an authorized revised delivery reaches learning without inflating the recu
       hotCapsule: { scopeKey: "global", familyID: "repair", expiresAt: now + HOUR_MS },
     })
     const facts = {
+      evidenceProjection,
       sourceOccurrenceIDs: ["draft", "revision"],
       turns,
       transition: { failure: { pass: false }, success: { pass: true } },
@@ -562,6 +566,7 @@ test("project patrol counts a revised checked artifact once across distinct auth
               VALUES(${"patch-" + msg},${msg},${createdAt},${createdAt},${JSON.stringify({ type: "patch", files })})`)
           }
           const spec = {
+            evidenceProjection,
             sourceOccurrenceIDs, turns: [{ text: "First" }, { text: "Follow-up" }],
             transition: { failure: { pass: false }, success: { pass: true, checks: [{ path: "delivery", pass: true }] } },
           }

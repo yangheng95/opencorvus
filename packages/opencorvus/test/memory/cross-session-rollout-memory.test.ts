@@ -1,3 +1,7 @@
+import { rolloutRequest } from "../../src/memory/rollout-summary"
+import { RequestBudget } from "../../src/session/request-budget"
+import { findEligibleSessions, tryClaimSessionLease } from "../../src/memory/rollout-summary-facts"
+import { collectActiveGlobalSources, readStoredEnvelope, writeGlobalEnvelope, ensureEnvelopeInTransaction } from "../../src/memory/global-user-memory-facts"
 import { Database as BunSQLite } from "bun:sqlite"
 import path from "node:path"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
@@ -195,6 +199,221 @@ describe("Codex V2 progressive cross-session memory", () => {
   afterEach(async () => {
     await resetMemoryDatabase()
   })
+
+  test("rollout packing budgets complete multilingual requests including prior signals", () => {
+    const messages = Array.from({ length: 60 }, (_, i) => {
+      const request = makeUserMessage("ses_review", "请检查第 " + i + " 轮 " + "𠮷".repeat(30), i * 200)
+      return [
+        request,
+        makeCompletedAssistantMessage(
+          "ses_review",
+          request.info.id,
+          "/",
+          "Review " + i + " complete " + "答案".repeat(80),
+          i * 200 + 50,
+        ),
+      ]
+    }).flat()
+    const pack = (input: number) =>
+      rolloutRequest({
+        sessionID: "ses_review",
+        sessionTitle: "Mixed",
+        directory: "/",
+        sessionKind: "assistant",
+        messages,
+        model: { ...testModel(), limit: { ...testModel().limit, input } },
+        config: Config.Info.parse({}),
+        prompt: STAGE_ONE_SYSTEM_PROMPT,
+        priorSignalsBlock: "\n- prefer 中文",
+      })
+    expect(pack(2048)).toEqual({ status: "insufficient_context", tokenBudget: 0 })
+    for (const limit of [8192, 64000]) {
+      const packed = pack(limit)
+      if (packed.status !== "ready") throw new Error(packed.status)
+      const { totalTokensEst } = RequestBudget.estimate({
+        system: [STAGE_ONE_SYSTEM_PROMPT],
+        messages: packed.messages,
+      })
+      expect(totalTokensEst).toBeLessThanOrEqual(Math.floor((limit - 2500) * 0.7))
+      expect(packed.messages[0]!.content).toMatch(/请检查第 59 轮[\s\S]*Review 59 complete[\s\S]*prefer 中文/)
+    }
+  })
+
+  test("a preferences-only signal remains committed through ownership, failure and replacement", async () => {
+    await using project = await memoryProject()
+    let response = JSON.stringify({ preferencesOnly: true, globalPreferenceSignals: ["Use short answers"] })
+    const provider = startControlledStreamingProvider({ memoryReply: () => response })
+    try {
+      await configurePermissionProject(
+        project.path,
+        { providerID: "prefs-only", modelID: "session-prompt-owner-model" },
+        provider.apiURL,
+      )
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const projectID = Instance.project.id
+          const sessionID = await reviewSession("assistant")
+          const scope = { projectID, sessionID, minIdleMs: 0, maxClaimed: 1, maxRolloutAgeDays: 30 }
+          const extract = () => SessionRolloutMemory.extractEligibleForProject(scope)
+          const signals = () =>
+            Database.use((db) => collectActiveGlobalSources(db).sources.flatMap((item) => item.signals))
+          expect(await extract()).toMatchObject({ noop: 1, hasGlobalSignals: true })
+          await appendReview(sessionID)
+          expect(tryClaimSessionLease(scope, sessionID)?.candidate.sessionID).toBe(sessionID)
+          expect(signals()).toEqual(["Use short answers"])
+          Database.immediateTransaction((db) =>
+            db.run(sql`UPDATE memory_rollout_summary SET lease_expires_at=1 WHERE session_id=${sessionID}`),
+          )
+          response = "incomplete"
+          expect(await extract()).toMatchObject({ failed: 1 })
+          expect(signals()).toEqual(["Use short answers"])
+          Database.immediateTransaction((db) =>
+            db.run(sql`UPDATE memory_rollout_summary SET retry_after=1 WHERE session_id=${sessionID}`),
+          )
+          response = JSON.stringify({ preferencesOnly: true, globalPreferenceSignals: ["Explain in detail"] })
+          expect(await extract()).toMatchObject({ noop: 1, hasGlobalSignals: true })
+          expect(signals()).toEqual(["Explain in detail"])
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90000)
+
+  test("one catch-up drains nine roots and reclaims both retry and interrupted lease deadlines", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ memoryReply: () => JSON.stringify({ noop: true }) })
+    try {
+      await configurePermissionProject(
+        project.path,
+        { providerID: "drain", modelID: "session-prompt-owner-model" },
+        provider.apiURL,
+      )
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const projectID = Instance.project.id
+          const ids: string[] = []
+          for (let i = 0; i < 9; i++) ids.push(await reviewSession((["root", "assistant", "mission"] as const)[i % 3]!))
+          const scope = { projectID, minIdleMs: 0, maxClaimed: 4, maxRolloutAgeDays: 30 }
+          for (const id of ids.slice(0, 2)) tryClaimSessionLease(scope, id)
+          const at = Date.now()
+          Database.immediateTransaction((db) => {
+            db.run(sql`UPDATE memory_rollout_summary SET lease_expires_at=${at + 3000} WHERE session_id=${ids[0]}`)
+            db.run(
+              sql`UPDATE memory_rollout_summary SET lease_id=NULL,lease_expires_at=NULL,retry_after=${at + 4000} WHERE session_id=${ids[1]}`,
+            )
+          })
+          const eligibility = findEligibleSessions(scope, at)
+          expect([eligibility.batch.length, eligibility.remaining, eligibility.deadline]).toEqual([4, 3, at + 3000])
+          CrossSessionMemoryCoordinator.scheduleBackgroundSync({ projectID, minIdleMs: 0 })
+          const done = () =>
+            Database.use((db) =>
+              db.all<{ id: string }>(sql`
+          SELECT session_id id FROM memory_rollout_summary WHERE project_id=${projectID} AND extraction_status='noop'`),
+            )
+          await waitFor(() => done().length === 9, "Expected all nine extractions", 60_000)
+          expect(
+            done()
+              .map((item) => item.id)
+              .sort(),
+          ).toEqual(ids.sort())
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90000)
+
+  test("an occupied global organizer wakes at the persisted lease expiry", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({
+      memoryReply: () =>
+        JSON.stringify({ baseRevision: 0, disposition: "organized", markdown: "Recovered preference" }),
+    })
+    try {
+      await configurePermissionProject(
+        project.path,
+        { providerID: "global-recovery", modelID: "session-prompt-owner-model" },
+        provider.apiURL,
+      )
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({ kind: "assistant" })
+          GlobalUserMemory.addNote({ content: "Recover this preference", sourceSessionID: session.id })
+          Database.immediateTransaction((db) =>
+            writeGlobalEnvelope(db, {
+              ...ensureEnvelopeInTransaction(db),
+              status: "organizing",
+              organizerLease: { id: "interrupted", revision: 0, expiresAt: Date.now() + 500 },
+            }),
+          )
+          expect(await GlobalUserMemory.organize()).toEqual({ status: "organizing", revision: 0 })
+          await waitFor(
+            () => GlobalUserMemory.read().revision === 1,
+            "Expected takeover of expired global lease",
+            30000,
+          )
+          expect(GlobalUserMemory.read()).toMatchObject({
+            content: "Recovered preference\n",
+            pendingChanges: 0,
+            status: "idle",
+          })
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90000)
+
+  test("an explicit preference arriving under a live lease receives the next automatic revision", async () => {
+    await using project = await memoryProject()
+    const first = Promise.withResolvers<string>()
+    let calls = 0
+    const provider = startControlledStreamingProvider({
+      memoryReply: () =>
+        ++calls === 1
+          ? first.promise
+          : JSON.stringify({ baseRevision: 2, disposition: "organized", markdown: "Baseline and new note" }),
+    })
+    try {
+      await configurePermissionProject(
+        project.path,
+        { providerID: "global-drain", modelID: "session-prompt-owner-model" },
+        provider.apiURL,
+      )
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({ kind: "assistant" })
+          const add = (content: string) => GlobalUserMemory.addNote({ content, sourceSessionID: session.id })
+          const baseline = add("Baseline")
+          GlobalUserMemory.updateContent({ content: "Baseline", expectedRevision: 0 })
+          add("Earlier note")
+          const started = GlobalUserMemory.organize({ sessionID: session.id })
+          await waitFor(() => provider.requests.length === 1, "Expected global organizer lease", 30000)
+          const later = add("New note")
+          first.resolve(JSON.stringify({ baseRevision: 1, disposition: "unchanged" }))
+          expect(await started).toMatchObject({ status: "retry_wait", revision: 2 })
+          await waitFor(() => GlobalUserMemory.read().revision === 3, "Expected automatic global follow-up", 30000)
+          expect(GlobalUserMemory.read()).toMatchObject({
+            status: "idle",
+            pendingChanges: 0,
+            content: "Baseline and new note\n",
+          })
+          expect(Database.use((db) => readStoredEnvelope(db)!.manualBaselineSources.map((s) => s.sourceKey))).toEqual([
+            "note:" + baseline.id,
+          ])
+          expect(JSON.stringify(provider.requests[1]!.body)).toContain(later.id)
+        },
+      })
+    } finally {
+      first.resolve("{}")
+      await provider.server.stop(true)
+    }
+  }, 90000)
 
   test("prioritizes human and final assistant evidence over bulky tool outputs and redacts secrets", () => {
     const user1 = makeUserMessage(
@@ -800,15 +1019,24 @@ describe("Codex V2 progressive cross-session memory", () => {
               response.resolve(JSON.stringify({ baseRevision: 0, disposition: "organized", markdown: "Original preference" }))
             }
             const receipt = {
-              status: addition || emptied ? "idle" : change === "successor" ? "organizing" : "retry_wait",
+              status: emptied ? "idle" : change === "successor" ? "organizing" : "retry_wait",
               revision: addition ? 1 : 0,
             } as const
             if (change === "cancellation") await expect(pending).rejects.toBeInstanceOf(LLMActivityAbortedError)
             else expect(await pending).toEqual(receipt)
+            if (addition || change === "expiry") {
+              await waitFor(() => GlobalUserMemory.read().revision === receipt.revision + 1, "Expected automatic preference recovery", 30_000)
+              await Database.awaitEffectIdle(10_000)
+              Database.close()
+              expect(GlobalUserMemory.read()).toMatchObject({
+                status: "idle", revision: receipt.revision + 1, content: "Current preferences\n", pendingChanges: 0,
+              })
+              return
+            }
             await Database.awaitEffectIdle(10_000)
             Database.close()
             expect(GlobalUserMemory.read()).toMatchObject({
-              ...receipt, pendingChanges: emptied ? 0 : 1, content: addition ? "Original preference\n" : "",
+              ...receipt, pendingChanges: emptied ? 0 : 1, content: "",
             })
             if (emptied) GlobalUserMemory.addNote({ content: "New preference" })
             if (change === "successor") expire()

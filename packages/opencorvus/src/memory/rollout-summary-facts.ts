@@ -554,15 +554,18 @@ interface ExtractionScope {
   maxClaimed: number
 }
 
-export function findEligibleSessions(input: ExtractionScope, now: number): CandidateSessionRow[] {
+export function findEligibleSessions(input: ExtractionScope, now: number) {
   const minActivityCutoff = now - input.maxRolloutAgeDays * 86_400_000
-  const maxActivityCutoff = now - Math.max(0, input.minIdleMs)
   const orchExpr = sql`(
       CASE WHEN s.kind = 'root' THEN ${latestOrchestratorSessionSql(sql`s.id`, sql`s.project_id`)} ELSE NULL END
     )`
-  return Database.use((db) =>
-    db.all<CandidateSessionRow>(sql`
+  // Keep blocked rows in the same projection as the due page. Eligibility
+  // starts only when all three clocks (idle, lease, retry) permit admission.
+  const rows = Database.use((db) =>
+    db.all<CandidateSessionRow & { due: number; deadline: number | null }>(sql`
+      WITH histories AS (
         SELECT
+          max(coalesce(mrs.lease_expires_at,0),coalesce(mrs.retry_after,0)) AS blockedUntil,
           s.id AS sessionID,
           ${orchExpr} AS orchestratorSessionID,
           s.project_id AS projectID,
@@ -606,17 +609,24 @@ export function findEligibleSessions(input: ExtractionScope, now: number): Candi
               AND COALESCE(json_extract(done_m.data, '$.summary'), 0) != 1
               AND json_extract(done_m.data, '$.time.completed') IS NOT NULL
           )
-          AND (mrs.lease_expires_at IS NULL OR mrs.lease_expires_at <= ${now})
-          AND (mrs.retry_after IS NULL OR mrs.retry_after <= ${now})
         GROUP BY s.id
         HAVING latestActivityAt IS NOT NULL
           AND latestActivityAt >= ${minActivityCutoff}
-          AND latestActivityAt <= ${maxActivityCutoff}
           AND (mrs.session_id IS NULL OR mrs.source_updated_at < latestActivityAt)
-        ORDER BY latestActivityAt DESC
-        LIMIT ${input.maxClaimed}
+      ), candidates AS MATERIALIZED (
+        SELECT *,max(blockedUntil,latestActivityAt + ${Math.max(0, input.minIdleMs)}) AS eligibleAt FROM histories
+      ), totals AS (
+        SELECT count(*) FILTER (WHERE eligibleAt <= ${now}) AS due,
+          min(eligibleAt) FILTER (WHERE eligibleAt > ${now}) AS deadline FROM candidates
+      ), page AS (
+        SELECT * FROM candidates WHERE eligibleAt <= ${now}
+        ORDER BY latestActivityAt DESC,sessionID LIMIT ${input.maxClaimed}
+      )
+      SELECT * FROM totals LEFT JOIN page ON true ORDER BY latestActivityAt DESC,sessionID
       `),
   )
+  const batch: CandidateSessionRow[] = rows.filter(row => row.sessionID != null)
+  return { batch, remaining: rows[0]!.due - batch.length, deadline: rows[0]!.deadline }
 }
 
 export function tryClaimSessionLease(scope: ExtractionScope, sessionID: string) {
@@ -624,7 +634,7 @@ export function tryClaimSessionLease(scope: ExtractionScope, sessionID: string) 
     // A queued session may have resumed, been deleted or failed in another
     // process since discovery. Recheck the same eligibility at admission.
     const now = Date.now()
-    const [candidate] = findEligibleSessions({ ...scope, sessionID }, now)
+    const [candidate] = findEligibleSessions({ ...scope, sessionID }, now).batch
     if (!candidate) return
     const leaseID = randomUUID()
     const lease = { lease_id: leaseID, lease_expires_at: now + EXTRACTION_LEASE_TTL_MS }
@@ -645,7 +655,7 @@ export function tryClaimSessionLease(scope: ExtractionScope, sessionID: string) 
         set: {
           ...lease,
           // The last successful handoff remains readable during a refresh.
-          extraction_status: sql`CASE WHEN ${table.extraction_status} = 'ready' THEN 'ready' ELSE 'extracting' END`,
+          extraction_status: sql`CASE WHEN ${table.extraction_status} IN ('ready','noop') THEN ${table.extraction_status} ELSE 'extracting' END`,
         },
       })
       .run()

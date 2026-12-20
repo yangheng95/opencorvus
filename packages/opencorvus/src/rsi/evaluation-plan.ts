@@ -8,7 +8,7 @@ import { RsiDomainError } from "./types"
 import type { GenerationBasis } from "./generation-basis"
 import { InvariantVerifier, type PrefixMeasurement } from "./invariant-verifier"
 
-export const verifierRevision = "6"
+export const verifierRevision = "7"
 export type RunResult = "pass" | "fail" | "infra" | "budget" | "timeout" | "cancelled"
 export type PlanOutcome = "passed" | "regressed" | "insufficient" | "flaky" | Exclude<RunResult, "pass" | "fail">
 export type Arm = "base" | "candidate"
