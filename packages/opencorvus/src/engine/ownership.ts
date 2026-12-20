@@ -1,6 +1,8 @@
 /** Filesystem ownership evidence for task worktrees. */
 
 import fs from "fs/promises"
+import { lstatSync, readdirSync, readFileSync } from "node:fs"
+import { ProjectGitLock } from "@/worktree/git-lock"
 import {
   currentRuntimeProcessOccurrence,
   observedProcessOccurrence,
@@ -566,6 +568,69 @@ export namespace Ownership {
           marker.sessionID === input.sessionID &&
           (await sameWorktree(marker.cwd, input.worktreeDir, "compare-release-session-owner")),
       )
+    }
+
+    // Capture under the settlement writer, before a later input can reuse the
+    // same Session and path. Atomic marker replacement changes file identity
+    // even when both owners have the same PID and millisecond timestamp.
+    export function captureTaskRelease(input: { taskID: string; primaryWorktreeDir: string; projectID: string }) {
+      const captured = new Map<string, {
+        dev: bigint; ino: bigint; birthtimeNs: bigint; contents: string; directories: string[]
+      }>()
+      const directory = (name: string) => {
+        const stat = lstatSync(name, { throwIfNoEntry: false })
+        if (!stat) return false
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`Invalid ownership directory ${name}`)
+        return true
+      }
+      try {
+        const root = ProjectRuntimePaths.taskRoot(input.primaryWorktreeDir, input.taskID)
+        const sessions = path.join(root, "sessions")
+        if (directory(root) && directory(sessions)) {
+          for (const sessionID of readdirSync(sessions)) {
+            if (!Identifier.isCanonical("session", sessionID)) continue
+            const session = path.join(sessions, sessionID)
+            const markers = worktreeMarkerDir(input.primaryWorktreeDir, { taskID: input.taskID, sessionID })
+            if (!directory(session) || !directory(path.dirname(markers)) || !directory(markers)) continue
+            for (const name of readdirSync(markers)) {
+              if (!name.endsWith(MARKER_SUFFIX)) continue
+              const file = path.join(markers, name)
+              const stat = lstatSync(file, { bigint: true })
+              if (!stat.isFile()) throw new Error(`Invalid ownership file ${file}`)
+              const contents = readFileSync(file, "utf8")
+              const parsed = parseMarker(contents, file, input.taskID, sessionID)
+              if (!parsed.marker) throw new Error(`Invalid owner ${file}: ${parsed.reason}`)
+              captured.set(file, {
+                dev: stat.dev, ino: stat.ino, birthtimeNs: stat.birthtimeNs, contents,
+                directories: [root, sessions, session, path.dirname(markers), markers],
+              })
+            }
+          }
+        }
+      } catch (error) {
+        // A release failure must be visible without rolling back a settled stop.
+        return async () => { throw error }
+      }
+      return async () => {
+        if (!captured.size) return
+        await ProjectGitLock.withLease(input, async (lease) => {
+          const failures: unknown[] = []
+          for (const [file, expected] of captured) {
+            try {
+              lease.assertOwned()
+              if (!expected.directories.every(directory)) continue
+              const current = lstatSync(file, { bigint: true, throwIfNoEntry: false })
+              if (!current || current.dev !== expected.dev || current.ino !== expected.ino ||
+                  current.birthtimeNs !== expected.birthtimeNs || !current.isFile()) continue
+              if (readFileSync(file, "utf8") !== expected.contents) continue
+              await deleteMarker(file)
+            } catch (error) {
+              failures.push(error)
+            }
+          }
+          if (failures.length) throw new AggregateError(failures, `Failed to release Task ${input.taskID} worktree owners`)
+        })
+      }
     }
 
     export async function releaseTaskOwners(input: {

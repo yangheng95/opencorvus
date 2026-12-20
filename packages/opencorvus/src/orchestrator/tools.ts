@@ -71,10 +71,8 @@ import {
   type DispatchAdmissionOwner,
 } from "@/engine/dispatch-lineage"
 import type { DispatchLineageRow } from "@/engine/dispatch-lineage-facts"
-import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
-import { assertControlLeaseInTransaction, ControlLeaseFenceLostError } from "@/engine/control-lease"
-import { recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
-import { exactEngineArtifactLocator } from "@/artifact-catalog"
+import { findDispatchSettlementByDispatchID, settleDispatchPreparationFailure } from "@/engine/dispatch-settlement"
+import { ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { abortChildExecutionForSession } from "@/engine/execution-abort"
 import { clarificationTranscriptSection } from "@/engine/helpers"
@@ -2449,38 +2447,7 @@ export function createOrchestratorTools(input: {
         releaseDispatchAdmissionOnError(admission!)
       }
       const settlePreparationFailure = (outcome: z.infer<typeof DispatchOutcomeSchema>) => {
-          if (outcome.kind !== "infrastructure_failure" || outcome.session_id)
-            throw new Error("Preparation settlement requires an infrastructure failure before worker acceptance")
-        const settled = Database.immediateTransaction((db) => {
-            assertControlLeaseInTransaction(db, {
-              target: "dispatch_admission",
-              targetID: recordedLineage!.artifactID,
-              leaseID: admission!.leaseID,
-              ownerOccurrenceID: admission!.ownerOccurrenceID,
-              now: Date.now(),
-            })
-            const infrastructureError =
-              outcome.infrastructure_error ??
-              exactEngineArtifactLocator({
-            taskID: ownershipTaskID,
-            artifactID: recordTaskInfrastructureErrorInTransaction(db, {
-              taskID: ownershipTaskID,
-              component: "dispatch-agent",
-              operation: outcome.operation,
-              reason: outcome.message,
-              errorName: outcome.error_name,
-              context: { dispatchID: origin.dispatchID, dispatchLineageID: recordedLineage!.artifactID },
-            }),
-          })
-            const settled = settleDispatchOrReturnExisting({
-              taskID: ownershipTaskID,
-              dispatchID: origin.dispatchID,
-              outcome: { ...outcome, infrastructure_error: infrastructureError },
-            })
-            if (!releaseDispatchAdmission(admission!))
-              throw new Error(`Preparation settlement failed to consume admission ${admission!.leaseID}`)
-          return settled.payload.outcome
-        })
+        const settled = settleDispatchPreparationFailure(recordedLineage!, admission!, outcome)
         closeAdmissionHold()
         return settled
       }

@@ -1,3 +1,4 @@
+import { taskHasDispatchObligationInTransaction } from "./dispatch-delivery-disposition"
 import { Database, and, desc, eq, inArray, isNull, sql } from "@/storage/db"
 import { listTaskSessionIDsInTransaction, taskSessionRootSql, taskSessionTreeSql } from "./task-session-tree"
 import { unfinishedLocalAssistantSql } from "@/session/session.sql"
@@ -10,6 +11,7 @@ import {
 } from "./engine.sql"
 import {
   taskStopBoundaryInTransaction,
+  dispatchCoveredByStop,
   latestTaskIngressInTransaction,
   listTaskStopWavesInTransaction,
   taskIngressWithoutDisposition,
@@ -46,27 +48,7 @@ export function taskHasUnsettledDispatchInTransaction(
             AND settlement.kind = 'dispatch_settlement'
             AND json_extract(settlement.payload, '$.dispatch_id') = json_extract(${EngineArtifactTable.payload}, '$.dispatch_id')
         )`,
-        sql`NOT EXISTS (
-          SELECT 1
-          FROM message creator
-          JOIN engine_control_activation_lease activation
-            ON activation.id = json_extract(creator.data, '$.activationID')
-           AND activation.target = 'task_root_ingress'
-          JOIN engine_task_root_ingress ingress
-            ON ingress.id = activation.target_id
-          JOIN protocol_event settled_stop
-            ON settled_stop.aggregate_type = 'task'
-           AND settled_stop.aggregate_id = ${EngineArtifactTable.task_id}
-           AND settled_stop.type = 'task.stop.settled'
-          WHERE creator.id = json_extract(${EngineArtifactTable.payload}, '$.orchestrator_message_id')
-            AND (
-              ingress.execution_epoch < json_extract(settled_stop.payload, '$.stopped_through_epoch')
-              OR (
-                ingress.execution_epoch = json_extract(settled_stop.payload, '$.stopped_through_epoch')
-                AND ingress.sequence <= json_extract(settled_stop.payload, '$.stopped_through_sequence')
-              )
-            )
-        )`,
+        sql`NOT ${dispatchCoveredByStop(sql`${taskID}`, sql`json_extract(${EngineArtifactTable.payload}, '$.orchestrator_message_id')`)}`,
       ),
     )
     .limit(1)
@@ -85,7 +67,7 @@ export function taskWorkInTransaction(db: Database.TxOrDb, taskID: string): "sto
     .limit(1)
     .get()
   if (unsettledIngress) return "unsettled"
-  if (taskHasUnsettledDispatchInTransaction(db, taskID)) return "unsettled"
+  if (taskHasDispatchObligationInTransaction(db, taskID)) return "unsettled"
 
   const wait = EngineTaskWaitRegistrationTable
   const creator = EngineTaskRootIngressTable

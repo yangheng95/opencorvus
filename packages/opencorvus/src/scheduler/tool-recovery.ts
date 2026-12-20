@@ -87,7 +87,7 @@ async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult 
   return completedWaitToolResult({ jobID: owner.definition_id, nextRun: owner.due_at, requestedMs, reason, mode: "session" })
 }
 
-async function recoverSchedule(part: Message.ToolPart): Promise<RecoveredToolResult | undefined> {
+async function recoverSchedule(part: Message.ToolPart, signal?: AbortSignal): Promise<RecoveredToolResult | undefined> {
   const { AutomationService } = await import("./automation-service")
   const { EventService } = await import("./event-service")
   const {
@@ -202,12 +202,13 @@ async function recoverSchedule(part: Message.ToolPart): Promise<RecoveredToolRes
   return executeScheduleToolInput(recovered.input, {
     sessionID: part.sessionID,
     projectID: Instance.project.id,
+    signal,
     occurrence,
   })
 }
 
-export async function recoverScheduledToolPart(part: Message.ToolPart): Promise<RecoveredToolResult | undefined> {
+export async function recoverScheduledToolPart(part: Message.ToolPart, signal?: AbortSignal): Promise<RecoveredToolResult | undefined> {
   if (part.tool === "wait") return recoverWait(part)
-  if (part.tool === "schedule") return recoverSchedule(part)
+  if (part.tool === "schedule") return recoverSchedule(part, signal)
   return undefined
 }

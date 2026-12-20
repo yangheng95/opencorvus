@@ -8,11 +8,7 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 
-type FrontierToolResult = {
-  title: string
-  output: string
-  metadata: Record<string, unknown>
-}
+import { normalizeToolResult } from "@/session/tool-result-normalization"
 
 export type DispatchAgentsRecoveryTool = {
   execute?: (input: unknown, options: unknown) => Promise<unknown> | unknown
@@ -26,7 +22,7 @@ export type DispatchAgentsRecoveryToolFactory = (input: {
 }) => DispatchAgentsRecoveryTool | undefined
 
 /**
- * Resume one persisted dispatch collection whose owning process ended.
+ * Resume a committed dispatch or collection whose owning process ended.
  *
  * The real outer Part owns the complete ordered model input. Each member uses
  * that Tool identity plus its stable array index, so replay resumes missing
@@ -40,8 +36,9 @@ export async function recoverInterruptedDispatchAgentsPart(input: {
   createFrontierTool: DispatchAgentsRecoveryToolFactory
   signal?: AbortSignal
 }): Promise<"completed" | "failed"> {
-  if (input.part.tool !== "dispatch_agents" || input.part.state.status !== "running") {
-    throw new Error(`Frontier recovery requires one running dispatch_agents Part, received ${input.part.tool}`)
+  const tool = input.part.tool
+  if ((tool !== "dispatch_agents" && tool !== "dispatch_agent") || input.part.state.status !== "running") {
+    throw new Error(`Frontier recovery requires a running dispatch Part, received ${input.part.tool}`)
   }
   const startedAt = input.part.state.time.start
   const settleFailure = async (primary: unknown): Promise<"failed"> => {
@@ -76,33 +73,33 @@ export async function recoverInterruptedDispatchAgentsPart(input: {
     return await Instance.provide({
       directory: session.directory,
       fn: async () => {
-      const taskID = taskIDForSession(input.sessionID)
-      if (!taskID) throw new Error(`Frontier recovery Session ${input.sessionID} has no Task authority`)
-      const task = requireTask(taskID)
-      if (task.project_id !== session.projectID || session.kind !== "orchestrator") {
-        throw new Error(`Frontier recovery Session ${input.sessionID} is not Task ${taskID}'s Orchestrator`)
-      }
-      const [config, capabilityProjectDirectory] = await Promise.all([
-        EffectiveConfig.effective({ sessionID: input.sessionID }),
-        EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
-      ])
-      const { schedulerCapability, skillProjection } = await resolvePinnedTaskSchedulerTurnProjection({
-        taskID,
-        projectDirectory: capabilityProjectDirectory,
-        config,
-      })
-      if (!schedulerCapability.builtInToolIDs.includes("dispatch_agents")) {
-        throw new Error(`Task ${taskID} pinned scheduler no longer projects dispatch_agents`)
-      }
-      const frontier = input.createFrontierTool({
-        taskID,
-        agentSessionID: input.sessionID,
-        signal: input.signal,
-        dispatchAgents: [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents],
-      })
-      if (!frontier?.execute) throw new Error(`Task ${taskID} dispatch_agents recovery executor is unavailable`)
+        const taskID = taskIDForSession(input.sessionID)
+        if (!taskID) throw new Error(`Frontier recovery Session ${input.sessionID} has no Task authority`)
+        const task = requireTask(taskID)
+        if (task.project_id !== session.projectID || session.kind !== "orchestrator") {
+          throw new Error(`Frontier recovery Session ${input.sessionID} is not Task ${taskID}'s Orchestrator`)
+        }
+        const [config, capabilityProjectDirectory] = await Promise.all([
+          EffectiveConfig.effective({ sessionID: input.sessionID }),
+          EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
+        ])
+        const { schedulerCapability, skillProjection } = await resolvePinnedTaskSchedulerTurnProjection({
+          taskID,
+          projectDirectory: capabilityProjectDirectory,
+          config,
+        })
+        if (!schedulerCapability.builtInToolIDs.includes(tool)) {
+          throw new Error(`Task ${taskID} pinned scheduler no longer projects ${tool}`)
+        }
+        const frontier = input.createFrontierTool({
+          taskID,
+          agentSessionID: input.sessionID,
+          signal: input.signal,
+          dispatchAgents: [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents],
+        })
+        if (!frontier?.execute) throw new Error(`Task ${taskID} ${tool} recovery executor is unavailable`)
 
-        const result = (await frontier.execute(input.part.state.input as never, {
+        const result = normalizeToolResult(await frontier.execute(input.part.state.input as never, {
           toolCallId: input.part.callID,
           abortSignal: input.signal,
           opencorvus: {
@@ -110,9 +107,9 @@ export async function recoverInterruptedDispatchAgentsPart(input: {
             messageID: input.messageID,
             toolCallID: input.part.callID,
             toolPartID: input.part.id,
-            visibleToolName: "dispatch_agents",
+            visibleToolName: tool,
           },
-        } as never)) as FrontierToolResult
+        } as never))
         await Session.updatePart({
           ...input.part,
           state: {

@@ -42,7 +42,7 @@ export namespace Scheduler {
      * their own internal progress/inactivity fences.
      */
     runTimeoutMs?: number | null
-    run: (signal: AbortSignal) => Promise<void>
+    run: (signal: AbortSignal, lifecycleSignal: AbortSignal) => Promise<void>
   }
 
   type ActiveRunState = {
@@ -338,7 +338,7 @@ export namespace Scheduler {
       timeoutTimer.unref?.()
     }
     try {
-      await task.run(signal).catch((error) => {
+      await task.run(signal, lifecycleSignal).catch((error) => {
         if (lifecycleSignal.aborted && error === lifecycleSignal.reason) return
         if (runController?.signal.aborted && error === runController.signal.reason) return
         log.error("run failed", { id: task.id, error })

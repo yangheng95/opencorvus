@@ -64,7 +64,7 @@ Time actions use RFC 5545 recurrence rules:
 - **list**: List all Scheduled Automations and their explicit targets.
 - **update**: Change a Scheduled Automation's name, prompt, recurrence, model, reasoning effort, or target.
 - **pause** / **resume**: Change whether a Scheduled Automation is eligible to run.
-- **run**: Run a Scheduled Automation immediately without changing its active/paused status.
+- **run**: Submit a Scheduled Automation for immediate execution. Track the returned fireId with history.
 - **history**: List factual outcomes and visible Sessions for previous runs.
 - **delete**: Permanently delete a Scheduled Automation.
 
@@ -115,7 +115,10 @@ export const ScheduleToolParameters = z.union([
   ScheduleCreateEventParameters,
   z.object({ action: z.literal("list_event") }),
   z.object({ action: z.literal("cancel_event"), jobId: z.string().describe("The event task ID") }),
-])
+]).refine((input) => input.action !== "create" && input.action !== "update" || AutomationService.validExecutionMode(input), {
+  message: AutomationService.globalModeError,
+  path: ["executionMode"],
+})
 
 export function normalizeScheduleToolInputForDigest(input: Record<string, unknown>): Record<string, unknown> {
   if (input.action === "create") return ScheduleCreateParameters.parse(input)
@@ -173,6 +176,7 @@ export async function executeScheduleToolInput(
   ctx: {
     sessionID: string
     projectID: string
+    signal?: AbortSignal
     occurrence: ReturnType<typeof scheduledToolOccurrenceFromContext>
   },
 ) {
@@ -243,7 +247,7 @@ export async function executeScheduleToolInput(
         return formatScheduleDefinitionResult(params.action, automation)
       }
       case "run": {
-        const run = await AutomationService.runNowFromTool(params.automationId, causation)
+        const run = await AutomationService.runNowFromTool(params.automationId, causation, ctx.signal)
         return result(`Automation run · ${run.state}`, run)
       }
       case "history": {
@@ -289,6 +293,7 @@ export const ScheduleTool = Tool.define("schedule", {
     return executeScheduleToolInput(params, {
       sessionID: ctx.sessionID,
       projectID: Instance.project.id,
+      signal: ctx.abort,
       occurrence: scheduledToolOccurrenceFromContext(ctx, "schedule"),
     })
   },

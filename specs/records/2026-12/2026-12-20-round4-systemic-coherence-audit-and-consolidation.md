@@ -162,9 +162,9 @@
   - `bun run --cwd packages/web check`（106 文件，0 errors, 0 warnings）、`build` 及 `test/{platform-facts,website-registry}.test.ts`（**15 pass, 0 fail**）。
   - **官网真实页面有头视觉验收**（Node.js Playwright `headless: false`，1440×920@2x，覆盖中英企业级架构工作台 46 项引擎产物类型与中文标题、中英 `lsp` 文档页与页脚“快速开始”链接）：全部经主代理 `read_file` 视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。
 
-### Wave 20 验收记录（2026-12-20）
+### Wave 20 验收记录（2026-12-20，提交 `8c1b49e8a`）
 
-- **交付范围（`packages/overlay/**`：`main.tsx` 5,140 行→131 行拆分为 15 个 `src/app/*` 模块、`tree-writer.ts` 4,480 行→210 行拆分为 13 个 `src/services/tree/*` 模块，删除死文件 `GoalDialogHost.tsx`、`services/dialog.ts`，新增 `wave20-stream-authority.test.ts` 等 + 本方案）**：
+- **交付范围（112 文件：`packages/overlay/**` 中 `main.tsx` 5,140 行→131 行拆分为 15 个 `src/app/*` 模块、`tree-writer.ts` 4,480 行→210 行拆分为 13 个 `src/services/tree/*` 模块，删除死文件 `GoalDialogHost.tsx`、`services/dialog.ts`，新增 `wave20-stream-authority.test.ts` 等 + 本方案）**：
   - **连接隔离、流式回放、回溯与执行轮次根治（`R4K-P0-01`, `R4K-P1-01`～`06`）**：`utils/log.ts` 日志条目、上传批次、失败重试与查看器全链路绑定连接身份并在连接退休时立即清理；分离回放取消、历史分页取消与会话退休使同任务恢复保留历史分页；`sse.ts` 将 `replayLive: false` 严格限定为过期恢复的首次握手；`events.ts` 统一按 `payload` 解析 `task.rewound`（含清游标）并交由 `tree-writer` 唯一入口原子裁剪索引；`mergeLatestConversationTail()` 同步退休旧分页请求并消费全部回放页；`handleSessionStatus()` 与 `conversation-agents.ts` 在所有共享副作用前完成顺序守卫。
   - **操作归属、真实反馈与 P2 收敛（`R4K-P1-07`～`12`, `R4K-P2-01`～`13`）**：交付摘要刷新代次防旧覆盖；`OperatorSteerBox` 按连接/项目/任务/会话隔离缓存、拆分草稿/重试/回执并加 `isComposing` 守卫；用带目标与代次的 `composer-stop.ts` 替换全局 `composerStopping`；`WorkspaceSearchPanel` 绑定冻结查询与替换快照；`BrowserPreviewPanel`/`DiffView`/`DiffPreviewPanel` 尊重 `sendContextToChat()` 布尔返回值；连接退休原子清理右侧产物标签与条目；修复吞吐量失效、目录边界、按目标会话操作、Save-All 批次反馈、统一剪贴板、`installSystemThemeListener` 注销、浏览器当前地址匹配、工作树单/批量占用集合、Board 校验后写 ETag、Presentation/Spreadsheet 契约与 RightDock 分屏/分隔条 ARIA。
   - **双语/无障碍/样式修复与无环拆解**：补齐 16 处产品硬编码文案与本地化数字；修复 `SidebarEvolution` 动态开闭 ARIA 与自进化栏宽度范围；修复 `conversation.css` `prefers-reduced-motion` 覆盖与 MapLibre 深色控件；打破 `chat.ts → workspace.ts → connection-projection.ts → chat.ts` 导入环，全 Overlay 636 文件 / 3,726 条运行时边 **0 循环依赖**；清理 9 个死样式类、5 个死导出与 3 条失入口控制链。
@@ -174,3 +174,13 @@
   - `bun run --cwd packages/overlay typecheck` & `build`（8,064 模块，`check:renderer-surface` 通过）：退出码 0，零诊断。
   - 8 组聚焦非 UI 单测（含新增 `wave20-stream-authority.test.ts` 14/14）：**81 pass, 0 fail**（251 断言；Astra 另跑全套 39 个非 UI 单测文件共 **313 pass, 0 fail**）。
   - **真实页面有头视觉验收**（Node.js Playwright `headless: false`，1480×920@2x，隔离服务 `/ui/`，覆盖 `en-US` Light 与 `zh-CN` Dark 首页、Explorer、Search、RSI Evolution Dock 动态 `aria-pressed`/`aria-label` 与 Settings）：8 张截图全部由主代理 `read_file` 人工视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。
+
+### Wave 17 验收记录（2026-12-20）
+
+- **交付范围（37 个 `packages/opencorvus` 文件：新增 `test/wave17-control-plane-recovery.test.ts`、`test/fixture/schedule-request.ts`，修改 35 个 + 本方案）**：
+  - **自动化防单名额死锁、按 Fire 精确重试预算与全局模式校验（`R4I-P0-03`, `R4I-P0-04`, `R4I-P1-08`, `R4I-P2-01`, `R4I-P2-02`）**：解耦 `schedule(run)` 持久 Fire 受理与物理执行池名额彻底消除单名额嵌套死锁；统一三套自动化投影归约并令 `failure_count` 严格绑定当前 `pendingFire.id`（避免较晚成功手动 Fire 重置过期计划 Fire 预算导致无限重试）；工具恢复校验 Fire frontier `available_at`；服务、工具与路由统一拒绝全局 `worktree` 模式；删除重复 `deterministicRunSessionID` 与 `automation-service.ts` 局部死代码。
+  - **冷启动全量义务发现、单分派崩溃恢复与停止/预算/协调语义统一（`R4I-P0-05`, `R4I-P0-06`, `R4I-P1-01`～`06`, `R4I-P2-06`）**：统一冷启动 `listRecoverableTaskIDs()` 与运行中扫描共享已结算未投递 Dispatch 义务判定；无描述符单成员分派纳入准备所有权恢复与失败结算；基础设施重试预算绑定真实外部输入轮次；分派检查点与 `agent-coordination` 统一使用 `(execution_epoch, sequence)` 顺序停止边界（移除墙钟 `>=` 与虚拟 `epoch + 1`）；最后一个 Worker 预算抑制复用事务内空闲收敛触发 `task.settled` 与父 Mission 通知；工作树任务所有者释放绑定原轮次标记与锁内文件身份重验；取消恢复返回四项结构化结果并汇入启动恢复报告；清除虚假 `0 AS terminal` 判定。
+  - **持续目标跨项目隔离、并行 Dispatch 完整收敛与只读 Mission 状态投影（`R4I-P1-07`, `R4I-P1-09`, `R4I-P2-03`, `R4I-P2-04`）**：`continuous-goal/controller.ts` 在目标准入完成后脱离批次截止信号（保留运行时生命周期取消）；`dispatch-agents-tool.ts` 串行检查点写入隔离单成员失败并等待所有已准入成员完成；`mission/projection.ts` 在同一只读快照内复用权威 `TaskActivityStatus` 且跳过隐式简报写入。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/opencorvus typecheck`、`bun run api:routes-check`、`bun run docs:check`：全部退出码 0，零诊断。
+  - 9 组核心控制面单测套件（`wave17-control-plane-recovery` 13/13、`dispatch-agents-tool`、`scheduler-tool-recovery`、`scheduler-automation-remediation`、`task-control-abandoned-dispatch`、`task-control-infra-budget`、`task-execution-activity`、`continuous-goal`、`orchestrator-streamed-dispatch-settlement`）：**140 pass, 0 fail**（1,191 断言；Astra 另跑全套 28 个文件共 220/220 通过）。

@@ -1,3 +1,4 @@
+import { dispatchCoveredByStop } from "./task-stop-fence"
 import { isDeepStrictEqual } from "node:util"
 import { DispatchOutcomeSchema, type DispatchOutcome } from "@/agent/dispatch-outcome"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -7,7 +8,11 @@ import { Identifier } from "@/id/id"
 import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { and, asc, eq, sql, Database } from "@/storage/db"
 import z from "zod"
-import { findDispatchLineageByDispatchID } from "./dispatch-lineage"
+import { findDispatchLineageByDispatchID, releaseDispatchAdmission, type DispatchAdmissionOwner } from "./dispatch-lineage"
+import type { DispatchLineageRow } from "./dispatch-lineage-facts"
+import { assertControlLeaseInTransaction } from "./control-lease"
+import { recordTaskInfrastructureErrorInTransaction } from "./persist"
+import { exactEngineArtifactLocator } from "@/artifact-catalog"
 
 const FinalDispatchOutcomeSchema = DispatchOutcomeSchema.superRefine((outcome, context) => {
   if (outcome.kind === "accepted") {
@@ -87,7 +92,11 @@ export function assertTaskDispatchesSettledInTransaction(db: Database.TxOrDb, ta
   const lineages = db
     .select({ id: EngineArtifactTable.id, payload: EngineArtifactTable.payload })
     .from(EngineArtifactTable)
-    .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.kind, "dispatch_lineage")))
+    .where(and(
+      eq(EngineArtifactTable.task_id, taskID),
+      eq(EngineArtifactTable.kind, "dispatch_lineage"),
+      sql`NOT ${dispatchCoveredByStop(sql`${taskID}`, sql`json_extract(${EngineArtifactTable.payload}, '$.orchestrator_message_id')`)}`,
+    ))
     .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
     .all()
     .map((row): UnsettledDispatchLineage => {
@@ -235,5 +244,41 @@ export function settleDispatchOrReturnExisting(input: {
       }
     }
     return recordDispatchSettlement(input)
+  })
+}
+
+export function settleDispatchPreparationFailure(
+  lineage: DispatchLineageRow,
+  admission: DispatchAdmissionOwner,
+  outcome: DispatchOutcome,
+) {
+  if (outcome.kind !== "infrastructure_failure" || outcome.session_id)
+    throw new Error("Preparation settlement requires an infrastructure failure before worker acceptance")
+  const { taskID, dispatchID } = lineage
+  return Database.immediateTransaction((db) => {
+    assertControlLeaseInTransaction(db, {
+      target: "dispatch_admission",
+      targetID: lineage.artifactID,
+      leaseID: admission.leaseID,
+      ownerOccurrenceID: admission.ownerOccurrenceID,
+      now: Date.now(),
+    })
+    const infrastructureError = outcome.infrastructure_error ?? exactEngineArtifactLocator({
+      taskID,
+      artifactID: recordTaskInfrastructureErrorInTransaction(db, {
+        taskID,
+        component: "dispatch-agent",
+        operation: outcome.operation,
+        reason: outcome.message,
+        errorName: outcome.error_name,
+        context: { dispatchID, dispatchLineageID: lineage.artifactID },
+      }),
+    })
+    const settled = settleDispatchOrReturnExisting({
+      taskID, dispatchID, outcome: { ...outcome, infrastructure_error: infrastructureError },
+    })
+    if (!releaseDispatchAdmission(admission))
+      throw new Error(`Preparation settlement failed to consume admission ${admission.leaseID}`)
+    return settled.payload.outcome
   })
 }

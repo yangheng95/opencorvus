@@ -1,11 +1,9 @@
 import z from "zod"
-import { TaskBoard } from "@/engine/model"
+import { TaskActivityStatus, TaskBoard } from "@/engine/model"
 import { MissionOutcomeFact } from "@/mission/completion"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
-import { taskHasActiveSessionInTransaction } from "@/engine/task-observation"
+import { taskActivityInTransaction } from "@/engine/task-observation"
 import { Database } from "@/storage/db"
-
-export const TaskActivityState = z.enum(["running", "inactive"])
 
 const TaskActivitySummary = z.object({
   total: z.number().int().nonnegative(),
@@ -30,7 +28,7 @@ const TaskStatusGoalDetail = z.object({
 export const TaskStatusDetail = z.object({
   taskID: z.string(),
   title: z.string(),
-  status: TaskActivityState,
+  status: TaskActivityStatus,
   source: z.string(),
   productPillar: ProductPillarSchema,
   priority: z.enum(["critical", "high", "normal", "low"]),
@@ -59,7 +57,7 @@ export const MissionStatusSnapshot = z.object({
   title: z.string(),
   directory: z.string(),
   productPillar: ProductPillarSchema,
-  status: TaskActivityState,
+  status: TaskActivityStatus,
   outcome: MissionOutcomeFact.optional(),
   taskCounts: MissionTaskCounts,
   activity: TaskActivitySummary,
@@ -67,7 +65,6 @@ export const MissionStatusSnapshot = z.object({
   generatedAt: z.number(),
 })
 
-export type TaskActivityState = z.infer<typeof TaskActivityState>
 export type TaskStatusDetail = z.infer<typeof TaskStatusDetail>
 export type MissionStatusSnapshot = z.infer<typeof MissionStatusSnapshot>
 
@@ -81,15 +78,11 @@ const TaskStatusBoardProjection = z
   })
   .passthrough()
 
-export function activityFromTaskExecution(
-  taskID: string,
-  taskStatus: TaskActivityState = "inactive",
-): TaskActivityState {
-  if (taskStatus === "running") return "running"
-  return Database.use((db) => taskHasActiveSessionInTransaction(db, taskID)) ? "running" : "inactive"
+export function activityFromTaskExecution(taskID: string): TaskActivityStatus {
+  return Database.use((db) => taskActivityInTransaction(db, taskID).activity_status)
 }
 
-function activitySummary(states: TaskActivityState[]): z.infer<typeof TaskActivitySummary> {
+function activitySummary(states: TaskActivityStatus[]): z.infer<typeof TaskActivitySummary> {
   const counts = states.reduce(
     (current, state) => {
       current[state] += 1
@@ -121,7 +114,7 @@ export function taskStatusDetailFromBoard(input: unknown): TaskStatusDetail {
     }),
   )
 
-  const activityStatus = activityFromTaskExecution(board.task.id, board.task.status)
+  const activityStatus = board.task.status
   const activity = activitySummary([activityStatus])
   return TaskStatusDetail.parse({
     taskID: board.task.id,
@@ -146,7 +139,7 @@ export function missionStatusSnapshot(input: {
   title: string
   directory: string
   productPillar: z.infer<typeof ProductPillarSchema>
-  missionActivity: TaskActivityState
+  missionActivity: TaskActivityStatus
   outcome?: z.infer<typeof MissionOutcomeFact>
   tasks: TaskStatusDetail[]
   generatedAt?: number
@@ -160,7 +153,7 @@ export function missionStatusSnapshot(input: {
     { total: 0, running: 0, inactive: 0 },
   )
   const activity = activitySummary([input.missionActivity, ...input.tasks.map((task) => task.status)])
-  const status: TaskActivityState = activity.running > 0 ? "running" : "inactive"
+  const status: TaskActivityStatus = activity.running > 0 ? "running" : "inactive"
 
   return MissionStatusSnapshot.parse({
     missionID: input.missionID,

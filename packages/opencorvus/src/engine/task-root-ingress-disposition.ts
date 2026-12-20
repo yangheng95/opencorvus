@@ -1,14 +1,15 @@
+import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { settleTaskOccurrence } from "@/rsi/occurrence"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { Database, and, asc, eq, gt, inArray, lt, or, sql } from "@/storage/db"
 import { insertEngineArtifact } from "./artifact"
 import { taskIngressWithoutDisposition } from "./task-stop-fence"
 import {
   dispatchRecoveryCandidatesInTransaction,
+  preparationPageInTransaction,
   settledDispatchLifecycleCandidatesInTransaction,
 } from "./dispatch-delivery-disposition"
 import {
@@ -224,6 +225,7 @@ export type TaskControlProjectFrontierCursor = {
   wait?: TaskControlSourcePosition
   cancellation?: TaskControlSourcePosition
   dispatch?: TaskControlSourcePosition
+  preparation?: TaskControlSourcePosition
 }
 
 export type TaskControlProjectFrontierSlice = {
@@ -261,12 +263,14 @@ export function restartTaskControlProjectFrontier(
   const wait = restart(checkpoint.wait)
   const cancellation = restart(checkpoint.cancellation)
   const dispatch = restart(checkpoint.dispatch)
+  const preparation = restart(checkpoint.preparation)
   return {
     connectionEpoch: checkpoint.connectionEpoch,
     ...(ingress ? { ingress } : {}),
     ...(wait ? { wait } : {}),
     ...(cancellation ? { cancellation } : {}),
     ...(dispatch ? { dispatch } : {}),
+    ...(preparation ? { preparation } : {}),
   }
 }
 
@@ -336,6 +340,15 @@ export function taskControlProjectFrontierSliceInTransaction(
       .where(and(eq(WorkerTurnDescriptorTable.id, cursor.dispatch.cursor.id), sql`rowid=${cursor.dispatch.cursor.rowid}`))
       .get()
       ? cursor.dispatch
+      : undefined
+  const preparationPosition =
+    cursor.preparation?.state !== "after" ||
+    db
+      .select({ id: EngineArtifactTable.id })
+      .from(EngineArtifactTable)
+      .where(and(eq(EngineArtifactTable.id, cursor.preparation.cursor.id), sql`rowid=${cursor.preparation.cursor.rowid}`))
+      .get()
+      ? cursor.preparation
       : undefined
   const rawIngress =
     ingressPosition?.state === "exhausted"
@@ -497,27 +510,21 @@ export function taskControlProjectFrontierSliceInTransaction(
           .map((row) => row.id),
   )
   const cancellations = rawCancellations.filter((row) => currentCancellationIDs.has(row.id))
-  const rawDispatches =
-    dispatchPosition?.state === "exhausted"
-      ? []
-      : db
-          .select({
-            id: WorkerTurnDescriptorTable.id,
-            taskID: WorkerTurnDescriptorTable.task_id,
-            sessionID: WorkerTurnDescriptorTable.session_id,
-            dispatchID: sql<string>`json_extract(${WorkerTurnDescriptorTable.payload}, '$.dispatchTurn.current_dispatch_id')`,
-            rowid: sql<number>`rowid`,
-          })
-          .from(WorkerTurnDescriptorTable)
-          .where(
-            and(
-              eq(WorkerTurnDescriptorTable.project_id, input.projectID),
-              sourceAfter(dispatchPosition),
-            ),
-          )
-          .orderBy(asc(sql`rowid`))
-          .limit(input.perSourceLimit)
-          .all()
+  const worker = WorkerTurnDescriptorTable
+  const rawDispatches = dispatchPosition?.state === "exhausted" ? [] : db.select({
+    id: worker.id,
+    taskID: worker.task_id,
+    sessionID: worker.session_id,
+    dispatchID: sql<string>`json_extract(${worker.payload}, '$.dispatchTurn.current_dispatch_id')`,
+    rowid: sql<number>`rowid`,
+  }).from(worker).where(and(eq(worker.project_id, input.projectID), sourceAfter(dispatchPosition)))
+    .orderBy(asc(sql`rowid`)).limit(input.perSourceLimit).all()
+  const preparing = preparationPosition?.state === "exhausted" ? [] : preparationPageInTransaction(db, {
+    projectID: input.projectID,
+    after: preparationPosition?.cursor.rowid,
+    limit: input.perSourceLimit,
+  })
+  const preparations = dispatchRecoveryCandidatesInTransaction(db, { descriptors: preparing })
   const currentDispatches = new Set(
     dispatchRecoveryCandidatesInTransaction(db, {
       descriptors: rawDispatches.map((row) => ({
@@ -534,7 +541,7 @@ export function taskControlProjectFrontierSliceInTransaction(
     currentDispatches.has(`${row.taskID}\0${row.sessionID}\0${row.dispatchID}`),
   )
   const lifecycleSettlements = settledDispatchLifecycleCandidatesInTransaction(db, rawDispatches)
-  const rows = [...ingress, ...waits, ...cancellations, ...dispatches, ...lifecycleSettlements]
+  const rows = [...ingress, ...waits, ...cancellations, ...dispatches, ...preparations, ...lifecycleSettlements]
   const rawTaskIDs = [...new Set(rows.map((row) => row.taskID))]
   const next = {
     connectionEpoch,
@@ -550,17 +557,19 @@ export function taskControlProjectFrontierSliceInTransaction(
       cancellationPosition?.state === "exhausted"
         ? cancellationPosition
         : nextSourcePosition(rawCancellations, input.perSourceLimit, cancellationPosition),
+    preparation: preparationPosition?.state === "exhausted" ? preparationPosition
+      : nextSourcePosition(preparing, input.perSourceLimit, preparationPosition),
     dispatch:
       dispatchPosition?.state === "exhausted"
         ? dispatchPosition
         : nextSourcePosition(rawDispatches, input.perSourceLimit, dispatchPosition),
   } satisfies TaskControlProjectFrontierCursor
-  const exhausted = [next.ingress, next.wait, next.cancellation, next.dispatch].every(
+  const exhausted = [next.ingress, next.wait, next.cancellation, next.dispatch, next.preparation].every(
     (position) => position?.state === "exhausted",
   )
   return {
     taskIDs: rawTaskIDs,
-    scannedCount: rawIngress.length + rawWaits.length + rawCancellations.length + rawDispatches.length,
+    scannedCount: rawIngress.length + rawWaits.length + rawCancellations.length + rawDispatches.length + preparing.length,
     checkpoint: next,
     ...(exhausted ? {} : { next }),
   }

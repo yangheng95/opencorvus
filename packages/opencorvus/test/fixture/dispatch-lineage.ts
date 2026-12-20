@@ -1,3 +1,9 @@
+import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
+import { requireTask } from "@/engine/store"
+import { selectedWorkflowBinding } from "@/engine/workflow-binding"
+import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
+import { Session } from "@/session"
+import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { recordDispatchLineage } from "../../src/engine/dispatch-lineage"
 import { joinProcessLiveness } from "../../src/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
@@ -122,4 +128,72 @@ export function recordTestDispatchLineage(
   } finally {
     liveness?.release()
   }
+}
+
+export async function commitAcceptedDispatchDescriptor(input: {
+  taskID: string
+  childSessionID: string
+  dispatchID: string
+  worker: Awaited<ReturnType<typeof PromptProfileResolver.resolveWorkerCapability>>
+  scheduler: Awaited<ReturnType<typeof PromptProfileResolver.resolveSchedulerCapability>>
+  workflowBinding: ReturnType<typeof selectedWorkflowBinding>
+  timeCreated?: number
+}) {
+  const task = requireTask(input.taskID)
+  const now = Date.now()
+  const message = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID: input.childSessionID,
+    role: "user",
+    author: "orchestrator",
+    agent: input.worker.identity.agentID,
+    model: { providerID: "test", modelID: "test-model" },
+    time: { created: now },
+  })
+  const controlText = `Execute dispatch ${input.dispatchID}`
+  const controlPart = await Session.updatePart({
+    id: Identifier.ascending("part"),
+    sessionID: input.childSessionID,
+    messageID: message.id,
+    type: "text",
+    text: controlText,
+  })
+  const prepared = WorkerTurnDescriptor.prepare({
+    sessionID: input.childSessionID,
+    payload: {
+      identity: input.worker.identity,
+      expertSquadID: input.scheduler.packageRevision.id,
+      packageRevision: input.scheduler.packageRevision,
+      model: { selection: "explicit", providerID: "test", modelID: "test-model" },
+      prompt: { systemMode: "complete", systemSha256: "c".repeat(64) },
+      tools: { enabled: [], stageOwned: [], stageMaterializers: {} },
+      output: { format: "text", resultMode: "reply" },
+      lifecycle: { taskID: input.taskID, workScope: { kind: "task" } },
+      messageAuthority: {
+        user_message_id: message.id,
+        control_text_parts: [{ part_id: controlPart.id, text_sha256: taskRequestSHA256(controlText) }],
+      },
+      dispatchTurn: {
+        kind: "initial",
+        current_dispatch_id: input.dispatchID,
+        workflow_binding: input.workflowBinding,
+        workflow_node_id: null,
+        workflow_occurrence_id: input.dispatchID,
+        delivery_slice_revision_ids: [],
+        evidence_locators: [],
+        task_authority: {
+          task_id: input.taskID,
+          root_session_id: task.session_id!,
+          request_sha256: taskRequestSHA256(task.request),
+          initial_control_text_parts: [],
+        },
+      },
+    },
+  })
+  return WorkerTurnDescriptor.persistPrepared({
+    descriptor:
+      input.timeCreated === undefined
+        ? prepared
+        : { ...prepared, time: { created: input.timeCreated, updated: input.timeCreated } },
+  })
 }

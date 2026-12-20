@@ -24,9 +24,9 @@ import { assertTaskEvidenceLocators } from "./evidence-locator"
 import type { AgentCoordinationDecision } from "./agent-coordination-decision"
 import {
   currentTaskIngressEpochInTransaction,
-  taskStopSupersedesFact,
+  coordinationStoppedInTransaction,
+  coordinationCoveredByStop,
   isTaskStoppingInTransaction,
-  latestTaskStopSettledAtInTransaction,
 } from "./task-stop-fence"
 import {
   AgentCoordinationActionFactSchema,
@@ -238,11 +238,10 @@ function outcomeFactFromArtifact(row: AgentCoordinationArtifactRow): AgentCoordi
 
 function coordinationBoundary(db: Database.TxOrDb, taskID: string) {
   const epoch = currentTaskIngressEpochInTransaction(db, taskID)
-  const stoppedAt = latestTaskStopSettledAtInTransaction(db, taskID)
   return {
     epoch,
     supersedes(fact: AgentCoordinationRequestFact | AgentCoordinationActionFact) {
-      return epoch !== fact.execution_epoch || taskStopSupersedesFact(stoppedAt, fact.created_at)
+      return epoch !== fact.execution_epoch || coordinationStoppedInTransaction(db, taskID, fact.request_id)
     },
   }
 }
@@ -267,13 +266,14 @@ function coordinationProjectionInTransaction(
     )
     .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
     .all()
-  const superseded = coordinationBoundary(db, request.task_id).supersedes(request)
+  const boundary = coordinationBoundary(db, request.task_id)
   return reduceAgentCoordinationFacts({
     request,
     responses: rows.filter((row) => row.kind === "agent_coordination_response").map(responseFactFromArtifact),
     actions: rows.filter((row) => row.kind === "agent_coordination_action").map(actionFactFromArtifact),
     outcomes: rows.filter((row) => row.kind === "agent_coordination_action_outcome").map(outcomeFactFromArtifact),
-    currentExecutionEpoch: superseded ? request.execution_epoch + 1 : request.execution_epoch,
+    currentExecutionEpoch: boundary.epoch,
+    superseded: boundary.supersedes(request),
   })
 }
 
@@ -398,7 +398,7 @@ function projectedRequestPayload(
     ...(projection.status === "superseded"
       ? {
           cancelled_at: request.created_at,
-          cancel_reason: "superseded by a newer Task execution epoch",
+          cancel_reason: "superseded by a Task stop or later execution",
         }
       : {}),
   }
@@ -442,7 +442,8 @@ function projectedActionPayload(
   const projection = reduceAgentCoordinationActionFacts({
     action,
     outcomes,
-    currentExecutionEpoch: superseded ? action.execution_epoch + 1 : action.execution_epoch,
+    currentExecutionEpoch: action.execution_epoch,
+    superseded,
   })
   const terminal = projection.terminalOutcome
   const result = Object.assign(
@@ -458,7 +459,7 @@ function projectedActionPayload(
     ...(terminal?.status === "failed" || projection.status === "superseded"
       ? {
           failed_at: terminal?.created_at ?? action.created_at,
-          error: terminal?.error ?? "superseded by a newer Task execution epoch",
+          error: terminal?.error ?? "superseded by a Task stop or later execution",
         }
       : {}),
   }
@@ -1135,12 +1136,11 @@ export function listPendingAgentCoordinationRequests(
 ): AgentCoordinationRequestRow[] {
   const read = (db: Database.TxOrDb) => {
     const epoch = currentTaskIngressEpochInTransaction(db, taskID)
-    const latestStopSettledAt = latestTaskStopSettledAtInTransaction(db, taskID)
     const limit = options?.limit ?? 64
     const rows = db
       .select()
       .from(EngineArtifactTable)
-      .where(pendingAgentCoordinationPredicate(taskID, epoch, options?.sessionID, latestStopSettledAt))
+      .where(pendingAgentCoordinationPredicate(taskID, epoch, options?.sessionID))
       .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
       .limit(limit)
       .all()
@@ -1153,15 +1153,12 @@ function pendingAgentCoordinationPredicate(
   taskID: string,
   epoch: number,
   sessionID?: string,
-  latestStopSettledAt?: number,
 ) {
   return and(
     eq(EngineArtifactTable.task_id, taskID),
     eq(EngineArtifactTable.kind, "agent_coordination_request"),
     sql`json_extract(${EngineArtifactTable.payload}, '$.execution_epoch') = ${epoch}`,
-    ...(latestStopSettledAt !== undefined
-      ? [sql`json_extract(${EngineArtifactTable.payload}, '$.created_at') > ${latestStopSettledAt}`]
-      : []),
+    sql`NOT ${coordinationCoveredByStop(taskID, sql`${EngineArtifactTable.id}`)}`,
     ...(sessionID ? [sql`json_extract(${EngineArtifactTable.payload}, '$.session_id') = ${sessionID}`] : []),
     sql`NOT EXISTS (
       SELECT 1 FROM engine_artifact action INDEXED BY engine_agent_coordination_action_request_idx
@@ -1182,12 +1179,11 @@ function pendingAgentCoordinationPredicate(
 export function countPendingAgentCoordinationRequests(taskID: string): number {
   return Database.use((db) => {
     const epoch = currentTaskIngressEpochInTransaction(db, taskID)
-    const latestStopSettledAt = latestTaskStopSettledAtInTransaction(db, taskID)
     return (
       db
         .select({ count: sql<number>`count(*)` })
         .from(EngineArtifactTable)
-        .where(pendingAgentCoordinationPredicate(taskID, epoch, undefined, latestStopSettledAt))
+        .where(pendingAgentCoordinationPredicate(taskID, epoch))
         .get()?.count ?? 0
     )
   })

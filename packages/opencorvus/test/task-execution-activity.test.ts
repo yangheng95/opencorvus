@@ -475,7 +475,7 @@ test("global ledger stream delivers real Task execution park and wake invalidati
               taskID,
               sequence: expect.any(Number),
             })
-            expect(activityFromTaskExecution(taskID, "inactive")).toBe(type === "streaming" ? "running" : "inactive")
+            expect(activityFromTaskExecution(taskID)).toBe(type === "streaming" ? "running" : "inactive")
           }
         },
       })

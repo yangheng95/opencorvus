@@ -2081,6 +2081,7 @@ describe("durable continuous goal contracts", () => {
         const first = await appendFailedTurn(1, true)
         expect(firstReady(first.atTime)).toEqual({ delay: 30_000, id: first.replyID })
         const second = await appendFailedTurn(2, true)
+        await Database.awaitEffectIdle(30_000)
         Database.close()
         const secondReady = firstReady(second.atTime)
         expect(transientApiErrorGoalBackoffMs(2)).toBe(TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS * 2)

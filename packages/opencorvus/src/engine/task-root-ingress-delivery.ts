@@ -1,3 +1,5 @@
+import { Ownership } from "./ownership"
+import { reclaimDispatchPreparationInTransaction } from "./dispatch-lineage"
 import {
   readTaskWorkerTerminalOccurrence,
   readSettledTaskWorkerLifecycleInTransaction,
@@ -129,6 +131,7 @@ import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import {
   findDispatchSettlementByDispatchID,
   settleDispatchOrReturnExisting,
+  settleDispatchPreparationFailure,
   type DispatchSettlementRow,
 } from "./dispatch-settlement"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
@@ -142,6 +145,7 @@ import {
   dispatchCollectionWakeCandidateMatchesInTransaction,
   dispatchCollectionWakeDecisionInTransaction,
   dispatchRecoveryCandidateExistsInTransaction,
+  dispatchRecoveryCandidatesInTransaction,
   recordDispatchBudgetSuppressionInTransaction,
   unresolvedDispatchRecoveryPageInTransaction,
   type DispatchCollectionWakeSource,
@@ -1281,7 +1285,7 @@ function taskHasPendingInteractionsInTransaction(db: Database.TxOrDb, taskID: st
     .some((row) => projectInteractionRowInTransaction(db, row).status === "pending")
 }
 
-function notifyMissionOnTaskIdleSettlementInTransaction(
+function settleIdleTaskInTransaction(
   db: Database.TxOrDb,
   input: {
     taskID: string
@@ -1317,13 +1321,15 @@ function notifyMissionOnTaskIdleSettlementInTransaction(
   })
   const parsedCreator = TaskCreatorMetadata.safeParse(taskRow.metadata)
   const project = Project.get(taskRow.project_id)
-  const releaseTarget = project ? { projectID: project.id, primaryWorktreeDir: project.worktree } : undefined
+  const release = project && Ownership.Worktree.captureTaskRelease({
+    taskID: input.taskID, projectID: project.id, primaryWorktreeDir: project.worktree,
+  })
   Database.effect(() => {
-    void runOutsideInstanceContext(() =>
-      import("@/worktree").then(({ Worktree }) =>
-        Worktree.releaseManagedWorktreeTaskOwners(input.taskID, releaseTarget),
-      ),
-    ).catch((error) => {
+    if (!release) {
+      log.error("missing project for settled Task ownership release", { taskID: input.taskID })
+      return
+    }
+    return runOutsideInstanceContext(release).catch((error) => {
       log.error("failed to release managed worktree task owners on idle settlement", {
         taskID: input.taskID,
         error,
@@ -1441,7 +1447,7 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
     // A stale scan can reach this write after another runtime has already
     // released the ingress. Only that first write owns the idle transition.
     if (disposition.created && current.state !== "terminal_inapplicable") {
-      notifyMissionOnTaskIdleSettlementInTransaction(db, {
+      settleIdleTaskInTransaction(db, {
         taskID: input.taskID,
         ingressID: input.ingressID,
         dispositionID: disposition.id,
@@ -1502,8 +1508,7 @@ function surfaceUnconvergedTaskBoundary(input: {
  * Task holds an empty ready set, no lease, and no timer: a stall no ingress
  * projection can express, because the missing fact is the worker's outcome.
  *
- * Only descriptor-backed accepted workers enter this reconciler. Within that
- * durable boundary two cases are provable:
+ * For accepted workers two cases are provable:
  *
  *   1. the worker reached a terminal lifecycle and its delivery owner is gone —
  *      recover its missing domain outcome and replay delivery idempotently;
@@ -1514,8 +1519,7 @@ function surfaceUnconvergedTaskBoundary(input: {
  * alone cannot replace a live adapter's pending post-turn domain settlement.
  *
  * A lineage without its exact Worker Turn descriptor is only a write-ahead
- * admission request. Its dispatch_admission lease/takeover loop is the sole
- * recovery authority and this reconciler never terminalizes it.
+ * admission request. Only a fresh admission owner may settle that preparation.
  *
  * Liveness of the owner is decided from durable evidence, never from this
  * process's memory: a peer backend sharing this database owns dispatches whose
@@ -1556,6 +1560,32 @@ async function reconcileAbandonedDispatches(
     try {
       if (findDispatchSettlementByDispatchID({ taskID, dispatchID: lineage.dispatchID })) {
         recovered += await recoverSettledUndeliveredDispatch({ taskID, lineage })
+        continue
+      }
+      if (!WorkerTurnDescriptor.findForDispatch({ sessionID: childSessionID, dispatchID: lineage.dispatchID })) {
+        const prior = currentControlLease("dispatch_admission", lineage.artifactID)
+        const deadLeaseID = prior && prior.expires_at > Date.now() &&
+          prior.owner_occurrence_id !== ownerOccurrenceID() &&
+          observeProcessLiveness(prior.owner_occurrence_id, observeProcess) === "dead_or_reused"
+          ? prior.id : undefined
+        const result = Database.immediateTransaction((db) => {
+          const descriptor = { taskID, sessionID: childSessionID, dispatchID: lineage.dispatchID }
+          if (!dispatchRecoveryCandidatesInTransaction(db, { descriptors: [descriptor] }).length) return "closed"
+          const admission = reclaimDispatchPreparationInTransaction(db, lineage, deadLeaseID)
+          if (!admission) return "owned"
+          settleDispatchPreparationFailure(lineage, admission, DispatchOutcome.infrastructureFailure({
+            operation: "prepare-dispatch-admission",
+            message: `Dispatch ${lineage.dispatchID} preparation ended before Worker Turn acceptance`,
+            recoveryAuthority: {
+              occurrence_status: "occurrence_committed",
+              dispatch_id: lineage.dispatchID,
+              dispatch_lineage_id: lineage.artifactID,
+            },
+          }))
+          return "settled"
+        })
+        if (result === "owned") wakeAt = Math.min(wakeAt ?? Infinity, Date.now() + TASK_CONTROL_HEARTBEAT_MS)
+        if (result === "settled") recovered += await recoverSettledUndeliveredDispatch({ taskID, lineage })
         continue
       }
       // Session terminalization precedes adapter domain settlement. The live
@@ -2145,25 +2175,32 @@ export function taskControlDriverSnapshot() {
   return driverState().driver.snapshot()
 }
 
-/**
- * How many infrastructure-failure wakes one epoch may auto-retry.
- *
- * Retry budgets are frozen per ingress, but an infrastructure failure *mints a
- * new ingress*, and each one arrives with a full budget. A worker that fails
- * the same way every time therefore has no bound at all: each cycle costs a
- * whole Orchestrator Turn and produces the next cycle. The budget must be
- * quantified over something the retry cannot create, and the epoch is that
- * thing — it changes only when an operator Message or exact Mission
- * acceptance resume opens the next Task occurrence.
- */
-export const TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET = 5
+/** Automatic continuations, recovery and retry never grant another budget. */
+export const TASK_INFRASTRUCTURE_INGRESS_BUDGET = 5
 
-/** Ingresses in this epoch that were minted by a dispatch infrastructure
- * failure. Exactly the set `eventForIngress` classifies as
- * `dispatchInfrastructureFailure`. */
-function countInfrastructureFailureIngressesInTransaction(db: Database.TxOrDb, taskID: string, epoch: number): number {
+function infrastructureRoundInTransaction(db: Database.TxOrDb, taskID: string) {
+  const ingress = EngineTaskRootIngressTable
+  return latestTaskIngressInTransaction(db, taskID, sql`(
+    ${ingress.source} = 'task' OR (
+      ${ingress.source} = 'message' AND EXISTS (
+        SELECT 1 FROM message m WHERE m.id=${ingress.source_id}
+          AND json_extract(m.data, '$.extra.task_root_message.kind') IN ('operator','mission')
+      )
+    ) OR (
+      ${ingress.source} = 'engine_artifact' AND EXISTS (
+        SELECT 1 FROM engine_artifact a WHERE a.id=${ingress.source_id}
+          AND a.task_id=${taskID} AND a.kind='agent_coordination_request'
+          AND json_extract(a.payload, '$.origin')='operator_steer'
+      )
+    )
+  )`)
+}
+
+function countInfrastructureFailureIngressesInTransaction(
+  db: Database.TxOrDb, taskID: string, round: ReturnType<typeof infrastructureRoundInTransaction>,
+): number {
   return db
-    .select({ id: EngineTaskRootIngressTable.id })
+    .select({ count: sql<number>`count(*)` })
     .from(EngineTaskRootIngressTable)
     .innerJoin(
       EngineArtifactTable,
@@ -2175,14 +2212,15 @@ function countInfrastructureFailureIngressesInTransaction(db: Database.TxOrDb, t
     .where(
       and(
         eq(EngineTaskRootIngressTable.task_id, taskID),
-        eq(EngineTaskRootIngressTable.execution_epoch, epoch),
+        round && sql`(${EngineTaskRootIngressTable.execution_epoch}, ${EngineTaskRootIngressTable.sequence}) >
+          (${round.epoch}, ${round.sequence})`,
         eq(EngineTaskRootIngressTable.source, "engine_artifact"),
         sql`json_extract(${EngineArtifactTable.payload}, '$.context.dispatchID') IS NOT NULL`,
         sql`json_extract(${EngineArtifactTable.payload}, '$.operation') IS NOT NULL`,
         sql`json_extract(${EngineArtifactTable.payload}, '$.reason') IS NOT NULL`,
       ),
     )
-    .all().length
+    .get()!.count
 }
 
 export type DispatchTaskLoopResult = "accepted" | "ignored" | "suppressed_budget_exhausted"
@@ -2213,30 +2251,27 @@ export async function dispatchTaskLoop(input: DispatchTaskLoopInput): Promise<Di
     if (input.admitInTransaction && !input.admitInTransaction(db)) return "ignored"
     if (event.dispatchInfrastructureFailure) {
       const epoch = currentTaskIngressEpochInTransaction(db, task.id)
+      const round = infrastructureRoundInTransaction(db, task.id)
+      const roundID = round?.id ?? task.id
       if (
-        countInfrastructureFailureIngressesInTransaction(db, task.id, epoch) >= TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET
+        countInfrastructureFailureIngressesInTransaction(db, task.id, round) >= TASK_INFRASTRUCTURE_INGRESS_BUDGET
       ) {
         // The failure stays recorded and visible; only the automatic retry
         // stops. Suppressing the wake is what makes the measure well-founded.
         const budgetArtifactID = recordTaskInfrastructureErrorInTransaction(db, {
-          id: Identifier.deterministic("artifact", `task-control-infra-budget-v1\0${task.id}\0${epoch}`),
+          id: Identifier.deterministic("artifact", `task-control-infra-budget-v2\0${task.id}\0${roundID}`),
           taskID: task.id,
           component: "task-control",
           operation: "infrastructure-failure-budget-exhausted",
           reason:
-            `Task epoch ${epoch} consumed its infrastructure-failure retry budget ` +
-            `(${TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET}); further failures are recorded but no longer re-dispatched`,
-          // Identity and payload are both keyed to the epoch alone, so every
-          // later suppression reuses this exact artifact. Naming the specific
-          // suppressed fact here would make the payload differ under a
-          // deterministic id and be rejected as publication drift; those facts
-          // are each recorded as artifacts in their own right.
-          context: { epoch },
+            `Task request ${roundID} consumed its infrastructure-failure retry budget ` +
+            `(${TASK_INFRASTRUCTURE_INGRESS_BUDGET}); further failures are recorded but no longer re-dispatched`,
+          context: { epoch, roundID },
           now: Date.now(),
         })
         const authority = event.dispatchInfrastructureFailure.outcome.recovery_authority
         if (authority.occurrence_status === "occurrence_committed") {
-          recordDispatchBudgetSuppressionInTransaction(db, {
+          const suppression = recordDispatchBudgetSuppressionInTransaction(db, {
             taskID: task.id,
             dispatchLineageID: authority.dispatch_lineage_id,
             dispatchID: authority.dispatch_id,
@@ -2245,8 +2280,18 @@ export async function dispatchTaskLoop(input: DispatchTaskLoopInput): Promise<Di
             budgetArtifactID,
             now: Date.now(),
           })
+          if (suppression.created) {
+            const latest = latestTaskIngressInTransaction(db, task.id)!
+            settleIdleTaskInTransaction(db, {
+              taskID: task.id,
+              ingressID: latest.id,
+              dispositionID: suppression.id,
+              now: Date.now(),
+            })
+          }
         }
-        log.warn("suppressed an infrastructure-failure wake; epoch retry budget is spent", {
+        log.warn("suppressed an infrastructure-failure wake; request retry budget is spent", {
+          roundID,
           taskID: task.id,
           epoch,
           suppressedInfrastructureFactID: event.dispatchInfrastructureFailure.infrastructureFactID,

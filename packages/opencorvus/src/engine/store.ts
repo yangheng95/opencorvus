@@ -1089,7 +1089,7 @@ export function projectGoalCounts(projectID: string) {
 }
 
 export function listRecoverableTaskIDs(input?: { projectID?: string }): string[] {
-  return Database.use((db) => {
+  return Database.readSnapshot((db) => {
     const rows = db
       .select({ id: EngineTaskTable.id })
       .from(EngineTaskTable)

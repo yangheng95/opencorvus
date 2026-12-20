@@ -1,16 +1,17 @@
+import { TaskActivityStatus } from "@/engine/model"
 import z from "zod"
 import { listMissionTasks, listTaskRows, pendingInteractionCounts } from "@/engine/store"
 import {
   MissionStatusSnapshot,
-  TaskActivityState,
   missionStatusSnapshot,
   taskStatusDetailFromBoard,
 } from "@/status/task-status-snapshot"
-import { compileBoard } from "@/workbench/board"
+import { readTaskStatusFacts } from "@/workbench/board"
 import { SessionStatus } from "@/session"
 import { MissionID, MissionPendingPrompt, ProductPillarSchema } from "./schema"
 import { missionPendingPrompt, type MissionSession } from "./session"
-import { MissionBoardLane, missionBoardProjection } from "./board"
+import { Database } from "@/storage/db"
+import { currentMissionOutcome, MissionBoardLane, missionBoardProjection } from "./board"
 import { MissionOutcomeFact } from "./completion"
 
 const MissionTaskProjection = z.object({
@@ -18,7 +19,7 @@ const MissionTaskProjection = z.object({
   title: z.string(),
   description: z.string(),
   cancellationStatus: z.enum(["none", "cancelling"]),
-  activityStatus: TaskActivityState,
+  activityStatus: TaskActivityStatus,
   priority: z.enum(["critical", "high", "normal", "low"]),
   source: z.string(),
   productPillar: ProductPillarSchema,
@@ -123,17 +124,19 @@ export function missionRecord(session: MissionSession): MissionRecordValue {
 }
 
 export function missionStatusRecord(session: MissionSession): z.infer<typeof MissionStatusSnapshot> {
-  const tasks = listTaskRows(
-    listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
-  ).map(({ task }) => taskStatusDetailFromBoard(compileBoard({ taskID: task.id })))
-  return missionStatusSnapshot({
-    missionID: session.missionID,
-    sessionID: session.id,
-    title: session.title,
-    directory: session.directory,
-    productPillar: session.productPillar,
-    missionActivity: SessionStatus.isActive(session.id) ? "running" : "inactive",
-    outcome: missionRecord(session).outcome,
-    tasks,
+  return Database.readSnapshot(() => {
+    const tasks = listTaskRows(
+      listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
+    ).map(({ task, directory }) => taskStatusDetailFromBoard(readTaskStatusFacts(task, directory)))
+    return missionStatusSnapshot({
+      missionID: session.missionID,
+      sessionID: session.id,
+      title: session.title,
+      directory: session.directory,
+      productPillar: session.productPillar,
+      missionActivity: SessionStatus.isActive(session.id) ? "running" : "inactive",
+      outcome: currentMissionOutcome(session),
+      tasks,
+    })
   })
 }

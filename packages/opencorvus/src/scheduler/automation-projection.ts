@@ -10,7 +10,7 @@ import {
   AutomationTable,
 } from "./automation.sql"
 import { Recurrence } from "./recurrence"
-import { createHash } from "node:crypto"
+import { deterministicAutomationID } from "./automation-identity"
 import { assertSchedulerMissionReservationInTransaction } from "./mission-reservation"
 
 export function latestAutomationDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
@@ -108,10 +108,6 @@ export type AutomationRunRow = typeof AutomationRunTable.$inferSelect & {
   retry_at: number | null
 }
 
-function deterministicRunSessionID(runID: string): string {
-  return `ses_automation_${createHash("sha256").update(runID).digest("hex").slice(0, 32)}`
-}
-
 type RunProgress = Pick<AutomationRunRow, "outcome" | "completed_at" | "error" | "retry_at">
 type AttemptProgress = Pick<AutomationFrontierAttemptFact, "started_at" | "outcome" | "error" | "retry_at" | "time_created">
 
@@ -179,7 +175,7 @@ export function projectAutomationRunInTransaction(
   const projectID = row.target_project_id ?? definition.projectID
   const sessionID =
     definition.sessionID ??
-    (definition.kind === "recurring" && targetScope !== "session" ? deterministicRunSessionID(row.id) : null)
+    (definition.kind === "recurring" && targetScope !== "session" ? deterministicAutomationID("ses", row.id) : null)
   if (definition.sessionID) {
     const reservation = assertSchedulerMissionReservationInTransaction(db, definition.sessionID, row)
     if (
@@ -321,8 +317,7 @@ function reduceAutomationFireFailureCount(input: {
   return input.attemptFailureCount + Math.max(0, ...input.memberFailureCounts)
 }
 
-function projectedFailureCount(db: Database.TxOrDb, fire: AutomationFireProjection | undefined) {
-  if (!fire) return 0
+function projectedFailureCount(db: Database.TxOrDb, fire: DefinitionFire) {
   // Count stored member failures only. A projected admission failure already
   // contributes once through the physical attempt, regardless of project count.
   const failures = db
@@ -445,7 +440,7 @@ function pendingState(fire?: AutomationFireReducedState): AutomationRow["pending
 
 // The latest physical attempt can exhaust admission before it reserves
 // targets again. Earlier Run retry receipts cannot reopen such a Fire.
-function pendingFireCondition(fireID: ReturnType<typeof sql>) {
+function pendingFireCondition(fireID: ReturnType<typeof sql>, origin: ReturnType<typeof sql>) {
   return sql`(
     (
       SELECT receipt.outcome
@@ -457,7 +452,7 @@ function pendingFireCondition(fireID: ReturnType<typeof sql>) {
     AND (
       (
         NOT EXISTS (SELECT 1 FROM automation_run AS run WHERE run.fire_id=${fireID})
-        AND EXISTS (SELECT 1 FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${fireID})
+        AND (${origin}='manual_tool' OR EXISTS (SELECT 1 FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${fireID}))
       )
       OR EXISTS (
         SELECT 1
@@ -472,6 +467,65 @@ function pendingFireCondition(fireID: ReturnType<typeof sql>) {
       )
     )
   )`
+}
+
+type DefinitionFire = AutomationFireReducedState & {
+  id: string
+  automationRevisionID: string
+  scheduledDueAt: number
+}
+
+function reduceAutomationDefinition(
+  row: typeof AutomationTable.$inferSelect,
+  latest: DefinitionFire | undefined,
+  pending: DefinitionFire | undefined,
+  scheduledDueAt: number | undefined,
+  lease: Pick<AutomationLeaseFrontier, "expires_at" | "owner_occurrence_id"> | undefined,
+  attemptID: string | undefined,
+  failureCount: (fire: DefinitionFire) => number,
+): AutomationRow {
+  if (pending && pending.automationRevisionID !== row.id) {
+    throw new Error(`Automation ${row.definition_id} pending fire ${pending.id} belongs to another definition revision`)
+  }
+  const budget = pending ?? latest
+  return {
+    ...row,
+    id: row.definition_id,
+    revision_id: row.id,
+    last_run: latest?.startedAt ?? null,
+    failure_count: budget ? failureCount(budget) : 0,
+    last_error: latest?.error ?? null,
+    lease_until: lease?.expires_at ?? 0,
+    lease_owner: lease?.owner_occurrence_id ?? null,
+    next_run: pending
+      ? (pending.retryAt ?? pending.scheduledDueAt)
+      : row.kind === "delay"
+        ? (row.due_at ?? row.time_created)
+        : (scheduledDueAt ?? Recurrence.nextRun(row.recurrence!, Math.max(row.time_created, latest?.completedAt ?? 0))),
+    pending_fire_id: pending?.id ?? null,
+    pending_state: pendingState(pending),
+    scheduled_due_at: pending?.scheduledDueAt ?? scheduledDueAt ?? null,
+    attempt_id: attemptID ?? null,
+    attempt_ordinal: pending?.attemptCount ?? 0,
+  }
+}
+
+function projectDefinition(
+  db: Database.TxOrDb,
+  row: typeof AutomationTable.$inferSelect,
+  latest: AutomationFireProjection | undefined,
+  pending: AutomationFireProjection | undefined,
+  scheduledDueAt: number | undefined,
+) {
+  const attempt = pending && db.select({ id: AutomationFireAttemptTable.id })
+    .from(AutomationFireAttemptTable)
+    .where(eq(AutomationFireAttemptTable.fire_id, pending.id))
+    .orderBy(desc(AutomationFireAttemptTable.ordinal))
+    .limit(1).get()
+  return reduceAutomationDefinition(
+    row, latest, pending, scheduledDueAt, currentControlLeaseInTransaction(db, "automation", row.definition_id),
+    attempt?.id, (fire) => projectedFailureCount(db, fire),
+  )
 }
 
 export function projectAutomationInTransaction(
@@ -509,47 +563,12 @@ export function projectAutomationInTransaction(
   const currentScheduledFire = fires
     .filter((fire) => fire.origin === "scheduled" && fire.automationRevisionID === row.id && fire.state === "scheduled")
     .at(-1)
-  const pendingFires = fires.filter((fire) => fire.state === "running" || fire.state === "retry_wait")
+  const pendingFires = fires.filter((fire) => fire.state === "running" || fire.state === "retry_wait" ||
+    (fire.origin === "manual_tool" && fire.state === "scheduled"))
   if (pendingFires.length > 1) {
     throw new Error(`Automation ${row.definition_id} has multiple unsettled logical fires`)
   }
-  const pendingFire = pendingFires[0]
-  if (pendingFire && pendingFire.runs.some((member) => member.automation_revision_id !== row.id)) {
-    throw new Error(
-      `Automation ${row.definition_id} pending fire ${pendingFire.id} belongs to another definition revision`,
-    )
-  }
-  const failureCount = projectedFailureCount(db, latestFire)
-  const lease = currentControlLeaseInTransaction(db, "automation", row.definition_id)
-  const nextRun = pendingFire
-    ? (pendingFire.retryAt ?? pendingFire.scheduledDueAt)
-    : row.kind === "delay"
-      ? (row.due_at ?? row.time_created)
-      : (currentScheduledFire?.scheduledDueAt ??
-        Recurrence.nextRun(row.recurrence!, Math.max(row.time_created, latestFire?.completedAt ?? 0)))
-  return {
-    ...row,
-    id: row.definition_id,
-    revision_id: row.id,
-    last_run: latestFire?.startedAt ?? null,
-    failure_count: failureCount,
-    last_error: latestFire?.error ?? null,
-    lease_until: lease?.expires_at ?? 0,
-    lease_owner: lease?.owner_occurrence_id ?? null,
-    next_run: nextRun,
-    pending_fire_id: pendingFire?.id ?? null,
-    pending_state: pendingState(pendingFire),
-    scheduled_due_at: pendingFire?.scheduledDueAt ?? currentScheduledFire?.scheduledDueAt ?? null,
-    attempt_id: pendingFire
-      ? (db
-          .select({ id: AutomationFireAttemptTable.id })
-          .from(AutomationFireAttemptTable)
-          .where(eq(AutomationFireAttemptTable.fire_id, pendingFire.id))
-          .orderBy(desc(AutomationFireAttemptTable.ordinal))
-          .get()?.id ?? null)
-      : null,
-    attempt_ordinal: pendingFire?.attemptCount ?? 0,
-  }
+  return projectDefinition(db, row, latestFire, pendingFires[0], currentScheduledFire?.scheduledDueAt)
 }
 
 /**
@@ -588,7 +607,7 @@ export function projectAutomationFrontierInTransaction(
     .where(
       and(
         eq(AutomationFireTable.automation_revision_id, row.id),
-        pendingFireCondition(sql`${AutomationFireTable.id}`),
+        pendingFireCondition(sql`${AutomationFireTable.id}`, sql`${AutomationFireTable.origin}`),
       ),
     )
     .orderBy(
@@ -599,11 +618,6 @@ export function projectAutomationFrontierInTransaction(
     .limit(1)
     .get()?.fire
   const pending = pendingFire ? projectAutomationFireInTransaction(db, pendingFire) : undefined
-  if (pendingFire && pendingFire.automation_revision_id !== row.id) {
-    throw new Error(
-      `Automation ${row.definition_id} pending fire ${pendingFire.id} belongs to another definition revision`,
-    )
-  }
   const scheduledFire = db
     .select({ fire: AutomationFireTable })
     .from(AutomationFireTable)
@@ -622,43 +636,7 @@ export function projectAutomationFrontierInTransaction(
     )
     .limit(1)
     .get()?.fire
-  const scheduled = scheduledFire
-    ? latest?.id === scheduledFire.id
-      ? latest
-      : projectAutomationFireInTransaction(db, scheduledFire)
-    : undefined
-  const lease = currentControlLeaseInTransaction(db, "automation", row.definition_id)
-  const nextRun = pending
-    ? (pending.retryAt ?? pending.scheduledDueAt)
-    : row.kind === "delay"
-      ? (row.due_at ?? row.time_created)
-      : (scheduled?.scheduledDueAt ??
-        Recurrence.nextRun(row.recurrence!, Math.max(row.time_created, latest?.completedAt ?? 0)))
-  const attempt = pendingFire
-    ? db
-        .select({ id: AutomationFireAttemptTable.id, ordinal: AutomationFireAttemptTable.ordinal })
-        .from(AutomationFireAttemptTable)
-        .where(eq(AutomationFireAttemptTable.fire_id, pendingFire.id))
-        .orderBy(desc(AutomationFireAttemptTable.ordinal), desc(AutomationFireAttemptTable.id))
-        .limit(1)
-        .get()
-    : undefined
-  return {
-    ...row,
-    id: row.definition_id,
-    revision_id: row.id,
-    last_run: latest?.startedAt ?? null,
-    failure_count: projectedFailureCount(db, latest),
-    last_error: latest?.error ?? null,
-    lease_until: lease?.expires_at ?? 0,
-    lease_owner: lease?.owner_occurrence_id ?? null,
-    next_run: nextRun,
-    pending_fire_id: pending?.id ?? null,
-    pending_state: pendingState(pending),
-    scheduled_due_at: pending?.scheduledDueAt ?? scheduled?.scheduledDueAt ?? null,
-    attempt_id: attempt?.id ?? null,
-    attempt_ordinal: attempt?.ordinal ?? 0,
-  }
+  return projectDefinition(db, row, latest, pending, scheduledFire?.scheduled_due_at)
 }
 
 const AUTOMATION_FRONTIER_PAGE_SIZE = 64
@@ -765,7 +743,7 @@ function automationFrontierFireFactsInTransaction(
       SELECT candidate.id
       FROM automation_fire AS candidate
       WHERE candidate.automation_revision_id=requested.revision_id
-        AND ${pendingFireCondition(sql`candidate.id`)}
+        AND ${pendingFireCondition(sql`candidate.id`, sql`candidate.origin`)}
       ORDER BY candidate.scheduled_due_at DESC,candidate.time_created DESC,candidate.id DESC
       LIMIT 1
     )
@@ -1055,40 +1033,21 @@ export function automationFrontierEntriesForDefinitionsInTransaction(
       const latest = role?.latest ? states.get(role.latest) : undefined
       const boundary = role?.boundary ? states.get(role.boundary) : undefined
       const pending = role?.pending ? states.get(role.pending) : undefined
-      if (pending && pending.fire.automation_revision_id !== row.id) {
-        throw new Error(
-          `Automation ${row.definition_id} pending fire ${pending.fire.id} belongs to another definition revision`,
-        )
-      }
-      const lease = leases.get(row.definition_id)
-      const nextRun = pending
-        ? (pending.reduced.retryAt ?? pending.fire.scheduled_due_at)
-        : row.kind === "delay"
-          ? (row.due_at ?? row.time_created)
-          : (boundary?.fire.scheduled_due_at ??
-            Recurrence.nextRun(row.recurrence!, Math.max(row.time_created, latest?.reduced.completedAt ?? 0)))
-      const projected: AutomationRow = {
-        ...row,
-        id: row.definition_id,
-        revision_id: row.id,
-        last_run: latest?.reduced.startedAt ?? null,
-        failure_count: latest
-          ? reduceAutomationFireFailureCount({
-              state: latest.reduced.state,
-              attemptFailureCount: latest.reduced.attemptFailureCount,
-              memberFailureCounts: [latest.reservedTargetFailures],
-            })
-          : 0,
-        last_error: latest?.reduced.error ?? null,
-        lease_until: lease?.expires_at ?? 0,
-        lease_owner: lease?.owner_occurrence_id ?? null,
-        next_run: nextRun,
-        pending_fire_id: pending?.fire.id ?? null,
-        pending_state: pendingState(pending?.reduced),
-        scheduled_due_at: pending?.fire.scheduled_due_at ?? boundary?.fire.scheduled_due_at ?? null,
-        attempt_id: pending?.latestAttempt?.id ?? null,
-        attempt_ordinal: pending?.latestAttempt?.ordinal ?? 0,
-      }
+      const project = (value: typeof pending) => value && ({
+        ...value.reduced,
+        id: value.fire.id,
+        automationRevisionID: value.fire.automation_revision_id,
+        scheduledDueAt: value.fire.scheduled_due_at,
+      })
+      const projected = reduceAutomationDefinition(
+        row, project(latest), project(pending), boundary?.fire.scheduled_due_at, leases.get(row.definition_id),
+        pending?.latestAttempt?.id,
+        (fire) => reduceAutomationFireFailureCount({
+          state: fire.state,
+          attemptFailureCount: fire.attemptFailureCount,
+          memberFailureCounts: [states.get(fire.id)!.reservedTargetFailures],
+        }),
+      )
       result.push({ row: projected, lease: leases.get(row.definition_id) })
     }
   }

@@ -6,7 +6,7 @@ import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from
 import { recordTaskInfrastructureError } from "@/engine/persist"
 import {
   dispatchTaskLoop,
-  TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
+  TASK_INFRASTRUCTURE_INGRESS_BUDGET,
   TestHooks as TaskControlTestHooks,
 } from "@/engine/task-root-ingress-delivery"
 import { Identifier } from "@/id/id"
@@ -32,7 +32,7 @@ function seedTask(rootSessionID: string) {
         source: "test",
         product_pillar: "code",
         title: "Infrastructure retry budget",
-        request: "Bound the infrastructure-failure retry loop within one epoch",
+        request: "Bound the infrastructure-failure retry loop within one request",
         time_created: now,
       })
       .run()
@@ -92,7 +92,7 @@ function counts(taskID: string) {
 }
 
 describe("infrastructure-failure retry budget", () => {
-  test("stops minting retry wakes once the epoch budget is spent", async () => {
+  test("stops minting retry wakes once the request budget is spent", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -102,7 +102,7 @@ describe("infrastructure-failure retry budget", () => {
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
 
         const results: string[] = []
-        for (let attempt = 0; attempt < TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET + 2; attempt += 1) {
+        for (let attempt = 0; attempt < TASK_INFRASTRUCTURE_INGRESS_BUDGET + 2; attempt += 1) {
           const worker = await Session.create({
             kind: "delegated-worker",
             parentID: root.id,
@@ -116,12 +116,12 @@ describe("infrastructure-failure retry budget", () => {
           accepted: results.filter((result) => result === "accepted").length,
           suppressed: results.filter((result) => result === "suppressed_budget_exhausted").length,
           ingresses: observed.ingresses,
-          // One surface per epoch, however many failures follow.
+          // One surface per request, however many failures follow.
           budgetSurfaces: observed.budgetSurfaces,
         }).toEqual({
-          accepted: TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
+          accepted: TASK_INFRASTRUCTURE_INGRESS_BUDGET,
           suppressed: 2,
-          ingresses: TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
+          ingresses: TASK_INFRASTRUCTURE_INGRESS_BUDGET,
           budgetSurfaces: 1,
         })
       },
@@ -166,7 +166,7 @@ describe("infrastructure-failure retry budget", () => {
         }
 
         const results: string[] = []
-        for (let attempt = 0; attempt < TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET + 2; attempt += 1) {
+        for (let attempt = 0; attempt < TASK_INFRASTRUCTURE_INGRESS_BUDGET + 2; attempt += 1) {
           results.push(await dispatchTaskLoop({ taskID, event }))
         }
 

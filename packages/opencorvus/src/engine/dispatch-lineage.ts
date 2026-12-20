@@ -24,7 +24,8 @@ import type { DispatchOccurrenceAuthority } from "./dispatch-occurrence-authorit
 import { taskCancellationAuthorityExecutionErrorInTransaction } from "./cancellation-projection"
 import {
   currentTaskIngressEpochInTransaction,
-  factSupersededByTaskStopWaveInTransaction,
+  coordinationStoppedInTransaction,
+  dispatchCoveredByStop,
 } from "./task-stop-fence"
 import { assertProcessLivenessOwnerInTransaction, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
 import {
@@ -190,7 +191,7 @@ function assertCoordinationDispatchAdmissionInTransaction(
 ): void {
   if (!input.actionID) return
   const actionRow = db
-    .select({ payload: EngineArtifactTable.payload, timeCreated: EngineArtifactTable.time_created })
+    .select({ payload: EngineArtifactTable.payload })
     .from(EngineArtifactTable)
     .where(
       and(
@@ -225,7 +226,8 @@ function assertCoordinationDispatchAdmissionInTransaction(
     !actionRow ||
     action?.action !== "redispatch_worker" ||
     action.execution_epoch !== currentTaskIngressEpochInTransaction(db, input.taskID) ||
-    factSupersededByTaskStopWaveInTransaction(db, input.taskID, actionRow.timeCreated) ||
+    typeof action.request_id !== "string" ||
+    coordinationStoppedInTransaction(db, input.taskID, action.request_id) ||
     terminalOutcome ||
     action.target_session_id !== input.childSessionID ||
     action.target_agent !== input.targetAgentID
@@ -641,6 +643,59 @@ export function findDispatchLineageByCollectionMember(input: {
   })
 }
 
+function dispatchPreparationFinished(db: Database.TxOrDb, lineage: DispatchLineageRow) {
+  const acceptedDescriptor = db
+    .select({ id: WorkerTurnDescriptorTable.id })
+    .from(WorkerTurnDescriptorTable)
+    .where(
+      and(
+        eq(WorkerTurnDescriptorTable.session_id, lineage.payload.child_session_id),
+        sql`json_extract(${WorkerTurnDescriptorTable.payload}, '$.dispatchTurn.current_dispatch_id') = ${lineage.dispatchID}`,
+      ),
+    )
+    .get()
+  const terminalSettlement = db
+    .select({ id: EngineArtifactTable.id })
+    .from(EngineArtifactTable)
+    .where(
+      and(
+        eq(EngineArtifactTable.task_id, lineage.taskID),
+        eq(EngineArtifactTable.kind, "dispatch_settlement"),
+        sql`json_extract(${EngineArtifactTable.payload}, '$.dispatch_id') = ${lineage.dispatchID}`,
+      ),
+    )
+    .get()
+  return Boolean(acceptedDescriptor || terminalSettlement)
+}
+
+function acquireDispatchPreparation(
+  db: Database.TxOrDb, lineage: DispatchLineageRow, ownerProcessOccurrenceID: string, now: number,
+  supersedeLeaseID?: string,
+) {
+  const covered = dispatchCoveredByStop(sql`${lineage.taskID}`, sql`${lineage.payload.orchestrator_message_id}`)
+  if (db.get<{ stopped: number }>(sql`SELECT ${covered} AS stopped`)?.stopped) {
+    throw new ControlLeaseFenceLostError(`Dispatch ${lineage.dispatchID} creator ingress was stopped`)
+  }
+  return acquireControlLeaseInTransaction(db, {
+    supersedeLeaseID,
+    target: "dispatch_admission",
+    targetID: lineage.artifactID,
+    ownerOccurrenceID: ownerProcessOccurrenceID,
+    now,
+    leaseMilliseconds: dispatchAdmissionLeaseMilliseconds,
+  })
+}
+
+/** Called under the same writer as the recovery settlement. An accepted
+ * descriptor or live preparation lease always wins over recovery. */
+export function reclaimDispatchPreparationInTransaction(
+  db: Database.TxOrDb, lineage: DispatchLineageRow, deadLeaseID?: string,
+) {
+  if (dispatchPreparationFinished(db, lineage)) return
+  const claim = acquireDispatchPreparation(db, lineage, currentRuntimeOccurrenceID(), Date.now(), deadLeaseID)
+  if (claim.acquired) return dispatchAdmissionOwner(lineage.artifactID, claim.lease)
+}
+
 function dispatchLineageMatchesClaim(input: {
   lineage: DispatchLineageRow
   origin: DispatchLineageOrigin
@@ -723,28 +778,7 @@ export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; chi
       }
       lineage = winner
     }
-    const acceptedDescriptor = db
-      .select({ id: WorkerTurnDescriptorTable.id })
-      .from(WorkerTurnDescriptorTable)
-      .where(
-        and(
-          eq(WorkerTurnDescriptorTable.session_id, lineage.payload.child_session_id),
-          sql`json_extract(${WorkerTurnDescriptorTable.payload}, '$.dispatchTurn.current_dispatch_id') = ${lineage.dispatchID}`,
-        ),
-      )
-      .get()
-    const terminalSettlement = db
-      .select({ id: EngineArtifactTable.id })
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, lineage.taskID),
-          eq(EngineArtifactTable.kind, "dispatch_settlement"),
-          sql`json_extract(${EngineArtifactTable.payload}, '$.dispatch_id') = ${lineage.dispatchID}`,
-        ),
-      )
-      .get()
-    if (acceptedDescriptor || terminalSettlement) {
+    if (dispatchPreparationFinished(db, lineage)) {
       const current = currentControlLeaseInTransaction(db, "dispatch_admission", lineage.artifactID)
       return {
         lineage,
@@ -758,13 +792,7 @@ export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; chi
       childSessionID: input.childSessionID,
       targetAgentID: input.origin.targetAgentID,
     })
-    const acquisition = acquireControlLeaseInTransaction(db, {
-      target: "dispatch_admission",
-      targetID: lineage.artifactID,
-      ownerOccurrenceID: ownerProcessOccurrenceID,
-      now,
-      leaseMilliseconds: dispatchAdmissionLeaseMilliseconds,
-    })
+    const acquisition = acquireDispatchPreparation(db, lineage, ownerProcessOccurrenceID, now)
     return {
       lineage,
       createdNow,

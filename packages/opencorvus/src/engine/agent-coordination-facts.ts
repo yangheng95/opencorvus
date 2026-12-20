@@ -282,6 +282,7 @@ export function reduceAgentCoordinationActionFacts(input: {
   action: AgentCoordinationActionFact
   outcomes: readonly AgentCoordinationActionOutcomeFact[]
   currentExecutionEpoch: number
+  superseded?: boolean
 }): AgentCoordinationActionProjection {
   const ordered = input.outcomes.toSorted(factOrder)
   if (ordered.length > 1) throw new Error(`Coordination action ${input.action.action_id} has multiple terminal outcomes`)
@@ -290,7 +291,7 @@ export function reduceAgentCoordinationActionFacts(input: {
     ? terminalOutcome.status === "completed"
       ? "completed"
       : "failed"
-    : input.action.execution_epoch === input.currentExecutionEpoch
+    : !input.superseded && input.action.execution_epoch === input.currentExecutionEpoch
       ? "pending"
       : "superseded"
   return {
@@ -306,6 +307,7 @@ export function reduceAgentCoordinationFacts(input: {
   actions: readonly AgentCoordinationActionFact[]
   outcomes: readonly AgentCoordinationActionOutcomeFact[]
   currentExecutionEpoch: number
+  superseded?: boolean
 }): AgentCoordinationProjection {
   const responses = new Map<string, AgentCoordinationResponseFact>()
   const actions = new Map(input.actions.map((action) => [action.response_id, action]))
@@ -335,7 +337,7 @@ export function reduceAgentCoordinationFacts(input: {
     const response = responses.get(frontierID)
     if (!response) {
       return {
-        status: input.request.execution_epoch === input.currentExecutionEpoch ? "pending" : "superseded",
+        status: !input.superseded && input.request.execution_epoch === input.currentExecutionEpoch ? "pending" : "superseded",
         frontierID,
         previousFailedOutcomeID,
         lastFailedResponse,
@@ -352,6 +354,7 @@ export function reduceAgentCoordinationFacts(input: {
       action,
       outcomes: outcomes.get(action.action_id) ?? [],
       currentExecutionEpoch: input.currentExecutionEpoch,
+      superseded: input.superseded,
     })
     const terminalOutcome = actionProjection.terminalOutcome
     if (actionProjection.status === "pending" || actionProjection.status === "superseded") {

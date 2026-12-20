@@ -53,7 +53,6 @@ import { createSchedulerExecutionInactivityFence } from "./execution-inactivity"
 import type { SchedulerExecutionInactivityFence } from "./execution-inactivity"
 import { Log } from "@/util/log"
 import { Instance } from "@/project/instance"
-import { createInstanceState } from "@/project/instance-state"
 import { Identifier } from "@/id/id"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Worktree } from "@/worktree"
@@ -354,13 +353,6 @@ export namespace AutomationService {
     | { kind: "http"; requestID: string }
     | { kind: "tool"; causation: ScheduleToolCausation }
 
-  const state = createInstanceState(
-    () => ({
-      running: false,
-    }),
-    async () => undefined,
-    "automation-service",
-  )
   let globalRunning = false
   let wakeActivePoll: (() => void) | undefined
 
@@ -504,14 +496,6 @@ export namespace AutomationService {
         .all()
         .map((fire) => fireHistoryView(projectAutomationFireInTransaction(db, fire))),
     )
-  }
-
-  function fireHistoryForID(fireID: string): AutomationFireHistoryView {
-    return Database.use((db) => {
-      const fire = db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, fireID)).get()
-      if (!fire) throw new NotFoundError({ message: `Automation fire not found: ${fireID}` })
-      return fireHistoryView(projectAutomationFireInTransaction(db, fire))
-    })
   }
 
   function fireHistoryView(fire: AutomationFireProjection): AutomationFireHistoryView {
@@ -979,15 +963,16 @@ export namespace AutomationService {
     return runs
   }
 
-  export async function runNow(id: string, requestID?: string): Promise<AutomationRunView[]> {
+  export async function runNow(id: string, requestID?: string, signal?: AbortSignal): Promise<AutomationRunView[]> {
     const fireID = manualApiFireID(id, requestID)
     const replay = manualApiRunReceipt(id, fireID)
     if (replay) return replay
-    const release = await acquireExecutionPermit()
+    const release = await acquireExecutionPermit(signal)
     let handedOff = false
     try {
+      signal?.throwIfAborted()
       return await runNowWithExecutor(id, (job, owner, now) => {
-        const execution = executeWithRuntimeSettlement(job, owner, now, execute, undefined, release)
+        const execution = executeWithRuntimeSettlement(job, owner, now, execute, signal, release)
         handedOff = true
         return execution
       }, fireID)
@@ -999,34 +984,18 @@ export namespace AutomationService {
   export async function runNowFromTool(
     id: string,
     causation: ScheduleToolCausation,
+    signal?: AbortSignal,
   ): Promise<AutomationFireHistoryView> {
-    const release = await acquireExecutionPermit()
-    let handedOff = false
-    try {
-      const result = await runNowFromToolWithPermit(id, causation, release, () => {
-        handedOff = true
-      })
-      return result
-    } finally {
-      if (!handedOff) release()
-    }
-  }
-
-  async function runNowFromToolWithPermit(
-    id: string,
-    causation: ScheduleToolCausation,
-    capacityRelease: () => void,
-    handOffCapacity: () => void,
-  ): Promise<AutomationFireHistoryView> {
+    signal?.throwIfAborted()
     const now = claimClockForTest?.() ?? Date.now()
     const fireID = Identifier.deterministic(
       "automation",
       `automation-manual-fire-v1\0${causation.occurrence.toolPartID}`,
     )
-    const owner = `manual-tool:${process.pid}:${causation.occurrence.toolPartID}`
     const retry = Symbol("manual-automation-session-owner-observation-changed")
-    const reserved = (() => {
+    const receipt = (() => {
       while (true) {
+        signal?.throwIfAborted()
         const observedDefinition = Database.use((db) => {
           const existing = db
             .select({ revisionID: AutomationFireTable.automation_revision_id })
@@ -1066,33 +1035,7 @@ export namespace AutomationService {
             ) {
               throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its manual run input")
             }
-            const projectedFire = projectAutomationFireInTransaction(db, existing)
-            const terminal = ["succeeded", "failed", "partial", "disposition"].includes(projectedFire.state)
-            if (terminal) return { fire: existing, terminal: true as const }
-            const activeExecutionResult = activeAutomationSessionExecutionInTransaction(db, definition, observedOwner)
-            if (!activeExecutionResult.stable) return retry
-            const activeExecution = activeExecutionResult.active
-            if (activeExecution) {
-              throw new AutomationRunningConflictError({
-                message: `Automation ${id} cannot run while session ${definition.session_id} is busy`,
-                automationID: id,
-              })
-            }
-            const acquired = acquireControlLeaseInTransaction(db, {
-              target: "automation",
-              targetID: id,
-              ownerOccurrenceID: owner,
-              now,
-              leaseMilliseconds: LEASE_MS,
-            })
-            if (!acquired.acquired) return { fire: existing, terminal: false as const, acquired: false as const }
-            publishAutomationFireFrontierInTransaction(db, {
-              definition,
-              fire: existing,
-              availableAt: acquired.lease.expires_at,
-            })
-            reserveAutomationFireAttemptInTransaction(db, { fireID: existing.id, owner, now })
-            return { fire: existing, terminal: false as const, acquired: true as const, definition }
+            return fireHistoryView(projectAutomationFireInTransaction(db, existing))
           }
           const definition = latestAutomationDefinitionInTransaction(db, id)
           if (definition?.id !== observedDefinition?.id) return retry
@@ -1115,14 +1058,8 @@ export namespace AutomationService {
               automationID: id,
             })
           }
-          const acquired = acquireControlLeaseInTransaction(db, {
-            target: "automation",
-            targetID: id,
-            ownerOccurrenceID: owner,
-            now,
-            leaseMilliseconds: LEASE_MS,
-          })
-          if (!acquired.acquired) {
+          const lease = currentControlLeaseInTransaction(db, "automation", id)
+          if (lease && lease.expires_at > now) {
             throw new AutomationRunningConflictError({
               message: `Automation ${id} manual Tool occurrence is owned by another runtime`,
               automationID: id,
@@ -1140,48 +1077,22 @@ export namespace AutomationService {
             })
             .run()
           const fire = db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, fireID)).get()!
-          publishAutomationFireFrontierInTransaction(db, {
-            definition,
-            fire,
-            availableAt: acquired.lease.expires_at,
-          })
-          reserveAutomationFireAttemptInTransaction(db, { fireID, owner, now })
-          return {
-            fire,
-            terminal: false as const,
-            acquired: true as const,
-            definition,
-          }
+          publishAutomationFireFrontierInTransaction(db, { definition, fire, availableAt: now })
+          publishAutomationExecutionChange(id)
+          return fireHistoryView(projectAutomationFireInTransaction(db, fire))
         })
         if (result === retry) continue
         return result
       }
     })()
-    if (reserved.terminal) return fireHistoryForID(fireID)
-    if (!reserved.acquired || !reserved.definition) {
-      throw new AutomationRunningConflictError({
-        message: `Automation ${id} manual Tool occurrence is owned by another runtime`,
-        automationID: id,
+    // Only the durable frontier owns delivery. A Tool may itself be holding the last permit.
+    const frontier = Database.use((db) => currentAutomationFireFrontierInTransaction(db, id))
+    if (frontier?.fire_id === fireID && frontier.available_at <= now) {
+      void executeDueFire(id, fireID, signal).catch((error) => {
+        if (!signal?.aborted) log.error("manual Tool Fire execution failed", { id, fireID, error })
       })
     }
-    const projected = Database.use((db) => projectAutomationInTransaction(db, reserved.definition!))
-    const job: AutomationRow = {
-      ...projected,
-      pending_fire_id: reserved.fire.id,
-      scheduled_due_at: reserved.fire.scheduled_due_at,
-      lease_owner: owner,
-      lease_until: now + LEASE_MS,
-    }
-    try {
-      const execution = executeWithRuntimeSettlement(job, owner, now, execute, undefined, capacityRelease)
-      handOffCapacity()
-      await execution
-    } catch (error) {
-      const fire = fireHistoryForID(fireID)
-      if (["succeeded", "failed", "partial", "disposition"].includes(fire.state)) return fire
-      throw error
-    }
-    return fireHistoryForID(fireID)
+    return receipt
   }
 
   async function runNowWithExecutor(
@@ -1330,11 +1241,19 @@ export namespace AutomationService {
   function assertPublicAutomation(id: string) {
     const row = Database.use((db) => latestAutomationDefinitionInTransaction(db, id))
     if (!row || row.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
-    if (!row) throw new NotFoundError({ message: `Automation not found: ${id}` })
     return Database.use((db) => projectAutomationInTransaction(db, row))
   }
 
+  export const globalModeError = "Global automation requires local execution mode"
+
+  export function validExecutionMode(input: { scope?: string; executionMode?: string }) {
+    return input.scope !== "global" || input.executionMode !== "worktree"
+  }
+
   async function assertPublicInput(input: CreateAutomationInput) {
+    if (!validExecutionMode({ scope: input.target.scope, executionMode: input.executionMode })) {
+      throw new z.ZodError([{ code: "custom", path: ["executionMode"], message: globalModeError }])
+    }
     if (!input.name.trim()) throw new Error("Automation name is required")
     if (!input.prompt.trim()) throw new Error("Automation prompt is required")
     Recurrence.parse(input.recurrence)
@@ -1577,30 +1496,33 @@ export namespace AutomationService {
         if (result.status === "rejected") firstFailure ??= result
       },
       run: async (candidate) => {
-        let release: (() => void) | undefined
-        let handedOff = false
         try {
-          release = await executionPermits.acquire(signal)
-          await afterExecutionPermitForTest?.()
-          signal?.throwIfAborted()
-          const claimNow = (claimClockForTest ?? Date.now)()
-          const owner = `${process.pid}:${claimNow}:${Identifier.ascending("call")}`
-          const job = claim(candidate.row.id, owner, claimNow, false, candidate.fireID ?? undefined)
-          if (!job) return
-          const execution = executeWithRuntimeSettlement(job, owner, claimNow, execute, signal, release)
-          handedOff = true
-          await execution.catch((error) => {
-            signal?.throwIfAborted()
-            return undefined
-          })
+          await executeDueFire(candidate.row.id, candidate.fireID, signal)
         } finally {
-          if (!handedOff) release?.()
           active--
           wake()
         }
       },
     })
     if (firstFailure) throw firstFailure.reason
+  }
+
+  async function executeDueFire(id: string, fireID: string, signal?: AbortSignal) {
+    const release = await acquireExecutionPermit(signal)
+    let handedOff = false
+    try {
+      await afterExecutionPermitForTest?.()
+      signal?.throwIfAborted()
+      const now = (claimClockForTest ?? Date.now)()
+      const owner = `${process.pid}:${now}:${Identifier.ascending("call")}`
+      const job = claim(id, owner, now, false, fireID)
+      if (!job) return
+      const execution = executeWithRuntimeSettlement(job, owner, now, execute, signal, release)
+      handedOff = true
+      await execution.catch(() => signal?.throwIfAborted())
+    } finally {
+      if (!handedOff) release()
+    }
   }
 
   function activeAutomationSessionExecutionInTransaction(

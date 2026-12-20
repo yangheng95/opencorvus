@@ -447,7 +447,21 @@ export async function projectGoalExecutionCandidates(): Promise<ContinuousGoalOw
   return candidates.map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
 }
 
-async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOwner[], signal: AbortSignal) {
+// The scan deadline covers admission only. Once activation completes, the
+// individual reply remains owned by its Session and the runtime lifecycle.
+export async function reconcileGoalInBatch(owner: GoalOwner, batch: AbortSignal, lifecycle: AbortSignal) {
+  batch.throwIfAborted()
+  const admission = new AbortController()
+  const cancel = () => admission.abort(batch.reason)
+  batch.addEventListener("abort", cancel, { once: true })
+  try {
+    return await reconcileContinuousGoal(owner, AbortSignal.any([admission.signal, lifecycle]))
+  } finally {
+    batch.removeEventListener("abort", cancel)
+  }
+}
+
+async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOwner[], signal: AbortSignal, lifecycle: AbortSignal) {
   const { candidates, uninitializedTaskRuntimeOwners } = await runWithIndependentProjectIdentity({
     directory,
     fn: () => projectGoalExecutionScan(owners),
@@ -461,7 +475,7 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
       fn: async () => {
         await Promise.allSettled(candidates.map(async ({ owner }) => {
           try {
-            await reconcileContinuousGoal(resolveGoalOwner(owner), signal)
+            await reconcileGoalInBatch(resolveGoalOwner(owner), signal, lifecycle)
           } catch (error) {
             if ((signal.aborted && error === signal.reason) || ContinuousGoalError.isInstance(error as Error)) return
             log.error("goal reconciliation failed", { owner, error: String(error) })
@@ -491,12 +505,12 @@ export function initializeContinuousGoals() {
     id: "continuous-goal.reconcile",
     interval: 1_000,
     runAtStart: false,
-    async run(signal) {
+    async run(signal, lifecycle) {
       const directories = Map.groupBy(goalRecoveryHints(), (hint) => hint.directory)
       await Promise.allSettled(
         [...directories].map(async ([directory, owners]) => {
           try {
-            await reconcileProjectGoals(directory, owners, signal)
+            await reconcileProjectGoals(directory, owners, signal, lifecycle)
           } catch (error) {
             if (signal.aborted && error === signal.reason) return
             log.error("goal project reconciliation failed", { directory, error: String(error) })

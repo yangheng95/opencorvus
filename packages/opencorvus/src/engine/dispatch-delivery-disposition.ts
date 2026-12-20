@@ -1,3 +1,6 @@
+import { projectToolPartInTransaction } from "@/session/tool-part-facts"
+import { rawToolResultOutput } from "@/session/tool-result-normalization"
+import { dispatchCoveredByStop } from "./task-stop-fence"
 import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { insertEngineArtifact } from "./artifact"
@@ -35,7 +38,6 @@ type DispatchRecoveryExecutionOccurrenceFact = {
   taskID: string
   executionEpoch: number
   currentEpoch: number | null
-  terminal: number
   boundaryRequested: number
   deleted: number
 }
@@ -83,7 +85,7 @@ export function recordDispatchBudgetSuppressionInTransaction(
     budgetArtifactID: string
     now: number
   },
-): string {
+) {
   const stable = {
     task_id: input.taskID,
     dispatch_lineage_id: input.dispatchLineageID,
@@ -110,7 +112,7 @@ export function recordDispatchBudgetSuppressionInTransaction(
     if (!isDeepStrictEqual(priorStable, stable)) {
       throw new Error(`Dispatch ${input.dispatchID} delivery disposition drift`)
     }
-    return existing.id
+    return { id: existing.id, created: false }
   }
   const artifactID = Identifier.deterministic(
     "artifact",
@@ -124,12 +126,13 @@ export function recordDispatchBudgetSuppressionInTransaction(
     payload: { ...stable, time_created: input.now },
     timeCreated: input.now,
   })
-  return artifactID
+  return { id: artifactID, created: true }
 }
 
 export type DispatchRecoveryFrontierCursor = {
   rowid: number
-  descriptorID: string
+  id: string
+  source: "descriptor" | "preparation"
   connectionEpoch: number
 }
 
@@ -676,7 +679,6 @@ function dispatchRecoveryExecutionOccurrenceQuery(
         ),
         1
       ) AS currentEpoch,
-      0 AS terminal,
       EXISTS (
         SELECT 1
         FROM protocol_event AS pending_stop
@@ -712,7 +714,7 @@ function dispatchRecoveryExecutionOccurrencesInTransaction(
 }
 
 /**
- * The sole bounded classifier for descriptor-backed recovery.
+ * Classify both write-ahead preparation and accepted worker delivery.
  *
  * A candidate must have one exact lineage in its creator Task execution epoch,
  * that epoch must still be the current active occurrence, and no terminal
@@ -831,8 +833,7 @@ export function dispatchRecoveryCandidatesInTransaction(
       !occurrence ||
       occurrence.deleted === 1 ||
       occurrence.currentEpoch !== lineage.payload.execution_epoch ||
-      occurrence.boundaryRequested === 1 ||
-      occurrence.terminal === 1
+      occurrence.boundaryRequested === 1
     ) {
       excluded.add(key)
     }
@@ -849,32 +850,42 @@ export function dispatchRecoveryCandidatesInTransaction(
           )})
           SELECT requested.task_id AS taskID, requested.dispatch_id AS dispatchID
           FROM requested
-          WHERE EXISTS (
-            SELECT 1
-            FROM message creator
-            JOIN engine_control_activation_lease activation
-              ON activation.id = json_extract(creator.data, '$.activationID')
-             AND activation.target = 'task_root_ingress'
-            JOIN engine_task_root_ingress ingress
-              ON ingress.id = activation.target_id
-            JOIN protocol_event settled_stop
-              ON settled_stop.aggregate_type = 'task'
-             AND settled_stop.aggregate_id = requested.task_id
-             AND settled_stop.type = 'task.stop.settled'
-            WHERE creator.id = requested.orchestrator_message_id
-              AND (
-                ingress.execution_epoch < json_extract(settled_stop.payload, '$.stopped_through_epoch')
-                OR (
-                  ingress.execution_epoch = json_extract(settled_stop.payload, '$.stopped_through_epoch')
-                  AND ingress.sequence <= json_extract(settled_stop.payload, '$.stopped_through_sequence')
-                )
-              )
-          )
+          WHERE ${dispatchCoveredByStop(sql`requested.task_id`, sql`requested.orchestrator_message_id`)}
         `)
   for (const row of stoppedLineageRows) {
     excluded.add(dispatchPairKey(row.taskID, row.dispatchID))
   }
-  return lineages.filter((lineage) => !excluded.has(dispatchPairKey(lineage.taskID, lineage.dispatchID)))
+  return lineages.filter((lineage) => !excluded.has(dispatchPairKey(lineage.taskID, lineage.dispatchID)) &&
+    !preparationDeliveredInTool(db, lineage))
+}
+
+// Before Worker acceptance the original Tool can return the final failure
+// directly. Only its exact immutable outcome discharges that obligation.
+function preparationDeliveredInTool(db: Database.TxOrDb, lineage: DispatchLineageRow) {
+  const payload = lineage.payload
+  const row = db.select({ payload: EngineArtifactTable.payload })
+    .from(EngineArtifactTable).where(and(
+      eq(EngineArtifactTable.task_id, lineage.taskID),
+      eq(EngineArtifactTable.kind, "dispatch_settlement"),
+      sql`json_extract(${EngineArtifactTable.payload}, '$.dispatch_id')=${lineage.dispatchID}`,
+      sql`json_extract(${EngineArtifactTable.payload}, '$.outcome.kind')='infrastructure_failure'`,
+      sql`json_extract(${EngineArtifactTable.payload}, '$.outcome.session_id') IS NULL`,
+    )).get()
+  if (!row) return false
+  const request = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, payload.tool_part_id)).get()
+  if (!request || request.message_id !== payload.orchestrator_message_id) return false
+  const part = projectToolPartInTransaction(db, request)
+  if (part?.state.status !== "completed" || part.callID !== payload.tool_call_id) return false
+  let result
+  try {
+    result = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
+  } catch {
+    return false
+  }
+  const outcome = payload.tool_name === "dispatch_agents"
+    ? result?.members?.[payload.collection_member_index!]?.outcome
+    : result
+  return isDeepStrictEqual(outcome, row.payload?.outcome)
 }
 
 export const DispatchDeliveryDispositionTestHooks = {
@@ -930,13 +941,49 @@ export function dispatchCollectionWakeCandidateMatchesInTransaction(
   )
 }
 
-/**
- * Descriptor-backed dispatches whose exact terminal delivery is still absent.
- *
- * Accepted delivery remains the existing Task-root ingress fact. The only new
- * fact considered here is the missing budget-suppression relationship; this
- * query does not materialize a second mutable delivery status.
- */
+/** Lineage is the first durable dispatch fact, including preparation
+ * crashes. Both project discovery and Task recovery page that same source. */
+function lineageSourcePageInTransaction(
+  db: Database.TxOrDb,
+  input: ({ taskID: string } | { projectID: string }) & { after?: number; limit: number },
+  preparingOnly: boolean,
+) {
+  const a = EngineArtifactTable
+  return db.select({
+    id: a.id,
+    rowid: sql<number>`rowid`,
+    taskID: a.task_id,
+    sessionID: sql<string>`json_extract(${a.payload}, '$.child_session_id')`,
+    dispatchID: sql<string>`json_extract(${a.payload}, '$.dispatch_id')`,
+  }).from(a).where(and(
+    eq(a.kind, "dispatch_lineage"),
+    preparingOnly ? sql`NOT EXISTS (
+      SELECT 1 FROM worker_turn_descriptor worker
+      WHERE worker.session_id=json_extract(${a.payload}, '$.child_session_id')
+        AND json_extract(worker.payload, '$.dispatchTurn.current_dispatch_id')=json_extract(${a.payload}, '$.dispatch_id')
+    )` : undefined,
+    "taskID" in input ? eq(a.task_id, input.taskID)
+      : sql`${a.task_id} IN (SELECT id FROM engine_task WHERE project_id=${input.projectID})`,
+    input.after === undefined ? undefined : gt(sql<number>`rowid`, input.after),
+  )).orderBy(asc(sql`rowid`)).limit(input.limit).all()
+}
+
+export function preparationPageInTransaction(db: Database.TxOrDb, input: Parameters<typeof lineageSourcePageInTransaction>[1]) {
+  return lineageSourcePageInTransaction(db, input, true)
+}
+
+export function taskHasDispatchObligationInTransaction(db: Database.TxOrDb, taskID: string) {
+  // A single cold snapshot can scan the union directly. The running driver
+  // separately follows descriptor commits after its lineage cursor has moved.
+  let after: number | undefined
+  while (true) {
+    const descriptors = lineageSourcePageInTransaction(db, { taskID, after, limit: MAX_DISPATCH_RECOVERY_PAGE_SIZE }, false)
+    if (dispatchRecoveryCandidatesInTransaction(db, { descriptors }).length) return true
+    if (descriptors.length < MAX_DISPATCH_RECOVERY_PAGE_SIZE) return false
+    after = descriptors.at(-1)!.rowid
+  }
+}
+
 export function unresolvedDispatchRecoveryPageInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -949,64 +996,38 @@ export function unresolvedDispatchRecoveryPageInTransaction(
     throw new Error(`Dispatch recovery frontier limit must be between 1 and ${MAX_DISPATCH_RECOVERY_PAGE_SIZE}`)
   }
   const connectionEpoch = Database.physicalConnectionEpoch()
-  const after =
-    input.after?.connectionEpoch === connectionEpoch &&
-    db
-      .select({ id: WorkerTurnDescriptorTable.id })
-      .from(WorkerTurnDescriptorTable)
-      .where(
-        and(
-          eq(WorkerTurnDescriptorTable.task_id, input.taskID),
-          eq(WorkerTurnDescriptorTable.id, input.after.descriptorID),
-          sql`rowid=${input.after.rowid}`,
-        ),
-      )
-      .get()
-      ? input.after
-      : undefined
-  // Accepted dispatch recovery begins at the descriptor commit, never at the
-  // earlier write-ahead lineage. Descriptor rowid is the process-local append
-  // order; durable-ID validation and the physical connection epoch discard it
-  // after retention, VACUUM, transfer or rebuild.
-  const descriptors = db
-    .select({
-      id: WorkerTurnDescriptorTable.id,
-      rowid: sql<number>`rowid`,
-      sessionID: WorkerTurnDescriptorTable.session_id,
-      dispatchID: sql<string>`json_extract(${WorkerTurnDescriptorTable.payload}, '$.dispatchTurn.current_dispatch_id')`,
-    })
-    .from(WorkerTurnDescriptorTable)
-    .where(
-      and(
-        eq(WorkerTurnDescriptorTable.task_id, input.taskID),
-        ...(after ? [gt(sql<number>`rowid`, after.rowid)] : []),
-      ),
-    )
-    .orderBy(asc(sql`rowid`))
-    .limit(input.limit)
-    .all()
-  const lineages = dispatchRecoveryCandidatesInTransaction(db, {
-    descriptors: descriptors.map((descriptor) => ({
-      taskID: input.taskID,
-      sessionID: descriptor.sessionID,
-      dispatchID: descriptor.dispatchID,
-    })),
+  const cursor = input.after
+  const source = cursor?.source === "preparation" ? EngineArtifactTable : WorkerTurnDescriptorTable
+  const after = cursor?.connectionEpoch === connectionEpoch && db.select({ id: source.id }).from(source)
+    .where(and(eq(source.task_id, input.taskID), eq(source.id, cursor.id), sql`rowid=${cursor.rowid}`)).get()
+    ? cursor : undefined
+  // A descriptor can commit after the lineage cursor passed its creator.
+  // Always preserve the independent physical append order of accepted Turns.
+  const worker = WorkerTurnDescriptorTable
+  const accepted = after?.source === "preparation" ? [] : db.select({
+    id: worker.id,
+    rowid: sql<number>`rowid`,
+    taskID: worker.task_id,
+    sessionID: worker.session_id,
+    dispatchID: sql<string>`json_extract(${worker.payload}, '$.dispatchTurn.current_dispatch_id')`,
+  }).from(worker).where(and(
+    eq(worker.task_id, input.taskID),
+    after ? gt(sql<number>`rowid`, after.rowid) : undefined,
+  )).orderBy(asc(sql`rowid`)).limit(input.limit).all()
+  const preparing = accepted.length === input.limit ? [] : preparationPageInTransaction(db, {
+    taskID: input.taskID,
+    after: after?.source === "preparation" ? after.rowid : undefined,
+    limit: input.limit - accepted.length,
   })
+  const descriptors = [...accepted, ...preparing]
   const last = descriptors.at(-1)
+  const next: DispatchRecoveryFrontierCursor | undefined = descriptors.length === input.limit && last
+    ? { rowid: last.rowid, id: last.id, source: preparing.length ? "preparation" : "descriptor", connectionEpoch }
+    : undefined
   return {
-    lineages,
-    lifecycleSettlements: settledDispatchLifecycleCandidatesInTransaction(
-      db,
-      descriptors.map((descriptor) => ({
-        taskID: input.taskID,
-        sessionID: descriptor.sessionID,
-        dispatchID: descriptor.dispatchID,
-      })),
-    ),
+    lineages: dispatchRecoveryCandidatesInTransaction(db, { descriptors }),
+    lifecycleSettlements: settledDispatchLifecycleCandidatesInTransaction(db, accepted),
     scannedCount: descriptors.length,
-    next:
-      descriptors.length === input.limit && last
-        ? { rowid: last.rowid, descriptorID: last.id, connectionEpoch }
-        : undefined,
+    next,
   }
 }

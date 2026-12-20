@@ -128,22 +128,13 @@ export function compileConversationBoard(taskID: string, sessions: readonly Conv
   return { board, executionProjection }
 }
 
-function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSessionLedgerRow[], purpose: "control" | "conversation") {
-  const task = findTask(taskID)
-  if (!task) throw new Error(`Task not found: ${taskID}`)
-  const directory = taskDirectory(task)
-  const lastSequence = latestTaskProtocolSequence(task.id)
+function readTaskFacts(
+  task: TaskRow,
+  directory: string,
+  agentSessions: readonly ConversationAgentSessionLedgerRow[],
+  purpose: "control" | "conversation",
+) {
   const goals = listCurrentGoals(task.id)
-  const interactions = listInteractions(task.id).toReversed()
-  const brief = compileBrief(task, goals)
-  const bindings = Database.use((db) =>
-    db
-      .select()
-      .from(EngineChannelBindingTable)
-      .where(eq(EngineChannelBindingTable.task_id, task.id))
-      .orderBy(EngineChannelBindingTable.time_created)
-      .all(),
-  )
   const artifacts = Database.use((db) =>
     db
       .select()
@@ -158,8 +149,39 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
       .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
       .all(),
   )
-  const pendingInteractions = interactions.filter((item) => item.status === "pending")
   const executionProjection = taskExecutionProjectionForTask(task.id, { sessions: agentSessions })
+  return {
+    goals, artifacts,
+    fields: {
+      task: viewTask(task, { directory }),
+      sessionInvocationTopology: sessionInvocationTopologyForTask(task.id, { sessions: agentSessions }),
+      executionProjection,
+      ...buildGoalFields(task, goals, artifacts, executionProjection),
+    },
+  }
+}
+
+export function readTaskStatusFacts(task: TaskRow, directory: string) {
+  return readTaskFacts(task, directory, listTaskConversationAgentSessions(task.id), "control").fields
+}
+
+function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSessionLedgerRow[], purpose: "control" | "conversation") {
+  const task = findTask(taskID)
+  if (!task) throw new Error(`Task not found: ${taskID}`)
+  const { goals, artifacts, fields } = readTaskFacts(task, taskDirectory(task), agentSessions, purpose)
+  const { executionProjection } = fields
+  const lastSequence = latestTaskProtocolSequence(task.id)
+  const interactions = listInteractions(task.id).toReversed()
+  const brief = compileBrief(task, goals)
+  const bindings = Database.use((db) =>
+    db
+      .select()
+      .from(EngineChannelBindingTable)
+      .where(eq(EngineChannelBindingTable.task_id, task.id))
+      .orderBy(EngineChannelBindingTable.time_created)
+      .all(),
+  )
+  const pendingInteractions = interactions.filter((item) => item.status === "pending")
   const currentFailure = boardFailure({
     task,
     interactions: pendingInteractions,
@@ -175,7 +197,6 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
   // (auto-incrementing integer), NOT timestamps. The panel's monotonic guard
   // compares this against SSE event.sequence — mismatched number spaces
   // would cause ALL SSE events to be silently discarded.
-  const goalFields = buildGoalFields(task, goals, artifacts, executionProjection)
   const teamSnapshot = projectTaskTeamSnapshot(task.id, { messageLimit: 50 })
   const hasTeamData =
     teamSnapshot.members.length > 0 || teamSnapshot.board.items.length > 0 || teamSnapshot.messages.length > 0
@@ -183,7 +204,7 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
   return {
     lastSequence,
     artifacts,
-    ...goalFields,
+    ...fields,
     ...(hasTeamData ? { team: teamSnapshot } : {}),
     project: project
       ? {
@@ -192,7 +213,6 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
           worktree: project.worktree,
         }
       : undefined,
-    task: viewTask(task, { directory }),
     interactions: interactions.map(viewInteraction),
     channels: bindings.map((item) => ({
       id: item.id,
@@ -205,8 +225,6 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
         updated: item.time_updated,
       },
     })),
-    sessionInvocationTopology: sessionInvocationTopologyForTask(task.id, { sessions: agentSessions }),
-    executionProjection,
     processIncidents: taskProcessIncidents(task.id, executionProjection),
     overview,
     brief: {

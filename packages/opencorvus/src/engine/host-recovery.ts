@@ -366,7 +366,13 @@ async function settleInterruptedExecutionStops(input?: { scopeProjectWorktree?: 
       await runWithIndependentProjectIdentity({ directory, fn: async () => {
         const { initializeProjectCleanupControl } = await import("@/project/bootstrap")
         await initializeProjectCleanupControl()
-        await EngineService.reconcilePendingTaskCancellations()
+        const cancellations = await EngineService.reconcilePendingTaskCancellations()
+        for (const failure of cancellations.failures) {
+          result.failures.push({
+            directory,
+            error: `Task ${failure.taskID} stop ${failure.requestEventID}: ${failure.error}`,
+          })
+        }
         const projectID = Instance.project.id
         let cursor: string | undefined
         while (true) {

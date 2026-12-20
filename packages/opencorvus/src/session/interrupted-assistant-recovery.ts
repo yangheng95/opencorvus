@@ -112,10 +112,13 @@ export async function terminalizeRecoveredIncompleteAssistant(
       `Previous execution ended before Session ${sessionID} completed assistant message ${candidate.info.id}`,
     )
     interruption.name = "ProcessExecutionInterruptedError"
-    const interruptedFrontiers = candidate.parts.filter(
-      (part): part is Message.ToolPart =>
-        part.type === "tool" && part.tool === "dispatch_agents" && part.state.status === "running",
-    )
+    const taskID = taskIDForSession(sessionID)
+    const interruptedFrontiers = candidate.parts.filter((part): part is Message.ToolPart => {
+      if (part.type !== "tool" || part.state.status !== "running") return false
+      if (part.tool === "dispatch_agents") return true
+      if (part.tool !== "dispatch_agent" || !taskID) return false
+      return Boolean(findDispatchLineageByToolExecution({ taskID, toolPartID: part.id, toolCallID: part.callID }))
+    })
     for (const frontier of interruptedFrontiers) {
       signal?.throwIfAborted()
       await recoverInterruptedDispatchAgentsPart({
@@ -125,7 +128,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
         createFrontierTool: (frontierInput) =>
           createExactOrchestratorTool({
             ...frontierInput,
-            toolID: "dispatch_agents",
+            toolID: frontier.tool,
             sendSchedulerMessage,
           }) as DispatchAgentsRecoveryTool | undefined,
         signal,
@@ -220,7 +223,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
         })
         continue
       }
-      const recoveredScheduledEffect = await recoverScheduledToolPart(part)
+      const recoveredScheduledEffect = await recoverScheduledToolPart(part, signal)
       if (recoveredScheduledEffect) {
         await Session.updatePart({
           ...part,
@@ -235,15 +238,6 @@ export async function terminalizeRecoveredIncompleteAssistant(
         })
         continue
       }
-      const taskID = taskIDForSession(sessionID)
-      const lineage =
-        part.tool === "dispatch_agent" && taskID
-          ? findDispatchLineageByToolExecution({
-              taskID,
-              toolPartID: part.id,
-              toolCallID: part.callID,
-            })
-          : undefined
       const failure = toolFailureCauseFromUnknown({
         error: interruption,
         originSite: "SessionLoop.terminalizeRecoveredIncompleteAssistant",
@@ -252,18 +246,6 @@ export async function terminalizeRecoveredIncompleteAssistant(
         data: {
           sessionID,
           messageID: candidate.info.id,
-          ...(lineage
-            ? {
-                taskID: lineage.taskID,
-                dispatchLineageID: lineage.artifactID,
-                dispatchID: lineage.dispatchID,
-                childSessionID: lineage.payload.child_session_id,
-                workflowNodeID: lineage.payload.workflow_node_id,
-                workflowOccurrenceID: lineage.payload.workflow_occurrence_id,
-                occurrenceFact:
-                  "This logical dispatch occurrence already exists; do not issue another initial dispatch for it.",
-              }
-            : {}),
         },
       })
       await Session.updatePart({

@@ -194,9 +194,13 @@ const AutomationDefinitionInput = z
   })
   .strict()
 
+const validAutomationMode = (input: { target?: { scope: string }; executionMode?: string }) =>
+  AutomationService.validExecutionMode({ scope: input.target?.scope, executionMode: input.executionMode })
+const modeIssue = { message: AutomationService.globalModeError, path: ["executionMode"] }
+
 const CreateAutomationBody = AutomationDefinitionInput.extend({
   requestID: z.string().trim().min(1).max(200).optional(),
-}).strict()
+}).strict().refine(validAutomationMode, modeIssue)
 
 const UpdateAutomationBody = AutomationDefinitionInput.partial()
   .extend({
@@ -209,7 +213,7 @@ const UpdateAutomationBody = AutomationDefinitionInput.partial()
     reasoningEffort: z.string().min(1).nullable().optional(),
     status: z.enum(["active", "paused"]).optional(),
   })
-  .strict()
+  .strict().refine(validAutomationMode, modeIssue)
 
 const RunAutomationBody = z.object({ requestID: z.string().trim().min(1).max(200).optional() }).strict().optional()
 
@@ -402,7 +406,13 @@ export const GlobalRoutes = lazy(() =>
       validator("json", UpdateAutomationBody),
       async (c) => {
         const { requestID, ...input } = c.req.valid("json")
-        return c.json(await AutomationService.update({ ...input, id: c.req.param("id") }, requestID))
+        try {
+          return c.json(await AutomationService.update({ ...input, id: c.req.param("id") }, requestID))
+        } catch (error) {
+          // A partial update can inherit one half of an invalid mode/target pair.
+          if (error instanceof z.ZodError) return c.json({ success: false, error }, 400)
+          throw error
+        }
       },
     )
     .post(
@@ -428,7 +438,7 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       validator("json", RunAutomationBody),
-      async (c) => c.json(await AutomationService.runNow(c.req.param("id"), c.req.valid("json")?.requestID)),
+      async (c) => c.json(await AutomationService.runNow(c.req.param("id"), c.req.valid("json")?.requestID, c.req.raw.signal)),
     )
     .get(
       "/automations/:id/fires",

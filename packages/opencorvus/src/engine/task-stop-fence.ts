@@ -183,31 +183,45 @@ export function latestSettledTaskStopWaveInTransaction(db: Database.TxOrDb, task
     .at(-1)
 }
 
-export function latestTaskStopSettledAtInTransaction(db: Database.TxOrDb, taskID: string): number | undefined {
-  const row = db
-    .select({ emittedAt: ProtocolEventTable.emitted_at })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "task"),
-        eq(ProtocolEventTable.aggregate_id, taskID),
-        eq(ProtocolEventTable.type, TASK_STOP_SETTLED_EVENT_TYPE),
-      ),
-    )
-    .orderBy(desc(ProtocolEventTable.seq))
-    .limit(1)
-    .get()
-  return row?.emittedAt
+/** A dispatch belongs to the ingress that admitted its creator Message. */
+export function dispatchCoveredByStop(taskID: SQL, messageID: SQL) {
+  return sql`EXISTS (
+    SELECT 1 FROM message creator
+    JOIN engine_control_activation_lease activation
+      ON activation.id=json_extract(creator.data, '$.activationID') AND activation.target='task_root_ingress'
+    JOIN engine_task_root_ingress ingress ON ingress.id=activation.target_id AND ingress.task_id=${taskID}
+    JOIN protocol_event stopped ON stopped.aggregate_type='task' AND stopped.aggregate_id=${taskID}
+      AND stopped.type='task.stop.settled'
+    WHERE creator.id=${messageID}
+      AND (ingress.execution_epoch, ingress.sequence) <= (
+        json_extract(stopped.payload, '$.stopped_through_epoch'),
+        json_extract(stopped.payload, '$.stopped_through_sequence')
+      )
+  )`
 }
 
-export function factSupersededByTaskStopWaveInTransaction(
-  db: Database.TxOrDb,
-  taskID: string,
-  factCreatedAt: number,
-): boolean {
-  return taskStopSupersedesFact(latestTaskStopSettledAtInTransaction(db, taskID), factCreatedAt)
+/** Worker requests can be committed before their ingress. Their creation
+ * event and the stop then share the protocol sequence space. */
+export function coordinationCoveredByStop(taskID: string, requestID: SQL) {
+  return sql`EXISTS (
+    SELECT 1 FROM protocol_event stopped
+    LEFT JOIN engine_task_root_ingress creator ON creator.task_id=${taskID}
+      AND creator.source='engine_artifact' AND creator.source_id=${requestID}
+    WHERE stopped.aggregate_type='task' AND stopped.aggregate_id=${taskID}
+      AND stopped.type='task.stop.settled' AND (
+        (creator.execution_epoch, creator.sequence) <= (
+          json_extract(stopped.payload, '$.stopped_through_epoch'),
+          json_extract(stopped.payload, '$.stopped_through_sequence')
+        ) OR (creator.id IS NULL AND EXISTS (
+          SELECT 1 FROM protocol_event requested
+          WHERE requested.aggregate_type='task' AND requested.aggregate_id=${taskID}
+            AND requested.type='agent.coordination.requested' AND requested.correlation_id=${requestID}
+            AND requested.seq < stopped.seq
+        ))
+      )
+  )`
 }
 
-export function taskStopSupersedesFact(latestStopSettledAt: number | undefined, factCreatedAt: number): boolean {
-  return latestStopSettledAt !== undefined && latestStopSettledAt >= factCreatedAt
+export function coordinationStoppedInTransaction(db: Database.TxOrDb, taskID: string, requestID: string) {
+  return db.get<{ stopped: number }>(sql`SELECT ${coordinationCoveredByStop(taskID, sql`${requestID}`)} AS stopped`)?.stopped === 1
 }

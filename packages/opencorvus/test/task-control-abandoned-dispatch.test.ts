@@ -26,7 +26,7 @@ import {
   reconcileTerminalAgentLifecycleDelivery,
   reconcileTaskControlPlane,
   taskControlDriverSnapshot,
-  TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
+  TASK_INFRASTRUCTURE_INGRESS_BUDGET,
   TestHooks as TaskControlTestHooks,
 } from "../src/engine/task-root-ingress-delivery"
 import { recordTaskInfrastructureError } from "../src/engine/persist"
@@ -37,7 +37,7 @@ import { writeDispatchCollectionProgress } from "../src/engine/dispatch-collecti
 import { exactEngineArtifactLocator } from "../src/artifact-catalog"
 import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../src/id/id"
-import { taskRequestSHA256 } from "../src/orchestrator/dispatch-turn-projection"
+import { commitAcceptedDispatchDescriptor } from "./fixture/dispatch-lineage"
 import { currentOrchestratorControlMessage } from "../src/orchestrator/agent"
 import { DispatchAgentsToolTestHooks } from "../src/orchestrator/dispatch-agents-tool"
 import { Instance } from "../src/project/instance"
@@ -63,73 +63,6 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function commitAcceptedDispatchDescriptor(input: {
-  taskID: string
-  childSessionID: string
-  dispatchID: string
-  worker: Awaited<ReturnType<typeof PromptProfileResolver.resolveWorkerCapability>>
-  scheduler: Awaited<ReturnType<typeof PromptProfileResolver.resolveSchedulerCapability>>
-  workflowBinding: ReturnType<typeof selectedWorkflowBinding>
-  timeCreated?: number
-}) {
-  const task = requireTask(input.taskID)
-  const now = Date.now()
-  const message = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID: input.childSessionID,
-    role: "user",
-    author: "orchestrator",
-    agent: input.worker.identity.agentID,
-    model: { providerID: "test", modelID: "test-model" },
-    time: { created: now },
-  })
-  const controlText = `Execute dispatch ${input.dispatchID}`
-  const controlPart = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: input.childSessionID,
-    messageID: message.id,
-    type: "text",
-    text: controlText,
-  })
-  const prepared = WorkerTurnDescriptor.prepare({
-    sessionID: input.childSessionID,
-    payload: {
-      identity: input.worker.identity,
-      expertSquadID: input.scheduler.packageRevision.id,
-      packageRevision: input.scheduler.packageRevision,
-      model: { selection: "explicit", providerID: "test", modelID: "test-model" },
-      prompt: { systemMode: "complete", systemSha256: "c".repeat(64) },
-      tools: { enabled: [], stageOwned: [], stageMaterializers: {} },
-      output: { format: "text", resultMode: "reply" },
-      lifecycle: { taskID: input.taskID, workScope: { kind: "task" } },
-      messageAuthority: {
-        user_message_id: message.id,
-        control_text_parts: [{ part_id: controlPart.id, text_sha256: taskRequestSHA256(controlText) }],
-      },
-      dispatchTurn: {
-        kind: "initial",
-        current_dispatch_id: input.dispatchID,
-        workflow_binding: input.workflowBinding,
-        workflow_node_id: null,
-        workflow_occurrence_id: input.dispatchID,
-        delivery_slice_revision_ids: [],
-        evidence_locators: [],
-        task_authority: {
-          task_id: input.taskID,
-          root_session_id: task.session_id!,
-          request_sha256: taskRequestSHA256(task.request),
-          initial_control_text_parts: [],
-        },
-      },
-    },
-  })
-  return WorkerTurnDescriptor.persistPrepared({
-    descriptor:
-      input.timeCreated === undefined
-        ? prepared
-        : { ...prepared, time: { created: input.timeCreated, updated: input.timeCreated } },
-  })
-}
 
 function persistedDispatchCollectionInput(target: string, names: readonly string[]) {
   return {
@@ -1570,7 +1503,7 @@ describe("abandoned dispatch recovery", () => {
             { stage: "execution-occurrences", rowCount: 1 },
           ],
           occurrenceFacts: [
-            { taskID, executionEpoch: 1, currentEpoch: 1, terminal: 0, boundaryRequested: 0, deleted: 0 },
+            { taskID, executionEpoch: 1, currentEpoch: 1, boundaryRequested: 0, deleted: 0 },
           ],
           taskLocalDue: 0,
           dispatchFrontier: { scanned: 1, position: "exhausted" },
@@ -2027,7 +1960,7 @@ describe("abandoned dispatch recovery", () => {
           rootSession: root,
           now,
           title: "Budget-silenced recovery",
-          request: "Prove the settled-undelivered sweep honours the epoch infrastructure budget",
+          request: "Prove the settled-undelivered sweep honours the request infrastructure budget",
           productPillar: "code",
           source: "test",
           priority: "normal",
@@ -2045,9 +1978,9 @@ describe("abandoned dispatch recovery", () => {
         })
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
 
-        // Spend the whole epoch budget on unrelated failures.
+        // Spend the whole request budget on unrelated failures.
         let lastFillerEvent: Parameters<typeof currentOrchestratorControlMessage>[0] | undefined
-        for (let attempt = 0; attempt < TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET; attempt += 1) {
+        for (let attempt = 0; attempt < TASK_INFRASTRUCTURE_INGRESS_BUDGET; attempt += 1) {
           const filler = await Session.create({
             kind: worker.identity.sessionKind,
             parentID: root.id,
@@ -2619,7 +2552,7 @@ describe("abandoned dispatch recovery", () => {
           siblingSettled: "infrastructure_failure",
           // Creation ingress + the budgeted failures; the silenced dispatch
           // minted nothing, then and later.
-          ingresses: 1 + TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
+          ingresses: 1 + TASK_INFRASTRUCTURE_INGRESS_BUDGET,
           dispositions: [
             {
               payload: {
@@ -2632,7 +2565,7 @@ describe("abandoned dispatch recovery", () => {
             },
           ],
           unresolved: [],
-          ingressesAfterSweeps: 1 + TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
+          ingressesAfterSweeps: 1 + TASK_INFRASTRUCTURE_INGRESS_BUDGET,
         })
       },
     })

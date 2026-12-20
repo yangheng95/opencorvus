@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { asSchema } from "ai"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { Identifier } from "@/id/id"
@@ -148,7 +148,10 @@ describe("dispatch_agents canonical collection occurrence", () => {
             toolCallID: identity.callID,
             toolPartID: identity.partID,
             visibleToolName: "dispatch_agents",
-            collectionMember: { index: 0, count: 2, writeCount: 2 },
+            collectionMember: {
+              index: 0, count: 2, writeCount: 2, joinMode: "all",
+              member: input.team[0], roster: input.team, ownershipOverlaps: [],
+            },
           },
           {
             sessionID: identity.sessionID,
@@ -156,7 +159,10 @@ describe("dispatch_agents canonical collection occurrence", () => {
             toolCallID: identity.callID,
             toolPartID: identity.partID,
             visibleToolName: "dispatch_agents",
-            collectionMember: { index: 1, count: 2, writeCount: 2 },
+            collectionMember: {
+              index: 1, count: 2, writeCount: 2, joinMode: "all",
+              member: input.team[1], roster: input.team, ownershipOverlaps: [],
+            },
           },
         ])
         expect(result.metadata).toMatchObject({ completed_count: 2, member_names: ["member-1", "member-2"] })
@@ -170,6 +176,38 @@ describe("dispatch_agents canonical collection occurrence", () => {
         ).toEqual([{ id: identity.partID, tool: "dispatch_agents", status: "running" }])
       },
     })
+  })
+
+  test("a failed first checkpoint waits for the late member and restores its committed result on replay", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const input = frontierInput(["a", "b"])
+      const identity = await persistedOuter(input)
+      const order: string[] = []
+      const first = Promise.withResolvers<void>()
+      const failure = new Error("first checkpoint write failed")
+      using write = spyOn(Session, "appendToolProgress").mockImplementationOnce(async () => {
+        first.resolve()
+        throw failure
+      })
+      const frontier = DispatchAgentsToolTestHooks.create({
+        inputSchema: childSchema,
+        execute: async (request: { dispatch: { target: string } }) => {
+          if (request.dispatch.target === "b") await first.promise
+          order.push(request.dispatch.target)
+          return DispatchOutcome.accepted({
+            sessionID: Identifier.descending("session"),
+            dispatchLineageID: Identifier.ascending("artifact"),
+          })
+        },
+      }, { afterMemberSettled: ({ memberIndex }) => { order.push("saved-" + memberIndex) } }, childContract)
+      const run = () => frontier.execute!(input as never, executionOptions(identity) as never)
+      await expect(run()).rejects.toBe(failure)
+      expect(order).toEqual(["a", "b", "saved-1"])
+      const replay = await run()
+      expect(replay).toMatchObject({ metadata: { completed_count: 2 } })
+      expect(order).toEqual(["a", "b", "saved-1", "a", "saved-0"])
+    } })
   })
 
   test("replays settled member checkpoints from the exact outer input", async () => {

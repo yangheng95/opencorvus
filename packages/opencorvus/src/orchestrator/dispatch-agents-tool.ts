@@ -193,9 +193,8 @@ function createDispatchAgentsToolWithRuntime(
       }
       let checkpointWrites = Promise.resolve()
       const checkpoint = (result: DispatchCollectionMemberResult) => {
-        checkpointWrites = checkpointWrites.then(async () => {
-          settledByIndex.set(result.member_index, result)
-          const snapshot = [...settledByIndex.values()]
+        const write = checkpointWrites.then(async () => {
+          const snapshot = [...settledByIndex.values(), result]
           await Session.appendToolProgress({
             sessionID: outer.orchestratorSessionID,
             messageID: outer.orchestratorMessageID,
@@ -203,11 +202,14 @@ function createDispatchAgentsToolWithRuntime(
             title: `Settled frontier (${snapshot.length}/${members.length})`,
             metadata: writeDispatchCollectionProgress(persistedMetadata, snapshot),
           })
+          settledByIndex.set(result.member_index, result)
         })
-        return checkpointWrites
+        // Report failure to this member only. Later writes start from committed progress.
+        checkpointWrites = write.catch(() => undefined)
+        return write
       }
 
-      const results = await Promise.all(
+      const settled = await Promise.allSettled(
         members.map(async (member): Promise<DispatchCollectionMemberResult> => {
           const persisted = settledByIndex.get(member.index)
           if (persisted) return persisted
@@ -281,7 +283,11 @@ function createDispatchAgentsToolWithRuntime(
           return result
         }),
       )
+      const errors = settled.flatMap((entry) => entry.status === "rejected" ? [entry.reason] : [])
+      if (errors.length === 1) throw errors[0]
+      if (errors.length) throw new AggregateError(errors, `Dispatch collection ${outer.toolPartID} failed`)
       callerSignal?.throwIfAborted()
+      const results = settled.flatMap((entry) => entry.status === "fulfilled" ? [entry.value] : [])
       const completedCount = results.filter((result) => result.status === "completed").length
       return {
         title: `Settled frontier (${completedCount}/${members.length})`,

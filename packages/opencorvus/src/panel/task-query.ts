@@ -1,3 +1,4 @@
+import { TaskActivityStatus } from "@/engine/model"
 import z from "zod"
 import { MissionAcceptanceGapSchema } from "@/mission/acceptance-gap"
 import { ArtifactLocatorSchema } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -12,7 +13,6 @@ const PanelTaskAcceptanceLedger = z
   })
   .strict()
 
-const PanelTaskStatus = z.enum(["running", "inactive"])
 const PanelTaskCancellationStatus = z.enum(["none", "cancelling"])
 export const PanelTaskFailureResult = z.object({
   source: z.string().optional(),
@@ -20,7 +20,7 @@ export const PanelTaskFailureResult = z.object({
   summary: z.string(),
 })
 export const PanelTaskResult = z.object({
-  status: PanelTaskStatus,
+  status: TaskActivityStatus,
   summary: z.string(),
   failure: PanelTaskFailureResult.optional(),
 })
@@ -34,7 +34,7 @@ export const PanelQueryTaskListRow = z
   .object({
     taskID: z.string(),
     title: z.string(),
-    status: PanelTaskStatus,
+    status: TaskActivityStatus,
     cancellationStatus: PanelTaskCancellationStatus.optional(),
   })
   .strict()

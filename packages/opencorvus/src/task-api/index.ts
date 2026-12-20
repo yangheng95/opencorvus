@@ -76,6 +76,7 @@ import { Project } from "@/project/project"
 import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import { ProjectTable } from "@/project/project.sql"
 import { Worktree } from "@/worktree"
+import { Ownership } from "@/engine/ownership"
 import { Question } from "@/question"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
@@ -847,7 +848,7 @@ const cancellationOperations = new Map<string, TaskCancellationOperation>()
 const CANCELLATION_CONVERGENCE_LEASE_MS = 10_000
 const CANCELLATION_CONVERGENCE_HEARTBEAT_MS = 2_000
 
-async function acquireCancellationConvergence(taskID: string, requestEventID: string) {
+async function acquireCancellationConvergence(taskID: string, requestEventID: string, recovery = false) {
   // The durable lease guarantees some process eventually acquires, so waiting
   // forever only hides a stuck owner. Past this deadline the caller fails, the
   // control-plane scan paces the Task under backoff, and a later scan retries.
@@ -870,7 +871,7 @@ async function acquireCancellationConvergence(taskID: string, requestEventID: st
       if (!acquired.acquired) return false
       return { activationID: acquired.lease.id, ownerOccurrenceID, requestEventID: pending.requestEventID }
     })
-    if (claimed === undefined) return undefined
+    if (claimed === undefined || (recovery && !claimed)) return undefined
     if (claimed) {
       const leaseFence = new AbortController()
       const renew = () => {
@@ -2788,48 +2789,39 @@ export namespace EngineService {
   export async function reconcilePendingTaskCancellation(taskID: string): Promise<boolean> {
     const pending = findPendingTaskCancellationRequestEvent(taskID)
     if (!pending) return false
-    await cancelTask(taskID, { origin: pending.request.origin })
+    await startTaskCancellationOperation(taskID, { origin: pending.request.origin }, pending.requested.id).promise
     return true
   }
 
-  export async function reconcilePendingTaskCancellations(): Promise<number> {
+  export async function reconcilePendingTaskCancellations() {
     const rows = listProjectTasks(Instance.project.id, { limit: Number.MAX_SAFE_INTEGER })
-    const operations: Promise<void>[] = []
-    let recovered = 0
-    for (const row of rows) {
+    const result = {
+      attempted: 0, settled: 0, ownedElsewhere: 0,
+      failures: [] as { taskID: string; requestEventID: string; error: string }[],
+    }
+    await Promise.all(rows.map(async (row) => {
       const pending = findPendingTaskCancellationRequestEvent(row.id)
-      if (!pending) continue
-      operations.push(
-        cancelTask(row.id, { origin: pending.request.origin })
-          .then(() => {
-            recovered += 1
-          })
-          .catch((error) => {
-            log.error("recovered Task stop convergence failed", {
-              taskID: row.id,
-              requestEventID: pending.requested.id,
-              error: error instanceof Error ? error.message : String(error),
-            })
-            throw error
-          }),
-      )
-    }
-    const settled = await Promise.allSettled(operations)
-    const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-    if (failures.length > 0) {
-      log.error("pending Task stops remain unconverged after recovery", {
-        failed: failures.length,
-        attempted: operations.length,
-      })
-    }
-    return recovered
+      if (!pending) return
+      result.attempted++
+      const requestEventID = pending.requested.id
+      try {
+        await startTaskCancellationOperation(row.id, { origin: pending.request.origin }, requestEventID).promise
+        if (findPendingTaskCancellationRequestEvent(row.id)?.requested.id === requestEventID) result.ownedElsewhere++
+        else result.settled++
+      } catch (error) {
+        const failure = { taskID: row.id, requestEventID, error: error instanceof Error ? error.message : String(error) }
+        result.failures.push(failure)
+        log.error("recovered Task stop convergence failed", failure)
+      }
+    }))
+    return result
   }
 
   export function cancelTask(taskID: string, options: CancelTaskOptions): Promise<boolean> {
     return startTaskCancellationOperation(taskID, options).promise
   }
 
-  function startTaskCancellationOperation(taskID: string, options: CancelTaskOptions): TaskCancellationOperation {
+  function startTaskCancellationOperation(taskID: string, options: CancelTaskOptions, recoveryEventID?: string): TaskCancellationOperation {
     requireTaskInCurrentProject(taskID)
     const existing = cancellationOperations.get(taskID)
     if (existing) {
@@ -2855,11 +2847,11 @@ export namespace EngineService {
         ? runWithProjectDeletionIdentity({
             directory: project.worktree,
             projectDeletionAdmission: operationOptions.projectDeletionAdmission,
-            fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted),
+            fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted, recoveryEventID),
           })
         : runWithIndependentProjectIdentity({
             directory: project.worktree,
-            fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted),
+            fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted, recoveryEventID),
           })
     })()
     void operation.catch((error) => {
@@ -2886,6 +2878,7 @@ export namespace EngineService {
     taskID: string,
     options: CancelTaskOptions,
     onRequestCommitted?: (eventID: string) => void,
+    recoveryEventID?: string,
   ): Promise<boolean> {
     const task = requireTaskInCurrentProject(taskID)
     if (!task.session_id) throw new Error(`Task ${taskID} has no root Session`)
@@ -2903,6 +2896,9 @@ export namespace EngineService {
         throw new NotFoundError({ message: `Task not found: ${taskID}` })
       }
       const existingPending = findPendingTaskStopWaveInTransaction(db, taskID)
+      if (recoveryEventID && existingPending?.requestEventID !== recoveryEventID) {
+        return ProtocolStore.requireEvent(recoveryEventID)
+      }
       if (existingPending) {
         return ProtocolStore.requireEvent(existingPending.requestEventID)
       }
@@ -2951,7 +2947,7 @@ export namespace EngineService {
       ...(cancellationOrigin.toolPartID ? { toolPartID: cancellationOrigin.toolPartID } : {}),
       causationEventID: cancellationRequest.id,
     })
-    const convergenceOwner = await acquireCancellationConvergence(taskID, cancellationRequest.id)
+    const convergenceOwner = await acquireCancellationConvergence(taskID, cancellationRequest.id, !!recoveryEventID)
     if (!convergenceOwner) return true
     const logConvergenceStage = (stage: string) =>
       log.info("Task stop convergence stage", {
@@ -3048,7 +3044,7 @@ export namespace EngineService {
       convergenceOwner.assertActive()
       logConvergenceStage("permission_decisions_settled")
       let stopSettledPub: Bus.Publication | undefined
-      let settledWave = false
+      let releaseOwners: (() => Promise<void>) | undefined
       await ProcessSupervisor.withTaskCancellationBarrier(
         taskID,
         async () => {
@@ -3136,18 +3132,20 @@ export namespace EngineService {
                 }
               }
             }
-            settledWave = true
+            releaseOwners = Ownership.Worktree.captureTaskRelease({
+              taskID, projectID: task.project_id, primaryWorktreeDir: Instance.project.worktree,
+            })
           })
           await stopSettledPub
         },
         { signal: convergenceOwner.signal },
       )
       logConvergenceStage("stop_wave_settled")
-      if (settledWave) {
-        await Worktree.releaseManagedWorktreeTaskOwners(taskID)
+      if (releaseOwners) {
         // Any follow-up ingress queued after the stop frontier while the wave
         // was stopping can now proceed immediately.
         requestTaskControlScanInBackground(taskID, "task.stop.settled")
+        await releaseOwners()
       }
       return true
     } finally {

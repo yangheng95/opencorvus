@@ -1,3 +1,4 @@
+import { persistedScheduleRequest, persistedToolInput, waitForToolFire } from "./fixture/schedule-request"
 import { afterAll, describe, expect, test } from "bun:test"
 import { Identifier } from "../src/id/id"
 import { acquireControlLease, releaseControlLease } from "../src/engine/control-lease"
@@ -28,47 +29,6 @@ import { WaitTool, executeWait } from "../src/tool/wait"
 
 afterAll(resetMemoryDatabase)
 
-function persistedScheduleRequest(sessionID: string, raw: unknown) {
-  return persistedToolInput(sessionID, "schedule", ScheduleToolParameters.parse(raw))
-}
-
-async function persistedToolInput<T extends Record<string, unknown>>(sessionID: string, tool: "schedule" | "wait", input: T) {
-  const user = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID,
-    role: "user",
-    author: "user",
-    agent: "primary",
-    model: { providerID: "test", modelID: "schedule-recovery" },
-    time: { created: Date.now() },
-  })
-  const assistant = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    parentID: user.id,
-    sessionID,
-    role: "assistant",
-    author: "primary",
-    agent: "primary",
-    providerID: "test",
-    modelID: "schedule-recovery",
-    path: { cwd: Instance.directory, root: Instance.directory },
-    cost: 0,
-    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-    time: { created: Date.now() },
-  })
-  const part = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: assistant.id,
-    type: "tool",
-    callID: Identifier.ascending("call"),
-    tool,
-    state: { status: "running", input, time: { start: Date.now() } },
-  })
-  if (part.type !== "tool") throw new Error("Expected a persisted scheduled tool request")
-  return { input, part }
-}
-
 async function executeAndRecover(
   sessionID: string,
   request: { input: ScheduleToolInput; part: Message.ToolPart },
@@ -86,7 +46,9 @@ async function executeAndRecover(
     occurrence,
   })
   const recovered = await recoverScheduledToolPart(request.part)
-  expect(recovered).toEqual(live)
+  if (request.input.action === "run") {
+    expect(JSON.parse(recovered!.output).fireId).toBe(JSON.parse(live.output).fireId)
+  } else expect(recovered).toEqual(live)
   return live
 }
 
@@ -164,9 +126,9 @@ describe("schedule Tool exact lost-response recovery", () => {
           using _failure = AutomationService.TestHooks.installBeforeRunReservation(() => {
             throw new Error("temporary reservation failure")
           })
-          await expect(executeScheduleToolInput(request.input, context)).rejects.toThrow(
-            "temporary reservation failure",
-          )
+          const accepted = await executeScheduleToolInput(request.input, context)
+          expect(JSON.parse(accepted.output)).toMatchObject({ state: "scheduled", attemptCount: 0 })
+          expect(await waitForToolFire(automation.id, 1)).toMatchObject({ state: "retry_wait", error: "temporary reservation failure" })
         }
         const retry = AutomationService.listFireHistory(automation.id).find((entry) => entry.origin === "manual_tool")!
         using _clock = AutomationService.TestHooks.installClaimClock(() => retry.retryAt!)
@@ -177,7 +139,9 @@ describe("schedule Tool exact lost-response recovery", () => {
           completion: Promise.resolve({ ok: true as const }),
         }))
         const result = await executeScheduleToolInput(request.input, context)
-        expect(await recoverScheduledToolPart(request.part)).toEqual(result)
+        expect(JSON.parse(result.output)).toEqual(retry)
+        const settled = await waitForToolFire(automation.id, 2)
+        expect(JSON.parse((await recoverScheduledToolPart(request.part))!.output)).toEqual(settled)
         expect(
           AutomationService.listFireHistory(automation.id).find((entry) => entry.origin === "manual_tool"),
         ).toMatchObject({
@@ -356,8 +320,9 @@ describe("schedule Tool exact lost-response recovery", () => {
           completion: Promise.resolve({ ok: true as const }),
         }))
         const run = await persistedScheduleRequest(session.id, { action: "run", automationId: automationID })
-        const completed = await executeAndRecover(session.id, run)
-        expect(completed.title).toBe("Automation run · succeeded")
+        const submitted = await executeAndRecover(session.id, run)
+        expect(submitted.title).toBe("Automation run · scheduled")
+        expect(await waitForToolFire(automationID, 1)).toMatchObject({ state: "succeeded" })
 
         const deletion = await persistedScheduleRequest(session.id, {
           action: "delete",
@@ -391,13 +356,13 @@ describe("schedule Tool exact lost-response recovery", () => {
             sessionID: caller.id, messageID: part.messageID, toolPartID: part.id, toolCallID: part.callID, toolName: "schedule",
           },
         })
-        const fire = AutomationService.listFireHistory(automation.id).find(item => item.origin === "manual_tool")
+        const fire = await waitForToolFire(automation.id, 1)
         expect(fire).toMatchObject({
           state: "retry_wait", retryAt: expect.any(Number), attemptCount: 1,
           runs: [{ outcome: "retry_wait", error: "Temporary target admission failure" }],
         })
-        expect(receipt.title).toBe("Automation run · retry_wait")
-        expect(JSON.parse(receipt.output)).toEqual(fire)
+        expect(JSON.parse(receipt.output)).toMatchObject({ state: "scheduled", fireId: fire.fireId })
+        expect(JSON.parse((await recoverScheduledToolPart(part))!.output)).toEqual(fire)
       },
     })
   }, 60_000)
@@ -509,12 +474,14 @@ describe("schedule Tool exact lost-response recovery", () => {
             projectID: Instance.project.id,
             occurrence,
           })
+          const settled = await waitForToolFire(automation.id, 1)
           const replayed = await executeScheduleToolInput(request.input, {
             sessionID: caller.id,
             projectID: Instance.project.id,
             occurrence,
           })
-          expect(replayed).toEqual(completed)
+          expect(JSON.parse(completed.output)).toMatchObject({ state: "scheduled", fireId: settled.fireId })
+          expect(JSON.parse(replayed.output)).toEqual(settled)
           expect(AutomationService.listFireHistory(automation.id).find((fire) => fire.origin === "manual_tool"))
             .toMatchObject({ origin: "manual_tool", state: "succeeded", attemptCount: 1 })
         } finally {
@@ -628,23 +595,21 @@ describe("schedule Tool exact lost-response recovery", () => {
           throw new Error("target resolution refused before reservation")
         })
         for (let attempt = 1; attempt < 5; attempt++) {
-          await expect(
-            executeScheduleToolInput(run.input, {
-              sessionID: session.id,
-              projectID: Instance.project.id,
-              occurrence,
-            }),
-          ).rejects.toThrow("target resolution refused before reservation")
-          const fire = AutomationService.listFireHistory(automationID).find((entry) => entry.origin === "manual_tool")
+          const receipt = await executeScheduleToolInput(run.input, {
+            sessionID: session.id, projectID: Instance.project.id, occurrence,
+          })
+          const fire = await waitForToolFire(automationID, attempt)
+          expect(JSON.parse(receipt.output)).toMatchObject({ fireId: fire.fireId, attemptCount: attempt - 1 })
           expect(fire).toMatchObject({ state: "retry_wait", attemptCount: attempt, runs: [] })
           now = fire!.retryAt!
         }
-        const terminal = await executeScheduleToolInput(run.input, {
+        await executeScheduleToolInput(run.input, {
           sessionID: session.id,
           projectID: Instance.project.id,
           occurrence,
         })
-        const fire = AutomationService.listFireHistory(automationID).find((entry) => entry.origin === "manual_tool")
+        const fire = await waitForToolFire(automationID, 5)
+        const terminal = (await recoverScheduledToolPart(run.part))!
         expect(fire).toMatchObject({ state: "failed", attemptCount: 5, runs: [], error: "target resolution refused before reservation" })
         expect(terminal.title).toBe("Automation run · failed")
         expect(JSON.parse(terminal.output)).toEqual(fire)
