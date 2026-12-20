@@ -4,9 +4,75 @@
 
 ## 未发布
 
+## 0.3.1beta - 2026-12-21
+
+### zh-CN
+
+#### 升级前请读
+
+- 已在使用第二代数据库（OCV2）的用户（包括 0.2.2beta、0.2.3beta 与 0.2.4），升级时应用会自动备份并将数据库迁移至 OCV2 v23（新增持久化的模型上下文协议应用调用绑定并清理废弃表），完整保留历史会话与任务数据。
+- **从 0.1.63、0.2.0beta 或更早版本直接升级时，历史会话不会自动导入。** 请先单独备份数据目录并保留旧版。首次打开旧库时，应用会在数据库旁的 `legacy-backups/` 保存快照，再创建空库。
+
+#### 新增
+
+- 本版包含未公开候选 [0.3.0beta](https://github.com/yangheng95/opencorvus/tree/v0.3.0-beta) 的全部改动。新增自进化（Recursive Self-Improvement，简称 RSI）能力与专属右侧停靠栏，支持基于 Gateway 基因组从日常工作流沉淀技能与全属性专家团、隔离回放验证、可配置时间窗整理与内置系统工具保护。
+- 右侧工作台全面升级：内置 Chromium 实时浏览器预览与 AI DevTools 抽屉（控制台、网络、元素拾取、性能监控），支持一键安装真实浏览器扩展通过本地 Chrome DevTools Protocol（CDP）中继接管真实标签页；编辑器支持 TypeScript 诊断、悬停提示、跳转定义与问题面板；Git 面板支持细粒度暂存、提交日志与储藏；终端支持分屏伪终端（Pseudo Terminal，简称 PTY）、OSC 133/633 命令块、命令片段与本地端口同步。
+- 命令行界面（Command-Line Interface，简称 CLI）全面升级：支持多行文档式输入、粘贴卡片、剪贴板图片与智能补全，新增语义化 Markdown 渲染、统一实时投影、差异分页器、独立工作树斜杠工作流、无头自动化 v2、Git 审阅与中英双语一致体验。
+- 对话状态栏新增实时 Token 生成速率（`token/s`）计量与缓存命中展示。
+
+#### 调整
+
+- 右侧工作台与编辑器操作栏统一视觉规范，简化自进化面板为通俗摘要，将本地模型与认证发现提示收敛至左下角悬浮气泡。
+- 只读会话配置校验复用热服务商目录缓存，优化事件总线（Bus）本地实时投影与持久化保留策略，降低高并发与长程运行时的延迟和内存占用。
+- 加固原生进程监督器、桌面端侧车生命周期、多渠道运行时、工作树并发回收、定时任务重试预算与模型上下文协议（Model Context Protocol，简称 MCP）分页和连接边界。
+
+#### 修复
+
+- 恢复桌面端工作台对 `@codemirror/autocomplete` 的直接依赖声明，修复干净隔离依赖环境中五平台桌面端安装包 Rollup 打包解析失败的问题。
+- 修复 macOS 升级 OCV2 数据库备份阶段因预创建空快照文件导致 `VACUUM INTO` 报错回滚的问题。
+- 修复 503 重试及删除消息/部件时，跨会话记忆失效流程尝试原地更新受不可变任务源触发器保护的 `message` 行导致 SQLite 报错的问题。
+- 修复实例销毁（`Instance.dispose`）期间未等待在途异步状态初始化完成且配置观察者重复初始化触发 `State key is being disposed` 崩溃的问题。
+- 将跨会话记忆表、欢迎建议缓存与自进化（RSI）表完整纳入项目身份收敛契约，支持迁移同步重建全文检索索引（FTS5）并保护不可变审计链。
+- 修复安装脚本在 macOS Bash 3.2 下遇到含单引号安装路径时破坏 `.bashrc`/`.zshrc` 的问题，修复 POSIX 宿主误判 Windows 持久 Shell 路径的问题，并确保托管服务进程启动失败退出时即时回收无标准输入输出（stdio）的后代进程以保留真实退出码。
+- 修复从欢迎页首次发送消息时输入组件重建静默中断提交、空闲待命会话误报 `Busy`、本地实时事件投影在提交后占用数据库副作用句柄、初次事件流（Server-Sent Events，简称 SSE）连接自取消模型投影以及无目录重置重复请求全局配置等稳定性问题。
+
+### en-US
+
+#### Before upgrading
+
+- Users already on the second-generation database (OCV2, including 0.2.2beta, 0.2.3beta and 0.2.4) are automatically backed up and migrated in place to OCV2 v23 (adding durable Model Context Protocol App call bindings and retiring legacy unused tables), preserving existing sessions and task history.
+- **Direct upgrades from 0.1.63, 0.2.0beta or earlier versions do not automatically import session history.** Back up your data directory separately and keep the older app available. On first opening a legacy database, the app saves a snapshot in `legacy-backups/` beside the database and initializes a fresh OCV2 database.
+
+#### Added
+
+- This release includes all changes from the unpublished [0.3.0beta candidate](https://github.com/yangheng95/opencorvus/tree/v0.3.0-beta). Added Self-Evolution (Recursive Self-Improvement, RSI) with a dedicated Right Dock panel, Gateway Git genome tracking, skill and full-attribute Expert Squad distillation from daily workflows, isolated replay verification, configurable curation windows and built-in system tool protection.
+- Upgraded the Right Dock workbench: integrated live Chromium preview with an AI DevTools drawer (Console REPL, Network, Element Picker and Performance) plus one-click installation of the Real Browser Chrome extension with local Chrome DevTools Protocol (CDP) tab relay; added TypeScript diagnostics, hover, go-to-definition and a Problems panel to the editor; added fine-grained Git staging, commit log and stash management; added split-pane Pseudo Terminal (PTY) tabs, OSC 133/633 command blocks, saved snippets and dev-server port sync.
+- Overhauled the Command-Line Interface (CLI) with a multi-line document composer, paste chips, clipboard images, smart completion, semantic Markdown rendering, unified live projection, diff pager, fresh worktree slash workflows, headless automation v2, Git review and bilingual parity.
+- Added real-time token throughput (`token/s`) and cache-hit metrics to the conversation status HUD.
+
+#### Changed
+
+- Unified Right Dock controls and editor toolbars to a cleaner design language, simplified the Self-Evolution panel into plain-language summaries and moved local provider/auth discovery notifications into a bottom-left floating bubble.
+- Reused warm provider validation catalogs for read-only session config lookups and streamlined local live Bus projections with bounded history retention to reduce latency and memory overhead.
+- Hardened the native process supervisor, desktop sidecar lifecycle, channel runtime concurrency, worktree reclamation, automation retry budgets and Model Context Protocol (MCP) pagination and connection boundaries.
+
+#### Fixed
+
+- Restored the direct `@codemirror/autocomplete` dependency in Overlay so clean-install desktop builds resolve CodeMirror deduplication across all five platforms.
+- Fixed macOS OCV2 database upgrade backup rollbacks caused by pre-creating an empty snapshot file before executing `VACUUM INTO`.
+- Fixed `SessionRolloutMemory` invalidation attempting an illegal `UPDATE message` rejected by immutable task-root SQLite triggers during HTTP 503 retries and message or part deletions.
+- Fixed `Instance.dispose()` racing in-flight async state initializers and peer config observers during teardown (`State key is being disposed`).
+- Registered cross-session memory, welcome suggestion cache and Self-Evolution (RSI) tables in project identity convergence with Full-Text Search (FTS5) re-indexing and immutable audit preservation.
+- Fixed the shell installer corrupting `.bashrc`/`.zshrc` under macOS Bash 3.2 when the install path contains single quotes, fixed POSIX persistent-shell detection misclassifying Windows shell paths, and ensured managed server startup exits immediately reap lingering ignored-stdio descendants without masking the original exit code.
+- Fixed welcome-screen first-message submission aborts on composer remount, false `Busy` rejections on completed idle-standby sessions, post-commit `Database.effect` retention in local live Bus projections, initial Server-Sent Events (SSE) model projection self-cancellation and redundant global config fetches during directory-free resets.
+
 ## 0.3.0beta - 2026-12-20
 
 ### zh-CN
+
+#### 发布状态
+
+- [此候选](https://github.com/yangheng95/opencorvus/tree/v0.3.0-beta) 在干净依赖环境中构建桌面端界面时缺少 `@codemirror/autocomplete` 直接依赖导致打包失败，安装包未公开。改动由 0.3.1beta 延续。
 
 #### 升级前请读
 
@@ -33,6 +99,10 @@
 - 修复初次事件流（SSE）连接自取消模型投影、无目录切换时重复请求全局配置、流式执行中按精确轮次中止、文件破坏性操作实体身份校验以及任务失败/空闲收敛未及时触发调度唤醒等多项稳定性问题。
 
 ### en-US
+
+#### Release status
+
+- [This candidate](https://github.com/yangheng95/opencorvus/tree/v0.3.0-beta) failed desktop Overlay packaging in clean dependency builds due to a missing direct `@codemirror/autocomplete` dependency. Its installers were not published. The changes carry forward to 0.3.1beta.
 
 #### Before upgrading
 
