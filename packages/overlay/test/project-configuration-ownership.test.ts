@@ -130,8 +130,16 @@ test("reselecting the saved project publishes missing configuration for the curr
   await startupLoad
 
   expect(requests.map(({ method, path, query }) => [method, path, query?.directory])).toEqual([
+    ["GET", "provider", directory],
+    ["GET", "provider/auth", directory],
     ["GET", "config", directory],
     ["GET", "channel", directory],
+    ["GET", "mcp", directory],
+    ["GET", "path", directory],
+    ["GET", "vcs", directory],
+    ["GET", "global/tasks", undefined],
+    ["GET", "skill/mounts", directory],
+    ["GET", "experimental/project-memory", directory],
   ])
   expect({ mode: currentPermissionMode(), config: appStore.config, channels: appStore.channelCatalog }).toEqual({
     mode: "ask",

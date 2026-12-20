@@ -31,9 +31,11 @@ describe("pty service", () => {
       type: "data",
       data: "hello\r\n",
     })
-    expect(parsePtyOutputEvent(JSON.stringify({ type: "cursor", cursor: 42 }))).toEqual({
+    expect(parsePtyOutputEvent(JSON.stringify({ type: "cursor", cursor: 42, from: 0, truncated: false }))).toEqual({
       type: "cursor",
       cursor: 42,
+      from: 0,
+      truncated: false,
     })
     expect(parsePtyOutputEvent(JSON.stringify({ type: "exit", exitCode: 0 }))).toEqual({
       type: "exit",
