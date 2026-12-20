@@ -125,12 +125,15 @@
   box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
 }
 
-.problems-list summary,
-.git-section-header,
-.git-hunk-header {
+.problems-list summary {
   position: sticky;
   top: 0;
   z-index: var(--ui-z-decoration);
+}
+
+.problems-list summary,
+.git-section-header,
+.git-hunk-header {
   background: var(--chat-canvas);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   font-size: var(--ui-font-caption);

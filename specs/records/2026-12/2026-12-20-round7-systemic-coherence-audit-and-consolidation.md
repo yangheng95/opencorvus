@@ -85,6 +85,14 @@
   2. **配置/检查点/LSP/插件/MCP 生命周期（`R7U-P1-04`～`05`, `R7U-P1-07`～`09`, `R7U-P2-05`～`14`）**：`mcp/discovery.ts` 复用 `mcpConfigIdentity` 并按修订绑定导入，损坏忽略状态返回显式错误而非覆写空文件；`mcp/instance-state.ts` 聚合释放全部作用域与项目连接不因首个错误中断；`mcp/oauth.ts` 单快照计算认证与 `expires_in: 0`；`snapshot/checkpoint.ts` 接入跨进程会话锁与文件权限模式恢复；`lsp/manager.ts`/`client.ts` 按有效定义身份复用、统一工作区准入并保留关闭所有者与退出回执；`PluginCredentials.updateApiMetadata` 携带观察代次补丁、`Auth` 返回不可变快照、`plugin/index.ts` 服务初始化支持失败重试、修复 `packages/plugin/script/publish-package.ts` TS2862、声明式钩子源显式区分缺失/有效/失败；`pty/host.ts` 合并 attach 与重放游标边界；`file/index.ts` 透出 `Format.file` 警告；`sandbox/` 共享幂等关闭 Promise。
   3. **数据库事务/迁移契约、减法、消环与 7 巨石拆分（`R7U-P2-01`～`03`, `R7U-P2-15`～`16`）**：`storage/db.ts` 按真实事务深度判别顶层提交与嵌套 savepoint；冻结历史迁移 v3–5/7–8/14 SQL 字符串；移除 `engine.sql.ts` 已由迁移 13 删除的废弃索引声明；删除 `file/parcel-watcher-wrapper.d.ts` 与死分支/冗余包装；消除全部 4 组扩展循环依赖并按 Slice U §6 0 环拆解 `project/instance.ts`、`permission/authority.ts`、`file/index.ts`、`acp/agent.ts`、`project/project.ts`、`mcp/discovery.ts`、`storage/db.ts`（保留 2,608/2,608 公共导出）。
 
+#### Wave 36 实施方案与 Recall
+
+- 原始目标为 Slice U 报告 §2–6 的 9 项 P1、16 项 P2、4 组环及 7 个模块拆分。只做平台和插件，保留 Wave 34 文件替换语义，隔离并行修改。按本次要求不委托、不暂存、不提交、不推送，外部临时目录交付逐文件清单。
+- 已查阅本方案 §0.3、§1、Wave 36、审计原文、当前权限和扩展架构、迁移注册表、入口、测试及包检查配置。全仓检索确认会话连接由 scoped owner 管理，权限恢复的初始化调用在 Instance，重试测试直接调用权限模块，发现导入有项目、全局和命令行入口。核对 §5.2 名称无外部调用，原生 watcher 资产仍参与打包，仅去除环境声明。索引和工作树差异较大，按实际文件与当前提交逐个核对，已有并行更改保持隔离。
+- 生命周期风险来自项目轮次可原地变更、异步扫描先检查后发布、流断开缺失请求与清理首错中止。按项目轮次隔离缓存与扫描，按请求重读账本，按会话绑定连接，按资源保留退出证据。审查任务、使命及会话入口的审批、终态、并发、重启和跨项目路径，沿用原执行租约与终态裁决。配置身份使用完整定义，凭据写入以观察代次为准，钩子来源保留读取失败。
+- 数据风险来自进程内锁、历史迁移引用当前声明、深度零上下文误用保存点，以及缓冲读取早于订阅。先捕获原 SQL（Structured Query Language，结构化查询语言）并分离历史与新库构建，再处理检查点锁及模式、事务提交效果和终端重放。依 §6 分离声明、策略、执行和组合边界，通过编译器核验含类型和字面量动态导入的拓扑及原导出，单列明确要求的内部裁剪。
+- 验收包括原版 SQLite OCV2 v23 回放、路由、文档、软件开发工具包导入、控制租约、包及工作树模块拓扑、三个包类型检查、Wave 36 正向契约、插件和受影响后端套件。无界面、模型调用或发布变更。实际平台不支持的文件模式及独立进程行为以运行证据为准，未证实的结果不作通过结论。
+
 ### Wave 37 — 产物与视觉/前端引擎、内置专家团出版商权威、空目录清理与 6 座领域巨石无环拆分（Slice V）
 
 - **解决发现**：`R7V-P1-01`～`08`、`R7V-P2-01`～`13`、删除孤儿导出 `controlFinalMessageText` 与 3 个遗留空目录（`frontend-research/`、`pipeline/`、`work/`）及 6 座领域巨石 0 环拆分。
@@ -111,7 +119,7 @@
 
 （各波次完成并经主代理独立复核、沙箱外测试及真实双语视觉核查后逐项回填提交哈希与实测证据。）
 
-### Wave 34 验收记录（2026-12-20）
+### Wave 34 验收记录（2026-12-20，提交 `e193ceb12`）
 
 - **交付范围（110 文件：修改 91 个源码/配置/样式/双语/生成 SDK 与 API 文档/测试及架构文件 + 本方案与两份 `specs/` 索引；新增 17 个含后端 `file/replace-plan.ts`、`test/wave34-workspace.test.ts` 与 Overlay `project-runtime/{model,controller,views}`、`right-dock/{model,controller,views}`、`terminal/{model,controller,views}`、`store/conversation-agents/{model,projection,controller}`、`utils/{motion,terminal-locale}.ts`、`test/wave34-overlay.test.ts`）**：
   - **P0 工作区替换单权威规划（`R7X-P0-01`, `R7X-P2-03`）**：新增后端 `file/replace-plan.ts` 与 `POST /file/replace-plan`，由后端 ripgrep 统一执行匹配与替换展开，彻底消除前端 `RegExp` 导致的 `cat 猫cat`、`😀`、`x\nx`、`alpha\nbeta` 跨引擎损坏。**主代理沙箱外实测捕得并根治一处真实生产版本缺陷**：本机 `ripgrep 14.1.0` 的 `--json --replace` 不输出 `submatches[].replacement`，已将 `Ripgrep.expandHost` 升级为跨 rg 13/14/15 统一的 `--json` + 128 位随机哨兵定界 `--only-matching --replace` 展开协议。
@@ -121,3 +129,12 @@
   - 全量契约与构建门禁全绿：`api:routes-check`（50 文件、14 流）、`docs:check`（469 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`（20 所有者、23 获取点）、`check:architecture-index`（21 篇活链）、`check:package-topology`（10 包）、`check:module-topology --working-tree`（**1,582 模块、9,013 边、0 环**）、`check:css-tokens`（14,014 引用、272 无环 token）、`check:i18n`（2 语言、5,303 键对称）、`vite build`、`check:renderer-surface`、四包 `typecheck`（`transport-protocol`、`opencorvus`、`sdk/js`、`overlay` 全部 0 诊断）、Overlay 模块图 **704 模块、4,479 边、0 环**。
   - 沙箱外非 UI 契约回归测试全绿：后端 `wave34-workspace`（**2/2**，实机 `ripgrep 14.1.0` 全 9 组边界 + 409 冲突 + 保留回执）、`wave16-worktree-capsule-checks`（**12/12**，已同步新 `occurrenceID` 契约）、`project-directory-and-worktree-gc`（**60/60**）、`project-directory-exact-occurrence`、`cli/m4-workflows`、`server/worktree-read-identity` 全通过；Overlay 13 套件（`--conditions=browser`）**130/130 通过**（含 `wave34-overlay`、`workspace-search-service`、`worktree-authority`、`conversation-agent-live-activity` 等）。
   - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x）双语实页视觉复核**：逐张经 `read_file` 人工审阅 `en-US` 浅色与 `zh-CN` 深色共 **15 张高清实页截图**（首页与项目栏、`RightDock` 工具启动器、`WorkspaceSearchPanel` 实搜 `cat 猫cat`、`QuickOpenDialog`、`TerminalPanel` 实跑 PowerShell 并实测 `textarea.xterm-helper-textarea` 双语无障碍名 `"Terminal input"` / `"终端输入"`、`CommandPalette` 焦点环、`ProvidersPanel`、`ScheduledAutomationsPanel`、`MemoryContextPanel`），双语对称、0 `pageErrors`。
+
+### Wave 35 验收记录（2026-12-20）
+
+- **交付范围（22 文件：修改 4 座 Overlay 巨石入口 + 5 份样式表 `automations.css`/`editor-review.css`/`markdown.css`/`activity.css`/`changes.css` + 本方案；新增 12 个模块含 `conversation/{model,controller,views}`、`work-ledger/{model,controller,views}`、`settings/providers/{model,controller,views}`、`settings/scheduled-automations/{model,controller,views}`）**：
+  - 按 Slice X §7.3 完成剩余 4 座 Overlay 巨石面板无环拆解（保留全部公共导出与 Wave 34 行为修复），并收敛 5 处冲突/重复 CSS 声明（表单网格对齐、Git hunk 粘性标题、`blockquote` 重复声明、文件变更 flex 布局）。
+- **主代理独立复核与真实视觉验收证据**：
+  - 静态、构建与拓扑全绿：`check:css-tokens`（13,998 引用、272 无环 token、60 样式表、689 TS/TSX 文件）、`check:i18n`（2 语言、5,303 键对称）、`packages/overlay` `typecheck`（0 诊断）、`vite build`、`check:renderer-surface`、Overlay 模块图 **716 模块、4,556 边、0 环、0 未解析导入**。
+  - 非 UI 契约回归测试（`--conditions=browser`）：12 套件 **113 pass、0 fail、311 expect() 断言**（覆盖 `scheduled-automations`、`work-ledger-*`、`provider-*`、`history-composer-isolation`、`wave34-overlay`）。
+  - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x）双语实页视觉复核**：逐张经 `read_file` 人工审阅 `en-US` 浅色与 `zh-CN` 深色共 **7 张高清实页截图**（`WorkLedger` + `Conversation`、`ProvidersPanel`、`ScheduledAutomationsPanel` 列表与新建定时任务双栏表单），排版清晰、双语对称、全流程 **0 console errors、0 page errors、0 HTTP ≥ 400 响应**。

@@ -1,0 +1,345 @@
+import type { Accessor, Setter } from "solid-js"
+import type { ApiAuthority } from "../../../services/api"
+import { formatErrorDetails } from "../../../utils/error-details"
+import type {
+  AutomationRecurrencePreset,
+  AutomationWeekday,
+  ParsedAutomationRecurrence,
+  AutomationTimeZoneOption,
+} from "../../../services/automation-recurrence"
+import {
+  automationErrorName,
+  type AutomationExecutionMode,
+  type AutomationScope,
+  type AutomationRunSession,
+  type AutomationRunView,
+  type AutomationView,
+} from "../../../services/automations"
+import type { AutomationProjectTarget } from "../../../services/automation-project-targets"
+import type { DiscoveredProject } from "../../../services/workspace"
+import type { ConnectedModelOption } from "../../../services/llm"
+import { localeTag, t } from "../../../utils/i18n"
+import { projectLedgerDisplayName } from "../../../utils/project-directory"
+import type { BadgeTone } from "../../ui/Badge"
+
+export type SelectOption<T extends string> = { value: T; label: string }
+export type AutomationError = {
+  messageKey: string
+  details?: string
+  retry?: () => void
+  source?: "list-load" | "status-check" | "delete-check" | "delete-retry"
+  automationID?: string
+  tone?: "warning"
+}
+export type AutomationModelOption = ConnectedModelOption & { defaultModel?: boolean; retained?: boolean }
+export type AutomationFilter = "all" | "active" | "paused"
+export type AutomationScopeFilter = "all" | AutomationScope
+
+export type AutomationProjectOption = { key: string; target: AutomationProjectTarget; project?: DiscoveredProject }
+export type AutomationProjectRead =
+  | { status: "reading"; projects?: DiscoveredProject[] }
+  | { status: "ready"; projects: DiscoveredProject[] }
+  | { status: "failed" | "retrying"; projects?: DiscoveredProject[]; cause: unknown; afterSave: boolean }
+
+export function projectChoiceLabel(option: AutomationProjectOption): string {
+  return option.project ? projectOptionLabel(option.project)
+    : option.target.kind === "project" ? option.target.projectID : option.target.directory
+}
+
+export function projectChoiceDirectory(option: AutomationProjectOption): string | undefined {
+  return option.project?.directory ?? (option.target.kind === "directory" ? option.target.directory : undefined)
+}
+export type AutomationMutationOwner =
+  | { kind: "save"; id: string }
+  | { kind: "action"; id: string; operation: "run" | "status" | "delete" }
+export type AutomationRunState = {
+  automationID: string
+  authority: ApiAuthority
+  pending: boolean
+  items?: AutomationRunView[]
+  error?: AutomationError
+}
+
+export type AutomationRefreshRequest =
+  | { kind: "definition" | "reconnect" }
+  | { kind: "execution"; automationID: string }
+
+type BasicAutomationRecurrence = Exclude<AutomationRecurrencePreset, "custom">
+
+export interface AutomationSuggestion {
+  icon: "notifications" | "file-document" | "inspect"
+  name: string
+  description: string
+  preset: BasicAutomationRecurrence
+  weekday?: AutomationWeekday
+  time: string
+  prompt: string
+}
+
+export interface ScheduledAutomationsPanelProps {
+  active: boolean
+  registerAuthor: (retain: Accessor<boolean>) => () => void
+  onOpenSession: (session: AutomationRunSession) => void | Promise<void>
+}
+
+export interface ScheduledAutomationsController {
+  refs: {
+    listElement?: HTMLElement
+    listSearchInput?: HTMLInputElement
+    detailBackButton?: HTMLButtonElement
+    formNameInput?: HTMLInputElement
+    projectSearchInput?: HTMLInputElement
+    isStartDateComplete?: () => boolean
+    isTimeComplete?: () => boolean
+    errorFeedbackElement?: HTMLDivElement
+    errorRetryButton?: HTMLButtonElement
+  }
+  loading: Accessor<boolean>
+  saving: Accessor<boolean>
+  busyAction: Accessor<string>
+  runningAutomationID: Accessor<string>
+  hasUnconfirmedRun: (id: string) => boolean
+  showForm: Accessor<boolean>
+  creating: Accessor<boolean>
+  displayedError: Accessor<AutomationError | null>
+  initialLoadError: Accessor<AutomationError | null>
+  feedbackRetryPending: Accessor<boolean>
+  statusNeedsCheck: Accessor<boolean>
+  deletionNeedsRetry: (id: string) => boolean
+  listActionDisabled: (id: string) => boolean
+
+  automationsByID: Accessor<ReadonlyMap<string, AutomationView>>
+  selectedID: Accessor<string>
+  selected: Accessor<AutomationView | null>
+  selectedRunState: Accessor<AutomationRunState | undefined>
+  filteredAutomations: Accessor<AutomationView[]>
+  filtersActive: Accessor<boolean>
+  search: Accessor<string>
+  setSearch: Setter<string>
+  filter: Accessor<AutomationFilter>
+  setFilter: Setter<AutomationFilter>
+  scopeFilter: Accessor<AutomationScopeFilter>
+  setScopeFilter: Setter<AutomationScopeFilter>
+  clearFilters: () => void
+  targetLabel: (automation: AutomationView) => string
+  runProjectLabel: (run: AutomationRunView) => string | undefined
+  deletionLabel: (automation: AutomationView) => string
+  loadRuns: (id: string, options?: { skipPending?: boolean; refreshSummary?: boolean }) => Promise<void>
+  selectAutomation: (id: string) => void
+  beginCreate: () => void
+  beginSuggestion: (suggestion: AutomationSuggestion) => void
+  returnToList: (returnFocusID?: string) => void
+  beginEdit: () => void
+  cancelForm: () => void
+  submitForm: (event: SubmitEvent) => Promise<void>
+  stopWaiting: () => void
+  performRun: (id: string) => Promise<void>
+  performStatusChange: (current: AutomationView) => Promise<void>
+  confirmRemoveAutomation: (automation: AutomationView) => Promise<void>
+  openRunSession: (session: AutomationRunSession) => Promise<void>
+
+  scope: Accessor<AutomationScope>
+  selectScope: (scope: AutomationScope) => void
+  sessionTargetID: Accessor<string>
+  sessionTargetTitle: Accessor<string | undefined>
+  missingOpenedSession: Accessor<boolean>
+  projectRead: Accessor<AutomationProjectRead>
+  projectsByID: Accessor<ReadonlyMap<string, { name: string; directory: string }>>
+  projectReadIssue: Accessor<Extract<AutomationProjectRead, { cause: unknown }> | undefined>
+  projectSearchIncomplete: Accessor<boolean>
+  projectSearch: Accessor<string>
+  setProjectSearch: Setter<string>
+  projectChoices: Accessor<AutomationProjectOption[]>
+  selectedProjectTargets: Accessor<AutomationProjectTarget[]>
+  visibleProjects: Accessor<AutomationProjectOption[]>
+  applyProjectSelection: (keys: Set<string>) => void
+  loadProjectChoices: (options?: { trigger?: HTMLButtonElement }) => Promise<void>
+
+  name: Accessor<string>
+  prompt: Accessor<string>
+  executionMode: Accessor<AutomationExecutionMode>
+  preset: Accessor<AutomationRecurrencePreset>
+  selectRecurrencePreset: (preset: AutomationRecurrencePreset) => void
+  time: Accessor<string>
+  startDate: Accessor<string>
+  weekday: Accessor<AutomationWeekday>
+  advancedRule: Accessor<{ text: string; authored: boolean }>
+  timeZone: Accessor<string>
+  timeZoneOpen: Accessor<boolean>
+  setTimeZoneOpen: Setter<boolean>
+  timeZoneOptions: Accessor<AutomationTimeZoneOption[]>
+  modelOptions: Accessor<AutomationModelOption[]>
+  selectedModelOption: Accessor<AutomationModelOption>
+  selectModel: (option: AutomationModelOption | null) => void
+  reasoningEffort: Accessor<string>
+  edit: {
+    name: (value: string) => void
+    prompt: (value: string) => void
+    executionMode: (value: AutomationExecutionMode) => void
+    time: (value: string) => void
+    timeZone: (value: string) => void
+    startDate: (value: string) => void
+    weekday: (value: AutomationWeekday) => void
+    advancedRule: (value: { text: string; authored: boolean }) => void
+    reasoningEffort: (value: string) => void
+  }
+}
+
+export function automationSuggestions(): AutomationSuggestion[] {
+  return [
+    {
+      icon: "notifications",
+      name: t("automations.suggestion.daily_brief.name"),
+      description: t("automations.suggestion.daily_brief.description"),
+      preset: "weekdays",
+      time: "08:00",
+      prompt: t("automations.suggestion.daily_brief.prompt"),
+    },
+    {
+      icon: "file-document",
+      name: t("automations.suggestion.weekly_review.name"),
+      description: t("automations.suggestion.weekly_review.description"),
+      preset: "weekly",
+      weekday: "FR",
+      time: "16:00",
+      prompt: t("automations.suggestion.weekly_review.prompt"),
+    },
+    {
+      icon: "inspect",
+      name: t("automations.suggestion.follow_up.name"),
+      description: t("automations.suggestion.follow_up.description"),
+      preset: "weekdays",
+      time: "09:00",
+      prompt: t("automations.suggestion.follow_up.prompt"),
+    },
+  ]
+}
+
+export function scopeOptions(): SelectOption<AutomationScope>[] {
+  return [
+    { value: "session", label: t("automations.scope.session") },
+    { value: "project", label: t("automations.scope.project") },
+    { value: "global", label: t("automations.scope.global") },
+  ]
+}
+
+export function executionOptions(): SelectOption<AutomationExecutionMode>[] {
+  return [
+    { value: "local", label: t("automations.execution.local") },
+    { value: "worktree", label: t("automations.execution.worktree") },
+  ]
+}
+
+export function recurrenceOptions(): SelectOption<AutomationRecurrencePreset>[] {
+  return [
+    { value: "daily", label: t("automations.recurrence.daily") },
+    { value: "weekdays", label: t("automations.recurrence.weekdays") },
+    { value: "weekly", label: t("automations.recurrence.weekly") },
+    { value: "custom", label: t("automations.recurrence.custom") },
+  ]
+}
+
+export function reasoningLabel(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : t("automations.reasoning_default")
+}
+
+export function projectOptionLabel(project: DiscoveredProject): string {
+  return projectLedgerDisplayName({
+    directory: project.directory,
+    customName: project.name,
+    unknownName: t("task.project.unknown"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
+  })
+}
+
+export function selectOption<T extends string>(options: SelectOption<T>[], value: T): SelectOption<T> {
+  return options.find((option) => option.value === value) ?? options[0]
+}
+
+export function formatTimestamp(value: number | null, timeStyle: "short" | "medium" = "short"): string {
+  if (!value) return t("automations.never")
+  const formatter = new Intl.DateTimeFormat(localeTag(), {
+    dateStyle: "medium",
+    timeStyle,
+  })
+  return t("automations.timestamp_with_zone", {
+    value: formatter.format(new Date(value)),
+    timeZone: formatter.resolvedOptions().timeZone,
+  })
+}
+
+export function automationTiming({ nextRun, pendingState, status }: AutomationView, summary = false): string {
+  const paused = status === "paused"
+  if (pendingState) {
+    const current = pendingState === "retry_wait" && nextRun !== null
+      ? t("automations.retry_at", { value: formatTimestamp(nextRun, "medium") })
+      : t(`automations.outcome.${pendingState}`)
+    return summary && paused ? t("automations.paused_with_run", { value: current }) : current
+  }
+  if (paused) return t("automations.automatic_paused")
+  if (nextRun === null) return t("automations.no_upcoming_runs")
+  const value = formatTimestamp(nextRun, nextRun % 60_000 !== 0 ? "medium" : "short")
+  return summary ? t("automations.next_run", { value }) : value
+}
+
+export function recurrenceTiming(preset: BasicAutomationRecurrence, clock: string, weekday?: AutomationWeekday): string {
+  const schedule =
+    preset === "weekly"
+      ? `${t("automations.recurrence.weekly")} (${t(`automations.weekday.${weekday}`)})`
+      : t(`automations.recurrence.${preset}`)
+  const [hour, minute] = clock.split(":").map(Number)
+  // Format the rule's wall clock as a local-language clock, without converting its zone.
+  const time = new Intl.DateTimeFormat(localeTag(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" })
+    .format(Date.UTC(2000, 0, 1, hour, minute))
+  return t("automations.recurrence.timing", { schedule, time })
+}
+
+export function recurrenceSummary(parsed: ParsedAutomationRecurrence): string {
+  if (parsed.preset === "custom") return t("automations.recurrence.advanced_summary")
+  const timing = recurrenceTiming(parsed.preset, parsed.time, parsed.weekday)
+  return t("automations.recurrence.summary", { timing, timeZone: parsed.timeZone })
+}
+
+export function statusTone(status: AutomationView["status"]): BadgeTone {
+  return status === "active" ? "ok" : "neutral"
+}
+
+export function outcomeTone(outcome: AutomationRunView["outcome"]): BadgeTone {
+  if (outcome === "succeeded") return "ok"
+  if (outcome === "failed") return "bad"
+  if (outcome === "disposition") return "neutral"
+  return "accent"
+}
+
+export function automationFailure(error: unknown, operationKey: string): AutomationError {
+  const name = automationErrorName(error)
+  let messageKey = operationKey
+  switch (name) {
+    case "AutomationRevisionConflictError":
+      messageKey = "automations.error.revision_conflict"
+      break
+    case "AutomationCreationConflictError":
+      messageKey = "automations.error.creation_conflict"
+      break
+    case "AutomationCreationUnavailableError":
+      messageKey = "automations.error.creation_unavailable"
+      break
+    case "AutomationUpdateConflictError":
+      messageKey = "automations.error.edit_request_conflict"
+      break
+    case "AutomationUpdateUnavailableError":
+      messageKey = "automations.error.edit_request_unavailable"
+      break
+    case "InvalidAutomationRecurrenceError":
+      messageKey = "automations.error.recurrence_invalid"
+      break
+  }
+  return { messageKey, details: formatErrorDetails(error) }
+}
+
+export const modelOptionLabel = (option: AutomationModelOption): string =>
+  option.defaultModel
+    ? option.modelLabel
+    : option.retained
+      ? `${option.modelLabel} · ${t("automations.saved_value")}`
+      : `${option.providerLabel} · ${option.modelLabel}`

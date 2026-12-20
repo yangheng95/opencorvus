@@ -1,9 +1,7 @@
 .automation-detail-heading,
 .automation-detail-actions,
 .automation-section-heading,
-.automation-form-heading,
-.automation-form-heading > div,
-.automation-run-row {
+.automation-form-heading > div + div {
   display: flex;
   align-items: center;
 }
@@ -361,14 +359,10 @@
 }
 
 .automation-detail-actions,
-.automation-form-heading > div {
+.automation-form-heading > div + div {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--ui-gap-sm);
-}
-
-.automation-form-heading > div:first-child {
-  display: block;
 }
 
 .automation-metadata-grid {
@@ -506,6 +500,7 @@
 
 .automation-run-row {
   display: grid;
+  align-items: center;
   grid-template-columns: auto minmax(calc(140px * var(--ui-scale)), auto) minmax(0, 1fr);
   gap: var(--ui-gap-lg);
   min-height: calc(42px * var(--ui-scale));
