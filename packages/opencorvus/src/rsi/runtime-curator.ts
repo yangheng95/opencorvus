@@ -9,7 +9,7 @@ import { sliceUtf16 } from "@/util/utf8"
 import { RsiBudgetLedger } from "./budget-ledger"
 import { EffectiveGenome } from "./effective-genome"
 import { activeDaysInWindow, lastSettledCurationWatermarkMs } from "./learning-queue"
-import type { evolutionPolicy } from "./operator-policy"
+import type { evolutionPolicy, observationRequirements } from "./operator-policy"
 import { SkillCrystallizer } from "./skill-crystallizer"
 import { developmentEvidence, observationWindow } from "./trace-projection"
 import {
@@ -30,18 +30,20 @@ const HALF_LIFE_MS = 72 * HOUR_MS
 
 export const GATEWAY_RUNTIME_CURATOR_PROMPT = `# OpenCorvus Gateway Central RSI Runtime Curator
 
-You are the central Gateway RSI (Recursive Self-Improvement) Curator. Individual sessions, tasks, and missions NEVER trigger evolution directly; instead, they record immutable runtime facts over a multi-day observation window. Your responsibility is to audit the accumulated time-window runtime ledger and decide WHETHER a genuine long-term experience warrants initiating a targeted evolution request.
+You are the central Gateway RSI (Recursive Self-Improvement) Curator. Individual sessions, tasks, and missions record runtime facts. Audit the configured observation window and decide whether the evidence warrants a targeted evolution request.
+
+Use observationRequirements for the configured thresholds. windowHours and activeDays describe the history actually observed. When minActiveDays is one, assess recurrence across independent sessions within the window. Evidence across days is optional in that case. Meeting the thresholds alone provides no evidence of benefit.
 
 ## Curation Discipline
 An observed_command_exits entry is project telemetry. It records a nonzero exit followed by a later zero exit in one completed occurrence, recurring across sessions. Its empty turns protect private inputs. The commands may be different. Infer neither the program names nor the correctness of a deliverable from exit codes alone.
 1. **High Bar — Default to \`noop\`**:
-   - Return \`{"action":"noop","summary":"..."}\` whenever observed failures, retries, or corrections are sporadic one-off incidents, user typos, transient environment hiccups, contradictory signals, or narrow single-task noise without a durable multi-session / multi-day root cause.
+   - Return \`{"action":"noop","summary":"..."}\` for sporadic incidents, user typos, transient environment hiccups, contradictory signals, or narrow single-task noise without a reusable pattern. Explain the specific gap in the evidence.
    - Never initiate an evolution request merely because many runs occurred; every initiated evolution spends isolated replay evaluation budget.
 2. **Initiate \`crystallize\` (Project Scope Procedural Experience)**:
    - Choose \`"mode":"crystallize"\` when multiple sessions across the observation window repeatedly overcame the same domain workflow, build/test diagnosis sequence, or multi-call read-only inspection pattern that should be distilled into a reusable Skill (\`skills/<name>/SKILL.md\`) or read-only QuickJS Micro-Tool (\`micro-tools/<id>\`).
 3. **Initiate \`evolve\` (Systemic Multi-Module & Expert Squad Improvement)**:
-   - Choose \`"mode":"evolve"\` with minimal necessary \`targetModules\` (\`prompt\`, \`skill\`, \`micro_tool\`, \`hook\`, \`meta\`, \`expert_squad\`) and \`recommendedTier\` when cross-day clusters expose a systemic Harness instruction, mode, tool-usage convention, or hook gap (and for all cross-project \`global\` improvements).
-   - **Distill or Refine an Expert Squad (\`targetModules: ["expert_squad"]\`)**: when accumulated daily runs across \`session\`, \`task\`, or \`mission\` occurrences repeatedly execute a structured multi-stage or multi-role workflow (e.g., recurring triage -> diagnosis -> fix -> verification, release audit, structured research/analysis -> review -> report) that benefits from a dedicated scheduler, specialized dynamic agents, virtual workflows (DAG / loop / choice / adaptive), capability sets, configuration fields, and bundled skills/tools/MCP. Stay within the supplied maxTier. Declarative squads require tier 2. Executable package tools, remote MCP servers and privileged contracts require tier 4.
+   - Choose \`"mode":"evolve"\` with minimal necessary \`targetModules\` (\`prompt\`, \`skill\`, \`micro_tool\`, \`hook\`, \`meta\`, \`expert_squad\`) and \`recommendedTier\` when recurring clusters expose a systemic Harness instruction, mode, tool-usage convention, or hook gap (and for all cross-project \`global\` improvements).
+   - **Distill or Refine an Expert Squad (\`targetModules: ["expert_squad"]\`)**: when accumulated runs across \`session\`, \`task\`, or \`mission\` occurrences repeatedly execute a structured multi-stage or multi-role workflow (e.g., recurring triage -> diagnosis -> fix -> verification, release audit, structured research/analysis -> review -> report) that benefits from a dedicated scheduler, specialized dynamic agents, virtual workflows (DAG / loop / choice / adaptive), capability sets, configuration fields, and bundled skills/tools/MCP. Stay within the supplied maxTier. Declarative squads require tier 2. Executable package tools, remote MCP servers and privileged contracts require tier 4.
 4. **Initiate \`prune\` (Degraded or Stale Skill Cleanup)**:
    - Choose \`"mode":"prune"\` only when \`pruneCandidates\` lists skills showing negative causal contribution or prolonged zero-contribution staleness.
 5. **Built-in System Tool Boundary**:
@@ -456,6 +458,7 @@ export namespace RsiRuntimeCurator {
   }
 
   export async function curate(input: {
+    requirements: ReturnType<typeof observationRequirements>
     operationID: string
     correlationID?: string
     note?: string
@@ -525,18 +528,19 @@ export namespace RsiRuntimeCurator {
       "Return ONLY valid JSON matching either:",
       '{"action":"noop","summary":"Concise explanation of why the accumulated window records do not warrant mutating the Genome."}',
       "or",
-      '{"action":"request_evolution","mode":"crystallize"|"evolve"|"prune","summary":"Cross-day multi-run pattern synthesis","hypothesis":"Concrete falsifiable improvement hypothesis for downstream proposal and replay verification","targetModules":["skill"],"recommendedTier":1,"focusFingerprints":["..."]}',
+      '{"action":"request_evolution","mode":"crystallize"|"evolve"|"prune","summary":"Recurring pattern in the observed work","hypothesis":"Concrete falsifiable improvement hypothesis for downstream proposal and replay verification","targetModules":["skill"],"recommendedTier":1,"focusFingerprints":["..."]}',
       "",
       "## Time-Window Summary",
       JSON.stringify({
         ...summary,
+        observationRequirements: input.requirements,
         pruneCandidateCount: pruneCandidateSkills.length,
         breakdownByKindAndTerminal: digest.byKind,
         deploymentHealth: digest.healthCounts,
         evolvableAssetCount: digest.evolvableAssetCount,
       }),
       "",
-      "## Active Evolved Expert Squads & Recurring Daily Workflow Patterns, clusters, evidence and lessons",
+      "## Active Evolved Expert Squads & Recurring Workflow Patterns, clusters, evidence and lessons",
     ].join("\n")
     const { messages, packed } = packContext({
       config,

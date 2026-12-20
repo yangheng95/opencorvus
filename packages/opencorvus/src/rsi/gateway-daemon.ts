@@ -510,7 +510,16 @@ export namespace GatewayRsiDaemon {
       runOutsideInstanceContext(() =>
         Store.launch(op, async (ctx) => {
           const request = op.request as Command
-          const execute = () => RsiPublicationAuthority.execute(ctx, { wake })
+          const execute = async () => {
+            await RsiPublicationAuthority.execute(ctx, { wake })
+            // Reconsider the existing patrol deadline after a committed schedule change.
+            // The normal patrol still owns admission across all scopes.
+            if (
+              owner && op.kind === "policy" &&
+              (request.cooldownHours !== undefined || request.minTriggerOccurrences !== undefined ||
+                request.minTriggerSignals !== undefined || request.autoEvolveEnabled !== undefined)
+            ) schedule(owner, Math.max(Date.now(), owner.firstPatrolAt))
+          }
           const target = request.projectID ? resolveRegisteredProject({ projectID: request.projectID }) : null
           if (target && ["edit", "evolve", "skill", "revert", "approve"].includes(op.kind))
             return runWithInitializedIndependentProject({

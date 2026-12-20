@@ -1,12 +1,11 @@
 import { Database, eq, sql } from "@/storage/db"
 import { RsiGenomePointerTable, RsiOperationTable } from "./rsi.sql"
-import { deployment, globalProjectMinimum, resolveTriggerPolicy, type OperatorPolicy } from "./operator-policy"
+import { deployment, globalProjectMinimum, observationRequirements, type OperatorPolicy } from "./operator-policy"
 import { EffectiveGenome } from "./effective-genome"
 import { admitWindow, lastSettledCurationWatermarkMs, observationWindow } from "./trace-projection"
 import { GenomeTreeCache } from "./tree-cache"
 import {
   RsiTriggerReadinessSchema,
-  longTermWindowLimits,
   rsiScopeKey,
   type RsiScope,
   type RsiTriggerReadiness,
@@ -38,7 +37,7 @@ export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: Tr
   const isGlobal = scopeKey === "global"
   const row = db.select().from(RsiGenomePointerTable).where(eq(RsiGenomePointerTable.scope_key, scopeKey)).get()
   const policy = (row?.policy ?? { autoEvolveEnabled: false, revision: 1 }) as unknown as OperatorPolicy
-  const trigger = resolveTriggerPolicy(policy)
+  const trigger = observationRequirements(policy)
   const requiredProjects = isGlobal
     ? globalProjectMinimum(EffectiveGenome.resolveMetaPolicy({ projectID: null, ignoreAmbientPin: true }))
     : 1
@@ -100,11 +99,6 @@ export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: Tr
 
   const firstObservedAt = stats.firstObservedAt
   const latestObservedAt = stats.latestObservedAt
-  const isLongTermWindow = trigger.cooldownHours >= longTermWindowLimits.productionWindowThresholdHours
-  const requiredActiveDays = isLongTermWindow ? longTermWindowLimits.minActiveDays : 1
-  const requiredObservationSpanMs = isLongTermWindow ? longTermWindowLimits.minObservationSpanHours * HOUR_MS : 0
-  const requiredSignalSessions = isLongTermWindow ? longTermWindowLimits.minSignalSessions : 1
-  const requiredSignalSpanMs = isLongTermWindow ? longTermWindowLimits.minSignalSpanHours * HOUR_MS : 0
 
   const windowReadyAt = firstObservedAt !== null ? firstObservedAt + trigger.cooldownHours * HOUR_MS : null
   const windowElapsedHours = firstObservedAt !== null ? Math.max(0, Math.floor((now - firstObservedAt) / HOUR_MS)) : 0
@@ -114,14 +108,14 @@ export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: Tr
     firstObservedAt !== null &&
     latestObservedAt !== null &&
     now >= firstObservedAt + trigger.cooldownHours * HOUR_MS &&
-    stats.activeDays >= requiredActiveDays &&
-    latestObservedAt - firstObservedAt >= requiredObservationSpanMs
+    stats.activeDays >= trigger.minActiveDays &&
+    latestObservedAt - firstObservedAt >= trigger.minObservationSpanHours * HOUR_MS
 
   const signalPersistent =
     stats.freshSignals >= 1 &&
     stats.recurringSignals >= trigger.minSignals &&
-    stats.signalSessions >= requiredSignalSessions &&
-    stats.signalSpanMs >= requiredSignalSpanMs
+    stats.signalSessions >= trigger.minSignalSessions &&
+    stats.signalSpanMs >= trigger.minSignalSpanHours * HOUR_MS
 
   const timeThreshold = windowReadyAt ?? cooldownUntil
   const nextEligibleAt = timeThreshold !== null && now < timeThreshold ? timeThreshold : null
@@ -145,7 +139,7 @@ export function assessPatrol(db: Database.TxOrDb, scopeKey: string, options?: Tr
     newOccurrences: stats.newOccurrences,
     requiredOccurrences: trigger.minOccurrences,
     activeDays: stats.activeDays,
-    requiredActiveDays,
+    requiredActiveDays: trigger.minActiveDays,
     windowElapsedHours,
     windowRequiredHours: trigger.cooldownHours,
     recurringSignals: stats.recurringSignals,

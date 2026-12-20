@@ -4,6 +4,7 @@ import { RsiGenomePointerTable as Pointer } from "./rsi.sql"
 import {
   RsiDomainError,
   RsiAssetKindSchema,
+  longTermWindowLimits,
   triggerLimits,
   type RsiTriggerPolicy,
   type RsiAssetKind,
@@ -62,6 +63,19 @@ export function resolveTriggerPolicy(
     minOccurrences: clamp(operator.minTriggerOccurrences, "minOccurrences"),
     minSignals: clamp(operator.minTriggerSignals, "minSignals"),
     cooldownHours: clamp(operator.cooldownHours, "cooldownHours"),
+  }
+}
+
+/** The scheduler and the curator must interpret the operator's window identically. */
+export function observationRequirements(operator: OperatorPolicy) {
+  const trigger = resolveTriggerPolicy(operator)
+  const long = trigger.cooldownHours >= longTermWindowLimits.productionWindowThresholdHours
+  return {
+    ...trigger,
+    minActiveDays: long ? longTermWindowLimits.minActiveDays : 1,
+    minObservationSpanHours: long ? longTermWindowLimits.minObservationSpanHours : 0,
+    minSignalSessions: long ? longTermWindowLimits.minSignalSessions : 1,
+    minSignalSpanHours: long ? longTermWindowLimits.minSignalSpanHours : 0,
   }
 }
 

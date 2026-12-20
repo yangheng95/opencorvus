@@ -647,6 +647,7 @@ test("window totals cover independent evidence and clusters beyond the curator c
 test("lowering window thresholds for testing enables end-to-end streaming Gateway curation (noop de-noising and on-demand evolution dispatch)", async () => {
   const curatorReplies: unknown[] = []
   const capturedSystems: string[] = []
+  const curatorInputs: string[] = []
   const proposerTools: string[][] = []
   const inspected: string[] = []
   const sseServer = Bun.serve({
@@ -657,6 +658,7 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
       const sys = body.messages?.find((m) => m.role === "system")?.content ?? ""
       capturedSystems.push(sys)
       const isCurator = sys.includes("Gateway Central RSI Runtime Curator")
+      if (isCurator) curatorInputs.push(body.messages?.find((m) => m.role === "user")?.content ?? "")
       if (!isCurator) {
         proposerTools.push(body.tools?.map((tool) => tool.function.name).sort() ?? [])
         const receipt = body.messages?.find((m) => m.role === "tool")
@@ -798,6 +800,14 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
     const firstTick = await Daemon.runScheduledMaintenance()
     expect(firstTick).toEqual({ ran: true })
     expect(capturedSystems[0]).toContain(GATEWAY_RUNTIME_CURATOR_PROMPT.slice(0, 40))
+    const summary = curatorInputs[0]!.split("\n").find(line => line.includes('"observationRequirements"'))!
+    expect(JSON.parse(summary)).toMatchObject({
+      activeDays: 1,
+      observationRequirements: {
+        cooldownHours: 0, minOccurrences: 2, minSignals: 1, minActiveDays: 1,
+        minSignalSessions: 1, minObservationSpanHours: 0, minSignalSpanHours: 0,
+      },
+    })
 
     const afterNoopOps = Database.use((db) =>
       db.all<{ id: string; state: string; mode: string; reason: string }>(sql`
@@ -819,6 +829,15 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
     })
     const repeatTick = await Daemon.runScheduledMaintenance()
     expect(repeatTick).toEqual({ ran: false, reason: "window_accumulating" })
+
+    const scope = { scope: "project" as const, projectID }
+    async function setWindow(cooldownHours: number) {
+      const expected = (await Daemon.overview(scope)).project!.deployment
+      await Daemon.submit("policy", {
+        ...scope, expected, cooldownHours, idempotencyKey: "change-window-" + cooldownHours,
+      }, true)
+    }
+    await setWindow(24)
 
     // Round B: Accumulate 2 fresh runs after the watermark; Curator detects recurring pattern and requests targeted evolve.
     const t2 = Date.now() + 50
@@ -850,19 +869,21 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
       focusFingerprints: ["fp-build-err"],
     })
 
-    const secondTick = await Daemon.runScheduledMaintenance()
-    expect(secondTick).toEqual({ ran: true })
-
-    // Wait briefly for the awakened child evolve operation to finish its proposal pass.
-    const deadline = Date.now() + 10_000
+    expect(Database.use(db => assessAutoEvolutionTrigger(db, scopeKey))).toMatchObject({
+      reason: "cooldown_active", windowRequiredHours: 24,
+    })
+    // An already-running gateway must honor the changed policy on its own timer.
+    await setWindow(0)
+    const deadline = Date.now() + 25_000
     while (Date.now() < deadline) {
-      const pending = Database.use((db) =>
+      const completed = Database.use((db) =>
         db.get(sql`
           SELECT 1 FROM rsi_operation
-          WHERE scope_key = ${scopeKey} AND kind = 'evolve' AND state IN ('queued', 'running')
+          WHERE scope_key = ${scopeKey} AND kind = 'evolve' AND json_extract(request,'$.mode')='evolve'
+            AND state='noop'
         `),
       )
-      if (!pending) break
+      if (completed) break
       await Bun.sleep(40)
     }
 
@@ -932,7 +953,7 @@ test("lowering window thresholds for testing enables end-to-end streaming Gatewa
   } finally {
     sseServer.stop(true)
   }
-}, 40000)
+}, 60000)
 
 test("global automatic curation ignores stale clusters, enforces 24-hour multi-day cross-project maturity, and retains cancelled watermarks", async () => {
   const ptr = await GenomeRepository.ensureInitialized({ scope: "global" })

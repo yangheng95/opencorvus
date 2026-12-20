@@ -19,7 +19,7 @@ import {
   type OperationContext,
   type Command,
 } from "./operation-store"
-import { assertDeployment, deployment, pointer, updatePolicy, evolutionPolicy } from "./operator-policy"
+import { assertDeployment, deployment, pointer, updatePolicy, evolutionPolicy, observationRequirements } from "./operator-policy"
 import {
   manualAssetEdits,
   prepareCandidate,
@@ -462,6 +462,7 @@ export namespace RsiPublicationAuthority {
       })
       const outcome = await RsiRuntimeCurator.curate({
         correlationID,
+        requirements: observationRequirements(policy),
         note: typeof req.note === "string" ? req.note : undefined,
         window: op.result?.window as ObservationWindow | undefined,
         now: op.created_ms,
