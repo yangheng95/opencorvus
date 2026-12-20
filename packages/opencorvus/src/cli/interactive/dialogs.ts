@@ -114,13 +114,14 @@ type Picker = {
   items: Choice[]
   finish: (value?: string) => void
   filter: boolean
-  preview?: string
+  preview?: string | ((index: number, width: number) => string)
   search?: (query: string) => string[]
 }
 const hotkeys = { allow_once: "o", allow_task: "t", allow_project: "p", deny: "d" }
 class Card {
   index = 0
   page = 0
+  private preview?: { width: number; index: number; rows: string[] }
   input = new Composer(false)
   editing = false
   answers: string[][] = []
@@ -190,20 +191,29 @@ class Card {
     const preview = permission
       ? permissionPreview(permission, context?.invocation)
       : (this.picker?.preview ?? q?.question ?? "")
-    const lines = preview ? wrapCells(sanitize(preview), width) : []
-    const size = Math.max(1, Math.min(items.length, 6, Math.floor(height / 2)))
+    let lines: string[]
+    const paging = typeof preview === "function"
+    if (paging) {
+      if (this.preview?.width !== width || this.preview.index !== this.index) {
+        this.preview = { width, index: this.index, rows: wrapCells(preview(this.index, width), width) }
+        this.page = 0
+      }
+      lines = this.preview.rows
+    } else lines = preview ? wrapCells(sanitize(preview).replaceAll("\t", "    "), width) : []
+    const size = paging ? 0 : Math.max(1, Math.min(items.length, 6, Math.floor(height / 2)))
     const source = [context?.origin, countdown].filter(Boolean).join(" · ")
-    const available = Math.max(1, height - size - (source ? 4 : 3))
+    const available = Math.max(1, height - size - (source ? 3 : 2))
     this.page = Math.max(0, Math.min(this.page, Math.ceil(lines.length / available) - 1))
     const shown = lines.slice(this.page * available, (this.page + 1) * available)
     const pages =
       lines.length > available ? "PgUp/PgDn " + (this.page + 1) + "/" + Math.ceil(lines.length / available) : ""
+    const heading = paging ? "[" + (this.index + 1) + "/" + items.length + "] " + items[this.index]?.label : this.title
     return [
       ...(source ? [truncateCells(sanitize(source), width)] : []),
-      truncateCells("◆ " + sanitize(this.title).replace(/\s+/g, " "), width),
+      truncateCells("◆ " + sanitize(heading).replace(/\s+/g, " "), width),
       ...shown,
-      ...menu(items, this.index, width, size, q?.multiple ? this.selected : undefined),
-      truncateCells((pages ? pages + " · " : "") + (this.sending ? t("working") : hint), width),
+      ...(paging ? [] : menu(items, this.index, width, size, q?.multiple ? this.selected : undefined)),
+      truncateCells((pages ? pages + " · " : "") + (this.sending ? t("working") : paging ? t("pager") : hint), width),
     ]
   }
 }
@@ -266,7 +276,7 @@ export class Dialogs {
     this.picker?.picker?.finish()
     this.cards.clear()
   }
-  pick = (title: string, items: Choice[], preview?: string, search?: Picker["search"]) => {
+  pick = (title: string, items: Choice[], preview?: Picker["preview"], search?: Picker["search"]) => {
     if (this.closed) return Promise.resolve(undefined)
     if (this.picker) throw new Error(t("wait"))
     if (!items.length && !search) throw new Error(t("empty"))

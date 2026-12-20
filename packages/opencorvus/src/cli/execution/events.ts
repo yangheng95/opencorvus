@@ -124,17 +124,19 @@ export async function reconcile(
   signal: AbortSignal,
   pending: ReturnType<typeof interactions>,
 ) {
-  const [messages, statuses, inbox, tree] = await Promise.all([
+  const [messages, statuses, inbox, tree, todos] = await Promise.all([
     runRequest("session.messages", sdk.session.messages({ sessionID }, { signal })),
     runRequest("session.status", sdk.session.status({}, { signal })),
     runRequest("session.inbox.get", sdk.session.inbox.get({ sessionID }, { signal })),
     pending.snapshot(),
+    runRequest("session.todo", sdk.session.todo({ sessionID }, { signal })),
   ])
   signal.throwIfAborted()
-  return { messages, status: statuses[sessionID], inbox, events: tree?.events ?? [] }
+  return { messages, todos, status: statuses[sessionID], inbox, events: tree?.events ?? [] }
 }
 
 export class Activity {
+  status?: SessionStatus
   private order?: string
   // null means a busy status snapshot whose input isn't in the retained tail.
   inputMessageID?: string | null
@@ -146,6 +148,7 @@ export class Activity {
       (event) => event.session_id === sessionID && event.type === "agent.execution.lifecycle",
     )
     const id = latest?.payload.inputMessageID
+    this.status = status
     this.order = latest?.orderKey
     this.inputMessageID =
       status?.type === "streaming" || status?.type === "retry" ? (typeof id === "string" ? id : null) : undefined
@@ -157,6 +160,7 @@ export class Activity {
       if (this.inputMessageID && this.inputMessageID !== inputMessageID) return false
       this.inputMessageID = undefined
     }
+    this.status = status
     this.order = orderKey
     return true
   }
@@ -164,11 +168,11 @@ export class Activity {
 
 export function projection(inputID: string | undefined, emit: (event: RunEvent) => void) {
   const assistants = new Set<string>()
-  const complete = new Set<string>()
+  const complete = new Map<string, string>()
   const tools = new Set<string>()
   const streamed = new Map<string, string>()
   const owns = (messageID: string) => assistants.has(messageID)
-  function part(part: Part) {
+  function part(part: Part, settled = false) {
     if (complete.has(part.id)) return
     if (part.messageID === inputID && part.type === "file") {
       emit({ type: "file", part })
@@ -182,7 +186,9 @@ export function projection(inputID: string | undefined, emit: (event: RunEvent) 
       }
     } else if (part.type === "text" || part.type === "reasoning") {
       const previous = streamed.get(part.id) ?? ""
-      if (part.text.length > previous.length && part.text.startsWith(previous)) {
+      // A session snapshot may correct an in-flight prefix. Headless deltas
+      // stay append-only, while the interactive view owns a replaceable value.
+      if (part.text !== previous && (inputID === undefined || part.text.startsWith(previous))) {
         emit({
           type: part.type === "text" ? "text_delta" : "reasoning_delta",
           sessionID: part.sessionID,
@@ -191,18 +197,19 @@ export function projection(inputID: string | undefined, emit: (event: RunEvent) 
           partType: part.type,
           field: "text",
           value: part.text,
-          delta: part.text.slice(previous.length),
+          delta: part.text.startsWith(previous) ? part.text.slice(previous.length) : part.text,
         })
         streamed.set(part.id, part.text)
       }
-      if (part.time?.end === undefined) return
+      if (!settled && part.time?.end === undefined) return
       emit({ type: part.type, part })
       streamed.delete(part.id)
     } else if (part.type === "step-start" || part.type === "step-finish")
       emit({ type: part.type === "step-start" ? "step_start" : "step_finish", part })
     else if (part.type === "file") emit({ type: "file", part })
     else return
-    complete.add(part.id)
+    complete.set(part.id, part.messageID)
+    tools.delete(part.id)
   }
   function observe(event: Event) {
     if (event.type === "message.updated") {
@@ -220,5 +227,10 @@ export function projection(inputID: string | undefined, emit: (event: RunEvent) 
       emit({ type: delta.partType === "text" ? "text_delta" : "reasoning_delta", ...delta })
     }
   }
-  return { owns, observe, part, assistants }
+  function remove(id: string) {
+    complete.delete(id)
+    tools.delete(id)
+    streamed.delete(id)
+  }
+  return { owns, observe, part, assistants, complete, remove }
 }

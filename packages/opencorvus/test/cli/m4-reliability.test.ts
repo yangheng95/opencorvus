@@ -63,7 +63,10 @@ function transport(fetch: (request: Request) => Response | Promise<Response>) {
     signal: AbortSignal.timeout(15000),
     terminal: capabilities({}),
     pick: async () => undefined,
-    diff() {},
+    applyTheme() {},
+    reveal() {},
+    inspect: () => [],
+    hasTodos: false,
     clear() {},
     exit() {},
     async edit() {},
@@ -355,6 +358,8 @@ test("stream recovery reconciles the pending tree and inbox while a human waits 
         pendingPermissions: connections > 1 ? [permission] : [],
         pendingQuestions: [],
       })
+    if (route.endsWith("/todo"))
+      return Response.json([{ content: "restored", status: "in_progress", priority: "high" }])
     if (route.endsWith("/status")) return Response.json({ [sessionID]: { type: "streaming" } })
     if (route.endsWith("/inbox")) return Response.json({ revision: connections, sessionID, nextStep: [], nextTurn: [] })
     if (route.endsWith("/abort")) {
@@ -392,7 +397,7 @@ test("stream recovery reconciles the pending tree and inbox while a human waits 
     async (frame) => {
       if (frame.type === "server.connected") {
         const view = await reconcile(h.sdk, sessionID, signal, pending)
-        for (const message of view.messages) transcript.snapshot(message)
+        transcript.reconcile(view.messages, view.todos)
         snapshots.push([view.inbox.revision, view.messages.map((m) => m.info.id), [...pending.waiting.keys()]])
         if (view.inbox.revision === 2) restored.resolve()
       } else await pending.observe(frame)
@@ -400,9 +405,13 @@ test("stream recovery reconciles the pending tree and inbox while a human waits 
     { reconnect: true, onState: (state) => states.push(state) },
   )
   try {
-    const reply = turn(h.sdk, { sessionID, messageID: input, text: "go", files: [] }, {}, () => {}, signal, pending)
+    const reply = turn(h.sdk, { sessionID, messageID: input, text: "go", files: [] }, {}, () => {}, signal, {
+      waiting: pending.waiting,
+      receipt: transcript.snapshot,
+    })
     await Promise.race([restored.promise, reply])
     await Bun.sleep(1200)
+    expect(transcript.todos).toMatchObject([{ content: "restored", status: "in_progress" }])
     expect(dialogs.current?.id).toBe(permission.id)
     event("permission.replied", { requestID: permission.id, sessionID, decision: "allow_once" })
     while (pending.waiting.size) {

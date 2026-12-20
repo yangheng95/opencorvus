@@ -3,42 +3,76 @@ import { EOL } from "os"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { renderLogo } from "./logo"
 import { capabilities, type ColorPolicy } from "./terminal/capabilities"
+import { ansi, type Role } from "./terminal/theme"
+import { stripAnsi } from "./terminal/width"
 import { renderMarkdown } from "./terminal/markdown"
 
 export namespace UI {
   export const CancelledError = NamedError.create("UICancelledError", z.void())
 
+  function style(role?: Role, bold = false) {
+    return ansi(capabilities(process.stderr), role, bold ? [1] : role ? [] : [0])
+  }
   export const Style = {
-    TEXT_HIGHLIGHT: "\x1b[96m",
-    TEXT_HIGHLIGHT_BOLD: "\x1b[96m\x1b[1m",
-    TEXT_DIM: "\x1b[90m",
-    TEXT_DIM_BOLD: "\x1b[90m\x1b[1m",
-    TEXT_NORMAL: "\x1b[0m",
-    TEXT_NORMAL_BOLD: "\x1b[1m",
-    TEXT_WARNING: "\x1b[93m",
-    TEXT_WARNING_BOLD: "\x1b[93m\x1b[1m",
-    TEXT_DANGER: "\x1b[91m",
-    TEXT_DANGER_BOLD: "\x1b[91m\x1b[1m",
-    TEXT_SUCCESS: "\x1b[92m",
-    TEXT_SUCCESS_BOLD: "\x1b[92m\x1b[1m",
-    TEXT_INFO: "\x1b[94m",
-    TEXT_INFO_BOLD: "\x1b[94m\x1b[1m",
+    get TEXT_HIGHLIGHT() {
+      return style("accent")
+    },
+    get TEXT_HIGHLIGHT_BOLD() {
+      return style("accent", true)
+    },
+    get TEXT_DIM() {
+      return style("muted")
+    },
+    get TEXT_DIM_BOLD() {
+      return style("muted", true)
+    },
+    get TEXT_NORMAL() {
+      return style()
+    },
+    get TEXT_NORMAL_BOLD() {
+      return style(undefined, true)
+    },
+    get TEXT_WARNING() {
+      return style("warn")
+    },
+    get TEXT_WARNING_BOLD() {
+      return style("warn", true)
+    },
+    get TEXT_DANGER() {
+      return style("error")
+    },
+    get TEXT_DANGER_BOLD() {
+      return style("error", true)
+    },
+    get TEXT_SUCCESS() {
+      return style("success")
+    },
+    get TEXT_SUCCESS_BOLD() {
+      return style("success", true)
+    },
+    get TEXT_INFO() {
+      return style("codeType")
+    },
+    get TEXT_INFO_BOLD() {
+      return style("codeType", true)
+    },
   }
 
   export function println(...message: string[]) {
     print(...message)
-    Bun.stderr.write(EOL)
+    process.stderr.write(EOL)
   }
 
   export function print(...message: string[]) {
     blank = false
-    Bun.stderr.write(message.join(" "))
+    const value = message.join(" ")
+    process.stderr.write(capabilities(process.stderr).color ? value : stripAnsi(value))
   }
 
   let blank = false
   export function empty() {
     if (blank) return
-    println("" + Style.TEXT_NORMAL)
+    println(Style.TEXT_NORMAL)
     blank = true
   }
 

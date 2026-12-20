@@ -14,7 +14,9 @@ export function capabilities(stream: Stream, policy: ColorPolicy = "auto", env: 
   const interactive = tty && env.TERM !== "dumb"
   const force = env.FORCE_COLOR
   const color =
-    policy === "always" || (policy === "auto" && !env.NO_COLOR && force !== "0" && (force !== undefined || interactive))
+    !env.NO_COLOR &&
+    env.TERM !== "dumb" &&
+    (policy === "always" || (policy === "auto" && force !== "0" && (force !== undefined || interactive)))
   const depth = !color
     ? 0
     : force === "3" || /truecolor|24bit/i.test(env.COLORTERM ?? "")
@@ -28,7 +30,9 @@ export function capabilities(stream: Stream, policy: ColorPolicy = "auto", env: 
   return {
     tty,
     color,
-    depth,
+    depth: depth as 0 | 4 | 8 | 24,
+    bell: interactive && env.OPENCORVUS_CLI_BELL !== "0",
+    title: interactive && env.OPENCORVUS_CLI_TITLE !== "0",
     ...dimensions(stream),
     keyboardProtocol:
       interactive &&

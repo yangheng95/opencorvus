@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises"
-import type { AssistantMessage, FilePartInput, Session, Todo } from "@opencorvus-ai/sdk"
+import type { AssistantMessage, FilePartInput, Session } from "@opencorvus-ai/sdk"
 import { ExitCode } from "../exit"
 import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
@@ -30,7 +30,9 @@ import { editDraft, readClipboardImage } from "./editor"
 import { History } from "./history"
 import { slashHelp, t } from "./i18n"
 import { ensureProviderModel, sessionSettings } from "./onboarding"
-import { contextStats, cost, identity, nextMode, slash, type Workspace } from "./slash"
+import { identity, nextMode, slash, type Workspace } from "./slash"
+import { paint } from "../terminal/theme"
+import { checklist, statusBar } from "./status"
 import { Transcript } from "./transcript"
 
 function errorText(cause: unknown) {
@@ -119,7 +121,10 @@ async function runSession(target: Target, session: Session, args: Options, root:
     signal,
     () => {},
     () => true,
-    dialogs.present,
+    (request) => {
+      dialogs.present(request)
+      terminal.bell()
+    },
     (id, item) => {
       dialogs.remove(id)
       transcript.releaseChildTool(item)
@@ -142,8 +147,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
   let shortcuts = false
   let lastEscape = 0
   let catalogVersion = 0
-  let todos: Todo[] | undefined
-  let showTodos = false
+  let workingSince: number | undefined
   let completion: AbortController | undefined
   let lastInterrupt = 0
   let lastReply: AssistantMessage | undefined
@@ -209,8 +213,10 @@ async function runSession(target: Target, session: Session, args: Options, root:
     draw()
   }
   function activityChanged() {
-    if (activity.busy) draft.cancel()
-    else if (initialized && !active) {
+    if (activity.busy) {
+      transcript.begin(activity.inputMessageID ?? null)
+      draft.cancel()
+    } else if (initialized && !active) {
       void refresh()
         .then(() => predict("live"))
         .catch(fail)
@@ -222,41 +228,29 @@ async function runSession(target: Target, session: Session, args: Options, root:
   function render() {
     if (editing || !terminal.active || (!dirty && !busy() && !dialogs.current)) return
     dirty = false
-    const { width, height } = screen.terminal
+    const format = screen.terminal
+    const { width } = format
+    const now = Date.now()
     const card = dialogs.current
+    const working = busy()
+    if (working) workingSince ??= now
+    else if (workingSince !== undefined) {
+      if (now - workingSince > 10000) terminal.bell()
+      workingSince = undefined
+    }
+    terminal.status(card?.request ? "attention" : working ? "busy" : "idle")
     const live = transcript.rows()
-    const stats =
-      identity(w) +
-      " · " +
-      contextStats(w.context).label +
-      " · " +
-      t("cost") +
-      " " +
-      cost(w.usage) +
-      " · " +
-      t("queued") +
-      " " +
-      queued()
-    const hint = reconnecting ? t("reconnecting") : !initialized ? t("starting") : busy() ? t("busy") : t("idle")
-    const footer = [
-      transcript.style("2", truncateCells(sanitize(stats), width)),
-      transcript.style("2", truncateCells(hint, width)),
-    ]
-    if (busy()) live.push(transcript.style("36", "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor(Date.now() / 100) % 10] + " " + t("working")))
+    const connection = reconnecting ? "reconnecting" : !initialized ? "starting" : "connected"
+    const stats = statusBar(w, format, connection, working ? transcript.telemetry?.summary(now) : undefined)
+    const hint = (working ? t("busy") : t("idle")) + (format.columns >= 140 ? "  ·  " + t("wideKeys") : "")
+    const footer = [stats, paint(format, "muted", truncateCells(hint, width))]
     if (queued()) {
       for (const line of inboxLines(w.inbox, true))
-        live.push(transcript.style("2", truncateCells(sanitize(line), width)))
+        live.push(paint(format, "muted", truncateCells(sanitize(line), width)))
     }
-    live.push(transcript.style("2", "─".repeat(Math.min(width, 96))))
-    if (!card && showTodos && todos) {
-      live.push(transcript.style("2", t("todosTitle")))
-      if (!todos.length) live.push(t("empty"))
-      for (const todo of todos) {
-        const mark = { completed: "✓", cancelled: "×", in_progress: "›", pending: "○" }[todo.status]
-        live.push(truncateCells(mark + " " + sanitize(todo.content).replace(/\s+/g, " "), width))
-      }
-    }
-    if (!card && searching) live.push(transcript.style("2", t("searching")))
+    if (!card && (w.showTodos ?? transcript.todos.length > 0)) live.push(...checklist(transcript.todos, format))
+    if (working && transcript.telemetry) live.push(transcript.telemetry.line(activity.status, format, now))
+    if (!card && searching) live.push(paint(format, "muted", t("searching")))
     if (!card && popup)
       live.push(
         ...menu(
@@ -269,12 +263,12 @@ async function runSession(target: Target, session: Session, args: Options, root:
       )
     const input = dialogs.input(draft)
     const display = input.display
-    if (!card) for (const chip of display.chips) live.push(transcript.style("36", truncateCells(sanitize(chip), width)))
     const before = (dialogs.prompt ? dialogs.prompt + "  " : "") + display.before
-    const ghost = !card && draft.ghost ? transcript.style("2", sanitize(draft.ghost)) : ""
+    const ghost = !card && draft.ghost ? paint(format, "muted", sanitize(draft.ghost)) : ""
     const visible = screen.draw({
       live,
-      card: card?.lines(width, Math.max(4, height - 8)) ?? (shortcuts ? t("shortcuts").split("\n") : undefined),
+      card: card ? (columns, rows) => card.lines(columns, rows) : shortcuts ? t("shortcuts").split("\n") : undefined,
+      chips: card ? undefined : display.chips,
       before,
       after: sanitize(display.after) + ghost,
       footer,
@@ -344,7 +338,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     }
     editing = true
     input.close()
-    screen.draw()
+    await screen.flush()
     try {
       const text = await editDraft(draft.materialize(), terminal)
       draft.replace(0, draft.text.length, normalize(text))
@@ -401,6 +395,12 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (busy()) throw new Error(t("wait"))
     const controller = (active = new AbortController())
     const messageID = Identifier.ascending("message")
+    transcript.begin(messageID)
+    let reported: unknown
+    const receipt = (row: Parameters<Transcript["snapshot"]>[0]) => {
+      transcript.snapshot(row)
+      if (row.info.role === "assistant") reported = row.info.error
+    }
     const { agent, modelOverride: model, variant } = w
     lastReply = undefined
     dismiss()
@@ -433,7 +433,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
             ),
           )
           delivery?.accepted()
-          transcript.snapshot(result)
+          receipt(result)
           if (result.info.error) throw result.info.error
         } finally {
           controller.signal.removeEventListener("abort", cancel)
@@ -449,7 +449,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
           {},
           transcript.emit,
           controller.signal,
-          pending,
+          { waiting: pending.waiting, receipt },
           delivery?.accepted,
         )
         lastReply = reply.info
@@ -459,7 +459,11 @@ async function runSession(target: Target, session: Session, args: Options, root:
         if (schema) transcript.print(JSON.stringify(result))
       }
     } catch (error) {
-      if (!controller.signal.aborted) throw error
+      if (!controller.signal.aborted) {
+        terminal.status("error")
+        if (reported && error === reported) return
+        throw error
+      }
       if (!shell) transcript.print(t("stopped"))
       if (delivery && !exiting) throw error
     } finally {
@@ -476,7 +480,12 @@ async function runSession(target: Target, session: Session, args: Options, root:
       terminal: screen.terminal,
       busy: busy(),
       print: transcript.print,
-      diff: (block) => screen.commit(block),
+      applyTheme: (theme) => {
+        screen.theme = theme
+      },
+      reveal: transcript.reveal,
+      inspect: transcript.inspect,
+      hasTodos: transcript.todos.length > 0,
       clear: () => screen.clear(),
       exit: () => exit(),
       edit,
@@ -575,14 +584,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
       shortcuts = true
       return
     }
-    if (key.name === "toggleTodos") {
-      showTodos = !showTodos
-      if (showTodos && !todos) {
-        const latest = await runRequest("session.todo", sdk.session.todo(request, { signal }))
-        todos ??= latest
-      }
-      return
-    }
+    if (key.name === "toggleTodos") return control("todos", "")
     if (key.name === "editor") return edit()
     if (key.name === "pasteImage") return edit("paste")
     if (key.name === "backtab") return control("mode", nextMode(w))
@@ -658,10 +660,15 @@ async function runSession(target: Target, session: Session, args: Options, root:
   let timer: ReturnType<typeof setInterval> | undefined
   let stream: Promise<void> | undefined
   try {
+    terminal.setTitle(target.directory + " · " + session.title)
     process.stdout.on("resize", draw)
     process.stdin.on("data", data).on("end", end)
     screen.commit(
-      transcript.style("1;36", "◆ OpenCorvus") + "  " + sanitize(VERSION) + "  ·  " + sanitize(session.title),
+      paint(screen.terminal, "accent", "◆ OpenCorvus", [1]) +
+        "  " +
+        sanitize(VERSION) +
+        "  ·  " +
+        sanitize(session.title),
     )
     transcript.print(target.directory + " · " + (w.branch ?? t("branch")) + "\n" + identity(w) + "\n" + t("welcome"))
     render()
@@ -678,12 +685,17 @@ async function runSession(target: Target, session: Session, args: Options, root:
         )
           void refreshCatalog().catch(fail)
         if (event.type === "server.connected") {
-          const { messages, status, inbox, events } = await reconcile(sdk, sessionID, signal, pending)
+          const { messages, status, inbox, events, todos } = await reconcile(sdk, sessionID, signal, pending)
           if (inbox.revision >= w.inbox.revision) w.inbox = inbox
-          for (const row of messages) transcript.snapshot(row)
+          activity.snapshot(sessionID, status, events)
+          if (activity.busy)
+            transcript.begin(
+              activity.inputMessageID ?? null,
+              messages.find((m) => m.info.id === activity.inputMessageID)?.info.time.created,
+            )
+          transcript.reconcile(messages, todos)
           const tail = messages.at(-1)?.info
           if (tail?.role === "assistant") lastReply = tail
-          activity.snapshot(sessionID, status, events)
           activityChanged()
           initialized = true
           ready.resolve()
@@ -691,14 +703,21 @@ async function runSession(target: Target, session: Session, args: Options, root:
           return
         }
         await pending.observe(event)
+        if (event.type === "session.updated" && event.properties.info.id === sessionID) {
+          w.session = event.properties.info
+          terminal.setTitle(target.directory + " · " + w.session.title)
+        }
         if (sessionOf(event) !== sessionID) return
-        if (event.type === "todo.updated") todos = event.properties.todos
         transcript.observe(event)
         if (event.type === "message.updated" && event.properties.info.role === "assistant") {
           lastReply = event.properties.info
           if (!lastReply.time.completed) draft.cancel()
         }
-        if (event.type === "agent.execution.lifecycle" && activity.observe(event.properties)) activityChanged()
+        if (event.type === "agent.execution.lifecycle" && activity.observe(event.properties)) {
+          const status = event.properties.status
+          if (status.type === "terminal" && status.reason === "error") terminal.status("error")
+          activityChanged()
+        }
         if (event.type === "session.inbox.updated" && event.properties.view.revision >= w.inbox.revision) {
           w.inbox = event.properties.view
           if (queued()) draft.cancel()
@@ -744,7 +763,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     await history.flush().catch(fail)
     lifetime.abort()
     try {
-      if (terminal.active) screen.draw()
+      if (terminal.active) await screen.flush()
     } finally {
       terminal.close()
     }

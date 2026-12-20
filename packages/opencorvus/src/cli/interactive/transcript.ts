@@ -1,13 +1,18 @@
 import type {
   Event,
+  ReasoningPart,
+  Todo,
   PermissionRequest,
   ToolPart,
   VisibleMessageWithParts,
-  VisibleMessage,
   Part,
   SessionShellResponse,
 } from "@opencorvus-ai/sdk"
 import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
+import { UserInputProvenance } from "../../memory/user-input-provenance"
+import { paint } from "../terminal/theme"
+import { wrapCells } from "../terminal/width"
+import { Telemetry } from "./status"
 import { projection } from "../execution/events"
 import type { RunEvent } from "../output/jsonl"
 import { redactInvocation, renderTool } from "../output/tools"
@@ -34,103 +39,208 @@ export function formatShellOutput(output: string, exit: unknown) {
   return body.replace(/\n$/, "")
 }
 
+type Reply = VisibleMessageWithParts | SessionShellResponse
+
 export class Transcript {
-  private finished = new Set<string>()
   private users = new Set<string>()
   private shell = new Set<string>()
   private tools = new Map<string, ToolPart>()
-  private live = new Map<string, { text: string; thinking: boolean; markdown?: MarkdownStream }>()
+  private recent = new Map<string, ToolPart>()
+  private reasoning = new Map<string, ReasoningPart>()
+  private live = new Map<string, { text: string; messageID: string; markdown?: MarkdownStream }>()
+  private parents = new Map<string, string>()
+  private errors = new Set<string>()
+  private headers = new Set<string>()
   private lastMessage?: string
   private output = projection(undefined, (event) => this.emit(event))
+  telemetry?: Telemetry
+  todos: Todo[] = []
 
   constructor(
-    private screen: Screen,
+    private screen: Pick<Screen, "commit"> & { readonly terminal: Omit<Screen["terminal"], "columns"> },
     private workspace: Workspace,
   ) {}
-  style(code: string, text: string) {
-    return this.screen.terminal.color ? "\x1b[" + code + "m" + text + "\x1b[0m" : text
+  private get format() {
+    const target = this.workspace.target
+    return { ...this.screen.terminal, directory: target.remote ? (false as const) : target.directory }
   }
   print = (line: string) => this.screen.commit(sanitize(line))
+  begin(id: string | null, start?: number) {
+    if (this.telemetry?.input !== id) this.telemetry = new Telemetry(id, start)
+  }
   user(id: string, text: string, shell = false) {
     if (shell) this.shell.add(id)
     this.users.add(id)
-    this.screen.commit("\n" + this.style("1;36", "› ") + sanitize(text))
+    this.screen.commit("\n" + paint(this.format, "userBadge", "❯ ", [1]) + sanitize(text))
   }
-  private message(info: VisibleMessage | SessionShellResponse["info"]) {
-    if (info.role === "user") return
-    if (info.parentID && this.shell.has(info.parentID)) this.shell.add(info.id)
+  private header(messageID: string) {
+    if (this.headers.has(messageID) || this.shell.has(messageID)) return
+    this.headers.add(messageID)
+    this.screen.commit("\n" + paint(this.format, "assistantBadge", "◆ " + t("assistant"), [1]))
+  }
+  private message(info: Reply["info"]) {
+    if (info.role === "user") {
+      const origin = UserInputProvenance.read(info.extra)
+      if (origin?.surface === "session.shell" && !this.users.has(info.id))
+        this.user(info.id, t("shell") + " · !" + origin.literalText, true)
+      return
+    }
+    if (this.shell.has(info.parentID)) this.shell.add(info.id)
+    const input = this.telemetry?.input
+    this.parents.set(info.id, input && info.acceptedInputMessageIDs?.includes(input) ? input : info.parentID)
     this.output.assistants.add(info.id)
   }
-  private part(part: Part, settled = false) {
-    if (this.finished.has(part.id)) return
-    if (this.output.owns(part.messageID)) {
-      if (settled && (part.type === "text" || part.type === "reasoning")) this.finish(part)
-      else this.output.part(part)
-    } else if (part.type === "text" && !this.users.has(part.messageID)) {
-      this.screen.commit("\n" + this.style("1;36", "› ") + sanitize(part.text))
-      this.finished.add(part.id)
-    } else if (part.type === "file") {
-      this.print("@" + (part.filename ?? part.mime))
-      this.finished.add(part.id)
-    }
+  private error(info: Reply["info"]) {
+    if (info.role !== "assistant" || !info.error || this.errors.has(info.id)) return
+    this.errors.add(info.id)
+    this.header(info.id)
+    const data = info.error.data
+    const message = "message" in data && typeof data.message === "string" ? data.message : info.error.name
+    this.screen.commit(paint(this.format, "error", t("error", { message: sanitize(redactInvocation(message)) })))
   }
-  snapshot(row: VisibleMessageWithParts | SessionShellResponse) {
+  private part(part: Part, settled = false) {
+    if (
+      (part.type === "tool" || part.type === "step-finish") &&
+      this.telemetry &&
+      this.parents.get(part.messageID) === this.telemetry.input
+    )
+      this.telemetry.record(part)
+    if (this.output.complete.has(part.id)) return
+    if (part.type === "part-error") {
+      this.screen.commit(
+        paint(
+          this.format,
+          "error",
+          t("error", { message: sanitize(redactInvocation(part.title + " · " + part.message)) }),
+        ),
+      )
+    } else if (part.type === "compaction") {
+      this.screen.commit(
+        paint(
+          this.format,
+          "border",
+          "── " + t("compaction") + (part.focus ? " · " + sanitize(part.focus) : "") + " ──",
+        ),
+      )
+    } else if (part.type === "retry") {
+      this.print(t("retry", { attempt: part.attempt }) + " · " + redactInvocation(part.error.data.message))
+    } else if (part.type === "source-url" || part.type === "source-file" || part.type === "source-document") {
+      const target =
+        part.type === "source-url"
+          ? part.url
+          : part.type === "source-file"
+            ? part.path
+            : (part.filename ?? part.mediaType)
+      this.print([t("source"), part.title, target].filter(Boolean).join(" · "))
+    } else if (part.type === "interactive-artifact") this.print("@" + part.artifactID)
+    else if (this.output.owns(part.messageID)) {
+      this.output.part(part, settled)
+      return
+    } else if (part.type === "text" && !this.users.has(part.messageID)) {
+      this.screen.commit("\n" + paint(this.format, "userBadge", "❯ ", [1]) + sanitize(part.text))
+    } else if (part.type === "file") this.print("@" + (part.filename ?? part.mime))
+    else return
+    this.output.complete.set(part.id, part.messageID)
+  }
+  snapshot = (row: Reply) => {
     this.message(row.info)
     const settled = row.info.role === "assistant" && row.info.time.completed !== undefined
     for (const part of row.parts) this.part(part, settled)
+    this.error(row.info)
+  }
+  reconcile(messages: VisibleMessageWithParts[], todos: Todo[]) {
+    this.todos = todos
+    const retained = new Set(messages.flatMap((row) => row.parts.map((part) => part.id)))
+    for (const id of this.live.keys()) if (!retained.has(id)) this.remove(id)
+    for (const [id, part] of this.tools)
+      if (part.sessionID === this.workspace.session.id && !retained.has(id)) this.remove(id)
+    for (const id of this.output.complete.keys()) if (!retained.has(id)) this.remove(id)
+    for (const row of messages) this.snapshot(row)
+  }
+  private remove(id: string) {
+    this.output.remove(id)
+    this.tools.delete(id)
+    this.live.delete(id)
+    this.recent.delete(id)
+    this.reasoning.delete(id)
+    this.telemetry?.remove(id)
   }
   observe(event: Event) {
-    if (event.type === "message.updated") this.message(event.properties.info)
-    else if (event.type === "message.part.updated") this.part(event.properties.part)
+    if (event.type === "message.updated") {
+      this.message(event.properties.info)
+      this.error(event.properties.info)
+    } else if (event.type === "message.part.updated") this.part(event.properties.part)
     else if (event.type === "message.part.delta") this.output.observe(event)
+    else if (event.type === "todo.updated") this.todos = event.properties.todos
+    else if (event.type === "message.part.removed") this.remove(event.properties.partID)
+    else if (event.type === "message.removed") {
+      const { messageID } = event.properties
+      for (const [id, parent] of this.output.complete) if (parent === messageID) this.remove(id)
+      for (const [id, part] of this.live) if (part.messageID === messageID) this.remove(id)
+      for (const [id, part] of this.tools) if (part.messageID === messageID) this.remove(id)
+      this.output.assistants.delete(messageID)
+      this.parents.delete(messageID)
+    }
   }
+  private frame(text: string, time?: ReasoningPart["time"]) {
+    const format = this.format
+    const duration = time?.end === undefined ? "" : " · " + (Math.max(0, time.end - time.start) / 1000).toFixed(1) + "s"
+    const rows = wrapCells(sanitize(text).replaceAll("\t", "    "), format.width - 2)
+    return paint(format, "muted", ["╭─ " + t("thinking") + duration, ...rows.map((s) => "│ " + s), "╰──"].join("\n"))
+  }
+  reveal = () => {
+    for (const part of this.reasoning.values()) this.screen.commit(this.frame(part.text, part.time))
+  }
+  inspect = () => [...this.recent.values()].reverse()
   private finish(part: Extract<Part, { type: "text" | "reasoning" }>) {
-    if (this.finished.has(part.id)) return
     const current = this.live.get(part.id)
     this.live.delete(part.id)
-    this.finished.add(part.id)
     if (part.type === "reasoning") {
-      if (this.workspace.thinking) this.screen.commit(this.style("2", t("thinking") + " · " + sanitize(part.text)))
+      this.reasoning.set(part.id, part)
+      if (this.workspace.thinking) {
+        this.header(part.messageID)
+        this.screen.commit(this.frame(part.text, part.time))
+      }
     } else if (part.text) {
+      this.header(part.messageID)
       this.workspace.last = this.lastMessage === part.messageID ? this.workspace.last + "\n" + part.text : part.text
       this.lastMessage = part.messageID
+      const format = this.format
       const output =
-        current?.markdown && part.text.startsWith(current.text)
-          ? current.markdown.push(part.text.slice(current.text.length)) + current.markdown.finish()
-          : renderMarkdown(part.text, this.screen.terminal)
+        current?.markdown && part.text === current.text
+          ? current.markdown.preview(format.width, format.theme)
+          : renderMarkdown(part.text, format)
       if (output) this.screen.commit(output)
     }
   }
   emit = (event: RunEvent) => {
     if (event.type === "text_delta" || event.type === "reasoning_delta") {
-      if (this.finished.has(event.partID)) return
+      if (event.type === "text_delta" || this.workspace.thinking) this.header(event.messageID)
       const prev = this.live.get(event.partID)
-      if (prev?.text.startsWith(event.value)) return
-      const thinking = event.type === "reasoning_delta"
-      const markdown = thinking ? undefined : (prev?.markdown ?? new MarkdownStream(this.screen.terminal))
-      if (markdown && event.value.startsWith(prev?.text ?? "")) {
-        const completed = markdown.push(event.value.slice(prev?.text.length ?? 0))
-        if (completed) this.screen.commit(completed)
-      }
-      this.live.set(event.partID, { text: event.value, thinking, markdown })
+      const append = prev && event.value.startsWith(prev.text)
+      const markdown =
+        event.type === "reasoning_delta"
+          ? undefined
+          : append && prev.markdown
+            ? prev.markdown
+            : new MarkdownStream(this.format)
+      markdown?.push(append ? event.value.slice(prev.text.length) : event.value)
+      this.live.set(event.partID, { text: event.value, messageID: event.messageID, markdown })
     } else if ("part" in event) {
       const { part } = event
-      if (this.finished.has(part.id)) return
       if (part.type === "text" || part.type === "reasoning") this.finish(part)
       else if (part.type === "tool") {
-        if (part.state.status === "completed" || part.state.status === "error") {
-          this.tools.delete(part.id)
-          this.finished.add(part.id)
-          this.screen.commit(renderTool(part, this.screen.terminal))
-          if (part.state.status === "completed" && this.shell.has(part.messageID)) {
-            const text = formatShellOutput(part.state.output, part.state.metadata?.exit)
-            if (text) this.print(text)
-          }
-        } else this.remember(part)
-      } else if (part.type === "file") {
-        this.finished.add(part.id)
-        this.print("@" + (part.filename ?? part.mime))
-      }
+        if (part.state.status !== "completed" && part.state.status !== "error") return this.remember(part)
+        this.tools.delete(part.id)
+        this.recent.set(part.id, part)
+        if (this.recent.size > 40) this.recent.delete(this.recent.keys().next().value!)
+        this.header(part.messageID)
+        this.screen.commit(renderTool(part, this.format))
+        if (part.state.status === "completed" && this.shell.has(part.messageID)) {
+          const text = formatShellOutput(part.state.output, part.state.metadata?.exit)
+          if (text) this.print(redactInvocation(text))
+        }
+      } else if (part.type === "file") this.print("@" + (part.filename ?? part.mime))
     }
   }
   remember = (part: ToolPart) => {
@@ -163,14 +273,15 @@ export class Transcript {
   }
   rows() {
     const rows: string[] = []
+    const format = this.format
     for (const part of this.live.values()) {
       if (part.markdown) {
-        const preview = part.markdown.preview()
+        const preview = part.markdown.preview(format.width, format.theme)
         if (preview) rows.push(preview)
-      } else if (this.workspace.thinking) rows.push(this.style("2", t("thinking") + " · " + sanitize(part.text)))
+      } else if (this.workspace.thinking) rows.push(this.frame(part.text))
     }
     for (const tool of this.tools.values())
-      if (tool.sessionID === this.workspace.session.id) rows.push(renderTool(tool, this.screen.terminal))
+      if (tool.sessionID === this.workspace.session.id) rows.push(renderTool(tool, format))
     return rows
   }
 }

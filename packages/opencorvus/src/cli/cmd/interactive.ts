@@ -9,7 +9,8 @@ type Input = Omit<Options, "words"> & {
   json?: boolean
 }
 
-export function validateInteractiveOutput(args: Input) {
+export function validateInteractiveOutput(args: Input, term = process.env.TERM) {
+  if (term === "dumb") throw new TypeError(t("dumbTerminal"))
   const flag = args.quiet
     ? "--quiet"
     : args.stream === false

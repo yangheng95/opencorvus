@@ -35,7 +35,17 @@ function* tokens(text: string) {
   yield* graphemes.segment(text.slice(start))
 }
 
-function layout(text: string, width: number, clip: boolean) {
+function layout(text: string, width: number, clip: boolean, cursor?: { offset: number; row: number; column: number }) {
+  let offset = 0
+  let positioned = false
+  const position = () => {
+    // Control spans between the cursor and its following glyph occupy no cells.
+    if (cursor && !positioned && cursor.offset <= offset) {
+      cursor.row = rows.length
+      cursor.column = used
+      positioned = true
+    }
+  }
   const rows: string[] = []
   let row = "",
     style = "",
@@ -46,23 +56,37 @@ function layout(text: string, width: number, clip: boolean) {
     if (/^[\x1b\x9b\x9d]/.test(segment)) {
       if (/^\x1b\[.*m$/.test(segment)) style = /^\x1b\[0?m$/.test(segment) ? "" : style + segment
       if (segment.startsWith("\x1b]8;")) link = /^\x1b\]8;;(?:\x07|\x1b\\)$/.test(segment) ? "" : segment
+      offset += segment.length
       row += segment
       continue
     }
     const cells = cellWidth(segment)
     const newline = segment.endsWith("\n")
+    if (newline) position()
     if (newline || (used + cells > width && (clip || used))) {
       if (clip) break
       rows.push(row + close())
       row = style + link
       used = 0
-      if (newline) continue
+      if (newline) {
+        offset += segment.length
+        continue
+      }
     }
+    position()
+    offset += segment.length
     row += segment
     used += cells
   }
+  position()
   rows.push(row + close())
   return rows
+}
+
+export function wrapCursor(before: string, after: string, width: number) {
+  const cursor = { offset: before.length, row: 0, column: 0 }
+  const rows = layout(before + after, Math.max(1, width), false, cursor)
+  return { rows, row: cursor.row, column: cursor.column }
 }
 
 export function wrapCells(text: string, width: number) {

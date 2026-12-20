@@ -1,31 +1,48 @@
 import { capabilities, type ColorPolicy } from "./capabilities"
-import { displayWidth, wrapCells } from "./width"
+import { displayWidth, truncateCells, wrapCells, wrapCursor } from "./width"
+import { paint, type Profile } from "./theme"
 import { sanitize } from "./markdown"
 
-function up(rows: number) {
-  return rows > 0 ? "\x1b[" + rows + "A" : ""
+function move(rows: number) {
+  return rows ? "\x1b[" + Math.abs(rows) + (rows > 0 ? "B" : "A") : ""
 }
 
-type View = { live: string[]; card?: string[]; before: string; after: string; footer: string[] }
+type View = {
+  live: string[]
+  card?: string[] | ((width: number, height: number) => string[])
+  before: string
+  after: string
+  chips?: string[]
+  footer: string[]
+}
+type Draft = ReturnType<typeof wrapCursor> & { before: string; after: string; width: number }
+type Device = Pick<NodeJS.WriteStream, "columns" | "rows" | "isTTY" | "write" | "once">
 
-/** Only the current frame is addressable. A committed line leaves the frame forever. */
+/** Only the live frame is addressable. Settled blocks go to native scrollback. */
 export class Screen {
   private readonly leader = "› "
   readonly leaderWidth = displayWidth(this.leader)
+  theme: Profile = "auto"
   private previous: string[] = []
   private cursor = 0
+  private column = 0
   private columns = 0
+  private height = 0
   private committed: string[] = []
   private clearRequested = false
+  private draft?: Draft
+  private cache = new Map<string, string[]>()
+  private pending?: View
+  private draining?: Promise<void>
 
   constructor(
     private policy?: ColorPolicy,
-    private stream: NodeJS.WriteStream = process.stdout,
+    private stream: Device = process.stdout,
   ) {}
   get terminal() {
     const terminal = capabilities(this.stream, this.policy)
     // Leave the rightmost cell free to avoid the platform-dependent wrap latch.
-    return { ...terminal, width: Math.max(2, terminal.width - 1) }
+    return { ...terminal, theme: this.theme, columns: terminal.width, width: Math.max(2, terminal.width - 1) }
   }
 
   commit(block: string) {
@@ -34,77 +51,113 @@ export class Screen {
   clear() {
     this.clearRequested = true
   }
-  draw(view?: View) {
-    const { width, height, synchronized } = this.terminal
-    const physical = (block: string) => wrapCells(block.replaceAll("\t", "    "), width)
-    const rows: string[] = []
-    let cardVisible = false
-    let cursor = 0,
-      column = 0
-    if (view) {
+  async flush() {
+    this.pending = undefined
+    if (this.draining) await this.draining
+    this.draw()
+    if (this.draining) await this.draining
+  }
+  private layout(view: View, terminal: Screen["terminal"]) {
+    const { width, height } = terminal
+    const cache = new Map<string, string[]>()
+    const physical = (block: string) => {
+      const prior = width === this.columns && this.cache.get(block)
+      const rows = prior || wrapCells(block.replaceAll("\t", "    "), width)
+      cache.set(block, rows)
+      return rows
+    }
+    // Reserve one editable row and the two rules when sizing the current page.
+    let free = Math.max(1, height - 1)
+    const budget = Math.max(1, free - 5)
+    const card = (typeof view.card === "function" ? view.card(width, budget) : (view.card ?? [])).flatMap(physical)
+    const visible = card.length > 0 && card.length < free && width > this.leaderWidth
+    const decision = card.slice(0, Math.max(0, free - 1))
+    free -= decision.length
+    const footer = view.footer
+      .slice(0, Math.min(2, free - 1))
+      .flatMap(physical)
+      .slice(0, Math.min(2, free - 1))
+    free -= footer.length
+    const rule = free >= 3 ? [paint(terminal, "border", "─".repeat(width))] : []
+    free -= rule.length * 2
+    let draft = this.draft
+    if (!draft || draft.width !== width || draft.before !== view.before || draft.after !== view.after) {
       const before = this.leader + sanitize(view.before).replaceAll("\t", "    ")
-      const prefix = physical(before)
       const after = view.after.replaceAll("\t", "    ")
-      const draft = physical(before + after)
-      let line = prefix.length - 1
-      column = displayWidth(prefix[line]!)
-      // A wide grapheme can wrap with one cell still available.
-      if (draft[line + 1] !== undefined && !after.startsWith("\n") && column === displayWidth(draft[line]!)) {
-        line++
-        column = 0
+      draft = this.draft = { ...wrapCursor(before, after, width), width, before: view.before, after: view.after }
+    }
+    const cap = card.length ? 1 : Math.min(free, Math.max(1, Math.floor(height / 3)))
+    const start = Math.max(0, draft.row - cap + 1)
+    const editor = draft.rows.slice(start, start + cap)
+    free -= editor.length
+    const chips =
+      !card.length && free && view.chips?.length
+        ? [paint(terminal, "accent", truncateCells(sanitize(view.chips.join("  ")), width))]
+        : []
+    free -= chips.length
+    const live: string[][] = []
+    for (let i = view.live.length - 1; i >= 0 && free > 0; i--) {
+      const group = physical(view.live[i]!)
+      const shown = group.length > free ? group.slice(-free) : group
+      live.unshift(shown)
+      free -= shown.length
+    }
+    this.cache = cache
+    const rows = [...live.flat(), ...decision, ...rule, ...chips]
+    const cursor = rows.length + draft.row - start
+    rows.push(...editor, ...rule, ...footer)
+    return { rows, cursor, column: draft.column, visible }
+  }
+  draw(view?: View) {
+    if (this.draining) {
+      this.pending = view
+      return false
+    }
+    const terminal = this.terminal
+    const { width, height, synchronized } = terminal
+    const { rows, cursor, column, visible } = view
+      ? this.layout(view, terminal)
+      : { rows: [], cursor: 0, column: 0, visible: false }
+    const resized = width !== this.columns || height !== this.height
+    let out = ""
+    if (!resized && !this.committed.length && !this.clearRequested && rows.length === this.previous.length) {
+      let position = this.cursor
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i] === this.previous[i]) continue
+        out += "\r" + move(i - position) + "\x1b[2K" + rows[i]
+        position = i
       }
-      const footer = view.footer.flatMap(physical).slice(0, Math.max(0, height - 3))
-      const space = Math.max(1, height - footer.length - 1)
-      // Keep the whole decision card above the editor even when feedback
-      // wraps. An undersized viewport cannot arm a clipped request.
-      const card = view.card?.flatMap(physical) ?? []
-      const reserved = card.length || (view.live.length ? Math.min(6, Math.floor(space / 2)) : 0)
-      const cap = Math.max(1, space - reserved)
-      const start = Math.max(0, line - cap + 1)
-      const visible = draft.slice(start, start + cap)
-      const live = view.live.flatMap(physical).concat(card)
-      cardVisible = card.length > 0 && card.length <= space - visible.length && width > this.leaderWidth
-      rows.push(...live.slice(Math.max(0, live.length - space + visible.length)))
-      cursor = rows.length + line - start
-      rows.push(...visible, ...footer)
+      if (!out && cursor === this.cursor && column === this.column) return visible
+      out += "\r" + move(cursor - position)
+    } else {
+      let from = this.cursor
+      if (width < this.columns) {
+        from = this.previous.slice(0, this.cursor).reduce((n, row) => n + wrapCells(row, width + 1).length, 0)
+        from += Math.floor(this.column / (width + 1))
+      }
+      out = this.clearRequested ? "\x1b[2J\x1b[H" : "\r" + move(-Math.min(from, height - 1)) + "\x1b[J"
+      for (const block of this.committed) out += wrapCells(block.replaceAll("\t", "    "), width).join("\r\n") + "\r\n"
+      out += rows.join("\r\n") + "\r" + move(cursor - Math.max(0, rows.length - 1))
     }
-
-    const resized = width !== this.columns
-    let common = 0
-    if (!resized && !this.committed.length && !this.clearRequested) {
-      while (common < rows.length && rows[common] === this.previous[common]) common++
-      if (common === rows.length && common === this.previous.length && cursor === this.cursor && column === this.column)
-        return cardVisible
+    out = "\x1b[?25l" + out + (column ? "\x1b[" + column + "C" : "") + "\x1b[?25h"
+    if (!this.stream.write(synchronized ? "\x1b[?2026h" + out + "\x1b[?2026l" : out)) {
+      this.draining = new Promise<void>((resolve) => {
+        this.stream.once("drain", () => {
+          this.draining = undefined
+          const latest = this.pending
+          this.pending = undefined
+          if (latest) this.draw(latest)
+          resolve()
+        })
+      })
     }
-    let from = this.cursor
-    if (resized && width < this.columns) {
-      from = this.previous.slice(0, this.cursor).reduce((n, row) => n + wrapCells(row, width + 1).length, 0)
-      from += Math.floor(this.column / (width + 1))
-    }
-    let out = this.clearRequested ? "\x1b[2J\x1b[H" : "\r" + up(Math.min(from, height - 1))
-    // Move down by writing line breaks when appending at the screen boundary.
-    if (common) {
-      const skip = Math.min(common, this.previous.length - 1, rows.length - 1)
-      if (skip) out += "\x1b[" + skip + "B"
-      if (common === this.previous.length && common < rows.length) out += "\r\n"
-    }
-    if (common < rows.length || this.previous.length > common || this.committed.length) {
-      if (common && common === rows.length) out += "\r\n"
-      out += "\x1b[J"
-      for (const block of this.committed) out += physical(block).join("\r\n") + "\r\n"
-      out += rows.slice(common).join("\r\n")
-    }
-    const last = common && common === rows.length && this.previous.length > common ? common : rows.length - 1
-    out += "\r" + up(last - cursor) + (column ? "\x1b[" + column + "C" : "")
-    out = "\x1b[?25l" + out + "\x1b[?25h"
-    this.stream.write(synchronized ? "\x1b[?2026h" + out + "\x1b[?2026l" : out)
     this.committed = []
     this.clearRequested = false
     this.columns = width
+    this.height = height
     this.previous = rows
     this.cursor = cursor
     this.column = column
-    return cardVisible
+    return visible && !this.draining
   }
-  private column = 0
 }

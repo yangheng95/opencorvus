@@ -18,7 +18,8 @@ test("terminal policies are independent for each stream", () => {
     hyperlinks: true,
   })
   expect(capabilities(tty, "auto", { NO_COLOR: "1" }).depth).toBe(0)
-  expect(capabilities(tty, "always", { NO_COLOR: "1" }).depth).toBe(4)
+  expect(capabilities(tty, "always", { NO_COLOR: "1" }).depth).toBe(0)
+  expect(capabilities(tty, "always", {}).depth).toBe(4)
   expect(capabilities({}, "auto", { FORCE_COLOR: "2" }).depth).toBe(8)
   expect(capabilities(tty, "never", { FORCE_COLOR: "2" }).depth).toBe(0)
   expect(capabilities(tty, "auto", { TERM: "dumb" }).depth).toBe(0)
@@ -34,12 +35,10 @@ test("cell operations preserve complete graphemes and terminal spans", () => {
 
 test("streaming Markdown measures tables, highlights fenced code and consumes untrusted escapes", () => {
   const md = new MarkdownStream({ color: true, width: 60 })
-  const value = [
-    md.push("# He"),
-    md.push("llo\n| name | ✓ |\n|---|---|\n| 中文 | ok |\n"),
-    md.push("\x60\x60\x60ts\nconst x = 1\n\x60\x60\x60\n**done**\x1b]52;c;paste\x07"),
-    md.finish(),
-  ].join("")
+  md.push("# He")
+  md.push("llo\n| name | ✓ |\n|---|---|\n| 中文 | ok |\n")
+  md.push("\x60\x60\x60ts\nconst x = 1\n\x60\x60\x60\n**done**\x1b]52;c;paste\x07")
+  const value = md.finish()
   expect(value).toContain("\x1b[1;36mHello")
   expect(value).toContain("\x1b[35mconst")
   expect(stripAnsi(value)).toBe("Hello\nname │ ✓ \n─────┼───\n中文 │ ok\n╭─ ts\n│ const x = 1\n╰──\ndone")

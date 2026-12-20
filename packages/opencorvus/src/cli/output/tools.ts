@@ -1,4 +1,6 @@
 import type { ToolPart } from "@opencorvus-ai/sdk"
+import { conversationAttachmentWriteChange, toolTextEvidence } from "@opencorvus-ai/transport-protocol"
+import { paint, type Palette } from "../terminal/theme"
 import { ProviderError } from "../../provider/error"
 import { localized, t } from "../interactive/i18n"
 import { renderDiff, unifiedDiff } from "../terminal/diff"
@@ -8,7 +10,7 @@ import { truncateCells } from "../terminal/width"
 export function redactInvocation(text: string) {
   return ProviderError.redactSensitiveProviderText(text)
     .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1<redacted>@")
-    .replace(/(--(?:api[-_]?key|password|secret|token)\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, "$1<redacted>")
+    .replace(/(--(?:api[-_]?key|password|secret|token)(?:\s+|=))(?:"[^"]*"|'[^']*'|\S+)/gi, "$1<redacted>")
 }
 
 type Fields = Record<string, unknown>
@@ -41,7 +43,7 @@ function summary(tool: string, input: Fields, meta: Fields, title: string) {
         list(meta.files)
           .map((item) => {
             const file = fields(item)
-            return words(file.relativePath ?? file.filePath, `+${file.additions ?? 0} -${file.deletions ?? 0}`)
+            return words(file.relativePath ?? file.filePath, counts(file))
           })
           .join(", ") || title,
       )
@@ -70,6 +72,16 @@ function summary(tool: string, input: Fields, meta: Fields, title: string) {
     case "search_code":
       return words(localized("Search"), input.pattern, path, hits)
     case "delegate_agent":
+      if (meta.childSessionID)
+        return words(
+          localized("Delegate"),
+          meta.agent,
+          meta.childSessionID,
+          meta.latestChildTool,
+          typeof meta.childToolCalls === "number" ? t("toolCount", { count: meta.childToolCalls }) : "",
+          meta.isolation === "worktree" || meta.worktreeDirectory ? "[" + t("worktree") + "]" : "",
+          meta.status,
+        )
       return words(
         localized("Delegate"),
         input.action ?? "spawn",
@@ -124,9 +136,50 @@ function summary(tool: string, input: Fields, meta: Fields, title: string) {
   return words(tool, title || input.description || input.action)
 }
 
+function counts(row: Fields) {
+  return typeof row.additions === "number" && typeof row.deletions === "number"
+    ? "+" + row.additions + " -" + row.deletions
+    : ""
+}
+
+// Tool outcome and file evidence are independent: a post-write hook may fail.
+function changes(tool: string, meta: Fields) {
+  if (!["write", "edit", "apply_patch", "run_script"].includes(tool)) return []
+  const files = tool === "write" || tool === "edit" ? [meta.filediff ?? meta] : list(meta.files)
+  const patch = typeof meta.diff === "string" && meta.diff.trim() ? meta.diff : undefined
+  const result: string[] = []
+  for (const item of files) {
+    const row = fields(item)
+    const attachment = conversationAttachmentWriteChange(row)
+    if (attachment) {
+      result.push(attachment.filePath + " · " + t("bytes", { count: Number(row.bytes) }))
+      continue
+    }
+    const path = row.file ?? row.filePath ?? row.relativePath
+    const evidence = toolTextEvidence(row)
+    if (typeof path !== "string") continue
+    const label = words(path, row.movePath ? "→" : "", row.movePath)
+    if (evidence?.kind === "excerpt") {
+      const { firstLine, before, after } = evidence.excerpt
+      result.push(
+        words(label, counts(row), t("excerpt", { line: firstLine })) +
+          "\n" +
+          [before && "- " + before.replaceAll("\n", "\n- "), after && "+ " + after.replaceAll("\n", "\n+ ")]
+            .filter(Boolean)
+            .join("\n"),
+      )
+    } else if (typeof row.diff === "string" && row.diff.trim()) result.push(row.diff)
+    else if (patch) continue
+    else if (evidence?.kind === "text") result.push(unifiedDiff(label, evidence.before, evidence.after))
+    else result.push(words(label, counts(row)))
+  }
+  if (patch && !result.length) result.push(patch)
+  return result
+}
+
 export function renderTool(
   part: ToolPart,
-  options: { width?: number; color?: boolean; now?: number; compact?: boolean } = {},
+  options: Palette & { width?: number; now?: number; compact?: boolean; expanded?: boolean } = {},
 ) {
   const { state, tool } = part
   const now = options.now ?? Date.now()
@@ -144,25 +197,23 @@ export function renderTool(
       : state.status === "completed"
         ? "✓"
         : "✗"
-  const icon = options.color ? `\x1b[${state.status === "error" ? 31 : running ? 36 : 32}m${marker}\x1b[0m` : marker
+  const icon = paint(options, state.status === "error" ? "error" : running ? "accent" : "success", marker!)
   const label = summary(tool, fields(state.input), meta, "title" in state ? (state.title ?? "") : "")
-  const rows = [truncateCells(words(icon, elapsed, sanitize(redactInvocation(label)).replace(/\s+/g, " ")), width)]
-  if (state.status === "error") rows.push(truncateCells(sanitize(state.failure.message).replace(/\s+/g, " "), width))
-  if (running && (tool === "bash" || tool === "process") && typeof meta.tail === "string") {
-    const tail = sanitize(meta.tail).trimEnd().split("\n").slice(-3)
+  const clean = (s: string) => redactInvocation(sanitize(s)).replaceAll("\t", "    ")
+  const fit = (s: string) => (options.expanded ? s : truncateCells(s.replace(/\s+/g, " "), width))
+  const title = words(icon, elapsed, clean(label))
+  const rows = [tool === "delegate_agent" && meta.childSessionID && !options.compact ? title : fit(title)]
+  if (state.status === "error") rows.push(paint(options, "error", fit(clean(state.failure.message))))
+  const output = meta.tail ?? meta.output
+  if (running && (tool === "bash" || tool === "process") && typeof output === "string") {
+    const tail = clean(output).trimEnd().split("\n").slice(-5)
     if (options.compact) return truncateCells(rows[0] + "  " + tail.at(-1), width)
     rows.push(...tail.map((line) => truncateCells("  " + line, width)))
   }
-  if (state.status === "completed" && ["apply_patch", "edit", "write"].includes(tool)) {
-    const change = fields(meta.filediff)
-    const diff =
-      meta.diff ??
-      (typeof change.before === "string" && typeof change.after === "string"
-        ? unifiedDiff(String(change.file), change.before, change.after)
-        : list(meta.files)
-            .map((file) => fields(file).diff)
-            .join("\n"))
-    if (typeof diff === "string" && diff.trim()) rows.push(renderDiff(diff, options))
+  if (state.status === "completed" || state.status === "error") {
+    if (options.expanded && state.status === "completed" && state.output) rows.push(clean(state.output))
+    for (const diff of changes(tool, meta))
+      rows.push(renderDiff(clean(diff), { ...options, limit: options.expanded ? Infinity : 60 }))
   }
   return rows.join("\n")
 }

@@ -18,17 +18,21 @@ export async function turn(
   policy: Policy,
   emit: (event: RunEvent) => void,
   signal: AbortSignal,
-  present?: ((request: Pending) => void) | Pick<ReturnType<typeof interactions>, "waiting">,
+  present?:
+    | ((request: Pending) => void)
+    | (Pick<ReturnType<typeof interactions>, "waiting"> & {
+        receipt: (row: Awaited<ReturnType<typeof submit>>) => void
+      }),
   accepted?: () => void,
 ) {
   const { sessionID, messageID } = input
   const events = new AbortController()
   const request = new AbortController()
   const ready = Promise.withResolvers<void>()
-  const output = projection(messageID, emit)
+  const output = typeof present === "object" ? undefined : projection(messageID, emit)
   // An interactive workspace already owns the session-tree observer.
   const local =
-    typeof present === "object" ? undefined : interactions(sdk, sessionID, events.signal, emit, output.owns, present)
+    typeof present === "object" ? undefined : interactions(sdk, sessionID, events.signal, emit, output!.owns, present)
   const waiting = typeof present === "object" ? present.waiting : local!.waiting
   let disconnected = false
   let last = Date.now()
@@ -106,10 +110,13 @@ export async function turn(
           }
           return
         }
-        output.observe(event)
+        output?.observe(event)
         if (
           event.type === "message.updated" &&
-          (event.properties.info.id === messageID || output.owns(event.properties.info.id))
+          (event.properties.info.id === messageID ||
+            (event.properties.info.role === "assistant" &&
+              (event.properties.info.parentID === messageID ||
+                event.properties.info.acceptedInputMessageIDs?.includes(messageID))))
         ) {
           markAccepted()
         }
@@ -147,16 +154,19 @@ export async function turn(
     const reply = await submit(sdk, input, request.signal)
     const correlated = reply.info.parentID === messageID || reply.info.acceptedInputMessageIDs?.includes(messageID)
     if (correlated) markAccepted()
-    if (reply.info.error) throw reply.info.error
     if (!correlated) throw new Error(t("wrongReply"))
+    if (typeof present === "object") present.receipt(reply)
+    if (reply.info.error) throw reply.info.error
     // A reconnect can miss the terminal event entirely. The HTTP response
     // above is already correlated with this input and includes its final parts.
     if (present) events.abort()
     await stream
     if (failure) throw failure
     if (lifecycleError) throw lifecycleError
-    output.assistants.add(reply.info.id)
-    for (const part of reply.parts) output.part(part)
+    if (output) {
+      output.assistants.add(reply.info.id)
+      for (const part of reply.parts) output.part(part, true)
+    }
     return reply
   } catch (cause) {
     throw failure ?? cause

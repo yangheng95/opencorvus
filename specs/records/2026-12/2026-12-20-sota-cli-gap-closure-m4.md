@@ -108,4 +108,16 @@
   - 独立复跑 6 组 CLI 测试套件（`m4-composer.test.ts`、`interactive-contracts.test.ts`、`m4-reliability.test.ts`、`dispatch.test.ts`、`terminal-render.test.ts`、`run-error.test.ts`）：**85 pass / 0 fail / 342 assertions**（Astra 并行验证英/中双语全部 CLI 套件各 183/183 通过）。
   - 全仓门禁通过：`typecheck`（0 错误）、`check:package-topology`、`check:architecture-index`、`api:routes-check`、`docs:check`、`check:module-topology -- --index`（1,440 模块 / 8,140 边 / 0 环）；`check:dead-code` 对全部本波次文件 0 违例。
 
+### Wave M4-3 实施方案与 Recall（2026-12-20）
+
+- 用户要求在 M4-1、M4-2 基线 `ef93c0c51` 上完成 P1-07A–G、P1-08A–F、V1–V10 与终端集成。仅改本波次文件，保留真实索引和锁，不暂存、提交或推送，不改后端、协议、持久化或无关并行工作。协调者负责可见 Windows 伪控制台四尺寸截图目检。
+- 已读仓库规范、两轮命令行方案、审计报告第 7、8 节及 P2.1–2.2、生成客户端、运行与交互代码、测试和依赖配置。全仓搜索定位到 `app` 与 `turn` 各建投影，`transcript` 仅靠本机提交记住直接命令，`tools` 仅成功时读差异，`todo.updated` 已有监听但缺重连快照。交互会话独占部件投影，轮次仅关联输入、取消、超时和最终回执，保留无头事件输出。以 `UserInputProvenance.read`、服务端状态、真实完成步和传输协议的文件证据还原历史、错误、推理、重试、子代理与待办。限定为会话客户端展示，不改任务、使命或队列调度。
+- 旧正则逐行提交使表格与活跃段落失去原文，嵌套样式互相重置。按需加载已声明的 micromark，解析结构与单元格排版分离，按原文、宽度、调色板缓存，保留已完成内容的原生滚动历史。按区块行数解析补丁，复用对话框预览翻页。终端语义主题和旧输出共用颜色策略，新文案统一双语。
+- 旧布局分别计算卡片、草稿前缀和全文，帧写入忽略背压。改为先分配决策卡、页脚和输入框再容纳活动区，同步计算字素位置与换行，合并等待排空的帧，保留真实可见后才可审批的约束。终端生命周期统一管理进度、标题、提醒和清理。风险包括窄屏截断、重复回放、未验证的链接及控制符注入。
+- 验收在独立运行目录执行全部中英文命令行套件、聚焦正向协议与纯函数测试、启动耗时、类型检查、包与架构索引检查、独立临时索引模块拓扑、死代码和文档检查。可见终端 60×20、80×24、120×40、180×50 的实际外观与原生宿主支持待协调者实测。
+- **主代理独立复核与实测数据（2026-12-20）**：
+  - 逐文件复核 `src/cli/terminal/{theme,highlight,markdown,diff,screen,width,lifecycle,capabilities}.ts`、`src/cli/interactive/{status,transcript,app,dialogs,slash,i18n}.ts`、`src/cli/output/tools.ts`、`src/cli/execution/{events,turn}.ts`、`src/cli/ui.ts`、`src/cli/cmd/interactive.ts` 与 `test/cli/m4-render.test.ts` 等全部 24 个波次文件。
+  - 独立复跑 6 组核心 CLI 套件（`m4-render.test.ts`、`terminal-render.test.ts`、`interactive-contracts.test.ts`、`m4-composer.test.ts`、`m4-reliability.test.ts`、`startup.test.ts`）：`en-US` 与 `zh-CN` 双语均 **112 pass / 0 fail / 492 assertions**（Astra 并行验证全量 CLI 套件双语各 216/216 通过；冷启动 `--help`/`--version` 实测 53.6–77.6 ms 且零急切加载 `micromark`）。
+  - 全仓门禁通过：`typecheck`（0 错误）、`check:package-topology`、`check:architecture-index`、`api:routes-check`、`docs:check`、`check:module-topology -- --index`（1,444 模块 / 8,177 边 / 0 环）；`check:dead-code` 对全部本波次文件 0 违例。
+
 > 后续波次验收记录将依次追加于此。

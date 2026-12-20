@@ -9,7 +9,9 @@ import { History } from "../../src/cli/interactive/history"
 import { commands, complete, rank, token } from "../../src/cli/interactive/completion"
 import { editDraft } from "../../src/cli/interactive/editor"
 import { answer, decide, permissionPreview } from "../../src/cli/interactive/dialogs"
-import { formatShellOutput } from "../../src/cli/interactive/transcript"
+import { formatShellOutput, Transcript } from "../../src/cli/interactive/transcript"
+import type { Workspace } from "../../src/cli/interactive/slash"
+import { capabilities } from "../../src/cli/terminal/capabilities"
 import { language, slashHelp, t } from "../../src/cli/interactive/i18n"
 import { turn } from "../../src/cli/execution/turn"
 import { enqueue } from "../../src/cli/execution/actions"
@@ -203,6 +205,52 @@ for (const outcome of ["complete", "error"])
     const leave = "\x1b[?2026l\x1b[?2004l\x1b[?25h\x1b[0m"
     expect(writes).toEqual([enter, leave, enter, leave])
   })
+
+test("native progress, sanitized titles and attention bells are scoped to the active terminal lease", () => {
+  const writes: string[] = []
+  const input = {
+    isTTY: true,
+    isRaw: false,
+    readableFlowing: false,
+    setRawMode(value: boolean) {
+      this.isRaw = value
+    },
+    pause() {},
+    resume() {},
+  } as unknown as NodeJS.ReadStream
+  const lease = lifecycle(
+    () => {},
+    input,
+    (s) => writes.push(s),
+    { WT_SESSION: "test" },
+  )
+  try {
+    lease.setTitle("workspace\nitem\x1b]0;untrusted\x07")
+    lease.status("busy")
+    lease.status("attention")
+    lease.bell()
+    lease.status("idle")
+    lease.status("error")
+    lease.suspend()
+    lease.resume()
+    lease.status("busy")
+  } finally {
+    lease.close()
+  }
+  expect(writes.slice(1, 7)).toEqual([
+    "\x1b[22;0t\x1b]0;OpenCorvus · workspace item\x07",
+    "\x1b]9;4;3;0\x07",
+    "\x1b]9;4;4;0\x07",
+    "\x07",
+    "\x1b]9;4;0;0\x07",
+    "\x1b]9;4;2;100\x07",
+  ])
+  const cleanup = ["\x1b]9;4;0;0\x07", "\x1b]0;\x07\x1b[23;0t", "\x1b[?2026l\x1b[<u\x1b[?2004l\x1b[?25h\x1b[0m"]
+  expect(writes.slice(7, 10)).toEqual(cleanup)
+  expect(writes.slice(-3)).toEqual(cleanup)
+  expect(capabilities({ isTTY: true }, "auto", { OPENCORVUS_CLI_BELL: "0" }).bell).toBe(false)
+  expect(capabilities({}, "auto", {}).bell).toBe(false)
+})
 
 test("an editor with quoted arguments returns the exact edited draft", async () => {
   const root = currentTestChildEnvironment().OPENCORVUS_TEST_PROCESS_ROOT!
@@ -438,6 +486,16 @@ test("the projected model and an explicit shell invocation work across idle stan
     tool: "bash",
     state: { status: "completed", output: expect.stringContaining("interactive-shell") },
   })
+  const lines: string[] = []
+  const transcript = new Transcript(
+    { terminal: { ...capabilities({}, "never"), theme: "auto" }, commit: (line) => lines.push(line) },
+    { target: { sdk, remote: true }, session: { id: sessionID } } as Workspace,
+  )
+  const messages = (await sdk.session.messages({ sessionID }, strict)).data
+  transcript.reconcile(messages, (await sdk.session.todo({ sessionID }, strict)).data)
+  transcript.snapshot(result.data)
+  expect(lines).toContain("\n❯ " + t("shell") + " · !echo interactive-shell")
+  expect(lines.filter((line) => line.trim() === "interactive-shell")).toHaveLength(1)
   const followUp = await h.submit()
   expect(followUp.info.finish).toBe("stop")
 }, 60000)

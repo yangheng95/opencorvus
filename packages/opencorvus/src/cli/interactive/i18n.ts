@@ -7,6 +7,34 @@ export function language(env: Record<string, string | undefined> = process.env) 
 }
 
 const labels = {
+  dumbTerminal: [
+    "Interactive mode requires a cursor-capable terminal. Use --print with TERM=dumb.",
+    "交互模式需要支持光标移动的终端。TERM=dumb 时请使用 --print。",
+  ],
+  bytes: ["{{count}} bytes", "{{count}} 字节"],
+  excerpt: ["Excerpt from line {{line}}", "第 {{line}} 行起的摘录"],
+  toolCount: ["{{count}} tools", "{{count}} 个工具"],
+  stepCount: ["{{count}} steps", "{{count}} 步"],
+  tok: ["{{count}} tok", "{{count}} 令牌"],
+  priced: ["{{count}}% priced", "计价 {{count}}%"],
+  retry: ["Retry #{{attempt}}", "第 {{attempt}} 次重试"],
+  countdown: ["in {{seconds}}s", "{{seconds}} 秒后"],
+  worktree: ["worktree", "工作树"],
+  source: ["Source", "来源"],
+  modeAsk: ["ASK", "询问"],
+  modeAuto: ["AUTO", "自动"],
+  modeReadOnly: ["READ-ONLY", "只读"],
+  modeFull: ["FULL", "完全访问"],
+  connected: ["Online", "已连接"],
+  theme: ["Theme", "主题"],
+  auto: ["Automatic", "自动"],
+  dark: ["Dark", "深色"],
+  light: ["Light", "浅色"],
+  "high-contrast": ["High contrast", "高对比度"],
+  reviewDiff: ["Review changes", "审阅变更"],
+  inspect: ["Tool output", "工具输出"],
+  pager: ["↑ ↓ select · PgUp/PgDn scroll · Esc close", "↑ ↓ 选择 · PgUp/PgDn 翻页 · Esc 关闭"],
+  wideKeys: ["Ctrl+T to-dos · /inspect tools · /diff changes", "Ctrl+T 待办 · /inspect 工具 · /diff 变更"],
   modeBusy: [
     "Wait for the active turn to settle before changing session security",
     "请等待当前轮次结束后再更改会话安全策略",
@@ -352,6 +380,9 @@ export function t(key: keyof typeof labels, vars: Record<string, string | number
 }
 
 const help = {
+  theme: ["[auto|dark|light|high-contrast] · Choose a theme", "[auto|dark|light|high-contrast] · 选择主题"],
+  todos: ["Toggle the checklist · Ctrl+T", "展开或收起待办 · Ctrl+T"],
+  inspect: ["[index] · Inspect recent tool output", "[序号] · 查看最近的工具输出"],
   help: ["Show commands", "查看命令"],
   new: ["Start a new session", "新建会话"],
   clear: ["Clear viewport", "清空视口"],

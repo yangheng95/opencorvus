@@ -6,6 +6,7 @@ import type {
   SessionContextResponse,
   SessionInboxView,
   UsageSummary,
+  ToolPart,
 } from "@opencorvus-ai/sdk"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
@@ -15,7 +16,9 @@ import { configure, type Policy } from "../execution/actions"
 import { isRunAgent } from "../execution/agent"
 import { candidates, type Selection } from "../execution/session"
 import type { Target } from "../execution/target"
-import { renderDiff, unifiedDiff } from "../terminal/diff"
+import { profiles, type Profile } from "../terminal/theme"
+import { renderTool } from "../output/tools"
+import { diffSections, renderDiff, unifiedDiff } from "../terminal/diff"
 import type { Terminal } from "../terminal/capabilities"
 import type { Choice } from "./completion"
 import type { Dialogs } from "./dialogs"
@@ -34,6 +37,7 @@ export type Workspace = {
   modelOverride?: string
   variant?: string
   thinking: boolean
+  showTodos?: boolean
   branch?: string
   inbox: SessionInboxView
   context?: SessionContextResponse
@@ -104,10 +108,13 @@ function describeContext(report: SessionContextResponse) {
 
 type Actions = {
   pick: Dialogs["pick"]
-  terminal: Terminal
+  terminal: Terminal & { theme?: Profile }
   busy: boolean
   print: (line: string) => void
-  diff: (block: string) => void
+  applyTheme: (theme: Profile) => void
+  hasTodos: boolean
+  inspect: () => ToolPart[]
+  reveal: () => void
   clear: () => void
   exit: () => void
   edit: (action: "editor" | "paste" | "expand", args: string) => Promise<void>
@@ -152,10 +159,39 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       if (!w.last) return print(t("empty"))
       await copy(w.last)
       return print(t("copied"))
-    case "thinking":
+    case "theme": {
+      const choice =
+        id ||
+        (await pick(
+          t("theme"),
+          profiles.map((value) => ({ value, label: t(value), hint: value })),
+        ))
+      if (!choice) return
+      const profile = profiles.find((p) => p === choice) ?? unknown(choice)
+      a.applyTheme(profile)
+      return print(t("theme") + " · " + t(profile))
+    }
+    case "todos":
+      w.showTodos = !(w.showTodos ?? a.hasTodos)
+      return
+    case "inspect": {
+      const tools = a.inspect()
+      if (!tools.length) return print(t("empty"))
+      const index = id ? Number(id) - 1 : 0
+      if (!Number.isInteger(index) || !tools[index]) unknown(id!)
+      const items = tools.map((part, i) => ({ value: String(i + 1), label: "#" + (i + 1) + " · " + part.tool }))
+      await pick(t("inspect"), id ? [items[index]!] : items, (selected, width) =>
+        renderTool(tools[id ? index : selected]!, { ...a.terminal, width, expanded: true }),
+      )
+      return
+    }
+    case "thinking": {
       if (id && id !== "on" && id !== "off") unknown(id)
-      w.thinking = id ? id === "on" : !w.thinking
+      const enabled = id ? id === "on" : !w.thinking
+      if (enabled && !w.thinking) a.reveal()
+      w.thinking = enabled
       return print(t("thinking") + " · " + t(w.thinking ? "on" : "off"))
+    }
     case "steer":
       if (!args.trim()) return print(t("steerUsage"))
       return a.steer(args)
@@ -192,16 +228,20 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       return print(describeContext(w.context))
     case "diff": {
       if (id && !["session", "workspace", "staged"].includes(id)) unknown(id)
-      const patches =
+      const sections =
         id === "workspace" || id === "staged"
-          ? (await runRequest("vcs.diff", sdk.vcs.diff({ mode: id === "workspace" ? "git" : "staged" }))).map(
-              (f) => f.patch || f.file + " +" + f.additions + " -" + f.deletions,
+          ? (await runRequest("vcs.diff", sdk.vcs.diff({ mode: id === "workspace" ? "git" : "staged" }))).flatMap((f) =>
+              diffSections(f.file, f.patch ?? "", f.additions, f.deletions),
             )
-          : (await runRequest("session.diff", sdk.session.diff(input))).map((f) =>
-              unifiedDiff(f.file, f.before, f.after),
+          : (await runRequest("session.diff", sdk.session.diff(input))).flatMap((f) =>
+              diffSections(f.file, unifiedDiff(f.file, f.before, f.after), f.additions, f.deletions),
             )
-      if (!patches.length) return print(t("noFiles"))
-      for (const patch of patches) a.diff(renderDiff(patch, { ...a.terminal, limit: Infinity }))
+      if (!sections.length) return print(t("noFiles"))
+      await pick(
+        t("reviewDiff"),
+        sections.map(({ label }, i) => ({ value: String(i), label })),
+        (i, width) => renderDiff(sections[i]!.patch, { ...a.terminal, width, limit: Infinity }),
+      )
       return
     }
     case "mcp": {
