@@ -67,8 +67,6 @@ import {
   isSessionRuntimeSystemProjection,
   SessionRuntimeContractStore,
   type SessionRuntimeContract as RuntimeContract,
-  type SessionRuntimeContractIdentity as RuntimeContractIdentity,
-  type SessionRuntimeContractKind as RuntimeContractKind,
 } from "./runtime-contract"
 import {
   sessionKindRequiresRuntimeContract as sessionKindRequiresRuntimeContractImpl,
@@ -86,13 +84,9 @@ import {
   finalizeResolvedToolSkillSurface as finalizeResolvedToolSkillSurfaceImpl,
   routineSurfaceForResolvedTools,
   prepareProviderTool as prepareProviderToolImpl,
-  providerBoundInputSchema as providerBoundInputSchemaImpl,
   resolveToolSurface,
   skillSurfaceForResolvedTools as skillSurfaceForResolvedToolsImpl,
-  toolExecutionExtra as toolExecutionExtraImpl,
-  ToolInputSchemaError as ToolInputSchemaErrorImpl,
   visibleChatSkillNames,
-  type ProviderToolSource as SurfaceProviderToolSource,
   type TurnToolSurfaceCache,
 } from "@/tool/surface-resolver"
 import { timelineMessageOrderKey } from "@/timeline/order"
@@ -135,12 +129,8 @@ import {
   partitionPendingDelivery,
   pendingToolInputs,
   predictiveCompactionDecision as predictiveCompactionDecisionImpl,
-  providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
   structuredOutputReservation,
-  structuredOutputToolChoice as structuredOutputToolChoiceImpl,
   summarizeModelMessagePayloads as summarizeModelMessagePayloadsImpl,
-  validateStructuredOutputPayload as validateStructuredOutputPayloadImpl,
-  type PredictiveCompactionDecision as AgentLoopPredictiveCompactionDecision,
   type TurnCycleAdapter,
   type TurnStepAdapter,
   type TurnStepOutcome,
@@ -181,7 +171,6 @@ export namespace SessionLoop {
     }),
   )
 
-  export const toolExecutionExtra = toolExecutionExtraImpl
 
   const { log, state, finish, flushCallbacks, enterLoop, touch, attachedReplyTargets } = SessionPromptState
 
@@ -191,8 +180,6 @@ export namespace SessionLoop {
   export const executionCoordinatorForResolvedTools = executionCoordinatorForResolvedToolsImpl
   export const coordinateResolvedToolExecutionSurface = coordinateResolvedToolExecutionSurfaceImpl
 
-  export type SessionRuntimeContractKind = RuntimeContractKind
-  export type SessionRuntimeContractIdentity = RuntimeContractIdentity
   export type SessionRuntimeContract = RuntimeContract
 
   export function getSessionRuntimeContract(sessionID: string): SessionRuntimeContract | undefined {
@@ -359,8 +346,6 @@ export namespace SessionLoop {
   }
 
   // Re-exported pure microkernel contracts (implemented in runtime/agent-loop.ts)
-  export const validateStructuredOutputPayload = validateStructuredOutputPayloadImpl
-  export type PredictiveCompactionDecision = AgentLoopPredictiveCompactionDecision
   export const predictiveCompactionDecision = predictiveCompactionDecisionImpl
 
   async function stopTurnWithPredictiveBudgetError(input: {
@@ -379,17 +364,12 @@ export namespace SessionLoop {
     })
   }
 
-  export type ProviderToolSource = SurfaceProviderToolSource
-  export const ToolInputSchemaError = ToolInputSchemaErrorImpl
-  export const providerBoundInputSchema = providerBoundInputSchemaImpl
   export const prepareProviderTool = prepareProviderToolImpl
-  export const providerToolResultToModelOutput = providerToolResultToModelOutputImpl
   export const summarizeModelMessagePayloads = summarizeModelMessagePayloadsImpl
   export const lastRequestTokenUsage = lastRequestTokenUsageImpl
   export const completedCompactionForSource = completedCompactionForSourceImpl
   export const compactionMaterial = compactionMaterialImpl
   export const resolveOccurrenceHarnessGrants = resolveOccurrenceHarnessGrantsImpl
-  export const structuredOutputToolChoice = structuredOutputToolChoiceImpl
   export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncompleteAssistantImpl
   export const createStructuredOutputTool = createStructuredOutputToolImpl
 

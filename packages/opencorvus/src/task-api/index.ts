@@ -87,6 +87,8 @@ import {
   claimSessionDeletionCleanup,
   closeSessionDeletionAuthority,
   cleanupCommittedSessionDeletion,
+  cleanupSessionWorktrees,
+  sessionDeletionWorktrees,
   createSessionDeletionCleanupPlan,
   releaseSessionDeletionAuthorityInTransaction,
   resumeSessionDeletionCleanup,
@@ -3305,17 +3307,17 @@ export namespace EngineService {
           taskIDs: active.map((task) => task.id),
         })
       }
-      return tasks.map(taskCleanupTarget)
+      return { tasks: tasks.map(taskCleanupTarget), worktrees: sessionDeletionWorktrees(db, retainedRoot.project_id, sessionIDs) }
     })
     if (!retainedRetry) return
-    await removeTombstonedTaskProjections(retainedRetry)
+    await removeTombstonedTaskProjections(retainedRetry.tasks)
     return SessionDeleteResult.parse({
       ok: true,
       status: "tombstoned",
       sessionID,
       sessionHistoryRetained: true,
       authorizationAuditRetained: true,
-      residue: [],
+      residue: await cleanupSessionWorktrees(retainedRetry.worktrees.values()),
     })
   }
 
@@ -3466,13 +3468,14 @@ export namespace EngineService {
       await settleTaskCleanupOwners(cleanupTargets)
       const settlementDeadline =
         Date.now() + retainedSessionDeletionSettlementTimeoutForTest(sessionID, CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
+      let worktrees: ReturnType<typeof sessionDeletionWorktrees>
       let terminalRounds = 0
       while (true) {
         terminalRounds += 1
         await settleRuntime({ allowTreeExpansion: true, deadline: settlementDeadline })
         await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
         try {
-          Database.immediateTransaction((db) => {
+          worktrees = Database.immediateTransaction((db) => {
             const terminalSessionIDs = Session.treeInProjectInTransaction(db, {
               sessionID,
               projectID: root.projectID,
@@ -3500,6 +3503,7 @@ export namespace EngineService {
               errorName: "SchedulerSourceDeletedError",
               message: `Source Session tree ${sessionID} was tombstoned.`,
             })
+            const targets = sessionDeletionWorktrees(db, root.projectID, ids)
             for (const task of tasksForDelete) appendTaskDeletedBoundaryInTransaction(db, task)
             for (const id of ids) appendSessionDeletedBoundaryInTransaction(db, id)
             publishSessionDeletionInTransaction(db, root)
@@ -3513,6 +3517,7 @@ export namespace EngineService {
                 fn: () => Bus.publish(Session.Event.Deleted, { info: root }),
               }),
             )
+            return targets
           })
           break
         } catch (error) {
@@ -3534,7 +3539,7 @@ export namespace EngineService {
         sessionID,
         sessionHistoryRetained: true,
         authorizationAuditRetained: true,
-        residue: [...runtimeResidue.values()],
+        residue: [...runtimeResidue.values(), ...await cleanupSessionWorktrees(worktrees.values())],
       })
     }
     const tasksForDelete: TaskRow[] = []

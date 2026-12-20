@@ -9,6 +9,7 @@ export interface InstanceContext {
   worktree: string
   project: Project.Info
   projectGeneration: string
+  replayRunID?: string
   git: boolean
 }
 
@@ -30,16 +31,27 @@ export const ProjectReplayContext={
   current:replay.tryUse,
 }
 
+export function assertReplayOwner(directory: string, runID?: string, requested?: string) {
+  const owner = replay.tryUse()
+  const local = owner && Filesystem.normalizeForCompare(owner.directory) === Filesystem.normalizeForCompare(directory)
+    ? owner.runID : undefined
+  if (runID !== local || (requested !== undefined && requested !== runID)) {
+    throw new Error("A replay project requires its owning execution")
+  }
+}
+
 export const ProjectInstanceContext = {
   use(): InstanceContext {
     const scope = storage.use()
     scope.authority.assertActive()
+    assertReplayOwner(scope.value.project.worktree, scope.value.replayRunID)
     return scope.value
   },
   tryUse(): InstanceContext | undefined {
     const scope = storage.tryUse()
     if (!scope) return undefined
     scope.authority.assertActive()
+    assertReplayOwner(scope.value.project.worktree, scope.value.replayRunID)
     return scope.value
   },
 }
@@ -49,9 +61,10 @@ export function provideProjectInstanceContext<R>(
   authority: InstanceContextAuthority,
   fn: () => R,
 ): R {
+  assertReplayOwner(value.project.worktree, value.replayRunID)
   const owner=replay.tryUse()
   const run=()=>storage.provide({ value, authority }, fn)
-  if(owner && Filesystem.resolve(value.project.worktree)!==owner.directory)return replay.without(run)
+  if (owner && !value.replayRunID) return replay.without(run)
   return run()
 }
 

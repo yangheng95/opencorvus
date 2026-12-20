@@ -54,10 +54,8 @@ export const WelcomeSuggestionLaunchModeSchema = z.enum(["work", "code", "missio
 export type WelcomeSuggestionLaunchMode = z.infer<typeof WelcomeSuggestionLaunchModeSchema>
 
 export const WelcomeSuggestionCategorySchema = z.enum(["continue", "personalized", "starter"])
-export type WelcomeSuggestionCategory = z.infer<typeof WelcomeSuggestionCategorySchema>
 
 export const WelcomeSuggestionIconSchema = z.enum(WELCOME_SUGGESTION_ICONS)
-export type WelcomeSuggestionIcon = z.infer<typeof WelcomeSuggestionIconSchema>
 
 export const WelcomeSuggestionItemSchema = z
   .object({

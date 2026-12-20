@@ -8,6 +8,7 @@ export type RuntimeProfileID = BuiltinRuntimeProfileID | (string & {})
 export interface RuntimeProfileFeatures {
   readonly agentLoop: boolean
   readonly coreTools: boolean
+  /** Expose the log service. Durable Session facts are mandatory under every profile. */
   readonly eventLog: boolean
   readonly declarativeHooks: boolean
   readonly authPlugins: boolean
@@ -20,6 +21,7 @@ export interface RuntimeProfileFeatures {
   readonly vcs: boolean
   readonly backgroundGC: boolean
   readonly schedulers: boolean
+  /** Mount business subscribers. A disabled profile leaves their outbox phases pending. */
   readonly taskControlPlane: boolean
   readonly channelSupervisor: boolean
   readonly terminalProfile: boolean
@@ -351,6 +353,8 @@ export namespace ExtensionHost {
     const services = new Map<string, { extensionID: string; value: unknown }>()
     const toolProviders = new Map<string, { extensionID: string; value: unknown }>()
     let isDisposed = false
+    let disposal: Promise<void> | undefined
+    const registering = new Map<string, Promise<ExtensionRegistrationSummary>>()
 
     const assertLive = () => {
       if (isDisposed) {
@@ -384,6 +388,7 @@ export namespace ExtensionHost {
         disposers.push(disposer)
       },
       registerHook(eventName, handler) {
+        assertLive()
         const entry: RegisteredHookEntry = { order: hookSequence++, extensionID, eventName, handler }
         addHookEntry(entry)
         let active = true
@@ -396,6 +401,7 @@ export namespace ExtensionHost {
         return dispose
       },
       registerService(serviceID, value) {
+        assertLive()
         if (services.has(serviceID)) {
           throw new ExtensionHostError(
             "DUPLICATE_SERVICE_ID",
@@ -415,6 +421,7 @@ export namespace ExtensionHost {
         return dispose
       },
       registerToolProvider(providerID, value) {
+        assertLive()
         if (toolProviders.has(providerID)) {
           throw new ExtensionHostError(
             "DUPLICATE_TOOL_PROVIDER_ID",
@@ -437,7 +444,7 @@ export namespace ExtensionHost {
 
     const register = async (descriptor: ExtensionDescriptor): Promise<ExtensionRegistrationSummary> => {
       assertLive()
-      if (extensions.some((entry) => entry.id === descriptor.id)) {
+      if (registering.has(descriptor.id) || extensions.some((entry) => entry.id === descriptor.id)) {
         throw new ExtensionHostError(
           "EXTENSION_ALREADY_REGISTERED",
           `Extension ${JSON.stringify(descriptor.id)} is already registered`,
@@ -457,20 +464,32 @@ export namespace ExtensionHost {
       skipped.delete(descriptor.id)
       const disposers: ExtensionDisposer[] = []
       const ctx = createContext(descriptor.id, disposers)
-      try {
-        const returned = await descriptor.register(ctx)
-        if (typeof returned === "function") {
-          disposers.push(returned)
+      // Reserve the identity before invoking user code, including reentrant register().
+      const registration = Promise.withResolvers<ExtensionRegistrationSummary>()
+      registering.set(descriptor.id, registration.promise)
+      const mount = async (): Promise<ExtensionRegistrationSummary> => {
+        try {
+          const returned = await descriptor.register(ctx)
+          if (typeof returned === "function") disposers.push(returned)
+          assertLive()
+          extensions.push({ id: descriptor.id, kind: descriptor.kind, disposers })
+          return { id: descriptor.id, kind: descriptor.kind, status: "registered" }
+        } catch (error) {
+          const rollback = await runDisposersLIFO(disposers)
+          if (rollback.length) throw new AggregateError([error, ...rollback], `Extension ${descriptor.id} registration failed`, { cause: error })
+          throw error
+        } finally {
+          registering.delete(descriptor.id)
         }
-      } catch (error) {
-        await runDisposersLIFO(disposers)
-        throw error
       }
-      extensions.push({ id: descriptor.id, kind: descriptor.kind, disposers })
-      return { id: descriptor.id, kind: descriptor.kind, status: "registered" }
+      void mount().then(registration.resolve, registration.reject)
+      return registration.promise
     }
 
     const unregister = async (id: string): Promise<boolean> => {
+      assertLive()
+      if (registering.has(id)) await registering.get(id)
+      assertLive()
       const idx = extensions.findIndex((entry) => entry.id === id)
       if (idx < 0) {
         return skipped.delete(id)
@@ -490,10 +509,21 @@ export namespace ExtensionHost {
       return register(descriptor)
     }
 
-    const dispose = async (): Promise<void> => {
-      if (isDisposed) return
+    const dispose = (): Promise<void> => {
       isDisposed = true
+      return disposal ??= drain()
+    }
+
+    async function drain() {
       const errors: unknown[] = []
+      for (const result of await Promise.allSettled(registering.values())) {
+        if (result.status !== "rejected") continue
+        const failures = result.reason instanceof AggregateError ? result.reason.errors : [result.reason]
+        for (const error of failures) {
+          if (error instanceof ExtensionHostError && error.code === "EXTENSION_HOST_DISPOSED") continue
+          errors.push(error)
+        }
+      }
       while (extensions.length > 0) {
         const record = extensions.pop()!
         errors.push(...(await runDisposersLIFO(record.disposers)))

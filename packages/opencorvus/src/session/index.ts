@@ -74,7 +74,9 @@ import { CapabilityRules } from "@/capability/rules"
 import { iife } from "@/util/iife"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { IncompleteSessionForkError, TaskBoundSessionForkError } from "./fork-errors"
-import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
+import { Context } from "@/util/context"
+import { SessionRolloutMemory } from "@/memory/rollout-summary"
+import { requireTimelineEntityOrderKey, timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
 import { withKeyedLock } from "@/util/lock"
 import { SessionControl } from "./control"
@@ -2040,6 +2042,7 @@ export namespace Session {
       publishCreated: boolean
       publishUpdated: boolean | "changed"
       preserveCreated?: boolean
+      snapshot?: boolean
       interruption?: Error
       inputContext?: readonly Message.TextPart[]
     },
@@ -2047,6 +2050,7 @@ export namespace Session {
   ): Message.VisibleInfo {
     let persisted: Message.VisibleInfo | undefined
     Database.immediateTransaction((db) => {
+      assertMutationOwner(db, msg.sessionID)
       assertSessionDeletionAdmissionInTransaction(db, msg.sessionID)
       const existing = db
         .select({ sessionID: MessageTable.session_id, time_created: MessageTable.time_created, data: MessageTable.data })
@@ -2114,6 +2118,7 @@ export namespace Session {
           }
         }
         if (changed && prior.role === "user") {
+          if (options.snapshot) throw new ImmutableContentError(`Snapshot conflicts with user Message ${msg.id}`, "immutable_message")
           assertTaskRootMessageMutable(db, msg.id)
         }
       }
@@ -2482,6 +2487,7 @@ export namespace Session {
     options: {
       publish: boolean
       beforeVisibilityEffects?: (createdAt: number) => void
+      snapshot?: boolean
       copiedTools?: ReadonlyMap<string, CopiedToolFacts>
     },
   ) {
@@ -2491,7 +2497,7 @@ export namespace Session {
     const writtenParts: Message.Part[] = []
     const write = (part: Message.Part) => {
       assertPartOwner(info, part)
-      const written = updatePartRow(part, { publish: false, copiedTool: options.copiedTools?.get(part.id) }, db)
+      const written = updatePartRow(part, { publish: false, snapshot: options.snapshot, copiedTool: options.copiedTools?.get(part.id) }, db)
       if (written.wrotePart && options.publish) writtenParts.push(written.outputPart)
     }
     const completing = existing && info.role === "assistant" && info.time.completed !== undefined
@@ -2503,7 +2509,8 @@ export namespace Session {
     const stored = upsertMessageRow(initial, {
       publishCreated: false,
       publishUpdated: existing && options.publish ? "changed" : false,
-      preserveCreated: options.copiedTools !== undefined,
+      preserveCreated: options.snapshot || options.copiedTools !== undefined,
+      snapshot: options.snapshot,
     })
     const visible = initial === info ? stored : MessageStore.messageWithPersistedCreated(info, stored.time.created)
     if (!existing && options.publish) {
@@ -2653,6 +2660,36 @@ export namespace Session {
     }
   }
 
+  const processorOwner = Context.create<{ sessionID: string; generation?: string; owner: AbortSignal }>("processor-write")
+
+  export function processorWrites(sessionID: string, owner: AbortSignal) {
+    const generation = SessionPromptState.generationForOwner(sessionID, owner)
+    return <T>(fn: () => T) => processorOwner.provide({ sessionID, owner, generation }, fn)
+  }
+
+  export function assertExternalMutationAllowed(sessionID: string) {
+    Database.use(db => assertPromptIdle(db, sessionID))
+  }
+
+  function assertPromptIdle(db: Database.TxOrDb, sessionID: string) {
+    if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.currentInTransaction(db, sessionID)) {
+      throw new BusyError(sessionID)
+    }
+  }
+
+  function assertMutationOwner(db: Database.TxOrDb, sessionID: string, external = false) {
+    Bus.assertSubscriberActive()
+    const execution = processorOwner.tryUse()
+    if (execution?.sessionID === sessionID && execution.generation) {
+      if (SessionPromptState.generationForOwner(sessionID, execution.owner) !== execution.generation ||
+          SessionPromptOwner.currentInTransaction(db, sessionID)?.generation !== execution.generation) {
+        throw new SessionPromptOwner.GenerationLostError(sessionID)
+      }
+      return
+    }
+    if (external || execution?.sessionID === sessionID) assertPromptIdle(db, sessionID)
+  }
+
   export const removeMessage = fn(
     z.object({
       sessionID: Identifier.schema("session"),
@@ -2662,6 +2699,7 @@ export namespace Session {
       // CASCADE delete handles parts automatically
       Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+        assertMutationOwner(db, input.sessionID, true)
         const current = db
           .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
           .from(MessageTable)
@@ -2673,6 +2711,7 @@ export namespace Session {
           { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
           current.timeCreated,
         )
+        SessionRolloutMemory.invalidateConversation(db, input.sessionID, input.messageID)
         const removed = db
           .delete(MessageTable)
           .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
@@ -2698,6 +2737,7 @@ export namespace Session {
     async (input) => {
       Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+        assertMutationOwner(db, input.sessionID, true)
         const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
           .from(MessageTable)
           .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
@@ -2715,6 +2755,7 @@ export namespace Session {
           .get()
         const partType = removed?.type
         if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
+        SessionRolloutMemory.invalidateConversation(db, input.sessionID)
         Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
           sessionID: input.sessionID,
           messageID: input.messageID,
@@ -2748,6 +2789,7 @@ export namespace Session {
     beforeWrite?: (db: Database.TxOrDb) => void,
   ) {
     return Database.immediateTransaction((db) => {
+      assertMutationOwner(db, input.sessionID)
       assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
       beforeWrite?.(db)
       const request = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, input.partID)).get()
@@ -2829,6 +2871,8 @@ export namespace Session {
       mcpAppResult?: unknown
       settledToolPartID?: string
       operation?: "appendContext"
+      external?: boolean
+      snapshot?: boolean
     },
     transaction?: Database.TxOrDb,
   ): { outputPart: Message.Part; wrotePart: boolean } {
@@ -2850,6 +2894,7 @@ export namespace Session {
     const publishAfterCommit = options.publish && Database.hasActiveTransaction()
     let wrotePart = false
     const write = (db: Database.TxOrDb) => {
+      assertMutationOwner(db, sessionID, options.external)
       assertSessionDeletionAdmissionInTransaction(db, sessionID)
       const message = db
         .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
@@ -2877,7 +2922,10 @@ export namespace Session {
         }
         acceptedToolResult = options.settledToolPartID !== undefined
       }
-      const time = Math.max(requestedTime, message.timeCreated)
+      const importedTime = options.snapshot && providedOrderKey
+        ? requireTimelineEntityOrderKey(providedOrderKey, "part", id).timeCreated
+        : undefined
+      const time = importedTime ?? Math.max(requestedTime, message.timeCreated)
       messageOrderKey = timelineMessageOrderKey({
         info: {
           id: messageID,
@@ -3060,7 +3108,7 @@ export namespace Session {
       }
       if (existingToolRequest) throw new ImmutableContentError(`Part identity ${id} is occupied by an immutable Tool request fact`, "immutable_tool_request")
       const parent = message.data as { role?: string; time?: { completed?: number } }
-      const created = existingPart?.timeCreated ??
+      const created = existingPart?.timeCreated ?? importedTime ??
         (parent.role === "user" ? nextUserPartCreated(db, messageID, id, time) : time)
       const canonicalOrderKey = timelinePartOrderKey({ id, timeCreated: created })
       assertProvidedPartOrderKey(canonicalOrderKey)
@@ -3069,6 +3117,9 @@ export namespace Session {
         orderKey: canonicalOrderKey,
       } as Message.Part
       if (existingPart && jsonEquivalent(existingPart.data, data)) return
+      if (options.snapshot && existingPart && parent.role === "user") {
+        throw new ImmutableContentError(`Snapshot conflicts with user Part ${id}`)
+      }
       if (parent.role === "user") assertTaskRootMessageMutable(db, messageID, options.operation)
       if (parent.role === "assistant" && parent.time?.completed !== undefined) {
         const isCheckpointAppend =
@@ -3274,10 +3325,10 @@ export namespace Session {
     return { info: persistedInfo, part: persistedPart }
   }
 
-  async function updatePartImpl(part: Message.Part, signal?: AbortSignal) {
+  async function updatePartImpl(part: Message.Part, signal?: AbortSignal, external = false) {
     signal?.throwIfAborted()
     const publishAfterCommit = Database.hasActiveTransaction()
-    const { outputPart, wrotePart } = updatePartRow(part, { publish: true })
+    const { outputPart, wrotePart } = updatePartRow(part, { publish: true, external })
     // SSE (Server-Sent Events) stream deltas depend on the part-created
     // event already being visible to live subscribers. Outside an existing
     // DB transaction, publish and await that event before callers emit
@@ -3315,6 +3366,7 @@ export namespace Session {
     return outputPart
   }
 
+  export const editPart = fn(UpdatePartInput, async part => updatePartImpl(part, undefined, true))
   export const updatePart = fn(UpdatePartInput, async (part) => updatePartImpl(part))
 
   /** Persist and publish one streamed Part under its physical activity owner. */
@@ -3344,25 +3396,24 @@ export namespace Session {
           assertSessionDeletionAdmissionInTransaction(db, parentID)
           readLiveInTransaction(db, { sessionID: parentID, projectID })
         }
-        const owner = db.select({ projectID: SessionTable.project_id, parentID: SessionTable.parent_id })
-          .from(SessionTable).where(eq(SessionTable.id, id)).get()
-        if (owner && (owner.projectID !== projectID || owner.parentID !== (parentID ?? null))) {
+        assertMutationOwner(db, id, true)
+        const owner = db.select().from(SessionTable).where(eq(SessionTable.id, id)).get()
+        if (owner && (owner.project_id !== projectID || owner.parent_id !== (parentID ?? null))) {
           throw new HostProcessingFaultError(`Session snapshot ${id} cannot change its project or parent`)
         }
-        const sessionRow = toRow(input.info)
-        const { id: _sessionID, ...sessionSet } = sessionRow
-        db.insert(SessionTable)
-          .values(sessionRow)
-          .onConflictDoUpdate({ target: SessionTable.id, set: sessionSet })
-          .run()
+        // Existing imports may complete an open assistant through the normal
+        // immutable content writer. Session metadata remains locally authoritative.
+        if (owner && (owner.kind !== input.info.kind || owner.time_created !== input.info.time.created ||
+          owner.slug !== input.info.slug || owner.directory !== input.info.directory)) {
+          throw new HostProcessingFaultError(`Session snapshot ${id} conflicts with the persisted identity`)
+        }
+        if (!owner) db.insert(SessionTable).values(toRow(input.info)).run()
 
         for (const msg of input.messages) {
           if (msg.info.sessionID !== id) {
             throw new HostProcessingFaultError(`Message ${msg.info.id} does not belong to snapshot Session ${id}`)
           }
-          const { orderKey: _messageOrderKey, ...info } = msg.info
-          const parts = msg.parts.map(({ orderKey: _partOrderKey, ...part }) => part)
-          writeMessageContent(db, { info, parts }, { publish: false })
+          writeMessageContent(db, msg, { publish: false, snapshot: true })
         }
       })
     },

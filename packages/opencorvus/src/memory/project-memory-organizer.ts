@@ -483,7 +483,6 @@ function rolloutOrganizerOwner(
 }
 
 export namespace ProjectMemoryOrganizer {
-  export const protocolReserveTokens = PROTOCOL_RESERVE_TOKENS
 
   export async function run(input?: { projectID?: string; abort?: AbortSignal }) {
     const projectID = input?.projectID ?? Instance.project.id

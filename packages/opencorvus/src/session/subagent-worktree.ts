@@ -3,6 +3,7 @@ import fsSync from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { ownedSubagentWorktree, removeSubagentWorktree, SHARED_DEPENDENCY_DIRS } from "./subagent-worktree-cleanup"
 import { Bus } from "@/bus"
 import { FileTime } from "@/file/time"
 import { Global } from "@/global"
@@ -18,7 +19,8 @@ import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionTable } from "@/session/session.sql"
-import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { commitWorktreeChanges } from "./subagent-apply"
 import { existingRewindDirectory } from "@/snapshot/rewind-target"
 import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import type { Tool } from "@/tool/tool"
@@ -37,7 +39,8 @@ const MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS = MAX_WORKTREE_DIFF_PREVIEW_CHARS
 const MAX_UNTRACKED_FILE_PREVIEW_CHARS = 2_000
 const MAX_UNTRACKED_PREVIEW_READ_BYTES = 8 * 1024
 const WORKTREE_HASH_CONCURRENCY = 8
-const SHARED_DEPENDENCY_DIRS = ["node_modules", ".venv"] as const
+
+export { removeSubagentWorktree }
 
 export type SubagentWorktreeState = "active" | "discarded" | "applied"
 
@@ -298,18 +301,6 @@ async function linkSharedDependencyDirs(resolvedBase: string, worktreeDir: strin
   }
 }
 
-async function unlinkSharedDependencyDirs(worktreeDir: string): Promise<void> {
-  if (!fsSync.existsSync(worktreeDir)) return
-  for (const depDir of SHARED_DEPENDENCY_DIRS) {
-    const dstDep = path.join(worktreeDir, depDir)
-    const stat = await fs.lstat(dstDep).catch(() => undefined)
-    if (!stat?.isSymbolicLink()) continue
-    await fs.unlink(dstDep).catch(async () => {
-      await fs.rmdir(dstDep).catch(() => undefined)
-    })
-  }
-}
-
 function worktreeBaseline(delegation: SessionLocalDelegationMetadata): Record<string, string> {
   const value = delegation.worktreeBaselineDigests
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, string> : {}
@@ -454,51 +445,6 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
     return { worktreeDir, baseWorktree: resolvedBase, baseHead, baselineDigests, parentBaselineDigests }
   } catch (error) {
     return rollbackCreatedWorktree(worktreeDir, error, () => removeSubagentWorktree(resolvedBase, worktreeDir))
-  }
-}
-
-export async function removeSubagentWorktree(baseWorktree: string, worktreeDir: string): Promise<void> {
-  if (fsSync.existsSync(worktreeDir)) {
-    await Instance.provide({
-      directory: worktreeDir,
-      fn: () => Instance.dispose(),
-    }).catch(() => undefined)
-    await unlinkSharedDependencyDirs(worktreeDir)
-  }
-  let gitRemoveError: string | undefined
-  if (fsSync.existsSync(baseWorktree)) {
-    const removed = await hostGit(["worktree", "remove", "--force", worktreeDir], {
-      cwd: baseWorktree,
-      timeoutProfile: "default",
-    }).catch((error) => {
-      gitRemoveError = error instanceof Error ? error.message : String(error)
-      return undefined
-    })
-    if (removed && removed.exitCode !== 0) {
-      gitRemoveError = removed.stderr.toString("utf8").trim() || removed.stdout.toString("utf8").trim() || undefined
-    }
-    await hostGit(["worktree", "prune"], {
-      cwd: baseWorktree,
-      timeoutProfile: "fast",
-    }).catch(() => undefined)
-  }
-  const parentTempRoot = path.dirname(worktreeDir)
-  let fsRemoveError: unknown
-  try {
-    await fs.rm(parentTempRoot, { recursive: true, force: true })
-  } catch (error) {
-    fsRemoveError = error
-  }
-  if (fsSync.existsSync(worktreeDir)) {
-    const detail = [
-      gitRemoveError,
-      fsRemoveError instanceof Error ? fsRemoveError.message : fsRemoveError ? String(fsRemoveError) : undefined,
-    ]
-      .filter(Boolean)
-      .join("; ")
-    throw new Error(
-      `Failed to remove subagent worktree '${worktreeDir}'${detail ? `: ${detail}` : " (directory still present on disk)"}`,
-    )
   }
 }
 
@@ -862,6 +808,7 @@ export async function applyManagedSubagent(input: {
   let checkpointWarning: string | undefined
   const appliedFiles: string[] = []
   const deletedFiles: string[] = []
+  const shouldCleanup = input.cleanup !== false
   const conflicts = await FileTime.withLocks(
     ops.map((op) => op.targetAbs),
     async (queued) => {
@@ -878,10 +825,16 @@ export async function applyManagedSubagent(input: {
       // The writer ahead of us can change a clean path while we wait for its lock.
       const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
-      const pending: typeof ops = []
+      const pending: (typeof ops[number] & { parentDigest: string })[] = []
       const directories = new Set<string>()
       let physicalRoot: string | undefined
       for (const op of ops) {
+        // The project itself may have been opened through a directory alias.
+        physicalRoot ??= await fs.realpath(baseWorktree)
+        if (!(await existingRewindDirectory(path.join(physicalRoot, op.relPath), directories))) {
+          detectedConflicts.push({ path: op.relPath, reason: "An ancestor of this file is not a directory in the parent workspace" })
+          continue
+        }
         const current = await computeWorktreeFileDigest(op.targetAbs)
         if (current === op.worktreeDigest) continue
         // A literal Git query can list a directory's children or miss a file
@@ -891,17 +844,9 @@ export async function applyManagedSubagent(input: {
           detectedConflicts.push({ path: op.relPath, reason: "A directory or special entry conflicts with the file change" })
           continue
         }
-        if (current === "<deleted>") {
-          // The project itself may have been opened through a directory alias.
-          physicalRoot ??= await fs.realpath(baseWorktree)
-          if (!(await existingRewindDirectory(path.join(physicalRoot, op.relPath), directories))) {
-            detectedConflicts.push({ path: op.relPath, reason: "An ancestor of this file is not a directory in the parent workspace" })
-            continue
-          }
-        }
         const known = Object.hasOwn(parentBaselineDigests, op.relPath)
         if (known ? current === parentBaselineDigests[op.relPath] : !changed?.has(op.relPath)) {
-          pending.push(op)
+          pending.push({ ...op, parentDigest: current })
           continue
         }
         detectedConflicts.push({
@@ -919,44 +864,13 @@ export async function applyManagedSubagent(input: {
         return detectedConflicts
       }
 
-      const checkpointFiles: FileCheckpointChange[] = []
-
+      const checkpointFiles = await commitWorktreeChanges(pending, {
+        sessionID: input.parentSessionID, messageID: input.messageID, signal: input.signal,
+      })
       for (const op of pending) {
-        const beforeStat = await fs.lstat(op.targetAbs).catch(() => undefined)
-        const existedBefore = Boolean(beforeStat)
-        const beforeBytes =
-          beforeStat?.isFile() && beforeStat.size <= FileCheckpoints.MAX_SINGLE_FILE_BYTES
-            ? await fs.readFile(op.targetAbs).catch(() => undefined)
-            : undefined
-
-        if (op.worktreeDigest === "<deleted>") {
-          await fs.rm(op.targetAbs, { force: true })
-          FileTime.forget(input.parentSessionID, op.targetAbs)
-          deletedFiles.push(op.relPath)
-          checkpointFiles.push({
-            filePath: op.targetAbs,
-            existedBefore,
-            ...(beforeBytes ? { beforeBytes } : {}),
-          })
-        } else {
-          const srcStat = await fs.lstat(op.sourceAbs)
-          await fs.mkdir(path.dirname(op.targetAbs), { recursive: true })
-          if (srcStat.isSymbolicLink()) {
-            const linkTarget = await fs.readlink(op.sourceAbs)
-            await fs.rm(op.targetAbs, { force: true }).catch(() => undefined)
-            await fs.symlink(linkTarget, op.targetAbs)
-            FileTime.forget(input.parentSessionID, op.targetAbs)
-            appliedFiles.push(op.relPath)
-          } else {
-            const afterBytes = await fs.readFile(op.sourceAbs)
-            await fs.writeFile(op.targetAbs, afterBytes)
-            FileTime.read(input.parentSessionID, op.targetAbs, afterBytes, input.messageID)
-            appliedFiles.push(op.relPath)
-            checkpointFiles.push({ filePath: op.targetAbs, existedBefore, beforeBytes, ...FileCheckpoints.afterImage(afterBytes) })
-          }
-        }
+        if (op.worktreeDigest === "<deleted>") deletedFiles.push(op.relPath)
+        else appliedFiles.push(op.relPath)
       }
-
       if (input.messageID && pending.length) {
         checkpointWarning = await FileCheckpoints.recordCommitted({
           sessionID: input.parentSessionID,
@@ -964,6 +878,12 @@ export async function applyManagedSubagent(input: {
           tool: "delegate_agent",
           files: checkpointFiles,
         }, pending.length)
+      }
+      if (ops.length) {
+        updateWorktree(child.id, current => ({
+          worktreeBaselineDigests: { ...worktreeBaseline(current), ...applied },
+          worktreeParentBaselineDigests: { ...parentBaseline(current), ...applied },
+        }))
       }
       return []
     },
@@ -985,17 +905,11 @@ export async function applyManagedSubagent(input: {
     }
   }
 
-  const shouldCleanup = input.cleanup !== false
   if (shouldCleanup) {
     await removeSubagentWorktree(baseWorktree, worktreeDir)
     updateWorktree(child.id, () => ({
       worktreeState: "applied" satisfies SubagentWorktreeState,
       appliedAt: Date.now(),
-    }))
-  } else if (ops.length) {
-    updateWorktree(child.id, current => ({
-      worktreeBaselineDigests: { ...worktreeBaseline(current), ...applied },
-      worktreeParentBaselineDigests: { ...parentBaseline(current), ...applied },
     }))
   }
 
@@ -1014,32 +928,13 @@ export async function applyManagedSubagent(input: {
   }
 }
 
-function activeWorktreeTargetForDeletion(session: Session.Info): { baseWorktree: string; worktreeDir: string } | undefined {
-  const delegation = readSessionDelegationMetadata(session)
-  if (delegation.worktreeIsolation !== true) return undefined
-  if (delegation.worktreeState === "discarded") return undefined
-  const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory : ""
-  const baseWorktree = typeof delegation.baseWorktree === "string" ? delegation.baseWorktree : ""
-  if (!worktreeDir || !fsSync.existsSync(worktreeDir)) return undefined
-  return { baseWorktree, worktreeDir }
-}
-
-/**
- * Best-effort cleanup of an owned worktree when its child or parent Session is
- * explicitly deleted (never invoked on ordinary completion or cancellation).
- */
-export async function cleanupDeletedSessionWorktree(session: Session.Info): Promise<void> {
-  const target = activeWorktreeTargetForDeletion(session)
-  if (!target) return
-  await removeSubagentWorktree(target.baseWorktree, target.worktreeDir).catch(() => undefined)
-}
-
 const worktreeDeletionCleanupState = createInstanceState(
   () => {
     const pendingCleanups = new Set<Promise<void>>()
     const unsubscribe = Bus.subscribe(Session.Event.Deleted, (evt) => {
       const deleted = evt.properties.info
-      if (!activeWorktreeTargetForDeletion(deleted)) return
+      const target = ownedSubagentWorktree(deleted)
+      if (!target) return
       let reservation: ReturnType<typeof RuntimeExecutionSettlement.reserve> | undefined
       try {
         reservation = RuntimeExecutionSettlement.reserve(
@@ -1055,7 +950,9 @@ const worktreeDeletionCleanupState = createInstanceState(
         }
         throw error
       }
-      const cleanupPromise = cleanupDeletedSessionWorktree(deleted).finally(() => {
+      const cleanupPromise = removeSubagentWorktree(target.base, target.directory).catch(error => {
+        log.warn("committed manifest retains failed worktree cleanup", { sessionID: deleted.id, error: String(error) })
+      }).finally(() => {
         pendingCleanups.delete(cleanupPromise)
       })
       pendingCleanups.add(cleanupPromise)

@@ -16,7 +16,7 @@ import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
-import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const originalProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
 
@@ -270,7 +270,7 @@ describe("ExtensionHost reversible container and Runtime Profiles", () => {
   }, 60_000)
 
   test("Plugin converges onto a per-Instance ExtensionHost that disposes cleanly on Instance.dispose", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     let capturedHost: Awaited<ReturnType<typeof Plugin.extensionHost>> | undefined
     await Instance.provide({
       directory: project.path,
@@ -287,7 +287,7 @@ describe("ExtensionHost reversible container and Runtime Profiles", () => {
   })
 
   test("InstanceBootstrap under cli-minimal mounts core Plugin/Hooks with minimal feature matrix", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
     await Instance.provide({
       directory: project.path,

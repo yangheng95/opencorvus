@@ -1,3 +1,4 @@
+import { assertSubagentWorktreePath, ownedSubagentWorktree, removeSubagentWorktree } from "./subagent-worktree-cleanup"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -22,7 +23,7 @@ import {
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { SessionPromptOwnerTable, SessionTable } from "@/session/session.sql"
-import { sessionDeletionEventIDInTransaction } from "@/session/retention-read"
+import { sessionDeletionEventIDInTransaction, sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, and, eq, inArray, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 
@@ -32,6 +33,7 @@ const SessionDeletionCleanupTarget = z.object({
   source: z.string().min(1),
   quarantine: z.string().min(1),
   sourcePresent: z.boolean(),
+  worktree: z.object({ base: z.string().min(1), directory: z.string().min(1) }).optional(),
 })
 
 const SessionDeletionCleanupManifest = z.object({
@@ -174,6 +176,13 @@ function validateManifest(manifest: SessionDeletionCleanupManifest, manifestPath
     const source = path.resolve(target.source)
     if (!path.isAbsolute(target.directory) || !samePath(directory, target.directory)) {
       throw new Error(`Session deletion cleanup directory is not canonical: ${target.directory}`)
+    }
+    if (target.worktree) {
+      assertSubagentWorktreePath(target.worktree.directory)
+      if (!path.isAbsolute(target.worktree.base) ||
+          (!samePath(target.worktree.directory, directory) && !samePath(target.worktree.base, directory))) {
+        throw new Error(`Session deletion worktree identity mismatch: ${target.sessionID}`)
+      }
     }
     const expectedSource = ProjectRuntimePaths.rootSessionRuntimeRoot(directory, target.sessionID)
     if (!path.isAbsolute(target.source) || !samePath(source, expectedSource)) {
@@ -397,6 +406,32 @@ async function removeActiveManifest(plan: SessionDeletionCleanupPlan): Promise<v
   await Filesystem.syncDirectoryMetadata(path.dirname(plan.manifestPath))
 }
 
+type WorktreeTarget = NonNullable<z.infer<typeof SessionDeletionCleanupTarget>["worktree"]>
+
+export function sessionDeletionWorktrees(db: Database.TxOrDb, projectID: string, sessionIDs: readonly string[]) {
+  const owned = new Map<string, WorktreeTarget>()
+  for (const row of rowsForSessionIDs(sessionIDs, ids => db
+    .select({ id: SessionTable.id, directory: SessionTable.directory, metadata: SessionTable.metadata })
+    .from(SessionTable)
+    .where(and(eq(SessionTable.project_id, projectID), inArray(SessionTable.id, ids))).all())) {
+    const target = ownedSubagentWorktree(row)
+    if (target) owned.set(row.id, target)
+  }
+  return owned
+}
+
+export async function cleanupSessionWorktrees(targets: Iterable<WorktreeTarget>) {
+  const residue: SessionDeletionCleanupResidue[] = []
+  for (const target of targets) {
+    try {
+      await removeSubagentWorktree(target.base, target.directory)
+    } catch (error) {
+      residue.push({ path: target.directory, message: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return residue
+}
+
 export async function createSessionDeletionCleanupPlan(input: {
   projectID: string
   rootSessionID: string
@@ -411,6 +446,7 @@ export async function createSessionDeletionCleanupPlan(input: {
     throw new Error(`Session deletion cleanup input has invalid membership for ${input.rootSessionID}`)
   }
   const id = operationID(input.rootSessionID)
+  const worktrees = Database.use(db => sessionDeletionWorktrees(db, input.projectID, sessionIDs))
   const targets = await Promise.all(
     sessions.map(async (session, index) => {
       const source = ProjectRuntimePaths.rootSessionRuntimeRoot(session.directory, session.id)
@@ -420,6 +456,7 @@ export async function createSessionDeletionCleanupPlan(input: {
         source,
         quarantine: `${source}.deleting-${id}-${index}`,
         sourcePresent: (await pathState(source)) === "present",
+        worktree: worktrees.get(session.id),
       }
     }),
   )
@@ -569,6 +606,11 @@ export async function cleanupCommittedSessionDeletion(
     } catch (error) {
       residue.push({ path: target.quarantine, message: error instanceof Error ? error.message : String(error) })
     }
+  }
+  // Only the committed manifest may retire the worktree. Keep the manifest
+  // active until every failed cleanup is successfully replayed.
+  if (!residue.length) {
+    residue.push(...await cleanupSessionWorktrees(plan.manifest.targets.flatMap(target => target.worktree ?? [])))
   }
   if (residue.length > 0) return residue
   const root = completedRoot(plan.manifest.databaseInstanceID)
@@ -745,15 +787,36 @@ export async function resumeSessionDeletionCleanup(
 export async function recoverSessionDeletionCleanup(
   observeProcessOccurrence: RuntimeProcessOccurrenceObserver = observeRuntimeProcessOccurrence,
 ): Promise<{ unreconciled: unknown[] }> {
+  const unreconciled: unknown[] = []
+  // Retained history keeps the exact delegation in SQLite. Its committed
+  // tombstone and retained Session row are the recovery manifest.
+  let cursor = ""
+  for (;;) {
+    const rows = Database.use(db => db.select({ id: SessionTable.id, directory: SessionTable.directory,
+      metadata: SessionTable.metadata }).from(SessionTable)
+      .where(and(sql`${SessionTable.id} > ${cursor}`,
+        sql`json_extract(${SessionTable.metadata}, '$.delegation.worktreeIsolation') = 1`,
+        sql`NOT (${sessionNotDeletedSql(SessionTable.id)})`))
+      .orderBy(SessionTable.id).limit(QUERY_PAGE_SIZE).all())
+    if (!rows.length) break
+    for (const row of rows) {
+      try {
+        const target = ownedSubagentWorktree(row)
+        if (target) unreconciled.push(...await cleanupSessionWorktrees([target]))
+      } catch (error) {
+        unreconciled.push(error)
+      }
+    }
+    cursor = rows.at(-1)!.id
+  }
   let names: string[]
   try {
     names = await fs.readdir(activeRoot())
   } catch (error) {
     const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
-    if (code === "ENOENT" || code === "ENOTDIR") return { unreconciled: [] }
-    return { unreconciled: [error] }
+    if (code !== "ENOENT" && code !== "ENOTDIR") unreconciled.push(error)
+    return { unreconciled }
   }
-  const unreconciled: unknown[] = []
   for (const name of names.filter((candidate) => candidate.endsWith(".json")).sort()) {
     try {
       const result = await reconcileManifest(path.join(activeRoot(), name), observeProcessOccurrence)

@@ -1,7 +1,6 @@
 import { expect, spyOn } from "bun:test"
 import { createOpenAI } from "@ai-sdk/openai"
 import { Auth } from "@/auth"
-import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { HostAgentRegistry } from "@/agent/host-agent-registry"
@@ -9,7 +8,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Provider } from "@/provider/provider"
 import { LLM } from "@/session/llm"
-import { Session } from "@/session"
+import { Message } from "@/session/message"
 
 export async function rejectLocalStream(input: {
   sessionID: string
@@ -30,15 +29,7 @@ export async function rejectLocalStream(input: {
       )
     },
   })
-  const delivered = Promise.withResolvers<void>()
-  const unsubscribe = Bus.subscribe(Session.Event.Error, (event) => {
-    if (
-      event.properties.sessionID === input.sessionID &&
-      event.properties.error?.data?.message === `${input.agentID} local rejection`
-    )
-      delivered.resolve()
-  })
-  const timer = setTimeout(() => delivered.reject(new Error("Local stream error delivery timed out")), 15000)
+  const delivered = Promise.withResolvers<unknown>()
   try {
     const config = await Config.get()
     const agent =
@@ -64,6 +55,7 @@ export async function rejectLocalStream(input: {
     using auth = spyOn(Auth, "get").mockResolvedValue({ type: "api", key: "local-fixture-only" })
     const result = await LLM.stream({
       requestID: input.requestID,
+      stream: { onError: event => { delivered.resolve(event.error) } },
       sessionID: input.sessionID,
       config,
       model,
@@ -78,11 +70,10 @@ export async function rejectLocalStream(input: {
     for await (const chunk of result.stream) {
       /* Consume the actual rejected stream. */
     }
-    await delivered.promise
+    const error = Message.fromError(await delivered.promise, { providerID: input.model.providerID })
     expect(requests).toBe(1)
+    return { error, streamRequest: language.mock.calls[0]?.[1]?.requestContext?.streamRequest }
   } finally {
-    clearTimeout(timer)
-    unsubscribe()
     server.stop(true)
   }
 }

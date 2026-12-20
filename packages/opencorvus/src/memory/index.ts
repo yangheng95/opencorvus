@@ -11,7 +11,6 @@ import type {
   MemoryChunk as MemoryChunkRecord,
   MemoryFile as MemoryFileRecord,
   MemoryKind,
-  MemoryScope,
   MemorySearchResult,
   MemorySource,
 } from "./types"
@@ -40,13 +39,11 @@ export namespace Memory {
     project_context: 100,
   }
 
-  export type Scope = MemoryScope
   export type Kind = MemoryKind
   export type Source = MemorySource
   export type MemoryFile = MemoryFileRecord
   export type MemoryChunk = MemoryChunkRecord
   export type SearchResult = MemorySearchResult
-  export const searchQueryDescription = "Short, distinctive terms from the saved title or text. All terms must match the same passage and its title considered together."
 
   export const InvalidKeyError = NamedError.create(
     "InvalidMemoryKeyError",
@@ -494,27 +491,6 @@ export namespace Memory {
       }
     }
     return [...files.values()]
-  }
-
-  export function promptSection(input: {
-    query: string
-    projectId: string
-    limit?: number
-    minScore?: number
-    heading?: string
-    includeEpisodes?: boolean
-  }) {
-    const items = recall(input)
-    if (items.length === 0) return null
-    const heading = input.heading ?? "Auto-Recalled Memory"
-    const lines = [`## ${heading}`, ""]
-    for (const item of items) {
-      const preview = passagePreview(item, item.kind === "episode" ? 180 : 220)
-      lines.push(`- [${item.kind}/${item.scope}] ${item.fileTitle}: ${preview.replace(/\s+/g, " ").trim()}`)
-    }
-    lines.push("")
-    lines.push("Use memory search for broader history or memory get for full details when needed.")
-    return lines.join("\n")
   }
 
   export function listFiles(input: { projectId: string; kinds?: Kind[] }) {

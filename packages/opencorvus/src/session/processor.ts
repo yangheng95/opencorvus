@@ -34,6 +34,7 @@ import {
   DefaultLLMActivityPolicy,
   activityFailureCause,
   type LLMActivityEvent,
+  type LLMActivityRetryBoundary,
   type LLMActivityPolicy,
 } from "@/llm/activity"
 import { toolInputIssues } from "@/llm/repair-hint"
@@ -645,7 +646,6 @@ export namespace SessionProcessor {
   }
 
   export type Info = Awaited<ReturnType<typeof create>>
-  export type Result = Awaited<ReturnType<Info["process"]>>
 
   export function create(input: {
     assistantMessage: Message.Assistant
@@ -696,6 +696,7 @@ export namespace SessionProcessor {
     >
   }) {
     const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
+    const withWrites = Session.processorWrites(input.sessionID, statusOwner.promptGenerationOwner)
     const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
     if (toolLoop.sessionID !== input.sessionID) throw new Error("Tool loop belongs to another session")
     const activeToolParts = new Map<string, Message.ToolPart>()
@@ -1412,8 +1413,7 @@ export namespace SessionProcessor {
               await Session.updateMessage(input.assistantMessage)
             }
             const cleanupAttemptBeforeRetry = async (
-              event: Extract<LLMActivityEvent, { type: "retry" }>,
-              cause: unknown,
+              { event, error: cause, signal, backoffMs }: LLMActivityRetryBoundary,
             ) => {
               await abortSpeculativeExecutions(speculativeStepExecutions)
               const failedAttempt = event.attempt - 1
@@ -1439,7 +1439,7 @@ export namespace SessionProcessor {
                     midStreamTransientResume = {
                       attempt: failedAttempt,
                       cls: event.cls,
-                      backoffMs: event.backoffMs,
+                      backoffMs: backoffMs(),
                       cause,
                       partIDs: createdPartIDs,
                       count: budget.count,
@@ -1452,7 +1452,8 @@ export namespace SessionProcessor {
               // Phase-1 speculative reads so the retried attempt reloads
               // subdirectory instructions faithfully.
               InstructionPrompt.clear(input.assistantMessage.id)
-              if (Session.isTaskRootCausalMessage(input.assistantMessage.id)) {
+              const retained = Session.isTaskRootCausalMessage(input.assistantMessage.id)
+              if (retained) {
                 // This attempt remains visible. Seal its accepted deltas before the
                 // next physical request reuses the provider's stream identifiers.
                 await closeOpenParts()
@@ -1471,7 +1472,7 @@ export namespace SessionProcessor {
                     .filter((part) => scope.createdPartIDs.has(part.id))
                     .map((part) => [part.id, part]),
                 )
-                for (const partID of createdPartIDs.reverse()) {
+                for (const partID of [...createdPartIDs].reverse()) {
                   const part = createdParts.get(partID)
                   if (part?.type === "tool" && part.state.status === "pending") {
                     await discardToolInputDraft(part, "Provider activity retried before validated tool input")
@@ -1488,6 +1489,10 @@ export namespace SessionProcessor {
                 activeToolParts.delete(toolCallID)
               }
               await restoreAssistantMessage(scope.messageSnapshot)
+              await Bus.publish(Message.Event.AttemptCleanup, {
+                sessionID: input.sessionID, messageID: input.assistantMessage.id, attempt: failedAttempt + 1,
+                disposition: retained ? "retained" : "revoked", partIDs: createdPartIDs,
+              }, { signal })
               attemptScopes.delete(failedAttempt)
             }
             const applyToolResultControl = (control: ToolResultControl | undefined) => {
@@ -1607,6 +1612,12 @@ export namespace SessionProcessor {
                 activityPolicy,
                 input.abort,
                 async (run) => {
+                  let attemptEnded = false
+                  await using _streamExit = {
+                    async [Symbol.asyncDispose]() {
+                      if (!attemptEnded) await streamInput.stream?.onAbort?.({ steps: [] })
+                    },
+                  }
                   await abortSpeculativeExecutions(speculativeStepExecutions)
                   stagedPhase1ToolParts.clear()
                   stagedPhase1DraftsToRetire.clear()
@@ -1741,7 +1752,7 @@ export namespace SessionProcessor {
                       const preparing = (async () => {
                         run.signal.throwIfAborted()
                         const stepStartPartID = allocateAttemptPartID(run.attempt)
-                        await Session.updatePart({
+                        await Session.updatePartWithSignal(run.signal, {
                           id: stepStartPartID,
                           messageID: input.assistantMessage.id,
                           sessionID: input.sessionID,
@@ -1764,6 +1775,7 @@ export namespace SessionProcessor {
                   const send = options ? await options.beforeRequest(request) : true
                   run.signal.throwIfAborted()
                   if (!send) {
+                    attemptEnded = true
                     requestDeferred = true
                     return
                   }
@@ -2352,6 +2364,7 @@ export namespace SessionProcessor {
                         case "finish":
                           observation.reject("control")
                           await streamInput.stream?.onEnd?.(value as never)
+                          attemptEnded = true
                           break
 
                         default:
@@ -2415,7 +2428,7 @@ export namespace SessionProcessor {
                         type: "retry",
                         attempt: event.attempt,
                         message: `${event.cls}: backoff ${event.backoffMs}ms; last heartbeat ${lastHeartbeat}`,
-                        next: event.ts + event.backoffMs,
+                        next: event.nextRetryAt,
                       },
                       statusOwner,
                     )
@@ -2430,7 +2443,7 @@ export namespace SessionProcessor {
                   }
                 },
                 {
-                  beforeRetry: async ({ event, error }) => cleanupAttemptBeforeRetry(event, error),
+                  beforeRetry: cleanupAttemptBeforeRetry,
                   // The Session owns its own activity registry; the retry layer
                   // only reports the monitor it built.
                   publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
@@ -2825,6 +2838,7 @@ export namespace SessionProcessor {
             await Bus.publish(Session.Event.Error, {
               sessionID: input.assistantMessage.sessionID,
               orderKey: sessionLifecycleOrderKey(input.assistantMessage.sessionID),
+              streamRequest: LLM.streamRequestIdentity(streamInput),
               error: input.assistantMessage.error,
               failureOccurrence,
               ...(convergenceFailure ? { convergenceFailure } : {}),
@@ -2834,6 +2848,7 @@ export namespace SessionProcessor {
             await Bus.publish(Session.Event.Error, {
               sessionID: input.assistantMessage.sessionID,
               orderKey: sessionLifecycleOrderKey(input.assistantMessage.sessionID),
+              streamRequest: LLM.streamRequestIdentity(streamInput),
               error: input.assistantMessage.error,
             })
           }
@@ -2857,6 +2872,13 @@ export namespace SessionProcessor {
         }
       },
     }
+    function bindWrites<Args extends unknown[], Result>(fn: (...args: Args) => Result) {
+      return (...args: Args) => withWrites(() => fn(...args))
+    }
+    result.process = bindWrites(result.process)
+    result.ensureToolPart = bindWrites(result.ensureToolPart)
+    result.completeRecoveredToolPart = bindWrites(result.completeRecoveredToolPart)
+    result.failRecoveredToolPart = bindWrites(result.failRecoveredToolPart)
     return result
   }
 }

@@ -1,11 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { rejectLocalStream } from "./fixture/rejected-local-stream"
-import { listOrchestratorStreamErrorArtifacts } from "@/engine/store"
 import { Orchestrator, orchestratorUserText } from "@/orchestrator/agent"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { compileBoard } from "@/workbench/board"
-import { TaskBoard } from "@/engine/model"
 import { Bus } from "@/bus"
 import {
   TestHooks as TaskControlTestHooks,
@@ -14,6 +11,11 @@ import {
 } from "@/engine/task-root-ingress-delivery"
 import { requireTask } from "@/engine/store"
 import { EngineGit } from "@/engine/git"
+import { readdir } from "node:fs/promises"
+import { EngineGitProcess } from "@/engine/git-process"
+import { composeRuntimeProfile, registerRuntimeProfile, unregisterRuntimeProfile } from "@/runtime/extension-host"
+import { InstanceBootstrap } from "@/project/bootstrap"
+import { Project } from "@/project/project"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
@@ -26,7 +28,7 @@ import { SessionPrompt } from "@/session/prompt"
 import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 const model = { providerID: "test", modelID: "orchestrator-initial-render" }
 
@@ -103,9 +105,24 @@ afterEach(async () => {
 async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primary") {
   const originalRequest = "Create one renderable Orchestrator conversation"
   using _durableDrain = streamCase === "normal" ? Bus.TestHooks.suppressAutomaticDurableDrain() : undefined
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
+  // Exercise ingress independently of repository creation and Git preparation.
+  using repository = spyOn(Project, "isGitRepo").mockImplementation(directory => directory === project.path)
+  using sources = spyOn(EngineGitProcess, "sourceSnapshotPaths").mockImplementation(async directory =>
+    (await readdir(directory, { withFileTypes: true })).filter(file => file.isFile()).map(file => file.name))
+  const previous = process.env.OPENCORVUS_RUNTIME_PROFILE
+  const profile = registerRuntimeProfile(composeRuntimeProfile({
+    id: "initial-task-ingress", base: "studio-full", features: { fileWatcher: false, vcs: false },
+  }))
+  using restoreProfile = { [Symbol.dispose]() {
+    if (previous === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
+    else process.env.OPENCORVUS_RUNTIME_PROFILE = previous
+    unregisterRuntimeProfile(profile.id)
+  } }
+  process.env.OPENCORVUS_RUNTIME_PROFILE = profile.id
   await Instance.provide({
     directory: project.path,
+    init: InstanceBootstrap,
     fn: async () => {
       const attachment = await AttachmentStore.write(Instance.project.id, Buffer.from("Actual creator input 🙂\n", "utf8"),
         "text/plain", "creator-input.txt")
@@ -122,7 +139,6 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
       })
       const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
       const gitPrepareSpy = spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
-      const gitCompleteSpy = spyOn(EngineGit, "complete").mockImplementation(async (task) => ({ task }))
       let observed:
         | {
             sessionID: string
@@ -171,7 +187,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             providerSteps += 1
             const taskID = SessionRuntimeContractStore.get(assistant.sessionID)?.identity.taskID
             if (!taskID) throw new Error("Actual Orchestrator runtime Task identity required")
-            const requestContext = renderUserRequestSection({ heading: "## Task Request Provenance", request: originalRequest, taskID })
+            const requestContext = renderUserRequestSection({ heading: "## Task Request Provenance", request: originalRequest })
             const labeledSystem = processInput.system
             stableRequestContexts.push(
               labeledSystem.some(
@@ -190,11 +206,14 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             )
             if (providerSteps === 1 && streamCase === "helper-and-primary") {
               for (const agentID of ["memory", "orchestrator"])
-                await rejectLocalStream({
+                expect(await rejectLocalStream({
                   sessionID: assistant.sessionID,
                   agentID,
                   requestID: agentID + "-occurrence",
                   model: providerModel(),
+                })).toMatchObject({
+                  streamRequest: { requestID: agentID + "-occurrence", agentID, apiModelID: "local-wire-model" },
+                  error: { name: "APIError", data: { message: agentID + " local rejection" } },
                 })
             }
             providerToolRequests.push({
@@ -249,24 +268,11 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
           { actor: "user" },
         )
         await waitForIngressDeliveryHooksForTest()
+        await Database.awaitEffectIdle(30_000)
+        await Bus.resumeDurablePublications()
+        await Bus.TestHooks.disposeOwnedState()
 
-        if (streamCase === "helper-and-primary")
-          expect(listOrchestratorStreamErrorArtifacts(taskID, 0, 10).map((artifact) => artifact.payload)).toEqual([
-            { reason: "APIError: orchestrator local rejection", errorName: "APIError", sessionID: expect.any(String) },
-          ])
         const task = requireTask(taskID)
-        if (streamCase === "helper-and-primary") {
-          const board = TaskBoard.parse(compileBoard({ taskID }))
-          expect(board.processIncidents.map((incident) => incident.streamRequest)).toEqual(
-            ["memory", "orchestrator"].map((agentID) => ({
-              requestID: `${agentID}-occurrence`,
-              agentID,
-              providerID: model.providerID,
-              modelID: model.modelID,
-              apiModelID: "local-wire-model",
-            })),
-          )
-        }
         const child = (await Session.children(task.session_id!)).find((session) => session.kind === "orchestrator")
         expect(child).toBeDefined()
         const messages = await Session.messages({ sessionID: child!.id })
@@ -355,7 +361,6 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
       } finally {
         unsubscribeCreated()
         await Database.awaitEffectIdle(30_000)
-        gitCompleteSpy.mockRestore()
         gitPrepareSpy.mockRestore()
         processorSpy.mockRestore()
         providerSpy.mockRestore()

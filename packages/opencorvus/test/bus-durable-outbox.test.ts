@@ -13,7 +13,7 @@ import { MessageTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { Server } from "@/server/server"
 import { Database, eq } from "@/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 const ReceiptEvent = BusEvent.define("test.bus.durable-receipt", z.object({ value: z.string() }))
 const DerivedReceiptEvent = BusEvent.define("test.bus.derived-durable-receipt", z.object({ value: z.string() }))
@@ -43,7 +43,7 @@ afterEach(async () => {
 
 describe("durable Bus publication outbox", () => {
   test("settles durable publications created by an owned subscriber before disposing test state", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     let releaseSource!: () => void
     const sourceBlocked = new Promise<void>((resolve) => (releaseSource = resolve))
     let markSourceStarted!: () => void
@@ -102,8 +102,8 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("scopes one durable subscriber identity independently to each live Project Instance", async () => {
-    await using first = await memoryProject()
-    await using second = await memoryProject()
+    await using first = await memoryDirectory()
+    await using second = await memoryDirectory()
     const received = { first: [] as string[], second: [] as string[] }
     let stopFirst!: () => void
     let stopSecond!: () => void
@@ -140,8 +140,8 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("recovers the exact pending publications of each Project beside completed history", async () => {
-    await using first = await memoryProject("recovery-first")
-    await using second = await memoryProject("recovery-second")
+    await using first = await memoryDirectory()
+    await using second = await memoryDirectory()
     const received = { first: [] as string[], second: [] as string[] }
     const stops: Array<() => void> = []
     let completed!: Bus.Publication
@@ -185,7 +185,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("retains the Project lease until an asynchronous durable subscriber settles", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     let release!: () => void
     const blocked = new Promise<void>((resolve) => (release = resolve))
     let markStarted!: () => void
@@ -229,7 +229,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("cancels a real durable subscriber at shutdown and replays its retained receipt in a successor", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     let publication!: Bus.Publication
     let markStarted!: () => void
     const started = new Promise<void>((resolve) => (markStarted = resolve))
@@ -303,7 +303,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("recovers a Message source commit with the same occurrence after a successor runtime starts", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     let messageID = ""
     let occurrenceID = ""
     await Instance.provide({
@@ -370,7 +370,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("retries only the unsettled subscriber receipt within one exact phase", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -405,7 +405,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("coalesces concurrent manual retries behind one durable occurrence owner", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -456,7 +456,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("settles durable scheduler acceptance despite a failed transient Global projection", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -488,7 +488,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("retries only the unsettled Global subscriber receipt", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -516,7 +516,7 @@ describe("durable Bus publication outbox", () => {
   })
 
   test("settles a failed non-durable local projection after one delivery attempt", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

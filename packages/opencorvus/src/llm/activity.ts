@@ -176,6 +176,7 @@ export type LLMActivityEvent =
       attempt: number
       cls: ErrorClass
       backoffMs: number
+      nextRetryAt: number
       reason: string
       lastHeartbeat?: { kind: HeartbeatKind; ts: number }
     }
@@ -313,9 +314,11 @@ export interface LLMActivityRun {
   attempt: number
 }
 
-interface LLMActivityRetryBoundary {
-  event: Extract<LLMActivityEvent, { type: "retry" }>
+export interface LLMActivityRetryBoundary {
+  event: Omit<Extract<LLMActivityEvent, { type: "retry" }>, "ts" | "nextRetryAt" | "backoffMs">
   error: unknown
+  signal: AbortSignal
+  backoffMs: () => number
 }
 
 export interface LLMActivityOptions {
@@ -770,7 +773,7 @@ export async function withLLMActivity<T>(
         composed.throwIfAborted()
       } catch (error) {
         finishAttempt()
-        const remain = requireBudget()
+        requireBudget()
 
         // Determine cause. Priority: composed.reason marker > APICallError
         // status > thrown error message.
@@ -793,22 +796,23 @@ export async function withLLMActivity<T>(
           throw new LLMActivityError(cls, attempt, err)
         }
 
-        const retryAfterMs = parseRetryAfterMs(apiErr?.responseHeaders)
-        const wait = Math.max(0, Math.min(policy.backoffMs(cls, attempt, remain, retryAfterMs), remain))
-        const retryEvent: Extract<LLMActivityEvent, { type: "retry" }> = {
+        const retryDelay = () => {
+          const remaining = requireBudget()
+          const retryAfterMs = parseRetryAfterMs(apiErr?.responseHeaders)
+          return Math.max(0, Math.min(policy.backoffMs(cls, attempt, remaining, retryAfterMs), remaining))
+        }
+        const retryEvent: LLMActivityRetryBoundary["event"] = {
           type: "retry",
           id,
-          ts: Date.now(),
           attempt: attempt + 1,
           cls,
-          backoffMs: wait,
           reason: err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : String(err).slice(0, 200),
           ...(lastHeartbeat ? { lastHeartbeat } : {}),
         }
 
         if (options.beforeRetry) {
           try {
-            await options.beforeRetry({ event: retryEvent, error: err })
+            await options.beforeRetry({ event: retryEvent, error: err, signal: lifetime, backoffMs: retryDelay })
           } catch (retryBoundaryError) {
             requireBudget()
             emitTerminal("failed", cls, retryBoundaryError)
@@ -816,10 +820,12 @@ export async function withLLMActivity<T>(
           }
         }
 
-        requireBudget()
-        sink(retryEvent)
+        const backoffMs = retryDelay()
+        const ts = Date.now()
+        const nextRetryAt = ts + backoffMs
+        sink({ ...retryEvent, ts, backoffMs, nextRetryAt })
 
-        await sleepAbortable(wait, lifetime)
+        await sleepAbortable(Math.max(0, nextRetryAt - Date.now()), lifetime)
         requireBudget(attempt + 1)
         attempt++
         continue

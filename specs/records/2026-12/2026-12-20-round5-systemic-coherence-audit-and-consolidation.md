@@ -103,7 +103,7 @@
 
 ## 3. 实施与验收记录
 
-### Wave 22 验收记录（2026-12-20）
+### Wave 22 验收记录（2026-12-20，提交 `a753b274c`）
 
 - **交付范围（98 文件：新增 33 个含 `src/mcp/` 24 个 L0–L8 分层模块 + `api.ts`/`assembly.ts`/`oauth-callback-contract.ts`、`src/config/mcp-reconciliation.ts`、`src/sandbox/mode.ts`、`src/util/deadline-timer.ts`、`packages/util/src/windows-supervisor-receipts.ts`、`test/wave22-mcp-shell-question-protocol.test.ts`、`packages/channel-config/test/native-docs.test.ts`；修改 64 个含 `mcp/index.ts` 5,575 行→6 行、Question/PTY/Shell/Permission/Sandbox/Plugin/Server/Transport/Channel-Config/Overlay/SDK/API 文档与 `07-panel.md`；新增本方案）**：
   - **P0 修复（`R5M-P0-01`, `R5M-P0-02`）**：抽取共享防 32 位溢出的 `util/deadline-timer.ts` 供 Question 与 Shell 共用，到期回调重验绝对期限并校验环境变量有限正整数；MCP 连接显式区分逻辑 `serverID` 与连接 `key`，目录变化通知发出逻辑服务器身份彻底修复 Scoped MCP App 通知匹配。
@@ -111,5 +111,17 @@
   - **Shell / PTY / Question / 共享协议 / 通道教程 / 插件清单与 14 处死导出清理（`R5M-P1-06`～`09`, `R5M-P1-11`～`12`, `R5M-P2-02`～`06`）**：`PersistentShell.stop()` 聚合暴露真实清理错误；`shell.ts` 后台启动采集改为有界并在窗口结束后释放引用；`transport-protocol` 定义结构化 `exitCode: number | null` PTY 退出联合与判别 `McpAppHostEvent` 联合（服务端、SDK、Overlay 共用，移除英文正则提取）；`Question.reply` 业务校验返回具名 400 错误；抽取 `packages/util/src/windows-supervisor-receipts.ts` 统一 Windows 原生监督器编解码；复用单次不可变 Shell 语法分析与单源 `sandbox/mode.ts`；修复 `pty/host.ts` UTF-16 代理对安全切片；11 个原生通道 `docs_url` 指向 OpenCorvus 教程；`overlayExport` 改为可选；删除全部 14 处实证内部零引用导出。
 - **主代理独立复核与验证证据**：
   - 7 项仓库契约检查全部通过：`api:routes-check`（41 文件、14 流）、`docs:check`（465 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`（18 所有者、23 获取点）、`check:package-topology`（10 包）、`check:architecture-index`（21 篇）、`overlay check:i18n`（5,264 键对称）。
+  - `module-topology` 验证：**1,417 模块、7,886 运行时边、0 环、11 clean imports 全通**。
   - 7 包 `typecheck`（`transport-protocol`、`channel-config`、`util`、`plugin`、`opencorvus`、`sdk/js`、`overlay`）：全部退出码 0，零诊断。
   - 共享包与核心测试：`transport-protocol` 99/99、`channel-config` 1/1、9 组核心 MCP/Question/Shell 套件 **91/91 通过**（343 断言，含 `wave22-mcp-shell-question-protocol.test.ts` 12/12）；沙箱外实跑 22 组 Shell/PTY/ProcessSupervisor/WSL 套件 **221/223 通过**（仅 2 项无关历史用例失败：`webfetch` 描述长度与 `run_script` 报错措辞）。
+
+### Wave 23 验收记录（2026-12-20）
+
+- **交付范围（58 文件：新增 `src/session/subagent-apply.ts`、`src/session/subagent-worktree-cleanup.ts`、`test/wave23-session-runtime-bus-memory.test.ts`；删除 `src/platform/capability.ts`；修改 53 个含 `bus`/`session`/`runtime`/`llm`/`memory`/`project`/`integrity`/`plugin`/`cli`/`server/routes/session.ts`/`task-api`/`03-control.md`/`05-config.md`/`packages/sdk/**` + 本方案）**：
+  - **四项 P0 根治（`R5N-P0-01`～`04`）**：`session/shell-exec.ts` 执行前统一进入持久化 `session.directory` 并校验执行授权目录；`session/subagent-apply.ts` 复用文件变更事务实现多文件回写逆序回滚与符号链接/普通文件安全替换；`bus/index.ts` 与 `project/bootstrap.ts` 使精简配置（`!profile.features.taskControlPlane`）不提前结算未装载业务订阅阶段；将流式准备阶段与异步插件订阅者纳入可取消、独立 5 秒结算期限的所有权，令取消与总超时穿透挂起订阅者并阻止迟到写入。
+  - **会话执行、Harness 协议与错误/重试语义（`R5N-P1-01`～`08`）**：拆分正常结束（保留已接受 Inbox 唤醒交接后继执行者）与主动停止语义；`session/prompt/state.ts` 区分瞬态存储忙与确定性释放异常结束 250ms 无限重试；外部消息/部件删改校验本地与持久 Prompt 所有者及执行代次；`importSnapshot` 校验目标并保留原始 `orderKey`；`harness-protocol.ts` 与 `harness-driver.ts` 新增 `part_removed`/`attempt_cleanup`/`resync_required` 实时事件及 256 帧 / 1 MiB 合并背压；分离物理模型尝试错误与最终助手 `SessionEvents.Error` 并修复无会话记忆整理生命周期误报；`llm/activity.ts` 于清理完成后计算真实重试截止时间。
+  - **基础设施生命周期、记忆一致性与清理（`R5N-P1-09`～`14`, `R5N-P2-01`～`06`, `D01`–`D16`）**：`bus/index.ts` 启动恢复改用游标分页与有界窗口；`ExtensionHost` 原子占位在途注册并纳入销毁/逆序聚合回滚；`Instance` 延迟初始化失败先排空其他服务租约再销毁状态；重放项目热缓存与重入统一复验 `replayRunID`；`subagent-worktree-cleanup.ts` 将子代理工作树纳入会话树可恢复删除清理；消息/部件删除同事务推进对话版本并失效 `memory/rollout-summary.ts` 派生摘要、提交时重验版本；接通 `integrity/review-stream.ts` `onAbort` 冲洗与真实审查编号；合并 `platform/capability.ts` 至 `cli/execution/diagnostics.ts`；修正 `03-control.md` 与 `05-config.md` 并清理实证零引用死代码。
+- **主代理独立复核与验证证据**：
+  - 6 项仓库契约检查全部通过：`api:routes-check`、`docs:check`、`check:sdk-imports`、`check:control-lease-owners`、`check:architecture-index`、`check:package-topology`。
+  - 三包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`）：全部退出码 0，零诊断。
+  - 5 组核心套件（`wave23-session-runtime-bus-memory` 22/22、`bus-durable-outbox`、`runtime/extension-host`、`session/completed-failure-write`、`llm/activity`）：**77 pass, 0 fail**（290 断言；Astra 另覆盖总计 **101/101 通过**）。

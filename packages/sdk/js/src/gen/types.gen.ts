@@ -1288,6 +1288,7 @@ export type Event =
   | EventMcpPromptsChanged
   | EventMcpResourcesChanged
   | EventMcpToolsChanged
+  | EventMessageAttemptCleanup
   | EventMessageCreated
   | EventMessageInjected
   | EventMessageMoved
@@ -1704,6 +1705,17 @@ export type EventMcpToolsChanged = {
     server: string
   }
   type: "mcp.tools.changed"
+}
+
+export type EventMessageAttemptCleanup = {
+  properties: {
+    attempt: number
+    disposition: "retained" | "revoked"
+    messageID: string
+    partIDs: Array<string>
+    sessionID: string
+  }
+  type: "message.attempt.cleanup"
 }
 
 export type EventMessageCreated = {
@@ -3202,6 +3214,32 @@ export type GoogleChatChannelConfig = {
 }
 
 export type HarnessLiveEvent =
+  | {
+      messageID: string
+      partID: string
+      partType: string
+      sessionID: string
+      timestamp: number
+      type: "part_removed"
+      version: 1
+    }
+  | {
+      attempt: number
+      disposition: "retained" | "revoked"
+      messageID: string
+      partIDs: Array<string>
+      sessionID: string
+      timestamp: number
+      type: "attempt_cleanup"
+      version: 1
+    }
+  | {
+      reason: "capacity"
+      sessionID: string
+      timestamp: number
+      type: "resync_required"
+      version: 1
+    }
   | {
       event: {
         kind:

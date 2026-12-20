@@ -34,10 +34,6 @@ export namespace ServeRuntimeMemoryMetrics {
     }
   }
 
-  export function resetProvidersForTest() {
-    providers.clear()
-  }
-
   export async function providerSnapshots(): Promise<Record<string, unknown>> {
     const result: Record<string, unknown> = {}
     for (const [id, snapshot] of providers) {

@@ -424,6 +424,7 @@ export namespace SessionPromptOwner {
   export function beginInboxClose(
     sessionID: string,
     generation: string,
+    mode: "finish" | "stop",
     onExecutingInput?: (db: Database.TxOrDb, messageID: string) => void,
   ) {
     const table = SessionPromptOwnerTable
@@ -435,20 +436,20 @@ export namespace SessionPromptOwner {
           onExecutingInput(db, owner.active_input_message_id)
         }
       }
-      db.update(table).set({ inbox_closing: true, inbox_wake_seq: 0, active_input_message_id: null })
+      db.update(table).set({ inbox_closing: true, ...(mode === "stop" && { inbox_wake_seq: 0 }), active_input_message_id: null })
         .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run()
     })
   }
 
-  /** Undefined means superseded. Only wakes committed during close may start a successor. */
+  /** Undefined means superseded. Normal close transfers outstanding wakes. A stop already retired its pre-stop range. */
   export function releaseWithInboxWake(authority: Authority): number | undefined {
     const table = SessionPromptOwnerTable
     return Database.immediateTransaction((db) => {
       const removed = db.delete(table)
         .where(and(eq(table.session_id, authority.session_id), eq(table.generation, authority.generation)))
-        .returning({ closing: table.inbox_closing, through: table.inbox_wake_seq })
+        .returning({ through: table.inbox_wake_seq })
         .get()
-      if (removed) return removed.closing ? removed.through : 0
+      if (removed) return removed.through
       return currentInTransaction(db, authority.session_id) ? undefined : 0
     })
   }

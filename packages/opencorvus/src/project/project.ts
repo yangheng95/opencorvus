@@ -972,10 +972,14 @@ export namespace Project {
     )
   }
 
-  export function isReplay(id: string): boolean {
-    return Database.use((db) =>
-      Boolean(db.select({ run: ProjectTable.replay_run_id }).from(ProjectTable).where(eq(ProjectTable.id, id)).get()?.run),
+  export function replayOwner(id: string) {
+    return Database.use(db =>
+      db.select({ run: ProjectTable.replay_run_id }).from(ProjectTable).where(eq(ProjectTable.id, id)).get()?.run ?? undefined,
     )
+  }
+
+  export function isReplay(id: string): boolean {
+    return Boolean(replayOwner(id))
   }
 
   export function list() {

@@ -6,7 +6,7 @@ import { artifactExternalModules, artifactRuntimeNodeModules } from "../../scrip
 import { copyRuntimeNodeModules, writePackagedRuntimePackageJson } from "../../script/build-runtime-node-modules"
 import { tmpdir } from "../fixture/fixture"
 import { createDriverHealth, createNativeDriver, disposeNativeDriver, nativeActionRequest } from "@/computer-use/backend"
-import { Capability } from "@/platform/capability"
+import { Capability } from "@/cli/execution/diagnostics"
 import { ComputerActionSchema } from "@/computer-use/protocol"
 
 test("concurrent Linux capture checks share a probe and observe a recovered Wayland session", async () => {

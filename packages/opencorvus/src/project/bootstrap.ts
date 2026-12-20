@@ -44,6 +44,8 @@ export async function initializeProjectCleanupControl(): Promise<void> {
 
 export const InstanceBootstrap = markConversationCapabilityTransactionalInit(async function InstanceBootstrap() {
   const profile = resolveRuntimeProfile()
+  const { Bus } = await import("../bus")
+  Bus.configureDelivery({ ...profile.features, taskControlPlane: false, memoryOrganizer: false })
   Log.Default.info("bootstrapping", { directory: Instance.directory, runtimeProfile: profile.id })
   installDefaultControlPlaneToolLoaders()
   const lifecycleContext = {
@@ -175,11 +177,9 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     // `backgroundGC`, `memoryOrganizer`, `terminalProfile`, `channelSupervisor`).
     await mountIndependentWorkspaceSubsystems()
     await mountIndependentPostGcSubsystems()
-    const [{ Bus }, { PermissionAuthority }] = await Promise.all([
-      import("../bus"),
-      import("@/permission/authority"),
-    ])
-    Bus.resumeDurablePublications()
+    const { PermissionAuthority } = await import("@/permission/authority")
+    Bus.configureDelivery(profile.features)
+    await Bus.resumeDurablePublications()
     await ProjectOpenLifecycle.stage("permission.reconcile-interrupted-attempts", lifecycleContext, async () => {
       PermissionAuthority.reconcileInterruptedAttempts()
     })
@@ -197,7 +197,6 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     { ensureTaskMessageProtocolBridge },
     { ensureSessionProtocolBridge },
     { ensureMissionCallerReceiptBridge },
-    { Bus },
     { reconcileBuildObservationCleanups },
     { EngineEventLog },
     { EngineInteraction },
@@ -214,7 +213,6 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     import("@/orchestrator/protocol/message-bridge"),
     import("@/protocol/session-mirror"),
     import("@/mission/caller-receipt"),
-    import("../bus"),
     import("@/engine/build-observation-cleanup"),
     import("@/engine/event-log"),
     import("@/engine/interaction"),
@@ -268,7 +266,8 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   // Interaction subscribers own the Question/Permission → Interaction
   // locator materialization and therefore must be registered before replay.
   EngineService.init()
-  Bus.resumeDurablePublications()
+  Bus.configureDelivery(profile.features)
+  await Bus.resumeDurablePublications()
   await ProjectOpenLifecycle.stage("build-observation.reconcile-cleanup", lifecycleContext, () =>
     reconcileBuildObservationCleanups({ projectID: Instance.project.id }),
   )

@@ -132,7 +132,15 @@ import {
 
 const log = Log.create({ service: "server" })
 
+async function mutateContent<T>(sessionID: string, mutate: () => Promise<T>) {
+  Session.assertExternalMutationAllowed(sessionID)
+  return mutate()
+}
+
 function mutationError(c: Context, error: unknown) {
+  if (error instanceof Session.BusyError) {
+    return c.json(badRequestBody(error.message, [{ code: "session_busy", path: ["sessionID"], message: error.message }]), 400)
+  }
   if (!(error instanceof Session.ImmutableContentError)) throw error
   const message = {
     immutable_message: "This message is part of the execution history and cannot be changed.",
@@ -2286,8 +2294,7 @@ export const SessionRoutes = lazy(() =>
           sessionID: params.sessionID,
           projectID: PersistedProjectContext.currentProject().id,
         })
-        SessionPrompt.assertNoOwnedPrompt(params.sessionID)
-        return Session.removeMessage(params).then(() => c.json(true), (error) => mutationError(c, error))
+        return mutateContent(params.sessionID, () => Session.removeMessage(params)).then(() => c.json(true), (error) => mutationError(c, error))
       },
     )
     .delete(
@@ -2317,7 +2324,7 @@ export const SessionRoutes = lazy(() =>
           sessionID: params.sessionID,
           projectID: PersistedProjectContext.currentProject().id,
         })
-        return Session.removePart(params).then(() => c.json(true), (error) => mutationError(c, error))
+        return mutateContent(params.sessionID, () => Session.removePart(params)).then(() => c.json(true), (error) => mutationError(c, error))
       },
     )
     .patch(
@@ -2352,7 +2359,7 @@ export const SessionRoutes = lazy(() =>
           return c.json(badRequestBody(message, [{ code: "part_identity_mismatch", path: [key], message }]), 400)
         }
         await assertActiveProjectSession(params.sessionID)
-        return Session.updatePart(body).then((part) => c.json(part), (error) => mutationError(c, error))
+        return mutateContent(params.sessionID, () => Session.editPart(body)).then((part) => c.json(part), (error) => mutationError(c, error))
       },
     )
     // === prompt (sync / async) / command / shell ===

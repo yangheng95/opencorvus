@@ -466,6 +466,14 @@ export namespace SessionHarnessDriver {
           {
             ...eventSource(),
             subscribeLive: (listener: (event: HarnessTransientLiveEvent) => void) => {
+              const unsubPartRemoved = Bus.subscribe(Message.Event.PartRemoved, ({ properties }) => {
+                if (properties.sessionID !== sessionID) return
+                listener({ version: 1, type: "part_removed", ...properties, timestamp: Date.now() })
+              })
+              const unsubCleanup = Bus.subscribe(Message.Event.AttemptCleanup, ({ properties }) => {
+                if (properties.sessionID !== sessionID) return
+                listener({ version: 1, type: "attempt_cleanup", ...properties, timestamp: Date.now() })
+              })
               const unsubPartDelta = Bus.subscribe(Message.Event.PartDelta, (event) => {
                 const props = event.properties
                 if (props.sessionID !== sessionID) return
@@ -575,6 +583,8 @@ export namespace SessionHarnessDriver {
                 })
               })
               return () => {
+                unsubPartRemoved()
+                unsubCleanup()
                 unsubPartDelta()
                 unsubPartUpdated()
                 unsubPermissionAsked()

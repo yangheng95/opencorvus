@@ -13,7 +13,6 @@ import type { PersistedUserMessageReceipt, PromptContinuation, UserMessagePersis
 import type { ExecutionCancellationOrigin } from "./cancellation"
 
 export namespace SessionPrompt {
-  export const assertNoOwnedPrompt = SessionPromptState.assertNoOwnedPrompt
   export const cancel = (sessionID: string, directory: string | undefined, origin: ExecutionCancellationOrigin) => {
     return SessionPromptState.cancel(sessionID, directory, { origin })
   }

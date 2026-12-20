@@ -8,6 +8,8 @@ import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolv
 import { FactCheckItemSchema } from "@/fact-check/schema"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import type { GoalContractFields } from "@/pipeline/types"
+import { EngineArtifactTable } from "@/engine/engine.sql"
+import { Database, and, eq, sql } from "@/storage/db"
 import { createReviewReasoningForwarder, emitReviewStreamStarted, reviewIDForIntegrity } from "@/integrity/review-stream"
 import type { ParsedRequirement } from "@/requirements/types"
 import { completeArtifactReadLocatorsForSession } from "@/agent/artifact-read-facts"
@@ -189,7 +191,10 @@ export async function reviewIntegrity(input: {
   packageRevision: PromptProfileResolver.ResolvedPackageRevision
 }): Promise<IntegrityReviewObservation | AgentCoordinationHandoffResult> {
   if (!input.agentID?.trim()) throw new Error("reviewIntegrity requires the exact projected agentID.")
-  const reviewNumber = 1
+  const reviewNumber = Database.use(db => db.select({ next: sql<number>`count(*) + 1` })
+    .from(EngineArtifactTable)
+    .where(and(eq(EngineArtifactTable.task_id, input.taskID), eq(EngineArtifactTable.kind, "integrity_review")))
+    .get()!.next)
   if (input.taskID && !input.parentSessionID) {
     throw new Error(`reviewIntegrity requires parentSessionID for task-backed runs (taskID=${input.taskID}).`)
   }

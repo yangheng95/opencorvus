@@ -1,4 +1,5 @@
-import { Event } from "@/engine/model"
+import type { z } from "zod"
+import { Event, type ReviewStreamPhase as ProtocolReviewStreamPhase } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import type { TextHooks } from "@/llm/api"
 import {
@@ -7,8 +8,7 @@ import {
 } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
 
-export type ReviewStreamPhase = "integrity"
-export type ReviewStreamStep = "manifest" | "runtime" | "visual" | "specialist" | "agent" | "post_repair"
+type ReviewStreamPhase = z.infer<typeof ProtocolReviewStreamPhase>
 
 const log = Log.create({ service: "review-stream" })
 

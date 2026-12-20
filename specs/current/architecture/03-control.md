@@ -658,7 +658,7 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 ## 业务无关 `AgentLoop` 微内核与领域适配器边界
 
-核心 ReAct（Reasoning and Acting，推理与行动）单步状态机、上下文预算/压缩熔断算法与 Stream-then-Execute 工具执行管道独立沉淀在 `src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts` 与 `src/runtime/tool-pipeline.ts` 中，并通过清晰的 `TurnStepAdapter` / `TurnCycleAdapter`（及组合别名 `TurnLifecycleAdapter`）契约与上层业务域解耦：
+核心 ReAct（Reasoning and Acting，推理与行动）单步状态机、上下文预算/压缩熔断算法与 Stream-then-Execute 工具执行管道独立沉淀在 `src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts` 与 `src/runtime/tool-pipeline.ts` 中，并通过清晰的 `TurnStepAdapter` / `TurnCycleAdapter`契约与上层业务域解耦：
 
 - **强制单向拓扑红线**：`src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts`、`src/runtime/subagent-runtime.ts` 与 `src/runtime/tool-pipeline.ts` 严禁直接导入（含 `import type`）`src/orchestrator/`、`src/engine/`、`src/mission/`、`src/expert-squad/`、`src/agent/`、`src/scheduler/`、`src/protocol/` 下的任何模块；该边界由 `bun run check:module-topology` 机械检查并把 `src/runtime/agent-loop.ts`、`src/runtime/subagent-runtime.ts` 与 `src/runtime/tool-pipeline.ts` 列入 `cleanImportEntrypoints`。
 - **Stream-then-Execute 两阶段工具管道（`src/runtime/tool-pipeline.ts` + `src/session/processor.ts`）**：

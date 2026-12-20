@@ -13,7 +13,6 @@ export namespace MessageCopyEvidence {
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
     })
     .strict()
-  export type Source = z.infer<typeof Source>
 
   const DiagnosticSource = Source.omit({ partID: true })
     .extend({
@@ -21,7 +20,6 @@ export namespace MessageCopyEvidence {
       acceptedInputMessageIDs: z.array(z.string().min(1)).min(1).optional(),
     })
     .strict()
-  export type DiagnosticSource = z.infer<typeof DiagnosticSource>
 
   export const Schema = z
     .array(

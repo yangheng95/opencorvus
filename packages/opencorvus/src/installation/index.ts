@@ -29,27 +29,6 @@ export namespace Installation {
     ),
   }
 
-  export const Info = z
-    .object({
-      version: z.string(),
-      latest: z.string(),
-    })
-    .meta({
-      ref: "InstallationInfo",
-    })
-  export type Info = z.infer<typeof Info>
-
-  export async function info() {
-    return {
-      version: VERSION,
-      latest: await latest(),
-    }
-  }
-
-  export function isPreview() {
-    return CHANNEL !== "latest"
-  }
-
   export const isLocal = version.isLocal
 
   export function methodForExecutable(execPath: string, bin = Global.Path.bin): Method {
@@ -102,7 +81,7 @@ export namespace Installation {
     stdin?: string
   }) => Promise<UpgradeCommandObservation>
 
-  export function normalizeUpgradeVersion(value: string): string | undefined {
+  function normalizeUpgradeVersion(value: string): string | undefined {
     const normalized = value.trim().replace(/^v/, "")
     return validSemver(normalized) ?? undefined
   }

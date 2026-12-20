@@ -4,7 +4,7 @@ import type { Argv } from "yargs"
 import { EOL } from "os"
 import { targetOptions } from "./run"
 import { cmd } from "./cmd"
-import type { Capability } from "../../platform/capability"
+import type { Capability } from "../execution/diagnostics"
 
 function icon(state: Capability.State) {
   if (state === "ok") return "OK"

@@ -17,7 +17,6 @@ export const HarnessModelRefSchema = z
   })
   .strict()
 
-export type HarnessModelRef = z.infer<typeof HarnessModelRefSchema>
 
 export const HarnessUserInputSchema = z
   .object({
@@ -207,6 +206,9 @@ export const HarnessLiveEventTypeSchema = z.enum([
   "event",
   "text_delta",
   "reasoning_delta",
+  "part_removed",
+  "attempt_cleanup",
+  "resync_required",
   "tool_progress",
   "permission_asked",
   "status",
@@ -236,9 +238,23 @@ export const HarnessLiveStatusSchema = z.discriminatedUnion("type", [
     .strict(),
 ])
 
-export type HarnessLiveStatus = z.infer<typeof HarnessLiveStatusSchema>
 
 export const HarnessLiveEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    version: z.literal(1), type: z.literal("part_removed"), sessionID: z.string().min(1),
+    messageID: z.string().min(1), partID: z.string().min(1), partType: z.string().min(1),
+    timestamp: z.number().int(),
+  }).strict(),
+  z.object({
+    version: z.literal(1), type: z.literal("attempt_cleanup"), sessionID: z.string().min(1),
+    messageID: z.string().min(1), attempt: z.number().int().positive(),
+    disposition: z.enum(["retained", "revoked"]), partIDs: z.array(z.string().min(1)),
+    timestamp: z.number().int(),
+  }).strict(),
+  z.object({
+    version: z.literal(1), type: z.literal("resync_required"), sessionID: z.string().min(1),
+    reason: z.literal("capacity"), timestamp: z.number().int(),
+  }).strict(),
   z
     .object({
       version: z.literal(1),
@@ -443,11 +459,81 @@ function harnessStreamBound(field: string, value: number) {
   return value
 }
 
-async function* streamFrames<T>(
+/** Bound unsent live data independently of replay cursors and maxEvents.
+ * Reserve one frame for a mandatory snapshot refresh after lossy eviction. */
+class LiveBuffer {
+  private readonly frames: { frame: HarnessTransientLiveEvent; bytes: number; critical: boolean }[] = []
+  private bytes = 0
+  private resync?: Extract<HarnessTransientLiveEvent, { type: "resync_required" }>
+  private static readonly encoder = new TextEncoder()
+  private static readonly maxBytes = 1024 * 1024
+  private static readonly maxFrames = 256
+
+  get length() { return this.frames.length + Number(Boolean(this.resync)) }
+
+  private remove(index: number) {
+    const removed = this.frames.splice(index, 1)[0]!
+    this.bytes -= removed.bytes
+    return removed.frame
+  }
+
+  push(event: HarnessTransientLiveEvent) {
+    let frame = event
+    if (event.type === "text_delta" || event.type === "reasoning_delta") {
+      const index = this.frames.findLastIndex(({ frame: prior }) => prior.type === event.type &&
+        prior.sessionID === event.sessionID && prior.messageID === event.messageID && prior.partID === event.partID)
+      if (index >= 0) {
+        const prior = this.remove(index)
+        if (prior.type === event.type) frame = { ...event, delta: prior.delta + event.delta }
+      }
+    }
+    const critical = frame.type === "error" || frame.type === "permission_asked" ||
+      (frame.type === "status" && frame.status.type === "terminal") ||
+      (frame.type === "tool_progress" && (frame.status === "completed" || frame.status === "error"))
+    const size = () => LiveBuffer.encoder.encode(JSON.stringify(frame)).byteLength
+    let bytes = size()
+    if (this.resync && !critical) return
+    if (this.frames.length >= LiveBuffer.maxFrames - 1 || this.bytes + bytes > LiveBuffer.maxBytes - 512) {
+      this.resync ??= { version: 1, type: "resync_required", sessionID: event.sessionID, reason: "capacity", timestamp: Date.now() }
+      // Old volatile frames cannot be replayed after a fresh snapshot.
+      for (let i = this.frames.length - 1; i >= 0; i--) if (!this.frames[i]!.critical) this.remove(i)
+      if (!critical) return
+      if (bytes > LiveBuffer.maxBytes - 512) {
+        if (frame.type === "tool_progress") {
+          const { metadata, ...identity } = frame
+          frame = { ...identity, title: frame.title?.slice(0, 512), error: frame.error?.slice(0, 4096) }
+        } else if (frame.type === "error") {
+          frame = { ...frame, message: frame.message.slice(0, 4096), summary: frame.summary?.slice(0, 4096) }
+        } else if (frame.type === "status" && frame.status.type === "terminal") {
+          frame = { ...frame, status: { ...frame.status, error: frame.status.error?.slice(0, 4096) } }
+        } else if (frame.type === "permission_asked") {
+          frame = { ...frame, summary: frame.summary.slice(0, 4096) }
+        }
+        bytes = size()
+        if (bytes > LiveBuffer.maxBytes - 512) return
+      }
+      while (this.frames.length >= LiveBuffer.maxFrames - 1 || this.bytes + bytes > LiveBuffer.maxBytes - 512) {
+        const sameKind = this.frames.findIndex(item => item.frame.type === frame.type)
+        this.remove(sameKind < 0 ? 0 : sameKind)
+      }
+    }
+    this.frames.push({ frame, bytes, critical })
+    this.bytes += bytes
+  }
+
+  shift() {
+    if (!this.resync) return this.remove(0)
+    const signal = this.resync
+    this.resync = undefined
+    return signal
+  }
+}
+
+async function* streamFrames<T extends HarnessLiveEvent | HarnessEvent>(
   source: HarnessEventStreamSource,
   options: HarnessEventStreamOptions,
   project: ((row: RawDurableSessionEvent) => T) | undefined,
-  subscribeLive?: (push: (frame: T) => void) => () => void,
+  subscribeLive?: (push: (frame: HarnessTransientLiveEvent) => void) => () => void,
 ): AsyncGenerator<T, void, void> {
   const { follow, kinds, afterSeq = 0, maxEvents = Number.MAX_SAFE_INTEGER } = options
   const signal = follow && options.signal ? AbortSignal.any([options.signal]) : options.signal
@@ -455,7 +541,7 @@ async function* streamFrames<T>(
   let remaining = harnessStreamBound("maxEvents", maxEvents)
   if (remaining === 0 || signal?.aborted) return
 
-  let live: T[] = []
+  const live = new LiveBuffer()
   let wakeQueued = false
   let resume: (() => void) | undefined
   const wake = () => {
@@ -470,7 +556,7 @@ async function* streamFrames<T>(
   if (follow) {
     if (subscribeLive) {
       subscriptions.defer(subscribeLive((frame) => {
-        if (signal?.aborted || live.length >= remaining) return
+        if (signal?.aborted) return
         live.push(frame)
         wake()
       }))
@@ -486,11 +572,9 @@ async function* streamFrames<T>(
   }
 
   function* batch(initial: boolean) {
-    // Detach only the current live batch so new arrivals cannot starve durable rows.
-    if (!initial && live.length) {
-      const pending = live
-      live = []
-      yield* pending
+    // Keep unsent frames in one bounded queue even while suspended at yield.
+    if (!initial && subscribeLive) {
+      for (let count = live.length; count > 0 && live.length; count--) yield live.shift() as T
     }
     if (!project) return
     for (const row of source.listAfter(cursor, kinds, remaining)) {

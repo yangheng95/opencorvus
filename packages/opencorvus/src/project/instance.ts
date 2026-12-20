@@ -11,6 +11,8 @@ import { ProjectRuntimePaths } from "./runtime-paths"
 import { ProjectOpenLifecycle } from "./open-lifecycle"
 import {
   ProjectInstanceContext,
+  assertReplayOwner,
+  ProjectReplayContext,
   provideProjectInstanceContext,
   withoutProjectInstanceContext,
   type InstanceContext as Context,
@@ -46,9 +48,12 @@ interface RollbackOwner {
   primaryError: Error
   cleanupErrors: Error[]
   cleanupAttempt?: Promise<void>
+  draining?: Promise<void>
 }
 
 interface CacheEntry {
+  replayRunID?: string
+  replayRoot?: string
   context: Promise<Context>
   identityKnown: Promise<void>
   projectID?: string
@@ -118,6 +123,7 @@ type StateFactory = <S>(
 }
 
 type ActiveInstanceInput<R> = {
+  replayRunID?: string
   directory: string
   signal?: AbortSignal
   /** Cached cleanup identity or the default initialized runtime authority. */
@@ -171,9 +177,14 @@ export interface InstanceCacheConvergence {
 async function getOrCreateCacheEntry(directory: string, key: string, replayRunID?: string): Promise<CacheEntry> {
   const existing = cache.get(key)
   if (existing) {
+    await existing.identityKnown
+    assertReplayOwner(existing.replayRoot ?? directory, existing.replayRunID, replayRunID)
     retainProjectIdentity(key, existing)
     return existing
   }
+  const ambient = ProjectReplayContext.current()
+  if (ambient && instanceCacheKey(ambient.directory) === key) replayRunID ??= ambient.runID
+  assertReplayOwner(directory, replayRunID, replayRunID)
   const create = () => {
     assertNotDisposing(directory)
     assertInheritedLeaseOpen(leaseContext.tryUse(), "create an instance")
@@ -219,10 +230,13 @@ function createDiscoveredCacheEntry(directory: string, key: string, replayRunID?
       { directory },
       () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID }),
     )
+    created.replayRunID = Project.replayOwner(project.id)
+    created.replayRoot = project.worktree
+    assertReplayOwner(project.worktree, created.replayRunID, replayRunID)
     created.projectID = project.id
     settleIdentity()
     assertEntryProjectAdmissionOpen(created)
-    return refreshedContext(directory, { project, sandbox, generation })
+    return { ...refreshedContext(directory, { project, sandbox, generation }), replayRunID: created.replayRunID }
   }).catch((error) => {
     settleIdentity()
     throw lifecycleError(error, `Instance project discovery for ${directory}`)
@@ -347,10 +361,13 @@ function seedProjectDeletionIdentity(
     worktree: resolved,
     project,
     projectGeneration,
+    replayRunID: Project.replayOwner(project.id),
     git: Project.isGitRepo(project.worktree),
   }
   const entry = createCacheEntry(Promise.resolve(context), Promise.resolve())
   entry.projectID = project.id
+  entry.replayRoot = project.worktree
+  entry.replayRunID = context.replayRunID
   cache.set(key, entry)
   return { key, entry }
 }
@@ -640,6 +657,7 @@ async function closeLease(lease: Lease) {
     lease.entry.activeLeases.delete(lease)
     lease.signalClosed()
     notifyServingObservers(lease.entry)
+    if (lease.serving && !otherServingOpen(lease.entry)) await lease.entry.rollback?.draining
   }
 }
 
@@ -766,7 +784,7 @@ function leaseAuthority(lease: Lease, options: { allowRollback: boolean }): Inst
       if (cache.get(lease.key) !== lease.entry) {
         throw new Error(`Cannot access instance context after its cache owner was released: ${lease.key}`)
       }
-      if (lease.entry.rollback && !options.allowRollback) {
+      if (lease.entry.rollback && !options.allowRollback && !(lease.serving && lease.entry.rollback.draining)) {
         throw new Error(`Cannot access instance context while rollback cleanup is retained: ${lease.key}`)
       }
     },
@@ -1047,7 +1065,23 @@ async function prepareContextInTurn(
     await provideLeaseContext(lease, current, () => runContextInit(entry, init))
     return current
   } catch (error) {
-    return await rollbackContextTransaction(key, entry, lease, current, error)
+    if (!otherServingOpen(entry, chain)) {
+      return await runTeardownTurn(entry, chain, () => rollbackContextTransaction(key, entry, lease, current, error))
+    }
+    // A serving caller can be awaiting this failed initialization through
+    // independent Task or Session work. Release the preparation turn and let
+    // that caller unwind before disposing the state it still owns.
+    const owner = retainRollbackOwner(entry, current, error)
+    const cleanup = createLease(key, entry, false)
+    owner.draining = runOutsideInstanceContext(() => runTeardownTurn(entry, undefined, async () => {
+      if (entry.rollback !== owner || cache.get(key) !== entry) return
+      await leaseContext.provide(cleanup, () => retryRollbackCleanup(key, entry, cleanup, owner))
+    })).finally(async () => {
+      owner.draining = undefined
+      await closeLease(cleanup)
+    })
+    void owner.draining.catch(failure => Log.Default.error("late instance rollback failed", { key, failure }))
+    throw owner.primaryError
   }
 }
 
@@ -1465,6 +1499,9 @@ export const Instance: InstanceApi = {
     assertNotDisposing(directory)
     const key = instanceCacheKey(directory)
     const inheritedLease = leaseContext.tryUse()
+    if (inheritedLease?.key === key) {
+      assertReplayOwner(inheritedLease.entry.replayRoot ?? directory, inheritedLease.entry.replayRunID, input.replayRunID)
+    }
     if (!input.init && inheritedLease && ownsActiveContext(key, inheritedLease)) {
       assertInheritedLeaseOpen(inheritedLease, "provide an instance")
       if (cache.get(key) !== inheritedLease.entry) {
@@ -1511,6 +1548,7 @@ export const Instance: InstanceApi = {
       // cache entry, and treating that self-removal as a concurrent cache
       // replacement here would otherwise rebuild the same entry forever.
       const initial = await awaitWithAbort(entry.context, input.signal)
+      assertReplayOwner(initial.project.worktree, entry.replayRunID, input.replayRunID)
       assertProjectAdmissionOpen(key, entry, initial)
       if (input.init) {
         try {
@@ -1521,6 +1559,10 @@ export const Instance: InstanceApi = {
         }
       }
       if (cache.get(key) !== entry) continue
+      if (entry.rollback?.draining) {
+        await awaitWithAbort(entry.rollback.draining, input.signal)
+        continue
+      }
       if (entry.rollback) {
         SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance rollback cleanup")
         const release = await acquireEntryTurn(entry)
@@ -1693,6 +1735,8 @@ export const Instance: InstanceApi = {
     const key = instanceCacheKey(directory)
     const entry = cache.get(key)
     if (!entry) return undefined
+    await awaitWithAbort(entry.identityKnown, input.signal)
+    assertReplayOwner(entry.replayRoot ?? directory, entry.replayRunID, input.replayRunID)
     entry.lastAccess = ++accessSequence
     const inheritedLease = leaseContext.tryUse()
     assertInheritedLeaseOpen(inheritedLease, "provide an active instance")

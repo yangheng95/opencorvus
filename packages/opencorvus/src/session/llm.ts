@@ -1,7 +1,6 @@
 import { Provider } from "@/provider/provider"
 import { ProviderLLM } from "@/provider/llm"
 import { Log } from "@/util/log"
-import { Bus } from "@/bus"
 import type { ModelMessage, PrepareStepFunction, StopCondition, Tool, ToolSet } from "ai"
 import { streamText, type TextHooks } from "@/llm/api"
 import { mergeDeep, pipe } from "remeda"
@@ -13,8 +12,6 @@ import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { Message } from "./message"
 import { Session } from "./index"
-import { SessionEvents } from "./events"
-import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
 import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt, type ComposeSystemPromptInput } from "./prompt-assembler"
 import { SystemPrompt } from "./system"
@@ -31,7 +28,6 @@ import type { ProviderRequestContext } from "@/util/provider-response-observatio
 
 export namespace LLM {
   const log = Log.create({ service: "llm" })
-  export const OUTPUT_TOKEN_MAX = ProviderTransform.OUTPUT_TOKEN_MAX
 
   export type PreparedRequest = {
     messages: ModelMessage[]
@@ -466,20 +462,13 @@ export namespace LLM {
             }
             return prepared
           },
-          onError(event) {
-            void input.stream?.onError?.(event)
-            // Prediction failures belong to the requesting composer, never to the settled turn.
-            if (input.agentID === "prediction") return
+          async onError(event) {
+            if (input.abort.aborted) return
+            await input.stream?.onError?.(event)
+            // Physical attempts (including helpers without a Session row) are
+            // diagnostics. Only the assistant owner publishes a terminal error.
             const error = Message.fromError(event.error, { providerID: input.model.providerID })
-            Bus.publishOwned(SessionEvents.Error, {
-              sessionID: input.sessionID,
-              orderKey: sessionLifecycleOrderKey(input.sessionID),
-              error,
-              streamRequest,
-            })
-            l.error("stream error", {
-              error,
-            })
+            l.error("stream error", { error, streamRequest, attempt: input.activity?.attempt })
           },
           // The shared stream wrapper handles unambiguous tool name corrections.
           temperature: params.temperature,

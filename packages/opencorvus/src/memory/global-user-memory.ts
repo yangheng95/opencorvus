@@ -311,16 +311,6 @@ export namespace GlobalUserMemory {
     })
   }
 
-  export function changeDigest(): string {
-    return Database.use((db) => {
-      const envelope = readStoredEnvelope(db)
-      return canonicalDigestSource("global-user-memory-change", {
-        revision: envelope?.revision ?? 0,
-        markdown: envelope?.markdown.trim() ?? "",
-      }).sha256
-    })
-  }
-
   export function read(options?: { tokenLimit?: number }) {
     const limit = Math.max(200, Math.min(4_000, Math.trunc(options?.tokenLimit ?? DEFAULT_GLOBAL_TOKEN_LIMIT)))
     return Database.transaction((db) => {

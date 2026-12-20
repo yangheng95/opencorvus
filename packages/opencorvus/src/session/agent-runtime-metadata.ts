@@ -13,35 +13,19 @@ function filterSessionKinds(
   return SESSION_KINDS.filter((kind) => predicate(kind, contractForSessionKind(kind)))
 }
 
-const runtimeTemplateContracts = RuntimeTemplateRegistry.ids.map((id) => {
-  const contract = RuntimeTemplateRegistry.metadata(id)
-  return {
-    contract,
-    sessionKind: DispatchAdapterContractRegistry.get(contract.dispatchAdapterID).sessionKind,
-  }
-})
-
-function templateSessionKinds(
-  predicate: (contract: (typeof runtimeTemplateContracts)[number]["contract"]) => boolean,
-): readonly SessionKind[] {
-  return [
-    ...new Set(
-      runtimeTemplateContracts.filter((entry) => predicate(entry.contract)).map((entry) => entry.sessionKind),
-    ),
-  ]
-}
+const templateKinds = [...new Set(RuntimeTemplateRegistry.ids.map(id =>
+  DispatchAdapterContractRegistry.get(RuntimeTemplateRegistry.metadata(id).dispatchAdapterID).sessionKind,
+))]
 
 export namespace AgentRuntimeMetadata {
   export const AGENT_OWNED_SESSION_KINDS = [
     ...new Set([
       ...filterSessionKinds((kind, contract) => contract?.sessionKind === kind),
-      ...templateSessionKinds(() => true),
+      ...templateKinds,
     ]),
   ]
 
-  export const RUNTIME_CONTRACT_REQUIRED_AGENT_KINDS = templateSessionKinds(() => true)
-
-  export const EXACT_RUNTIME_CONTRACT_AGENT_KINDS = templateSessionKinds((contract) => contract.exactRuntimeContract)
+  export const RUNTIME_CONTRACT_REQUIRED_AGENT_KINDS = templateKinds
 
   export const RUNTIME_CONTRACT_REQUIRED_AGENT_KIND_SET = new Set<SessionKind>(RUNTIME_CONTRACT_REQUIRED_AGENT_KINDS)
 }

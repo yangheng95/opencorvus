@@ -26,7 +26,7 @@ import { configurePermissionProject, startControlledStreamingProvider } from "..
 import { holdPromptOwner } from "../fixture/session-prompt-owner"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionPromptState } from "@/session/prompt/state"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -124,7 +124,7 @@ test("compound queue changes return the exact committed order and preserve origi
 
       const first = (() => {
         using closing = holdPromptOwner(sessionID)
-        SessionPromptOwner.beginInboxClose(sessionID, closing.generation)
+        SessionPromptOwner.beginInboxClose(sessionID, closing.generation, "finish")
         return enqueue("deferred", "next_step")
       })()
       const a = enqueue("a", "next_step")
@@ -403,14 +403,16 @@ test("an early stop preserves direct history and the next queued input owns the 
   })
 }, 60_000)
 
-test("an old wake stops at its submitted revision and cannot follow a new owner", async () => {
-  await using project = await memoryProject()
+test("normal release transfers only the latest outstanding wake after a prior request was satisfied", async () => {
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Wake scope" })
       const target = { sessionID, directory: project.path }
       const owner = SessionPromptState.start(sessionID, project.path)!
+      using transfer = spyOn(SessionInboxRunner, "wakeReleased").mockReturnValue(true)
+      let revision = 0
       try {
         const first = SessionInboxRunner.enqueueAndWake({ ...target, parts: [{ type: "text", text: "original" }] })
         expect(SessionInbox.shouldWakeFromStandby(sessionID, owner)).toBe(true)
@@ -420,11 +422,13 @@ test("an old wake stops at its submitted revision and cannot follow a new owner"
         })
         SessionInbox.shouldWakeFromStandby(sessionID, owner)
         expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_wake_seq: 0 })
-        expect(SessionInboxRunner.resumeParked(target).view.revision).toBe(queued.view.revision)
+        revision = queued.view.revision
+        expect(SessionInboxRunner.resumeParked(target).view.revision).toBe(revision)
         expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_wake_seq: queued.view.revision })
       } finally {
         await SessionPromptState.finish(sessionID, owner, project.path)
       }
+      expect(transfer).toHaveBeenCalledWith(sessionID, project.path, revision)
       using next = holdPromptOwner(sessionID)
       expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation: next.generation, inbox_wake_seq: 0 })
       expect(SessionInbox.view(sessionID)).toMatchObject({ nextTurn: [{ textPreview: "wait for resume" }], parked: true })

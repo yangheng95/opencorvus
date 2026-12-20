@@ -1145,16 +1145,24 @@ export namespace Plugin {
           id: "builtin:plugin-bus-bridge",
           kind: "subsystem",
           register(ctx) {
-            const unsub = Bus.subscribeAll(async (input) => {
+            const lifetime = new AbortController()
+            const unsub = Bus.subscribeAll(async (input: Bus.Envelope) => {
+              const failures: unknown[] = []
               for (const entry of hooks) {
-                if (!entry.hook.event) continue
+                const hook = entry.hook.event
+                if (!hook) continue
+                input.signal?.throwIfAborted()
+                lifetime.signal.throwIfAborted()
                 try {
-                  await entry.hook.event({ event: input })
+                  await Bus.deliverPluginEvent(input, async event => hook({ event: event as Parameters<typeof hook>[0]["event"] }), lifetime.signal)
                 } catch (cause) {
-                  throw pluginFailure("event hook", entry.specifier, cause)
+                  failures.push(pluginFailure("event hook", entry.specifier, cause))
                 }
               }
+              if (failures.length === 1) throw failures[0]
+              if (failures.length) throw new AggregateError(failures, "Plugin event delivery failed")
             })
+            ctx.onDispose(() => lifetime.abort())
             ctx.onDispose(unsub)
           },
         })

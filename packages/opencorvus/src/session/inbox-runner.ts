@@ -235,7 +235,7 @@ export namespace SessionInboxRunner {
     const generation = SessionPromptState.localOwnerGeneration(input.session.id, input.session.directory)
     if (generation && SessionPromptState.promptPhase(input.session.id, input.session.directory) === "closing") {
       // A repeated stop can join a retained cancellation receipt without aborting again.
-      SessionPromptOwner.beginInboxClose(input.session.id, generation)
+      SessionPromptOwner.beginInboxClose(input.session.id, generation, "stop")
     }
     if (input.clearInbox === true) {
       SessionInbox.clear({

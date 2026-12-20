@@ -1,4 +1,6 @@
 import z from "zod"
+import { awaitWithAbort } from "@/util/abort"
+import { resolveRuntimeProfile, type RuntimeProfileFeatures } from "@/runtime/extension-host"
 import { Log } from "../util/log"
 import { createInstanceState } from "../project/instance-state"
 import { currentProjectDirectory } from "../project/instance-context"
@@ -90,7 +92,6 @@ export namespace Bus {
     error?: unknown
     retryTimer?: ReturnType<typeof setTimeout>
     retryEpoch: number
-    durable: boolean
   }
 
   type ProcessSettlementScope = {
@@ -166,12 +167,14 @@ export namespace Bus {
       })
       let result: unknown
       try {
-        result = sub.callback(payload)
+        result = payload.signal
+          ? subscriberScope.provide(payload.signal, () => sub.callback(payload))
+          : sub.callback(payload)
       } catch (err) {
         result = Promise.reject(err)
       }
       pending.push(
-        Promise.resolve(result)
+        awaitWithAbort(Promise.resolve(result), payload.signal)
           .catch((err) => {
             log.warn("subscriber failed", { type: payload.type, label, error: String(err) })
             throw err
@@ -220,6 +223,7 @@ export namespace Bus {
 
       return {
         subscriptions,
+        features: resolveRuntimeProfile().features,
         durableSubscriptions: new Map<string, Subscription>(),
       }
     },
@@ -235,10 +239,53 @@ export namespace Bus {
     "bus",
   )
 
+  // An immutable event type determines the business phases even for a
+  // pre-bootstrap writer or an outbox row with no delivery requests yet.
+  const interactions = ["permission.asked", "permission.replied", "permission.terminated",
+    "question.asked", "question.replied", "question.rejected", "question.expired", "question.abandoned"]
+  const messageBridge = ["message.updated", "message.part.updated", "message.removed", "message.part.removed",
+    "message.part.delta", "todo.updated", "agent.execution.lifecycle"]
+  const controlPhases = {
+    exact: new Set([...interactions, ...messageBridge, "message.moved"]),
+    wildcard: new Set([...interactions, "session.diff", "config.changed", "session.inbox.updated"]),
+    global: new Set([...messageBridge.filter(type => type !== "agent.execution.lifecycle"), "session.error"]),
+  }
+
+  export function configureDelivery(features: Readonly<RuntimeProfileFeatures>) {
+    state().features = features
+  }
+
+  function requiresControl(type: string) {
+    return Object.values(controlPhases).some(types => types.has(type))
+  }
+
+  function deferredPhases(row: DurableRow) {
+    const { features, durableSubscriptions } = state()
+    const deferred = new Set<DurablePhase>()
+    if (!features.taskControlPlane) {
+      for (const phase of ["exact", "wildcard", "global"] as const) {
+        if (controlPhases[phase].has(row.event_type)) deferred.add(phase)
+      }
+    }
+    if (!features.memoryOrganizer && row.event_type === "project.memory.organize.requested") deferred.add("exact")
+    Database.use(db => {
+      if ((!features.taskControlPlane || !features.schedulers) &&
+          db.select({ id: EventJobTable.id }).from(EventJobTable).where(eq(EventJobTable.project_id, row.project_id)).limit(1).get()) {
+        deferred.add("wildcard")
+      }
+      const table = BusPublicationDeliveryTable
+      for (const request of db.select({ phase: table.phase, id: table.subscriber_id }).from(table)
+        .where(and(eq(table.occurrence_id, row.occurrence_id), isNotNull(table.effect_contract))).all()) {
+        if (request.phase === "global" || request.id === ownerVerifierID) continue
+        const key = request.phase === "exact" ? row.event_type : "*"
+        if (!durableSubscriptions.has(`${key}\u0000${request.id}`)) deferred.add(request.phase as DurablePhase)
+      }
+    })
+    return deferred
+  }
+
   const ownedPublicationOwners = new Map<string, OwnedPublication>()
   let automaticDrainSuppressedForTest = false
-  let durableRetryMetadataReadFailuresForTest = 0
-  let durableRetryMetadataWriteFailuresForTest = 0
   let beforeDurableDeliveryLeaseForTest:
     | ((input: { occurrenceID: string; phase: DurablePhase; subscriberID: string }) => Promise<void>)
     | undefined
@@ -332,7 +379,8 @@ export namespace Bus {
       if (signal.aborted) throw signal.reason
       activity.phase = "global"
       try {
-        await GlobalBus.emitAndWait("event", { directory, payload: deliveryPayload })
+        await awaitWithAbort(subscriberScope.provide(signal,
+          () => GlobalBus.emitAndWait("event", { directory, payload: deliveryPayload })), signal)
       } catch (error) {
         failures.push(error)
       }
@@ -401,20 +449,14 @@ export namespace Bus {
     if (entry.retryTimer) return
     const retryEpoch = ++entry.retryEpoch
     let retryAt = Date.now() + 250
-    if (entry.durable) {
-      try {
-        if (durableRetryMetadataReadFailuresForTest > 0) {
-          durableRetryMetadataReadFailuresForTest -= 1
-          throw new Error("injected durable Bus retry metadata read failure")
-        }
-        retryAt = durableAttemptProjection(entry.occurrenceID)?.retry_at ?? retryAt
-      } catch (error) {
-        entry.error = error
-        log.warn("durable Bus retry schedule metadata read failed", {
-          occurrenceID: entry.occurrenceID,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
+    try {
+      retryAt = durableAttemptProjection(entry.occurrenceID)?.retry_at ?? retryAt
+    } catch (error) {
+      entry.error = error
+      log.warn("durable Bus retry schedule metadata read failed", {
+        occurrenceID: entry.occurrenceID,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
     entry.retryTimer = setTimeout(
       () => {
@@ -424,15 +466,11 @@ export namespace Bus {
             entry.retryTimer = undefined
             if (entry.pending || entry.error === undefined) return
             try {
-              if (entry.durable) {
-                if (!durableOutboxExists(entry.occurrenceID)) {
-                  ownedPublicationOwners.delete(entry.occurrenceID)
-                  return
-                }
-                trackOwnedPublication(entry, executeDurableOccurrence(entry.occurrenceID))
+              if (!durableOutboxExists(entry.occurrenceID)) {
+                ownedPublicationOwners.delete(entry.occurrenceID)
                 return
               }
-              trackOwnedPublication(entry, entry.current.retry())
+              trackOwnedPublication(entry, executeDurableOccurrence(entry.occurrenceID))
             } catch (error) {
               entry.error = error
               scheduleOwnedPublicationRetry(entry)
@@ -446,10 +484,6 @@ export namespace Bus {
   }
 
   function recordDurablePublicationFailure(entry: OwnedPublication, error: unknown): void {
-    if (durableRetryMetadataWriteFailuresForTest > 0) {
-      durableRetryMetadataWriteFailuresForTest -= 1
-      throw new Error("injected durable Bus retry metadata write failure")
-    }
     if (!durableOutboxExists(entry.occurrenceID)) return
     const attempt = durableAttemptReceipts(entry.occurrenceID).length + 1
     const exponential = Math.min(30_000, 250 * 2 ** Math.min(16, attempt - 1))
@@ -497,15 +531,13 @@ export namespace Bus {
             cancelOwnedPublicationRetry(entry)
             return
           }
-          if (entry.durable) {
-            try {
-              recordDurablePublicationFailure(entry, error)
-            } catch (metadataError) {
-              log.warn("durable Bus retry metadata write failed", {
-                occurrenceID: entry.occurrenceID,
-                error: metadataError instanceof Error ? metadataError.message : String(metadataError),
-              })
-            }
+          try {
+            recordDurablePublicationFailure(entry, error)
+          } catch (metadataError) {
+            log.warn("durable Bus retry metadata write failed", {
+              occurrenceID: entry.occurrenceID,
+              error: metadataError instanceof Error ? metadataError.message : String(metadataError),
+            })
           }
           scheduleOwnedPublicationRetry(entry)
         },
@@ -516,20 +548,6 @@ export namespace Bus {
     entry.pending = pending
   }
 
-  export function own(publication: Publication): void {
-    const existing = ownedPublicationOwners.get(publication.occurrenceID)
-    if (existing?.current === publication) return
-    const entry = existing ?? {
-      occurrenceID: publication.occurrenceID,
-      directory: currentProjectDirectory(),
-      current: publication,
-      retryEpoch: 0,
-      durable: false,
-    }
-    ownedPublicationOwners.set(publication.occurrenceID, entry)
-    trackOwnedPublication(entry, publication)
-  }
-
   RuntimeExecutionSettlement.onAdmissionReopened("protocol_publication", () => {
     if (processSettlementGate) return
     for (const entry of ownedPublicationOwners.values()) {
@@ -537,15 +555,11 @@ export namespace Bus {
       cancelOwnedPublicationRetry(entry)
       Database.runOutsideContext(() =>
         runOutsideInstanceContext(() => {
-          if (entry.durable) {
-            if (!durableOutboxExists(entry.occurrenceID)) {
-              ownedPublicationOwners.delete(entry.occurrenceID)
-              return
-            }
-            scheduleOwnedPublicationRetry(entry)
+          if (!durableOutboxExists(entry.occurrenceID)) {
+            ownedPublicationOwners.delete(entry.occurrenceID)
             return
           }
-          trackOwnedPublication(entry, entry.current.retry())
+          scheduleOwnedPublicationRetry(entry)
         }),
       )
     }
@@ -560,7 +574,7 @@ export namespace Bus {
     if (processSettlementGate) throw new Error("Bus process settlement is already in progress")
     const scope: ProcessSettlementScope = { token: Symbol("bus-process-settlement"), owners: new Map() }
     for (const entry of ownedPublicationOwners.values()) {
-      if (entry.durable && !durableOutboxExists(entry.occurrenceID)) continue
+      if (!durableOutboxExists(entry.occurrenceID)) continue
       scope.owners.set(entry.occurrenceID, entry)
       cancelOwnedPublicationRetry(entry)
     }
@@ -585,7 +599,7 @@ export namespace Bus {
             const failures: unknown[] = []
             for (const [occurrenceID, captured] of scope.owners) {
               try {
-                if (captured.durable && !durableOutboxExists(occurrenceID)) {
+                if (!durableOutboxExists(occurrenceID)) {
                   if (ownedPublicationOwners.get(occurrenceID) === captured) {
                     ownedPublicationOwners.delete(occurrenceID)
                   }
@@ -596,13 +610,12 @@ export namespace Bus {
                 if (entry?.pending) {
                   publication = entry.current
                 } else {
-                  publication = captured.durable ? executeDurableOccurrence(occurrenceID) : captured.current.retry()
+                  publication = executeDurableOccurrence(occurrenceID)
                   entry = entry ?? {
                     occurrenceID,
                     directory: captured.directory,
                     current: publication,
                     retryEpoch: 0,
-                    durable: captured.durable,
                   }
                   ownedPublicationOwners.set(occurrenceID, entry)
                   trackOwnedPublication(entry, publication)
@@ -840,7 +853,9 @@ export namespace Bus {
     )
   }
 
-  async function dispatchDurableTargets(row: DurableRow, payload: Envelope<any>, phase: DurablePhase, targets: DurableTarget[]) {
+  async function dispatchDurableTargets(
+    row: DurableRow, payload: Envelope<any>, phase: DurablePhase, targets: DurableTarget[], deferSettlement = false,
+  ) {
     const activeIDs = new Set(targets.map((target) => target.id))
     const deliveryOutcome = (subscriberID: string) =>
       Database.use((db) => {
@@ -1126,6 +1141,7 @@ export namespace Bus {
         clearInterval(renewal)
       }
     }
+    if (deferSettlement && !failures.length) return
     const durableRequests = Database.use((db) =>
       db
         .select({ id: BusPublicationDeliveryTable.subscriber_id })
@@ -1158,6 +1174,7 @@ export namespace Bus {
       return
     }
     Database.use((db) => assertPublicationOwner(db, row))
+    const deferred = deferredPhases(row)
     const payload: Envelope<any> = {
       occurrenceID: row.occurrence_id,
       type: row.event_type,
@@ -1179,13 +1196,17 @@ export namespace Bus {
             deliver: () => sub.callback(payload),
             ...(sub.transaction ? { transaction: (db: Database.TxOrDb) => sub.transaction!(payload, db) } : {}),
           }))
-          await dispatchDurableTargets(row, payload, phase, targets)
+          // A base subscriber can still consume the live projection. Its
+          // delivery receipt never closes an unmounted business phase.
+          if (targets.length || !deferred.has(phase)) {
+            await dispatchDurableTargets(row, payload, phase, targets, deferred.has(phase))
+          }
         } catch (error) {
           failures.push(error)
         }
       }),
     )
-    if (!phaseSettled(row, "global")) {
+    if (!deferred.has("global") && !phaseSettled(row, "global")) {
       try {
         const targets = GlobalBus.deliveryTargets("event", { directory: row.directory, payload }).map((target) => ({
           id: target.id,
@@ -1199,7 +1220,7 @@ export namespace Bus {
         failures.push(error)
       }
     }
-    if (!(["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(row, phase))) {
+    if (!(["exact", "wildcard", "global"] as const).every((phase) => deferred.has(phase) || phaseSettled(row, phase))) {
       failures.push(new Error(`Durable Bus publication ${row.occurrence_id} has unresolved phases`))
     }
     if (failures.length === 1) throw failures[0]
@@ -1271,7 +1292,6 @@ export namespace Bus {
         directory: row!.directory,
         current: publication,
         retryEpoch: 0,
-        durable: true,
       } satisfies OwnedPublication)
     ownedPublicationOwners.set(id, entry)
     trackOwnedPublication(entry, publication)
@@ -1287,63 +1307,65 @@ export namespace Bus {
     return publication
   }
 
-  export function resumeDurablePublications(directory?: string): void {
-    const rows = Database.use((db) =>
-      db
-        .select({ id: BusPublicationOutboxTable.occurrence_id })
-        .from(BusPublicationOutboxTable)
-        .where(
-          and(
-            directory
-              ? eq(BusPublicationOutboxTable.directory, directory)
-              : eq(BusPublicationOutboxTable.project_id, Instance.project.id),
-            unfinishedPublication(db),
-          ),
-        )
-        .all(),
-    )
-    for (const row of rows) {
-      const authority = durableRow(row.id)
-      if (!authority || (["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(authority, phase)))
-        continue
-      const existing = ownedPublicationOwners.get(row.id)
-      if (existing?.pending) continue
-      const retry = durableAttemptProjection(row.id)
-      if (retry && retry.retry_at > Date.now()) {
-        const entry =
-          existing ??
-          ({
-            occurrenceID: row.id,
-            directory: authority.directory,
-            current: dormantDurablePublication(row.id),
-            retryEpoch: 0,
-            durable: true,
-          } satisfies OwnedPublication)
-        entry.error = new Error(retry.error)
-        ownedPublicationOwners.set(row.id, entry)
-        scheduleOwnedPublicationRetry(entry)
-        continue
+  export function resumeDurablePublications(directory?: string): Promise<void> {
+    const table = BusPublicationOutboxTable
+    const scope = directory ? eq(table.directory, directory) : eq(table.project_id, Instance.project.id)
+    return runAsInstanceActivity(async () => {
+      let cursor: string | undefined
+      const window = 8
+      for (;;) {
+        const rows: { id: string }[] = Database.use(db => db.select({ id: table.occurrence_id }).from(table)
+          .where(and(scope, unfinishedPublication(db), cursor ? sql`${table.occurrence_id} > ${cursor}` : undefined))
+          .orderBy(asc(table.occurrence_id)).limit(window).all())
+        if (!rows.length) return
+        await Promise.all(rows.map(resumeOccurrence))
+        cursor = rows.at(-1)!.id
+        if (rows.length < window) return
       }
-      const publication = executeDurableOccurrence(row.id)
+    })
+  }
+
+  function resumeOccurrence(row: { id: string }) {
+    const authority = durableRow(row.id)
+    if (!authority || (["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(authority, phase)))
+      return
+    const existing = ownedPublicationOwners.get(row.id)
+    // An existing owner may itself be waiting for this Project bootstrap.
+    if (existing?.pending) return
+    const retry = durableAttemptProjection(row.id)
+    if (retry && retry.retry_at > Date.now()) {
       const entry =
         existing ??
         ({
           occurrenceID: row.id,
           directory: authority.directory,
-          current: publication,
+          current: dormantDurablePublication(row.id),
           retryEpoch: 0,
-          durable: true,
         } satisfies OwnedPublication)
+      entry.error = new Error(retry.error)
       ownedPublicationOwners.set(row.id, entry)
-      trackOwnedPublication(entry, publication)
+      scheduleOwnedPublicationRetry(entry)
+      return
     }
+    const publication = executeDurableOccurrence(row.id)
+    const entry =
+      existing ??
+      ({
+        occurrenceID: row.id,
+        directory: authority.directory,
+        current: publication,
+        retryEpoch: 0,
+      } satisfies OwnedPublication)
+    ownedPublicationOwners.set(row.id, entry)
+    trackOwnedPublication(entry, publication)
+    return entry.pending
   }
 
   // Only transaction-owned, explicitly rebuildable projections can be live.
   // Freeze the transient recipients in the writer snapshot so that a later
   // scheduler definition cannot consume this change during post-commit drain.
   function localProjection(db: Database.TxOrDb, projectID: string, payload: Envelope<any>) {
-    if (GlobalBus.hasDurableTargets()) return
+    if (GlobalBus.hasDurableTargets() || (!state().features.taskControlPlane && requiresControl(payload.type))) return
     const recipients = new Map<string, Subscription[]>()
     let definitionsChecked = false
     for (const key of [payload.type, "*"]) {
@@ -1374,6 +1396,7 @@ export namespace Bus {
     drainAfterCommit = true,
     allowProjection = false,
   ): Publication {
+    assertSubscriberActive()
     Database.requireActiveTransaction(operation)
     const id = exactOccurrenceID ?? occurrenceID()
     const parsed = BusEvent.parseProperties(def, properties)
@@ -1455,6 +1478,19 @@ export namespace Bus {
         .values({ occurrence_id: id, project_generation: project.generation, time_created: now,
           retain_history: disposable ? 0 : 1 })
         .run()
+      // Freeze durable identities in the source transaction. A crash before
+      // dispatch must not erase a subscriber's obligation.
+      if (current?.project.id === owner.projectID) {
+        for (const key of [def.type, "*"]) {
+          for (const sub of matchingSubscriptions(state().subscriptions, key, def.type)) {
+            if (!sub.durable || (sub.requiresProjection && !sub.requiresProjection({ occurrenceID: id, type: def.type, properties: parsed }))) continue
+            db.insert(BusPublicationDeliveryTable).values({
+              occurrence_id: id, phase: key === "*" ? "wildcard" : "exact",
+              subscriber_id: sub.id, effect_contract: sub.effectContract, time_created: now,
+            }).onConflictDoNothing().run()
+          }
+        }
+      }
       return true
     })
     Database.effect(() => {
@@ -1466,7 +1502,6 @@ export namespace Bus {
           directory: owner.directory,
           current: publication,
           retryEpoch: 0,
-          durable: true,
         } satisfies OwnedPublication
         ownedPublicationOwners.set(id, entry)
         trackOwnedPublication(entry, publication)
@@ -1565,6 +1600,7 @@ export namespace Bus {
     properties: z.output<Definition["properties"]>,
     options?: { signal?: AbortSignal },
   ): Publication {
+    assertSubscriberActive()
     const id = occurrenceID()
     try {
       const parsed = BusEvent.parseProperties(def, properties)
@@ -1667,6 +1703,33 @@ export namespace Bus {
     )
   }
 
+  const subscriberScope = Context.create<AbortSignal>("plugin-event")
+
+  export function assertSubscriberActive() {
+    subscriberScope.tryUse()?.throwIfAborted()
+  }
+
+  /** Each plugin receives an isolated payload and a revocable execution lifetime. */
+  export async function deliverPluginEvent(
+    event: Envelope, invoke: (event: Envelope) => Promise<unknown>, owner?: AbortSignal,
+  ) {
+    const lifetime = new AbortController()
+    const signals = [lifetime.signal]
+    if (event.signal) signals.push(event.signal)
+    if (owner) signals.push(owner)
+    const signal = AbortSignal.any(signals)
+    signal.throwIfAborted()
+    const timer = setTimeout(() => lifetime.abort(new Error(`Plugin event deadline exceeded for ${event.type}`)), 5000)
+    try {
+      const payload = structuredClone({ ...event })
+      Object.defineProperty(payload, "signal", { value: signal, enumerable: false })
+      await awaitWithAbort(subscriberScope.provide(signal, () => invoke(payload)), signal)
+    } finally {
+      clearTimeout(timer)
+      lifetime.abort()
+    }
+  }
+
   export function subscribeAll(
     callback: (event: any) => unknown | Promise<unknown>,
     options?: WildcardSubscription,
@@ -1703,24 +1766,6 @@ export namespace Bus {
         pending: Boolean(entry.pending),
         failed: entry.error !== undefined,
       }))
-    }
-
-    export function ownedPublicationRetryScheduled(occurrenceID: string): boolean {
-      return Boolean(ownedPublicationOwners.get(occurrenceID)?.retryTimer)
-    }
-
-    export function failNextDurableRetryMetadata(input: { reads?: number; writes?: number }): Disposable {
-      if (durableRetryMetadataReadFailuresForTest > 0 || durableRetryMetadataWriteFailuresForTest > 0) {
-        throw new Error("Durable Bus retry metadata failure hook is already installed")
-      }
-      durableRetryMetadataReadFailuresForTest = input.reads ?? 0
-      durableRetryMetadataWriteFailuresForTest = input.writes ?? 0
-      return {
-        [Symbol.dispose]() {
-          durableRetryMetadataReadFailuresForTest = 0
-          durableRetryMetadataWriteFailuresForTest = 0
-        },
-      }
     }
 
     export async function disposeOwnedState() {
@@ -1784,17 +1829,6 @@ export namespace Bus {
           })
       })
     }
-  }
-
-  export function once<Definition extends BusEvent.Definition>(
-    def: Definition,
-    callback: (event: Envelope<z.infer<Definition["properties"]>, Definition["type"]>) => unknown | Promise<unknown>,
-  ) {
-    const unsub = raw(def.type, async (event) => {
-      const result = await callback(event)
-      if (result === "done") unsub()
-    })
-    return unsub
   }
 
   function raw(

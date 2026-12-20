@@ -5,7 +5,7 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { Database } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -14,7 +14,7 @@ afterEach(async () => {
 
 for (const entry of ["import", "persist"] as const) {
   test(`${entry} atomically retains completed assistant failure evidence and authored text`, async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({ directory: project.path, fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Failure history" })
       const parentID = Identifier.ascending("message")
@@ -42,7 +42,7 @@ for (const entry of ["import", "persist"] as const) {
   })
 
   test(`${entry} seals the final streamed values and round-trips an accepted transcript`, async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({ directory: project.path, fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Round trip" })
       const sessionID = session.id

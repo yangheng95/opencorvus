@@ -149,22 +149,6 @@ export namespace ProjectRuntimePaths {
     return taskAbsolute(projectDir, taskID, "sessions", typedIdentitySegment("session", sessionID))
   }
 
-  export function sessionRootFromRuntimeRoot(runtimeRoot: string, taskID: string, sessionID: string): string {
-    return path.join(
-      taskRootFromRuntimeRoot(runtimeRoot, taskID),
-      "sessions",
-      typedIdentitySegment("session", sessionID),
-    )
-  }
-
-  export function sessionRootReadCandidatesFromRuntimeRoot(
-    runtimeRoot: string,
-    taskID: string,
-    sessionID: string,
-  ): string[] {
-    return [sessionRootFromRuntimeRoot(runtimeRoot, taskID, sessionID)]
-  }
-
   export function toolOutputDir(projectDir: string, taskID: string, sessionID: string): string {
     return path.join(sessionRoot(projectDir, taskID, sessionID), "tool-output")
   }

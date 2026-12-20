@@ -4,7 +4,7 @@ import http from "node:http"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { Capability } from "../src/platform/capability"
+import { Capability } from "../src/cli/execution/diagnostics"
 import { Sandbox } from "../src/sandbox"
 
 describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", () => {
@@ -353,8 +353,6 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
   test("Capability.collect reports os_sandbox diagnostic item for opencorvus doctor", async () => {
     const report = await Capability.collect(true)
     const item = report.items.find((entry) => entry.id === "os_sandbox")
-    expect(item).toBeDefined()
-    expect(item?.title).toBe("OS Sandbox backend")
-    expect(["ok", "warn"]).toContain(item?.state)
+    expect(item).toMatchObject({ title: "OS Sandbox backend", state: expect.stringMatching(/^(ok|warn)$/) })
   })
 })

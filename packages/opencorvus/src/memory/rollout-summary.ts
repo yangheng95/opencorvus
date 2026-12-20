@@ -742,6 +742,21 @@ export namespace SessionRolloutMemory {
     )`
   }
 
+  // Advance the same source clock used for extraction, including when the
+  // newest Message is about to disappear. Deleting the lease also fences a
+  // worker that already read the old content. The FTS delete trigger is atomic.
+  export function invalidateConversation(db: Database.TxOrDb, sessionID: string, removing?: string) {
+    Database.requireActiveTransaction("SessionRolloutMemory.invalidateConversation")
+    const version = sql`MAX(${Date.now()}, COALESCE(${latestMessageActivity(sessionID)}, 0) + 1)`
+    db.run(sql`UPDATE session SET time_updated = MAX(time_updated + 1, ${version}) WHERE id = ${sessionID}`)
+    db.run(sql`UPDATE message SET time_updated = ${version} WHERE id = (
+      SELECT id FROM message WHERE session_id = ${sessionID}
+        ${removing ? sql`AND id <> ${removing}` : sql``}
+      ORDER BY time_updated DESC, id DESC LIMIT 1)`)
+    db.run(sql`DELETE FROM memory_rollout_summary WHERE session_id = ${sessionID}
+      OR session_id IN (SELECT parent_id FROM session WHERE id = ${sessionID} AND kind = 'orchestrator')`)
+  }
+
   function latestMessageActivity(sessionID: string | SQLWrapper, companionSessionID?: SQL) {
     if (!companionSessionID) {
       return sql`(SELECT MAX(${MessageTable.time_updated}) FROM ${MessageTable}
@@ -976,7 +991,12 @@ export namespace SessionRolloutMemory {
       eq(table.session_id, candidate.sessionID),
       eq(table.lease_id, leaseID),
     )
-    const active = (now: number) => and(owned, gt(table.lease_expires_at, now), sessionNotDeletedSql(table.session_id))
+    const companion = candidate.kind === "root" ? latestOrchestratorSessionSql(candidate.sessionID, candidate.projectID) : undefined
+    const active = (now: number) => and(
+      owned, gt(table.lease_expires_at, now), sessionNotDeletedSql(table.session_id),
+      sql`${latestMessageActivity(candidate.sessionID, companion)} = ${candidate.latestActivityAt}`,
+      companion ? sql`${companion} IS ${candidate.orchestratorSessionID}` : undefined,
+    )
     const released = { lease_id: null, lease_expires_at: null }
     const release = () => Database.immediateTransaction(db => db.update(table).set(released).where(owned).run())
 
@@ -1021,7 +1041,6 @@ export namespace SessionRolloutMemory {
       const scope = candidate.taskID ? { taskID: candidate.taskID } : { sessionID: candidate.sessionID }
       const config = await EffectiveConfig.effective(scope)
       if (config.experimental?.memory?.enabled === false || config.experimental?.memory?.rollout_extraction === false) {
-        release()
         return { outcome: "skipped", hasGlobalSignals: false }
       }
 
@@ -1229,7 +1248,6 @@ export namespace SessionRolloutMemory {
       return { outcome: "ready", hasGlobalSignals: safeGlobalSignals.length > 0 }
     } catch (error) {
       if (abort?.aborted) {
-        release()
         throw error
       }
       const message = error instanceof Error ? error.message : String(error)
@@ -1240,6 +1258,9 @@ export namespace SessionRolloutMemory {
         error: message,
       })
       return result
+    } finally {
+      // A lost source version must release the exact claim immediately.
+      release()
     }
   }
 

@@ -1,4 +1,6 @@
 import path from "path"
+import { provideInitializedProjectExecution } from "../project/independent-project-owner"
+import { Filesystem } from "@/util/filesystem"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import { materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
@@ -339,8 +341,15 @@ export namespace SessionShell {
   })
   export type ShellInput = z.infer<typeof ShellInput>
   export async function shell(input: ShellInput) {
-    const { resolveSessionMessageIdentity, resolveSessionMessageModel } = await import("./message-identity")
     const session = await Session.get(input.sessionID)
+    return SessionContext.provide(session, () => provideInitializedProjectExecution({
+      directory: session.directory,
+      fn: () => executeShell(input, session),
+    }))
+  }
+
+  async function executeShell(input: ShellInput, session: Session.Info) {
+    const { resolveSessionMessageIdentity, resolveSessionMessageModel } = await import("./message-identity")
     const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
     const config = await layers.effective()
     const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
@@ -349,6 +358,15 @@ export namespace SessionShell {
       identity.runtimeContract,
       "session shell",
     )
+    const executionAuthority = await resolveSessionExecutionAuthority({
+      sessionID: input.sessionID,
+      projectID: Instance.project.id,
+      expected: runtimeExecutionOwner(identity.runtimeContract?.identity),
+    })
+    if (Filesystem.normalizeForCompare(executionAuthority.directory) !== Filesystem.normalizeForCompare(Instance.directory) ||
+        Filesystem.normalizeForCompare(session.directory) !== Filesystem.normalizeForCompare(Instance.directory)) {
+      throw new Error(`Session ${input.sessionID} execution directory differs from its Project context`)
+    }
     const abort = await startExclusive(input.sessionID, session.directory)
     if (!abort) {
       throw new Session.BusyError(input.sessionID)
@@ -529,11 +547,6 @@ export namespace SessionShell {
           ),
         }
         executionAbort.throwIfAborted()
-        const executionAuthority = await resolveSessionExecutionAuthority({
-          sessionID: input.sessionID,
-          projectID: Instance.project.id,
-          expected: runtimeExecutionOwner(identity.runtimeContract?.identity),
-        })
         let processProgressMetadata: Record<string, unknown> = {}
         const progress = new ToolLiveMetadataSink<Record<string, unknown>>(async (metadata) => {
           await Session.appendToolProgress({

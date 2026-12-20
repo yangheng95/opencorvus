@@ -4031,6 +4031,9 @@
             "$ref": "#/components/schemas/Event.mcp.tools.changed"
           },
           {
+            "$ref": "#/components/schemas/Event.message.attempt.cleanup"
+          },
+          {
             "$ref": "#/components/schemas/Event.message.created"
           },
           {
@@ -5539,6 +5542,55 @@
           },
           "type": {
             "const": "mcp.tools.changed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.message.attempt.cleanup": {
+        "properties": {
+          "properties": {
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "disposition": {
+                "enum": [
+                  "retained",
+                  "revoked"
+                ],
+                "type": "string"
+              },
+              "messageID": {
+                "type": "string"
+              },
+              "partIDs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionID",
+              "messageID",
+              "attempt",
+              "disposition",
+              "partIDs"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "message.attempt.cleanup",
             "type": "string"
           }
         },
@@ -11376,6 +11428,140 @@
       },
       "HarnessLiveEvent": {
         "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "messageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "partID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "partType": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "part_removed",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "messageID",
+              "partID",
+              "partType",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "disposition": {
+                "enum": [
+                  "retained",
+                  "revoked"
+                ],
+                "type": "string"
+              },
+              "messageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "partIDs": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "attempt_cleanup",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "messageID",
+              "attempt",
+              "disposition",
+              "partIDs",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "const": "capacity",
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "resync_required",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "reason",
+              "timestamp"
+            ],
+            "type": "object"
+          },
           {
             "additionalProperties": false,
             "properties": {

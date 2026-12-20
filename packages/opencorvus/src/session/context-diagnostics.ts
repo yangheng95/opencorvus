@@ -64,7 +64,6 @@ export const ContextCategoryKeySchema = z.enum([
   "subagent",
 ])
 
-export type ContextCategoryKey = z.infer<typeof ContextCategoryKeySchema>
 
 const ContextCategoryBreakdownSchema = z.object({
   key: ContextCategoryKeySchema,
@@ -239,7 +238,6 @@ export type ActiveToolContextBreakdown = z.infer<typeof ActiveToolContextBreakdo
 export type SubagentContextStatus = z.infer<typeof SubagentContextStatusSchema>
 export type SubagentContextBreakdown = z.infer<typeof SubagentContextBreakdownSchema>
 export type SessionContextComposition = z.infer<typeof SessionContextCompositionSchema>
-export type LatestStepThroughput = z.infer<typeof LatestStepThroughputSchema>
 export type SessionContextDiagnosticsReport = z.infer<typeof SessionContextDiagnosticsReportSchema>
 
 export interface SubagentContextSeed {

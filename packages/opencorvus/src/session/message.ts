@@ -986,6 +986,13 @@ export namespace Message {
       }),
       { tier: 3 },
     ),
+    AttemptCleanup: BusEvent.define(
+      "message.attempt.cleanup",
+      z.object({
+        sessionID: z.string(), messageID: z.string(), attempt: z.number().int().positive(),
+        disposition: z.enum(["retained", "revoked"]), partIDs: z.array(z.string()),
+      }),
+    ),
     PartRemoved: BusEvent.define(
       "message.part.removed",
       z.object({

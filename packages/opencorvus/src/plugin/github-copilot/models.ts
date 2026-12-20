@@ -209,7 +209,7 @@ function usable(item: Item): item is SelectableItem {
   )
 }
 
-export async function get(
+async function get(
   baseURL: string,
   headers: HeadersInit = {},
   existing: Record<string, Model> = {},
