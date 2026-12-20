@@ -1,5 +1,7 @@
+import { PollFailure, PollRetry } from "./poll-retry"
+import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { abortableSleep, base, deadline } from "./http"
+import { base, deadline } from "./http"
 
 type SyncResponse = {
   next_batch?: string
@@ -29,6 +31,7 @@ type UploadResponse = {
 }
 
 export class MatrixAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "matrix"
   readonly durableIngress = true
   private handler?: MessageHandler
@@ -101,8 +104,8 @@ export class MatrixAdapter implements ChannelAdapter {
     if (loop) await loop.catch(() => undefined)
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.send(channel, {
+  async sendMessage(channel: string, thread: string, text: string) {
+    const result = await this.send(channel, {
       msgtype: "m.text",
       body: text,
       "m.relates_to": thread
@@ -113,6 +116,7 @@ export class MatrixAdapter implements ChannelAdapter {
           }
         : undefined,
     })
+    return providerReceipt(result.event_id)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -125,13 +129,7 @@ export class MatrixAdapter implements ChannelAdapter {
     return String(id)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const uploaded = await fetch(
       `${this.homeserver}/_matrix/media/v3/upload?filename=${encodeURIComponent(filename)}`,
       {
@@ -144,11 +142,12 @@ export class MatrixAdapter implements ChannelAdapter {
         signal: deadline(30_000, this.lifetime),
       },
     )
-    if (!uploaded.ok) throw new Error(`Matrix upload failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok)
+      throw new DeliveryRejectedError(`Matrix upload failed: ${uploaded.status} ${await uploaded.text()}`)
     const data = (await uploaded.json()) as UploadResponse
     if (!data.content_uri) throw new Error("Matrix upload failed: missing content_uri")
 
-    await this.send(channel, {
+    const result = await this.send(channel, {
       msgtype: "m.image",
       body: title ?? filename,
       url: data.content_uri,
@@ -163,6 +162,7 @@ export class MatrixAdapter implements ChannelAdapter {
           }
         : undefined,
     })
+    return providerReceipt(result.event_id)
   }
 
   private async send(channel: string, payload: Record<string, unknown>) {
@@ -179,11 +179,12 @@ export class MatrixAdapter implements ChannelAdapter {
         signal: deadline(30_000, this.lifetime),
       },
     )
-    if (!res.ok) throw new Error(`Matrix send failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Matrix send")
     return (await res.json()) as { event_id?: string }
   }
 
   private async syncLoop(stopSignal: AbortSignal) {
+    const retry = new PollRetry(stopSignal)
     while (this.running && !stopSignal.aborted) {
       const params = new URLSearchParams()
       params.set("timeout", "25000")
@@ -201,18 +202,17 @@ export class MatrixAdapter implements ChannelAdapter {
         break
       }
       if (!res || !res.ok) {
-        await res?.body?.cancel?.().catch(() => undefined)
-        await abortableSleep(1000, stopSignal)
+        await retry.wait(res ? new PollFailure(res) : undefined)
         continue
       }
 
       const data = (await res.json().catch(() => undefined)) as SyncResponse | undefined
       if (!data) {
-        await abortableSleep(1000, stopSignal)
+        await retry.wait()
         continue
       }
       if (!this.handler) {
-        await abortableSleep(1000, stopSignal)
+        await retry.wait()
         continue
       }
       const admissions: Promise<void>[] = []
@@ -230,18 +230,24 @@ export class MatrixAdapter implements ChannelAdapter {
           if (!text) continue
           const relates = event.content?.["m.relates_to"] as
             | {
+                rel_type?: string
+                event_id?: string
                 "m.in_reply_to"?: {
                   event_id?: string
                 }
               }
             | undefined
-          const thread = relates?.["m.in_reply_to"]?.event_id ?? event.event_id
+          const thread =
+            (relates?.rel_type === "m.thread" ? relates.event_id : undefined) ??
+            relates?.["m.in_reply_to"]?.event_id ??
+            event.event_id
           admissions.push(
             this.handler({
               id: event.event_id,
               platform: this.platform,
               channel,
               thread,
+              replyTo: event.event_id,
               user: event.sender,
               text,
             }),
@@ -251,9 +257,10 @@ export class MatrixAdapter implements ChannelAdapter {
       const results = await Promise.allSettled(admissions)
       if (!this.running || stopSignal.aborted) break
       if (results.some((item) => item.status === "rejected")) {
-        await abortableSleep(1000, stopSignal)
+        await retry.wait()
         continue
       }
+      retry.reset()
       this.since = data.next_batch ?? this.since
     }
   }

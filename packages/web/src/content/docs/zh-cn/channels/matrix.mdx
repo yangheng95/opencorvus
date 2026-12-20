@@ -16,11 +16,20 @@ export MATRIX_ACCESS_TOKEN=syt_...
 export MATRIX_SINCE_TOKEN=          # 可选，断点续传的 sync token
 ```
 
-## Thread 语义
+## 启动与会话
 
-Matrix 的 `event_id` + `rel_type: m.thread` 作为 thread key；普通消息以 `room_id` 代替。
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+房间内的原生 `m.thread` 关系指定话题根，其他消息使用回复目标事件或当前事件 ID。 回复机器人时，已确认的提供方消息回执将回复关联到原会话，实际发送仍指向当前消息。
+
+接收文本。发送文本和上传的图片。
 
 ## 故障排查
 
 - **401 Unrecognised token**：access token 失效，重新登录获取。
-- **消息丢失**：`MATRIX_SINCE_TOKEN` 持久化未写入；重启后从最新 sync 开始，中间消息会丢。

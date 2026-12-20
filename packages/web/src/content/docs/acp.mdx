@@ -19,12 +19,12 @@ Source: `packages/opencorvus/src/cli/cmd/acp.ts`
 
 On startup:
 
-1. Internal `opencorvus serve` on a random port
-2. Creates an `@opencorvus-ai/sdk` client against that internal server
+1. Prepare the HTTP listener using the network configuration. The default is `127.0.0.1:7878`. Use `--port` to change it.
+2. Create an `@opencorvus-ai/sdk` client connected to that listener.
 3. Opens a JSON-RPC channel over **stdin/stdout** via `ndJsonStream` from `@agentclientprotocol/sdk`
 4. Instantiates `ACP.Agent`, waits for client messages
 
-Transport: **newline-delimited JSON over stdio** — no external TCP port (`src/cli/cmd/acp.ts`).
+The editor exchanges newline-delimited JSON over standard input and output. The internal client uses the HTTP listener, so check that the configured port is available.
 
 ## Connecting Zed
 

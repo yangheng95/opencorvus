@@ -19,12 +19,12 @@ OPENCORVUS_ENABLE_QUESTION_TOOL=1 opencorvus acp   # 启用 QuestionTool
 
 启动行为：
 
-1. 随机端口启内部 `opencorvus serve`（HTTP REST）
-2. 创建 `@opencorvus-ai/sdk` 客户端连接内部服务
+1. 按网络配置准备 HTTP 监听地址，默认使用 `127.0.0.1:7878`，可通过 `--port` 修改。
+2. 创建 `@opencorvus-ai/sdk` 客户端，连接已准备的监听地址。
 3. 通过 `@agentclientprotocol/sdk` 的 `ndJsonStream` 在 **stdin/stdout** 建立 JSON-RPC 通道
 4. 实例化 `ACP.Agent`，等待客户端连接
 
-传输层：**newline-delimited JSON (ndjson) over stdio**，客户端与 `opencorvus` 进程通过标准输入输出通信，不暴露外部端口（`src/cli/cmd/acp.ts`）。
+编辑器通过标准输入输出传输换行分隔的 JSON。HTTP 监听端口供内部客户端使用，启动前请确认端口可用。
 
 ## Zed 编辑器连接
 

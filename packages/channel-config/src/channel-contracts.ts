@@ -72,6 +72,11 @@ type Spec = {
   fields: readonly ChannelField[]
 }
 
+export function channelDocsUrl(id: ChannelName, locale: string) {
+  const prefix = locale.toLowerCase() === "zh-cn" ? "/zh-cn" : ""
+  return `https://opencorvus.com${prefix}/channels/${id}/`
+}
+
 export function define(
   input: Omit<Spec, "schemaName" | "docsUrl" | "implementation"> &
     Partial<Pick<Spec, "schemaName" | "docsUrl" | "implementation">>,
@@ -79,9 +84,11 @@ export function define(
   return {
     ...input,
     schemaName: input.schemaName ?? input.name.replace(/[^A-Za-z0-9]/g, ""),
-    docsUrl: input.docsUrl ?? (input.implementation?.kind === "planned"
-      ? `https://docs.openclaw.ai/channels/${input.id}`
-      : `https://opencorvus.ai/docs/channels/${input.id}/`),
+    docsUrl:
+      input.docsUrl ??
+      (input.implementation?.kind === "planned"
+        ? `https://docs.openclaw.ai/channels/${input.id}`
+        : channelDocsUrl(input.id, "en")),
     implementation: input.implementation ?? { kind: "native" },
   }
 }

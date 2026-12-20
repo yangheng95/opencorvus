@@ -15,6 +15,14 @@ export class SessionCoordinator<TSession extends { sessionId: string }> {
         if (previousKeys.size === 0) this.sessionIndex.delete(previous.sessionId)
       }
     }
+    if (!previous && this.sessions.size >= 512) {
+      const oldest = this.sessions.keys().next().value!
+      const id = this.sessions.get(oldest)!.sessionId
+      this.sessions.delete(oldest)
+      const index = this.sessionIndex.get(id)!
+      index.delete(oldest)
+      if (!index.size) this.sessionIndex.delete(id)
+    }
     this.sessions.set(threadKey, session)
     const keys = this.sessionIndex.get(session.sessionId) ?? new Set<string>()
     keys.add(threadKey)

@@ -1,3 +1,5 @@
+import { homedir } from "node:os"
+import { resolveOpenCorvusRuntimePaths } from "@opencorvus-ai/util/runtime-paths"
 import { ChannelRuntime } from "./core"
 import { registerAdapters, ADAPTER_HINT } from "./registry"
 import { SlackAdapter } from "./adapters/slack"
@@ -43,31 +45,41 @@ export type ChannelBootstrap = {
   /** Adapter names this environment actually configured. */
   adapterNames: string[]
   /** Configuration problems that did not prevent the runtime from starting. */
+  diagnostics: ReturnType<typeof registerAdapters>["diagnostics"]
   warnings: string[]
   /** The DashScope runtime this environment resolved, if any. */
   dashscope: { key?: string; baseURL?: string }
 }
 
 export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Promise<ChannelBootstrap> {
-  const env = input.env
+  const env = Object.freeze({ ...input.env })
   const say = input.onDiagnostic ?? (() => {})
 
-  const dashscope = await applyDashscopeRuntime()
+  const paths = resolveOpenCorvusRuntimePaths({
+    env: env as NodeJS.ProcessEnv,
+    platform: process.platform,
+    home: homedir(),
+  })
+  const dashscope = await applyDashscopeRuntime(paths.data)
   const serverUrl = env.OPENCORVUS_CHANNEL_SERVER_URL?.trim()
   if (serverUrl) say("Attaching to existing OpenCorvus server")
 
   const runtime = new ChannelRuntime({
     baseUrl: serverUrl,
+    dataDirectory: paths.data,
     onDiagnostic: input.onDiagnostic,
     username: env.OPENCORVUS_SERVER_USERNAME,
     password: env.OPENCORVUS_SERVER_PASSWORD,
     directory: env.OPENCORVUS_PROJECT_DIR?.trim(),
-    channelProtocol: env.OPENCORVUS_CHANNEL_PROTOCOL === "1",
+    mirrorStdout: env.OPENCORVUS_MIRROR_STDOUT === "1",
+    mirrorChannel: env.SLACK_CHANNEL_ID?.trim(),
+    visionDiffThreshold: Number(env.OPENCORVUS_MONITOR_DIFF_THRESHOLD) || 2,
+    debugToolInput: env.OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT,
     sharedMode: env.OPENCORVUS_SHARED_SESSION_MODE === "1",
     sharedFile: env.OPENCORVUS_SHARED_SESSION_FILE,
   })
 
-  const sttPipeline = await createConfiguredSTT(env)
+  const sttPipeline = await createConfiguredSTT(env, paths.temporary)
   if (sttPipeline) {
     runtime.setSTT(sttPipeline)
     say(`STT provider: ${env.STT_PROVIDER}`)
@@ -111,6 +123,7 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
   return {
     runtime,
     adapterNames: adapters.names,
+    diagnostics: adapters.diagnostics,
     warnings: adapters.warns,
     dashscope: { key: dashscope.key, baseURL: dashscope.baseURL },
   }

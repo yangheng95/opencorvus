@@ -1,9 +1,9 @@
-export type AutomationBenchmarkReference = {
+type AutomationBenchmarkReference = {
   readonly model: string
   readonly strictPassRate: number
 }
 
-export type AutomationBenchmarkFacts = {
+type AutomationBenchmarkFacts = {
   readonly benchmark: "AutomationBench"
   readonly system: "OpenCorvus Mission Base"
   readonly model: "openai/gpt-5.6-luna"

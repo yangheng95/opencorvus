@@ -25,9 +25,19 @@ export WECOM_WEBHOOK_PORT=16672
 export WECOM_WEBHOOK_PATH=/wecom
 ```
 
-## Thread 语义
+## 启动与会话
 
-企业微信没有显式 thread；thread key = `FromUserName + AgentID`。
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+使用 `FromUserName` 确定目标，以每条入站消息的 `MsgId` 标识独立话题。
+
+接收文本。发送文本和上传的图片。
 
 ## 故障排查
 

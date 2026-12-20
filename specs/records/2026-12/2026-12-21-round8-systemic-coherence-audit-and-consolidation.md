@@ -95,7 +95,7 @@
 
 （各波次完成并经主代理沙箱外独立复核、Cargo/Bun 契约测试及双语实页视觉复核后逐项回填提交哈希与实测证据。）
 
-### Wave 40 验收记录（2026-12-21）
+### Wave 40 验收记录（2026-12-21，提交 `053860178`）
 
 - **交付范围（82 文件：修改 38 个含根 `install`、Windows 进程监督器 `windows/{job,supervise,transfer,tests}.rs`、TS 监督器与恢复 `shell/process-supervisor/{child-handle,errors,posix-spawn,windows-recovery,windows-spawn}.ts`、`cli/server-runtime.ts`、桌面 Rust 壳 `src-tauri/src/{commands,contracts,lifecycle,occurrence,process_http,settings,update}.rs`、Overlay `services/{connection,desktop-update,overlay-settings-storage,tauri-transport}.ts` 与 `store/settings.ts`、`transport-protocol/src/native-commands.ts`、`util/src/{durable-publication,process}.ts`、`sdk/js/{src/index,src/expert-squad-authoring,script/generation-transaction}.ts`、`script/{desktop-update-manifest,package-binary-matrix,settle-desktop-update-channel}.ts` 及对应回归测试；新增 40 个含 `supervisor/` 9 模块、`process/` 10 模块、`native/` 10 模块、`expert-squad/` 6 模块与 5 份新增契约测试及夹具；删除 `packages/overlay/src-tauri/src/supervisor.rs`；同步本方案及 2 份 `specs/` 索引）**：
   - **2 项 P0 根因根治**：Windows 进程转移（`R8Y-P0-01`）改为先完成物理 Job 所有权释放再原子发布 `transfer-receipt.json` `committed` 回执，释放失败即在提交前收敛并清理原 Job；SDK 生成事务恢复（`R8Y-P0-02`）先全量校验所有 `existed: true` 备份可读后再执行事务还原，绝不在备份缺失时销毁目标并伪签 `rolled_back`。
@@ -104,3 +104,13 @@
   - **原生 Rust 全部实跑全绿**：`packages/opencorvus/native/process-supervisor` **11/11 通过**（含沙箱外实跑低完整性内核沙箱测试与 3/3 移交专项测试）并完成调试版重编；`packages/overlay/src-tauri` 默认特性 **99/99 通过**、`--no-default-features` **99/99 通过**（使用隔离嵌入产物目录与运行根目录）。
   - **脚本与多包非 UI 回归全绿**：`bash -n install` 通过；安装与更新脚本 4 套件 **28/28 通过**；`util`、`transport-protocol`、`sdk/js` 三包 `typecheck` 全 0 诊断；`packages/util` **228 通过**、`packages/transport-protocol` **99/99**、`packages/sdk/js` **239/239**（1,121 断言）、`packages/overlay` `--conditions=browser` `wave40-native-settings-update` **3/3**、`packages/opencorvus` `--isolate` 3 套件（`wave28` + `wave40` + `installation-upgrade-verification`）**18/18**（主代理独立复核并修复 `wave40-process-supervisor-recovery.test.ts` 在隔离临时根下 `mkdir(Global.Path.temporary)` 前置创建）。
   - **平台边界说明**：实际 Bash 3.2、macOS/Linux/WSL 跨平台实机安装及真实端到端签名更新安装留待对应平台 CI/实机验证。
+
+### Wave 41 验收记录（2026-12-21）
+
+- **交付范围（203 文件：修改 158 个、新增 38 个、删除 6 个 + 同步本方案；覆盖 `packages/channel-runtime/`、`packages/channel-config/`、`packages/opencorvus/src/channel/`、`packages/opencorvus/src/storage/`（OCV2 v24 `channel-delivery-v24.ts`）、`packages/opencorvus/src/server/routes/channel.ts`、`openapi.json`（仅增 `/channel/delivery`）、`packages/sdk/js/src/gen/`、`packages/overlay/src/components/settings/ChannelsPanel.tsx`、`packages/web/` 全量源码/双语文档/数据与 `script/generate-website-download-manifest.ts` 等）**：
+  - **10 项 P1 + 30 项 P2 + 4 份超千行手写文件拆解全量落地**：建立 OCV2 v24 持久渠道出站交付义务表与 `/channel/delivery` 状态机（基于入站轮次与分片序号去重与断流恢复）；收敛 `EngineChannelBindingTable` 为唯一绑定权威；共享会话用户镜像读取持久化消息包杜绝事件序丢文本；统一渠道协议与直连会话交互语义；Gemini 语音转写校验流终态（`IncompleteTranscriptionError`）；按渠道隔离配置投影；统一 `PollRetry` 抖动退避、移除丁丁未用 `appSecret`、分离会话根与回复目标、有界会话反查表（512）、统一媒体能力与单源分片、修复 Mattermost 空 `root_id` 与 Overlay 渠道规范文档路由；锁定 `generate-website-download-manifest.ts` 分派版本；全量校准中英双语渠道/`server`/`acp`/博客/LSP 文档与侧栏；修复 `LocaleBoot` 查询/锚点保留、404 切语、数字/单位本地化、注册表接口与 SQLite 索引单查、画廊嵌套标签键盘合同、抽屉焦点隔离、`OcChangelog` `--oc-color-bg-surface-3`、剪贴板失败提示；清除 `/s/` 死分支与废旧 `app.lander.*` 键；无环拆解 `SquadDetailPage.astro` 与 `public-market-zh` 等超千行模块。
+- **主代理沙箱外独立复核与验证证据**：
+  - **数据库迁移与全仓契约全绿**：`check:database-migrations`（OCV2 目标版本 **24**）、`api:routes-check`（58 路由文件 / 14 流）、`docs:check`（471 操作 / 28 分组）、`check:sdk-imports`、`check:control-lease-owners`（21 所有者 / 23 站点）、`check:package-topology`（10 包）**全通过**；`channel-config`/`channel-runtime`/`sdk/js`/`overlay` 4 包 `typecheck` 全 0 诊断。
+  - **多包隔离单测全绿**：`packages/channel-config` **9/9**、`packages/channel-runtime --isolate`（绑定最新调试版 `opencorvus-process-supervisor.exe`）**196/196**（620 断言）、`packages/web` **35/35**（549 断言）、`script/` 2 套件 **32/32**（258 断言）、`packages/opencorvus --isolate` 3 套件（`wave41-channel-delivery` + `channel-ingress-fact-storage` + `storage/schema-migration`）**35/35**。
+  - **官网构建与有头可见双语视觉复核全绿**：`astro check` + `astro build`（376 页 + Pagefind + Sitemap）成功；通过 Node.js 启动有头可见 Chromium（`headless: false`，`1440×900`）连接实跑预览服务器逐页复核并人工审阅 12 份双语截图（`/`、`/zh-cn/`、`/changelog/`、`/zh-cn/changelog/`、`/market/`、`/zh-cn/market/`、`/market/builtin/academic-paper-review/`、`/zh-cn/market/builtin/academic-paper-review/`、`/channels/slack/`、`/zh-cn/channels/slack/`、`/lsp/`、`/zh-cn/lsp/`），验证 `ERRORS=0`、拆解后的 `SquadDetailPage` 双语完整呈现且 `--oc-color-bg-surface-3` 实算为 `#0f172a08`。
+  - **诚实未覆盖说明**：2 张英文 Meridian 量化工作台实景画廊截图尚无现成真实英文实拍素材，本波未伪造替代，留待真实英文环境录制后补齐。

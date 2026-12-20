@@ -25,7 +25,6 @@ Bot Token Scopes（最小集）：
 | `chat:write.public`               | 在未加入的频道回复（可选） |
 | `files:write`                     | 上传截图 / 附件            |
 | `im:history` / `channels:history` | 读取 DM / 频道消息         |
-| `reactions:write`                 | Ack emoji（可选）          |
 
 App-Level Token Scope：
 
@@ -52,16 +51,13 @@ export SLACK_SIGNING_SECRET=...       # Signing Secret（Socket Mode 下可选�
 
 ### 5. 启动
 
-启动唯一 channel runtime：
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
 
 ```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
 bun run --cwd packages/channel-runtime dev
 ```
-
-会同时启动所有配置了 env 的 channel。
-
-托管产品路径中，在 OpenCorvus 配置 Slack 后启动 `opencorvus serve`；
-project bootstrap 会通过托管 channel-runtime supervisor 启动同一个适配器。
 
 ## Token 模型
 
@@ -73,58 +69,11 @@ project bootstrap 会通过托管 channel-runtime supervisor 启动同一个适�
 | App Token      | `xapp-` | 建立 Socket Mode WebSocket                   |
 | Signing Secret | 无前缀  | 验证 HTTP webhook 签名（Socket Mode 下不用） |
 
-## 消息流
+## 消息与权限
 
-```
-用户在 Slack 频道/DM 发消息
-  ↓ Socket Mode WebSocket
-SlackAdapter.app.message()                [packages/channel-runtime/src/adapters/slack.ts]
-  ↓
-过滤：忽略 bot_id、非支持 subtype、去重
-  ↓ IncomingMessage { platform: "slack", channel: C..., thread_ts: 123.456 }
-ChannelRuntime.handleMessage()            [packages/channel-runtime/src/core.ts]
-  ↓
-SessionCoordinator.get("slack:C...:123")
-  ↓  新 thread → 新 session；同 thread → 复用
-client.session.prompt(sessionId, message)
-```
+接收文本和音频分享。配置 `STT_PROVIDER` 后，语音转写结果随消息提交。机器人发送文本和上传的图片。频道与 `thread_ts` 共同确定话题，首条消息使用自己的 `ts`。任务创建时保存的话题绑定决定后续通知的接收方。
 
-Thread 语义：Slack 的 `thread_ts` 唯一标识一条对话；同 thread 内的后续消息会作为 **follow-up** 注入同一任务循环。
-
-## 回复流
-
-```
-OpenCorvus 后端 SSE 推事件
-  ↓
-handleEvent(event)                        [packages/channel-runtime/src/core.ts]
-  ↓
-message.updated    → 文本缓冲 → safeSend()
-assistant completed → 结算当前直接 prompt 请求
-part.updated(image) → uploadImage() 调 files.uploadV2
-permission.asked   → 若开启自动回复则直接 reply；否则 @ 用户等人工
-```
-
-回帖时：所有回复都会带上原 `thread_ts`，保持在同一 thread 内。
-
-## 权限交互
-
-在 Slack 里审批权限：
-
-```
-允许一次：  allow  / 同意 / yes
-始终允许：  always / allow always
-拒绝：      reject / no / 拒绝
-```
-
-关键字识别由 channel-runtime 在通用层处理（不是 Slack 特有）。
-
-## Ack 反应
-
-Slack 适配器会在接收到消息后立刻给原消息加一个 emoji 反应作为"已收到"的回执（避免用户以为消息没送达）。可通过 config 关闭。
-
-## 语音消息
-
-Slack 的 `file_share` 子类型（语音消息）会被下载并走已配置的 STT pipeline（`STT_PROVIDER` 指定的单一提供者），转写文本后当作普通消息处理。
+在原话题内回复待处理的问题或权限请求。单次允许用 `allow`，在项目内对相同范围持续允许用 `always`，拒绝用 `reject`。具体选择受本次权限请求约束。单选问题直接回复选项值。多选或多题使用二维数组，例如 `[["first"],["second","third"]]`。渠道入口记录结果后，运行时按分片发送回复，已确认的分片在重试时保留。
 
 ## 故障排查
 
@@ -136,6 +85,3 @@ Slack 的 `file_share` 子类型（语音消息）会被下载并走已配置的
 
 **问题**：同一消息被处理两次
 **检查**：去重事实由 OpenCorvus channel ingress 的稳定消息 ID 持久化；若看到重复，检查是否有两个托管或独立 channel-runtime owner 使用了同一组 Slack app 凭据。
-
-**问题**：权限审批消息无人回复
-**检查**：默认权限模式是 `Full access`。如果项目显式选择了 `Ask me`，请从操作员界面审批，或把项目切换为 `Full access`。

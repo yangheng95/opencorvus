@@ -1,10 +1,8 @@
 import type { PublicLocale } from "./public-market"
 
-export type SiteLocale = PublicLocale
+type LandingCta = { readonly label: string; readonly href: string; readonly variant: "primary" | "secondary" }
 
-export type LandingCta = { readonly label: string; readonly href: string; readonly variant: "primary" | "secondary" }
-
-export type LandingVideoChapter = {
+type LandingVideoChapter = {
   readonly time: string
   readonly seconds: number
   readonly label: string

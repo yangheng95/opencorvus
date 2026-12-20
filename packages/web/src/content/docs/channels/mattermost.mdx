@@ -20,9 +20,19 @@ export MATTERMOST_WEBHOOK_PORT=16671
 export MATTERMOST_WEBHOOK_PATH=/mattermost
 ```
 
-## Thread semantics
+## Startup and conversation identity
 
-Mattermost `root_id` is thread key (the root message ID of a thread).
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+Within a channel a nonempty `root_id` identifies the root. A top-level post uses `post_id`.
+
+Receives text. Sends text and uploaded images.
 
 ## Troubleshooting
 

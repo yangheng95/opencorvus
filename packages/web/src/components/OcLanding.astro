@@ -26,7 +26,7 @@ const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downlo
   eager: true,
   import: "default",
 })
-const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHistory[0]!.version)
+const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHistory[0]!.version, import.meta.env.SELECTED_DOWNLOAD_VERSION)
 const video = copy.hero.video
 ---
 
@@ -115,7 +115,7 @@ const video = copy.hero.video
                                     <span>{asset.architecture} · {asset.format} · {downloads.version}</span>
                                     <span class="oc-download-file">{asset.fileName}</span>
                                   </span>
-                                  <span class="oc-download-size">{formatBytes(asset.bytes)}</span>
+                                  <span class="oc-download-size">{formatBytes(asset.bytes,locale)}</span>
                                 </a>
                               </li>
                             ))}

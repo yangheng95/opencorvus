@@ -7,6 +7,7 @@ import type { ChannelAdapter, MessageHandler } from "../src/adapter"
 import type { AudioSource, STTResult } from "../src/stt/types"
 
 class FakeAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "fake"
   sent: Array<{ channel: string; thread: string; text: string }> = []
   handler?: MessageHandler

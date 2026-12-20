@@ -3,7 +3,7 @@ title: Channel 总览
 description: OpenCorvus 原生适配器与明确标记为 planned 的 provider 接入层。
 ---
 
-`packages/channel-runtime/` 把外部平台统一映射为 `platform : channel : thread`。每个 thread 对应一个 OpenCorvus session，后续回复继续使用同一任务上下文。
+渠道运行时使用平台、目标和会话根定位话题。只有持久化的任务绑定决定任务通知发往哪里。
 
 ## 已支持的 Channel
 
@@ -48,32 +48,17 @@ description: OpenCorvus 原生适配器与明确标记为 planned 的 provider �
 | Zalo           | [OpenClaw](https://docs.openclaw.ai/channels/zalo)                                  | `@openclaw/zalo`           |
 | Zalo Personal  | [OpenClaw](https://docs.openclaw.ai/channels/zalouser)                              | `@openclaw/zalouser`       |
 
-## 运行 channel-runtime
+## 启动与会话
+
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
 
 ```bash
-cd packages/channel-runtime
-cp .env.example .env
-bun run dev
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
 ```
 
-`registerAdapters()` 只启动已配置的原生 channel，并跳过 planned 条目。
-
-## 消息流
-
-```text
-平台 gateway
-  -> ChannelAdapter.onMessage(IncomingMessage)
-  -> ChannelRuntime.handleMessage()
-  -> 创建或复用 session
-  -> client.session.prompt()
-  -> 返回精确 assistant 响应
-
-OpenCorvus 事件流
-  -> ChannelRuntime.handleEvent()
-  -> 平台插件自己的 sendText/sendMedia
-```
-
-Session、channel link、权限、附件和模型执行仍由 OpenCorvus 统一负责。
+外部消息通过 `client.channel.message()` 进入项目。后端持久化接收轮次，处理待答交互或交给控制会话。运行时在启动和重连后核对待发分片，按提供方回执确认交付。
 
 ## 新增 Channel
 

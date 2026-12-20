@@ -10,7 +10,6 @@ let spawnGate: { entered: () => void; release: Promise<void> } | undefined
 let throwOnNext = false
 let spawnedClient: ReturnType<typeof stubClient>
 let clientInputs: unknown[] = []
-let promptInputs: unknown[] = []
 let channelInputs: unknown[] = []
 let observeChannelInput: ((input: unknown) => void) | undefined
 let serverCloseCount = 0
@@ -54,6 +53,7 @@ function stubClient() {
   return {
     auth: { set: async () => ({ data: {}, error: undefined }) },
     channel: {
+      delivery: async () => ({ data: { status: "page", parts: [] } }),
       message: async (input: unknown) => {
         channelInputs.push(input)
         observeChannelInput?.(input)
@@ -62,15 +62,6 @@ function stubClient() {
     },
     global: { event: async () => ({ stream: emptyStream() }) },
     permission: { reply: async () => ({ data: {}, error: undefined }) },
-    session: {
-      create: async () => ({ data: { id: "session_mock" }, error: undefined }),
-      get: async () => ({ data: undefined, error: undefined }),
-      message: async () => ({ data: { parts: [] }, error: undefined }),
-      prompt: async (input: unknown) => {
-        promptInputs.push(input)
-        return { data: { taskID: "task_mock" }, error: undefined }
-      },
-    },
   }
 }
 
@@ -95,7 +86,6 @@ describe("ChannelRuntime.start idempotency (audit W2-V14)", () => {
     createCount = 0
     throwOnNext = false
     clientInputs = []
-    promptInputs = []
     channelInputs = []
     observeChannelInput = undefined
     serverCloseCount = 0
@@ -107,11 +97,11 @@ describe("ChannelRuntime.start idempotency (audit W2-V14)", () => {
     const release = Promise.withResolvers<void>()
     spawnGate = { entered: entered.resolve, release: release.promise }
     try {
-      const starting = runtime.start().catch(error => error)
+      const starting = runtime.start().catch((error) => error)
       await entered.promise
       const stopped = Promise.all([runtime.stop(), runtime.stop()])
       release.resolve()
-      expect(await starting).toMatchObject({message:"Channel runtime stopped"})
+      expect(await starting).toMatchObject({ message: "Channel runtime stopped" })
       await stopped
       expect({ createCount, serverCloseCount }).toEqual({ createCount: 1, serverCloseCount: 1 })
     } finally {
@@ -188,9 +178,14 @@ describe("ChannelRuntime.start idempotency (audit W2-V14)", () => {
 
     await rt.start()
 
-    expect(clientInputs).toEqual([{
-      baseUrl: "http://127.0.0.1:7878", directory: "D:/repo/from-env", username: undefined, password: undefined,
-    }])
+    expect(clientInputs).toEqual([
+      {
+        baseUrl: "http://127.0.0.1:7878",
+        directory: "D:/repo/from-env",
+        username: undefined,
+        password: undefined,
+      },
+    ])
     await rt.stop()
   })
 })
@@ -200,16 +195,12 @@ describe("ChannelRuntime adapter startup settlement", () => {
     createCount = 0
     throwOnNext = false
     clientInputs = []
-    promptInputs = []
     channelInputs = []
     observeChannelInput = undefined
     serverCloseCount = 0
   })
 
-  function adapter(
-    platform: string,
-    behavior?: { startError?: Error; stopErrors?: Error[]; startupTexts?: string[] },
-  ) {
+  function adapter(platform: string, behavior?: { startError?: Error; stopErrors?: Error[]; startupTexts?: string[] }) {
     let startCount = 0
     let stopCount = 0
     let handler: ((message: any) => Promise<void>) | undefined
@@ -235,7 +226,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
         if (error) throw error
       },
       async sendMessage() {},
-      async uploadImage() {},
+      media: { kind: "binary" as const, async send() {} },
       onMessage(next: (message: any) => Promise<void>) {
         handler = next
       },
@@ -252,7 +243,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
       startError: new Error("invalid token"),
       startupTexts: ["discarded"],
     })
-    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime", channelProtocol: true })
+    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime" })
     runtime.register(active).register(rejected)
 
     const receipt = await runtime.start()
@@ -345,14 +336,17 @@ describe("ChannelRuntime adapter startup settlement", () => {
     runtime.register(new SignalAdapter({ service: "http://signal.test", account: "+15550002222" }))
     try {
       const receipt = await runtime.start()
-      expect({ receipt, adapterCount: runtime.adapterCount, promptInputs }).toEqual({
+      expect({ receipt, adapterCount: runtime.adapterCount, channelInputs }).toMatchObject({
         receipt: { channels: ["signal"], failedChannels: [] },
         adapterCount: 1,
-        promptInputs: [
+        channelInputs: [
           {
-            sessionID: "session_mock",
-            messageID: expect.stringMatching(/^msg_h[0-9a-f]{19}$/),
-            parts: [{ type: "text", text: "initial hello" }],
+            platform: "signal",
+            channel: "+15550001111",
+            thread: "101",
+            user_id: "+15550001111",
+            request_id: "+15550001111:101",
+            text: "initial hello",
           },
         ],
       })
@@ -387,7 +381,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
       },
       async stop() {},
       async sendMessage() {},
-      async uploadImage() {},
+      media: { kind: "binary" as const, async send() {} },
       onMessage(handler: (message: any) => Promise<void>) {
         readyHandler = handler
       },
@@ -397,7 +391,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
         if (channelInputs.length === 1) resolve()
       }
     })
-    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime", channelProtocol: true })
+    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime" })
     runtime.register(slow).register(ready)
 
     const starting = runtime.start()
@@ -427,7 +421,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
     const overloaded = adapter("telegram", {
       startupTexts: Array.from({ length: 1_001 }, (_, index) => `startup-${index}`),
     })
-    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime", channelProtocol: true })
+    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime" })
     runtime.register(overloaded)
 
     const failure = await runtime.start().catch((error) => error)

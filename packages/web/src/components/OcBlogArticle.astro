@@ -96,7 +96,7 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
       </figure>
     )}
 
-    {headings.filter((h) => h.depth === 2).length > 1 && <details class="article-toc" open={editorial ? undefined : undefined}>
+    {headings.filter((h) => h.depth === 2).length > 1 && <details class="article-toc">
       <summary>{zh ? "文章目录" : "In this essay"}</summary>
       <ul>{headings.filter((h) => h.depth === 2).map((h) => <li><a class="oc-link" href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
     </details>}
@@ -104,7 +104,7 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
     <div class="article-prose"><Content /></div>
 
     <div class="article-visual">
-      {visual === "benchmark" && <OcAutomationBench copy={copy.benchmark} />}
+      {visual === "benchmark" && <OcAutomationBench {locale} copy={copy.benchmark} />}
       {visual === "composition" && <OcMissionCase study={featuredComposition(locale)} caseLabel={copy.compose.caseLabel} copy={copy.compose} />}
       {visual === "research" && <><OcResearchPaper {locale} /><OcMissionCase study={selfPaperComposition(locale)} caseLabel={copy.compose.paperCaseLabel} copy={copy.compose} /></>}
     </div>

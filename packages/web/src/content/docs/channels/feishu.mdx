@@ -26,13 +26,19 @@ export FEISHU_WEBHOOK_PATH=/feishu
 
 Expose `${HOST}:${PORT}${PATH}` via reverse proxy (nginx / Cloudflare Tunnel / frp).
 
-## Thread semantics
+## Startup and conversation identity
 
-Feishu `thread_id` (topic reply) is thread key; plain messages use `chat_id`.
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
 
-## Current state
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
 
-**Text MVP** (`.env.example`). Text messaging is complete; images and files use Feishu's `/open-apis/im/v1/images` and `/files`. Rich cards not yet supported.
+Within a chat the adapter chooses `root_id`, then `parent_id`, then `message_id`.
+
+Receives text. Sends text and uploaded images.
 
 ## Troubleshooting
 

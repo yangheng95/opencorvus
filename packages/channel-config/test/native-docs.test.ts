@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { channelInfo } from "../src"
+import { channelInfo, channelDocsUrl } from "../src"
 
 test("native channel references resolve to their OpenCorvus tutorials", () => {
   for (const id of [
@@ -14,10 +14,13 @@ test("native channel references resolve to their OpenCorvus tutorials", () => {
     "matrix",
     "mattermost",
     "signal",
+    "dingtalk",
+    "wecom",
   ] as const) {
+    expect(channelDocsUrl(id, "zh-CN")).toBe(`https://opencorvus.com/zh-cn/channels/${id}/`)
     expect(channelInfo(id)).toMatchObject({
       implementation: { kind: "native" },
-      docsUrl: `https://opencorvus.ai/docs/channels/${id}/`,
+      docsUrl: `https://opencorvus.com/channels/${id}/`,
     })
   }
 })

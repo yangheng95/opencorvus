@@ -1,3 +1,4 @@
+import { providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -55,11 +56,12 @@ function clean(text: string) {
 
 function assertFeishuOk(data: { code?: number; msg?: string }, action: string) {
   if (typeof data.code === "number" && data.code !== 0) {
-    throw new Error(`Feishu ${action} failed: ${data.code}${data.msg ? ` ${data.msg}` : ""}`)
+    throw new DeliveryRejectedError(`Feishu ${action} failed: ${data.code}${data.msg ? ` ${data.msg}` : ""}`)
   }
 }
 
 export class FeishuAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "feishu"
 
   private handler?: MessageHandler
@@ -112,22 +114,16 @@ export class FeishuAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(_channel: string, thread: string, text: string): Promise<void> {
+  async sendMessage(_channel: string, thread: string, text: string) {
     const token = await this.tenant()
     const payload: Payload = {
       msg_type: "text",
       content: JSON.stringify({ text }),
     }
-    await this.reply(token, thread, payload)
+    return this.reply(token, thread, payload)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const token = await this.tenant()
     const form = new FormData()
     form.set("image_type", "message")
@@ -142,7 +138,7 @@ export class FeishuAdapter implements ChannelAdapter {
       signal: this.listener.requestSignal(),
     })
     if (!imageRes.ok) {
-      throw new Error(`Feishu upload image failed: ${imageRes.status} ${await imageRes.text()}`)
+      throw new DeliveryRejectedError(`Feishu upload image failed: ${imageRes.status} ${await imageRes.text()}`)
     }
     const imageData = (await imageRes.json()) as {
       code?: number
@@ -159,9 +155,9 @@ export class FeishuAdapter implements ChannelAdapter {
       msg_type: "image",
       content: JSON.stringify({ image_key: imageKey }),
     }
-    await this.reply(token, thread, payload)
-    if (!title || title === filename) return
-    await this.sendMessage(channel, thread, title)
+    const receipt = await this.reply(token, thread, payload)
+    if (title && title !== filename) await this.sendMessage(channel, thread, title)
+    return receipt
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -260,17 +256,19 @@ export class FeishuAdapter implements ChannelAdapter {
       signal: this.listener.requestSignal(),
     })
     if (!res.ok) {
-      throw new Error(`Feishu reply failed: ${res.status} ${await res.text()}`)
+      throw await providerFailure(res, "Feishu reply")
     }
     const raw = await res.text()
-    if (!raw.trim()) return
-    let data: { code?: number; msg?: string }
+    if (!raw.trim()) throw new Error("Missing Feishu reply acknowledgement")
+    let data: { code?: number; msg?: string; data?: { message_id?: string } }
     try {
       data = JSON.parse(raw) as { code?: number; msg?: string }
     } catch {
       throw new Error("Feishu reply failed: invalid JSON response")
     }
     assertFeishuOk(data, "reply")
+    if (data.code !== 0) throw new Error("Missing Feishu reply acknowledgement")
+    return { receipt: data.data?.message_id ?? "code=0", providerID: data.data?.message_id }
   }
 
   private async create(token: string, channel: string, payload: Payload) {

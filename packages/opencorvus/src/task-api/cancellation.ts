@@ -1,3 +1,4 @@
+import { enqueueTaskNotice } from "@/channel/ingress/outbound"
 import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
 import { PermissionAuthority } from "@/permission/authority"
@@ -547,6 +548,7 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
               correlationID: cancellationOrigin.requestID,
               emittedAt: now,
             })
+            enqueueTaskNotice(db,taskID,cancellationRequest.id,settledEvent.id,settledPayload.summary)
             stopSettledPub = Bus.publishOwnedInTransaction(Event.TaskStopSettled, settledPayload)
 
             const unsettledIngresses = db

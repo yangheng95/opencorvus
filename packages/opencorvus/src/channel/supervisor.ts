@@ -1,4 +1,5 @@
 import type { ChannelRuntime } from "@opencorvus-ai/channel-runtime"
+import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { Flag } from "@/flag/flag"
 import { Installation } from "@/installation"
@@ -191,7 +192,7 @@ function desired(config?: Record<string, unknown>) {
   if (Flag.OPENCORVUS_SERVER_USERNAME) env.OPENCORVUS_SERVER_USERNAME = Flag.OPENCORVUS_SERVER_USERNAME
   if (Flag.OPENCORVUS_SERVER_PASSWORD) env.OPENCORVUS_SERVER_PASSWORD = Flag.OPENCORVUS_SERVER_PASSWORD
   env.OPENCORVUS_PROJECT_DIR = Instance.directory
-  env.OPENCORVUS_CHANNEL_PROTOCOL = "1"
+  env.OPENCORVUS_HOME = Global.Path.root
 
   return {
     status: "starting" as const,

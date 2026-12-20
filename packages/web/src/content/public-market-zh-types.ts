@@ -1,4 +1,4 @@
-export type PublicSquadZhTranslation = {
+type PublicSquadZhTranslation = {
   label: string
   description: string
   selectorSummary: string

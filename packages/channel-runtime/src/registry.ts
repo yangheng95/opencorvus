@@ -74,7 +74,6 @@ const nativeOptions: Partial<Record<ChannelName, (values: Values, port?: number)
   }),
   dingtalk: (values, port) => ({
     appKey: values.appKey!,
-    appSecret: values.appSecret!,
     callbackToken: values.callbackToken!,
     encodingAesKey: values.encodingAesKey!,
     host: values.webhookHost,
@@ -103,19 +102,6 @@ export const READY_CHANNELS = ChannelCatalog.flatMap((item) =>
 export const PLANNED_CHANNELS = ChannelCatalog.flatMap((item) =>
   item.implementation.kind === "planned" ? [item.id] : [],
 )
-
-function parsePort(id: ChannelName, value?: string) {
-  if (value === undefined) return undefined
-  const trimmed = value.trim()
-  const parsed = Number(trimmed)
-  if (!/^\d+$/.test(trimmed) || parsed > 65535)
-    throw new RangeError("Channel " + id + " webhookPort must be an integer from 0 to 65535.")
-  return parsed
-}
-
-function have(values: Values) {
-  return Object.values(values).some(Boolean)
-}
 
 function need(id: ChannelName) {
   return channelRequiredFields(id)
@@ -146,19 +132,36 @@ export function registerAdapters(
 ) {
   const names: string[] = []
   const warns: string[] = []
-
+  const diagnostics: Array<{
+    channel: ChannelName
+    code: "invalid_webhook_port" | "invalid_configuration"
+    message: string
+  }> = []
   for (const item of ChannelCatalog) {
     if (item.implementation.kind === "planned") continue
-    const values = resolveChannel(item.id, undefined, env).values
-    const port = parsePort(item.id, values.webhookPort)
-    const missing = channelRequiredFields(item.id).filter((field) => !values[field.key])
-    if (missing.length > 0) {
-      if (have(values)) warns.push(`Skip ${item.id} channel: missing required env. Need: ${need(item.id)}.`)
+    const state = resolveChannel(item.id, undefined, env)
+    if (state.diagnostic) {
+      diagnostics.push(state.diagnostic)
+      warns.push(state.diagnostic.message)
       continue
     }
-    runtime.register(build(item.id, create, values, port))
+    if (state.status !== "configured") {
+      if (state.status === "partial")
+        warns.push(`Skip ${item.id} channel: missing required env. Need: ${need(item.id)}.`)
+      continue
+    }
+    let adapter: ChannelAdapter
+    try {
+      adapter = build(item.id, create, state.values, state.port)
+    } catch {
+      const message = `Invalid ${item.id} adapter configuration.`
+      diagnostics.push({ channel: item.id, code: "invalid_configuration", message })
+      warns.push(message)
+      continue
+    }
+    runtime.register(adapter)
     names.push(item.id)
   }
 
-  return { names, warns }
+  return { names, warns, diagnostics }
 }

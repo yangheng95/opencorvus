@@ -1356,10 +1356,6 @@ export type DingTalkChannelConfig = {
    */
   appKey?: string
   /**
-   * DingTalk app secret
-   */
-  appSecret?: string
-  /**
    * DingTalk callback token
    */
   callbackToken?: string
@@ -10421,6 +10417,107 @@ export type ChannelAttachmentGetResponses = {
 
 export type ChannelAttachmentGetResponse = ChannelAttachmentGetResponses[keyof ChannelAttachmentGetResponses]
 
+export type ChannelDeliveryData = {
+  body: {
+    command:
+      | {
+          after: number
+          kind: "pending"
+        }
+      | {
+          id: number
+          kind: "begin"
+        }
+      | {
+          attempt: string
+          id: number
+          kind: "rejected"
+        }
+      | {
+          attempt: string
+          id: number
+          kind: "confirmed"
+          providerID?: string
+          receipt: string
+        }
+    platform:
+      | "slack"
+      | "telegram"
+      | "discord"
+      | "feishu"
+      | "whatsapp"
+      | "googlechat"
+      | "msteams"
+      | "line"
+      | "matrix"
+      | "mattermost"
+      | "signal"
+      | "wecom"
+      | "dingtalk"
+      | "clickclack"
+      | "imessage"
+      | "irc"
+      | "nextcloud-talk"
+      | "nostr"
+      | "qqbot"
+      | "raft"
+      | "reef"
+      | "sms"
+      | "synology-chat"
+      | "tlon"
+      | "twitch"
+      | "zalo"
+      | "zalouser"
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/channel/delivery"
+}
+
+export type ChannelDeliveryErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ChannelDeliveryError = ChannelDeliveryErrors[keyof ChannelDeliveryErrors]
+
+export type ChannelDeliveryResponses = {
+  /**
+   * Delivery operation result
+   */
+  200: {
+    attempt?: string
+    parts: Array<{
+      channel: string
+      id: number
+      ordinal: number
+      part:
+        | {
+            kind: "text"
+            text: string
+          }
+        | {
+            filename?: string
+            kind: "image"
+            mime: string
+            url: string
+          }
+      reply_to: string
+      thread: string
+    }>
+    status: "page" | "claimed" | "conflict" | "pending" | "confirmed"
+  }
+}
+
+export type ChannelDeliveryResponse = ChannelDeliveryResponses[keyof ChannelDeliveryResponses]
+
 export type ChannelMessageData = {
   body: {
     allow_create?: boolean
@@ -10460,6 +10557,7 @@ export type ChannelMessageData = {
       | "twitch"
       | "zalo"
       | "zalouser"
+    reply_to?: string
     request_id: string
     source?: string
     task_id?: string
@@ -16411,6 +16509,7 @@ export type GatewayChannelMessageData = {
     }>
     channel: string
     model?: string
+    reply_to?: string
     request_id: string
     source?: string
     task_id?: string

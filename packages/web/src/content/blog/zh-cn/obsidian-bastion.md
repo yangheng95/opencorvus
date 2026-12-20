@@ -8,7 +8,6 @@ order: 0
 eyebrow: "工程 · 一次运行全闭环实录"
 publishedAt: "2026 年 12 月 11 日"
 readingTime: "约 9 分钟阅读"
-featured: true
 editorial: true
 heroImage: "/media/showcase/case-obsidian-bastion-combat.png"
 heroAlt: "《黑曜防线：弹道堡垒》v2 断桥河湾实机战斗画面：炸毁上方熔岩桥触发实时流场改道，高地迫击炮发射重力抛物线拦截敌军纵队"

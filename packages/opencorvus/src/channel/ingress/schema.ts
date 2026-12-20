@@ -18,6 +18,7 @@ export const ChannelIngressInput = z
     platform: ChannelId,
     channel: z.string().min(1),
     thread: z.string().min(1),
+    reply_to: z.string().min(1).optional(),
     text: z.string(),
     task_id: z.string().optional(),
     user_id: z.string().optional(),

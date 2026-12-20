@@ -1,7 +1,6 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { isRecord } from "./adapters/http"
-import { channelRuntimePaths } from "./runtime-paths"
 
 const DASHSCOPE_CODING_BASE_URL = "https://coding.dashscope.aliyuncs.com/v1"
 const DASHSCOPE_MAINLAND_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -11,12 +10,8 @@ function dashscopeBaseURL(key: string | undefined) {
   return DASHSCOPE_CODING_BASE_URL
 }
 
-function authPath() {
-  return path.join(channelRuntimePaths().data, "auth.json")
-}
-
-async function keyFromAuth() {
-  const file = authPath()
+async function keyFromAuth(dataDirectory: string) {
+  const file = path.join(dataDirectory, "auth.json")
   try {
     const raw = await fs.readFile(file, "utf-8")
     const parsed: unknown = JSON.parse(raw)
@@ -36,8 +31,8 @@ async function keyFromAuth() {
   }
 }
 
-export async function applyDashscopeRuntime() {
-  const result = await keyFromAuth()
+export async function applyDashscopeRuntime(dataDirectory: string) {
+  const result = await keyFromAuth(dataDirectory)
   return {
     key: result.key,
     authPath: result.path,

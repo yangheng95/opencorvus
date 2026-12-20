@@ -1,5 +1,4 @@
 const CHANNEL_DEBUG_TOOL_INPUT_ENV = "OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT"
-export const BOT_MESSAGE_LIMIT = 3900
 
 type Env = Record<string, string | undefined>
 
@@ -35,7 +34,7 @@ function inputData(input: unknown): ToolInput {
   return input as ToolInput
 }
 
-export function toolInputDebug(env: Env = process.env) {
+export function toolInputDebug(env: Env = {}) {
   return bool(env[CHANNEL_DEBUG_TOOL_INPUT_ENV])
 }
 
@@ -52,24 +51,10 @@ export function polishText(text: string): string {
     .replace(/\n{3,}/g, "\n\n")
 }
 
-export function splitText(text: string, limit = BOT_MESSAGE_LIMIT): string[] {
-  if (!Number.isSafeInteger(limit) || limit < 2) throw new RangeError("Invalid channel text limit")
-  const parts: string[] = []
-  let offset = 0
-  while (offset + limit < text.length) {
-    const end = offset + limit
-    const newline = text.lastIndexOf("\n", end - 1)
-    let cut = newline >= offset ? newline + 1 : end
-    if (/[\uD800-\uDBFF]/.test(text[cut - 1]!)) cut--
-    parts.push(text.slice(offset, cut))
-    offset = cut
-  }
-  parts.push(text.slice(offset))
-  return parts
-}
+export { splitText } from "@opencorvus-ai/channel-config"
 
 /** Format a brief status message for important tool completions */
-export function formatToolStatus(tool: string, input: unknown, env: Env = process.env): string | null {
+export function formatToolStatus(tool: string, input: unknown, env: Env = {}): string | null {
   const data = inputData(input)
   const debug = toolInputDebug(env)
   switch (tool) {

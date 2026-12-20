@@ -15,27 +15,19 @@ description: Telegram 适配器走 Bot API long polling，无需公网回调。
 export TELEGRAM_BOT_TOKEN=123456:AAH...
 ```
 
-## 启动
+## 启动与会话
+
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
 
 ```bash
-cd packages/channel-runtime
-bun run dev
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
 ```
 
-检测到 `TELEGRAM_BOT_TOKEN` 即自动启动 Telegram 适配器。
+同一聊天内，论坛话题使用 `message_thread_id`。其他消息使用被回复的消息 ID，未回复时使用当前消息 ID。 回复机器人时，已确认的提供方消息回执将回复关联到原会话，实际发送仍指向当前消息。
 
-## Thread 语义
-
-Telegram 的 `message_thread_id`（群主题）作为 thread key 的一部分；私聊则以 `chat_id` 代替。同一 thread 内的消息共享 session。
-
-## 消息类型支持
-
-| 类型         | 支持情况                         |
-| ------------ | -------------------------------- |
-| 文本         | ✅                               |
-| 图片         | ✅ 作为截图/附件                 |
-| 语音 (voice) | ✅ 走 STT                        |
-| 视频 / 文件  | ⚠️ 仅接收，OpenCorvus 不主动处理 |
+接收文本、语音和音频。配置 `STT_PROVIDER` 后可转写音频。可发送文本和图片。
 
 ## 故障排查
 

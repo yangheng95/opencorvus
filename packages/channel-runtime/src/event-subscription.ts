@@ -7,6 +7,7 @@ export async function subscribeEvents(
   directory: string,
   signal: AbortSignal,
   consume: (event: Event) => Promise<void>,
+  connected: () => Promise<void>,
 ) {
   const project = canonicalDirectory(directory)
   let delay = 1000
@@ -27,8 +28,14 @@ export async function subscribeEvents(
         await stream.return?.(undefined)
         break
       }
+      let established = false
       for await (const envelope of stream) {
         if (signal.aborted) break
+        if (!established) {
+          established = true
+          await connected()
+          if (signal.aborted) break
+        }
         if (!envelope?.directory || !envelope.payload || canonicalDirectory(envelope.directory) !== project) continue
         try {
           await consume(envelope.payload)

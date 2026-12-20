@@ -3,7 +3,7 @@ title: Channels overview
 description: OpenCorvus channel ingress with native adapters and explicitly planned provider integrations.
 ---
 
-`packages/channel-runtime/` maps every external platform to a `platform : channel : thread` identity. Each thread owns one OpenCorvus session, so replies retain the same task context.
+The runtime identifies a conversation by platform, destination and root. Persisted task bindings determine which conversations receive task notices.
 
 ## Supported channels
 
@@ -48,32 +48,17 @@ The remaining 14 identities are not runtime-ready. Their current upstream packag
 | Zalo           | [OpenClaw](https://docs.openclaw.ai/channels/zalo)                                    | `@openclaw/zalo`           |
 | Zalo Personal  | [OpenClaw](https://docs.openclaw.ai/channels/zalouser)                                | `@openclaw/zalouser`       |
 
-## Run channel-runtime
+## Startup and conversation identity
+
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
 
 ```bash
-cd packages/channel-runtime
-cp .env.example .env
-bun run dev
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
 ```
 
-`registerAdapters()` starts configured native channels and skips planned entries.
-
-## Message flow
-
-```text
-Provider gateway
-  -> ChannelAdapter.onMessage(IncomingMessage)
-  -> ChannelRuntime.handleMessage()
-  -> session create/reuse
-  -> client.session.prompt()
-  -> exact assistant response
-
-OpenCorvus event stream
-  -> ChannelRuntime.handleEvent()
-  -> provider-owned sendText/sendMedia
-```
-
-OpenCorvus remains authoritative for sessions, channel links, permissions, attachments, and model execution.
+External messages enter the project through `client.channel.message()`. The backend records each occurrence, resolves a pending interaction or invokes the control session. At startup and reconnect the runtime reconciles outstanding parts against provider receipts.
 
 ## Add a channel
 

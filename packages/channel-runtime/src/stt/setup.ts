@@ -7,7 +7,7 @@ import { OpenAIWhisperProvider } from "./providers/openai-whisper"
 
 type Env = Record<string, string | undefined>
 
-export async function createConfiguredSTT(env: Env): Promise<STTPipeline | undefined> {
+export async function createConfiguredSTT(env: Env, temporary?: string): Promise<STTPipeline | undefined> {
   const retiredProviders = env.STT_PROVIDERS?.trim()
   if (retiredProviders) {
     throw new Error("STT_PROVIDERS is retired. Set STT_PROVIDER to one speech-to-text provider.")
@@ -48,7 +48,7 @@ export async function createConfiguredSTT(env: Env): Promise<STTPipeline | undef
       baseURL: env.STT_GOOGLE_BASE_URL,
     }),
   )
-  pipeline.register(new LocalCLIProvider({ command: env.STT_LOCAL_COMMAND }))
+  pipeline.register(new LocalCLIProvider({ command: env.STT_LOCAL_COMMAND, temporary }))
   await pipeline.init()
   return pipeline
 }

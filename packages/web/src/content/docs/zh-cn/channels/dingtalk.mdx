@@ -6,14 +6,13 @@ description: 钉钉适配器支持自建企业应用的 HTTP 回调。
 ## 前置
 
 1. 在 [钉钉开放平台](https://open.dingtalk.com/) 创建企业内部应用。
-2. 获取 **AppKey** 与 **AppSecret**。
+2. 获取 **AppKey**。
 3. 配置事件订阅 → HTTP 回调：`https://<公网>/dingtalk`。
 
 ## 环境变量
 
 ```bash
 export DINGTALK_APP_KEY=...
-export DINGTALK_APP_SECRET=...
 export DINGTALK_CALLBACK_TOKEN=...
 export DINGTALK_ENCODING_AES_KEY=...
 export DINGTALK_DEFAULT_WEBHOOK=...      # 可选：群自定义机器人 webhook，用于无会话消息推送
@@ -22,9 +21,19 @@ export DINGTALK_WEBHOOK_PORT=16673
 export DINGTALK_WEBHOOK_PATH=/dingtalk
 ```
 
-## Thread 语义
+## 启动与会话
 
-钉钉群聊以 `conversationId` 作为 thread key；单聊以 `senderStaffId`。
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+目标为 `conversationId`，每个入站 `msgId` 标识独立话题。
+
+接收文本。发送文本和通过临时公开链接引用的图片。
 
 ## DINGTALK_DEFAULT_WEBHOOK 的作用
 

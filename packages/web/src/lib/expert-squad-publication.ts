@@ -5,13 +5,13 @@ export type ExpertSquadTrustedKey = {
 
 type ContentReference = { path: string; sha256: string; bytes: number }
 
-export type ExpertSquadResources = {
+type ExpertSquadResources = {
   total: number
   embeddedAlreadyAvailable: number
   bundledMarketImportable: number
 }
 
-export type VerifiedExpertSquadBundle = ContentReference & {
+type VerifiedExpertSquadBundle = ContentReference & {
   publicationVersion: number
   expiresAt: string
 }

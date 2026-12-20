@@ -526,6 +526,7 @@ const chineseReference: Record<string, { title: string; summaries: Record<string
       "channel.list": "列出渠道",
       "channel.attachment.create": "创建临时渠道附件链接",
       "channel.attachment.get": "读取临时渠道附件",
+      "channel.delivery": "核对渠道出站分片并记录提供方回执",
       "channel.message": "处理渠道消息",
       "channel.messageInspect": "读取渠道原始接收证据",
       "channel.runtime": "获取受管渠道运行时",

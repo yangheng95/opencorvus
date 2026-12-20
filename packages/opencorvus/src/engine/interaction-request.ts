@@ -1,3 +1,5 @@
+import { interactionNotice } from "@/channel/ingress/interaction"
+import { enqueueTaskNotice } from "@/channel/ingress/outbound"
 import { Identifier } from "@/id/id"
 import { Database, and, eq } from "@/storage/db"
 import {
@@ -74,6 +76,7 @@ export function insertEngineInteractionRequest(
       time_created: input.source ? null : timeCreated,
     })
     .run()
+  enqueueTaskNotice(db,input.taskID,id,input.externalID,()=>interactionNotice(input))
   EngineProtocol.emitInTransaction(
     Event.InteractionRequested,
     {

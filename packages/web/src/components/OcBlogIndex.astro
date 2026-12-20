@@ -5,8 +5,15 @@ import { publicPath, type PublicLocale } from "../content/public-market"
 const { locale } = Astro.props as { locale: PublicLocale }
 const zh = locale === "zh-cn"
 const base = import.meta.env.BASE_URL.replace(/\/$/, "")
-const posts = (await getCollection("blog", ({ data }) => data.locale === locale)).sort((a, b) => a.data.order - b.data.order)
-const featured = posts.find((post) => post.data.featured)
+const articles = await getCollection("blog")
+const featuredKey = "meridian-quant"
+for (const language of ["root", "zh-cn"]) {
+  if (articles.filter(({data}) => data.locale === language && data.key === featuredKey).length !== 1)
+    throw new Error(`Expected one featured article for ${language}/${featuredKey}`)
+}
+const posts = articles.filter(({data}) => data.locale === locale)
+  .sort((a, b) => a.data.order - b.data.order || a.data.key.localeCompare(b.data.key, "en"))
+const featured = posts.find((post) => post.data.key === featuredKey)!
 const categories = [
   { id: "cases", title: zh ? "案例" : "Cases" },
   { id: "mechanisms", title: zh ? "机制" : "Mechanisms" },

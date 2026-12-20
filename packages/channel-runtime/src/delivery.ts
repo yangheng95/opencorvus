@@ -1,6 +1,7 @@
 import type { ChannelMessageResponse, OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
-import { ReplyPendingError, type ChannelAdapter } from "./adapter"
+import { ChannelId, channelTextLimit } from "@opencorvus-ai/channel-config"
+import { DeliveryRejectedError, ReplyPendingError, type ChannelAdapter } from "./adapter"
 import { conversationKey, type SessionEntry } from "./contracts"
 import { splitText } from "./message-formatter"
 import { deadline } from "./adapters/http"
@@ -34,12 +35,13 @@ export class Delivery {
     private client: OpenCorvusClient,
     private signal: AbortSignal,
     private report: (message: string) => void,
+    private mirrorStdout = false,
   ) {}
 
   async send(adapter: ChannelAdapter, channel: string, thread: string, message: string) {
     const destination = adapter.replyDestination?.(channel)
     if (destination?.status === "pending") throw new ReplyPendingError(adapter.platform, channel, destination)
-    for (const part of splitText(message, adapter.textLimit)) {
+    for (const part of splitText(message, adapter.textLimit ?? channelTextLimit(adapter.platform))) {
       this.signal.throwIfAborted()
       await adapter.sendMessage(channel, thread, part)
     }
@@ -55,39 +57,66 @@ export class Delivery {
     }
   }
 
-  async sendChannelResult(adapter: ChannelAdapter, channel: string, thread: string, result: ChannelMessageResponse) {
-    const message = await this.channelResultText(result)
-    if (message.trim()) {
-      await this.send(adapter, channel, thread, message)
+  async reconcile(adapter: ChannelAdapter) {
+    const platform = ChannelId.parse(adapter.platform)
+    const operate = async (command: Parameters<OpenCorvusClient["channel"]["delivery"]>[0]["command"]) => {
+      const result = await this.client.channel.delivery({ platform, command }, { signal: deadline(30000, this.signal) })
+      this.signal.throwIfAborted()
+      if (result.error || !result.data) throw new Error("Channel delivery operation failed: " + command.kind)
+      return result.data
     }
-    if ("message" in result) return
-    for (const item of result.attachments ?? []) {
-      const image = await readStoredImage(this.client, item, this.signal)
-      if (image) await this.deliverImage(adapter, channel, thread, image)
-    }
-  }
-
-  private async channelResultText(result: ChannelMessageResponse): Promise<string> {
-    if ("message" in result) return result.message
-    const response = await this.client.session.message(
-      {
-        sessionID: result.control_session_id,
-        messageID: result.message_id,
-      },
-      { signal: this.signal },
-    )
-    if (response.error || !response.data) {
-      throw new Error(
-        `Failed to read Control final message ${result.control_session_id}/${result.message_id}: ${JSON.stringify(response.error)}`,
+    // A page contains only the oldest outstanding part per destination. A confirmed
+    // send exposes its successor. A failed head is revisited on the next wake.
+    let after = 0
+    while (!this.signal.aborted) {
+      const page = await operate({ kind: "pending", after })
+      if (!page.parts.length) return
+      after = page.parts.at(-1)!.id
+      await Promise.all(
+        page.parts.map(async ({ id, part, channel, reply_to }) => {
+          try {
+            if (adapter.replyDestination?.(channel)?.status === "pending") return
+            // Complete local preparation before fencing the externally visible send.
+            const send =
+              part.kind === "text"
+                ? () => adapter.sendMessage(channel, reply_to, part.text)
+                : await this.prepareImage(
+                    adapter,
+                    channel,
+                    reply_to,
+                    (await readStoredImage(this.client, part, this.signal))!,
+                  )
+            const claim = await operate({ kind: "begin", id })
+            if (claim.status !== "claimed" || !claim.attempt) return
+            const attempt = claim.attempt
+            let receipt
+            try {
+              receipt = await send()
+            } catch (error) {
+              if (error instanceof DeliveryRejectedError || error instanceof ReplyPendingError)
+                await operate({ kind: "rejected", id, attempt })
+              throw error
+            }
+            if (!receipt?.receipt) throw new Error("Missing provider receipt")
+            const settled = await operate({ kind: "confirmed", id, attempt, ...receipt })
+            if (settled.status !== "confirmed") throw new Error("Provider receipt conflict")
+          } catch (error) {
+            if (this.signal.aborted) return
+            this.report(
+              `Channel ${platform} delivery ${id}: ${error instanceof Error ? error.name : "unknown failure"}`,
+            )
+          }
+        }),
       )
+      this.signal.throwIfAborted()
     }
-    return response.data.parts
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("\n")
-      .trim()
   }
 
-  async deliverImage(
+  async deliverImage(...args: Parameters<Delivery["prepareImage"]>) {
+    return (await this.prepareImage(...args))()
+  }
+
+  private async prepareImage(
     adapter: ChannelAdapter,
     channel: string,
     thread: string,
@@ -96,7 +125,8 @@ export class Delivery {
   ) {
     this.signal.throwIfAborted()
     const { mime, filename, buffer } = image
-    if (!adapter.uploadImageUrl) return adapter.uploadImage(channel, thread, buffer, filename, title)
+    const media = adapter.media
+    if (media.kind === "binary") return () => media.send(channel, thread, buffer, filename, title)
     const { data, error, response } = await this.client.channel.attachment.create(
       { mime, filename, data: buffer.toString("base64") },
       { signal: deadline(30_000, this.signal), redirect: "error" },
@@ -105,7 +135,7 @@ export class Delivery {
       throw new Error(`Channel attachment publish failed (${response?.status ?? "transport error"})`)
     }
     this.signal.throwIfAborted()
-    await adapter.uploadImageUrl(channel, thread, data.url, filename, title)
+    return () => media.send(channel, thread, data.url, filename, title)
   }
 
   mirror(
@@ -113,7 +143,7 @@ export class Delivery {
     text: string,
     info?: { sessionId?: string; platform?: string; channel?: string; thread?: string },
   ) {
-    if (process.env.OPENCORVUS_MIRROR_STDOUT !== "1") return
+    if (!this.mirrorStdout) return
     const value = text.trim()
     if (!value) return
     console.log(

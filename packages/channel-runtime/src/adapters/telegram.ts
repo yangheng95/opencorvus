@@ -1,3 +1,4 @@
+import { providerReceipt } from "../adapter"
 import { Bot, InputFile } from "grammy"
 import { createHttpAudioSource } from "./audio-download"
 import type { AudioAttachment, ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
@@ -37,6 +38,7 @@ function assertSafeTelegramFilePath(filePath: string): string {
 }
 
 export class TelegramAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "telegram"
   private bot: Bot
   private token: string
@@ -67,12 +69,15 @@ export class TelegramAdapter implements ChannelAdapter {
       this.bot.on("message:text", async (ctx) => {
         if (ctx.from.id === this.bot.botInfo.id) return
         const channel = String(ctx.chat.id)
-        const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
+        const thread = String(
+          ctx.message.message_thread_id ?? ctx.message.reply_to_message?.message_id ?? ctx.message.message_id,
+        )
         await this.dispatchIncoming({
           id: `${channel}:${ctx.message.message_id}`,
           platform: this.platform,
           channel,
           thread,
+          replyTo: String(ctx.message.message_id),
           user: String(ctx.from.id),
           text: ctx.message.text,
         })
@@ -82,7 +87,9 @@ export class TelegramAdapter implements ChannelAdapter {
       this.bot.on("message:voice", async (ctx) => {
         if (ctx.from.id === this.bot.botInfo.id) return
         const channel = String(ctx.chat.id)
-        const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
+        const thread = String(
+          ctx.message.message_thread_id ?? ctx.message.reply_to_message?.message_id ?? ctx.message.message_id,
+        )
         const audio = this.createTelegramAudioSource(
           ctx.message.voice.file_id,
           "audio/ogg",
@@ -95,6 +102,7 @@ export class TelegramAdapter implements ChannelAdapter {
           platform: this.platform,
           channel,
           thread,
+          replyTo: String(ctx.message.message_id),
           user: String(ctx.from.id),
           text: ctx.message.caption ?? "",
           audio,
@@ -105,7 +113,9 @@ export class TelegramAdapter implements ChannelAdapter {
       this.bot.on("message:audio", async (ctx) => {
         if (ctx.from.id === this.bot.botInfo.id) return
         const channel = String(ctx.chat.id)
-        const thread = String(ctx.message.reply_to_message?.message_id ?? ctx.message.message_id)
+        const thread = String(
+          ctx.message.message_thread_id ?? ctx.message.reply_to_message?.message_id ?? ctx.message.message_id,
+        )
         const audio = this.createTelegramAudioSource(
           ctx.message.audio.file_id,
           ctx.message.audio.mime_type ?? "audio/mpeg",
@@ -118,6 +128,7 @@ export class TelegramAdapter implements ChannelAdapter {
           platform: this.platform,
           channel,
           thread,
+          replyTo: String(ctx.message.message_id),
           user: String(ctx.from.id),
           text: ctx.message.caption ?? "",
           audio,
@@ -214,29 +225,25 @@ export class TelegramAdapter implements ChannelAdapter {
     if (this.polling === polling) this.polling = undefined
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
+  async sendMessage(channel: string, thread: string, text: string) {
     const chatId = parseTelegramChatId(channel)
     const replyTo = parseOptionalMessageId(thread)
-    await this.bot.api.sendMessage(
+    const result = await this.bot.api.sendMessage(
       chatId,
       text,
       replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : undefined,
     )
+    return providerReceipt(result.message_id)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const chatId = parseTelegramChatId(channel)
     const replyTo = parseOptionalMessageId(thread)
-    await this.bot.api.sendPhoto(chatId, new InputFile(imageBuffer, filename), {
+    const result = await this.bot.api.sendPhoto(chatId, new InputFile(imageBuffer, filename), {
       caption: title ?? filename,
       ...(replyTo !== undefined ? { reply_parameters: { message_id: replyTo } } : {}),
     })
+    return providerReceipt(result.message_id)
   }
 
   onMessage(handler: MessageHandler): void {

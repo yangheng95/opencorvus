@@ -25,7 +25,6 @@ Bot Token Scopes (minimal):
 | `chat:write.public`               | Reply in non-joined channels (optional) |
 | `files:write`                     | Upload screenshots/attachments          |
 | `im:history` / `channels:history` | Read DMs / channels                     |
-| `reactions:write`                 | Ack emoji (optional)                    |
 
 App-Level Token Scope:
 
@@ -52,15 +51,13 @@ export SLACK_SIGNING_SECRET=...          # Signing Secret (optional under Socket
 
 ### 5. Start
 
-Run the canonical channel runtime:
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
 
 ```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
 bun run --cwd packages/channel-runtime dev
 ```
-
-For the managed product path, configure Slack in OpenCorvus and start
-`opencorvus serve`; the project bootstrap launches the same adapter through the
-managed channel-runtime supervisor.
 
 ## Token model
 
@@ -70,58 +67,11 @@ managed channel-runtime supervisor.
 | App Token      | `xapp-` | Socket Mode WebSocket                          |
 | Signing Secret | none    | HTTP webhook signature (unused in Socket Mode) |
 
-## Message flow
+## Messages and permissions
 
-```
-User posts in Slack channel/DM
-  ↓ Socket Mode
-SlackAdapter.app.message()                [packages/channel-runtime/src/adapters/slack.ts]
-  ↓
-Filter: skip bot_id, unsupported subtypes, dedup
-  ↓ IncomingMessage { platform: "slack", channel: C..., thread_ts: 123.456 }
-ChannelRuntime.handleMessage()            [packages/channel-runtime/src/core.ts]
-  ↓
-SessionCoordinator.get("slack:C...:123")
-  ↓  new thread → new session; existing → reuse
-client.session.prompt(sessionId, message)
-```
+Slack receives text and shared audio. Configure `STT_PROVIDER` to submit voice transcripts. The bot sends text and uploads images. The channel and `thread_ts` identify the conversation. The first message uses its own `ts`. The binding saved when the task is created determines where updates go.
 
-Thread semantics: Slack's `thread_ts` uniquely identifies a conversation; subsequent messages in the same thread are injected as **follow-ups** into the same task loop.
-
-## Reply flow
-
-```
-OpenCorvus SSE pushes events
-  ↓
-handleEvent(event)                        [packages/channel-runtime/src/core.ts]
-  ↓
-message.updated    → text buffering → safeSend()
-assistant completed → settle the direct prompt request
-part.updated(image) → uploadImage() via files.uploadV2
-permission.asked   → auto-reply if enabled; otherwise @ user
-```
-
-All replies carry the original `thread_ts`.
-
-## Permission replies
-
-In Slack:
-
-```
-Allow once:   allow  / yes
-Always allow: always / allow always
-Reject:       reject / no
-```
-
-The natural-language parsing happens at the channel-runtime layer, not in the Slack adapter specifically.
-
-## Ack reactions
-
-The adapter immediately reacts with an emoji when a message is received, confirming receipt. Configurable.
-
-## Voice messages
-
-Slack's `file_share` subtype (voice) downloads and runs through the configured STT pipeline (`STT_PROVIDER`); the transcript becomes a regular message.
+Answer a pending request in its thread. Use `allow` for one approval, `always` for the exact scope in this project, or `reject` to deny, subject to the choices allowed by that request. For a single question, send the option value. For multiple questions or selections, send one array per question, for example `[["first"],["second","third"]]`. After ingress records the result, the runtime sends each part and retains confirmed receipts through retries.
 
 ## Troubleshooting
 
@@ -133,6 +83,3 @@ Ensure Socket Mode is used; HTTP Request URLs latency suffers in some regions.
 
 **Duplicate handling**
 Ensure only one managed or standalone channel-runtime owner is connected with the same Slack app credentials.
-
-**Permission ask never answered**
-`Full access` is the default permission mode. If the project explicitly selects `Ask me`, approve pending requests from an operator surface or switch the project to `Full access`.

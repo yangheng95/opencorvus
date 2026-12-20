@@ -1,14 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import lockfile from "proper-lockfile"
-import type { ChannelAdapter, IncomingMessage } from "../src/adapter"
 import { decryptCallbackEnvelope, encryptCallbackEnvelope, encryptedXml } from "../src/adapters/callback-crypto"
 import { abortableSleep, createSingleFlightTokenCache } from "../src/adapters/http"
 import { MSTeamsActivityAuth } from "../src/adapters/msteams-auth"
-import { ChannelRuntime } from "../src/core"
 
 const VALID_AES_KEY = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
 
@@ -251,8 +249,7 @@ describe("round 23 channel-runtime hardening", () => {
             metadataCalls += 1
             return Response.json({
               issuer: "https://api.botframework.com",
-              jwks_uri:
-                metadataCalls === 1 ? "https://metadata.test/jwks-v1" : "https://metadata.test/jwks-v2",
+              jwks_uri: metadataCalls === 1 ? "https://metadata.test/jwks-v1" : "https://metadata.test/jwks-v2",
             })
           }
           if (href === "https://metadata.test/jwks-v1") {
@@ -330,7 +327,7 @@ describe("round 23 channel-runtime hardening", () => {
   })
 
   describe("ChannelRuntime shared-session lock compromise handling", () => {
-    test("fails closed without writing shared-session.json or crashing when lock is compromised during session creation", async () => {
+    test("reports compromised ownership while loading a shared mirror", async () => {
       const dir = await mkdtemp(path.join(os.tmpdir(), "opencorvus-round23-lock-"))
       const sharedFile = path.join(dir, "shared-session.json")
       let capturedOnCompromised: ((err: Error) => void) | undefined
@@ -338,6 +335,7 @@ describe("round 23 channel-runtime hardening", () => {
 
       const lockSpy = spyOn(lockfile, "lock").mockImplementation((async (_file, options) => {
         capturedOnCompromised = options?.onCompromised
+        capturedOnCompromised?.(new Error("lost lock"))
         return async () => {
           releaseCalls += 1
           const err = Object.assign(new Error("Lock is already released"), { code: "ERELEASED" })
@@ -346,51 +344,11 @@ describe("round 23 channel-runtime hardening", () => {
       }) as typeof lockfile.lock)
 
       try {
-        const sent: string[] = []
-        const adapter: ChannelAdapter = {
-          platform: "slack",
-          start: async () => {},
-          stop: async () => {},
-          sendMessage: async (_channel, _thread, text) => {
-            sent.push(text)
-          },
-          uploadImage: async () => {},
-          onMessage: () => {},
-        }
-
-        const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
-          adapters: ChannelAdapter[]
-          client: {
-            session: {
-              create(input: { kind: string; title: string }): Promise<{ data: { id: string } }>
-            }
-          }
-          handleMessage(msg: IncomingMessage): Promise<void>
-        }
-
-        core.adapters = [adapter]
-        core.client = {
-          session: {
-            create: async () => {
-              capturedOnCompromised?.(new Error("lock directory removed externally"))
-              return { data: { id: "shared_compromised_id" } }
-            },
-          },
-        }
-
-        await core.handleMessage({
-          id: "msg-compromised-1",
-          platform: "slack",
-          channel: "C1",
-          thread: "T1",
-          user: "U1",
-          text: "hello after compromise",
-        })
-
-        expect(typeof capturedOnCompromised).toBe("function")
+        const { SharedSession } = await import("../src/shared-session")
+        const shared = new SharedSession({ directory: dir, sharedFile }, new AbortController().signal)
+        const reading = shared.load()
+        await expect(reading).rejects.toThrow("compromised")
         expect(releaseCalls).toBe(1)
-        expect(sent).toEqual(["Failed to initialize shared session."])
-        await expect(readFile(sharedFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" })
       } finally {
         lockSpy.mockRestore()
         await rm(dir, { recursive: true, force: true })

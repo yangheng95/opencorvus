@@ -2,6 +2,13 @@ import { modelStream } from "../../model-stream"
 import { base, deadline, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
+export class IncompleteTranscriptionError extends Error {
+  override readonly name = "IncompleteTranscriptionError"
+  constructor(readonly reason?: string) {
+    super("Gemini API incomplete transcription")
+  }
+}
+
 export class GoogleGeminiProvider implements STTProvider {
   readonly name = "google-gemini"
   private apiKey?: string
@@ -59,13 +66,15 @@ export class GoogleGeminiProvider implements STTProvider {
       throw new Error(`Gemini API ${res.status}: ${body.slice(0, 200)}`)
     }
 
+    let complete = false
     let text = ""
     for await (const chunk of modelStream(res, signal, "Gemini API")) {
       const candidate = Array.isArray(chunk.candidates) ? chunk.candidates[0] : undefined
       if (!candidate && isRecord(chunk.usageMetadata) && !chunk.promptFeedback) continue
       if (!isRecord(candidate)) throw new Error("Gemini API missing candidate")
-      if (candidate.finishReason && candidate.finishReason !== "STOP")
-        throw new Error("Gemini API incomplete transcription")
+      if (complete || (candidate.finishReason !== undefined && candidate.finishReason !== "STOP"))
+        throw new IncompleteTranscriptionError(String(candidate.finishReason))
+      complete = candidate.finishReason === "STOP"
       if (!candidate.content && candidate.finishReason === "STOP") continue
       if (!isRecord(candidate.content) || !Array.isArray(candidate.content.parts))
         throw new Error("Gemini API invalid parts")
@@ -74,6 +83,7 @@ export class GoogleGeminiProvider implements STTProvider {
         if (!part.thought) text += part.text
       }
     }
+    if (!complete) throw new IncompleteTranscriptionError()
     if (!text.trim()) throw new Error("Gemini API empty stream")
     return {
       text: text.trim(),

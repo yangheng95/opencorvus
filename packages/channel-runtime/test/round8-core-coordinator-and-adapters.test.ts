@@ -45,7 +45,7 @@ describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () 
       async start() {},
       async stop() {},
       async sendMessage() {},
-      async uploadImage() {},
+      media: { kind: "binary", async send() {} },
       onMessage(handler) {
         emit = handler
       },
@@ -54,7 +54,7 @@ describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () 
     const runtime = new ChannelRuntime({
       directory: process.cwd(),
       baseUrl: server.url.origin,
-      channelProtocol: false,
+
       sharedMode: false,
     })
     const processed: string[] = []
@@ -98,7 +98,7 @@ describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () 
   })
 
   test("stop() aborts active global event stream and reconnect backoff promptly", async () => {
-    const runtime = new ChannelRuntime({ directory: process.cwd(), channelProtocol: false, sharedMode: false })
+    const runtime = new ChannelRuntime({ directory: process.cwd(), sharedMode: false })
     const internal = runtime as unknown as {
       running: boolean
       client: {
@@ -203,7 +203,11 @@ describe("Round 8 MSTeamsActivityAuth single-flight and body cleanup", () => {
     const req = () => new Request("https://bot.example/msteams", { headers: { authorization: `Bearer ${token}` } })
     const activity = { channelId: "msteams", serviceUrl: "https://smba.trafficmanager.net/amer/" }
 
-    const pending = Promise.all([auth.verify(req(), activity), auth.verify(req(), activity), auth.verify(req(), activity)])
+    const pending = Promise.all([
+      auth.verify(req(), activity),
+      auth.verify(req(), activity),
+      auth.verify(req(), activity),
+    ])
     metadataGate.resolve()
     jwksGate.resolve()
 

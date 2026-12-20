@@ -18,7 +18,7 @@ test("completion flushes the latest revision of each text part in part ID order"
       async start() {},
       async stop() {},
       onMessage() {},
-      async uploadImage() {},
+      media: { kind: "binary", async send() {} },
       async sendMessage(_channel, _thread, text) {
         sent.push(text)
       },

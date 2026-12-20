@@ -28,9 +28,19 @@ export WHATSAPP_WEBHOOK_PORT=16667
 export WHATSAPP_WEBHOOK_PATH=/whatsapp
 ```
 
-## Thread semantics
+## Startup and conversation identity
 
-WhatsApp is 1:1; thread key = `wa_id` (counterparty phone number).
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+The sender identifies the destination. The root comes from `context.id` for a reply or the current message ID for a new conversation. A reply to a confirmed bot message follows its provider receipt back to the original conversation. Outbound replies target the current message.
+
+Receives text. Sends text and uploaded images.
 
 ## 24-hour window
 

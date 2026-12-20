@@ -1,3 +1,4 @@
+import { permissionDecision, permissionNotice, questionAnswers, interactionNotice } from "./interaction"
 import { type ChannelIngressEffect } from "../channel.sql"
 import { listInteractions } from "@/engine/store"
 import z from "zod"
@@ -23,11 +24,20 @@ export function selectEffect(input: z.output<typeof ChannelIngressInput>): {
         ...((input.task_id ?? binding?.task_id) ? { taskID: input.task_id ?? binding?.task_id } : {}),
       },
     }
-  if (pending.request_type === "permission" && permissionDecision(input.text) === undefined)
+  if (pending.request_type === "permission" && permissionDecision(input.text, pending.payload.choices) === undefined)
     return {
       result: {
         kind: "panel_response",
-        message: "Permission reply not recognized. Reply with allow, always, or reject.",
+        message: permissionNotice(pending.payload.choices),
+        task_id: pending.task_id,
+        interaction_id: pending.id,
+      },
+    }
+  if (pending.request_type === "question" && !questionAnswers(pending.payload, input.text))
+    return {
+      result: {
+        kind: "panel_response",
+        message: interactionNotice({ ...pending, requestType: "question" }),
         task_id: pending.task_id,
         interaction_id: pending.id,
       },
@@ -42,11 +52,4 @@ export function selectEffect(input: z.output<typeof ChannelIngressInput>): {
       type: pending.request_type,
     },
   }
-}
-
-export function permissionDecision(text: string) {
-  const value = text.trim().toLowerCase()
-  if (["allow", "approve", "yes", "y", "once"].includes(value)) return "allow_once" as const
-  if (["always", "allow always", "approve always"].includes(value)) return "allow_project" as const
-  if (["reject", "deny", "no", "n"].includes(value)) return "deny" as const
 }

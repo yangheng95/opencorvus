@@ -11,7 +11,7 @@ import {
   type ChannelDirectResult,
   type MessageAttachmentInput,
 } from "./schema"
-import { permissionDecision } from "./effect-selection"
+import { permissionDecision, questionAnswers } from "./interaction"
 
 export async function executeMessage(input: z.output<typeof ChannelIngressInput>, effect: ChannelIngressEffect) {
   if (effect.kind === "interaction") return ChannelIngressResult.parse(await replyInteraction(effect, input.text))
@@ -81,9 +81,9 @@ async function replyInteraction(
   effect: Extract<ChannelIngressEffect, { kind: "interaction" }>,
   text: string,
 ): Promise<z.infer<typeof ChannelDirectResult>> {
-  originalInteraction(effect)
+  const interaction = originalInteraction(effect)
   if (effect.type === "permission") {
-    const decision = permissionDecision(text)
+    const decision = permissionDecision(text, interaction.payload.choices)
     if (!decision) throw new Error(`Channel ingress ${effect.interactionID} has no exact Permission choice`)
     const result = await EngineService.replyUserInteraction(effect.interactionID, {
       decision,
@@ -98,7 +98,10 @@ async function replyInteraction(
     }
   }
 
+  const answers = questionAnswers(interaction.payload, text)
+  if (!answers) throw new Error("Missing structured question answers")
   const result = await EngineService.replyUserInteraction(effect.interactionID, {
+    answers,
     message: text,
     userInput: { surface: "channel.question", text, structured: { message: text } },
   })

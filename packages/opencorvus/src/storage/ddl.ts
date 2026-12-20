@@ -4851,6 +4851,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.MemoryRolloutSummaryTable,
   ApplicationSchema.WelcomeSuggestionCacheTable,
   ApplicationSchema.RsiOperationTable,
+  ApplicationSchema.ChannelDeliveryTable,
   ApplicationSchema.RsiConversationMessageTable,
   ApplicationSchema.RsiActivationTable,
   ApplicationSchema.RsiBudgetReservationTable,
@@ -4934,6 +4935,7 @@ import { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL } from "./migrations/rsi-histor
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./migrations/rsi-replay-ownership-v19"
 import { BUS_RETENTION_V20_DDL } from "./migrations/bus-retention-v20"
 import { RSI_CONVERSATION_V22_DDL } from "./migrations/rsi-conversation-v22"
+import { CHANNEL_DELIVERY_V24_DDL } from "./migrations/channel-delivery-v24"
 import { MCP_APP_CALL_BINDING_DDL } from "./migrations/mcp-app-call-binding-and-retire-memory-embedding-v23"
 import { RSI_EVALUATION_V18_DDL } from "./migrations/rsi-evaluation-v18"
 import { RSI_AUTHORITY_V17_DDL } from "./migrations/rsi-authority-v17"
@@ -4948,4 +4950,5 @@ export const SCHEMA_DDL = [
   BUS_RETENTION_V20_DDL,
   RSI_CONVERSATION_V22_DDL,
   MCP_APP_CALL_BINDING_DDL,
+  CHANNEL_DELIVERY_V24_DDL,
 ].join("\n\n")

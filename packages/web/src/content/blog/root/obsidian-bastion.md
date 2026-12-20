@@ -8,7 +8,6 @@ order: 0
 eyebrow: "Engineering · One-Run Delivery"
 publishedAt: "December 11, 2026"
 readingTime: "9 min read"
-featured: true
 editorial: true
 heroImage: "/media/showcase/case-obsidian-bastion-combat.png"
 heroAlt: "Obsidian Bastion v2 live combat on Shattered Crossing: upper lava bridge collapsed, enemy column rerouting south, and an elevated mortar firing a parabolic shell"

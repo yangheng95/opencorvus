@@ -16,7 +16,7 @@ description: Google Chat adapter using Webhook / HTTP events backed by a Google 
 ## Environment
 
 ```bash
-export GOOGLECHAT_SERVICE_ACCOUNT_JSON='{"type":"service_account","project_id":"...","private_key":"..."}'
+export GOOGLECHAT_SERVICE_ACCOUNT_JSON='{"type":"service_account","project_id":"...","client_email":"bot@example.invalid","private_key":"..."}'
 export GOOGLECHAT_AUTH_AUDIENCE=https://<your-public-host>/googlechat
 export GOOGLECHAT_WEBHOOK_HOST=0.0.0.0
 export GOOGLECHAT_WEBHOOK_PORT=16668
@@ -25,9 +25,19 @@ export GOOGLECHAT_WEBHOOK_PATH=/googlechat
 
 The JSON must be a **single line** (or base64-wrap and decode at startup).
 
-## Thread semantics
+## Startup and conversation identity
 
-Google Chat's `thread.name` is used directly as thread key.
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+Within a space, use `thread.name` when supplied and the message name otherwise.
+
+Receives text. Sends text and images referenced by temporary public URLs.
 
 ## Troubleshooting
 

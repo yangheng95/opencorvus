@@ -372,7 +372,7 @@ test("native channels link to product tutorials and a backend-only manifest is v
     "signal",
   ]
   expect(ChannelCatalog.filter((c) => ids.includes(c.id)).map((c) => c.docsUrl)).toEqual(
-    ids.map((id) => `https://opencorvus.ai/docs/channels/${id}/`),
+    ids.map((id) => `https://opencorvus.com/channels/${id}/`),
   )
   const plugin: OpenCorvusPluginManifest = {
     packageSpecifier: "calendar",

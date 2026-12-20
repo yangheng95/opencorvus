@@ -3,11 +3,6 @@ import { ChannelId, type ChannelName } from "@opencorvus-ai/channel-config"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import type { ChannelAdapter, IncomingMessage } from "./adapter"
 import type { Delivery } from "./delivery"
-import { submitPrompt } from "./prompt-operations"
-import type { SharedSession } from "./shared-session"
-import type { TaskBindings } from "./task-bindings"
-import { conversationKey, type SessionEntry } from "./contracts"
-import type { SessionCoordinator } from "./session-coordinator"
 import type { STTPipeline } from "./stt/pipeline"
 import { abortableSleep } from "./adapters/http"
 
@@ -15,11 +10,8 @@ type Dependencies = {
   client: OpenCorvusClient
   signal: AbortSignal
   delivery: Delivery
-  session: SessionCoordinator<SessionEntry>
-  bindings: TaskBindings
-  shared?: SharedSession
+  reconcile: (adapter: ChannelAdapter) => Promise<void>
   stt?: STTPipeline
-  channelProtocol: boolean
 }
 
 type ChannelInput = Parameters<OpenCorvusClient["channel"]["message"]>[0]
@@ -61,10 +53,8 @@ async function observeAcceptance(
     bytes.push(page)
     byteOffset += page.length
     if (data.body.nextByteOffset === null) {
-      if (
-        byteOffset === data.body.totalBytes &&
-        isDeepStrictEqual(JSON.parse(Buffer.concat(bytes).toString()), { ...payload, attachments: [] })
-      )
+      const { conversation_root: _resolved, ...original } = JSON.parse(Buffer.concat(bytes).toString())
+      if (byteOffset === data.body.totalBytes && isDeepStrictEqual(original, { ...payload, attachments: [] }))
         accepted()
       return
     }
@@ -80,11 +70,12 @@ async function handleChannelMessage(
   text: string,
   accepted?: () => void,
 ) {
-  const { client, signal, delivery, bindings } = deps
+  const { client, signal, delivery } = deps
   const input = {
     platform,
     channel: msg.channel,
     thread: msg.thread,
+    ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
     text,
     user_id: msg.user,
     request_id: msg.id,
@@ -115,10 +106,7 @@ async function handleChannelMessage(
       throw new Error("Channel message failed: " + JSON.stringify(result.error))
     }
     acknowledge()
-    const data = result.data
-    if (data.task_id)
-      bindings.bindTask(data.task_id, { sessionId: data.task_id, adapter, channel: msg.channel, thread: msg.thread })
-    await delivery.sendChannelResult(adapter, msg.channel, msg.thread, data)
+    await deps.reconcile(adapter)
   } finally {
     observation.abort()
     await proof
@@ -131,7 +119,7 @@ export async function handleInbound(
   adapter: ChannelAdapter,
   accepted?: () => void,
 ) {
-  const { client, signal, delivery, session, stt, shared } = deps
+  const { signal, delivery, stt } = deps
   const notice = async (message: string) => {
     delivery.mirror("system", message, msg)
     await delivery.send(adapter, msg.channel, msg.thread, message)
@@ -153,27 +141,6 @@ export async function handleInbound(
     }
   }
   if (!text) return
-  if (adapter.durableIngress || deps.channelProtocol) {
-    return handleChannelMessage(deps, msg, adapter, ChannelId.parse(msg.platform), text, accepted)
-  }
-
-  const key = conversationKey(msg.platform, msg.channel, msg.thread)
-  let entry = session.get(key)
-  if (!entry) {
-    let id: string | undefined
-    if (shared) id = await shared.ensure(client, msg.platform)
-    else {
-      const result = await client.session.create(
-        { kind: "assistant", title: msg.platform + " thread " + msg.thread },
-        { signal },
-      )
-      if (!result.error) id = result.data?.id
-    }
-    if (signal.aborted) return
-    if (!id) return notice(shared ? "Failed to initialize shared session." : "Failed to create session.")
-    entry = { sessionId: id, adapter, channel: msg.channel, thread: msg.thread }
-    session.bind(key, entry)
-  }
-  delivery.mirror("user", text, { ...msg, sessionId: entry.sessionId })
-  await submitPrompt(client, signal, delivery, entry.sessionId, text, msg, adapter)
+  delivery.mirror("user", text, msg)
+  return handleChannelMessage(deps, msg, adapter, ChannelId.parse(msg.platform), text, accepted)
 }

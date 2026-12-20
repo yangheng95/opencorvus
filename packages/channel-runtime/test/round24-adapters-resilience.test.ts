@@ -152,7 +152,7 @@ describe("round 24 channel-runtime adapter resilience", () => {
       await adapter.stop()
 
       expect(delivered).toEqual(["same-batch-ok", "next-poll-ok"])
-      expect(cursors.slice(0,2)).toEqual([null,null])
+      expect(cursors.slice(0, 2)).toEqual([null, null])
     })
 
     test("stop() during in-flight whoami aborts startup cleanly and allows a subsequent start() to sync", async () => {
@@ -576,7 +576,6 @@ line two]]></Content>
       const dtStub = stubServe()
       const dt = new DingTalkAdapter({
         appKey: "key",
-        appSecret: "sec",
         callbackToken: "cb_tok",
         encodingAesKey: AES_KEY,
         serve: dtStub.serve,
@@ -619,13 +618,13 @@ line two]]></Content>
       })
 
       for (const badPort of ["", "   ", "-1", "80.5", "65536", "abc"]) {
-        expect(() =>
+        expect(
           registerAdapters(
             makeRuntime(),
             { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_WEBHOOK_PORT: badPort },
             makeFactory(),
           ),
-        ).toThrow(new RangeError("Channel feishu webhookPort must be an integer from 0 to 65535."))
+        ).toMatchObject({ diagnostics: [{ channel: "feishu", code: "invalid_webhook_port" }] })
       }
 
       const zeroApp = makeRuntime()

@@ -342,7 +342,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/channel` | List channels | `channel.list` |
 | POST | `/channel/attachment` | Create a temporary channel attachment URL Body: `data`, `filename`, `mime`; Errors: `BadRequestError`. | `channel.attachment.create` |
 | GET | `/channel/attachment/{id}` | Read a temporary channel attachment Errors: `NotFoundError`. | `channel.attachment.get` |
-| POST | `/channel/message` | Handle channel message Body: `allow_create`, `attachments`, `channel`, `model`, `platform`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `ChannelIngressConflict`. | `channel.message` |
+| POST | `/channel/delivery` | Reconcile channel delivery parts Body: `command`, `platform`; Errors: `BadRequestError`. | `channel.delivery` |
+| POST | `/channel/message` | Handle channel message Body: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `ChannelIngressConflict`. | `channel.message` |
 | GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence Errors: `NotFoundError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | Get managed channel runtime | `channel.runtime` |
 | POST | `/channel/runtime/restart` | Restart managed channel runtime | `channel.runtime.restart` |
@@ -352,7 +353,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/gateway/capabilities` | List gateway capabilities | `gateway.capabilities` |
-| POST | `/gateway/channel/{platform}/message` | Handle gateway channel message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`. | `gateway.channel.message` |
+| POST | `/gateway/channel/{platform}/message` | Handle gateway channel message Body: `allow_create`, `attachments`, `channel`, `model`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | Run gateway control action Body: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `workflowCursor`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | Handle gateway control message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`. | `gateway.control.message` |
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Errors: `RsiDomainError`. | `gateway.rsi.asset` |

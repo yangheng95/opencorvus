@@ -1,5 +1,7 @@
+import { PollFailure, PollRetry } from "./poll-retry"
+import { providerReceipt, providerFailure } from "../adapter"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { abortableSleep, base, deadline, isRecord } from "./http"
+import { base, deadline, isRecord } from "./http"
 
 type Envelope = {
   envelope?: {
@@ -33,6 +35,7 @@ type SendResponse = {
 }
 
 export class SignalAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "signal"
   private handler?: MessageHandler
   private service: string
@@ -102,12 +105,13 @@ export class SignalAdapter implements ChannelAdapter {
     if (loop) await loop.catch(() => undefined)
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.send({
+  async sendMessage(channel: string, thread: string, text: string) {
+    const receipt = await this.send({
       recipients: [channel],
       message: text,
       quote_timestamp: thread ? Number(thread) || undefined : undefined,
     })
+    return providerReceipt(receipt.timestamp)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -120,19 +124,14 @@ export class SignalAdapter implements ChannelAdapter {
     return String(id)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
-    await this.send({
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    const receipt = await this.send({
       recipients: [channel],
       message: title ?? filename,
       quote_timestamp: thread ? Number(thread) || undefined : undefined,
       base64_attachments: [imageBuffer.toString("base64")],
     })
+    return providerReceipt(receipt.timestamp)
   }
 
   private async send(payload: Record<string, unknown>) {
@@ -147,18 +146,22 @@ export class SignalAdapter implements ChannelAdapter {
       }),
       signal: deadline(30_000, this.lifetime),
     })
-    if (!res.ok) throw new Error(`Signal send failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Signal send")
     return (await res.json().catch(() => ({}))) as SendResponse
   }
 
   private async pull(stopSignal: AbortSignal) {
+    const retry = new PollRetry(stopSignal)
     while (this.running && !stopSignal.aborted) {
-      const data = await this.receive(stopSignal).catch(() => undefined)
-      if (!this.running || stopSignal.aborted) break
-      if (!data) {
-        await abortableSleep(1000, stopSignal)
+      let data: Envelope[]
+      try {
+        data = await this.receive(stopSignal)
+      } catch (error) {
+        await retry.wait(error)
         continue
       }
+      if (!this.running || stopSignal.aborted) break
+      retry.reset()
       await this.dispatch(data, stopSignal)
     }
   }
@@ -169,7 +172,10 @@ export class SignalAdapter implements ChannelAdapter {
     const res = await fetch(`${this.service}/v1/receive/${encodeURIComponent(this.account)}?timeout=5`, {
       signal,
     })
-    if (!res.ok) throw new Error(`Signal receive failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {})
+      throw new PollFailure(res)
+    }
     const parsed: unknown = await res.json()
     if (
       !Array.isArray(parsed) ||

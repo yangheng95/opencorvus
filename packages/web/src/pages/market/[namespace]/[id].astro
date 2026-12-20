@@ -19,6 +19,6 @@ if (!record) Astro.response.status = 404
   record ? (
     <SquadDetailPage locale="root" {record} {archive} />
   ) : (
-    <OcNotFound locale="root" languageHref="/zh-cn/market/" />
+    <OcNotFound locale="root" languageHref={`/zh-cn/market/${encodeURIComponent(Astro.params.namespace ?? "")}/${encodeURIComponent(Astro.params.id ?? "")}/`} />
   )
 }

@@ -16,11 +16,20 @@ export MATRIX_ACCESS_TOKEN=syt_...
 export MATRIX_SINCE_TOKEN=          # optional sync cursor for resumability
 ```
 
-## Thread semantics
+## Startup and conversation identity
 
-Matrix `event_id` + `rel_type: m.thread` is thread key; plain messages use `room_id`.
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+Within a room the native `m.thread` relation names its root. Otherwise use the reply event or the current event ID. A reply to a confirmed bot message follows its provider receipt back to the original conversation. Outbound replies target the current message.
+
+Receives text. Sends text and uploaded images.
 
 ## Troubleshooting
 
 - **401 Unrecognised token**: token expired; re-login to obtain a new one.
-- **Missing messages**: `MATRIX_SINCE_TOKEN` not persisted; on restart the adapter syncs from the latest event, dropping messages in between.

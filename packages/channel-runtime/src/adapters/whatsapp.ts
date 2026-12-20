@@ -1,3 +1,4 @@
+import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -35,8 +36,8 @@ type SendResult = {
 }
 
 export class WhatsappAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "whatsapp"
-  readonly textLimit = 4096
   private handler?: MessageHandler
   private token: string
   private numberId: string
@@ -93,8 +94,8 @@ export class WhatsappAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.send(channel, text, thread)
+  async sendMessage(channel: string, thread: string, text: string) {
+    return providerReceipt(await this.send(channel, text, thread))
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -103,13 +104,7 @@ export class WhatsappAdapter implements ChannelAdapter {
     return id
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const form = new FormData()
     form.set("messaging_product", "whatsapp")
     form.set("file", new Blob([Uint8Array.from(imageBuffer)]), filename)
@@ -122,7 +117,8 @@ export class WhatsappAdapter implements ChannelAdapter {
       body: form,
       signal: this.listener.requestSignal(),
     })
-    if (!uploaded.ok) throw new Error(`WhatsApp upload image failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok)
+      throw new DeliveryRejectedError(`WhatsApp upload image failed: ${uploaded.status} ${await uploaded.text()}`)
 
     const data = (await uploaded.json()) as { id?: string }
     if (!data.id) throw new Error("WhatsApp upload image failed: missing media id")
@@ -145,8 +141,8 @@ export class WhatsappAdapter implements ChannelAdapter {
       }),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`WhatsApp send image failed: ${res.status} ${await res.text()}`)
-    await res.body?.cancel?.().catch(() => undefined)
+    if (!res.ok) throw await providerFailure(res, "WhatsApp send image")
+    return providerReceipt(((await res.json()) as SendResult).messages?.[0]?.id)
   }
 
   private async send(channel: string, text: string, thread?: string) {
@@ -169,7 +165,7 @@ export class WhatsappAdapter implements ChannelAdapter {
       }),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`WhatsApp send message failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "WhatsApp send message")
     const data = (await res.json()) as SendResult
     return data.messages?.[0]?.id
   }
@@ -210,6 +206,7 @@ export class WhatsappAdapter implements ChannelAdapter {
           platform: this.platform,
           channel: item.from,
           thread: item.context?.id ?? item.id,
+          replyTo: item.id,
           user: item.from,
           text,
         }),

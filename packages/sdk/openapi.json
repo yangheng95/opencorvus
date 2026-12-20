@@ -4572,10 +4572,6 @@
             "description": "DingTalk app key",
             "type": "string"
           },
-          "appSecret": {
-            "description": "DingTalk app secret",
-            "type": "string"
-          },
           "callbackToken": {
             "description": "DingTalk callback token",
             "type": "string"
@@ -36331,6 +36327,290 @@
         ]
       }
     },
+    "/channel/delivery": {
+      "post": {
+        "description": "Read ordered project delivery heads, claim a send, or record an exact attempt's provider outcome.",
+        "operationId": "channel.delivery",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "command": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "after": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "pending",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "after"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "id": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "begin",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "attempt": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "rejected",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "attempt"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "attempt": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "confirmed",
+                            "type": "string"
+                          },
+                          "providerID": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "receipt": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "attempt",
+                          "receipt"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "platform": {
+                    "enum": [
+                      "slack",
+                      "telegram",
+                      "discord",
+                      "feishu",
+                      "whatsapp",
+                      "googlechat",
+                      "msteams",
+                      "line",
+                      "matrix",
+                      "mattermost",
+                      "signal",
+                      "wecom",
+                      "dingtalk",
+                      "clickclack",
+                      "imessage",
+                      "irc",
+                      "nextcloud-talk",
+                      "nostr",
+                      "qqbot",
+                      "raft",
+                      "reef",
+                      "sms",
+                      "synology-chat",
+                      "tlon",
+                      "twitch",
+                      "zalo",
+                      "zalouser"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "platform",
+                  "command"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "attempt": {
+                      "type": "string"
+                    },
+                    "parts": {
+                      "items": {
+                        "properties": {
+                          "channel": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "ordinal": {
+                            "type": "number"
+                          },
+                          "part": {
+                            "oneOf": [
+                              {
+                                "properties": {
+                                  "kind": {
+                                    "const": "text",
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "properties": {
+                                  "filename": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "image",
+                                    "type": "string"
+                                  },
+                                  "mime": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "mime",
+                                  "url"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "reply_to": {
+                            "type": "string"
+                          },
+                          "thread": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "channel",
+                          "thread",
+                          "reply_to",
+                          "ordinal",
+                          "part"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "enum": [
+                        "page",
+                        "claimed",
+                        "conflict",
+                        "pending",
+                        "confirmed"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "parts"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Delivery operation result"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Reconcile channel delivery parts",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.channel.delivery({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/channel/message": {
       "post": {
         "description": "Bridge an external channel message into the task board and panel control workflow.",
@@ -36420,6 +36700,10 @@
                       "zalo",
                       "zalouser"
                     ],
+                    "type": "string"
+                  },
+                  "reply_to": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "request_id": {
@@ -52965,6 +53249,10 @@
                     "type": "string"
                   },
                   "model": {
+                    "type": "string"
+                  },
+                  "reply_to": {
+                    "minLength": 1,
                     "type": "string"
                   },
                   "request_id": {

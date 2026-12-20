@@ -18,18 +18,19 @@ description: Discord 适配器通过 Gateway WebSocket + REST API 实时接收�
 export DISCORD_BOT_TOKEN=...
 ```
 
-## Thread 语义
+## 启动与会话
 
-Discord 的 **Thread**（公开/私有分支）直接映射为 OpenCorvus 的 thread；若在普通 channel 里发消息，则以 `channel_id + user_id` 组合作为 thread key（私聊）。
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
 
-## 消息类型支持
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
 
-| 类型                  | 支持情况                |
-| --------------------- | ----------------------- |
-| 文本                  | ✅（Markdown 子集）     |
-| 图片 / 附件           | ✅                      |
-| 语音（voice message） | ✅ 走 STT               |
-| Slash command         | ⚠️ 暂不支持，走普通消息 |
+子区内以子区频道为根，其他消息使用引用目标，未引用时由当前消息开新会话。 回复机器人时，已确认的提供方消息回执将回复关联到原会话，实际发送仍指向当前消息。
+
+接收文本。发送文本和上传的图片。
 
 ## 故障排查
 

@@ -10,7 +10,7 @@ import type { LocalizedText } from "./public-market"
  * declared squad id is not in the catalog.
  */
 
-export type SquadCompositionStep = {
+type SquadCompositionStep = {
   /** Namespace-qualified squad identity, for example `builtin/deep-research`. */
   readonly squadId: string
   /** What this stage is called in the chain. Short — it is a column header, not a sentence. */
@@ -21,7 +21,7 @@ export type SquadCompositionStep = {
   readonly laneId?: string
 }
 
-export type SquadCompositionLane = {
+type SquadCompositionLane = {
   readonly id: string
   readonly tone: "research" | "compute" | "product" | "publication" | "release"
   readonly label: LocalizedText
@@ -29,12 +29,12 @@ export type SquadCompositionLane = {
   readonly outcome: LocalizedText
 }
 
-export type SquadCompositionArtifact = {
+type SquadCompositionArtifact = {
   readonly label: LocalizedText
   readonly href: string
 }
 
-export type SquadComposition = {
+type SquadComposition = {
   readonly id: string
   readonly title: LocalizedText
   readonly lead: LocalizedText

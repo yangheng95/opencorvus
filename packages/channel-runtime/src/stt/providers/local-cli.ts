@@ -4,7 +4,8 @@ import { writeFile } from "node:fs/promises"
 import { ProcessDeadlineExceededError } from "@opencorvus-ai/util/process"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
-import { createChannelTemporaryDirectory } from "../../runtime-paths"
+import { createManagedTemporaryDirectory } from "@opencorvus-ai/util/runtime-directories"
+import { channelRuntimePaths } from "../../runtime-paths"
 
 function audioExtensionFromMime(mime: string): string {
   const rawSubtype = mime.split(";")[0]?.split("/")[1]?.trim().toLowerCase() ?? ""
@@ -18,7 +19,9 @@ export class LocalCLIProvider implements STTProvider {
   private command?: string
   private timeoutMs: number
 
-  constructor(opts: { command?: string; timeoutMs?: number }) {
+  private readonly temporary: string
+  constructor(opts: { command?: string; timeoutMs?: number; temporary?: string }) {
+    this.temporary = opts.temporary ?? channelRuntimePaths().temporary
     this.command = opts.command
     this.timeoutMs = opts.timeoutMs ?? 60_000
   }
@@ -39,11 +42,14 @@ export class LocalCLIProvider implements STTProvider {
     }
   }
 
-  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<STTResult> {
+  async transcribe(
+    audio: AudioBuffer,
+    options?: { language?: string; prompt?: string; signal?: AbortSignal },
+  ): Promise<STTResult> {
     if (!this.command?.trim()) throw new Error("local CLI command is empty")
     const start = performance.now()
 
-    const outputDir = await createChannelTemporaryDirectory("stt-")
+    const outputDir = await createManagedTemporaryDirectory(this.temporary, "stt-")
     const ext = audioExtensionFromMime(audio.mime)
     const mediaPath = join(outputDir, `input.${ext}`)
     let primaryError: unknown
@@ -175,7 +181,12 @@ export function parseCommandTemplate(commandLine: string): string[] {
   return argv
 }
 
-async function runCommand(command: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<CommandResult> {
+async function runCommand(
+  command: string[],
+  cwd: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<CommandResult> {
   if (command.length === 0) throw new Error("local CLI command is empty")
   const result = await NodeProcess.run({
     command: { executable: command[0]!, args: command.slice(1) },

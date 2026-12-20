@@ -1098,6 +1098,7 @@ describe("mainstream adapters", () => {
       channel_id: "ch-1",
       user_id: "u-1",
       post_id: "p-2",
+      root_id: "",
       text: "from form",
     })
     const valid = await s.route()(
@@ -1151,7 +1152,7 @@ describe("mainstream adapters", () => {
     globalThis.fetch = (async () => new Response("unavailable", { status: 503 })) as unknown as typeof globalThis.fetch
     const adapter = new SignalAdapter({ service: "http://127.0.0.1:8080", account: "+15550001" })
 
-    await expect(adapter.start()).rejects.toThrow("Signal receive failed: 503 unavailable")
+    await expect(adapter.start()).rejects.toThrow("Channel polling failed: 503")
   })
 
   test("wecom maps inbound xml and sends outbound", async () => {
@@ -1278,7 +1279,6 @@ describe("mainstream adapters", () => {
     const callbackToken = "ding_token"
     const adapter = new DingTalkAdapter({
       appKey,
-      appSecret: "ding_secret",
       callbackToken,
       encodingAesKey: callbackAesKey,
       serve: s.serve,
@@ -1327,7 +1327,6 @@ describe("mainstream adapters", () => {
     const callbackToken = "ding_token"
     const adapter = new DingTalkAdapter({
       appKey,
-      appSecret: "ding_secret",
       callbackToken,
       encodingAesKey: callbackAesKey,
       serve: s.serve,
@@ -1360,7 +1359,9 @@ describe("mainstream adapters", () => {
         signature: "bad",
       }),
     )
-    await expect(adapter.sendMessage("cid_1", "", "done")).rejects.toThrow("dingtalk cid_1 reply pending sessionWebhook missing")
+    await expect(adapter.sendMessage("cid_1", "", "done")).rejects.toThrow(
+      "dingtalk cid_1 reply pending sessionWebhook missing",
+    )
     const wrongReceiveId = await s.route()(
       encryptedCallbackJson("http://127.0.0.1:19999/dingtalk", body, {
         receiveId: "other-app",
@@ -1403,7 +1404,6 @@ describe("mainstream adapters", () => {
   test("dingtalk sends markdown screenshot links from a public image URL", async () => {
     const adapter = new DingTalkAdapter({
       appKey: "ding_key",
-      appSecret: "ding_secret",
       callbackToken: "ding_token",
       encodingAesKey: callbackAesKey,
       defaultWebhook: "https://oapi.dingtalk.com/robot/send?access_token=abc",

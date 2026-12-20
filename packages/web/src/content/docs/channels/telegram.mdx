@@ -15,27 +15,19 @@ description: Telegram adapter using Bot API long polling — no public callback 
 export TELEGRAM_BOT_TOKEN=123456:AAH...
 ```
 
-## Start
+## Startup and conversation identity
+
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
 
 ```bash
-cd packages/channel-runtime
-bun run dev
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
 ```
 
-The adapter starts automatically when `TELEGRAM_BOT_TOKEN` is present.
+Within each chat, a forum topic uses `message_thread_id`. Otherwise use the replied-to message or the current message ID. A reply to a confirmed bot message follows its provider receipt back to the original conversation. Outbound replies target the current message.
 
-## Thread semantics
-
-Telegram's `message_thread_id` (forum topics) contributes to thread key; for DMs, `chat_id`.
-
-## Message type support
-
-| Type         | Supported                       |
-| ------------ | ------------------------------- |
-| Text         | ✅                              |
-| Image        | ✅                              |
-| Voice        | ✅ via STT                      |
-| Video / file | ⚠️ received only, not processed |
+Receives text, voice notes and audio. Configure `STT_PROVIDER` for speech transcription. Sends text and images.
 
 ## Troubleshooting
 

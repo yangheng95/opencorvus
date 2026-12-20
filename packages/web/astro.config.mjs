@@ -157,6 +157,7 @@ export default defineConfig({
             "models",
             "commands",
             "formatters",
+            "lsp",
             "permissions",
             "mcp-servers",
             "acp",

@@ -10,7 +10,8 @@ const { locale, records, publication } = Astro.props as {
   publication: WebsitePublicationSummary
 }
 const distributionPointer = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/expert-squads/catalog.json`
-const numberFormat = new Intl.NumberFormat(locale === "zh-cn" ? "zh-CN" : "en-US")
+import {publicNumbers} from "../lib/numbers"
+const {count}=publicNumbers(locale)
 const copy =
   locale === "zh-cn"
     ? {
@@ -19,12 +20,12 @@ const copy =
         languageHref: publicPath("root", "/market/"),
         eyebrow: "当前数据库发布",
         heading: "专家团市场",
-        lead: `这里展示当前数据库发布中的全部 ${records.length} 个专家团。每个条目都从签名资源包的精确 ZIP 内容重建并核对，说明适用场景、角色、工作流与版本。`,
+        lead: `这里展示当前数据库发布中的全部 ${count(records.length)} 个专家团。每个条目都从签名资源包的精确 ZIP 内容重建并核对，说明适用场景、角色、工作流与版本。`,
         bundleKicker: "精确 / 来源 / 修订",
-        bundleTitle: `${publication.total} 个资源，一份经过验证的完整包`,
+        bundleTitle: `${count(publication.total)} 个资源，一份经过验证的完整包`,
         bundleBody: "网页会先验证 OpenCorvus 发布签名、发布版本、过期时间与资源计数，再启用下载；ZIP 到达浏览器后还会重算 SHA-256。下载不会安装或激活任何团队。",
-        downloadAll: `下载全部 ${publication.total} 个专家团资源`,
-        downloadAllNote: `其中 ${publication.embeddedAlreadyAvailable} 个已经内置于客户端，${publication.bundledMarketImportable} 个可由客户端导入。`,
+        downloadAll: `下载全部 ${count(publication.total)} 个专家团资源`,
+        downloadAllNote: `其中 ${count(publication.embeddedAlreadyAvailable)} 个已经内置于客户端，${count(publication.bundledMarketImportable)} 个可由客户端导入。`,
         downloadPreparing: "正在读取当前签名发布…",
         downloadVerifying: "正在校验资源包字节与 SHA-256…",
         downloadReady: "签名目录与内容寻址资源包已经匹配。",
@@ -51,9 +52,6 @@ const copy =
         singularAgent: "个 Agent",
         workflows: "条工作流",
         singularWorkflow: "条工作流",
-        skills: "项 Skill",
-        tools: "项工具",
-        mcpRefs: "项 MCP 引用",
         emptyTitle: "没有符合条件的专家团",
         emptyBody: "清空搜索或选择其他工作类型；目录不会用相似名称代替精确身份。",
       }
@@ -63,13 +61,13 @@ const copy =
         languageHref: publicPath("zh-cn", "/market/"),
         eyebrow: "Active database publication",
         heading: "Expert Squad market",
-        lead: `This page presents all ${records.length} Expert Squads in the active database publication. Every record is reconstructed and checked against its exact ZIP in the signed bundle, then presented with fit, roles, workflow, and version.`,
+        lead: `This page presents all ${count(records.length)} Expert Squads in the active database publication. Every record is reconstructed and checked against its exact ZIP in the signed bundle, then presented with fit, roles, workflow, and version.`,
         bundleKicker: "Exact / source / revision",
-        bundleTitle: `${publication.total} resources, one verified bundle`,
+        bundleTitle: `${count(publication.total)} resources, one verified bundle`,
         bundleBody:
           "The page verifies the OpenCorvus publication signature, publication version, expiry, and resource counts before enabling download. It recomputes SHA-256 after the ZIP reaches the browser. Downloading never installs or activates a team.",
-        downloadAll: `Download all ${publication.total} Expert Squad resources`,
-        downloadAllNote: `${publication.embeddedAlreadyAvailable} are already embedded in the client and ${publication.bundledMarketImportable} can be imported by the client.`,
+        downloadAll: `Download all ${count(publication.total)} Expert Squad resources`,
+        downloadAllNote: `${count(publication.embeddedAlreadyAvailable)} are already embedded in the client and ${count(publication.bundledMarketImportable)} can be imported by the client.`,
         downloadPreparing: "Reading the current signed publication…",
         downloadVerifying: "Verifying bundle bytes and SHA-256…",
         downloadReady: "The signed catalog matches the content-addressed bundle.",
@@ -98,9 +96,6 @@ const copy =
         singularAgent: "Agent",
         workflows: "workflows",
         singularWorkflow: "workflow",
-        skills: "Skills",
-        tools: "tools",
-        mcpRefs: "MCP refs",
         emptyTitle: "No Expert Squads match these conditions",
         emptyBody: "Clear the search or choose another work type. Similar names never substitute for exact identity.",
       }
@@ -211,7 +206,7 @@ const copy =
             data-market-status
             data-count-suffix={copy.suffix}
             data-count-singular={copy.singularSuffix}
-            data-empty-status={copy.emptyTitle}>{numberFormat.format(records.length)} {records.length === 1 ? copy.singularSuffix : copy.suffix}</span
+            data-empty-status={copy.emptyTitle}>{count(records.length)} {records.length === 1 ? copy.singularSuffix : copy.suffix}</span
           >
           <span class="oc-text-xs oc-text-description">{copy.snapshot}</span>
         </div>
@@ -249,7 +244,7 @@ const copy =
 
                 <div class="oc-record-foot">
                   <span class="oc-record-counts">
-                    {numberFormat.format(record.agents.length)} {record.agents.length === 1 ? copy.singularAgent : copy.agents} · {numberFormat.format(record.workflows.length)} {record.workflows.length === 1 ? copy.singularWorkflow : copy.workflows}
+                    {count(record.agents.length)} {record.agents.length === 1 ? copy.singularAgent : copy.agents} · {count(record.workflows.length)} {record.workflows.length === 1 ? copy.singularWorkflow : copy.workflows}
                   </span>
                   <code class="oc-record-identity">{record.identity.id}</code>
                 </div>
@@ -268,6 +263,7 @@ const copy =
 </OcLayout>
 
 <script>
+  import { publicNumbers } from "../lib/numbers"
   import { fetchVerifiedExpertSquadBundle, resolveVerifiedExpertSquadBundle } from "../lib/expert-squad-publication"
 
   const marketRoot = document.querySelector<HTMLElement>("[data-market-root]")
@@ -277,7 +273,7 @@ const copy =
     const records = Array.from(marketRoot.querySelectorAll<HTMLElement>("[data-market-record]"))
     const status = marketRoot.querySelector<HTMLElement>("[data-market-status]")!
     const empty = marketRoot.querySelector<HTMLElement>("[data-market-empty]")!
-    const numberFormat = new Intl.NumberFormat(document.documentElement.lang)
+    const {count}=publicNumbers(document.documentElement.lang.toLowerCase()==="zh-cn"?"zh-cn":"root")
     let activeFilter = "all"
 
     const refresh = () => {
@@ -291,7 +287,7 @@ const copy =
         if (!record.hidden) visible += 1
       }
       status.textContent = visible > 0
-        ? `${numberFormat.format(visible)} ${visible === 1 ? status.dataset.countSingular : status.dataset.countSuffix}`
+        ? `${count(visible)} ${visible === 1 ? status.dataset.countSingular : status.dataset.countSuffix}`
         : status.dataset.emptyStatus ?? ""
       empty.hidden = visible > 0
     }

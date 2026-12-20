@@ -8,7 +8,6 @@ order: 1
 eyebrow: "Research · Interactive Paper Story"
 publishedAt: "December 8, 2026"
 readingTime: "10 min read"
-featured: false
 editorial: true
 heroImage: "/media/showcase/case-self-paper-html-hero-v2.png"
 heroAlt: "Hero view of the 6.39 MB zero-dependency Distill-style interactive web paper with 4 evidence-tier KPI cards, sticky section rail, and clickable C01..CN claim chips"

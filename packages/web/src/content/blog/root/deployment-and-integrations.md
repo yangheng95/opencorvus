@@ -201,15 +201,21 @@ an external executor.
 
 ### Slack
 
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
 ```bash
 export SLACK_BOT_TOKEN=xoxb-...
 export SLACK_APP_TOKEN=xapp-...
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
 bun run --cwd packages/channel-runtime dev
 ```
 
-The gateway starts work from the first message in a thread, mirrors planning and
-delivery updates, accepts permission responses such as `allow`, `always`, and `reject`,
-and carries operator follow-ups back into the Task.
+#### Messages and permissions
+
+Slack receives text and shared audio. Configure `STT_PROVIDER` to submit voice transcripts. The bot sends text and uploads images. The channel and `thread_ts` identify the conversation. The first message uses its own `ts`. The binding saved when the task is created determines where updates go.
+
+Answer a pending request in its thread. Use `allow` for one approval, `always` for the exact scope in this project, or `reject` to deny, subject to the choices allowed by that request. For a single question, send the option value. For multiple questions or selections, send one array per question, for example `[["first"],["second","third"]]`. After ingress records the result, the runtime sends each part and retains confirmed receipts through retries.
 
 ## Development
 

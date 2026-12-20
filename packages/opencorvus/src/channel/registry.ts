@@ -31,7 +31,9 @@ export namespace ChannelRegistry {
           const runtime =
             item.implementation.kind === "planned"
               ? { runtime_status: "unavailable", runtime_detail: item.implementation.reason }
-              : await ChannelSupervisor.channelStatus(item.id)
+              : state.diagnostic
+                ? { runtime_status: "error", runtime_detail: state.diagnostic.message }
+                : await ChannelSupervisor.channelStatus(item.id)
           return {
             id: item.id,
             name: item.name,

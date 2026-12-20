@@ -1,3 +1,4 @@
+import { providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { randomBytes } from "node:crypto"
@@ -25,6 +26,7 @@ type Body = {
 
 export class DingTalkAdapter implements ChannelAdapter {
   private static readonly MAX_WEBHOOKS = 2_000
+  readonly media = { kind: "url", send: this.uploadImageUrl.bind(this) } as const
   readonly platform = "dingtalk"
   private handler?: MessageHandler
   private appKey: string
@@ -40,7 +42,6 @@ export class DingTalkAdapter implements ChannelAdapter {
 
   constructor(opts: {
     appKey: string
-    appSecret: string
     callbackToken: string
     encodingAesKey: string
     host?: string
@@ -85,30 +86,16 @@ export class DingTalkAdapter implements ChannelAdapter {
     this.webhooks.clear()
   }
 
-  async sendMessage(channel: string, _thread: string, text: string): Promise<void> {
-    await this.post(channel, {
+  async sendMessage(channel: string, _thread: string, text: string) {
+    return this.post(channel, {
       msgtype: "text",
       text: { content: text },
     })
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    _imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
-    const text =
-      title && title !== filename
-        ? `${title}\n(image upload not supported in DingTalk text MVP)`
-        : `Image "${filename}" generated (upload is not supported in DingTalk text MVP).`
-    await this.sendMessage(channel, thread, text)
-  }
-
-  async uploadImageUrl(channel: string, _thread: string, url: string, filename: string, title?: string): Promise<void> {
+  async uploadImageUrl(channel: string, _thread: string, url: string, filename: string, title?: string) {
     const heading = title ?? filename
-    await this.post(channel, {
+    return this.post(channel, {
       msgtype: "markdown",
       markdown: {
         title: heading,
@@ -153,8 +140,13 @@ export class DingTalkAdapter implements ChannelAdapter {
         context: "sessionWebhook",
       })
     }
-    if (!res.ok) throw new Error(`DingTalk send failed: ${res.status} ${await res.text()}`)
-    await res.body?.cancel?.().catch(() => undefined)
+    if (!res.ok) throw await providerFailure(res, "DingTalk send")
+    const body = await res.text()
+    if (body) {
+      const result = JSON.parse(body)
+      if (result.errcode) throw new DeliveryRejectedError("DingTalk error " + result.errcode)
+    }
+    return { receipt: res.headers.get("x-request-id") ?? String(res.status) }
   }
 
   private async route(req: Request) {

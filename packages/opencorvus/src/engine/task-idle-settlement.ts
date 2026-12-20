@@ -1,3 +1,4 @@
+import { enqueueTaskNotice } from "@/channel/ingress/outbound"
 import { Bus } from "@/bus"
 import { enqueueSchedulerMessageInTransaction } from "@/protocol/delivery"
 import { signalSchedulerMessageDrain } from "@/protocol/scheduler-drain-signal"
@@ -56,6 +57,7 @@ export function settleIdleTaskInTransaction(
     },
     { source: "task-control", emittedAt: input.now },
   )
+  enqueueTaskNotice(db,input.taskID,input.ingressID,input.dispositionID,`Task update: ${summary}`)
   Bus.publishOwnedInTransaction(Event.TaskSettled, {
     taskID: input.taskID,
     ingressID: input.ingressID,

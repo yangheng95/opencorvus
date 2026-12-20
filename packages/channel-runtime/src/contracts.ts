@@ -18,7 +18,11 @@ export interface ChannelRuntimeOptions {
   password?: string
   baseUrl?: string
   directory?: string
-  channelProtocol?: boolean
+  dataDirectory?: string
+  mirrorStdout?: boolean
+  mirrorChannel?: string
+  visionDiffThreshold?: number
+  debugToolInput?: string
   sharedMode?: boolean
   sharedFile?: string
 }

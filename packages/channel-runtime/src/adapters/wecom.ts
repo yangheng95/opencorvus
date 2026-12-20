@@ -1,3 +1,4 @@
+import { providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -21,6 +22,7 @@ function parseAgentId(raw: string): number {
 }
 
 export class WeComAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "wecom"
   private handler?: MessageHandler
   private corpId: string
@@ -80,7 +82,7 @@ export class WeComAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(channel: string, _thread: string, text: string): Promise<void> {
+  async sendMessage(channel: string, _thread: string, text: string) {
     const token = await this.auth()
     const res = await fetch(
       `https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=${encodeURIComponent(token)}`,
@@ -98,18 +100,15 @@ export class WeComAdapter implements ChannelAdapter {
         signal: this.listener.requestSignal(),
       },
     )
-    if (!res.ok) throw new Error(`WeCom send failed: ${res.status} ${await res.text()}`)
-    const data = (await res.json()) as { errcode?: number; errmsg?: string }
-    if (data.errcode && data.errcode !== 0) throw new Error(`WeCom send failed: ${data.errcode} ${data.errmsg ?? ""}`)
+    if (!res.ok) throw await providerFailure(res, "WeCom send")
+    const data = (await res.json()) as { errcode?: number; errmsg?: string; msgid?: string }
+    if (data.errcode && data.errcode !== 0)
+      throw new DeliveryRejectedError(`WeCom send failed: ${data.errcode} ${data.errmsg ?? ""}`)
+    if (data.errcode !== 0) throw new Error("Missing WeCom send acknowledgement")
+    return { receipt: data.msgid ?? "errcode=0", providerID: data.msgid }
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const token = await this.auth()
     const form = new FormData()
     form.set("media", new Blob([Uint8Array.from(imageBuffer)]), filename)
@@ -121,14 +120,15 @@ export class WeComAdapter implements ChannelAdapter {
         signal: this.listener.requestSignal(),
       },
     )
-    if (!uploaded.ok) throw new Error(`WeCom upload failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok)
+      throw new DeliveryRejectedError(`WeCom upload failed: ${uploaded.status} ${await uploaded.text()}`)
     const media = (await uploaded.json()) as {
       errcode?: number
       errmsg?: string
       media_id?: string
     }
     if (media.errcode && media.errcode !== 0)
-      throw new Error(`WeCom upload failed: ${media.errcode} ${media.errmsg ?? ""}`)
+      throw new DeliveryRejectedError(`WeCom upload failed: ${media.errcode} ${media.errmsg ?? ""}`)
     if (!media.media_id) throw new Error("WeCom upload failed: missing media_id")
 
     const sent = await fetch(
@@ -147,13 +147,14 @@ export class WeComAdapter implements ChannelAdapter {
         signal: this.listener.requestSignal(),
       },
     )
-    if (!sent.ok) throw new Error(`WeCom send image failed: ${sent.status} ${await sent.text()}`)
-    const sentData = (await sent.json().catch(() => ({}))) as { errcode?: number; errmsg?: string }
+    if (!sent.ok) throw await providerFailure(sent, "WeCom send image")
+    const sentData = (await sent.json().catch(() => ({}))) as { errcode?: number; errmsg?: string; msgid?: string }
     if (sentData.errcode && sentData.errcode !== 0) {
-      throw new Error(`WeCom send image failed: ${sentData.errcode} ${sentData.errmsg ?? ""}`)
+      throw new DeliveryRejectedError(`WeCom send image failed: ${sentData.errcode} ${sentData.errmsg ?? ""}`)
     }
-    if (!title || title === filename) return
-    await this.sendMessage(channel, thread, title)
+    if (sentData.errcode !== 0) throw new Error("Missing WeCom image acknowledgement")
+    if (title && title !== filename) await this.sendMessage(channel, thread, title)
+    return { receipt: sentData.msgid ?? "errcode=0", providerID: sentData.msgid }
   }
 
   private async route(req: Request) {

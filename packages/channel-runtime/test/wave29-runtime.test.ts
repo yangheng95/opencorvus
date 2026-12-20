@@ -12,7 +12,14 @@ import { GoogleGeminiProvider } from "../src/stt/providers/google-gemini"
 import { VisionPipeline } from "../src/vision"
 
 function peer(fetch: (request: Request) => Response | Promise<Response>) {
-  return Bun.serve({ hostname: "127.0.0.1", port: 0, fetch })
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (new URL(request.url).pathname === "/channel/delivery") return Response.json({ status: "page", parts: [] })
+      return fetch(request)
+    },
+  })
 }
 
 test("listener stop joins physical close, retains the failed owner and retries it once", async () => {
@@ -111,7 +118,7 @@ test("stop retires a delayed startup and rejects its callback after a new genera
       sequence.push("released")
     },
     async sendMessage() {},
-    async uploadImage() {},
+    media: { kind: "binary", async send() {} },
   })
   try {
     const opening = runtime.start()
@@ -148,7 +155,7 @@ test("live polling failure retires the receipt and a fresh start acquires anothe
     },
     async stop() {},
     async sendMessage() {},
-    async uploadImage() {},
+    media: { kind: "binary", async send() {} },
   }
   runtime.register(adapter)
   try {
@@ -260,7 +267,7 @@ test("stopping a generation aborts and joins protocol and event reads before rel
   const event = Promise.withResolvers<void>()
   let receive!: MessageHandler
   const server = peer(() => new Response("data: {}\n\n"))
-  const runtime = new ChannelRuntime({ baseUrl: server.url.origin, directory: process.cwd(), channelProtocol: true })
+  const runtime = new ChannelRuntime({ baseUrl: server.url.origin, directory: process.cwd() })
   runtime.register({
     platform: "slack",
     async start() {},
@@ -271,14 +278,16 @@ test("stopping a generation aborts and joins protocol and event reads before rel
       receive = handler
     },
     async sendMessage() {},
-    async uploadImage() {},
+    media: { kind: "binary", async send() {} },
   })
   try {
     await runtime.start()
     const internal = runtime as unknown as {
       client: {
-        channel: { message: (input: unknown, options: { signal: AbortSignal }) => Promise<unknown> }
-        task: { bindings: (input: unknown, options: { signal: AbortSignal }) => Promise<unknown> }
+        channel: {
+          delivery: (input: unknown, options: { signal: AbortSignal }) => Promise<unknown>
+          message: (input: unknown, options: { signal: AbortSignal }) => Promise<unknown>
+        }
       }
       handleEvent(event: unknown): Promise<void>
     }
@@ -289,12 +298,12 @@ test("stopping a generation aborts and joins protocol and event reads before rel
       log.push("protocol settled")
       return { data: { kind: "interaction", message: "ok" } }
     }
-    internal.client.task.bindings = async (_input, { signal }) => {
+    internal.client.channel.delivery = async (_input, { signal }) => {
       signal.addEventListener("abort", () => log.push("event aborted"))
       lookup.resolve()
       await event.promise
       log.push("event settled")
-      return { data: [] }
+      return { data: { status: "page", parts: [] } }
     }
     const message = receive({ id: "one", platform: "slack", channel: "a", thread: "t", text: "hello", user: "sender" })
     await incoming.promise
@@ -348,13 +357,17 @@ test("both model readers cancel an open body at their caller deadline", async ()
 
 test("shared overlay mirroring selects Slack by name and delivers every text segment", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "wave29-mirror-"))
-  const prior = process.env.SLACK_CHANNEL_ID
-  process.env.SLACK_CHANNEL_ID = "mirror"
   const lines: string[] = []
   const starts: string[] = []
   const sharedFile = path.join(dir, "session.json")
   const server = peer(() => new Response("data: {}\n\n"))
-  const runtime = new ChannelRuntime({ directory: dir, baseUrl: server.url.origin, sharedFile, sharedMode: true })
+  const runtime = new ChannelRuntime({
+    directory: dir,
+    baseUrl: server.url.origin,
+    sharedFile,
+    sharedMode: true,
+    mirrorChannel: "mirror",
+  })
   for (const platform of ["matrix", "slack"])
     runtime.register({
       platform,
@@ -362,7 +375,7 @@ test("shared overlay mirroring selects Slack by name and delivers every text seg
       onMessage() {},
       async start() {},
       async stop() {},
-      async uploadImage() {},
+      media: { kind: "binary", async send() {} },
       async startThread(channel) {
         starts.push(platform + "/" + channel)
         return "thread-1"
@@ -385,8 +398,6 @@ test("shared overlay mirroring selects Slack by name and delivers every text seg
     })
     expect({ starts, lines }).toEqual({ starts: ["slack/mirror"], lines: ["thread-1/abcd", "thread-1/🎤ef"] })
   } finally {
-    if (prior === undefined) delete process.env.SLACK_CHANNEL_ID
-    else process.env.SLACK_CHANNEL_ID = prior
     await runtime.stop()
     await server.stop(true)
     await rm(dir, { recursive: true, force: true })
@@ -406,7 +417,7 @@ test("delivery saturation is bounded per conversation while another thread can f
     async start() {},
     async stop() {},
     async sendMessage() {},
-    async uploadImage() {},
+    media: { kind: "binary", async send() {} },
   })
   const finished: string[] = []
   try {
@@ -451,7 +462,7 @@ test("a stop during terminal owner retirement also retires the requested restart
       await gate.promise
     },
     async sendMessage() {},
-    async uploadImage() {},
+    media: { kind: "binary", async send() {} },
   })
   try {
     await runtime.start()

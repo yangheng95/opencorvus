@@ -22,7 +22,7 @@ See [CLI](../cli/) for all flags. Set `OPENCORVUS_SERVER_PASSWORD` when binding 
 - `event.ts` — SSE event multiplexer.
 - `mdns.ts` — optional mDNS service discovery.
 - `overlay-ui.ts` — serves the static Overlay UI under `/ui/`.
-- `in-process-client.ts` — embedded SDK client used by `opencorvus acp`.
+- `in-process-client.ts` serves embedded callers. The ACP command connects to the prepared listener.
 - `shutdown.ts` — graceful shutdown hooks.
 
 ## Route modules
@@ -33,7 +33,7 @@ Most HTTP routes are split into focused modules under `packages/opencorvus/src/s
 | -------------------- | ------------------------- | ------------------------------- |
 | `app.ts`             | `attachment.ts`           | `auth.ts`                       |
 | `browser-preview.ts` | `channel.ts`              | `coding.ts`                     |
-| `config.ts`          | `control.ts`              | `conversation-capability.ts`    |
+| `config.ts`          | `global-events.ts`              | `conversation-capability.ts`    |
 | `documentation.ts`   | `experimental.ts`         | `expert-squad.ts`               |
 | `export.ts`          | `file.ts`                 | `gateway.ts`                    |
 | `global.ts`          | `interactive-artifact.ts` | `mailbox.ts`                    |

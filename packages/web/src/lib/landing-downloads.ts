@@ -1,10 +1,15 @@
+import { publicNumbers } from "./numbers"
+import type { PublicLocale } from "../content/public-market"
 import { compareChangelogVersions } from "@opencorvus-ai/util/changelog"
 import config from "../../config.mjs"
-import type { WebsiteDownloadAsset, WebsiteDownloadManifest } from "../../../../script/generate-website-download-manifest"
+import type {
+  WebsiteDownloadAsset,
+  WebsiteDownloadManifest,
+} from "../../../../script/generate-website-download-manifest"
 
-export type DownloadAsset = WebsiteDownloadAsset
+type DownloadAsset = WebsiteDownloadAsset
 
-export type DownloadGroup = {
+type DownloadGroup = {
   readonly platform: DownloadAsset["platform"]
   readonly label: string
   readonly assets: readonly DownloadAsset[]
@@ -35,13 +40,24 @@ const releaseIndex: LandingDownloads = { version: null, releaseUrl: `${config.gi
 export function resolveLandingDownloads(
   parsed: WebsiteDownloadManifest | undefined,
   latestVersion: string,
+  selectedVersion?: string,
 ): LandingDownloads {
+  if (!parsed && selectedVersion) throw new Error("The selected release is missing its download manifest")
   if (!parsed) return releaseIndex
-  if (parsed.protocol !== "opencorvus/website-downloads@1" || !parsed.version || !parsed.releaseUrl || !Array.isArray(parsed.assets)) {
-    throw new Error("Invalid public/downloads/latest.json. Regenerate it with script/generate-website-download-manifest.ts")
+  if (
+    parsed.protocol !== "opencorvus/website-downloads@1" ||
+    !parsed.version ||
+    !parsed.releaseUrl ||
+    !Array.isArray(parsed.assets)
+  ) {
+    throw new Error(
+      "Invalid public/downloads/latest.json. Regenerate it with script/generate-website-download-manifest.ts",
+    )
   }
 
-  if (compareChangelogVersions(parsed.version, latestVersion) < 0) return releaseIndex
+  if (selectedVersion && selectedVersion !== parsed.version)
+    throw new Error("Download manifest differs from the selected release")
+  if (!selectedVersion && compareChangelogVersions(parsed.version, latestVersion) < 0) return releaseIndex
 
   const desktop = parsed.assets.filter((asset) => asset.product === "desktop")
   const groups = (["windows", "macos", "linux"] as const)
@@ -63,9 +79,6 @@ export function resolveLandingDownloads(
   return { version: parsed.version, releaseUrl: parsed.releaseUrl, groups }
 }
 
-/** Human file size. Kept here so the same rounding is used server- and client-side. */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return ""
-  const mib = bytes / (1024 * 1024)
-  return mib >= 1024 ? `${(mib / 1024).toFixed(1)} GiB` : `${Math.round(mib)} MiB`
+export function formatBytes(bytes: number, locale: PublicLocale) {
+  return publicNumbers(locale).bytes(bytes)
 }

@@ -238,6 +238,37 @@ function archiveRelativePath(sha256: string) {
   return path.posix.join("blobs", "sha256", sha256.slice(0, 2), `${sha256}.zip`)
 }
 
+function indexRows<T extends { revision_id: number }>(rows: T[]) {
+  const byRevision = new Map<number, T[]>()
+  for (const row of rows) {
+    const bucket = byRevision.get(row.revision_id) ?? []
+    bucket.push(row)
+    byRevision.set(row.revision_id, bucket)
+  }
+  return (id: number) => byRevision.get(id) ?? []
+}
+
+function presentation(
+  record: Pick<PublicSquadRecord, "identity" | "name" | "pillars" | "projectedCapabilities">,
+  label: string,
+  description: string,
+  selectorSummary: string,
+) {
+  const { identity, name, pillars, projectedCapabilities } = record
+  return { identity, name, pillars, projectedCapabilities, label, description, selectorSummary }
+}
+
+export function registryResponse(representation: NonNullable<ReturnType<WebsiteRegistry["representation"]>>) {
+  const body = JSON.stringify(representation)
+  return new Response(body, {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=30, must-revalidate",
+      etag: `"${sha256(body)}"`,
+    },
+  })
+}
+
 export class WebsiteRegistry {
   readonly sqlite: Database
 
@@ -569,18 +600,198 @@ export class WebsiteRegistry {
   }
 
   squads(): PublicSquadRecord[] {
-    const active = `FROM registry_state state JOIN publication_revision pr ON pr.publication_id = state.active_publication_id JOIN squad_revision r ON r.id = pr.revision_id WHERE state.singleton = 1`
-    const bases = this.sqlite.query<BaseRow, []>(`SELECT r.id AS revision_id, r.namespace, r.squad_id, r.version, r.package_digest, r.name, r.label, r.canonical_description, r.canonical_selector_summary, r.projected_skills, r.projected_tools, r.projected_mcp, r.package_skills, r.package_tools, r.package_mcp, r.configuration_fields, r.configuration_required ${active} ORDER BY r.label COLLATE NOCASE, r.namespace, r.squad_id`).all()
-    const locales = this.sqlite.query<{ revision_id: number; locale: "en" | "zh-CN"; label: string; description: string; selector_summary: string }, []>(`SELECT l.revision_id, l.locale, l.label, l.description, l.selector_summary FROM squad_revision_locale l JOIN publication_revision pr ON pr.revision_id = l.revision_id JOIN registry_state state ON state.active_publication_id = pr.publication_id WHERE state.singleton = 1`).all()
-    const pillars = this.sqlite.query<{ revision_id: number; pillar: "code" | "work" }, []>(`SELECT p.revision_id, p.pillar FROM squad_revision_pillar p JOIN publication_revision pr ON pr.revision_id = p.revision_id JOIN registry_state state ON state.active_publication_id = pr.publication_id WHERE state.singleton = 1 ORDER BY p.ordinal`).all()
-    const agents = this.sqlite.query<{ revision_id: number; agent_id: string; label: string; description: string | null; base_role: string; zh_label: string; zh_description: string | null }, []>(`SELECT a.revision_id, a.agent_id, a.label, a.description, a.base_role, a.zh_label, a.zh_description FROM squad_agent a JOIN publication_revision pr ON pr.revision_id = a.revision_id JOIN registry_state state ON state.active_publication_id = pr.publication_id WHERE state.singleton = 1 ORDER BY a.ordinal`).all()
-    const workflows = this.sqlite.query<{ revision_id: number; workflow_id: string; label: string; description: string; zh_label: string; zh_description: string }, []>(`SELECT w.revision_id, w.workflow_id, w.label, w.description, w.zh_label, w.zh_description FROM squad_workflow w JOIN publication_revision pr ON pr.revision_id = w.revision_id JOIN registry_state state ON state.active_publication_id = pr.publication_id WHERE state.singleton = 1 ORDER BY w.ordinal`).all()
-    const nodes = this.sqlite.query<{ revision_id: number; workflow_id: string; node_id: string; agent_id: string; description: string; zh_description: string }, []>(`SELECT n.revision_id, n.workflow_id, n.node_id, n.agent_id, n.description, n.zh_description FROM squad_workflow_node n JOIN publication_revision pr ON pr.revision_id = n.revision_id JOIN registry_state state ON state.active_publication_id = pr.publication_id WHERE state.singleton = 1 ORDER BY n.ordinal`).all()
-    const dependencies = this.sqlite.query<{ revision_id: number; workflow_id: string; node_id: string; depends_on_node_id: string }, []>(`SELECT d.revision_id, d.workflow_id, d.node_id, d.depends_on_node_id FROM squad_workflow_dependency d JOIN publication_revision pr ON pr.revision_id = d.revision_id JOIN registry_state state ON state.active_publication_id = pr.publication_id WHERE state.singleton = 1 ORDER BY d.ordinal`).all()
+    return this.projectRevisions(this.selectRevisions(this.publication().id))
+  }
+
+  squad(namespace: string, id: string) {
+    return this.projectRevisions(this.selectRevisions(this.publication().id, { namespace, id }))[0]
+  }
+
+  representation(
+    locale: "root" | "zh-cn",
+    selection: { namespace: string; id: string } | { limit: number; offset: number },
+  ) {
+    const publication = this.publication()
+    const language = locale === "root" ? "en" : "zh-CN"
+    if ("namespace" in selection) {
+      const [record] = this.projectRevisions(this.selectRevisions(publication.id, selection))
+      if (!record) return
+      return {
+        protocol: "opencorvus/website-registry-detail@1",
+        publication,
+        locale: language,
+        record: {
+          ...presentation(
+            record,
+            record.displayLabel[locale],
+            record.description[locale],
+            record.selectorSummary[locale],
+          ),
+          packageOwnedCapabilities: record.packageOwnedCapabilities,
+          configuration: record.configuration,
+          agents: record.agents.map((agent) => ({
+            id: agent.id,
+            baseRole: agent.baseRole,
+            label: agent.displayLabel[locale],
+            description: agent.localizedDescription[locale],
+          })),
+          workflows: record.workflows.map((workflow) => ({
+            id: workflow.id,
+            label: workflow.displayLabel[locale],
+            description: workflow.localizedDescription[locale],
+            nodes: workflow.nodes.map((node) => ({
+              id: node.id,
+              agentID: node.agentID,
+              dependsOn: node.dependsOn,
+              description: node.localizedDescription[locale],
+            })),
+          })),
+        },
+      }
+    }
+    const { limit, offset } = selection
+    // The list only needs counts, never workflow graphs or individual agents.
+    const records = this.sqlite
+      .query<
+        BaseRow & {
+          description: string
+          display: string
+          summary: string
+          agents: number
+          workflows: number
+          pillars: string
+        },
+        [string, number, number, number]
+      >(
+        `
+      SELECT r.*,l.label AS display,l.description,l.selector_summary AS summary,
+        (SELECT count(*) FROM squad_agent a WHERE a.revision_id=r.id) AS agents,
+        (SELECT count(*) FROM squad_workflow w WHERE w.revision_id=r.id) AS workflows,
+        (SELECT json_group_array(pillar ORDER BY ordinal) FROM squad_revision_pillar p WHERE p.revision_id=r.id) AS pillars
+      FROM (SELECT r.* FROM publication_revision pr JOIN squad_revision r ON r.id=pr.revision_id
+        WHERE pr.publication_id=?2 ORDER BY r.label COLLATE NOCASE,r.namespace,r.squad_id LIMIT ?3 OFFSET ?4) r
+      JOIN squad_revision_locale l ON l.revision_id=r.id AND l.locale=?1
+      ORDER BY r.label COLLATE NOCASE,r.namespace,r.squad_id`,
+      )
+      .all(language, publication.id, limit, offset)
+      .map((row) => ({
+        ...presentation(
+          {
+            identity: { namespace: row.namespace, id: row.squad_id, version: row.version, digest: row.package_digest },
+            name: row.name,
+            pillars: JSON.parse(row.pillars),
+            projectedCapabilities: { skills: row.projected_skills, tools: row.projected_tools, mcp: row.projected_mcp },
+          },
+          row.display,
+          row.description,
+          row.summary,
+        ),
+        agents: row.agents,
+        workflows: row.workflows,
+      }))
+    return {
+      protocol: "opencorvus/website-registry-list@1",
+      publication,
+      locale: language,
+      offset,
+      limit,
+      total: publication.total,
+      records,
+    }
+  }
+
+  private selectRevisions(publicationID: number, identity?: { namespace: string; id: string }) {
+    const select = `SELECT r.id AS revision_id, r.namespace, r.squad_id, r.version, r.package_digest, r.name, r.label, r.canonical_description, r.canonical_selector_summary, r.projected_skills, r.projected_tools, r.projected_mcp, r.package_skills, r.package_tools, r.package_mcp, r.configuration_fields, r.configuration_required
+      FROM squad_revision r JOIN publication_revision pr ON pr.revision_id=r.id WHERE pr.publication_id=?`
+    if (identity)
+      return this.sqlite
+        .query<BaseRow, [number, string, string]>(select + " AND r.namespace=? AND r.squad_id=? LIMIT 1")
+        .all(publicationID, identity.namespace, identity.id)
+    return this.sqlite
+      .query<BaseRow, [number]>(select + " ORDER BY r.label COLLATE NOCASE,r.namespace,r.squad_id")
+      .all(publicationID)
+  }
+
+  private projectRevisions(bases: BaseRow[]): PublicSquadRecord[] {
+    if (!bases.length) return []
+    const ids = JSON.stringify(bases.map((row) => row.revision_id))
+    const locales = indexRows(
+      this.sqlite
+        .query<
+          { revision_id: number; locale: "en" | "zh-CN"; label: string; description: string; selector_summary: string },
+          [string]
+        >(`SELECT l.revision_id, l.locale, l.label, l.description, l.selector_summary FROM squad_revision_locale l WHERE l.revision_id IN (SELECT value FROM json_each(?))`)
+        .all(ids),
+    )
+    const pillars = indexRows(
+      this.sqlite
+        .query<
+          { revision_id: number; pillar: "code" | "work" },
+          [string]
+        >(`SELECT p.revision_id, p.pillar FROM squad_revision_pillar p WHERE p.revision_id IN (SELECT value FROM json_each(?)) ORDER BY p.ordinal`)
+        .all(ids),
+    )
+    const agents = indexRows(
+      this.sqlite
+        .query<
+          {
+            revision_id: number
+            agent_id: string
+            label: string
+            description: string | null
+            base_role: string
+            zh_label: string
+            zh_description: string | null
+          },
+          [string]
+        >(`SELECT a.revision_id, a.agent_id, a.label, a.description, a.base_role, a.zh_label, a.zh_description FROM squad_agent a WHERE a.revision_id IN (SELECT value FROM json_each(?)) ORDER BY a.ordinal`)
+        .all(ids),
+    )
+    const workflows = indexRows(
+      this.sqlite
+        .query<
+          {
+            revision_id: number
+            workflow_id: string
+            label: string
+            description: string
+            zh_label: string
+            zh_description: string
+          },
+          [string]
+        >(`SELECT w.revision_id, w.workflow_id, w.label, w.description, w.zh_label, w.zh_description FROM squad_workflow w WHERE w.revision_id IN (SELECT value FROM json_each(?)) ORDER BY w.ordinal`)
+        .all(ids),
+    )
+    const nodes = indexRows(
+      this.sqlite
+        .query<
+          {
+            revision_id: number
+            workflow_id: string
+            node_id: string
+            agent_id: string
+            description: string
+            zh_description: string
+          },
+          [string]
+        >(`SELECT n.revision_id, n.workflow_id, n.node_id, n.agent_id, n.description, n.zh_description FROM squad_workflow_node n WHERE n.revision_id IN (SELECT value FROM json_each(?)) ORDER BY n.ordinal`)
+        .all(ids),
+    )
+    const dependencies = indexRows(
+      this.sqlite
+        .query<
+          { revision_id: number; workflow_id: string; node_id: string; depends_on_node_id: string },
+          [string]
+        >(`SELECT d.revision_id, d.workflow_id, d.node_id, d.depends_on_node_id FROM squad_workflow_dependency d WHERE d.revision_id IN (SELECT value FROM json_each(?)) ORDER BY d.ordinal`)
+        .all(ids),
+    )
     return bases.map((row) => {
-      const en = locales.find((item) => item.revision_id === row.revision_id && item.locale === "en")
-      const zh = locales.find((item) => item.revision_id === row.revision_id && item.locale === "zh-CN")
-      if (!en || !zh) throw new WebsiteRegistryIntegrityError(`Revision ${row.revision_id} is missing its required bilingual projection`)
+      const en = locales(row.revision_id).find((item) => item.locale === "en")
+      const zh = locales(row.revision_id).find((item) => item.locale === "zh-CN")
+      if (!en || !zh)
+        throw new WebsiteRegistryIntegrityError(
+          `Revision ${row.revision_id} is missing its required bilingual projection`,
+        )
       return {
         identity: { namespace: row.namespace, id: row.squad_id, version: row.version, digest: row.package_digest },
         name: row.name,
@@ -590,18 +801,41 @@ export class WebsiteRegistry {
         canonicalSelectorSummary: row.canonical_selector_summary,
         description: { root: en.description, "zh-cn": zh.description },
         selectorSummary: { root: en.selector_summary, "zh-cn": zh.selector_summary },
-        pillars: pillars.filter((item) => item.revision_id === row.revision_id).map((item) => item.pillar),
-        agents: agents.filter((item) => item.revision_id === row.revision_id).map((item) => ({ id: item.agent_id, label: item.label, description: item.description ?? undefined, baseRole: item.base_role, displayLabel: { root: item.label, "zh-cn": item.zh_label }, localizedDescription: { root: item.description ?? undefined, "zh-cn": item.zh_description ?? undefined } })),
-        workflows: workflows.filter((item) => item.revision_id === row.revision_id).map((workflow) => ({ id: workflow.workflow_id, label: workflow.label, description: workflow.description, displayLabel: { root: workflow.label, "zh-cn": workflow.zh_label }, localizedDescription: { root: workflow.description, "zh-cn": workflow.zh_description }, nodes: nodes.filter((node) => node.revision_id === row.revision_id && node.workflow_id === workflow.workflow_id).map((node) => ({ id: node.node_id, agentID: node.agent_id, description: node.description, localizedDescription: { root: node.description, "zh-cn": node.zh_description }, dependsOn: dependencies.filter((dependency) => dependency.revision_id === row.revision_id && dependency.workflow_id === workflow.workflow_id && dependency.node_id === node.node_id).map((dependency) => dependency.depends_on_node_id) })) })),
+        pillars: pillars(row.revision_id).map((item) => item.pillar),
+        agents: agents(row.revision_id).map((item) => ({
+          id: item.agent_id,
+          label: item.label,
+          description: item.description ?? undefined,
+          baseRole: item.base_role,
+          displayLabel: { root: item.label, "zh-cn": item.zh_label },
+          localizedDescription: { root: item.description ?? undefined, "zh-cn": item.zh_description ?? undefined },
+        })),
+        workflows: workflows(row.revision_id).map((workflow) => ({
+          id: workflow.workflow_id,
+          label: workflow.label,
+          description: workflow.description,
+          displayLabel: { root: workflow.label, "zh-cn": workflow.zh_label },
+          localizedDescription: { root: workflow.description, "zh-cn": workflow.zh_description },
+          nodes: nodes(row.revision_id)
+            .filter((node) => node.workflow_id === workflow.workflow_id)
+            .map((node) => ({
+              id: node.node_id,
+              agentID: node.agent_id,
+              description: node.description,
+              localizedDescription: { root: node.description, "zh-cn": node.zh_description },
+              dependsOn: dependencies(row.revision_id)
+                .filter(
+                  (dependency) =>
+                    dependency.workflow_id === workflow.workflow_id && dependency.node_id === node.node_id,
+                )
+                .map((dependency) => dependency.depends_on_node_id),
+            })),
+        })),
         projectedCapabilities: { skills: row.projected_skills, tools: row.projected_tools, mcp: row.projected_mcp },
         packageOwnedCapabilities: { skills: row.package_skills, tools: row.package_tools, mcp: row.package_mcp },
         configuration: { fields: row.configuration_fields, required: row.configuration_required },
       }
     })
-  }
-
-  squad(namespace: string, id: string) {
-    return this.squads().find((record) => record.identity.namespace === namespace && record.identity.id === id)
   }
 
   archive(namespace: string, id: string, version: string, packageDigest: string): WebsiteArchiveDescriptor | undefined {
@@ -692,7 +926,7 @@ export class WebsiteRegistry {
 
 let runtimeRegistry: Promise<WebsiteRegistry> | undefined
 
-export function websiteRegistryPaths() {
+function websiteRegistryPaths() {
   const production = process.env.NODE_ENV === "production"
   const databasePath = process.env.OPENCORVUS_WEB_REGISTRY_DB
   const dataRoot = process.env.OPENCORVUS_WEB_REGISTRY_DATA

@@ -4,7 +4,6 @@ import { realpathSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises"
 import lockfile from "proper-lockfile"
-import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import type { ChannelRuntimeOptions } from "./contracts"
 import { isRecord } from "./adapters/http"
 
@@ -22,7 +21,7 @@ export function canonicalDirectory(directory: string) {
 
 function serverIdentity(options: ChannelRuntimeOptions) {
   const base = options.baseUrl?.trim()
-  if (!base) return "local:" + canonicalDirectory(channelRuntimePaths().data)
+  if (!base) return "local:" + canonicalDirectory(options.dataDirectory ?? channelRuntimePaths().data)
   const url = new URL(base)
   return url.origin + url.pathname.replace(/\/+$/, "")
 }
@@ -40,34 +39,10 @@ export class SharedSession {
     if (!options.directory?.trim()) throw new Error("Shared session needs a project directory")
     this.project = canonicalDirectory(options.directory.trim())
     this.server = serverIdentity(options)
-    this.file =
-      options.sharedFile?.trim() ||
-      process.env.OPENCORVUS_SHARED_SESSION_FILE?.trim() ||
-      path.join(this.project, ".opencorvus", "shared-session.json")
+    this.file = options.sharedFile?.trim() || path.join(this.project, ".opencorvus", "shared-session.json")
   }
 
   async load() {
-    return this.claim()
-  }
-
-  async ensure(client: OpenCorvusClient, platform: string) {
-    if (this.id) return this.id
-    try {
-      return await this.claim(async () => {
-        const created = await client.session.create(
-          { kind: "assistant", title: platform + " shared session" },
-          { signal: this.signal },
-        )
-        if (created.error || !created.data) throw new Error("Could not create shared session")
-        return created.data.id
-      })
-    } catch (error) {
-      if (!this.signal.aborted) console.error("[ChannelRuntime] shared session claim failed:", error)
-      return undefined
-    }
-  }
-
-  private async claim(create?: () => Promise<string>) {
     const sharedFile = this.file
     await mkdir(path.dirname(sharedFile), { recursive: true })
     let compromised: unknown
@@ -88,11 +63,11 @@ export class SharedSession {
     try {
       this.signal.throwIfAborted()
       const record = await this.read()
-      if (!record && !create) return
-      const id = record ? record.id : await create!()
       this.signal.throwIfAborted()
       if (compromised) throw new Error("Shared session lock was compromised", { cause: compromised })
-      if (!record || record.raw.version !== 2) await this.publish(id, record?.raw)
+      if (!record) return
+      const id = record.id
+      if (record.raw.version !== 2) await this.publish(id, record.raw)
       if (compromised) throw new Error("Shared session lock was compromised", { cause: compromised })
       this.id = id
       return id

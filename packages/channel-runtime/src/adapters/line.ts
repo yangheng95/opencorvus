@@ -1,4 +1,4 @@
-import { splitText } from "../message-formatter"
+import { providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -25,8 +25,8 @@ type Body = {
 }
 
 export class LineAdapter implements ChannelAdapter {
+  readonly media = { kind: "url", send: this.uploadImageUrl.bind(this) } as const
   readonly platform = "line"
-  readonly textLimit = 5000
   private handler?: MessageHandler
   private token: string
   private host: string
@@ -65,29 +65,13 @@ export class LineAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(channel: string, _thread: string, text: string): Promise<void> {
-    for (const part of splitText(text, this.textLimit)) await this.push(channel, [{ type: "text", text: part }])
+  async sendMessage(channel: string, _thread: string, text: string) {
+    return this.push(channel, [{ type: "text", text }])
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    _imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
-    const text =
-      title && title !== filename
-        ? `${title}\n(image upload not supported in LINE text MVP)`
-        : `Image "${filename}" generated (upload is not supported in LINE text MVP).`
-    await this.sendMessage(channel, thread, text)
-  }
-
-  async uploadImageUrl(channel: string, _thread: string, url: string, filename: string, title?: string): Promise<void> {
-    const parts = title && title !== filename ? splitText(title, this.textLimit) : []
-    const caption = parts.pop()
-    for (const part of parts) await this.sendMessage(channel, _thread, part)
-    await this.push(channel, [
+  async uploadImageUrl(channel: string, _thread: string, url: string, filename: string, title?: string) {
+    const caption = title && title !== filename ? title : undefined
+    return this.push(channel, [
       ...(caption ? [{ type: "text", text: caption }] : []),
       {
         type: "image",
@@ -110,8 +94,9 @@ export class LineAdapter implements ChannelAdapter {
       }),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`LINE send failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "LINE send")
     await res.body?.cancel?.().catch(() => undefined)
+    return { receipt: res.headers.get("x-line-request-id") ?? String(res.status) }
   }
 
   private async route(req: Request) {

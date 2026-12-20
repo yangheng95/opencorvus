@@ -7,7 +7,8 @@ import type { ChannelListResponse } from "@opencorvus-ai/sdk"
 //        public URL via PATCH /config (updateConfig pattern).
 
 import { createSignal, createMemo, createEffect, For, Show, onCleanup } from "solid-js"
-import { t } from "../../utils/i18n"
+import { channelDocsUrl, channelInfo, ChannelId } from "../../../../channel-config/src"
+import { t, getLocale } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
@@ -51,10 +52,15 @@ function configuredPublicUrl(config: typeof appStore.config): string {
   return server?.publicUrl ?? ""
 }
 
+function tutorial(item: ChannelEntry) {
+  const id = ChannelId.parse(item.id)
+  return channelInfo(id).implementation.kind === "native" ? channelDocsUrl(id, getLocale()) : item.docs_url
+}
+
 function channelDocsSourceLabel(docsUrl: string): string {
   try {
     const hostname = new URL(docsUrl).hostname.toLowerCase()
-    if (hostname === "opencorvus.ai" || hostname.endsWith(".opencorvus.ai")) return "OpenCorvus Docs"
+    if (hostname === "opencorvus.com" || hostname.endsWith(".opencorvus.com")) return "OpenCorvus Docs"
     if (hostname === "openclaw.ai" || hostname.endsWith(".openclaw.ai")) return "OpenClaw Docs"
     return hostname
   } catch {
@@ -619,7 +625,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                       desc={t(`channel.description.${item.status}`)}
                       meta={
                         <small class="channel-doc-credit">
-                          {t("channel.tutorial_credit", { source: channelDocsSourceLabel(item.docs_url) })}
+                          {t("channel.tutorial_credit", { source: channelDocsSourceLabel(tutorial(item)) })}
                         </small>
                       }
                       interactive
@@ -640,9 +646,9 @@ export default function ChannelsPanel(props: { directory: string }) {
                               title={t("channel.tutorial_action", { name: item.name })}
                               aria-label={t("channel.tutorial_action", { name: item.name })}
                               disabled={
-                                tutorialOwner()?.target === item.docs_url && tutorialOwner()?.formIdentity === "catalog"
+                                tutorialOwner()?.target === tutorial(item) && tutorialOwner()?.formIdentity === "catalog"
                               }
-                              onClick={(event) => void openTutorial(item.docs_url, event.currentTarget)}
+                              onClick={(event) => void openTutorial(tutorial(item), event.currentTarget)}
                             >
                               {t("channel.tutorial")}
                             </Button>
@@ -727,7 +733,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                 <div class="channel-doc-copy">
                   <span class="channel-doc-title">{t("channel.tutorial_hint")}</span>
                   <small class="channel-doc-credit">
-                    {t("channel.tutorial_credit", { source: channelDocsSourceLabel(entry().docs_url) })}
+                    {t("channel.tutorial_credit", { source: channelDocsSourceLabel(tutorial(entry())) })}
                   </small>
                 </div>
                 <Show when={canOpenTutorialDocs()}>
@@ -739,10 +745,10 @@ export default function ChannelsPanel(props: { directory: string }) {
                     title={t("channel.tutorial_action", { name: entry().name })}
                     aria-label={t("channel.tutorial_action", { name: entry().name })}
                     disabled={
-                      tutorialOwner()?.target === entry().docs_url &&
+                      tutorialOwner()?.target === tutorial(entry()) &&
                       tutorialOwner()?.formIdentity === `channel:${entry().id}`
                     }
-                    onClick={(event) => void openTutorial(entry().docs_url, event.currentTarget)}
+                    onClick={(event) => void openTutorial(tutorial(entry()), event.currentTarget)}
                   >
                     {t("channel.tutorial")}
                   </Button>

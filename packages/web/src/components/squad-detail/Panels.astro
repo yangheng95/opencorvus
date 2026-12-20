@@ -1,0 +1,109 @@
+---
+import { publicPath, segmentPublicMarketText } from "../../content/public-market"
+import type {DetailModel} from "./model"
+const panelIDs = ["overview", "agents", "capabilities", "provenance", "install"]
+
+const {locale,record,copy} = Astro.props as DetailModel
+---
+    <div class="detail-tabs" role="tablist" aria-label={record.displayLabel[locale]}>
+      {copy.tabs.map((label, index) => (
+        <button
+          class="detail-tab"
+          type="button"
+          role="tab"
+          id={`tab-${panelIDs[index]}`}
+          aria-controls={`panel-${panelIDs[index]}`}
+          aria-selected={index === 0 ? "true" : "false"}
+          tabindex={index === 0 ? 0 : -1}
+          data-detail-tab
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+
+    <section class="detail-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" data-detail-panel>
+      <div class="detail-grid">
+        <div><h2>{copy.overviewTitle}</h2><p>{segmentPublicMarketText(locale, copy.overviewBody).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</p></div>
+        <ul class="fact-list">
+          {copy.facts.map(([label, value]) => <li><strong>{label}</strong><span>{value}</span></li>)}
+        </ul>
+      </div>
+    </section>
+
+    <section class="detail-panel" id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" data-detail-panel hidden>
+      <div>
+        <div class="detail-grid">
+          <div><h2>{copy.agentsTitle}</h2></div>
+          <p class="oc-text-body oc-text-description">{copy.agentsBody}</p>
+        </div>
+        <ul class="agent-roster">
+          {record.agents.map((agent) => (
+            <li>
+              <strong>{segmentPublicMarketText(locale, agent.displayLabel[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</strong>
+              <code lang="en">{agent.baseRole}</code>
+              <span>{agent.localizedDescription[locale] && segmentPublicMarketText(locale, agent.localizedDescription[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</span>
+            </li>
+          ))}
+        </ul>
+        <div class="detail-grid" class="oc-detail-grid-spaced">
+          <div><h2>{copy.workflowTitle}</h2></div>
+          <p class="oc-text-body oc-text-description">{copy.workflowBody}</p>
+        </div>
+        {record.workflows.map((workflow) => (
+          <section class="workflow-contract" aria-labelledby={`workflow-${workflow.id}`}>
+            <p class="oc-eyebrow"><code>{workflow.id}</code></p>
+            <h3 id={`workflow-${workflow.id}`}>
+              {segmentPublicMarketText(locale, workflow.displayLabel[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}
+            </h3>
+            <p>{segmentPublicMarketText(locale, workflow.localizedDescription[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</p>
+            <ol class="workflow-list">
+              {workflow.nodes.map((node, index) => (
+                <li>
+                  <span class="workflow-index">{String(index + 1).padStart(2, "0")}</span>
+                  <strong lang="en">{node.agentID}</strong>
+                  <span>{segmentPublicMarketText(locale, node.localizedDescription[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</span>
+                  <span lang="en">{node.dependsOn.length === 0 ? "depends_on: []" : `depends_on: ${node.dependsOn.join(", ")}`}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    </section>
+
+    <section class="detail-panel" id="panel-capabilities" role="tabpanel" aria-labelledby="tab-capabilities" data-detail-panel hidden>
+      <div class="detail-grid">
+        <div><h2>{copy.capabilitiesTitle}</h2><p>{copy.capabilitiesBody}</p></div>
+        <ul class="fact-list">
+          {copy.capabilityFacts.map(([label, value]) => <li><strong>{label}</strong><span>{value}</span></li>)}
+        </ul>
+      </div>
+    </section>
+
+    <section class="detail-panel" id="panel-provenance" role="tabpanel" aria-labelledby="tab-provenance" data-detail-panel hidden>
+      <div class="detail-grid">
+        <div><h2>{copy.provenanceTitle}</h2><p>{copy.provenanceBody}</p></div>
+        <div>
+          <ul class="fact-list">
+            <li><strong>{copy.identity}</strong><span class="oc-text-mono">{record.identity.namespace}/{record.identity.id}</span></li>
+            <li><strong>{copy.version}</strong><span class="oc-text-mono">{record.identity.version}</span></li>
+            <li><strong>{copy.digest}</strong><span class="oc-text-mono" data-wrap="anywhere">{record.identity.digest}</span></li>
+          </ul>
+          <div class="concept-notice">
+            <strong>{copy.proposedTitle}</strong><br />{copy.proposedBody}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="detail-panel" id="panel-install" role="tabpanel" aria-labelledby="tab-install" data-detail-panel hidden>
+      <div class="detail-grid">
+        <div><h2>{copy.installTitle}</h2><p>{copy.installBody}</p></div>
+        <ol class="workflow-list">
+          {copy.installSteps.map(([number, label]) => (
+            <li data-compact="true"><span class="workflow-index">{number}</span><strong>{label}</strong></li>
+          ))}
+        </ol>
+      </div>
+    </section>

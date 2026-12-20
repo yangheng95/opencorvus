@@ -523,7 +523,19 @@
 
 /* ----------------------------------------------------------- mobile menu */
 
+.oc-mobile-menu:not([open]) {
+  display: none;
+}
+
 .oc-mobile-menu {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
   position: fixed;
   inset: 0;
   z-index: 90;

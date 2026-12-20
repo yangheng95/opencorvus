@@ -515,7 +515,6 @@ export const nativeCatalog = [
   define({
     id: "wecom",
     name: "WeCom",
-    docsUrl: "https://opencorvus.ai/docs/channels/wecom/",
     fields: [
       {
         key: "enabled",
@@ -597,7 +596,6 @@ export const nativeCatalog = [
   define({
     id: "dingtalk",
     name: "DingTalk",
-    docsUrl: "https://opencorvus.ai/docs/channels/dingtalk/",
     fields: [
       {
         key: "enabled",
@@ -612,15 +610,6 @@ export const nativeCatalog = [
         description: "DingTalk app key",
         placeholder: { kind: "hint", key: "channel.placeholder.dingtalk.appKey" },
         env: "DINGTALK_APP_KEY",
-        required: true,
-      },
-      {
-        key: "appSecret",
-        labelKey: "channel.field.dingtalk.appSecret",
-        type: "secret",
-        description: "DingTalk app secret",
-        placeholder: { kind: "hint", key: "channel.placeholder.dingtalk.appSecret" },
-        env: "DINGTALK_APP_SECRET",
         required: true,
       },
       {

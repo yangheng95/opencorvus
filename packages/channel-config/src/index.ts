@@ -1,4 +1,5 @@
 export {
+  channelDocsUrl,
   ChannelFieldType,
   ChannelId,
   ChannelSurface,
@@ -10,3 +11,4 @@ export {
 } from "./channel-contracts"
 export { ChannelCatalog } from "./catalog"
 export * from "./resolve"
+export { channelTextLimit, splitText } from "./delivery"

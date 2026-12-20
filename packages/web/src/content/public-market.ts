@@ -1,8 +1,4 @@
-import { publicMarketZhTranslations01To35 } from "./public-market-zh-01-35"
-import { publicMarketZhTranslations36To67 } from "./public-market-zh-36-67"
-import { publicMarketZhTranslations68To99 } from "./public-market-zh-68-99"
-import { publicMarketZhTranslationsTenthBatch } from "./public-market-zh-tenth-batch"
-import type { PublicSquadZhTranslationMap } from "./public-market-zh-types"
+import { publicMarketZhTranslations } from "./market-zh"
 import type { ExpertSquadFacts } from "../lib/expert-squad-facts"
 export type PublicLocale = "root" | "zh-cn"
 
@@ -59,13 +55,6 @@ export type PublicSquadRecord = {
     fields: number
     required: number
   }
-}
-
-const publicMarketZhTranslations: PublicSquadZhTranslationMap = {
-  ...publicMarketZhTranslations01To35,
-  ...publicMarketZhTranslations36To67,
-  ...publicMarketZhTranslations68To99,
-  ...publicMarketZhTranslationsTenthBatch,
 }
 
 function assertExactKeys(context: string, expected: readonly string[], actual: readonly string[]) {
@@ -185,7 +174,7 @@ export function squadPath(locale: PublicLocale, record: PublicSquadRecord) {
   return publicPath(locale, `/market/${record.identity.namespace}/${record.identity.id}/`)
 }
 
-export type PublicMarketTextSegment = {
+type PublicMarketTextSegment = {
   text: string
   lang?: "en"
 }

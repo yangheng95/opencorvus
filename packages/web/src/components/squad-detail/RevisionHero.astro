@@ -1,0 +1,55 @@
+---
+import { publicPath, segmentPublicMarketText } from "../../content/public-market"
+import type {DetailModel} from "./model"
+import WorkflowTopology from "../WorkflowTopology.astro"
+const {locale,record,copy,archiveHref,archiveFilename,installHandoffHref} = Astro.props as DetailModel
+---
+    <section class="detail-hero" aria-labelledby="squad-title">
+      <div>
+        <p class="oc-eyebrow">{copy.eyebrow}</p>
+        <span class="oc-status-label">{copy.currentSource}</span>
+        <h1 id="squad-title">{segmentPublicMarketText(locale, record.displayLabel[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</h1>
+        <p class="detail-summary">{segmentPublicMarketText(locale, copy.summary).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}</p>
+        <div class="detail-actions">
+          {installHandoffHref && (
+            <a class="oc-btn oc-btn-primary oc-btn-m" href={installHandoffHref} data-install-handoff aria-describedby="install-handoff-status">{copy.install}</a>
+          )}
+          <button class="oc-btn oc-btn-secondary oc-btn-m" type="button" data-open-demo>{copy.demonstrate}</button>
+          <a class="oc-btn oc-btn-secondary oc-btn-m" href={archiveHref} download={archiveFilename} data-exact-download aria-describedby="exact-download-status">{copy.download}</a>
+          <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/expert-squads/trust/")}>{copy.trust}</a>
+          <button class="oc-btn oc-btn-ghost oc-btn-m" type="button" data-open-install>{copy.inspect}</button>
+        </div>
+        {installHandoffHref && (
+          <Fragment>
+            <p class="install-hint">
+              {copy.installHint} <a class="oc-link" href={publicPath(locale, "/#download")}>{copy.installGetApp}</a>
+            </p>
+            <p id="install-handoff-status" class="download-status" role="status" aria-live="polite" data-install-status></p>
+          </Fragment>
+        )}
+        <p id="exact-download-status" class="download-status" role="status" aria-live="polite" data-download-status></p>
+      </div>
+
+      <aside class="revision-card" aria-label={copy.revision}>
+        <p class="oc-eyebrow">{copy.revision}</p>
+        <dl>
+          <div><dt>{copy.identity}</dt><dd>{record.identity.namespace}/{record.identity.id}</dd></div>
+          <div><dt>{copy.version}</dt><dd>{record.identity.version}</dd></div>
+          <div><dt>{copy.digest}</dt><dd data-full-digest>{record.identity.digest}</dd></div>
+        </dl>
+        <p class="oc-text-body oc-text-description">{copy.digestMeaning}</p>
+        <div class="copy-row">
+          <button class="oc-copy-btn" type="button" data-copy-digest>{copy.copyDigest}</button>
+          <span aria-live="polite" data-copy-status></span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="detail-topology" aria-labelledby="detail-topology-title">
+      <div class="detail-topology-heading">
+        <p class="oc-eyebrow">{locale === "zh-cn" ? "有界执行图" : "Bound execution graph"}</p>
+        <h2 id="detail-topology-title">{copy.workflowTitle}</h2>
+        <p>{copy.workflowBody}</p>
+      </div>
+      <WorkflowTopology {record} {locale} expanded />
+    </section>

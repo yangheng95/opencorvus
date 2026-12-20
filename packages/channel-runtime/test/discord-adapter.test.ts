@@ -24,6 +24,7 @@ class FakeClient {
       send: async (payload: any) => {
         sends.push(payload)
         if (sendFailure) throw sendFailure
+        return { id: "reply-1" }
       },
     }),
   }

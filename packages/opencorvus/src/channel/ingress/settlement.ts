@@ -1,3 +1,5 @@
+import { MessageStore } from "@/session/message-store"
+import { enqueueParts } from "./outbound"
 import { Database, eq } from "@/storage/db"
 import {
   ControlLeaseFenceLostError,
@@ -16,6 +18,46 @@ const log = Log.create({ service: "channel.ingress" })
 export function findOutcome(requestID: string) {
   return Database.use((db) =>
     db.select().from(ChannelIngressOutcomeTable).where(eq(ChannelIngressOutcomeTable.request_id, requestID)).get(),
+  )
+}
+
+export function recordOutcome(
+  db: Database.TxOrDb,
+  accepted: Accepted,
+  result: z.output<typeof ChannelIngressResult>,
+  now: number,
+) {
+  db.insert(ChannelIngressOutcomeTable).values({ request_id: accepted.id, result, time_created: now }).run()
+  if (!accepted.project_generation) throw new Error("Delivery requires a project occurrence")
+  const { channel, conversation_root, reply_to } = accepted.input
+  const thread = conversation_root ?? accepted.input.thread
+  if (typeof channel !== "string" || typeof thread !== "string") throw new Error("Missing accepted channel address")
+  const direct = "message" in result
+  const text = direct
+    ? result.message
+    : MessageStore.getInTransaction(db, {
+        sessionID: result.control_session_id,
+        messageID: result.message_id,
+      })
+        .parts.flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("\n")
+        .trim()
+  enqueueParts(
+    db,
+    {
+      project_id: accepted.project_id,
+      project_generation: accepted.project_generation,
+      platform: accepted.platform,
+      channel,
+      thread,
+      reply_to: typeof reply_to === "string" ? reply_to : thread,
+      occurrence: accepted.id,
+      result_id: direct ? (result.interaction_id ?? result.kind) : result.message_id,
+    },
+    text,
+    (result.attachments ?? [])
+      .filter((item) => item.mime.startsWith("image/"))
+      .map((item) => ({ kind: "image", ...item })),
   )
 }
 
@@ -47,7 +89,7 @@ export function settleOutcome(
       ownerOccurrenceID,
       now,
     })
-    db.insert(ChannelIngressOutcomeTable).values({ request_id: accepted.id, result, time_created: now }).run()
+    recordOutcome(db, accepted, result, now)
     releaseControlLeaseInTransaction(db, {
       target: "effect",
       targetID: accepted.id,

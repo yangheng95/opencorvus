@@ -1,6 +1,6 @@
 export { bootstrapChannelRuntime } from "./bootstrap"
 export type { ChannelBootstrap, ChannelBootstrapInput } from "./bootstrap"
-export { ChannelRuntime } from "./core"
+export { ChannelRuntime, AdapterRegistrationConflict } from "./core"
 export type { ChannelRuntimeOptions } from "./contracts"
 export type { ChannelAdapter, IncomingMessage, MessageHandler } from "./adapter"
 export { SlackAdapter } from "./adapters/slack"
@@ -16,4 +16,10 @@ export { SignalAdapter } from "./adapters/signal"
 export { WeComAdapter } from "./adapters/wecom"
 export { DingTalkAdapter } from "./adapters/dingtalk"
 export { registerAdapters, ADAPTER_HINT, READY_CHANNELS, PLANNED_CHANNELS } from "./registry"
-export { ReplyPendingError, type ReplyDestination } from "./adapter"
+export {
+  DeliveryRejectedError,
+  type ProviderReceipt,
+  type MediaDelivery,
+  ReplyPendingError,
+  type ReplyDestination,
+} from "./adapter"

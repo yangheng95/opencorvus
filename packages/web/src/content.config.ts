@@ -21,7 +21,6 @@ export const collections = {
       eyebrow: z.string().optional(),
       publishedAt: z.string().optional(),
       readingTime: z.string().optional(),
-      featured: z.boolean().optional(),
       editorial: z.boolean().optional(),
       heroImage: z.string().optional(),
       heroAlt: z.string().optional(),

@@ -1,30 +1,30 @@
 import type { PublicLocale } from "./public-market"
 
-export type GalleryCaseID = "meridian-quant" | "obsidian-bastion" | "self-paper"
+type GalleryCaseID = "meridian-quant" | "obsidian-bastion" | "self-paper"
 
-export type GalleryCaseMediaView = {
+type GalleryCaseMediaView = {
   readonly id: string
   readonly label: string
-  readonly src: string
+  readonly image: Record<PublicLocale,string>
   readonly alt: string
   readonly caption: string
   readonly href?: string
   readonly hrefLabel?: string
 }
 
-export type GalleryCaseAction = {
+type GalleryCaseAction = {
   readonly label: string
   readonly href: string
   readonly primary?: boolean
   readonly external?: boolean
 }
 
-export type GalleryCaseHighlight = {
+type GalleryCaseHighlight = {
   readonly label: string
   readonly text: string
 }
 
-export type GalleryCaseEntry = {
+type GalleryCaseEntry = {
   readonly id: GalleryCaseID
   readonly category: string
   readonly tabTitle: string
@@ -114,7 +114,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "overview",
           label: zh ? "在线回测终端" : "Live Terminal",
-          src: zh ? "/media/showcase/case-meridian-overview-light-zh.png" : "/media/showcase/case-meridian-overview-dark-en.png",
+          image: {root:"/media/showcase/case-meridian-overview-dark-en.png","zh-cn":"/media/showcase/case-meridian-overview-light-zh.png"},
           href: "/demos/meridian-quant/",
           hrefLabel: zh ? "打开终端亲自调参" : "Try live terminal",
           alt: zh
@@ -127,7 +127,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "ic-cover",
           label: zh ? "投委会 15 页 PPT" : "15-Slide IC Deck",
-          src: "/media/showcase/case-meridian-ic-cover.png",
+          image: {root:"/media/showcase/case-meridian-ic-cover.png","zh-cn":"/media/showcase/case-meridian-ic-cover.png"},
           href: "/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx",
           hrefLabel: zh ? "下载完整 PPTX" : "Download PPTX",
           alt: zh
@@ -140,12 +140,13 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "anatomy",
           label: zh ? "持仓与收益分解" : "Portfolio Breakdown",
-          src: "/media/showcase/case-meridian-anatomy-zh.png",
+          // These two views have only authentic Chinese captures.
+          image: {root:"/media/showcase/case-meridian-anatomy-zh.png","zh-cn":"/media/showcase/case-meridian-anatomy-zh.png"},
           href: "/demos/meridian-quant/",
           hrefLabel: zh ? "在终端查看组合剖析" : "Open portfolio view",
           alt: zh
             ? "Meridian 组合剖析界面：四大资产类别持仓面积图与 14 只 ETF 净收益贡献瀑布图"
-            : "Meridian Portfolio Anatomy view showing stacked asset-class exposure and 14-ETF return contribution waterfall",
+            : "Meridian Portfolio Anatomy view in Chinese showing stacked asset-class exposure and 14-ETF return contribution waterfall",
           caption: zh
             ? "一键拆解资产仓位变化、14 只标的与交易成本对净收益的逐项贡献。"
             : "Interactive exposure history and return-attribution waterfall across 14 ETFs, cash, fees, and financing.",
@@ -153,12 +154,12 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "calendar",
           label: zh ? "历史危机压力测试" : "Crisis Stress Matrix",
-          src: "/media/showcase/case-meridian-calendar-zh.png",
+          image: {root:"/media/showcase/case-meridian-calendar-zh.png","zh-cn":"/media/showcase/case-meridian-calendar-zh.png"},
           href: "/demos/meridian-quant/",
           hrefLabel: zh ? "查看压力测试视图" : "Open stress matrix",
           alt: zh
             ? "Meridian 月度收益热力日历与 2018、2020、2022、2023-2026 四大历史危机对比表"
-            : "Meridian monthly return heatmap and historical crisis stress comparison matrix",
+            : "Meridian monthly return heatmap and historical crisis stress comparison matrix in Chinese",
           caption: zh
             ? "按年按月着色呈现全周期表现，并直观对比四大历史危机区间的抗跌与收益权衡。"
             : "Monthly return heatmap paired with a four-crisis comparison across major market drawdowns.",
@@ -221,7 +222,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "combat",
           label: zh ? "实机战斗 · 炸桥改道" : "Live Combat",
-          src: "/media/showcase/case-obsidian-bastion-combat.png",
+          image: {root:"/media/showcase/case-obsidian-bastion-combat.png","zh-cn":"/media/showcase/case-obsidian-bastion-combat.png"},
           href: "/games/obsidian-bastion/",
           hrefLabel: zh ? "立即在线试玩" : "Play live now",
           alt: zh
@@ -234,7 +235,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "title",
           label: zh ? "实时战场标题屏" : "Live Title Screen",
-          src: zh ? "/media/showcase/case-obsidian-bastion-title-zh.png" : "/media/showcase/case-obsidian-bastion-title-en.png",
+          image: {root:"/media/showcase/case-obsidian-bastion-title-en.png","zh-cn":"/media/showcase/case-obsidian-bastion-title-zh.png"},
           href: "/games/obsidian-bastion/",
           hrefLabel: zh ? "打开游戏主页" : "Open game title",
           alt: zh
@@ -247,7 +248,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "citadel",
           label: zh ? "终局 Boss 与电网超载" : "Boss & Grid Surge",
-          src: "/media/showcase/case-obsidian-bastion-citadel.png",
+          image: {root:"/media/showcase/case-obsidian-bastion-citadel.png","zh-cn":"/media/showcase/case-obsidian-bastion-citadel.png"},
           href: "/games/obsidian-bastion/",
           hrefLabel: zh ? "挑战第 6 关" : "Play Level 6",
           alt: zh
@@ -260,7 +261,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "editor",
           label: zh ? "内置地图编辑器" : "Map Editor",
-          src: "/media/showcase/case-obsidian-bastion-editor.png",
+          image: {root:"/media/showcase/case-obsidian-bastion-editor.png","zh-cn":"/media/showcase/case-obsidian-bastion-editor.png"},
           href: "/games/obsidian-bastion/",
           hrefLabel: zh ? "打开地图编辑器" : "Try Map Editor",
           alt: zh
@@ -338,7 +339,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "html",
           label: zh ? "交互式网页论文" : "Interactive Web Paper",
-          src: "/media/showcase/case-self-paper-html-hero-v2.png",
+          image: {root:"/media/showcase/case-self-paper-html-hero-v2.png","zh-cn":"/media/showcase/case-self-paper-html-hero-v2.png"},
           href: "/papers/self-authored-paper/",
           hrefLabel: zh ? "在线打开阅读" : "Open web paper",
           alt: zh
@@ -351,7 +352,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "ledger",
           label: zh ? "9,061 条出处检索" : "9,061-Claim Search",
-          src: "/media/showcase/case-self-paper-ledger-v2.png",
+          image: {root:"/media/showcase/case-self-paper-ledger-v2.png","zh-cn":"/media/showcase/case-self-paper-ledger-v2.png"},
           href: "/papers/self-authored-paper/#ledger",
           hrefLabel: zh ? "体验出处检索" : "Search claim ledger",
           alt: zh
@@ -364,7 +365,7 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
         {
           id: "pdf",
           label: zh ? "19 页出版级 PDF" : "19-Page LaTeX PDF",
-          src: "/media/showcase/case-self-paper-pdf-spread-v2.png",
+          image: {root:"/media/showcase/case-self-paper-pdf-spread-v2.png","zh-cn":"/media/showcase/case-self-paper-pdf-spread-v2.png"},
           href: "/papers/self-authored-paper/opencorvus-systems-paper.pdf",
           hrefLabel: zh ? "打开完整 PDF" : "Open full PDF",
           alt: zh

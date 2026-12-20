@@ -26,13 +26,19 @@ export FEISHU_WEBHOOK_PATH=/feishu
 
 若本机起服务，需反向代理到公网（nginx / Cloudflare Tunnel / frp）到 `${FEISHU_WEBHOOK_HOST}:${FEISHU_WEBHOOK_PORT}${FEISHU_WEBHOOK_PATH}`。
 
-## Thread 语义
+## 启动与会话
 
-飞书 `thread_id`（话题回复）作为 thread key。普通消息以 `chat_id` 代替。
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
 
-## 当前状态
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
 
-**Text MVP**（`.env.example`）——文本消息完整可用，图片与文件上传走飞书的 `/open-apis/im/v1/images` 与 `/files`。富文本卡片暂不支持。
+同一聊天中，依次使用 `root_id`、`parent_id`、`message_id` 确定会话根。
+
+接收文本。发送文本和上传的图片。
 
 ## 故障排查
 

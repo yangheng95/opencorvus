@@ -1,4 +1,1 @@
-export {
-  currentOpenCorvusRuntimePaths as channelRuntimePaths,
-  createOpenCorvusTemporaryDirectory as createChannelTemporaryDirectory,
-} from "@opencorvus-ai/util/runtime-directories"
+export { currentOpenCorvusRuntimePaths as channelRuntimePaths } from "@opencorvus-ai/util/runtime-directories"

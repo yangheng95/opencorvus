@@ -3,7 +3,7 @@ import { Identifier } from "@/id/id"
 import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
 import { Instance } from "@/project/instance"
 import { ChannelId } from "./catalog"
-import { ChannelIngressAcceptedTable, ChannelIngressOutcomeTable } from "./channel.sql"
+import { ChannelIngressAcceptedTable } from "./channel.sql"
 import { Bus } from "@/bus"
 import { ProjectTable } from "@/project/project.sql"
 import { joinProcessLiveness } from "@/engine/process-liveness"
@@ -15,7 +15,8 @@ import { bindingsByTaskID as taskBindings } from "./ingress/bindings"
 import { selectEffect } from "./ingress/effect-selection"
 import { executeMessage } from "./ingress/effect-execution"
 import { recoverAccepted } from "./ingress/effect-recovery"
-import { findOutcome, settleOutcome, endOriginalLeaseOnError } from "./ingress/settlement"
+import { conversationRoot } from "./ingress/delivery"
+import { recordOutcome, findOutcome, settleOutcome, endOriginalLeaseOnError } from "./ingress/settlement"
 
 export {
   ChannelIngressInput,
@@ -69,6 +70,7 @@ export namespace ChannelIngress {
       "call",
       `channel-ingress\0${Instance.project.id}\0${input.platform}\0${input.request_id}`,
     )
+    const rawThread = input.thread
     const serialized = JSON.stringify(payload(input))
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
     try {
@@ -98,6 +100,10 @@ export namespace ChannelIngress {
             contextGeneration: Instance.projectGeneration,
             currentGeneration: project?.generation ?? null,
           })
+        // Keep the exact provider input for replay and early admission evidence.
+        // Resolve its reference exactly once inside the accepting writer.
+        const root = input.reply_to ? conversationRoot(db, input.platform, input.channel, input.thread) : input.thread
+        input = { ...input, thread: root }
         const selection = selectEffect(input)
         const row = {
           id: acceptedID,
@@ -106,14 +112,15 @@ export namespace ChannelIngress {
           effect: selection.effect ?? null,
           platform: input.platform,
           request_id: input.request_id,
-          input: JSON.parse(serialized) as Record<string, unknown>,
+          input: {
+            ...JSON.parse(serialized),
+            ...(root !== rawThread ? { conversation_root: root } : {}),
+          } as Record<string, unknown>,
           time_created: Date.now(),
         }
         db.insert(ChannelIngressAcceptedTable).values(row).run()
         if (selection.result) {
-          db.insert(ChannelIngressOutcomeTable)
-            .values({ request_id: row.id, result: selection.result, time_created: row.time_created })
-            .run()
+          recordOutcome(db, row, selection.result, row.time_created)
           return { row, created: true as const, result: selection.result }
         }
         processOwner.assertOwnedInTransaction(db, processOwner.occurrenceID)

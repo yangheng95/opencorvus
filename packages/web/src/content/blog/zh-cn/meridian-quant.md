@@ -8,7 +8,6 @@ order: 0
 eyebrow: "工程实录 · 机构级一键项目落地"
 publishedAt: "2026年12月11日"
 readingTime: "11 分钟阅读"
-featured: true
 editorial: true
 heroImage: "/media/showcase/case-meridian-overview-light-zh.png"
 heroAlt: "Meridian Systematic 量化研究终端浅色中文界面：左侧实时调整四因子权重、波动率目标与 25 bps 单边成本，右侧毫秒级重算滚动样本外净值与水下回撤图"

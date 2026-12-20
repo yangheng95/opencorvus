@@ -8,7 +8,7 @@ export function viewResponse(summary: WebsiteViewSummary, status = 200) {
   )
 }
 
-export function canonicalViewOrigin(context: APIContext) {
+function canonicalViewOrigin(context: APIContext) {
   const configured = process.env.OPENCORVUS_WEB_PUBLIC_ORIGIN
   if (configured) return new URL(configured).origin
   if (process.env.NODE_ENV === "production") return "https://opencorvus.com"

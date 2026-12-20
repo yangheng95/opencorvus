@@ -8,12 +8,19 @@ import { subscribeEvents } from "./event-subscription"
 import { handleInbound } from "./inbound"
 import { SessionCoordinator } from "./session-coordinator"
 import { SharedSession } from "./shared-session"
-import { TaskBindings } from "./task-bindings"
+import { abortableSleep } from "./adapters/http"
 import type { STTPipeline } from "./stt/pipeline"
 import type { VisionPipeline } from "./vision"
 
+export class AdapterRegistrationConflict extends Error {
+  override readonly name = "AdapterRegistrationConflict"
+  constructor(readonly platform: string) {
+    super("Duplicate channel adapter: " + platform)
+  }
+}
+
 export class ChannelRuntime {
-  private readonly candidates: ChannelAdapter[] = []
+  private readonly candidates = new Map<string, ChannelAdapter>()
   private adapters: ChannelAdapter[] = []
   private readonly session = new SessionCoordinator<SessionEntry>()
   private generation = new Generation(0)
@@ -28,7 +35,9 @@ export class ChannelRuntime {
   private services?: ReturnType<ChannelRuntime["compose"]>
   private shared?: SharedSession
 
-  constructor(private options: ChannelRuntimeOptions = {}) {}
+  constructor(private readonly options: Readonly<ChannelRuntimeOptions> = {}) {
+    this.options = Object.freeze({ ...options })
+  }
 
   setSTT(pipeline: STTPipeline): void {
     this.stt = pipeline
@@ -43,7 +52,8 @@ export class ChannelRuntime {
   }
 
   register(adapter: ChannelAdapter): this {
-    this.candidates.push(adapter)
+    if (this.candidates.has(adapter.platform)) throw new AdapterRegistrationConflict(adapter.platform)
+    this.candidates.set(adapter.platform, adapter)
     return this
   }
 
@@ -58,14 +68,48 @@ export class ChannelRuntime {
   }
 
   private sharedSession() {
-    if (!(this.options.sharedMode ?? process.env.OPENCORVUS_SHARED_SESSION_MODE === "1")) return
+    if (!this.options.sharedMode) return
     return (this.shared ??= new SharedSession(this.options, this.generation.signal))
   }
 
   private compose() {
     const signal = this.generation.signal
     const adapters = () => this.adapters
-    const delivery = new Delivery(this.client, signal, this.options.onDiagnostic ?? console.warn)
+    const report = this.options.onDiagnostic ?? console.warn
+    const delivery = new Delivery(this.client, signal, report, this.options.mirrorStdout)
+    const drains = new Map<ChannelAdapter, { again: boolean; done: Promise<void> }>()
+    const reconcile = (adapter: ChannelAdapter) => {
+      const current = drains.get(adapter)
+      if (current) {
+        current.again = true
+        return current.done
+      }
+      const state = { again: true, done: Promise.resolve() }
+      drains.set(adapter, state)
+      state.done = Promise.resolve().then(async () => {
+        try {
+          while (state.again && adapters().includes(adapter)) {
+            signal.throwIfAborted()
+            state.again = false
+            await delivery.reconcile(adapter)
+          }
+        } finally {
+          drains.delete(adapter)
+        }
+      })
+      return state.done
+    }
+    const wake = async () => {
+      await Promise.all(
+        adapters().map((adapter) =>
+          reconcile(adapter).catch((error) => {
+            if (signal.aborted) return
+            report("Channel delivery reconciliation failed for " + adapter.platform + ": " + String(error))
+          }),
+        ),
+      )
+      signal.throwIfAborted()
+    }
     const deps = {
       signal,
       adapters,
@@ -73,9 +117,9 @@ export class ChannelRuntime {
       client: this.client,
       session: this.session,
       shared: this.sharedSession(),
-      bindings: new TaskBindings(this.client, adapters, signal),
-      channelProtocol: !!this.options.channelProtocol,
-      directory: this.options.directory?.trim() ?? "",
+      reconcile,
+      wake,
+      options: this.options,
       vision: () => this.vision,
     }
     return { deps, consumer: new EventConsumer(deps) }
@@ -141,7 +185,19 @@ export class ChannelRuntime {
     }
     generation.signal.throwIfAborted()
     this.subscribeEvents()
-    return this.lifecycle.start(this.candidates, (message, accepted) => this.handleMessage(message, accepted))
+    await this.lifecycle.start([...this.candidates.values()], (message, accepted) =>
+      this.handleMessage(message, accepted),
+    )
+    void generation
+      .run(async () => {
+        while (!generation.signal.aborted) {
+          await this.components.deps.wake()
+          await abortableSleep(15000, generation.signal)
+        }
+      })
+      .catch((error) => {
+        if (!generation.signal.aborted) console.error("[ChannelRuntime] delivery reconciliation failed", error)
+      })
   }
 
   private closeAdmission() {
@@ -195,7 +251,13 @@ export class ChannelRuntime {
     const { signal } = this.generation
     void this.generation
       .run(() =>
-        subscribeEvents(this.client, this.options.directory!.trim(), signal, (event) => this.handleEvent(event)),
+        subscribeEvents(
+          this.client,
+          this.options.directory!.trim(),
+          signal,
+          (event) => this.handleEvent(event),
+          () => this.components.deps.wake(),
+        ),
       )
       .catch((error) => {
         if (!signal.aborted) console.error("[ChannelRuntime] event subscription failed", error)

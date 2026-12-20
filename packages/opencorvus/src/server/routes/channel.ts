@@ -1,3 +1,4 @@
+import { DeliveryCommand, DeliveryResponse, operateDelivery } from "@/channel/ingress/delivery"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -173,6 +174,20 @@ export const ChannelRoutes = lazy(() =>
       async (c) => {
         return c.json(await ChannelIngress.message(c.req.valid("json")))
       },
+    )
+    .post(
+      "/delivery",
+      describeRoute({
+        summary: "Reconcile channel delivery parts",
+        description: "Read ordered project delivery heads, claim a send, or record an exact attempt's provider outcome.",
+        operationId: "channel.delivery",
+        responses: {
+          200: {description:"Delivery operation result",content:{"application/json":{schema:resolver(DeliveryResponse)}}},
+          ...errors(400),
+        },
+      }),
+      validator("json",DeliveryCommand),
+      c=>c.json(operateDelivery(c.req.valid("json"))),
     )
     .get(
       "/runtime",

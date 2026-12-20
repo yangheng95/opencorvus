@@ -156,14 +156,13 @@ export function generateWebsiteDownloadManifest(
   })
   if (eligible.length === 0) throw new Error("No published canonical OpenCorvus Release was found")
 
-  if (dispatchedVersion) {
-    const expected = releaseVersionMetadata(dispatchedVersion).version
-    if (!eligible.some(({ version }) => version === expected)) {
-      throw new Error(`Dispatched Release is not published: v${expected}`)
-    }
-  }
-
-  const selected = [...eligible].sort((left, right) => compare(right.version, left.version))[0]!
+  const expected = dispatchedVersion === undefined ? undefined : releaseVersionMetadata(dispatchedVersion).version
+  const candidates = expected === undefined
+    ? eligible.sort((left, right) => compare(right.version, left.version))
+    : eligible.filter(({version}) => version === expected)
+  if (expected !== undefined && candidates.length !== 1)
+    throw new Error(`Dispatched Release must resolve to exactly one published release: v${expected}`)
+  const selected = candidates[0]!
   const release = selected.release
   const releaseUrl = requiredString(release.html_url, `Release URL for v${selected.version}`)
   const parsedReleaseUrl = new URL(releaseUrl)
@@ -225,7 +224,7 @@ if (import.meta.main) {
   const releasesPath = path.resolve(requiredArg("--releases-json"))
   const output = path.resolve(requiredArg("--out"))
   const dispatchIndex = process.argv.indexOf("--dispatched-version")
-  const dispatchedVersion = dispatchIndex >= 0 ? process.argv[dispatchIndex + 1]?.trim() : undefined
+  const dispatchedVersion = dispatchIndex >= 0 ? requiredArg("--dispatched-version") : undefined
   const releases = JSON.parse(await fs.readFile(releasesPath, "utf8")) as GitHubRelease[]
   const manifest = generateWebsiteDownloadManifest(releases, dispatchedVersion)
   await fs.mkdir(path.dirname(output), { recursive: true })

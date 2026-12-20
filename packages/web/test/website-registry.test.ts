@@ -204,7 +204,20 @@ test(
     })
     const records = registry.squads()
     expect(records).toHaveLength(seed.resources.total)
+    const {publicMarketZhTranslations}=await import("../src/content/market-zh")
+    expect(Object.keys(publicMarketZhTranslations).sort()).toEqual(records.map(record=>`${record.identity.namespace}/${record.identity.id}`).sort())
+    const { registryResponse } = await import("../src/lib/website-registry")
+    const offset=records.findIndex(r=>r.identity.id==="frontend-replica")
+    const page=registry.representation("zh-cn",{limit:1,offset})!
+    const detail=registry.representation("zh-cn",{namespace:"builtin",id:"frontend-replica"})!
+    expect(page.records).toMatchObject([{identity:records[offset]!.identity,label:records[offset]!.displayLabel["zh-cn"]}])
+    expect(detail.record).toMatchObject({identity:records[offset]!.identity,label:records[offset]!.displayLabel["zh-cn"],
+      agents:records[offset]!.agents.map(a=>({id:a.id,label:a.displayLabel["zh-cn"]}))})
+    const variants=[page,detail,registry.representation("root",{limit:1,offset})!,
+      registry.representation("zh-cn",{limit:1,offset:offset+1})!]
+    expect(new Set(variants.map(item=>registryResponse(item).headers.get("etag"))).size).toBe(4)
     const frontend = registry.squad("builtin", "frontend-replica")
+    expect(frontend).toEqual(records[offset])
     const expectedFrontend = seed.packages.find(
       (entry) => entry.identity.namespace === "builtin" && entry.identity.id === "frontend-replica",
     )!

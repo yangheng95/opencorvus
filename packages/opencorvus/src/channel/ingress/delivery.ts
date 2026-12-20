@@ -1,0 +1,139 @@
+import z from "zod"
+import { randomUUID } from "node:crypto"
+import { sql } from "drizzle-orm"
+import { findInteraction } from "@/engine/store"
+import { Instance } from "@/project/instance"
+import { ProjectTable } from "@/project/project.sql"
+import { Database, and, eq } from "@/storage/db"
+import { ChannelDeliveryTable as delivery } from "../channel.sql"
+import { ChannelId } from "../catalog"
+
+const identity = { id: z.number().int().positive() }
+const attempted = { ...identity, attempt: z.string().min(1) }
+export const DeliveryCommand = z.object({
+  platform: ChannelId,
+  command: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("pending"), after: z.number().int().nonnegative() }),
+    z.object({ kind: z.literal("begin"), ...identity }),
+    z.object({ kind: z.literal("rejected"), ...attempted }),
+    z.object({
+      kind: z.literal("confirmed"),
+      ...attempted,
+      receipt: z.string().min(1),
+      providerID: z.string().min(1).optional(),
+    }),
+  ]),
+})
+export const DeliveryResponse = z.object({
+  status: z.enum(["page", "claimed", "conflict", "pending", "confirmed"]),
+  attempt: z.string().optional(),
+  parts: z.array(
+    z.object({
+      ...identity,
+      channel: z.string(),
+      thread: z.string(),
+      reply_to: z.string(),
+      ordinal: z.number(),
+      part: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("text"), text: z.string() }),
+        z.object({ kind: z.literal("image"), mime: z.string(), url: z.string(), filename: z.string().optional() }),
+      ]),
+    }),
+  ),
+})
+
+export function conversationRoot(db: Database.TxOrDb, platform: string, channel: string, reference: string) {
+  return (
+    db
+      .select({ thread: delivery.thread })
+      .from(delivery)
+      .where(
+        and(
+          eq(delivery.project_id, Instance.project.id),
+          eq(delivery.project_generation, Instance.projectGeneration),
+          eq(delivery.platform, platform),
+          eq(delivery.channel, channel),
+          eq(delivery.provider_id, reference),
+          eq(delivery.status, "confirmed"),
+        ),
+      )
+      .get()?.thread ?? reference
+  )
+}
+
+export function operateDelivery({
+  platform,
+  command,
+}: z.infer<typeof DeliveryCommand>): z.infer<typeof DeliveryResponse> {
+  const owner = and(
+    eq(delivery.project_id, Instance.project.id),
+    eq(delivery.project_generation, Instance.projectGeneration),
+    eq(delivery.platform, platform),
+    sql`EXISTS (SELECT 1 FROM ${ProjectTable} WHERE ${ProjectTable.id}=${delivery.project_id}
+      AND ${ProjectTable.generation}=${delivery.project_generation})`,
+  )
+  // Ambiguous sends block later parts in this conversation only. Never expire a send into a blind retry.
+  const ready = and(
+    owner,
+    eq(delivery.status, "pending"),
+    sql`NOT EXISTS (
+    SELECT 1 FROM channel_delivery previous WHERE previous.project_id=${delivery.project_id}
+    AND previous.project_generation=${delivery.project_generation} AND previous.platform=${delivery.platform}
+    AND previous.channel=${delivery.channel} AND previous.thread=${delivery.thread}
+    AND previous.id < ${delivery.id} AND previous.status <> 'confirmed')`,
+  )
+  if (command.kind === "pending")
+    return Database.use((db) => ({
+      status: "page" as const,
+      parts: db
+        .select({
+          id: delivery.id,
+          channel: delivery.channel,
+          thread: delivery.thread,
+          reply_to: delivery.reply_to,
+          ordinal: delivery.ordinal,
+          part: delivery.part,
+        })
+        .from(delivery)
+        .where(and(ready, sql`${delivery.id} > ${command.after}`))
+        .orderBy(delivery.id)
+        .limit(32)
+        .all(),
+    }))
+  return Database.immediateTransaction((db) => {
+    const id = eq(delivery.id, command.id)
+    const time_updated = Date.now()
+    const conflict = { status: "conflict" as const, parts: [] }
+    if (command.kind === "begin") {
+      const row = db.select({ occurrence: delivery.occurrence }).from(delivery).where(and(id, ready)).get()
+      if (!row) return conflict
+      // The operator may have answered through another surface while disconnected.
+      const interaction = findInteraction(row.occurrence)
+      if (interaction && interaction.status !== "pending") {
+        db.delete(delivery)
+          .where(and(owner, eq(delivery.occurrence, row.occurrence), eq(delivery.status, "pending")))
+          .run()
+        return conflict
+      }
+      const attempt = randomUUID()
+      const claimed = db
+        .update(delivery)
+        .set({ status: "ambiguous", attempt, time_updated })
+        .where(and(id, ready))
+        .returning({ id: delivery.id })
+        .get()
+      return claimed ? { status: "claimed" as const, attempt, parts: [] } : conflict
+    }
+    const change =
+      command.kind === "confirmed"
+        ? { status: "confirmed" as const, receipt: command.receipt, provider_id: command.providerID }
+        : { status: "pending" as const, attempt: null }
+    const updated = db
+      .update(delivery)
+      .set({ ...change, time_updated })
+      .where(and(owner, id, eq(delivery.status, "ambiguous"), eq(delivery.attempt, command.attempt)))
+      .returning({ id: delivery.id })
+      .get()
+    return updated ? { status: change.status, parts: [] } : conflict
+  })
+}

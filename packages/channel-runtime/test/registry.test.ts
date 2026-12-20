@@ -8,6 +8,7 @@ import { ADAPTER_HINT, PLANNED_CHANNELS, registerAdapters, READY_CHANNELS } from
 const repoRoot = resolve(import.meta.dir, "../../..")
 
 class Fake implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   constructor(
     readonly platform: string,
     readonly options?: unknown,
@@ -186,14 +187,13 @@ describe("channel registry", () => {
       partial,
       {
         DINGTALK_APP_KEY: "ding_key",
-        DINGTALK_APP_SECRET: "ding_secret",
       },
       factory(),
     )
 
     expect(partialResult.names).toEqual([])
     expect(partialResult.warns).toEqual([
-      "Skip dingtalk channel: missing required env. Need: DINGTALK_APP_KEY, DINGTALK_APP_SECRET, DINGTALK_CALLBACK_TOKEN, DINGTALK_ENCODING_AES_KEY.",
+      "Skip dingtalk channel: missing required env. Need: DINGTALK_APP_KEY, DINGTALK_CALLBACK_TOKEN, DINGTALK_ENCODING_AES_KEY.",
     ])
     expect(partial.list).toHaveLength(0)
 
@@ -202,7 +202,6 @@ describe("channel registry", () => {
       complete,
       {
         DINGTALK_APP_KEY: "ding_key",
-        DINGTALK_APP_SECRET: "ding_secret",
         DINGTALK_CALLBACK_TOKEN: "ding_token",
         DINGTALK_ENCODING_AES_KEY: "aes_key",
       },
@@ -213,7 +212,6 @@ describe("channel registry", () => {
     expect(completeResult.names).toEqual(["dingtalk"])
     expect((complete.list[0] as Fake).options).toEqual({
       appKey: "ding_key",
-      appSecret: "ding_secret",
       callbackToken: "ding_token",
       encodingAesKey: "aes_key",
       host: undefined,
@@ -274,7 +272,6 @@ describe("channel registry", () => {
       app,
       {
         DINGTALK_APP_KEY: "ding_key",
-        DINGTALK_APP_SECRET: "ding_secret",
         DINGTALK_CALLBACK_TOKEN: "ding_token",
         DINGTALK_ENCODING_AES_KEY: "aes_key",
       },

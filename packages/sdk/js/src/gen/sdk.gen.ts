@@ -75,6 +75,8 @@ import type {
   ChannelAttachmentCreateResponses,
   ChannelAttachmentGetErrors,
   ChannelAttachmentGetResponses,
+  ChannelDeliveryErrors,
+  ChannelDeliveryResponses,
   ChannelListResponses,
   ChannelMessageErrors,
   ChannelMessageInspectErrors,
@@ -2130,6 +2132,90 @@ export class Channel extends HeyApiClient {
   }
 
   /**
+   * Reconcile channel delivery parts
+   *
+   * Read ordered project delivery heads, claim a send, or record an exact attempt's provider outcome.
+   */
+  public delivery<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      command:
+        | {
+            after: number
+            kind: "pending"
+          }
+        | {
+            id: number
+            kind: "begin"
+          }
+        | {
+            attempt: string
+            id: number
+            kind: "rejected"
+          }
+        | {
+            attempt: string
+            id: number
+            kind: "confirmed"
+            providerID?: string
+            receipt: string
+          }
+      platform:
+        | "slack"
+        | "telegram"
+        | "discord"
+        | "feishu"
+        | "whatsapp"
+        | "googlechat"
+        | "msteams"
+        | "line"
+        | "matrix"
+        | "mattermost"
+        | "signal"
+        | "wecom"
+        | "dingtalk"
+        | "clickclack"
+        | "imessage"
+        | "irc"
+        | "nextcloud-talk"
+        | "nostr"
+        | "qqbot"
+        | "raft"
+        | "reef"
+        | "sms"
+        | "synology-chat"
+        | "tlon"
+        | "twitch"
+        | "zalo"
+        | "zalouser"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "command" },
+            { in: "body", key: "platform" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ChannelDeliveryResponses, ChannelDeliveryErrors, ThrowOnError>({
+      url: "/channel/delivery",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Handle channel message
    *
    * Bridge an external channel message into the task board and panel control workflow.
@@ -2174,6 +2260,7 @@ export class Channel extends HeyApiClient {
         | "twitch"
         | "zalo"
         | "zalouser"
+      reply_to?: string
       request_id: string
       source?: string
       task_id?: string
@@ -2194,6 +2281,7 @@ export class Channel extends HeyApiClient {
             { in: "body", key: "channel" },
             { in: "body", key: "model" },
             { in: "body", key: "platform" },
+            { in: "body", key: "reply_to" },
             { in: "body", key: "request_id" },
             { in: "body", key: "source" },
             { in: "body", key: "task_id" },
@@ -5824,6 +5912,7 @@ export class Channel2 extends HeyApiClient {
       }>
       channel: string
       model?: string
+      reply_to?: string
       request_id: string
       source?: string
       task_id?: string
@@ -5844,6 +5933,7 @@ export class Channel2 extends HeyApiClient {
             { in: "body", key: "attachments" },
             { in: "body", key: "channel" },
             { in: "body", key: "model" },
+            { in: "body", key: "reply_to" },
             { in: "body", key: "request_id" },
             { in: "body", key: "source" },
             { in: "body", key: "task_id" },

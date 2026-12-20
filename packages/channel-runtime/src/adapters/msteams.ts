@@ -1,3 +1,4 @@
+import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
@@ -29,6 +30,7 @@ type Session = {
 
 export class MSTeamsAdapter implements ChannelAdapter {
   private static readonly MAX_SESSIONS = 2_000
+  readonly media = { kind: "url", send: this.uploadImageUrl.bind(this) } as const
   readonly platform = "msteams"
   private handler?: MessageHandler
   private appId: string
@@ -74,8 +76,8 @@ export class MSTeamsAdapter implements ChannelAdapter {
     this.session.clear()
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.send(channel, text, thread)
+  async sendMessage(channel: string, thread: string, text: string) {
+    return providerReceipt(await this.send(channel, text, thread))
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -84,22 +86,8 @@ export class MSTeamsAdapter implements ChannelAdapter {
     return id
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    _imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
-    const text =
-      title && title !== filename
-        ? `${title}\n(image upload not supported in MS Teams text MVP)`
-        : `Image "${filename}" generated (upload is not supported in MS Teams text MVP).`
-    await this.sendMessage(channel, thread, text)
-  }
-
-  async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string): Promise<void> {
-    await this.post(channel, {
+  async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string) {
+    const id = await this.post(channel, {
       type: "message",
       from: { id: this.appId },
       conversation: { id: this.session.get(channel)?.conversationId ?? channel },
@@ -115,6 +103,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
         },
       ],
     })
+    return providerReceipt(id)
   }
 
   private async send(channel: string, text: string, thread?: string) {
@@ -162,7 +151,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
         context: "serviceUrl",
       })
     }
-    if (!res.ok) throw new Error(`MS Teams send failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "MS Teams send")
     const data = (await res.json()) as { id?: string }
     return data.id
   }
@@ -197,6 +186,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
       platform: this.platform,
       channel,
       thread,
+      replyTo: body.id,
       user,
       text,
     })

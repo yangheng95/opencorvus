@@ -192,14 +192,21 @@ Artifact 和真实阻塞。宿主专用安装细节、PowerShell 命令、安全
 
 ### Slack
 
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
+
 ```bash
 export SLACK_BOT_TOKEN=xoxb-...
 export SLACK_APP_TOKEN=xapp-...
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
 bun run --cwd packages/channel-runtime dev
 ```
 
-网关可以从话题串第一条消息启动工作，同步规划与交付更新，接收 `allow`、`always`
-和 `reject` 等权限回复，并把操作者的后续消息送回 Task。
+#### 消息与权限
+
+接收文本和音频分享。配置 `STT_PROVIDER` 后，语音转写结果随消息提交。机器人发送文本和上传的图片。频道与 `thread_ts` 共同确定话题，首条消息使用自己的 `ts`。任务创建时保存的话题绑定决定后续通知的接收方。
+
+在原话题内回复待处理的问题或权限请求。单次允许用 `allow`，在项目内对相同范围持续允许用 `always`，拒绝用 `reject`。具体选择受本次权限请求约束。单选问题直接回复选项值。多选或多题使用二维数组，例如 `[["first"],["second","third"]]`。渠道入口记录结果后，运行时按分片发送回复，已确认的分片在重试时保留。
 
 ## 开发
 

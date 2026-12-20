@@ -209,6 +209,9 @@ jobs:
             ARGS+=(--dispatched-version "$DISPATCH_VERSION")
           fi
           bun ./script/generate-website-download-manifest.ts "${ARGS[@]}"
+          selected="$(jq -er '.version' packages/web/public/downloads/latest.json)"
+          if test -n "$DISPATCH_VERSION"; then test "$selected" = "${DISPATCH_VERSION#v}"; fi
+          echo "SELECTED_DOWNLOAD_VERSION=$selected" >> "$GITHUB_ENV"
 
       - name: Verify canonical Expert Squad archives
         run: bun test packages/opencorvus/test/expert-squad/static-distribution-archive.test.ts packages/web/test/expert-squad-static-distribution.test.ts packages/web/test/expert-squad-publication.test.ts
@@ -267,7 +270,7 @@ jobs:
             (.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")) and
             (.assets | type == "array" and length > 0) and
             (all(.assets[]; .bytes > 0 and (.url | contains("/releases/download/v" + $version + "/"))))
-          ' --arg version "$(jq -r '.version' packages/web/dist/client/downloads/latest.json)" \
+          ' --arg version "$SELECTED_DOWNLOAD_VERSION" \
             packages/web/dist/client/downloads/latest.json >/dev/null
 
       - name: Upload frozen unsigned site
@@ -662,7 +665,12 @@ jobs:
           if any(not isinstance(asset, dict) or not isinstance(asset.get("bytes"), int) or asset["bytes"] <= 0 or tag not in str(asset.get("url", "")) for asset in assets):
               raise SystemExit("invalid public download manifest asset")
           PY
-            release_version="$(jq -er '.version' "$probe/downloads.json")" || { rm -rf -- "$probe"; return 1; }
+            local expected_manifest="$probe/downloads.json"
+            if test -n "$expected_pointer"; then
+              expected_manifest=candidate/client/downloads/latest.json
+              cmp "$probe/downloads.json" "$expected_manifest" || { rm -rf -- "$probe"; return 1; }
+            fi
+            release_version="$(jq -er '.version' "$expected_manifest")" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --connect-timeout 10 --max-time 45 \
               "https://opencorvus.com/changelog/$release_version/" > "$probe/en-US.html" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --connect-timeout 10 --max-time 45 \
@@ -673,7 +681,6 @@ jobs:
             pointer="$probe/pointer.json"
             if test -n "$expected_pointer"; then
               cmp "$pointer" "$expected_pointer" || { rm -rf -- "$probe"; return 1; }
-              cmp "$probe/downloads.json" candidate/client/downloads/latest.json || { rm -rf -- "$probe"; return 1; }
             fi
             python3 - "$pointer" > "$probe/references.tsv" <<'PY'
           import json, re, sys

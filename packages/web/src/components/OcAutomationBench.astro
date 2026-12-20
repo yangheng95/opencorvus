@@ -2,14 +2,17 @@
 import type { LandingCopy } from "../content/landing-copy"
 import { automationBenchmarkFacts as facts } from "../content/landing-benchmark"
 
+import { publicNumbers } from "../lib/numbers"
+import type { PublicLocale } from "../content/public-market"
 type Props = {
+  locale:PublicLocale
   copy: LandingCopy["benchmark"]
 }
 
-const { copy } = Astro.props
-const percent = (value: number) => `${value.toFixed(2)}%`
+const { copy,locale } = Astro.props
+const {percent,count,points,fixed}=publicNumbers(locale)
 const project = (value: string) => value
-  .replaceAll("{cases}", String(facts.evaluatedCases))
+  .replaceAll("{cases}", count(facts.evaluatedCases))
   .replaceAll("{baseline}", percent(facts.baselineStrictPassRate))
   .replaceAll("{current}", percent(facts.missionStrictPassRate))
 ---
@@ -38,7 +41,7 @@ const project = (value: string) => value
 
         <div class="oc-benchmark-change" aria-hidden="true">
           <span class="oc-benchmark-change-line"></span>
-          <span class="oc-benchmark-change-value">+{facts.percentagePointLift.toFixed(2)} pp</span>
+          <span class="oc-benchmark-change-value">+{points(facts.percentagePointLift)}</span>
           <span class="oc-benchmark-change-arrow">→</span>
         </div>
 
@@ -61,17 +64,17 @@ const project = (value: string) => value
       <dl class="oc-benchmark-facts">
         <div>
           <dt>{copy.casesLabel}</dt>
-          <dd>{facts.evaluatedCases}</dd>
+          <dd>{count(facts.evaluatedCases)}</dd>
           <dd class="oc-benchmark-fact-detail">{copy.casesDetail}</dd>
         </div>
         <div>
           <dt>{copy.deltaLabel}</dt>
-          <dd>+{facts.percentagePointLift.toFixed(2)} <small>pp</small></dd>
+          <dd>+{points(facts.percentagePointLift)}</dd>
           <dd class="oc-benchmark-fact-detail">{copy.deltaDetail}</dd>
         </div>
         <div>
           <dt>{copy.multiplierLabel}</dt>
-          <dd>{facts.relativeLift.toFixed(2)}×</dd>
+          <dd>{fixed(facts.relativeLift)}×</dd>
           <dd class="oc-benchmark-fact-detail">{copy.multiplierDetail}</dd>
         </div>
       </dl>

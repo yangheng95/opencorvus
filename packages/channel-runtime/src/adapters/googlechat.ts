@@ -1,3 +1,4 @@
+import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import { createSign } from "node:crypto"
@@ -39,6 +40,7 @@ function b64(raw: string) {
 }
 
 export class GoogleChatAdapter implements ChannelAdapter {
+  readonly media = { kind: "url", send: this.uploadImageUrl.bind(this) } as const
   readonly platform = "googlechat"
   private handler?: MessageHandler
   private raw: string
@@ -90,8 +92,9 @@ export class GoogleChatAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.send(channel, { text, thread: thread ? { name: thread } : undefined })
+  async sendMessage(channel: string, thread: string, text: string) {
+    const receipt = await this.send(channel, { text, thread: thread ? { name: thread } : undefined })
+    return providerReceipt(receipt.name)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -101,22 +104,8 @@ export class GoogleChatAdapter implements ChannelAdapter {
     return String(id)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    _imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
-    const text =
-      title && title !== filename
-        ? `${title}\n(image upload not supported in Google Chat text MVP)`
-        : `Image "${filename}" generated (upload is not supported in Google Chat text MVP).`
-    await this.sendMessage(channel, thread, text)
-  }
-
-  async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string): Promise<void> {
-    await this.send(channel, {
+  async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string) {
+    const receipt = await this.send(channel, {
       text: title ?? filename,
       thread: thread ? { name: thread } : undefined,
       cardsV2: [
@@ -140,6 +129,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
         },
       ],
     })
+    return providerReceipt(receipt.name)
   }
 
   private async send(channel: string, payload: Record<string, unknown>) {
@@ -156,7 +146,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
       body: JSON.stringify(payload),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`Google Chat send failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Google Chat send")
     return (await res.json()) as {
       name?: string
       thread?: {

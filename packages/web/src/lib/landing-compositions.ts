@@ -17,7 +17,7 @@ import {
  * the bun:sqlite registry.
  */
 
-export type CompositionStepView = {
+type CompositionStepView = {
   readonly stage: string
   readonly squadLabel: string
   readonly href: string
@@ -36,7 +36,7 @@ export type CompositionLaneView = {
   readonly steps: readonly CompositionStepView[]
 }
 
-export type CompositionArtifactView = {
+type CompositionArtifactView = {
   readonly label: string
   readonly href: string
 }

@@ -22,7 +22,7 @@ opencorvus serve --hostname 127.0.0.1 --port 7878
 - `event.ts` — SSE 事件多路复用
 - `mdns.ts` — 可选 mDNS 服务发现
 - `overlay-ui.ts` — 在 `/ui/` 提供 Overlay UI 静态资源
-- `in-process-client.ts` — `opencorvus acp` 用的进程内 SDK client
+- `in-process-client.ts` 提供进程内调用。ACP 命令使用已准备好的监听地址。
 - `shutdown.ts` — 优雅关停 hook
 
 ## 路由模块
@@ -33,7 +33,7 @@ opencorvus serve --hostname 127.0.0.1 --port 7878
 | -------------------- | ------------------------- | ------------------------------- |
 | `app.ts`             | `attachment.ts`           | `auth.ts`                       |
 | `browser-preview.ts` | `channel.ts`              | `coding.ts`                     |
-| `config.ts`          | `control.ts`              | `conversation-capability.ts`    |
+| `config.ts`          | `global-events.ts`              | `conversation-capability.ts`    |
 | `documentation.ts`   | `experimental.ts`         | `expert-squad.ts`               |
 | `export.ts`          | `file.ts`                 | `gateway.ts`                    |
 | `global.ts`          | `interactive-artifact.ts` | `mailbox.ts`                    |

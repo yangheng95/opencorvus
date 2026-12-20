@@ -20,9 +20,19 @@ export MSTEAMS_WEBHOOK_PORT=16669
 export MSTEAMS_WEBHOOK_PATH=/msteams
 ```
 
-## Thread semantics
+## Startup and conversation identity
 
-Teams `conversation.id` is thread key. Reply-chains stay in the same thread.
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+The destination is `conversation.id`. A reply references `replyToId`, while an initial activity uses its own ID. A current service URL is needed for delivery. A reply to a confirmed bot message follows its provider receipt back to the original conversation. Outbound replies target the current message.
+
+Receives text. Sends text and images referenced by temporary public URLs.
 
 ## Troubleshooting
 

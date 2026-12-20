@@ -18,18 +18,19 @@ description: Discord adapter using Gateway WebSocket + REST API — no public ca
 export DISCORD_BOT_TOKEN=...
 ```
 
-## Thread semantics
+## Startup and conversation identity
 
-Discord's **Threads** (public/private) map directly to OpenCorvus threads. For regular channel messages, thread key = `channel_id + user_id` (DM-like).
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
 
-## Message type support
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
 
-| Type               | Supported                         |
-| ------------------ | --------------------------------- |
-| Text               | ✅ (Markdown subset)              |
-| Image / attachment | ✅                                |
-| Voice message      | ✅ via STT                        |
-| Slash command      | ⚠️ not yet; regular messages only |
+Inside a Discord thread, the thread channel is the root. Elsewhere a reference selects its target, or a new message starts its own root. A reply to a confirmed bot message follows its provider receipt back to the original conversation. Outbound replies target the current message.
+
+Receives text. Sends text and uploaded images.
 
 ## Troubleshooting
 

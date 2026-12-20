@@ -42,3 +42,9 @@ test("current and newer release manifests retain their own versioned installer t
     })
   }
 })
+
+test("an exact dispatched manifest retains its installer even when a newer changelog exists",()=>{
+  expect(resolveLandingDownloads(manifest("1.2.3"),"1.2.4","1.2.3")).toMatchObject({
+    version:"1.2.3",releaseUrl:manifest("1.2.3").releaseUrl,
+  })
+})

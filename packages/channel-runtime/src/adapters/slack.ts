@@ -1,8 +1,10 @@
+import { providerReceipt } from "../adapter"
 import { App } from "@slack/bolt"
 import { createHttpAudioSource } from "./audio-download"
 import type { AudioAttachment, ChannelAdapter, MessageHandler } from "../adapter"
 
 export class SlackAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "slack"
   private app: App
   private token: string
@@ -110,12 +112,13 @@ export class SlackAdapter implements ChannelAdapter {
     await this.app.stop()
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.app.client.chat.postMessage({
+  async sendMessage(channel: string, thread: string, text: string) {
+    const result = await this.app.client.chat.postMessage({
       channel,
       thread_ts: thread,
       text,
     })
+    return providerReceipt(result.ts)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -124,20 +127,18 @@ export class SlackAdapter implements ChannelAdapter {
     return result.ts
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
-    await this.app.client.filesUploadV2({
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    const result = await this.app.client.filesUploadV2({
       channel_id: channel,
       thread_ts: thread,
       file: imageBuffer,
       filename,
       title: title ?? filename,
     })
+    if (!result.ok) throw new Error("Missing Slack upload acknowledgement")
+    const fileIDs = result.files?.flatMap((group) => group.files?.flatMap((file) => (file.id ? [file.id] : [])) ?? [])
+    if (!fileIDs?.length) throw new Error("Missing Slack file acknowledgement")
+    return { receipt: JSON.stringify(fileIDs) }
   }
 
   onMessage(handler: MessageHandler): void {

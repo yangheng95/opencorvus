@@ -1,3 +1,4 @@
+import { providerReceipt } from "../adapter"
 import {
   AttachmentBuilder,
   ChannelType,
@@ -16,8 +17,8 @@ type SendChannel = TextBasedChannel & {
 }
 
 function root(msg: Message<true>): string {
-  if (msg.type === 19 && msg.reference?.messageId) return msg.reference.messageId
   if (msg.channel.isThread()) return msg.channel.id
+  if (msg.type === 19 && msg.reference?.messageId) return msg.reference.messageId
   return msg.id
 }
 
@@ -28,8 +29,8 @@ function allow(msg: Message): msg is Message<true> {
 }
 
 export class DiscordAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "discord"
-  readonly textLimit = 2000
   private client: Client
   private token: string
   private handler?: MessageHandler
@@ -59,6 +60,7 @@ export class DiscordAdapter implements ChannelAdapter {
           platform: this.platform,
           channel: msg.channelId,
           thread: root(msg),
+          replyTo: msg.id,
           user: msg.author.id,
           text: msg.content ?? "",
         })
@@ -101,26 +103,20 @@ export class DiscordAdapter implements ChannelAdapter {
         : {}),
     }
 
-    await channel.send(opts)
+    return providerReceipt(((await channel.send(opts)) as Message).id)
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
+  async sendMessage(channel: string, thread: string, text: string) {
     const ch = await this.textChannel(channel)
-    await this.sendReply(ch, thread, text)
+    return this.sendReply(ch, thread, text)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const ch = await this.textChannel(channel)
     const file = new AttachmentBuilder(imageBuffer, { name: filename })
     const reference = thread.trim()
 
-    await ch.send({
+    const message = await ch.send({
       content: title,
       files: [file],
       ...(reference
@@ -134,6 +130,7 @@ export class DiscordAdapter implements ChannelAdapter {
       flags: MessageFlags.SuppressNotifications,
       allowedMentions: { parse: [] },
     })
+    return providerReceipt((message as Message).id)
   }
 
   onMessage(handler: MessageHandler): void {

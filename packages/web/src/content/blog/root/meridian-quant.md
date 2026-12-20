@@ -8,7 +8,6 @@ order: 0
 eyebrow: "Engineering · Institutional Project Landing"
 publishedAt: "December 11, 2026"
 readingTime: "11 min read"
-featured: true
 editorial: true
 heroImage: "/media/showcase/case-meridian-overview-dark-en.png"
 heroAlt: "Meridian Systematic Obsidian dark interactive quant research terminal showing live factor controls, hover crosshair over 2,196 scored sessions, equity curves vs four institutional benchmarks, and underwater drawdown panel"

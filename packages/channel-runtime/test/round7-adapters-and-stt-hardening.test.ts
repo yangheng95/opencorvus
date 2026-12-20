@@ -25,9 +25,13 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       seenUrl = String(input)
       seenHeaders = new Headers(init?.headers)
-      return new Response("data: " + JSON.stringify({
-        candidates: [{ content: { parts: [{ text: "hello world" }] } }],
-      }) + "\n\ndata: [DONE]\n\n")
+      return new Response(
+        "data: " +
+          JSON.stringify({
+            candidates: [{ finishReason: "STOP", content: { parts: [{ text: "hello world" }] } }],
+          }) +
+          "\n\ndata: [DONE]\n\n",
+      )
     }) as unknown as typeof fetch
 
     const provider = new GoogleGeminiProvider({
@@ -37,7 +41,9 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     })
     const result = await provider.transcribe({ data: Buffer.from("pcm"), mime: "audio/ogg", size: 3 })
     expect(result.text).toBe("hello world")
-    expect(seenUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+    expect(seenUrl).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+    )
     expect(seenHeaders?.get("x-goog-api-key")).toBe("secret-gemini-key")
   })
 
@@ -178,7 +184,7 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     expect(tokenCalls).toBe(1)
   })
 
-  test("WhatsappAdapter enforces constant-time challenge token verification and cancels uploadImage body", async () => {
+  test("WhatsappAdapter enforces constant-time challenge token verification and returns the provider image receipt", async () => {
     let route!: (req: Request) => Response | Promise<Response>
     const adapter = new WhatsappAdapter({
       token: "wa_tok",
@@ -204,23 +210,14 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     expect(ok.status).toBe(200)
     expect(await ok.text()).toBe("abc")
 
-    let sendBodyCancelled = false
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.endsWith("/media")) return Response.json({ id: "m_1" })
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('{"messages":[{"id":"wamid.1"}]}'))
-        },
-        cancel() {
-          sendBodyCancelled = true
-        },
-      })
-      return new Response(stream, { status: 200 })
-    }) as unknown as typeof fetch
-
-    await adapter.uploadImage("15551234567", "", Buffer.from("img"), "img.png")
-    expect(sendBodyCancelled).toBe(true)
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith("/media")
+        ? Response.json({ id: "m_1" })
+        : Response.json({ messages: [{ id: "wamid.1" }] })) as typeof fetch
+    expect(await adapter.uploadImage("15551234567", "", Buffer.from("img"), "img.png")).toEqual({
+      receipt: "wamid.1",
+      providerID: "wamid.1",
+    })
     await adapter.stop()
   })
 

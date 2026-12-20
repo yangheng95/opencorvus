@@ -1,0 +1,58 @@
+---
+import { publicPath, segmentPublicMarketText } from "../../content/public-market"
+import type {DetailModel} from "./model"
+
+const {locale,record,copy} = Astro.props as DetailModel
+---
+    <dialog class="walkthrough-dialog" data-demo-dialog aria-labelledby="demo-dialog-title">
+      <div class="dialog-body">
+        <p class="oc-eyebrow">{copy.demoPinned}</p>
+        <h2 id="demo-dialog-title" tabindex="-1">{copy.demoTitle}</h2>
+        <p>{copy.demoBody}</p>
+        <div class="walkthrough-revision">
+          <code>{record.identity.namespace}/{record.identity.id}@{record.identity.version}</code>
+          <code>package sha256:{record.identity.digest}</code>
+        </div>
+        <p class="walkthrough-evidence">{copy.demoEvidence}</p>
+        <div class="walkthrough-workflows">
+          {record.workflows.map((workflow) => (
+            <section aria-labelledby={`demo-workflow-${workflow.id}`}>
+              <p class="oc-eyebrow"><code>{workflow.id}</code></p>
+              <h3 id={`demo-workflow-${workflow.id}`}>
+                {segmentPublicMarketText(locale, workflow.displayLabel[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}
+              </h3>
+              <ol>
+                {workflow.nodes.map((node, index) => (
+                  <li>
+                    <span>{String(index + 1).padStart(2, "0")}</span>
+                    <strong lang="en">{node.agentID}</strong>
+                    <small lang="en">{node.dependsOn.length === 0 ? "depends_on: []" : `depends_on: ${node.dependsOn.join(", ")}`}</small>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+        </div>
+        <div class="dialog-actions">
+          <button class="oc-btn oc-btn-secondary oc-btn-m" type="button" data-close-demo>{copy.close}</button>
+          <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/expert-squads/trust/")}>{copy.trust}</a>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="install-dialog" data-install-dialog aria-labelledby="install-dialog-title">
+      <div class="dialog-body">
+        <h2 id="install-dialog-title">{copy.dialogTitle}</h2>
+        <p>{copy.dialogBody}</p>
+        <div class="scope-options" aria-label={locale === "zh-cn" ? "安装 scope 说明" : "Install scope explanation"}>
+          <p class="oc-eyebrow">{locale === "zh-cn" ? "客户端必须明确选择 scope" : "The client requires an explicit scope"}</p>
+          <article class="scope-option"><span><b>{copy.projectScope}</b><small>{copy.projectScopeBody}</small></span></article>
+          <article class="scope-option"><span><b>{copy.globalScope}</b><small>{copy.globalScopeBody}</small></span></article>
+        </div>
+        <p class="concept-notice">{copy.noBridge}</p>
+        <div class="dialog-actions">
+          <button class="oc-btn oc-btn-secondary oc-btn-m" type="button" data-close-install>{copy.close}</button>
+          <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/expert-squads/publish/")}>{copy.guide}</a>
+        </div>
+      </div>
+    </dialog>

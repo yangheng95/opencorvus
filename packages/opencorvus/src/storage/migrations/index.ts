@@ -1,3 +1,4 @@
+import { CHANNEL_DELIVERY_V24_DDL } from "./channel-delivery-v24"
 import {
   INBOX_WAKE_DDL,
   INBOX_CLOSING_DDL,
@@ -145,4 +146,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Bind MCP App artifacts to tool calls and retire unused memory embeddings",
     sql: MCP_APP_CALL_BINDING_AND_RETIRE_MEMORY_EMBEDDING_V23_DDL,
   },
+  { version: 24, name: "Persist channel delivery parts and provider receipts", sql: CHANNEL_DELIVERY_V24_DDL },
 ]

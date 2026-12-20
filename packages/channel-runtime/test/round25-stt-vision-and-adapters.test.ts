@@ -35,9 +35,9 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
 
       const blank = new LocalCLIProvider({ command: "   " })
       expect(await blank.isAvailable()).toBe(false)
-      await expect(
-        blank.transcribe({ data: Buffer.from("abc"), mime: "audio/ogg", size: 3 }),
-      ).rejects.toThrow("local CLI command is empty")
+      await expect(blank.transcribe({ data: Buffer.from("abc"), mime: "audio/ogg", size: 3 })).rejects.toThrow(
+        "local CLI command is empty",
+      )
     })
 
     test("sanitizes MIME parameters/traversal and drops --language={{Language}} without deleting preceding flags", async () => {
@@ -123,9 +123,11 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
           getFile: async () => ({ file_path: returnedFilePath }),
           sendMessage: async (chatId: number, text: string, options?: unknown) => {
             sendCalls.push({ chatId, text, options })
+            return { message_id: 12 }
           },
           sendPhoto: async (chatId: number, _file: unknown, options?: unknown) => {
             photoCalls.push({ chatId, options })
+            return { message_id: 13 }
           },
         },
       }
@@ -182,6 +184,7 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
             isTextBased: () => true,
             send: async (payload: Record<string, unknown>) => {
               payloads.push(payload)
+              return { id: "reply-id" }
             },
           }),
         },
@@ -272,7 +275,7 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
         await mkdir(dataDir, { recursive: true })
         await writeFile(path.join(dataDir, "auth.json"), "null", "utf8")
 
-        const runtime = await applyDashscopeRuntime()
+        const runtime = await applyDashscopeRuntime(dataDir)
         expect(runtime.key).toBeUndefined()
         expect(runtime.authProvider).toBe("alibaba-cn")
       } finally {
@@ -289,7 +292,9 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
       let payload: unknown = {}
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         seenUrls.push(String(input))
-        return String(input).includes(":streamGenerateContent") ? new Response("data: " + JSON.stringify(payload) + "\n\ndata: [DONE]\n\n") : Response.json(payload)
+        return String(input).includes(":streamGenerateContent")
+          ? new Response("data: " + JSON.stringify(payload) + "\n\ndata: [DONE]\n\n")
+          : Response.json(payload)
       }) as unknown as typeof fetch
 
       const sample = { data: Buffer.from("pcm"), mime: "audio/ogg", size: 3 }
@@ -305,7 +310,7 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
         model: "gemini-2.5-flash",
         baseURL: "https://generativelanguage.googleapis.com/v1beta//",
       })
-      payload = { candidates: [{ content: { parts: [{ text: "  spoken text  " }] } }] }
+      payload = { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "  spoken text  " }] } }] }
       const gmResult = await gemini.transcribe(sample)
       expect(seenUrls[1]).toBe(
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",

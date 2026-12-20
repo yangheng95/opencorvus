@@ -1,3 +1,4 @@
+import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -24,6 +25,7 @@ type FileResponse = {
 }
 
 export class MattermostAdapter implements ChannelAdapter {
+  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
   readonly platform = "mattermost"
   private handler?: MessageHandler
   private url: string
@@ -74,12 +76,13 @@ export class MattermostAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(channel: string, thread: string, text: string): Promise<void> {
-    await this.post({
+  async sendMessage(channel: string, thread: string, text: string) {
+    const receipt = await this.post({
       channel_id: channel,
       message: text,
       root_id: thread || undefined,
     })
+    return providerReceipt(receipt.id)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -92,13 +95,7 @@ export class MattermostAdapter implements ChannelAdapter {
     return String(id)
   }
 
-  async uploadImage(
-    channel: string,
-    thread: string,
-    imageBuffer: Buffer,
-    filename: string,
-    title?: string,
-  ): Promise<void> {
+  async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const form = new FormData()
     form.set("channel_id", channel)
     form.set("files", new Blob([Uint8Array.from(imageBuffer)]), filename)
@@ -110,18 +107,20 @@ export class MattermostAdapter implements ChannelAdapter {
       body: form,
       signal: this.listener.requestSignal(),
     })
-    if (!uploaded.ok) throw new Error(`Mattermost upload failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok)
+      throw new DeliveryRejectedError(`Mattermost upload failed: ${uploaded.status} ${await uploaded.text()}`)
 
     const data = (await uploaded.json()) as FileResponse
     const ids = data.file_infos?.map((item) => item.id).filter((id): id is string => Boolean(id)) ?? []
     if (ids.length === 0) throw new Error("Mattermost upload failed: missing file id")
 
-    await this.post({
+    const receipt = await this.post({
       channel_id: channel,
       message: title,
       root_id: thread || undefined,
       file_ids: ids,
     })
+    return providerReceipt(receipt.id)
   }
 
   private async post(payload: Record<string, unknown>) {
@@ -134,7 +133,7 @@ export class MattermostAdapter implements ChannelAdapter {
       body: JSON.stringify(payload),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`Mattermost send failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Mattermost send")
     return (await res.json()) as PostResponse
   }
 
@@ -154,7 +153,7 @@ export class MattermostAdapter implements ChannelAdapter {
 
     const channel = body.channel_id
     const user = body.user_id
-    const thread = body.root_id ?? body.post_id
+    const thread = body.root_id?.trim() || body.post_id
     const text = (body.text ?? "").trim()
     if (!channel || !user || !body.post_id || !thread || !text) return Response.json({ ok: true })
 

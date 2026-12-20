@@ -923,7 +923,14 @@ describe("Channel original effect recovery", () => {
         fn: () => ControlMessage.recover({ projectID: Instance.project.id, causation }),
       })
       expect(recovered).toEqual(live)
-      expect(provider.promptRequests()).toHaveLength(2)
+      // Only Control turns advertise the query tool. Independent review requests
+      // use the same local streaming endpoint with their own tool contract.
+      const turns = provider.promptRequests().filter(({ body }) =>
+        (body as { tools?: { function?: { name?: string } }[] }).tools?.some(
+          (tool) => tool.function?.name === "panel_query_task",
+        ),
+      )
+      expect(turns).toHaveLength(2)
     } finally {
       await provider.server.stop(true)
     }

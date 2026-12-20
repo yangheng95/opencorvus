@@ -16,7 +16,7 @@ description: Google Chat 适配器走 Webhook / HTTP events 模式，需一个 G
 ## 环境变量
 
 ```bash
-export GOOGLECHAT_SERVICE_ACCOUNT_JSON='{"type":"service_account","project_id":"...","private_key":"..."}'
+export GOOGLECHAT_SERVICE_ACCOUNT_JSON='{"type":"service_account","project_id":"...","client_email":"bot@example.invalid","private_key":"..."}'
 export GOOGLECHAT_AUTH_AUDIENCE=https://<你的公网>/googlechat
 export GOOGLECHAT_WEBHOOK_HOST=0.0.0.0
 export GOOGLECHAT_WEBHOOK_PORT=16668
@@ -25,9 +25,19 @@ export GOOGLECHAT_WEBHOOK_PATH=/googlechat
 
 注意 JSON 是**一整行字符串**，不要换行（或用 `base64 -d` 包装）。
 
-## Thread 语义
+## 启动与会话
 
-Google Chat 的 `thread.name` 直接作为 thread key。
+独立模式下，先为目标 Git 项目启动 `opencorvus serve`，再从仓库根目录执行以下命令。省略服务地址时，运行时会自建服务。托管模式仅适用于本地开发安装。两种模式都通过持久化渠道入口处理外部消息，同一账号只启动一个运行时。
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+同一空间内使用 `thread.name`，未提供时使用消息名称。
+
+接收文本。发送文本和通过临时公开链接引用的图片。
 
 ## 故障排查
 

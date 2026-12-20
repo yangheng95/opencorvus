@@ -8,7 +8,6 @@ order: 1
 eyebrow: "研究 · 交互式论文全链路实录"
 publishedAt: "2026 年 12 月 8 日"
 readingTime: "约 10 分钟阅读"
-featured: false
 editorial: true
 heroImage: "/media/showcase/case-self-paper-html-hero-v2.png"
 heroAlt: "OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格交互式网页论文首页：四维核心证据卡、左侧固定目录与可点击 C01..CN 主张溯源芯片"

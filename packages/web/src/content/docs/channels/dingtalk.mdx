@@ -6,14 +6,13 @@ description: DingTalk adapter with HTTP callback for internal enterprise apps.
 ## Prerequisites
 
 1. Create an internal app at [DingTalk Open Platform](https://open.dingtalk.com/).
-2. Obtain **AppKey** and **AppSecret**.
+2. Obtain **AppKey**.
 3. Configure Event Subscription → HTTP callback: `https://<your-public-host>/dingtalk`.
 
 ## Environment
 
 ```bash
 export DINGTALK_APP_KEY=...
-export DINGTALK_APP_SECRET=...
 export DINGTALK_CALLBACK_TOKEN=...
 export DINGTALK_ENCODING_AES_KEY=...
 export DINGTALK_DEFAULT_WEBHOOK=...       # optional: custom group bot webhook
@@ -22,9 +21,19 @@ export DINGTALK_WEBHOOK_PORT=16673
 export DINGTALK_WEBHOOK_PATH=/dingtalk
 ```
 
-## Thread semantics
+## Startup and conversation identity
 
-Group chats use `conversationId`; DMs use `senderStaffId`.
+For standalone mode, start `opencorvus serve` for your Git project and run these commands from the repository root. Omitting the server URL starts an owned server. Managed mode is available in local development installs only. Both modes use durable channel ingress. Run one owner per account.
+
+```bash
+export OPENCORVUS_PROJECT_DIR=/absolute/path/to/git-project
+export OPENCORVUS_CHANNEL_SERVER_URL=http://127.0.0.1:7878
+bun run --cwd packages/channel-runtime dev
+```
+
+The destination is `conversationId`. Each incoming `msgId` identifies a distinct thread.
+
+Receives text. Sends text and images referenced by temporary public URLs.
 
 ## DINGTALK_DEFAULT_WEBHOOK
 

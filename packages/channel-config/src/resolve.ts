@@ -51,28 +51,39 @@ export function resolveChannel(
         : text(configured, env[field.env])
     return acc
   }, {})
+  const enabled = raw?.enabled !== false
+  const portText = values.webhookPort?.trim()
+  const invalidPort = portText !== undefined && (!/^\d+$/.test(portText) || Number(portText) > 65535)
+  const required = channelRequiredFields(id)
+  const complete = required.length > 0 && required.every((field) => values[field.key])
+  const partial = Object.values(values).some((value) => value !== undefined)
+  const diagnostic =
+    enabled && invalidPort
+      ? {
+          code: "invalid_webhook_port" as const,
+          channel: id,
+          message: `Channel ${id} webhookPort must be an integer from 0 to 65535.`,
+        }
+      : undefined
+  const status = !enabled
+    ? "disabled"
+    : diagnostic
+      ? "partial"
+      : complete
+        ? "configured"
+        : partial
+          ? "partial"
+          : "missing"
   return {
-    enabled: raw?.enabled !== false,
+    enabled,
     values,
-  }
+    status,
+    diagnostic,
+    port: !invalidPort && portText !== undefined ? Number(portText) : undefined,
+  } as const
 }
 
-export function channelState(
-  id: ChannelName,
-  raw: Record<string, unknown> | undefined,
-  env: Record<string, string | undefined> = process.env,
-) {
-  const info = channelInfo(id)
-  const resolved = resolveChannel(id, raw, env)
-  const required = info.fields.filter((field) => field.required).map((field) => resolved.values[field.key])
-  const configured = required.length > 0 && required.every(Boolean)
-  const partial = Object.values(resolved.values).some(Boolean)
-  const status = !resolved.enabled ? "disabled" : configured ? "configured" : partial ? "partial" : "missing"
-  return {
-    ...resolved,
-    status,
-  }
-}
+export const channelState = resolveChannel
 
 export function channelEnv(
   id: ChannelName,

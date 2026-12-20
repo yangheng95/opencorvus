@@ -6,21 +6,12 @@ import type { SessionEntry } from "./contracts"
 import type { VisionPipeline } from "./vision"
 import type { SessionCoordinator } from "./session-coordinator"
 import type { SharedSession } from "./shared-session"
-import type { TaskBindings } from "./task-bindings"
+import type { ChannelRuntimeOptions } from "./contracts"
 import { readStoredImage, type Delivery } from "./delivery"
 import { polishText, formatToolStatus } from "./message-formatter"
 
-type PermissionAsked = {
-  id: string
-  sessionID: string
-  toolName: string
-  summary: string
-}
-type EventPermissionAsked = Extract<Event, { type: "permission.asked" }>
 type EventMessageUpdated = Extract<Event, { type: "message.updated" }>
 type EventMessagePartUpdated = Extract<Event, { type: "message.part.updated" }>
-type EventTaskSettled = Extract<Event, { type: "task.settled" }>
-
 export class EventConsumer {
   private readonly textBuffers = new Map<string, Map<string, string>>()
   private readonly userMessageIds = new Set<string>()
@@ -32,11 +23,11 @@ export class EventConsumer {
       signal: AbortSignal
       session: SessionCoordinator<SessionEntry>
       shared?: SharedSession
-      bindings: TaskBindings
+      wake: () => Promise<void>
+      options: Readonly<ChannelRuntimeOptions>
       delivery: Delivery
       adapters: () => ChannelAdapter[]
       vision: () => VisionPipeline | undefined
-      directory: string
     },
   ) {}
 
@@ -64,7 +55,7 @@ export class EventConsumer {
     // Already bound — just look up what SessionCoordinator has
     if (this.overlayMirrorBound) return this.findSessions(sessionId)
 
-    const channel = process.env.SLACK_CHANNEL_ID
+    const channel = this.deps.options.mirrorChannel
     if (!channel) return []
 
     const adapter = this.deps.adapters().find((a) => a.platform === "slack")
@@ -123,7 +114,7 @@ export class EventConsumer {
         }
 
         // Skip vision for trivial screen changes (cursor blinks, etc.)
-        const visionDiffThreshold = Number(process.env.OPENCORVUS_MONITOR_DIFF_THRESHOLD) || 2
+        const visionDiffThreshold = this.deps.options.visionDiffThreshold ?? 2
         const lowDiff = diffPercent !== undefined && diffPercent < visionDiffThreshold
         if (lowDiff) {
           console.log(
@@ -164,71 +155,49 @@ export class EventConsumer {
   }
 
   async handleEvent(event: Event): Promise<void> {
-    // Task turn settlement is the single delivery edge when a Task settles to
-    // idle. Push its summary back to every channel thread bound to the Task.
-    if (event.type === "task.settled") {
-      const info = (event as EventTaskSettled).properties
-      const sessions = await this.deps.bindings.findTaskBindingsForEvent(info.taskID)
-      if (sessions.length === 0) return
-      const msg = info.summary ? `Task update: ${info.summary}` : "Task settled"
-      for (const session of sessions) {
-        await this.deps.delivery.safeSend(session.adapter, session.channel, session.thread, msg)
-      }
+    if (event.type === "session.deleted") {
+      const sessionID = event.properties.info.id
+      this.deps.session.release(sessionID)
+      if (this.deps.shared?.id === sessionID) this.overlayMirrorBound = false
       return
     }
-
-    if (event.type === "permission.asked") {
-      const asked = (event as EventPermissionAsked).properties as PermissionAsked
-      const sessions = this.findSessions(asked.sessionID)
-      if (sessions.length === 0) return
-      const pending = await this.deps.client.permission.list(
-        { directory: this.deps.directory },
-        { throwOnError: true, signal: this.deps.signal },
-      )
-      const current = pending.data?.find((request) => request.id === asked.id && request.sessionID === asked.sessionID)
-      if (!current) return
-      this.deps.delivery.mirrorSessions(
-        "system",
-        `Permission requested: ${current.toolName} — ${current.summary}`,
-        asked.sessionID,
-        sessions,
-      )
-      for (const session of sessions) {
-        await this.deps.delivery.safeSend(
-          session.adapter,
-          session.channel,
-          session.thread,
-          `Permission requested: ${current.toolName} — ${current.summary}. Waiting for operator reply.`,
-        )
-      }
-      console.log(`[ChannelRuntime] Permission request ${asked.id} is waiting for operator reply`)
-      return
-    }
+    if (
+      event.type === "task.stop.settled" ||
+      event.type === "interaction.requested" ||
+      event.type === "task.settled" ||
+      event.type === "permission.asked" ||
+      event.type === "question.asked"
+    )
+      return this.deps.wake()
 
     // Track user message IDs so we can skip their parts
     if (event.type === "message.updated") {
       const info = (event as EventMessageUpdated).properties.info
 
       if (info.role === "user") {
-        // Track on first event only; message.updated fires twice for the same user message
-        const isNew = !this.userMessageIds.has(info.id)
+        if (info.sessionID !== this.deps.shared?.id || this.userMessageIds.has(info.id)) return
+        const { data, error } = await this.deps.client.session.message(
+          { sessionID: info.sessionID, messageID: info.id },
+          { signal: this.deps.signal },
+        )
+        if (error || !data) throw new Error("Cannot read persisted shared user message")
+        const text = data.parts
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("\n")
+          .trim()
+        if (!text || this.userMessageIds.has(info.id)) return
         this.userMessageIds.add(info.id)
-
         if (this.userMessageIds.size > 500) this.userMessageIds.delete(this.userMessageIds.values().next().value!)
-        const userText = this.takeText(info.id)
-        if (isNew && info.sessionID === this.deps.shared?.id) {
-          if (userText) {
-            let sessions = this.findSessions(info.sessionID)
-            if (sessions.length === 0) sessions = await this.bindOverlayMirrorIfNeeded(info.sessionID)
-            for (const session of sessions) {
-              await this.deps.delivery.safeSend(
-                session.adapter,
-                session.channel,
-                session.thread,
-                `> ${userText.trim()}`,
-              )
-            }
-          }
+        this.textBuffers.delete(info.id)
+        try {
+          let sessions = this.findSessions(info.sessionID)
+          if (!sessions.length) sessions = await this.bindOverlayMirrorIfNeeded(info.sessionID)
+          if (!sessions.length) this.userMessageIds.delete(info.id)
+          for (const session of sessions)
+            await this.deps.delivery.send(session.adapter, session.channel, session.thread, `> ${text}`)
+        } catch (error) {
+          this.userMessageIds.delete(info.id)
+          throw error
         }
         return
       }
@@ -237,7 +206,6 @@ export class EventConsumer {
       if (info.role === "assistant" && info.time.completed) {
         const text = this.takeText(info.id)
         if (info.parentID) {
-          this.userMessageIds.delete(info.parentID)
           this.textBuffers.delete(info.parentID)
         }
         let sessions = this.findSessions(info.sessionID)
@@ -297,7 +265,9 @@ export class EventConsumer {
           }
 
           // Post brief status for important tools (bash, edit, write, skill)
-          const statusMsg = formatToolStatus(toolName, toolInput)
+          const statusMsg = formatToolStatus(toolName, toolInput, {
+            OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT: this.deps.options.debugToolInput,
+          })
           if (statusMsg) {
             this.deps.delivery.mirrorSessions("assistant", statusMsg, part.sessionID, sessions)
             for (const session of sessions) {
@@ -307,7 +277,10 @@ export class EventConsumer {
         }
 
         if (part.state?.status === "error") {
-          const statusMsg = formatToolStatus(toolName, toolInput) ?? `\`${toolName}\``
+          const statusMsg =
+            formatToolStatus(toolName, toolInput, {
+              OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT: this.deps.options.debugToolInput,
+            }) ?? `\`${toolName}\``
           const err = renderToolFailureCause(part.state.failure)
           this.deps.delivery.mirrorSessions("system", `${statusMsg} failed: ${err}`, part.sessionID, sessions)
           for (const session of sessions) {

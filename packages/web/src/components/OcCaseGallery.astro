@@ -79,6 +79,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
                     type="button"
                     role="tab"
                     class="case-stage-pill"
+                    id={`capture-tab-${entry.id}-${view.id}`}
+                    aria-controls={`capture-${entry.id}-${view.id}`}
+                    tabindex={vIdx === 0 ? 0 : -1}
                     data-stage-tab={view.id}
                     aria-selected={vIdx === 0 ? "true" : "false"}
                   >
@@ -89,16 +92,19 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
             )}
 
             {entry.showcase.map((view, vIdx) => {
-              const targetHref = view.href ? (view.href.startsWith("/") ? `${base}${view.href}` : view.href) : `${base}${view.src}`
+              const targetHref = view.href ? (view.href.startsWith("/") ? `${base}${view.href}` : view.href) : `${base}${view.image[locale]}`
               return (
                 <figure
                   class="case-stage-figure"
+                  role={entry.showcase.length>1 ? "tabpanel" : undefined}
+                  id={`capture-${entry.id}-${view.id}`}
+                  aria-labelledby={entry.showcase.length>1 ? `capture-tab-${entry.id}-${view.id}` : undefined}
                   data-stage-view={view.id}
                   data-active={vIdx === 0 ? "true" : "false"}
                 >
                   <a class="case-stage-link" href={targetHref} target="_blank" rel="noopener">
                     <img
-                      src={`${base}${view.src}`}
+                      src={`${base}${view.image[locale]}`}
                       alt={view.alt}
                       width="1440"
                       height="900"
@@ -429,49 +435,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 </style>
 
 <script>
+  import {bindTabs} from "../lib/tabs"
   for (const gallery of document.querySelectorAll<HTMLElement>("[data-case-gallery]")) {
     gallery.setAttribute("data-gallery-ready", "")
-    const tabs = [...gallery.querySelectorAll<HTMLButtonElement>("[data-case-tab]")]
-    const panels = [...gallery.querySelectorAll<HTMLElement>("[data-case-panel]")]
-
-    const selectCase = (id: string) => {
-      for (const tab of tabs) {
-        const active = tab.dataset.caseTab === id
-        tab.setAttribute("aria-selected", active ? "true" : "false")
-        tab.tabIndex = active ? 0 : -1
-      }
-      for (const panel of panels) {
-        panel.dataset.active = panel.dataset.casePanel === id ? "true" : "false"
-      }
-    }
-
-    tabs.forEach((tab, index) => {
-      tab.addEventListener("click", () => selectCase(tab.dataset.caseTab ?? ""))
-      tab.addEventListener("keydown", (event) => {
-        const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
-        if (!step) return
-        event.preventDefault()
-        const next = tabs[(index + step + tabs.length) % tabs.length]!
-        next.focus()
-        selectCase(next.dataset.caseTab ?? "")
-      })
-    })
-
-    for (const stage of gallery.querySelectorAll<HTMLElement>("[data-case-stage]")) {
-      stage.setAttribute("data-stage-ready", "")
-      const viewTabs = [...stage.querySelectorAll<HTMLButtonElement>("[data-stage-tab]")]
-      const views = [...stage.querySelectorAll<HTMLElement>("[data-stage-view]")]
-      const selectView = (viewId: string) => {
-        for (const vt of viewTabs) {
-          vt.setAttribute("aria-selected", vt.dataset.stageTab === viewId ? "true" : "false")
-        }
-        for (const v of views) {
-          v.dataset.active = v.dataset.stageView === viewId ? "true" : "false"
-        }
-      }
-      for (const vt of viewTabs) {
-        vt.addEventListener("click", () => selectView(vt.dataset.stageTab ?? ""))
-      }
-    }
+    for (const stage of gallery.querySelectorAll("[data-case-stage]")) stage.setAttribute("data-stage-ready","")
+    for (const list of gallery.querySelectorAll<HTMLElement>('[role="tablist"]')) bindTabs(list)
   }
 </script>

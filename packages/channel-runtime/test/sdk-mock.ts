@@ -6,6 +6,7 @@ function createNoopClient() {
       set: async () => ({ data: {}, error: undefined }),
     },
     channel: {
+      delivery: async () => ({ data: { status: "page", parts: [] } }),
       message: async () => ({
         data: {
           kind: "message" as const,
@@ -14,7 +15,7 @@ function createNoopClient() {
         error: undefined,
       }),
     },
-    global: { event: async () => ({stream:emptyStream()}) },
+    global: { event: async () => ({ stream: emptyStream() }) },
     event: {
       subscribe: async () => ({
         stream: emptyStream(),
