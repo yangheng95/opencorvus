@@ -615,7 +615,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/experimental/workspace` | List workspaces | `experimental.workspace.list` |
 | DELETE | `/experimental/workspace/{id}` | Remove workspace Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
 | POST | `/experimental/workspace/{id}` | Create workspace Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | Remove worktree Errors: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| DELETE | `/experimental/worktree` | Remove worktree Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
 | GET | `/experimental/worktree` | List worktrees | `worktree.list` |
-| POST | `/experimental/worktree` | Create worktree Errors: `BadRequestError`. | `worktree.create` |
+| POST | `/experimental/worktree` | Create worktree Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
 | POST | `/experimental/worktree/reset` | Reset worktree Errors: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |

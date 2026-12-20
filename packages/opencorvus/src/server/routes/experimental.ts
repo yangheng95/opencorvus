@@ -226,9 +226,10 @@ export const ExperimentalRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(Worktree.Info) } },
           },
           ...errors(400),
+          409: WorkspaceConflict,
         },
       }),
-      validator("json", Worktree.create.schema),
+      validator("json", Worktree.CreateInput.optional()),
       async (c) => {
         const body = c.req.valid("json")
         const worktree = await Worktree.create(body)
@@ -266,6 +267,7 @@ export const ExperimentalRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(ProjectWorktreeDeleteReceipt) } },
           },
           ...errors(400, 404, 503),
+          409: WorkspaceConflict,
         },
       }),
       validator("json", Worktree.remove.schema),

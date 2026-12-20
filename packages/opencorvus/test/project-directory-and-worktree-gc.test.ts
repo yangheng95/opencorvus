@@ -3474,6 +3474,7 @@ describe("Worktree GC uncertainty preservation", () => {
     const sessionID = Identifier.ascending("session")
     const candidateDirectory = ProjectRuntimePaths.worktreeDir(project.path, taskID, sessionID)
     await fs.mkdir(candidateDirectory, { recursive: true })
+    const plan = await WorktreeGC.inspect({ retentionDays: 0, now: Date.now() + 1000 })
     await Ownership.Worktree.record({
       primaryWorktreeDir: project.path,
       worktreeDir: candidateDirectory,
@@ -3489,17 +3490,7 @@ describe("Worktree GC uncertainty preservation", () => {
       return original(target, options as never) as never
     })
     try {
-      const result = await WorktreeGC.apply({
-        candidates: [
-          {
-            projectID: registered.project.id,
-            primaryDir: project.path,
-            directory: candidateDirectory,
-            reason: "old-zombie",
-          },
-        ],
-        preservations: [],
-      })
+      const result = await WorktreeGC.apply(plan)
       expect({
         result,
         project: Project.get(registered.project.id),

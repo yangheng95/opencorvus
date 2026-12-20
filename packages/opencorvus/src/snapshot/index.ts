@@ -523,11 +523,15 @@ export namespace Snapshot {
 
   async function checkoutSnapshotPaths(git: string, hash: string, files: string[]) {
     await syncAttributes(git)
-    await gitText(
-      runGit([...snapshotArgs(git), "--literal-pathspecs", "checkout", hash, "--", ...files], {
-        cwd: currentProject().worktree, timeoutProfile: "default",
-      }),
-      "snapshot checkout",
+    await withTemporaryIndex(git, (indexFile) =>
+      gitText(
+        runGit([...snapshotArgs(git), "--literal-pathspecs", "checkout", hash, "--", ...files], {
+          cwd: currentProject().worktree,
+          timeoutProfile: "default",
+          env: { GIT_INDEX_FILE: indexFile },
+        }),
+        "snapshot checkout",
+      ),
     )
   }
 
@@ -570,17 +574,23 @@ export namespace Snapshot {
     await ensureGitDir(git)
     await syncAttributes(git)
     await syncExclude(git)
-    const indexFile = path.join(git, `index-${randomUUID()}`)
-    try {
+    return withTemporaryIndex(git, async (indexFile) => {
       await stageGitSourceEntries({
         cwd: currentProject().directory,
         prefix: snapshotArgs(git),
         env: { GIT_INDEX_FILE: indexFile },
         timeoutProfile: "default",
       })
-      return await read(git, indexFile)
+      return read(git, indexFile)
+    })
+  }
+
+  async function withTemporaryIndex<T>(git: string, run: (indexFile: string) => Promise<T>) {
+    const indexFile = path.join(git, `index-${randomUUID()}`)
+    try {
+      return await run(indexFile)
     } finally {
-      await Promise.all([fs.unlink(indexFile).catch(() => {}), fs.unlink(`${indexFile}.lock`).catch(() => {})])
+      await Promise.all([fs.rm(indexFile, { force: true }), fs.rm(`${indexFile}.lock`, { force: true })])
     }
   }
 

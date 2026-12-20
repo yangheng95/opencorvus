@@ -1,4 +1,5 @@
 import fs from "fs/promises"
+import { lstatSync, readFileSync } from "node:fs"
 import os from "node:os"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -56,11 +57,24 @@ export namespace ProjectGitLock {
   export type Lease = {
     owner: ProjectGitLockOwner
     lockPath: string
+    readonly signal: AbortSignal
     assertOwned(): void
     release(): Promise<void>
   }
 
   const leaseContext = new AsyncLocalStorage<Lease>()
+  export function currentSignal(): AbortSignal | undefined {
+    return leaseContext.getStore()?.signal
+  }
+
+  /** Mutation helpers must run inside the same admitted Project lease, including nested calls. */
+  export function requireOwned(): Lease {
+    const lease = leaseContext.getStore()
+    if (!lease) throw new Error("Project Git mutation requires a live lease")
+    lease.assertOwned()
+    return lease
+  }
+
   const activeLeaseLifecycles = new Set<Promise<void>>()
   let settlementGate: symbol | undefined
 
@@ -131,6 +145,7 @@ export namespace ProjectGitLock {
       let hasOperationError = false
       let operationError: unknown
       try {
+        lease.assertOwned()
         result = await leaseContext.run(lease, () => fn(lease))
         lease.assertOwned()
       } catch (error) {
@@ -169,7 +184,9 @@ export namespace ProjectGitLock {
   export async function acquire(target: string, projectID: string): Promise<Lease> {
     if (settlementGate) throw new Error("Cannot acquire a project Git lock during runtime settlement")
     await fs.mkdir(path.dirname(target), { recursive: true })
-    let compromised: unknown
+    const controller = new AbortController()
+    const compromise = (cause: unknown) =>
+      controller.abort(new Error(`Project Git lock ${target} was compromised`, { cause }))
     const releaseOwnership = await lockfile.lock(target, {
       realpath: false,
       stale: STALE_MILLISECONDS,
@@ -182,7 +199,7 @@ export namespace ProjectGitLock {
         randomize: false,
       },
       onCompromised(error) {
-        compromised ??= error
+        compromise(error)
       },
     })
     const owner: ProjectGitLockOwner = {
@@ -192,7 +209,10 @@ export namespace ProjectGitLock {
       acquiredAt: Date.now(),
       projectID,
     }
+    const observeLock = () => lstatSync(`${target}.lock`, { bigint: true })
+    let acquired: ReturnType<typeof observeLock>
     try {
+      acquired = observeLock()
       await Filesystem.writeAtomic(target, `${JSON.stringify(owner, null, 2)}\n`, 0o600)
     } catch (error) {
       await releaseOwnership().catch((releaseError) => {
@@ -201,19 +221,38 @@ export namespace ProjectGitLock {
       throw error
     }
 
+    function sameLockDirectory() {
+      const current = observeLock()
+      return (
+        current.isDirectory() &&
+        current.dev === acquired.dev &&
+        current.ino === acquired.ino &&
+        current.birthtimeNs === acquired.birthtimeNs
+      )
+    }
+
     let releasePromise: Promise<void> | undefined
     return {
       owner,
       lockPath: target,
+      signal: controller.signal,
       assertOwned() {
-        if (compromised) {
-          throw new Error(`Project Git lock ${target} was compromised`, { cause: compromised })
+        controller.signal.throwIfAborted()
+        try {
+          const metadata: unknown = JSON.parse(readFileSync(target, "utf8"))
+          if (!sameLockDirectory() || !isOwner(metadata) || metadata.token !== owner.token)
+            throw new Error("Project Git lease identity changed")
+        } catch (error) {
+          compromise(error)
+          controller.signal.throwIfAborted()
         }
       },
       release() {
         releasePromise ??= (async () => {
+          controller.abort(new Error(`Project Git lock ${target} was released`))
           const errors: unknown[] = []
           const current = await readOwner(target)
+          if (!sameLockDirectory()) throw new Error(`Project Git lock ${target} was replaced before release`)
           if (current?.token === owner.token) {
             await fs.rm(target, { force: true }).catch((error) => errors.push(error))
           } else {

@@ -30,8 +30,13 @@ export function materializeBuildMergeBackTool(raw: Record<string, unknown>, onMe
   const execute = createMergeBackSingleFlight(async () => {
     const outcome = await Worktree.mergeSafely({ branch: input.branch, worktreeDir: input.worktreeDir })
     if (outcome.status === "merged") {
-      onMerged?.(outcome.primaryHead)
-      return MergeBackToolOutputSchema.parse({ status: "merged", primary_head: outcome.primaryHead, primary_branch: outcome.primaryBranch })
+      const receipt = MergeBackToolOutputSchema.parse({
+        status: "merged",
+        primary_head: outcome.primaryHead,
+        primary_branch: outcome.primaryBranch,
+      })
+      if (receipt.status === "merged") onMerged?.(receipt.primary_head)
+      return Object.freeze(receipt)
     }
     if (outcome.status === "conflict") {
       return MergeBackToolOutputSchema.parse({ status: "conflict", primary_branch: outcome.primaryBranch, primary_tip: outcome.primaryTip, conflict_paths: outcome.conflictPaths, hint: "Worktree is in MERGING state with conflict markers in the listed paths. Edit each path to resolve the markers, git add <path>, then `git commit` to finalize the merge. Then call merge_back again to ff-publish into " + outcome.primaryBranch + "." })

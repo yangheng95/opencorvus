@@ -14,6 +14,7 @@ import {
 } from "@/project/deletion-registry"
 import { currentRuntimeProcessOccurrence, type RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import { Config } from "./config"
+import { assertWorkspaceOwnership, WorkspaceLifecycleIdentityConflictError } from "./physical-ownership"
 import { WorkspaceLifecycleAdmissionTable } from "./workspace.sql"
 
 const KIND_PREFIX = "workspace-lifecycle"
@@ -390,6 +391,14 @@ export namespace WorkspaceLifecycle {
     plan: Worktree.NamedPlan
   }): Promise<CreateEntry> {
     const databaseInstanceID = currentDatabaseIdentity()
+    if (input.plan.projectID !== input.projectID) {
+      throw new WorkspaceLifecycleIdentityConflictError({
+        workspaceID: input.workspaceID,
+        projectID: input.projectID,
+        message: "Workspace plan belongs to another Project",
+      })
+    }
+    assertWorkspaceOwnership({ projectID: input.projectID, workspaceID: input.workspaceID, ...input.plan.info })
     const payload = CreatePayload.parse({
       version: 1,
       lifecycle: "creating",
@@ -422,6 +431,12 @@ export namespace WorkspaceLifecycle {
     projectDeletionAdmission?: ProjectDeletionRegistryAdmission
   }): Promise<DeleteEntry> {
     const databaseInstanceID = currentDatabaseIdentity()
+    assertWorkspaceOwnership({
+      projectID: input.workspace.projectID,
+      workspaceID: input.workspace.id,
+      directory: input.removal.registration.directory,
+      branch: input.removal.registration.branch,
+    })
     const payload = DeletePayload.parse({
       version: 2,
       lifecycle: "deleting",

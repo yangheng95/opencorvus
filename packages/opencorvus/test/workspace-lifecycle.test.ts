@@ -9,6 +9,7 @@ import { ProjectTable } from "@/project/project.sql"
 import { deleteProject, ProjectDeleteTestHooks } from "@/project/delete"
 import { ProjectWorktreeDeletion } from "@/project/worktree-deletion"
 import { Workspace } from "@/workspace/workspace"
+import { workspaceWorktreeName } from "@/workspace/physical-ownership"
 import { WorkspaceLifecycle } from "@/workspace/lifecycle"
 import { Worktree } from "@/worktree"
 import { Filesystem } from "@/util/filesystem"
@@ -90,10 +91,12 @@ describe("Workspace durable lifecycle", () => {
         } finally {
           setDurablePublicationTestCutHook()
         }
-        const plan = await Worktree.planNamed(`workspace-${id}`)
-        expect({ row: await Workspace.get(id), directory: await Filesystem.exists(plan.info.directory) }).toEqual({
-          row: undefined,
-          directory: false,
+        const plan = await Worktree.planNamed(workspaceWorktreeName(id))
+        expect(await WorkspaceLifecycle.get(Instance.project.id, id, "creating")).toMatchObject({
+          lifecycle: "creating",
+          workspaceID: id,
+          projectID: Instance.project.id,
+          plan,
         })
       },
     })

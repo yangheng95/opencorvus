@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 import { spawn } from "node:child_process"
-import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readFile, readlink, symlink } from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
 import { Filesystem } from "../util/filesystem"
@@ -502,35 +502,55 @@ function ociConfig(input: {
   }
 }
 
-async function initializeBundle(input: {
+/** Validate every component before descending. A prior crash may have
+ * published any prefix of the directories and links, including all four. */
+export async function initializeBundle(input: {
   descriptor: OciTaskContainerDescriptor
   taskID: string
-  sourceRoot: string
+  config: string
 }) {
   const paths = containerPaths(input.descriptor, input.taskID)
-  const config = `${JSON.stringify(ociConfig(input), null, 2)}\n`
-  let existing: string | undefined
-  try {
-    existing = await readFile(paths.config, "utf8")
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+  const mismatch = (resource: string) =>
+    new OciTaskContainerUnavailableError(
+      `Task ${input.taskID} OCI bundle does not match its immutable binding: ${resource}`,
+    )
+  const alreadyExists = (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error
   }
-  if (existing !== undefined) {
-    if (existing !== config) {
-      throw new OciTaskContainerUnavailableError(`Task ${input.taskID} OCI bundle does not match its immutable binding`)
-    }
-    return paths
+  const control = path.join(input.descriptor.outerSourceRoot, "control")
+  for (const directory of [
+    control,
+    path.dirname(paths.root),
+    paths.root,
+    paths.bundle,
+    paths.rootfs,
+    paths.processes,
+    paths.stateRoot,
+  ]) {
+    await mkdir(directory).catch(alreadyExists)
+    if (!(await lstat(directory)).isDirectory()) throw mismatch(directory)
   }
-  await mkdir(paths.rootfs, { recursive: true })
-  await mkdir(paths.processes, { recursive: true })
-  await mkdir(paths.stateRoot, { recursive: true })
-  await Promise.all([
-    symlink("usr/bin", path.join(paths.rootfs, "bin")),
-    symlink("usr/sbin", path.join(paths.rootfs, "sbin")),
-    symlink("usr/lib", path.join(paths.rootfs, "lib")),
-    symlink("usr/lib64", path.join(paths.rootfs, "lib64")),
-  ])
-  await writeFile(paths.config, config, { flag: "wx" })
+  const verifiedConfig = async () => {
+    const stat = await lstat(paths.config).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error
+      return undefined
+    })
+    if (!stat) return false
+    if (!stat.isFile() || (await readFile(paths.config, "utf8")) !== input.config) throw mismatch(paths.config)
+    return true
+  }
+  const published = await verifiedConfig()
+  for (const name of ["bin", "sbin", "lib", "lib64"]) {
+    const link = path.join(paths.rootfs, name)
+    const target = path.join("usr", name)
+    await symlink(target, link, "dir").catch(alreadyExists)
+    if (!(await lstat(link)).isSymbolicLink() || (await readlink(link)) !== target) throw mismatch(link)
+  }
+  // Publish a completely flushed temporary file with a no-replace rename.
+  // A concurrent initializer must have committed the very same configuration.
+  if (!published && !(await Filesystem.writeDurableAtomicIfAbsent(paths.config, input.config, 0o600))) {
+    if (!(await verifiedConfig())) throw mismatch(paths.config)
+  }
   return paths
 }
 
@@ -542,10 +562,16 @@ export async function ensureOciTaskContainer(input: {
   sourceRoot: string
   brokerEnvironment: NodeJS.ProcessEnv
 }) {
+  const config = `${JSON.stringify(ociConfig(input), null, 2)}\n`
   const existing = starts.get(input.taskID)
-  if (existing) return existing
+  if (existing) {
+    const running = await existing
+    if (running.root !== containerPaths(input.descriptor, input.taskID).root)
+      throw new OciTaskContainerUnavailableError("Concurrent Task container root differs from its immutable binding")
+    return initializeBundle({ ...input, config })
+  }
   const operation = (async () => {
-    const paths = await initializeBundle(input)
+    const paths = await initializeBundle({ ...input, config })
     const terminalEvidence = await readTerminalEvidence(paths)
     if (terminalEvidence) {
       throw await replayTerminalEvidenceFailure({
@@ -637,7 +663,8 @@ export async function ensureOciTaskContainer(input: {
     let lastState = ""
     let lastActivity = Date.now()
     while (Date.now() - lastActivity <= 15_000) {
-      const [container, service] = await Promise.all([
+      // Both controller probes belong to the registered preparation interval.
+      const [stateProbe, unitProbe] = await Promise.allSettled([
         controlCommand({
           executable: input.descriptor.runc,
           args: ["--root", paths.stateRoot, "state", paths.containerID],
@@ -646,6 +673,10 @@ export async function ensureOciTaskContainer(input: {
         }),
         inspectUnitRuntime({ descriptor: input.descriptor, paths, brokerEnvironment: input.brokerEnvironment }),
       ])
+      if (stateProbe.status === "rejected") throw stateProbe.reason
+      if (unitProbe.status === "rejected") throw unitProbe.reason
+      const container = stateProbe.value
+      const service = unitProbe.value
       const observation = `${service.result.code}:${service.result.stdout}|${container.code}:${container.stdout}`
       if (observation !== lastState) {
         lastState = observation
@@ -687,9 +718,12 @@ export async function createOciTaskExec(input: {
   taskID: string
   sourceRoot: string
   command: OciTaskContainerCommand
+  signal?: AbortSignal
   brokerEnvironment: NodeJS.ProcessEnv
 }) {
+  input.signal?.throwIfAborted()
   const paths = await ensureOciTaskContainer(input)
+  input.signal?.throwIfAborted()
   const commandID = randomUUID()
   const processFile = path.join(paths.processes, `${commandID}.json`)
   const processSpec = {
@@ -708,7 +742,8 @@ export async function createOciTaskExec(input: {
     ],
     noNewPrivileges: true,
   }
-  await writeFile(processFile, `${JSON.stringify(processSpec, null, 2)}\n`, { flag: "wx" })
+  if (!(await Filesystem.writeAtomicIfAbsent(processFile, `${JSON.stringify(processSpec, null, 2)}\n`, 0o600)))
+    throw new OciTaskContainerUnavailableError(`Task ${input.taskID} process file already exists`)
   return {
     executable: input.descriptor.runc,
     args: ["--root", paths.stateRoot, "exec", "--process", processFile, paths.containerID],

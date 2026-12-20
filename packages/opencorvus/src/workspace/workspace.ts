@@ -26,11 +26,13 @@ import {
   type Entry,
 } from "./lifecycle"
 import type { RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
+import {
+  assertWorkspaceOwnership,
+  WorkspaceLifecycleIdentityConflictError,
+  workspaceWorktreeName,
+} from "./physical-ownership"
 
-export const WorkspaceLifecycleIdentityConflictError = NamedError.create(
-  "WorkspaceLifecycleIdentityConflictError",
-  z.object({ workspaceID: z.string(), projectID: z.string(), message: z.string() }),
-)
+export { WorkspaceLifecycleIdentityConflictError }
 
 export const WorkspaceLifecyclePendingError = NamedError.create(
   "WorkspaceLifecyclePendingError",
@@ -133,6 +135,12 @@ export namespace Workspace {
     workspace: Pick<Info, "id" | "projectID">,
     removal: Worktree.ManagedRemovalPlan,
   ): void {
+    assertWorkspaceOwnership({
+      projectID: workspace.projectID,
+      workspaceID: workspace.id,
+      directory: removal.registration.directory,
+      branch: removal.registration.branch,
+    })
     if (removal.matchedSandboxes.length > 0) return
     throw new WorkspaceLifecyclePendingError({
       workspaceID: workspace.id,
@@ -149,6 +157,13 @@ export namespace Workspace {
     return WorkspaceLifecycle.withOwner(entry, async () => {
       const currentEntry = (await WorkspaceLifecycle.read(entry)) as CreateEntry
       const expected = expectedCreateInfo(currentEntry)
+      const binding = {
+        projectID: expected.projectID,
+        workspaceID: expected.id,
+        directory: expected.config.directory,
+        branch: expected.branch,
+      }
+      assertWorkspaceOwnership(binding)
       const existing = persisted(expected.id, expected.projectID)
       if (currentEntry.terminal) {
         if (!existing || !sameInfo(existing, expected)) {
@@ -181,7 +196,11 @@ export namespace Workspace {
           observeProcessOccurrence: options.observeProcessOccurrence,
         })
       requireCurrentProjectGeneration(currentEntry.projectID, currentEntry.projectGeneration, currentEntry.workspaceID)
-      const worktree = await Worktree.create({ name: currentEntry.plan.info.name, reuseIfValid: true })
+      const worktree = await Worktree.create({
+        plan: currentEntry.plan,
+        workspaceID: currentEntry.workspaceID,
+        reuseIfValid: true,
+      })
       Worktree.assertReady(worktree)
       if (
         worktree.name !== currentEntry.plan.info.name ||
@@ -234,6 +253,7 @@ export namespace Workspace {
       let inserted = false
       Database.immediateTransaction((db) => {
         WorkspaceLifecycle.assertCreateAdmission(db, createAdmission)
+        assertWorkspaceOwnership(binding, db)
         const project = db
           .select({ generation: ProjectTable.generation })
           .from(ProjectTable)
@@ -282,7 +302,8 @@ export namespace Workspace {
       return WorkspaceLifecycle.withIdentityOwner(input.projectID, id, async () => {
         const existing = await WorkspaceLifecycle.get(input.projectID, id, "creating")
         if (existing) return reduceCreate(existing as CreateEntry)
-        const plan = await Worktree.planNamed(`workspace-${id}`)
+        const plan = await Worktree.planNamed(workspaceWorktreeName(id))
+        assertWorkspaceOwnership({ projectID: input.projectID, workspaceID: id, ...plan.info })
         const occurrenceID = WorkspaceLifecycle.createOccurrenceID(input.projectID, id)
         const admission = WorkspaceLifecycle.acquireCreateAdmission({
           projectID: input.projectID,
@@ -340,6 +361,7 @@ export namespace Workspace {
         projectID: currentEntry.projectID,
         directory: currentEntry.removal.registration.directory,
         plan: currentEntry.removal,
+        workspaceID: currentEntry.workspaceID,
         ...(projectDeletionAdmission ? { projectDeletionAdmission } : { releaseSandboxOwnership: true }),
       })
       if (!result.removed) {

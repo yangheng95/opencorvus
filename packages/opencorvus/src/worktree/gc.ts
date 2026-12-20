@@ -3,10 +3,10 @@ import fs from "fs/promises"
 import path from "path"
 import { Database } from "../storage/db"
 import { ProjectTable, registeredProject } from "../project/project.sql"
+import { ProjectDirectoryAdmission } from "../project/directory-admission"
 import { Instance } from "../project/instance"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { Log } from "../util/log"
-import { Filesystem } from "../util/filesystem"
 import { Scheduler } from "../scheduler"
 import { hostGit as runGit } from "../util/git"
 import { Worktree } from "./index"
@@ -63,6 +63,14 @@ export namespace WorktreeGC {
     projectID: string
     primaryDir: string
     directory: string
+    projectGeneration: string
+    checkedAt: number
+    occurrence: ProjectDirectoryAdmission.DirectoryOccurrence | null
+    mtimeNs: string | null
+    primaryBranch: string | null
+    primaryHead: string | null
+    branch: string | null
+    head: string | null
     reason: "old-clean" | "old-zombie" | "registry-prunable"
   }
   export type Preservation = {
@@ -90,7 +98,7 @@ export namespace WorktreeGC {
         scope: "project" | "candidate"
         projectID: string
         directory?: string
-        reason: "ownership-observation" | "active-owner" | "removal-failed"
+        reason: "ownership-observation" | "active-owner" | "candidate-changed" | "removal-failed"
         operation: string
         code: string
       }
@@ -119,16 +127,6 @@ export namespace WorktreeGC {
     })
   }
 
-  async function realCanon(input: string): Promise<string> {
-    const abs = path.resolve(input)
-    const real = await fs.realpath(abs).catch(() => abs)
-    return Filesystem.normalizeForCompare(real)
-  }
-
-  function isOlderThan(stat: { mtimeMs: number }, cutoff: number): boolean {
-    return stat.mtimeMs < cutoff
-  }
-
   async function gitClean(directory: string, signal?: AbortSignal): Promise<boolean> {
     const status = await gitSourceStatus({
       cwd: directory,
@@ -137,37 +135,89 @@ export namespace WorktreeGC {
     }).catch(() => undefined)
     // Probe failure with a present .git linkage is uncertainty → not clean.
     if (!status || status.exitCode !== 0) return false
-    return decode(status.stdout).trim().length === 0
+    return status.stdout.length === 0
   }
 
-  async function noInTransitCommits(directory: string, primaryBranch: string, signal?: AbortSignal): Promise<boolean> {
-    const revs = await runGit(["rev-list", "--count", `${primaryBranch}..HEAD`], {
-      cwd: directory,
-      timeoutProfile: "fast",
-      abort: signal,
-    }).catch(() => undefined)
-    if (!revs || revs.exitCode !== 0) return false
-    return decode(revs.stdout).trim() === "0"
-  }
-
-  async function branchHasNoInTransitCommits(
-    primaryDir: string,
-    primaryBranch: string,
-    branch: string,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
-    const revs = await runGit(["rev-list", "--count", `${primaryBranch}..${branch}`], {
+  async function merged(primaryDir: string, primaryHead: string, head: string, signal?: AbortSignal) {
+    const probe = await runGit(["merge-base", "--is-ancestor", head, primaryHead], {
       cwd: primaryDir,
       timeoutProfile: "fast",
       abort: signal,
-    }).catch(() => undefined)
-    if (!revs || revs.exitCode !== 0) return false
-    return decode(revs.stdout).trim() === "0"
+    })
+    return probe.exitCode === 0
   }
 
-  function decode(input: Uint8Array | undefined): string {
-    if (!input?.length) return ""
-    return new TextDecoder().decode(input)
+  async function observe(
+    candidate: Pick<Candidate, "directory" | "projectID" | "projectGeneration" | "primaryDir" | "checkedAt">,
+    primary: Worktree.RegisteredWorktreeEntry | undefined,
+    entry: Worktree.RegisteredWorktreeEntry | undefined,
+    cutoff: number,
+    signal?: AbortSignal,
+  ): Promise<Candidate | undefined> {
+    const { directory, primaryDir } = candidate
+    if (entry?.locked || !primary || !Project.samePath(primary.path, primaryDir)) return
+    const stat = await fs.lstat(directory, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error
+      return undefined
+    })
+    if (stat && (!stat.isDirectory() || Number(stat.mtimeMs) >= cutoff)) return
+    const facts = {
+      ...candidate,
+      primaryBranch: primary.branch ?? null,
+      primaryHead: primary.head ?? null,
+      branch: entry?.branch ?? null,
+      head: entry?.head ?? null,
+      occurrence: stat ? await ProjectDirectoryAdmission.observeDirectory(directory) : null,
+      mtimeNs: stat ? String(stat.mtimeNs) : null,
+    }
+    if (!entry) {
+      if (stat && (await fs.readdir(directory)).length === 0) return { ...facts, reason: "old-zombie" }
+      return
+    }
+    if (
+      !primary.branch ||
+      !primary.head ||
+      !entry.branch ||
+      !entry.head ||
+      !(await merged(primaryDir, primary.head, entry.head, signal))
+    )
+      return
+    if (!stat) return entry.prunable ? { ...facts, reason: "registry-prunable" } : undefined
+    if (entry.prunable || !(await fs.lstat(path.join(directory, ".git"))).isFile()) return
+    const options = { cwd: directory, timeoutProfile: "fast" as const, abort: signal }
+    const head = await runGit(["rev-parse", "--verify", "HEAD^{commit}"], options)
+    if (head.exitCode !== 0 || head.text().trim() !== entry.head) return
+    const branch = await runGit(["symbolic-ref", "--quiet", "HEAD"], options)
+    if (branch.exitCode !== 0 || branch.text().trim() !== `refs/heads/${entry.branch}`) return
+    const merge = await runGit(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], options)
+    if (merge.exitCode !== 1 || !(await gitClean(directory, signal))) return
+    return { ...facts, reason: "old-clean" }
+  }
+
+  class CandidateChanged extends Error {}
+
+  async function revalidate(c: Candidate, signal: AbortSignal) {
+    const registry = await Worktree.readRegistry(c.primaryDir, signal)
+    const entry = registry.find((item) => Project.samePath(item.path, c.directory))
+    const observed = await observe(c, registry[0], entry, Infinity, signal)
+    if (
+      !observed ||
+      observed.reason !== "old-clean" ||
+      observed.reason !== c.reason ||
+      observed.branch !== c.branch ||
+      observed.head !== c.head ||
+      observed.primaryBranch !== c.primaryBranch ||
+      observed.primaryHead !== c.primaryHead ||
+      observed.mtimeNs !== c.mtimeNs ||
+      !c.occurrence ||
+      !observed.occurrence ||
+      !ProjectDirectoryAdmission.sameOccurrence(c.occurrence, observed.occurrence) ||
+      Project.occurrence(c.projectID)?.generation !== c.projectGeneration
+    ) {
+      throw new CandidateChanged(`Worktree GC candidate changed or cannot be verified: ${c.directory}`)
+    }
+    signal.throwIfAborted()
+    Worktree.assertNoDurableDirectoryOwner(c.directory)
   }
 
   async function worktreeDirectories(primaryDir: string): Promise<string[]> {
@@ -196,21 +246,9 @@ export namespace WorktreeGC {
     return directories
   }
 
-  async function primaryBranchOf(primaryDir: string, signal?: AbortSignal): Promise<string | undefined> {
-    const head = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], {
-      cwd: primaryDir,
-      timeoutProfile: "fast",
-      abort: signal,
-    }).catch(() => undefined)
-    if (!head || head.exitCode !== 0) return undefined
-    const branch = decode(head.stdout).trim()
-    if (!branch || branch === "HEAD") return undefined
-    return branch
-  }
-
   async function addManagedPath(input: { primaryDir: string; directory: string; out: Map<string, string> }) {
     if (!(await Worktree.isManagedWorktreeDirectory(input.primaryDir, input.directory))) return
-    input.out.set(await realCanon(input.directory), input.directory)
+    input.out.set(await ProjectDirectoryAdmission.key(input.directory), input.directory)
   }
 
   export async function inspect(opts?: { retentionDays?: number; now?: number; signal?: AbortSignal }): Promise<Plan> {
@@ -219,11 +257,17 @@ export namespace WorktreeGC {
     if (!Number.isFinite(days) || days < 0) {
       throw new RangeError(`WorktreeGC retentionDays must be a finite non-negative number, received ${days}`)
     }
-    const cutoff = (opts?.now ?? Date.now()) - days * 24 * 60 * 60 * 1000
+    const checkedAt = opts?.now ?? Date.now()
+    const cutoff = checkedAt - days * 24 * 60 * 60 * 1000
 
     const projects = Database.use((db) =>
       db
-        .select({ id: ProjectTable.id, worktree: ProjectTable.worktree, sandboxes: ProjectTable.sandboxes })
+        .select({
+          id: ProjectTable.id,
+          generation: ProjectTable.generation,
+          worktree: ProjectTable.worktree,
+          sandboxes: ProjectTable.sandboxes,
+        })
         .from(ProjectTable)
         .where(registeredProject)
         .all(),
@@ -290,6 +334,7 @@ export namespace WorktreeGC {
           await addManagedPath({ primaryDir, directory, out: directories })
         }
       } catch (error) {
+        opts?.signal?.throwIfAborted()
         const detail = error instanceof Error ? error.message : String(error)
         preservations.push({
           projectID: project.id,
@@ -309,8 +354,22 @@ export namespace WorktreeGC {
       const sandboxKeys = new Set<string>()
       let registered: Worktree.RegisteredWorktreeEntry[]
       try {
-        registered = await Worktree.listRegisteredWorktrees(primaryDir)
+        registered = await Worktree.readRegistry(primaryDir, opts?.signal)
+        for (const entry of registered) {
+          opts?.signal?.throwIfAborted()
+          if (!(await Worktree.isManagedWorktreeDirectory(primaryDir, entry.path))) continue
+          const key = await ProjectDirectoryAdmission.key(entry.path)
+          registeredByDirectory.set(key, entry)
+          directories.set(key, path.normalize(entry.path))
+        }
+        for (const sandbox of project.sandboxes ?? []) {
+          if (!(await Worktree.isManagedWorktreeDirectory(primaryDir, sandbox))) continue
+          const key = await ProjectDirectoryAdmission.key(sandbox)
+          sandboxKeys.add(key)
+          directories.set(key, sandbox)
+        }
       } catch (error) {
+        opts?.signal?.throwIfAborted()
         const detail = error instanceof Error ? error.message : String(error)
         preservations.push({
           projectID: project.id,
@@ -325,82 +384,41 @@ export namespace WorktreeGC {
         })
         continue
       }
-      for (const entry of registered) {
+      for (const [key, directory] of directories) {
         opts?.signal?.throwIfAborted()
-        if (!(await Worktree.isManagedWorktreeDirectory(primaryDir, entry.path))) continue
-        const key = await realCanon(entry.path)
-        registeredByDirectory.set(key, entry)
-        directories.set(key, entry.path)
-      }
-      for (const sandbox of project.sandboxes ?? []) {
-        if (!(await Worktree.isManagedWorktreeDirectory(primaryDir, sandbox))) continue
-        const key = await realCanon(sandbox)
-        sandboxKeys.add(key)
-        directories.set(key, sandbox)
-      }
-      // Resolved once per project; if we cannot determine primary branch we
-      // cannot evaluate the in-transit-commits gate → preserve everything.
-      const primaryBranch = await primaryBranchOf(primaryDir, opts?.signal)
-
-      for (const directory of directories) {
-        opts?.signal?.throwIfAborted()
-        const [key, displayDirectory] = directory
-        const registeredEntry = registeredByDirectory.get(key)
-        const stat = await fs.stat(displayDirectory).catch(() => undefined)
-        if (!stat) {
-          // Durable sandbox ownership outranks a lossy physical/registry
-          // observation. A missing directory can simultaneously appear as a
-          // prunable Git registration after a crash or external deletion; it
-          // is still not GC authority while the sandbox binding exists.
+        try {
           if (sandboxKeys.has(key)) {
-            preservations.push({
-              projectID: project.id,
-              primaryDir,
-              reason: "durable-sandbox-owner",
-              detail: `Durable sandbox ownership is preserved for ${displayDirectory}`,
-            })
+            if (
+              !(await fs.stat(directory).catch((error: NodeJS.ErrnoException) => {
+                if (error.code !== "ENOENT") throw error
+                return undefined
+              }))
+            )
+              preservations.push({
+                projectID: project.id,
+                primaryDir,
+                reason: "durable-sandbox-owner",
+                detail: `Durable sandbox ownership is preserved for ${directory}`,
+              })
             continue
           }
-          if (
-            registeredEntry?.prunable === true &&
-            primaryBranch &&
-            registeredEntry.branch &&
-            (await branchHasNoInTransitCommits(primaryDir, primaryBranch, registeredEntry.branch, opts?.signal))
-          ) {
-            candidates.push({
-              projectID: project.id,
-              primaryDir,
-              directory: displayDirectory,
-              reason: "registry-prunable",
-            })
-            continue
-          }
-          continue
+          const candidate = await observe(
+            { projectID: project.id, projectGeneration: project.generation, primaryDir, directory, checkedAt },
+            registered[0],
+            registeredByDirectory.get(key),
+            cutoff,
+            opts?.signal,
+          )
+          if (candidate) candidates.push(candidate)
+        } catch (error) {
+          opts?.signal?.throwIfAborted()
+          preservations.push({
+            projectID: project.id,
+            primaryDir,
+            reason: "managed-state-unavailable",
+            detail: String(error),
+          })
         }
-        if (!isOlderThan(stat, cutoff)) continue
-        // A sandbox registration is durable Task/workflow ownership. Physical
-        // age is not orphan evidence while that ownership still exists.
-        if (sandboxKeys.has(key)) continue
-
-        const gitLink = path.join(displayDirectory, ".git")
-        const hasGitLink = await fs
-          .stat(gitLink)
-          .then(() => true)
-          .catch(() => false)
-
-        if (!hasGitLink) {
-          // Zombie residue (lifecycle §8.1): old, under the worktrees root,
-          // no git linkage and no Task-owned sandbox registration
-          // binding → reclaim.
-          candidates.push({ projectID: project.id, primaryDir, directory: displayDirectory, reason: "old-zombie" })
-          continue
-        }
-
-        if (!primaryBranch) continue
-        if (!(await gitClean(displayDirectory, opts?.signal))) continue
-        if (!(await noInTransitCommits(displayDirectory, primaryBranch, opts?.signal))) continue
-
-        candidates.push({ projectID: project.id, primaryDir, directory: displayDirectory, reason: "old-clean" })
       }
     }
 
@@ -412,7 +430,11 @@ export namespace WorktreeGC {
     const settlements: ApplySettlement[] = []
     const preservedProjects = new Set<string>()
     const projects = Database.use((db) =>
-      db.select({ id: ProjectTable.id, worktree: ProjectTable.worktree }).from(ProjectTable).where(registeredProject).all(),
+      db
+        .select({ id: ProjectTable.id, worktree: ProjectTable.worktree })
+        .from(ProjectTable)
+        .where(registeredProject)
+        .all(),
     )
     for (const project of projects) {
       options?.signal?.throwIfAborted()
@@ -467,12 +489,24 @@ export namespace WorktreeGC {
         continue
       }
       try {
+        // Registry-only and unlinked residues have no live checkout with which
+        // to prove clean Git state. Never borrow a retained public deletion.
+        if (
+          c.reason !== "old-clean" ||
+          !c.occurrence ||
+          !c.branch ||
+          !c.head ||
+          Project.occurrence(c.projectID)?.generation !== c.projectGeneration
+        )
+          throw new CandidateChanged("A current physical Git occurrence is required for collection")
         const result = await Instance.provide({
           directory: c.primaryDir,
           fn: () =>
             Worktree.removeManagedProjectWorktreeDirectory({
               projectID: c.projectID,
               directory: c.directory,
+              revalidate: (lease) =>
+                revalidate(c, options?.signal ? AbortSignal.any([lease.signal, options.signal]) : lease.signal),
             }),
         })
         options?.signal?.throwIfAborted()
@@ -504,14 +538,15 @@ export namespace WorktreeGC {
       } catch (err) {
         options?.signal?.throwIfAborted()
         const observed = Ownership.Worktree.ObservationError.isInstance(err)
+        const changed = err instanceof CandidateChanged
         settlements.push({
           status: "preserved",
           scope: "candidate",
           projectID: c.projectID,
           directory: c.directory,
-          reason: observed ? "ownership-observation" : "removal-failed",
-          operation: observed ? err.data.operation : "remove-worktree",
-          code: observed ? err.data.code : "UNKNOWN",
+          reason: observed ? "ownership-observation" : changed ? "candidate-changed" : "removal-failed",
+          operation: observed ? err.data.operation : changed ? "revalidate-worktree" : "remove-worktree",
+          code: observed ? err.data.code : changed ? "GC_CANDIDATE_CHANGED" : "UNKNOWN",
         })
         log.warn("orphan worktree removal failed", {
           projectID: c.projectID,

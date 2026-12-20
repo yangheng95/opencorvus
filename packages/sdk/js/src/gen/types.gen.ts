@@ -8494,7 +8494,7 @@ export type Worktree = {
 export type WorktreeCreateInput = {
   name?: string
   /**
-   * When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. A resumed physical dispatch may use this to continue in its verified Session worktree. Invalid existing trees continue through the standard reclaim path, so corrupt state is not preserved.
+   * When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. A resumed dispatch can continue in its verified Session worktree. Conflicting or unobservable ownership is preserved and reported.
    */
   reuseIfValid?: boolean
   sessionID?: string
@@ -12621,6 +12621,28 @@ export type WorktreeRemoveErrors = {
     name: "NotFoundError"
   }
   /**
+   * Workspace identity or lifecycle conflict
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleAdmissionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecyclePendingError"
+      }
+  /**
    * Required ownership authority could not be observed safely
    */
   503: WorktreeOwnershipObservationError
@@ -12689,6 +12711,28 @@ export type WorktreeCreateErrors = {
    * Bad request
    */
   400: BadRequestError
+  /**
+   * Workspace identity or lifecycle conflict
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecycleAdmissionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorkspaceLifecyclePendingError"
+      }
 }
 
 export type WorktreeCreateError = WorktreeCreateErrors[keyof WorktreeCreateErrors]
@@ -16276,28 +16320,48 @@ export type GatewayControlActionData = {
            * Host-authored named check definitions keyed by stable check name.
            */
           named?: {
-            [key: string]: {
-              /**
-               * Executable shell commands for this named check.
-               */
-              commands: Array<string>
-              /**
-               * Optional project-relative working directory for the commands.
-               */
-              cwd?: string
-              /**
-               * Whether this named check is enabled.
-               */
-              enabled?: boolean
-              /**
-               * Check result family used for acceptance reporting.
-               */
-              family?: "build" | "test" | "lint" | "verify_cmd"
-              /**
-               * Human-readable check label.
-               */
-              label?: string
-            }
+            [key: string]:
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  /**
+                   * Whether this named check is enabled.
+                   */
+                  enabled?: boolean
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands?: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  enabled: false
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
           }
           playwright?: {
             browser?: "chrome" | "edge" | "chromium"
@@ -16869,28 +16933,48 @@ export type GatewayControlActionData = {
            * Host-authored named check definitions keyed by stable check name.
            */
           named?: {
-            [key: string]: {
-              /**
-               * Executable shell commands for this named check.
-               */
-              commands: Array<string>
-              /**
-               * Optional project-relative working directory for the commands.
-               */
-              cwd?: string
-              /**
-               * Whether this named check is enabled.
-               */
-              enabled?: boolean
-              /**
-               * Check result family used for acceptance reporting.
-               */
-              family?: "build" | "test" | "lint" | "verify_cmd"
-              /**
-               * Human-readable check label.
-               */
-              label?: string
-            }
+            [key: string]:
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  /**
+                   * Whether this named check is enabled.
+                   */
+                  enabled?: boolean
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands?: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  enabled: false
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
           }
           playwright?: {
             browser?: "chrome" | "edge" | "chromium"
@@ -22988,28 +23072,48 @@ export type TaskGlobalCreateData = {
        * Host-authored named check definitions keyed by stable check name.
        */
       named?: {
-        [key: string]: {
-          /**
-           * Executable shell commands for this named check.
-           */
-          commands: Array<string>
-          /**
-           * Optional project-relative working directory for the commands.
-           */
-          cwd?: string
-          /**
-           * Whether this named check is enabled.
-           */
-          enabled?: boolean
-          /**
-           * Check result family used for acceptance reporting.
-           */
-          family?: "build" | "test" | "lint" | "verify_cmd"
-          /**
-           * Human-readable check label.
-           */
-          label?: string
-        }
+        [key: string]:
+          | {
+              /**
+               * Executable shell commands for this named check.
+               */
+              commands: Array<string>
+              /**
+               * Optional project-relative working directory for the commands.
+               */
+              cwd?: string
+              /**
+               * Whether this named check is enabled.
+               */
+              enabled?: boolean
+              /**
+               * Check result family used for acceptance reporting.
+               */
+              family?: "build" | "test" | "lint" | "verify_cmd"
+              /**
+               * Human-readable check label.
+               */
+              label?: string
+            }
+          | {
+              /**
+               * Executable shell commands for this named check.
+               */
+              commands?: Array<string>
+              /**
+               * Optional project-relative working directory for the commands.
+               */
+              cwd?: string
+              enabled: false
+              /**
+               * Check result family used for acceptance reporting.
+               */
+              family?: "build" | "test" | "lint" | "verify_cmd"
+              /**
+               * Human-readable check label.
+               */
+              label?: string
+            }
       }
       playwright?: {
         browser?: "chrome" | "edge" | "chromium"
@@ -34318,28 +34422,48 @@ export type TaskCreateData = {
        * Host-authored named check definitions keyed by stable check name.
        */
       named?: {
-        [key: string]: {
-          /**
-           * Executable shell commands for this named check.
-           */
-          commands: Array<string>
-          /**
-           * Optional project-relative working directory for the commands.
-           */
-          cwd?: string
-          /**
-           * Whether this named check is enabled.
-           */
-          enabled?: boolean
-          /**
-           * Check result family used for acceptance reporting.
-           */
-          family?: "build" | "test" | "lint" | "verify_cmd"
-          /**
-           * Human-readable check label.
-           */
-          label?: string
-        }
+        [key: string]:
+          | {
+              /**
+               * Executable shell commands for this named check.
+               */
+              commands: Array<string>
+              /**
+               * Optional project-relative working directory for the commands.
+               */
+              cwd?: string
+              /**
+               * Whether this named check is enabled.
+               */
+              enabled?: boolean
+              /**
+               * Check result family used for acceptance reporting.
+               */
+              family?: "build" | "test" | "lint" | "verify_cmd"
+              /**
+               * Human-readable check label.
+               */
+              label?: string
+            }
+          | {
+              /**
+               * Executable shell commands for this named check.
+               */
+              commands?: Array<string>
+              /**
+               * Optional project-relative working directory for the commands.
+               */
+              cwd?: string
+              enabled: false
+              /**
+               * Check result family used for acceptance reporting.
+               */
+              family?: "build" | "test" | "lint" | "verify_cmd"
+              /**
+               * Human-readable check label.
+               */
+              label?: string
+            }
       }
       playwright?: {
         browser?: "chrome" | "edge" | "chromium"

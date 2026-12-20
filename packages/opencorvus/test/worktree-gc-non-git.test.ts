@@ -10,11 +10,6 @@ import { Server } from "@/server/server"
 import { Log } from "@/util/log"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
-const evidence = path.resolve(
-  import.meta.dir,
-  "../../../specs/artifacts/2026-10-05-connection-workspace-authority/non-git-worktree-gc-101",
-)
-
 test("available non-Git and broken Git Projects preserve files while healthy residue remains observable", async () => {
   const owner = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!owner) throw new Error("Canonical isolated test runtime is required")
@@ -46,7 +41,8 @@ test("available non-Git and broken Git Projects preserve files while healthy res
     const fileText = await fs.readFile(path.join(plain, "keep.txt"), "utf8")
     await Log.flush()
     const raw = await fs.readFile(Log.file(), "utf8")
-    await fs.mkdir(evidence, { recursive: true })
+    const evidence = path.join(root, "evidence")
+    await fs.mkdir(evidence)
     const capture = path.join(evidence, `baseline-${crypto.randomUUID()}`)
     await fs.writeFile(`${capture}.log`, raw)
     await fs.writeFile(

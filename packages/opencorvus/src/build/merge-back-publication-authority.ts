@@ -135,7 +135,7 @@ export function assertMergedPrimaryCommitToolAuthorityFromFacts(input: {
   if (latest.status !== "merged") {
     throw new Error(`${toolName}: latest merge_back status is ${latest.status}, not merged`)
   }
-  if (latest.primary_head !== input.claimedSourceCommit) {
+  if (latest.primary_head !== GitObjectIDSchema.parse(input.claimedSourceCommit)) {
     throw new Error(`${toolName}: source_commit does not equal the latest merge_back primary_head`)
   }
 }

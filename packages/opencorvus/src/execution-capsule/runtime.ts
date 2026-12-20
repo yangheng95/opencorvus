@@ -64,14 +64,6 @@ type Command = Readonly<{
   env?: NodeJS.ProcessEnv
 }>
 
-let cached:
-  | {
-      descriptorPath: string
-      descriptorSHA256: string
-      descriptor: ExecutionCapsuleRuntimeDescriptor
-    }
-  | undefined
-
 function digest(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex")
 }
@@ -113,8 +105,7 @@ async function loadDescriptor() {
       }
     }),
   ])
-  cached = { descriptorPath, descriptorSHA256: digest(bytes), descriptor }
-  return cached
+  return { descriptorPath, descriptorSHA256: digest(bytes), descriptor }
 }
 
 export async function activeExecutionCapsuleRuntimeFact() {
@@ -185,6 +176,7 @@ function childEnvironment(input: NodeJS.ProcessEnv | undefined, descriptor: Exec
 export async function wrapTaskCapsuleCommand(input: {
   capsule: TaskExecutionCapsuleRequest
   command: Command
+  signal?: AbortSignal
 }) {
   if (process.platform !== "linux") {
     throw new ExecutionCapsuleRuntimeUnavailableError(
@@ -227,6 +219,7 @@ export async function wrapTaskCapsuleCommand(input: {
     }
   }
   const wrapped = await createOciTaskExec({
+    signal: input.signal,
     descriptor: {
       controllerUnit: descriptor.controller_unit,
       outerSourceRoot: sourceOuterRoot,

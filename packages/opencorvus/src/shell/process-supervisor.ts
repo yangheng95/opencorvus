@@ -320,6 +320,7 @@ export namespace ProcessSupervisor {
         },
       }
     } catch (error) {
+      finishRegistration?.()
       reservation?.cancel()
       runtimeReservation?.cancel()
       runtimeAdmission?.[Symbol.dispose]()
@@ -333,7 +334,7 @@ export namespace ProcessSupervisor {
   ): Promise<Handle> {
     const spawn = await taskProcessReadLease(identity.taskID, opts.taskCancellationRole ?? "mandatory", opts.signal)
     try {
-      const execution = await awaitWithAbort(resolveTaskProcessExecution(identity), opts.signal)
+      const execution = await resolveTaskProcessExecution(identity)
       opts.signal?.throwIfAborted()
       const handle =
         execution.kind === "task_capsule"
@@ -373,7 +374,7 @@ export namespace ProcessSupervisor {
   ): Promise<Handle> {
     const spawn = await taskProcessReadLease(identity.taskID, opts.taskCancellationRole ?? "mandatory", opts.signal)
     try {
-      const execution = await awaitWithAbort(resolveTaskProcessExecution(identity), opts.signal)
+      const execution = await resolveTaskProcessExecution(identity)
       opts.signal?.throwIfAborted()
       const handle =
         execution.kind === "task_capsule"
@@ -433,7 +434,7 @@ export namespace ProcessSupervisor {
     }
     const spawn = await taskProcessReadLease(identity.taskID, opts.taskCancellationRole ?? "mandatory", opts.signal)
     try {
-      const execution = await awaitWithAbort(resolveTaskProcessExecution(identity), opts.signal)
+      const execution = await resolveTaskProcessExecution(identity)
       opts.signal?.throwIfAborted()
       const handle =
         execution.kind === "task_capsule"
@@ -505,28 +506,40 @@ export namespace ProcessSupervisor {
     signal?: AbortSignal
     deadlineAt?: number
   }): Promise<Handle> {
-    const wrapped = await awaitWithAbort(
-      wrapTaskCapsuleCommand({ capsule: input.capsule, command: input.command }),
-      input.signal,
-    )
-    input.signal?.throwIfAborted()
-    const base = await defaultSpawnCommand({
-      executable: wrapped.executable,
-      args: [...wrapped.args],
-      cwd: wrapped.cwd,
-      env: wrapped.env,
-      stdin: input.stdin,
-      gracefulTerminationMs: input.gracefulTerminationMs,
+    // awaitSpawnAdmission owns the abort race. Keep this physical operation
+    // registered until preparation and any late process-file cleanup settle.
+    const wrapped = await wrapTaskCapsuleCommand({
+      capsule: input.capsule,
+      command: input.command,
       signal: input.signal,
-      deadlineAt: input.deadlineAt,
     })
-    let settled = false
-    void base.exited
-      .finally(() => {
-        settled = true
-        if (wrapped.processFile) void fs.unlink(wrapped.processFile).catch(() => undefined)
+    const cleanup = () => fs.rm(wrapped.processFile, { force: true })
+    let base: Handle
+    try {
+      input.signal?.throwIfAborted()
+      base = await defaultSpawnCommand({
+        executable: wrapped.executable,
+        args: [...wrapped.args],
+        cwd: wrapped.cwd,
+        env: wrapped.env,
+        stdin: input.stdin,
+        gracefulTerminationMs: input.gracefulTerminationMs,
+        signal: input.signal,
+        deadlineAt: input.deadlineAt,
       })
-      .catch(() => undefined)
+    } catch (error) {
+      return rethrowWithCleanup(error, "Capsule launch and process file cleanup failed", [cleanup])
+    }
+    let settled = false
+    const cleaned = base.exited.finally(async () => {
+      settled = true
+      await cleanup()
+    })
+    const settlement = Promise.allSettled([base.settled, cleaned]).then((results) => {
+      const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+      if (failures.length) throw combineFailures("Capsule command cleanup failed", failures)
+    })
+    void settlement.catch(() => undefined)
     let stop: Promise<void> | undefined
     const stopUnit = () => {
       if (!wrapped.unitName || !wrapped.systemctl) return Promise.resolve()
@@ -537,6 +550,7 @@ export namespace ProcessSupervisor {
     }
     return {
       ...base,
+      settled: settlement,
       terminate: async () => {
         if (!settled) {
           try {

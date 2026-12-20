@@ -146,6 +146,42 @@ export namespace WorktreeReadiness {
   export async function withHistoricalOwner<T>(directoryKey: string, run: () => Promise<T>): Promise<T> {
     return store().withSubjectLock(OWNER_KIND, `worktree:${directoryKey}`, run)
   }
+  async function frontier(directory: string, directoryKey: string, { projectID, projectGeneration }: ProjectOwner) {
+    const scoped = (await history(directory, { projectID, projectGeneration })).filter(
+      (record) => record.intent.payload.version === 3,
+    )
+    const predecessors = new Set(
+      scoped
+        .filter((occurrence) => occurrence.terminal?.outcome !== "rolled_back")
+        .flatMap((occurrence) => Intent.parse(occurrence.intent.payload).historicalOccurrenceIDs),
+    )
+    return scoped.filter((occurrence) => {
+      if (predecessors.has(occurrence.intent.occurrenceID)) return false
+      if (occurrence.terminal?.outcome === "rolled_back") return false
+      const intent = Intent.parse(occurrence.intent.payload)
+      return (
+        intent.directoryKey === directoryKey &&
+        intent.databaseInstanceID === Database.Identity() &&
+        intent.projectID === projectID &&
+        intent.projectGeneration === projectGeneration
+      )
+    })
+  }
+
+  /** A missing directory can only use the sole unsuperseded completed
+   * population in this database and Project generation as branch evidence. */
+  export async function ownsMissingBranch(directory: string, branch: string): Promise<boolean> {
+    const key = ProjectDirectoryAdmission.keySync(directory)
+    const candidates = await frontier(directory, key, caller())
+    if (candidates.length !== 1) return false
+    const [record] = candidates
+    return (
+      Intent.parse(record.intent.payload).branch === branch &&
+      projection(record).ready &&
+      record.phases.some((phase) => phase.name === "created")
+    )
+  }
+
   async function current(
     directory: string,
     projectID = Instance.project.id,
@@ -158,34 +194,18 @@ export namespace WorktreeReadiness {
       },
     )
     if (!physical) return undefined
-    const scoped = (await history(directory, { projectID, projectGeneration })).filter(
-      (record) => record.intent.payload.version === 3,
-    )
-    const predecessors = new Set(
-      scoped
-        .filter((occurrence) => occurrence.terminal?.outcome !== "rolled_back")
-        .flatMap((occurrence) => Intent.parse(occurrence.intent.payload).historicalOccurrenceIDs),
-    )
-    const candidates = scoped.filter((occurrence) => {
-      if (predecessors.has(occurrence.intent.occurrenceID)) return false
-      if (occurrence.terminal?.outcome === "rolled_back") return false
-      const intent = Intent.parse(occurrence.intent.payload)
-      if (intent.directoryKey !== physical.directoryKey) return false
-      if (
-        intent.databaseInstanceID !== Database.Identity() ||
-        intent.projectID !== projectID ||
-        intent.projectGeneration !== projectGeneration
-      )
-        return false
-      const created = occurrence.phases.find((phase) => phase.name === "created")
-      return (
-        created &&
-        ProjectDirectoryAdmission.sameOccurrence(
-          ProjectDirectoryAdmission.DirectoryOccurrence.parse(created.payload),
-          physical,
+    const candidates = (await frontier(directory, physical.directoryKey, { projectID, projectGeneration })).filter(
+      (occurrence) => {
+        const created = occurrence.phases.find((phase) => phase.name === "created")
+        return (
+          created &&
+          ProjectDirectoryAdmission.sameOccurrence(
+            ProjectDirectoryAdmission.DirectoryOccurrence.parse(created.payload),
+            physical,
+          )
         )
-      )
-    })
+      },
+    )
     if (candidates.length > 1)
       throw new Error(`Worktree has multiple readiness owners for one physical occurrence: ${directory}`)
     return candidates[0]

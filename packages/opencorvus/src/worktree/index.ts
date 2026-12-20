@@ -1,4 +1,3 @@
-import { $ } from "bun"
 import { createHash, randomUUID } from "node:crypto"
 import fsSync, { type BigIntStats } from "node:fs"
 import fs from "fs/promises"
@@ -15,7 +14,9 @@ import { Project } from "../project/project"
 import { Database, eq, NotFoundError } from "../storage/db"
 import { ProjectTable, ProjectDirectoryAdmissionTable } from "../project/project.sql"
 import { fn } from "@opencorvus-ai/util/fn"
-import { hostGit as runGit } from "../util/git"
+import { hostGit, type GitOptions } from "../util/git"
+import { Process } from "../util/process"
+import { assertWorkspaceOwnership, WorkspaceLifecycleIdentityConflictError } from "@/workspace/physical-ownership"
 import { GitObjectIDSchema } from "../util/git-object-id"
 import { gitSourceStatus } from "../util/git-source-links"
 import { Log } from "../util/log"
@@ -130,6 +131,15 @@ export namespace Worktree {
     const projectID = target?.projectID ?? Instance.project.id
     const primaryWorktreeDir = target?.primaryWorktreeDir ?? Instance.project.worktree
     return ProjectGitLock.withLease({ projectID, primaryWorktreeDir }, fn)
+  }
+
+  function runGit(args: string[], options: GitOptions) {
+    return hostGit(args, { ...options, abort: options.abort ?? ProjectGitLock.currentSignal() })
+  }
+
+  function mutateGit(args: string[], options: GitOptions) {
+    const lease = ProjectGitLock.requireOwned()
+    return hostGit(args, { ...options, abort: lease.signal })
   }
 
   /**
@@ -253,7 +263,7 @@ export namespace Worktree {
    *        completes the merge. Host callers must preserve the same MERGING
    *        worktree so the next physical dispatch can continue from the conflict
    *        state.
-   *   3. From the primary worktree, `git merge --ff-only <branch>`. ff is
+   *   3. From the primary worktree, `git merge --ff-only <merged-commit>`. ff is
    *      guaranteed because the managed tip strictly descends primary tip.
    *
    * Why merge, not rebase: rebase replays dispatch commits one-by-one onto
@@ -283,7 +293,7 @@ export namespace Worktree {
       if (!Project.isGitRepo(Instance.directory)) {
         throw new NotGitError({ message: "mergeWithMerge: not a git project" })
       }
-      return withGitLock(async () => {
+      return withGitLock(async (lease) => {
         const { directory, branch: primaryBranch } = await primaryWorktreeInfo().catch((err) => {
           throw new MergeFailedError({
             message: `mergeWithMerge(${input.branch}): ${err instanceof Error ? err.message : String(err)}`,
@@ -303,6 +313,31 @@ export namespace Worktree {
           }
         }
 
+        const verifiedHead = async (cwd: string, branch: string) => {
+          const options = { cwd, timeoutProfile: "fast" as const, abort: lease.signal }
+          const [registry, symbolic, head] = await Promise.all([
+            readRegistry(primaryDir, lease.signal),
+            runGit(["symbolic-ref", "--quiet", "HEAD"], options),
+            runGit(["rev-parse", "--verify", "HEAD^{commit}"], options),
+          ])
+          const entry = await findWorktreeEntry(registry, cwd)
+          const commit = outputText(head.stdout)
+          if (
+            entry?.branch !== branch ||
+            symbolic.exitCode !== 0 ||
+            outputText(symbolic.stdout) !== `refs/heads/${branch}` ||
+            head.exitCode !== 0 ||
+            !GitObjectIDSchema.safeParse(commit).success ||
+            entry.head !== commit
+          ) {
+            throw new MergeFailedError({
+              message: `mergeWithMerge: branch or HEAD changed at ${cwd}, expected ${branch}, observed ${entry?.branch ?? "detached"}`,
+              branch: input.branch,
+              blocked: true,
+            })
+          }
+          return commit
+        }
         const checkPrimary = async () => {
           const state = await inspectBlockedMergeWorktree(primaryDir)
           if (!state.mergeHead && !state.dirtyPaths.length) return
@@ -331,7 +366,9 @@ export namespace Worktree {
             })
           }
         }
-        const internalRuntimeDiffs = await committedInternalRuntimeDiffs(input.worktreeDir, primaryBranch, input.branch)
+        const primaryTip = await verifiedHead(primaryDir, primaryBranch)
+        const sourceTip = await verifiedHead(input.worktreeDir, input.branch)
+        const internalRuntimeDiffs = await committedInternalRuntimeDiffs(input.worktreeDir, primaryTip, sourceTip)
         if (internalRuntimeDiffs.length > 0) {
           throw new MergeFailedError({
             message:
@@ -349,7 +386,9 @@ export namespace Worktree {
         // files; we capture and re-throw without aborting so the in-session
         // agent can reconcile in place. Host-path callers preserve the same
         // worktree for the next physical dispatch.
-        const merged = await runGit(["merge", "--no-edit", primaryBranch], {
+        if (await verifiedHead(input.worktreeDir, input.branch) !== sourceTip)
+          throw new MergeFailedError({ message: "Source HEAD changed before merge", branch: input.branch, blocked: true })
+        const merged = await mutateGit(["merge", "--no-edit", primaryTip], {
           cwd: input.worktreeDir,
           timeoutProfile: "default",
         }).catch((error) => {
@@ -399,8 +438,15 @@ export namespace Worktree {
         // Step 2 — ff-merge into primary. Must succeed: the managed branch tip
         // now strictly descends primary's tip (either via ff or via merge
         // commit produced in step 1).
+        const mergedTip = await verifiedHead(input.worktreeDir, input.branch)
         await checkPrimary()
-        const ff = await runGit(["merge", "--ff-only", "--no-edit", input.branch], {
+        if ((await verifiedHead(primaryDir, primaryBranch)) !== primaryTip)
+          throw new MergeFailedError({
+            message: "Primary HEAD changed before publication",
+            branch: input.branch,
+            blocked: true,
+          })
+        const ff = await mutateGit(["merge", "--ff-only", "--no-edit", mergedTip], {
           cwd: primaryDir,
           timeoutProfile: "default",
         })
@@ -413,14 +459,13 @@ export namespace Worktree {
           })
         }
 
-        const headProbe = await runGit(["rev-parse", "HEAD"], {
-          cwd: primaryDir,
-          timeoutProfile: "fast",
-        })
-        const primaryHead = outputText(headProbe.stdout)
-        if (headProbe.exitCode !== 0 || !GitObjectIDSchema.safeParse(primaryHead).success) {
-          throw new MergeFailedError({ message: `Failed to read primary HEAD: ${errorText(headProbe)}`, branch: input.branch })
-        }
+        const primaryHead = await verifiedHead(primaryDir, primaryBranch)
+        if (primaryHead !== mergedTip)
+          throw new MergeFailedError({
+            message: `Published HEAD ${primaryHead} differs from merged commit ${mergedTip}`,
+            branch: input.branch,
+            blocked: true,
+          })
         return { primaryBranch, primaryHead }
       })
     },
@@ -523,7 +568,7 @@ export namespace Worktree {
         .optional()
         .describe(
           "When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. " +
-            "A resumed physical dispatch may use this to continue in its verified Session worktree. Invalid existing trees continue through the standard reclaim path, so corrupt state is not preserved.",
+            "A resumed dispatch can continue in its verified Session worktree. Conflicting or unobservable ownership is preserved and reported.",
         ),
       taskID: z.string().optional(),
       sessionID: z.string().optional(),
@@ -695,10 +740,7 @@ export namespace Worktree {
   }
 
   async function exists(target: string) {
-    return fs
-      .stat(target)
-      .then(() => true)
-      .catch(() => false)
+    return !(await directoryNamespaceMissing(target))
   }
 
   function outputText(input: Uint8Array | undefined) {
@@ -749,7 +791,9 @@ export namespace Worktree {
     })
     requireMergeHeadProbe(mergeHeadResult, directory)
     const mergeHead = mergeHeadResult.exitCode === 0
-    const dirtyResult = await gitSourceStatus({ cwd: directory, timeoutProfile: "default" })
+    const dirtyResult = await gitSourceStatus({
+      cwd: directory, timeoutProfile: "default", abort: ProjectGitLock.currentSignal(),
+    })
     requireStatusProbe(dirtyResult, directory)
     const records = dirtyResult.text().split("\0")
     const dirtyPaths: string[] = []
@@ -809,25 +853,26 @@ export namespace Worktree {
         const target = await canonical(path.resolve(root, entry))
         if (target === base) return
         if (!target.startsWith(`${base}${path.sep}`)) return
+        ProjectGitLock.requireOwned()
         await fs.rm(target, { recursive: true, force: true }).catch(() => undefined)
       }),
     )
   }
 
   async function sweep(root: string) {
-    const first = await runGit(["clean", "-ffdx"], { cwd: root, timeoutProfile: "default" })
+    const first = await mutateGit(["clean", "-ffdx"], { cwd: root, timeoutProfile: "default" })
     if (first.exitCode === 0) return first
 
     const entries = failed(first)
     if (!entries.length) return first
 
     await prune(root, entries)
-    return runGit(["clean", "-ffdx"], { cwd: root, timeoutProfile: "default" })
+    return mutateGit(["clean", "-ffdx"], { cwd: root, timeoutProfile: "default" })
   }
 
   async function canonical(input: string) {
     const abs = path.resolve(input)
-    const real = await fs.realpath(abs).catch(() => abs)
+    const real = (await ProjectDirectoryAdmission.resolve(abs)).physicalPath
     const normalized = path.normalize(real)
     const insensitive = await isCaseInsensitiveFilesystem(normalized)
     return insensitive ? normalized.toLowerCase() : normalized
@@ -837,6 +882,7 @@ export namespace Worktree {
   export type RegisteredWorktreeEntry = {
     path: string
     branch?: string
+    head?: string
     locked?: boolean
     lockReason?: string
     prunable?: boolean
@@ -856,6 +902,10 @@ export namespace Worktree {
       }
       const current = entries[entries.length - 1]
       if (!current) continue
+      if (line.startsWith("HEAD ")) {
+        current.head = GitObjectIDSchema.parse(line.slice(5))
+        continue
+      }
       if (line.startsWith("branch ")) {
         current.branch = line
           .slice("branch ".length)
@@ -878,21 +928,23 @@ export namespace Worktree {
     return entries
   }
 
+  export async function readRegistry(primaryDir: string, signal?: AbortSignal) {
+    const list = await runGit(["worktree", "list", "--porcelain"], {
+      cwd: primaryDir,
+      timeoutProfile: "default",
+      abort: signal,
+    })
+    if (list.exitCode !== 0) {
+      throw new RemoveFailedError({ message: errorText(list) || "Failed to read git worktrees" })
+    }
+    return parseWorktreeList(list.stdout)
+  }
+
   export async function listRegisteredWorktrees(primaryDir = Instance.worktree): Promise<RegisteredWorktreeEntry[]> {
     const requestKey = path.resolve(primaryDir)
     const active = registeredWorktreeListRequests.get(requestKey)
     if (active) return (await active).map((entry) => ({ ...entry }))
-
-    const request = (async () => {
-      const list = await runGit(["worktree", "list", "--porcelain"], {
-        cwd: primaryDir,
-        timeoutProfile: "default",
-      })
-      if (list.exitCode !== 0) {
-        throw new RemoveFailedError({ message: errorText(list) || "Failed to read git worktrees" })
-      }
-      return parseWorktreeList(list.stdout)
-    })()
+    const request = readRegistry(primaryDir)
     registeredWorktreeListRequests.set(requestKey, request)
     try {
       return (await request).map((entry) => ({ ...entry }))
@@ -924,15 +976,7 @@ export namespace Worktree {
    * main, master, or another local branch name.
    */
   async function primaryWorktreeInfo(): Promise<PrimaryWorktreeInfo> {
-    const list = await runGit(["worktree", "list", "--porcelain"], {
-      cwd: Instance.worktree,
-      timeoutProfile: "default",
-    })
-    if (list.exitCode !== 0) {
-      throw new Error(errorText(list) || "Failed to read git worktrees")
-    }
-
-    const firstEntry = parseWorktreeList(list.stdout)[0]
+    const [firstEntry] = await readRegistry(Instance.worktree)
     const first: { directory?: string; branch?: string } = {
       directory: firstEntry?.path,
       branch: firstEntry?.branch,
@@ -960,7 +1004,7 @@ export namespace Worktree {
 
   /** Resolve the immutable path/ref identity of a caller-named managed tree.
    * This is read-only and must run before a higher-level lifecycle publishes
-   * its intent; `create` consumes the same name and therefore the same plan. */
+   * its intent. Creation consumes and revalidates the plan under the Git lease. */
   export async function planNamed(name: string): Promise<NamedPlan> {
     if (!Project.isGitRepo(Instance.directory)) {
       throw new NotGitError({ message: "Worktrees are only supported for git projects" })
@@ -1151,6 +1195,7 @@ export namespace Worktree {
 
   async function restoreAliasQuarantine(source: string, quarantine: string): Promise<void> {
     if (!(await directoryNamespaceMissing(source))) return
+    ProjectGitLock.requireOwned()
     await Filesystem.renameDurableNoReplace(quarantine, source).catch(() => undefined)
   }
 
@@ -1175,6 +1220,7 @@ export namespace Worktree {
       }
       if (source) {
         await afterSandboxAliasObservation?.(alias.directory)
+        ProjectGitLock.requireOwned()
         await Filesystem.renameDurableNoReplace(alias.directory, quarantine)
         retained = await fs.lstat(quarantine, { bigint: true })
       }
@@ -1184,6 +1230,7 @@ export namespace Worktree {
         throw new RetainedReclamationConflict(`Sandbox alias occurrence changed during removal: ${alias.directory}`)
       }
       try {
+        ProjectGitLock.requireOwned()
         await fs.rm(quarantine, { recursive: true, force: false })
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
@@ -1244,7 +1291,7 @@ export namespace Worktree {
       if (!registration?.path || !branch) {
         throw new RemoveFailedError({ message: `Managed worktree has no exact Git registration: ${input.directory}` })
       }
-      const target = await runGit(["rev-parse", "--verify", `${branch}^{commit}`], {
+      const target = await runGit(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], {
         cwd: primaryDirectory,
         timeoutProfile: "fast",
       })
@@ -1320,7 +1367,7 @@ export namespace Worktree {
           message: errorText(branch) || `Failed to inspect worktree branch ${plan.registration.branch}`,
         })
       } else {
-        const target = await runGit(["rev-parse", "--verify", `${plan.registration.branch}^{commit}`], {
+        const target = await runGit(["rev-parse", "--verify", `refs/heads/${plan.registration.branch}^{commit}`], {
           cwd: plan.primaryDirectory,
           timeoutProfile: "fast",
         })
@@ -1355,6 +1402,8 @@ export namespace Worktree {
     projectID?: string
     directory: string
     plan?: ManagedRemovalPlan
+    workspaceID?: string
+    revalidate?: (lease: ProjectGitLock.Lease) => Promise<void>
     projectDeletionAdmission?: ProjectDeletionRegistryAdmission
     releaseSandboxOwnership?: boolean
     ownershipAcquisition?: WorktreeOwnershipCriticalSection.Acquisition
@@ -1461,8 +1510,8 @@ export namespace Worktree {
       if (activePartial && !(await directoryNamespaceMissing(input.directory))) {
         throw new RetainedReclamationConflict(`Replacement appeared during retained removal: ${input.directory}`)
       }
-      const outcome = await withGitLock(async () => {
-        const registered = await listRegisteredWorktrees(Instance.worktree)
+      const outcome = await withGitLock(async (lease) => {
+        const registered = await readRegistry(Instance.worktree, lease.signal)
         const primary = immutableRemoval.primaryDirectory
         const primaryIdentity = await Ownership.Worktree.observeIdentity(primary, "resolve-primary-worktree")
         const directoryIdentity = await Ownership.Worktree.observeIdentity(input.directory, "resolve-target-worktree")
@@ -1573,22 +1622,38 @@ export namespace Worktree {
             if (projectDelete) {
               Database.use((db) => assertProjectDeletionRegistryAdmission(db, input.projectDeletionAdmission!))
             }
-            effectStarted = true
             await removePhysical({
+              beforeRemoval: async () => {
+                await input.revalidate?.(lease)
+                ProjectDirectoryAdmission.assertOwnedNow(admission)
+                if (occurrence && !(await ProjectDirectoryAdmission.ownsCurrentOccurrence(admission, input.directory)))
+                  throw new RemoveFailedError({ message: `Directory changed during revalidation: ${input.directory}` })
+                assertWorkspaceOwnership({
+                  projectID,
+                  workspaceID: input.workspaceID,
+                  directory: input.directory,
+                  branch: immutableRemoval.registration.branch,
+                })
+                lease.assertOwned()
+                effectStarted = true
+              },
               directory: directoryIdentity,
               primary: primaryIdentity,
               registered: registeredTarget,
               registration: immutableRemoval.registration,
             })
+            lease.assertOwned()
             await settleExactSandboxAliases(immutableRemoval, input.directory)
             if (activePartial && !(await directoryNamespaceMissing(input.directory))) {
               throw new RetainedReclamationConflict(`Replacement appeared before retained settlement`)
             }
             const preservationErrors: InstanceType<typeof Ownership.Worktree.ObservationError>[] = []
+            lease.assertOwned()
             const markerCleanup = await Ownership.Worktree.settleOwnerlessProof(proof.evidence)
             if (markerCleanup.integrity.status !== "complete")
               preservationErrors.push(...markerCleanup.integrity.errors)
             await beforeRemovalSettlement?.(input.directory)
+            lease.assertOwned()
             if (preservationErrors.length === 0) {
               try {
                 if (projectDelete) {
@@ -1708,7 +1773,9 @@ export namespace Worktree {
       if (!(await isManagedWorktreeDirectory(primary, directory))) {
         throw new CreateFailedError({ message: `Refusing to own unmanaged project worktree: ${input.directory}` })
       }
+      ProjectGitLock.requireOwned()
       await Project.addSandbox(input.projectID ?? Instance.project.id, input.directory)
+      ProjectGitLock.requireOwned()
       await Ownership.Worktree.record({
         primaryWorktreeDir: primary,
         worktreeDir: input.directory,
@@ -1822,60 +1889,74 @@ export namespace Worktree {
     info: Info,
     ownershipAcquisition: WorktreeOwnershipCriticalSection.Acquisition,
   ): Promise<Info> {
-    const { name, branch, directory } = info
+    const { branch, directory } = info
     const ref = `refs/heads/${branch}`
-
-    const dirExists = await exists(directory)
-    const branchCheck = await runGit(["show-ref", "--verify", "--quiet", ref], {
-      cwd: Instance.worktree,
-      timeoutProfile: "fast",
-    })
-    const branchExists = branchCheck.exitCode === 0
-
-    if (dirExists || branchExists) {
-      log.info("worktree reclaim: stale artifacts present, cleaning before reuse", {
-        name,
-        directory,
-        dirExists,
-        branchExists,
+    const options = { cwd: Instance.worktree, timeoutProfile: "fast" as const }
+    const present = await exists(directory)
+    const probe = await runGit(["show-ref", "--verify", "--quiet", ref], options)
+    if (probe.exitCode === 1 && !present) return info
+    const preserve = (reason: string) =>
+      new CreateFailedError({
+        message: `Worktree reclaim preserved ${branch} at ${directory}: ${reason}`,
       })
-      // Delegate directory teardown to remove() — it unregisters the git
-      // worktree, stops fsmonitor, rm -rf's the directory, AND deletes the
-      // associated branch if the worktree is still registered. If it throws,
-      // let it propagate: the caller must see the reclaim failure, not get
-      // a silently renamed workspace.
-      if (dirExists) {
-        await removeWithAcquisition({ directory }, ownershipAcquisition)
-      }
-      // Branch may still be there if: (a) dir didn't exist but a dangling
-      // branch ref was left over from a prior crash, or (b) the worktree was
-      // never registered against this branch (so remove() didn't touch it).
-      // Re-probe and clean up independently.
-      const stillExists = await runGit(["show-ref", "--verify", "--quiet", ref], {
-        cwd: Instance.worktree,
-        timeoutProfile: "fast",
-      })
-      if (stillExists.exitCode === 0) {
-        const del = await runGit(["branch", "-D", branch], {
-          cwd: Instance.worktree,
-          timeoutProfile: "fast",
-        })
-        if (del.exitCode !== 0) {
-          throw new CreateFailedError({
-            message:
-              `worktree reclaim: failed to delete stale branch ${branch}: ` + (errorText(del) || "unknown error"),
-          })
-        }
-      }
-      // Sanity check — if anything is still there after reclaim, fail loud.
-      if (await exists(directory)) {
-        throw new CreateFailedError({
-          message: `worktree reclaim: directory still present after remove: ${directory}`,
-        })
-      }
+    if (probe.exitCode !== 0) throw preserve("branch identity unavailable")
+    const entries = await readRegistry(Instance.worktree)
+    const primary = entries[0]
+    const registration = await findWorktreeEntry(entries, directory)
+    const tip = await runGit(["rev-parse", "--verify", `${ref}^{commit}`], options)
+    const commit = outputText(tip.stdout)
+    if (!primary?.branch || !primary.head || tip.exitCode !== 0 || !GitObjectIDSchema.safeParse(commit).success)
+      throw preserve("commit identity unavailable")
+    const merged = await runGit(["merge-base", "--is-ancestor", commit, primary.head], options)
+    if (merged.exitCode !== 0) throw preserve(merged.exitCode === 1 ? "unmerged commits" : "ancestry unavailable")
+    if (
+      registration?.branch !== branch ||
+      registration.head !== commit ||
+      registration.locked ||
+      entries.some((entry) => entry !== registration && entry.branch === branch)
+    )
+      throw preserve("exclusive Git registration cannot be proven")
+    if (present) {
+      if (registration.prunable || !(await exists(path.join(directory, ".git"))))
+        throw preserve("worktree linkage cannot be verified")
+      const state = await inspectBlockedMergeWorktree(directory)
+      if (state.mergeHead || state.dirtyPaths.length) throw preserve("worktree has local changes")
+      await removeWithAcquisition({ directory }, ownershipAcquisition)
+      return info
     }
 
-    return Info.parse({ name, branch, directory })
+    // A missing directory has no live inode to authorize removal. Require both
+    // the exact prunable registration and this Project generation's creation receipt.
+    if (!registration.prunable || !(await WorktreeReadiness.ownsMissingBranch(directory, branch)))
+      throw preserve("missing worktree ownership cannot be proven")
+    const assertUnclaimed = () => {
+      assertNoDurableDirectoryOwner(directory)
+      assertWorkspaceOwnership({ projectID: Instance.project.id, directory, branch })
+      if (namespacePresentSync(directory)) throw preserve("directory reappeared")
+    }
+    assertUnclaimed()
+    const removed = await mutateGit(["worktree", "remove", "--force", directory], options)
+    if (removed.exitCode !== 0) throw preserve(errorText(removed))
+    if ((await readRegistry(Instance.worktree)).some((entry) => entry.branch === branch))
+      throw preserve("branch became registered during removal")
+    assertUnclaimed()
+    const deleted = await mutateGit(["update-ref", "-d", ref, commit], options)
+    if (deleted.exitCode !== 0) throw preserve(errorText(deleted))
+    return info
+  }
+
+  export function assertNoDurableDirectoryOwner(directory: string) {
+    const key = ProjectDirectoryAdmission.keySync(directory)
+    Database.use((db) => {
+      for (const row of db.select({ sandboxes: ProjectTable.sandboxes }).from(ProjectTable).all()) {
+        if (row.sandboxes.some((sandbox) => ProjectDirectoryAdmission.keySync(sandbox) === key))
+          throw new RemoveFailedError({ message: `Durable sandbox owns ${directory}` })
+      }
+      for (const row of db.select({ directory: SessionTable.directory }).from(SessionTable).all()) {
+        if (ProjectDirectoryAdmission.keySync(row.directory) === key)
+          throw new RemoveFailedError({ message: `Durable Session owns ${directory}` })
+      }
+    })
   }
 
   async function candidate(root: string) {
@@ -1896,6 +1977,8 @@ export namespace Worktree {
         timeoutProfile: "fast",
       })
       if (branchCheck.exitCode === 0) continue
+      if (branchCheck.exitCode !== 1)
+        throw new CreateFailedError({ message: errorText(branchCheck) || "Branch probe failed" })
 
       return Info.parse({ name, branch, directory })
     }
@@ -1904,11 +1987,12 @@ export namespace Worktree {
   }
 
   async function runStartCommand(directory: string, cmd: string) {
-    if (process.platform === "win32") {
-      return $`cmd /c ${cmd}`.nothrow().cwd(directory)
-    }
-    const shell = Shell.acceptable()
-    return $`${shell} -c ${cmd}`.nothrow().cwd(directory)
+    const command = process.platform === "win32" ? ["cmd", "/c", cmd] : [Shell.acceptable(), "-c", cmd]
+    return Process.runHost(command, {
+      cwd: directory,
+      abort: ProjectGitLock.requireOwned().signal,
+      nothrow: true,
+    })
   }
 
   type StartKind = "project" | "worktree"
@@ -1918,7 +2002,7 @@ export namespace Worktree {
     if (!text) return true
 
     const ran = await runStartCommand(directory, text)
-    if (ran.exitCode === 0) return true
+    if (ran.code === 0) return true
 
     log.error("worktree start command failed", {
       kind,
@@ -2005,7 +2089,7 @@ export namespace Worktree {
     if (input?.force) args.push("--force")
     args.push("--", ...paths)
 
-    const updated = await runGit(args, {
+    const updated = await mutateGit(args, {
       cwd: directory,
       timeoutProfile: "network",
     })
@@ -2033,10 +2117,12 @@ export namespace Worktree {
       )
     }
 
+    ProjectGitLock.requireOwned()
     await fs.rm(target, { recursive: true, force: true })
+    ProjectGitLock.requireOwned()
     await fs.mkdir(path.dirname(target), { recursive: true })
 
-    const cloned = await runGit(
+    const cloned = await mutateGit(
       ["-c", "protocol.file.allow=always", "clone", "--local", "--no-checkout", source, target],
       {
         cwd: input.targetRoot,
@@ -2047,7 +2133,7 @@ export namespace Worktree {
       throw new Error(errorText(cloned) || `Failed to clone local gitlink ${input.gitlink.path}`)
     }
 
-    const reset = await runGit(["reset", "--hard", input.gitlink.object], {
+    const reset = await mutateGit(["reset", "--hard", input.gitlink.object], {
       cwd: target,
       timeoutProfile: "default",
     })
@@ -2101,7 +2187,7 @@ export namespace Worktree {
         throw new Error(`Gitlink ${gitlink.path} was not materialized at ${target}`)
       }
 
-      const reset = await runGit(["reset", "--hard"], {
+      const reset = await mutateGit(["reset", "--hard"], {
         cwd: target,
         timeoutProfile: "default",
       })
@@ -2109,7 +2195,7 @@ export namespace Worktree {
         throw new Error(errorText(reset) || `Failed to reset gitlink ${gitlink.path}`)
       }
 
-      const clean = await runGit(["clean", "-ffdx"], {
+      const clean = await mutateGit(["clean", "-ffdx"], {
         cwd: target,
         timeoutProfile: "default",
       })
@@ -2177,20 +2263,6 @@ export namespace Worktree {
         cleanupErrors.push(error)
       }
 
-      const branchRef = await runGit(["show-ref", "--verify", "--quiet", `refs/heads/${input.info.branch}`], {
-        cwd: input.primaryDirectory,
-        timeoutProfile: "fast",
-      })
-      if (branchRef.exitCode === 0) {
-        const deleted = await runGit(["branch", "-D", input.info.branch], {
-          cwd: input.primaryDirectory,
-          timeoutProfile: "fast",
-        })
-        if (deleted.exitCode !== 0) {
-          cleanupErrors.push(new Error(errorText(deleted) || `Failed to delete worktree branch ${input.info.branch}`))
-        }
-      }
-
       const directoryResidue = await exists(input.info.directory)
       let registryResidue = false
       try {
@@ -2214,6 +2286,7 @@ export namespace Worktree {
       const physicalResidue = directoryResidue || registryResidue || remainingBranch
 
       try {
+        ProjectGitLock.requireOwned()
         if (physicalResidue) {
           await Project.addSandbox(input.projectID, input.info.directory)
         } else {
@@ -2244,7 +2317,17 @@ export namespace Worktree {
     })
   }
 
-  export const create = fn(CreateInput.optional(), async (input) => {
+  const InternalCreateInput = CreateInput.safeExtend({
+    plan: NamedPlan.optional(),
+    workspaceID: z.string().min(1).optional(),
+  }).refine(
+    (value) =>
+      (!value.workspaceID || value.plan) &&
+      (!value.plan || (!value.taskID && (value.name === undefined || value.name === value.plan.info.name))),
+    "A frozen plan is the sole worktree identity",
+  )
+
+  export const create = fn(InternalCreateInput.optional(), async (input) => {
     if (!Project.isGitRepo(Instance.directory)) {
       throw new NotGitError({ message: "Worktrees are only supported for git projects" })
     }
@@ -2262,14 +2345,15 @@ export namespace Worktree {
     // scratch dirs into the user's workspace for real projects and piled
     // hundreds of zombie dirs into %TEMP% for benchmarks. One `.gitignore`
     // entry (`/.opencorvus/`) covers the entire tree now.
-    const primary = await primaryWorktreeInfo().catch((err) => {
-      throw new CreateFailedError({ message: err instanceof Error ? err.message : String(err) })
-    })
+    const plan = input?.plan
+    const primary = plan
+      ? { directory: plan.primaryDirectory, branch: plan.primaryBranch }
+      : await primaryWorktreeInfo().catch((err) => {
+          throw new CreateFailedError({ message: err instanceof Error ? err.message : String(err) })
+        })
     const primaryDir = primary.directory
     const root = worktreesRoot(primaryDir)
-    await fs.mkdir(root, { recursive: true })
-
-    const base = input?.name ? slug(input.name) : ""
+    const base = plan?.info.name ?? (input?.name ? slug(input.name) : "")
     const scopedInfo = (() => {
       if (input?.taskID && input.sessionID) {
         const name = base || `session-${shortName(input.sessionID)}`
@@ -2293,7 +2377,7 @@ export namespace Worktree {
     }
     const checkoutWorktree = async (target: Info, readinessID: string) => {
       const physicalDirectory = (await WorktreeReadiness.read(readinessID)).directory
-      const populated = await runGit(["reset", "--hard"], {
+      const populated = await mutateGit(["reset", "--hard"], {
         cwd: physicalDirectory,
         timeoutProfile: "default",
       })
@@ -2304,10 +2388,12 @@ export namespace Worktree {
       }
 
       await initializeSubmodules({ sourceRoot: primaryDir, targetRoot: physicalDirectory })
+      ProjectGitLock.requireOwned()
       await WorktreeReadiness.markCheckedOut(readinessID)
     }
     const startWorktree = async (target: Info, readinessID: string, commands: typeof startup) => {
       const physicalDirectory = (await WorktreeReadiness.read(readinessID)).directory
+      ProjectGitLock.requireOwned()
       await WorktreeReadiness.markStartupStarted(readinessID)
       if (
         !(await runStartScript(physicalDirectory, commands.project, "project")) ||
@@ -2315,15 +2401,45 @@ export namespace Worktree {
       ) {
         throw new StartCommandFailedError({ message: `Worktree startup scripts failed: ${target.directory}` })
       }
+      ProjectGitLock.requireOwned()
       await WorktreeReadiness.markPopulated(readinessID)
     }
 
     const intendedInfo =
+      plan?.info ??
       scopedInfo ??
       (base
         ? Info.parse({ name: base, branch: `opencorvus/${base}`, directory: path.join(root, base) })
         : await candidate(root))
 
+    const assertPlan = async () => {
+      if (plan) {
+        const current = await planNamed(plan.info.name)
+        if (
+          current.projectID !== plan.projectID ||
+          current.projectGeneration !== plan.projectGeneration ||
+          Instance.projectGeneration !== plan.projectGeneration ||
+          current.primaryBranch !== plan.primaryBranch ||
+          !Project.samePath(current.primaryDirectory, plan.primaryDirectory) ||
+          current.info.name !== plan.info.name ||
+          current.info.branch !== plan.info.branch ||
+          !Project.samePath(current.info.directory, plan.info.directory) ||
+          plan.info.recovery
+        ) {
+          const message = `Frozen worktree plan changed (expected ${plan.primaryBranch}, observed ${current.primaryBranch})`
+          if (input?.workspaceID)
+            throw new WorkspaceLifecycleIdentityConflictError({
+              projectID,
+              workspaceID: input.workspaceID,
+              message,
+            })
+          throw new CreateFailedError({ message })
+        }
+      }
+      assertWorkspaceOwnership({ projectID, workspaceID: input?.workspaceID, ...intendedInfo })
+      ProjectGitLock.requireOwned()
+    }
+    if (plan) await withGitLock(assertPlan)
     return WorktreeReadiness.withOwner(intendedInfo.directory, async (resourceOwner) => {
       const assertResourceOwner = async () => {
         if ((await ProjectDirectoryAdmission.key(intendedInfo.directory)) !== resourceOwner.directoryKey)
@@ -2339,21 +2455,24 @@ export namespace Worktree {
       // population and is resumed to convergence before anything reuses it.
       if (base && input?.reuseIfValid) {
         const directory = physicalInfo.directory
-        const branch = scopedInfo?.branch ?? `opencorvus/${base}`
+        const branch = intendedInfo.branch
         const ownership = WorktreeOwnershipCriticalSection.acquire(directory)
         try {
           const reused = await withGitLock(async () => {
+            await assertPlan()
             const validity = await isValid(directory)
             if (!validity.valid) return { validity }
-            const registered = await findWorktreeEntry(await listRegisteredWorktrees(primaryDir), directory)
+            const registered = await findWorktreeEntry(await readRegistry(primaryDir), directory)
             if (registered?.branch?.replace(/^refs\/heads\//, "") !== branch) {
               throw new CreateFailedError({
                 message: `Worktree branch identity changed: expected ${branch}, found ${registered?.branch ?? "detached"}. The existing tree is preserved.`,
               })
             }
             const info = Info.parse({ name: base, branch, directory })
+            await assertPlan()
             await Project.addSandbox(projectID, directory)
             if (input?.taskID && input.sessionID) {
+              ProjectGitLock.requireOwned()
               await Ownership.Worktree.record({
                 primaryWorktreeDir: primaryDir,
                 worktreeDir: directory,
@@ -2394,12 +2513,19 @@ export namespace Worktree {
                   if (tracked.stdout.length > 0 || untracked.stdout.length > 0) {
                     reused.info.recovery = await WorktreeReadiness.preserve(readiness.id)
                   } else {
-                    await checkoutWorktree(reused.info, readiness.id)
+                    await withGitLock(async () => {
+                      await assertPlan()
+                      await checkoutWorktree(reused.info, readiness.id)
+                    })
                   }
                 }
                 if (!reused.info.recovery) {
-                  await startWorktree(reused.info, readiness.id, readiness.startup)
-                  await WorktreeReadiness.commitReady(readiness.id)
+                  await withGitLock(async (lease) => {
+                    await assertPlan()
+                    await startWorktree(reused.info, readiness.id, readiness.startup)
+                    lease.assertOwned()
+                    await WorktreeReadiness.commitReady(readiness.id)
+                  })
                 }
               }
             }
@@ -2426,87 +2552,101 @@ export namespace Worktree {
       let createdByCall = false
       let readinessID: string | undefined
       try {
-        // All git operations serialized to prevent concurrent corruption
-        await Worktree.withGitLock(async () => {
-          await assertResourceOwner()
-          if (base) info = await reclaimInfo(physicalInfo, ownership)
-          // CONTRACT: project opening always commits the baseline Git metadata
-          // first (see engine/git-project-metadata.ts), so HEAD is non-empty by
-          // the time any worktree is requested. If we still see no HEAD here,
-          // bootstrap broke earlier — fail loud rather than paper over with a
-          // `git add -A` "initial scaffold" empty commit that historically
-          // swallowed `node_modules/` into HEAD before .gitignore landed.
-          const hasCommits =
-            (
-              await runGit(["rev-parse", "--verify", "HEAD"], {
-                cwd: primaryDir,
-                timeoutProfile: "fast",
+        await Worktree.withGitLock(async (lease) => {
+          try {
+            await assertResourceOwner()
+            await assertPlan()
+            await fs.mkdir(root, { recursive: true })
+            if (base) info = await reclaimInfo(physicalInfo, ownership)
+            // CONTRACT: project opening always commits the baseline Git metadata
+            // first (see engine/git-project-metadata.ts), so HEAD is non-empty by
+            // the time any worktree is requested. If we still see no HEAD here,
+            // bootstrap broke earlier — fail loud rather than paper over with a
+            // `git add -A` "initial scaffold" empty commit that historically
+            // swallowed `node_modules/` into HEAD before .gitignore landed.
+            const hasCommits =
+              (
+                await runGit(["rev-parse", "--verify", "HEAD"], {
+                  cwd: primaryDir,
+                  timeoutProfile: "fast",
+                })
+              ).exitCode === 0
+            if (!hasCommits) {
+              throw new CreateFailedError({
+                message:
+                  `Worktree create requires HEAD to exist on the primary repo (${primaryDir}). ` +
+                  `The project bootstrap path (Instance.provide → Project.initGit → ensureGitProjectMetadata) ` +
+                  `must seed the baseline metadata commit before any worktree dispatch — investigate ` +
+                  `why project metadata did not land a first commit instead of patching here.`,
               })
-            ).exitCode === 0
-          if (!hasCommits) {
-            throw new CreateFailedError({
-              message:
-                `Worktree create requires HEAD to exist on the primary repo (${primaryDir}). ` +
-                `The project bootstrap path (Instance.provide → Project.initGit → ensureGitProjectMetadata) ` +
-                `must seed the baseline metadata commit before any worktree dispatch — investigate ` +
-                `why project metadata did not land a first commit instead of patching here.`,
-            })
-          }
+            }
 
-          // The readiness occurrence is durable BEFORE the git mutation: a
-          // death from here on leaves an open occurrence whose reuse path
-          // resumes population instead of trusting bare git linkage.
-          readinessID = await WorktreeReadiness.begin(
-            {
-              projectID,
-              projectGeneration: Instance.projectGeneration,
-              directory: intendedInfo.directory,
-              branch: info.branch,
-              name: info.name,
-              primaryBranch: primary.branch,
-              startup,
-            },
-            resourceOwner,
-          )
-          const created = await runGit(
-            ["worktree", "add", "--no-checkout", "-b", info.branch, info.directory, primary.branch],
-            { cwd: primaryDir, timeoutProfile: "default" },
-          )
-          if (created.exitCode !== 0) {
-            throw new CreateFailedError({ message: errorText(created) || "Failed to create git worktree" })
-          }
-          createdByCall = true
-          await WorktreeReadiness.markCreated(readinessID!)
-          await Project.addSandbox(projectID, info.directory)
-          if (input?.taskID && input.sessionID) {
-            await Ownership.Worktree.record({
-              primaryWorktreeDir: primaryDir,
-              worktreeDir: info.directory,
-              taskID: input.taskID,
-              sessionID: input.sessionID,
-            })
+            // The readiness occurrence is durable BEFORE the git mutation: a
+            // death from here on leaves an open occurrence whose reuse path
+            // resumes population instead of trusting bare git linkage.
+            lease.assertOwned()
+            readinessID = await WorktreeReadiness.begin(
+              {
+                projectID,
+                projectGeneration: Instance.projectGeneration,
+                directory: intendedInfo.directory,
+                branch: info.branch,
+                name: info.name,
+                primaryBranch: primary.branch,
+                startup,
+              },
+              resourceOwner,
+            )
+            await assertPlan()
+            const created = await mutateGit(
+              ["worktree", "add", "--no-checkout", "-b", info.branch, info.directory, primary.branch],
+              { cwd: primaryDir, timeoutProfile: "default" },
+            )
+            if (created.exitCode !== 0) {
+              throw new CreateFailedError({ message: errorText(created) || "Failed to create git worktree" })
+            }
+            createdByCall = true
+            lease.assertOwned()
+            await WorktreeReadiness.markCreated(readinessID)
+            lease.assertOwned()
+            await Project.addSandbox(projectID, info.directory)
+            if (input?.taskID && input.sessionID) {
+              ProjectGitLock.requireOwned()
+              await Ownership.Worktree.record({
+                primaryWorktreeDir: primaryDir,
+                worktreeDir: info.directory,
+                taskID: input.taskID,
+                sessionID: input.sessionID,
+              })
+            }
+            await checkoutWorktree(info, readinessID)
+            lease.assertOwned()
+            await startWorktree(info, readinessID, startup)
+            lease.assertOwned()
+            await WorktreeReadiness.commitReady(readinessID)
+          } catch (error) {
+            lease.assertOwned()
+            if (readinessID) {
+              await WorktreeReadiness.rollback(
+                readinessID,
+                error instanceof Error ? error.message : String(error),
+              ).catch(() => undefined)
+            }
+            const failure = createdByCall
+              ? await convergeFailedCreate({
+                  info,
+                  projectID,
+                  primaryDirectory: primaryDir,
+                  cause: error,
+                  ownershipAcquisition: ownership,
+                })
+              : error
+            throw failure
           }
         })
-        await checkoutWorktree(info, readinessID!)
-        await startWorktree(info, readinessID!, startup)
-        await WorktreeReadiness.commitReady(readinessID!)
       } catch (error) {
-        if (readinessID) {
-          await WorktreeReadiness.rollback(readinessID, error instanceof Error ? error.message : String(error)).catch(
-            () => undefined,
-          )
-        }
-        const failure = createdByCall
-          ? await convergeFailedCreate({
-              info,
-              projectID,
-              primaryDirectory: primaryDir,
-              cause: error,
-              ownershipAcquisition: ownership,
-            })
-          : error
-        publishCreateFailure(projectDirectory, info, failure)
-        throw failure
+        publishCreateFailure(projectDirectory, info, error)
+        throw error
       } finally {
         ownership[Symbol.dispose]()
       }
@@ -2565,6 +2705,12 @@ export namespace Worktree {
   }): Promise<
     { status: "recovered"; directory: string; branch: string } | { status: "unrecoverable"; reason: string }
   > {
+    return withGitLock(() => recoverUnderLease(input))
+  }
+
+  async function recoverUnderLease(input: { directory: string; branch: string }): Promise<
+    { status: "recovered"; directory: string; branch: string } | { status: "unrecoverable"; reason: string }
+  > {
     const validity = await isValid(input.directory)
     if (validity.valid) {
       const registered = await findWorktreeEntry(await listRegisteredWorktrees(Instance.worktree), input.directory)
@@ -2593,7 +2739,7 @@ export namespace Worktree {
 
     const dirExists = await exists(input.directory)
     if (dirExists) {
-      const entries = await fs.readdir(input.directory).catch(() => [])
+      const entries = await fs.readdir(input.directory)
       if (entries.length > 0) {
         return {
           status: "unrecoverable",
@@ -2604,8 +2750,9 @@ export namespace Worktree {
       }
     }
 
+    ProjectGitLock.requireOwned()
     await fs.mkdir(path.dirname(input.directory), { recursive: true })
-    const added = await runGit(["worktree", "add", "--force", input.directory, input.branch], {
+    const added = await mutateGit(["worktree", "add", "--force", input.directory, input.branch], {
       cwd: Instance.worktree,
       timeoutProfile: "default",
     })
@@ -2621,6 +2768,7 @@ export namespace Worktree {
   }
 
   async function removePhysical(input: {
+    beforeRemoval(): Promise<void>
     directory: Ownership.StrictIdentity
     primary: Ownership.StrictIdentity
     registered?: RegisteredWorktreeEntry
@@ -2651,20 +2799,21 @@ export namespace Worktree {
         })
 
     const stop = async (target: string) => {
-      await runGit(["fsmonitor--daemon", "stop"], { cwd: target, timeoutProfile: "fast" })
+      await mutateGit(["fsmonitor--daemon", "stop"], { cwd: target, timeoutProfile: "fast" })
     }
 
-    // All git operations serialized to prevent concurrent corruption with create/merge
-    return withGitLock(async () => {
-      const list = await runGit(["worktree", "list", "--porcelain"], {
-        cwd: Instance.worktree,
-        timeoutProfile: "default",
-      })
-      if (list.exitCode !== 0) {
-        throw new RemoveFailedError({ message: errorText(list) || "Failed to read git worktrees" })
-      }
-
+    return withGitLock(async (lease) => {
       const entry = input.registered
+      const registry = await readRegistry(input.primary.requested, lease.signal)
+      const current = await findWorktreeEntry(registry, input.registration.directory)
+      if (
+        current?.branch !== entry?.branch ||
+        current?.locked ||
+        (current && current.head !== input.registration.targetCommit)
+      ) {
+        throw new RemoveFailedError({ message: "Worktree registration or commit changed before removal" })
+      }
+      await input.beforeRemoval()
 
       const settleBranch = async () => {
         const branch = input.registration.branch
@@ -2678,7 +2827,7 @@ export namespace Worktree {
             message: errorText(exists) || `Failed to inspect worktree branch ${branch}`,
           })
         }
-        const current = await runGit(["rev-parse", "--verify", `${branch}^{commit}`], {
+        const current = await runGit(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], {
           cwd: input.primary.requested,
           timeoutProfile: "fast",
         })
@@ -2696,7 +2845,11 @@ export namespace Worktree {
           })
         }
         await beforeBranchRemoval?.({ branch, targetCommit: input.registration.targetCommit })
-        const deleted = await runGit(["branch", "-D", branch], {
+        const active = await readRegistry(input.primary.requested, lease.signal)
+        if (active.some((item) => item.branch === branch)) {
+          throw new RemoveFailedError({ message: `Worktree branch is still registered: ${branch}` })
+        }
+        const deleted = await mutateGit(["update-ref", "-d", `refs/heads/${branch}`, input.registration.targetCommit], {
           cwd: input.primary.requested,
           timeoutProfile: "fast",
         })
@@ -2708,6 +2861,7 @@ export namespace Worktree {
       if (!entry?.path) {
         if (input.directory.status === "present") {
           await stop(input.directory.requested)
+          ProjectGitLock.requireOwned()
           await clean(input.directory.requested)
           await afterPhysicalDirectoryRemoval?.(input.directory.requested)
         }
@@ -2717,51 +2871,26 @@ export namespace Worktree {
 
       if (input.directory.status === "present") {
         await stop(entry.path)
+        ProjectGitLock.requireOwned()
         await clean(entry.path)
         await afterPhysicalDirectoryRemoval?.(entry.path)
       }
-      // A removed worktree has no readiness: the receipt goes with the tree,
-      // before the registry prune so a death here leaves no stale READY fact.
-
-      const pruned = await runGit(["worktree", "prune"], {
-        cwd: Instance.worktree,
+      // Only retire this registration. A repository-wide prune could consume
+      // another Workspace's retained registration during its recovery.
+      if (namespacePresentSync(entry.path))
+        throw new RetainedReclamationConflict(`Replacement appeared before registry cleanup: ${entry.path}`)
+      const pruned = await mutateGit(["worktree", "remove", "--force", entry.path], {
+        cwd: input.primary.requested,
         timeoutProfile: "default",
       })
       if (pruned.exitCode !== 0) {
         throw new RemoveFailedError({
-          message: `Failed to prune git worktree registry for ${entry.path}: ` + (errorText(pruned) || "unknown error"),
+          message: `Failed to retire git worktree registration for ${entry.path}: ${errorText(pruned)}`,
         })
       }
-      const next = await runGit(["worktree", "list", "--porcelain"], {
-        cwd: Instance.worktree,
-        timeoutProfile: "default",
-      })
-      if (next.exitCode !== 0) {
-        throw new RemoveFailedError({
-          message: errorText(next) || "Failed to read git worktrees after prune",
-        })
-      }
-      // The filesystem occurrence may no longer exist after the deletion. At
-      // this point the exact Git registry row captured before deletion is the
-      // authority, so compare its stored path key instead of re-observing the
-      // now-missing target as a filesystem identity.
-      const registryPathKey = async (value: string) => {
-        const normalized = path.normalize(path.resolve(value))
-        return (await isCaseInsensitiveFilesystem(normalized)) ? normalized.toLowerCase() : normalized
-      }
-      const removedRegistryKey = await registryPathKey(entry.path)
-      let stale: RegisteredWorktreeEntry | undefined
-      for (const candidate of parseWorktreeList(next.stdout)) {
-        const candidateRegistryKey = await registryPathKey(candidate.path)
-        if (candidateRegistryKey === removedRegistryKey) {
-          stale = candidate
-          break
-        }
-      }
-      if (stale?.path) {
-        throw new RemoveFailedError({
-          message: `Git worktree registry still lists ${entry.path} after prune`,
-        })
+      const next = await readRegistry(input.primary.requested, lease.signal)
+      if (next.some((candidate) => Project.samePath(candidate.path, entry.path))) {
+        throw new RemoveFailedError({ message: `Git worktree registry still lists ${entry.path} after removal` })
       }
 
       await settleBranch()
@@ -3166,7 +3295,7 @@ export namespace Worktree {
               throw new ResetFailedError({ message: `Worktree is owned by a durable Task: ${input.directory}` })
             }
             Ownership.Worktree.requireCompleteRelease(await Ownership.Worktree.settleOwnerlessProof(markerProof))
-            const worktreePath = await withGitLock(async () => {
+            return withGitLock(async (lease) => {
               const currentPlan = await resolveResetPlanUnderGitLock({
                 resource: resourceOwner,
                 primaryDirectory: primaryInfo.directory,
@@ -3186,8 +3315,9 @@ export namespace Worktree {
                   message: `Worktree occurrence changed before destructive reset: ${input.directory}`,
                 })
               }
+              lease.assertOwned()
               mutationStarted = true
-              const resetToTarget = await runGit(["reset", "--hard", resetPlan.targetCommit], {
+              const resetToTarget = await mutateGit(["reset", "--hard", resetPlan.targetCommit], {
                 cwd: resetPlan.worktreePath,
                 timeoutProfile: "default",
               })
@@ -3219,6 +3349,7 @@ export namespace Worktree {
                 {
                   cwd: resetPlan.worktreePath,
                   timeoutProfile: "default",
+                  abort: lease.signal,
                 },
                 "lines",
               )
@@ -3231,18 +3362,21 @@ export namespace Worktree {
                 throw new ResetFailedError({ message: `Worktree reset left local changes:\n${dirty.join("\n")}` })
               }
 
-              return resetPlan.worktreePath
+              const worktreePath = resetPlan.worktreePath
+              lease.assertOwned()
+              await WorktreeReadiness.markCheckedOut(readinessID)
+              lease.assertOwned()
+              await WorktreeReadiness.markStartupStarted(readinessID)
+              const startup = (await WorktreeReadiness.read(readinessID)).startup
+              const started = await runStartScript(worktreePath, startup.project, "project")
+              if (!started) {
+                throw new StartCommandFailedError({ message: `Worktree startup scripts failed: ${worktreePath}` })
+              }
+              lease.assertOwned()
+              await WorktreeReadiness.markPopulated(readinessID)
+              await afterResetStartup?.({ directory: worktreePath })
+              return worktreePath
             })
-            await WorktreeReadiness.markCheckedOut(readinessID)
-            await WorktreeReadiness.markStartupStarted(readinessID)
-            const startup = (await WorktreeReadiness.read(readinessID)).startup
-            const started = await runStartScript(worktreePath, startup.project, "project")
-            if (!started) {
-              throw new StartCommandFailedError({ message: `Worktree startup scripts failed: ${worktreePath}` })
-            }
-            await WorktreeReadiness.markPopulated(readinessID)
-            await afterResetStartup?.({ directory: worktreePath })
-            return worktreePath
           },
         })
         if (mutation.status === "owned") {

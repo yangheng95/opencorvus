@@ -2,7 +2,7 @@ import z from "zod"
 
 export const NamedCheckFamily = z.enum(["build", "test", "lint", "verify_cmd"])
 
-export const NamedCheckConfig = z
+const NamedCheck = z
   .object({
     label: z.string().min(1).optional().describe("Human-readable check label."),
     family: NamedCheckFamily.optional().describe("Check result family used for acceptance reporting."),
@@ -11,6 +11,12 @@ export const NamedCheckConfig = z
     cwd: z.string().min(1).optional().describe("Optional project-relative working directory for the commands."),
   })
   .strict()
+
+// An explicit opt-out can suppress a discovered check without restating its command.
+export const NamedCheckConfig = z.union([
+  NamedCheck,
+  NamedCheck.extend({ enabled: z.literal(false), commands: NamedCheck.shape.commands.optional() }),
+])
 
 export const CheckConfig = z
   .object({

@@ -6099,28 +6099,48 @@ export class Control extends HeyApiClient {
                * Host-authored named check definitions keyed by stable check name.
                */
               named?: {
-                [key: string]: {
-                  /**
-                   * Executable shell commands for this named check.
-                   */
-                  commands: Array<string>
-                  /**
-                   * Optional project-relative working directory for the commands.
-                   */
-                  cwd?: string
-                  /**
-                   * Whether this named check is enabled.
-                   */
-                  enabled?: boolean
-                  /**
-                   * Check result family used for acceptance reporting.
-                   */
-                  family?: "build" | "test" | "lint" | "verify_cmd"
-                  /**
-                   * Human-readable check label.
-                   */
-                  label?: string
-                }
+                [key: string]:
+                  | {
+                      /**
+                       * Executable shell commands for this named check.
+                       */
+                      commands: Array<string>
+                      /**
+                       * Optional project-relative working directory for the commands.
+                       */
+                      cwd?: string
+                      /**
+                       * Whether this named check is enabled.
+                       */
+                      enabled?: boolean
+                      /**
+                       * Check result family used for acceptance reporting.
+                       */
+                      family?: "build" | "test" | "lint" | "verify_cmd"
+                      /**
+                       * Human-readable check label.
+                       */
+                      label?: string
+                    }
+                  | {
+                      /**
+                       * Executable shell commands for this named check.
+                       */
+                      commands?: Array<string>
+                      /**
+                       * Optional project-relative working directory for the commands.
+                       */
+                      cwd?: string
+                      enabled: false
+                      /**
+                       * Check result family used for acceptance reporting.
+                       */
+                      family?: "build" | "test" | "lint" | "verify_cmd"
+                      /**
+                       * Human-readable check label.
+                       */
+                      label?: string
+                    }
               }
               playwright?: {
                 browser?: "chrome" | "edge" | "chromium"
@@ -6692,28 +6712,48 @@ export class Control extends HeyApiClient {
                * Host-authored named check definitions keyed by stable check name.
                */
               named?: {
-                [key: string]: {
-                  /**
-                   * Executable shell commands for this named check.
-                   */
-                  commands: Array<string>
-                  /**
-                   * Optional project-relative working directory for the commands.
-                   */
-                  cwd?: string
-                  /**
-                   * Whether this named check is enabled.
-                   */
-                  enabled?: boolean
-                  /**
-                   * Check result family used for acceptance reporting.
-                   */
-                  family?: "build" | "test" | "lint" | "verify_cmd"
-                  /**
-                   * Human-readable check label.
-                   */
-                  label?: string
-                }
+                [key: string]:
+                  | {
+                      /**
+                       * Executable shell commands for this named check.
+                       */
+                      commands: Array<string>
+                      /**
+                       * Optional project-relative working directory for the commands.
+                       */
+                      cwd?: string
+                      /**
+                       * Whether this named check is enabled.
+                       */
+                      enabled?: boolean
+                      /**
+                       * Check result family used for acceptance reporting.
+                       */
+                      family?: "build" | "test" | "lint" | "verify_cmd"
+                      /**
+                       * Human-readable check label.
+                       */
+                      label?: string
+                    }
+                  | {
+                      /**
+                       * Executable shell commands for this named check.
+                       */
+                      commands?: Array<string>
+                      /**
+                       * Optional project-relative working directory for the commands.
+                       */
+                      cwd?: string
+                      enabled: false
+                      /**
+                       * Check result family used for acceptance reporting.
+                       */
+                      family?: "build" | "test" | "lint" | "verify_cmd"
+                      /**
+                       * Human-readable check label.
+                       */
+                      label?: string
+                    }
               }
               playwright?: {
                 browser?: "chrome" | "edge" | "chromium"
@@ -10700,28 +10740,48 @@ export class Global2 extends HeyApiClient {
          * Host-authored named check definitions keyed by stable check name.
          */
         named?: {
-          [key: string]: {
-            /**
-             * Executable shell commands for this named check.
-             */
-            commands: Array<string>
-            /**
-             * Optional project-relative working directory for the commands.
-             */
-            cwd?: string
-            /**
-             * Whether this named check is enabled.
-             */
-            enabled?: boolean
-            /**
-             * Check result family used for acceptance reporting.
-             */
-            family?: "build" | "test" | "lint" | "verify_cmd"
-            /**
-             * Human-readable check label.
-             */
-            label?: string
-          }
+          [key: string]:
+            | {
+                /**
+                 * Executable shell commands for this named check.
+                 */
+                commands: Array<string>
+                /**
+                 * Optional project-relative working directory for the commands.
+                 */
+                cwd?: string
+                /**
+                 * Whether this named check is enabled.
+                 */
+                enabled?: boolean
+                /**
+                 * Check result family used for acceptance reporting.
+                 */
+                family?: "build" | "test" | "lint" | "verify_cmd"
+                /**
+                 * Human-readable check label.
+                 */
+                label?: string
+              }
+            | {
+                /**
+                 * Executable shell commands for this named check.
+                 */
+                commands?: Array<string>
+                /**
+                 * Optional project-relative working directory for the commands.
+                 */
+                cwd?: string
+                enabled: false
+                /**
+                 * Check result family used for acceptance reporting.
+                 */
+                family?: "build" | "test" | "lint" | "verify_cmd"
+                /**
+                 * Human-readable check label.
+                 */
+                label?: string
+              }
         }
         playwright?: {
           browser?: "chrome" | "edge" | "chromium"
@@ -11201,28 +11261,48 @@ export class Task extends HeyApiClient {
          * Host-authored named check definitions keyed by stable check name.
          */
         named?: {
-          [key: string]: {
-            /**
-             * Executable shell commands for this named check.
-             */
-            commands: Array<string>
-            /**
-             * Optional project-relative working directory for the commands.
-             */
-            cwd?: string
-            /**
-             * Whether this named check is enabled.
-             */
-            enabled?: boolean
-            /**
-             * Check result family used for acceptance reporting.
-             */
-            family?: "build" | "test" | "lint" | "verify_cmd"
-            /**
-             * Human-readable check label.
-             */
-            label?: string
-          }
+          [key: string]:
+            | {
+                /**
+                 * Executable shell commands for this named check.
+                 */
+                commands: Array<string>
+                /**
+                 * Optional project-relative working directory for the commands.
+                 */
+                cwd?: string
+                /**
+                 * Whether this named check is enabled.
+                 */
+                enabled?: boolean
+                /**
+                 * Check result family used for acceptance reporting.
+                 */
+                family?: "build" | "test" | "lint" | "verify_cmd"
+                /**
+                 * Human-readable check label.
+                 */
+                label?: string
+              }
+            | {
+                /**
+                 * Executable shell commands for this named check.
+                 */
+                commands?: Array<string>
+                /**
+                 * Optional project-relative working directory for the commands.
+                 */
+                cwd?: string
+                enabled: false
+                /**
+                 * Check result family used for acceptance reporting.
+                 */
+                family?: "build" | "test" | "lint" | "verify_cmd"
+                /**
+                 * Human-readable check label.
+                 */
+                label?: string
+              }
         }
         playwright?: {
           browser?: "chrome" | "edge" | "chromium"

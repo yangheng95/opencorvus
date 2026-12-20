@@ -1364,34 +1364,7 @@ async function taskChecks(
   discovered?: Awaited<ReturnType<typeof discoverChecks>>,
 ) {
   const found = discovered ?? (await discoverChecks())
-  const next = structuredClone(resolvedChecks(await resolveConfig(checks ? { checks } : undefined), found))
-
-  if (found.lint.length > 0 && next.lint === false) {
-    next.lint = found.lint.map((item) => item.command)
-  }
-
-  const current = next.named?.typecheck
-  const typecheck = found.named.typecheck
-  if (current || typecheck) {
-    next.named = {
-      ...(next.named ?? {}),
-      typecheck: {
-        label: current?.label ?? typecheck?.label ?? "Type Check",
-        family: current?.family ?? typecheck?.family ?? "lint",
-        commands: current?.commands ?? typecheck?.commands.map((item) => item.command) ?? [],
-        enabled: true,
-        ...(current?.cwd ? { cwd: current.cwd } : {}),
-      },
-    }
-  }
-
-  next.spec_check = {
-    ...(next.spec_check ?? {}),
-    enabled: true,
-    mode: next.spec_check?.mode ?? "strict",
-  }
-
-  return CheckConfig.parse(next)
+  return resolvedChecks(await resolveConfig({ checks }), found)
 }
 
 /** Thrown when the planning tool role cannot produce a valid plan. Server routes
@@ -2277,7 +2250,9 @@ export namespace EngineService {
 
   export async function updateTaskChecks(taskID: string, raw: z.input<typeof UpdateTaskChecksInput>) {
     const { checks } = UpdateTaskChecksInput.parse(raw)
-    return writeTaskChecks(requireTaskInCurrentProject(taskID), checks)
+    requireTaskInCurrentProject(taskID)
+    const resolved = await taskChecks(checks)
+    return writeTaskChecks(requireTaskInCurrentProject(taskID), resolved)
   }
 
   export async function updateGoalTitle(goalID: string, input: z.input<typeof UpdateGoalTitleInput>) {

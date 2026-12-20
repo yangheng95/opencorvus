@@ -26,43 +26,25 @@ export function resolvedChecks(
   discovered: Awaited<ReturnType<typeof discoverChecks>>,
 ) {
   const next = {
-    ...(config.build !== undefined
-      ? { build: config.build }
-      : discovered.build.length > 0
-        ? { build: discovered.build.map((item) => item.command) }
-        : {}),
-    ...(config.test !== undefined
-      ? { test: config.test }
-      : discovered.test.length > 0
-        ? { test: discovered.test.map((item) => item.command) }
-        : {}),
-    ...(config.lint !== undefined ? { lint: config.lint } : {}),
-    ...(config.verify_cmd !== undefined ? { verify_cmd: config.verify_cmd } : {}),
-    ...(config.startup ? { startup: config.startup } : {}),
-    ...(config.artifact ? { artifact: config.artifact } : autoArtifact()),
-    ...(config.visual ? { visual: config.visual } : {}),
-    ...(config.playwright ? { playwright: config.playwright } : {}),
-    ...(config.ui_review ? { ui_review: config.ui_review } : {}),
-    ...(config.code_quality ? { code_quality: config.code_quality } : {}),
-    ...(config.code_review ? { code_review: config.code_review } : {}),
-    ...(config.dead_code_review ? { dead_code_review: config.dead_code_review } : {}),
-    ...(config.judge ? { judge: config.judge } : autoJudge()),
-    ...(config.spec_check ? { spec_check: config.spec_check } : {}),
-    ...(config.timeout_ms ? { timeout_ms: config.timeout_ms } : {}),
-  } as Record<string, unknown>
-  const named = {
-    ...Object.fromEntries(
-      Object.entries(discovered.named).map(([key, value]) => [
-        key,
-        {
-          label: value.label ?? checkLabel(key),
-          family: value.family,
-          commands: value.commands.map((item) => item.command),
-          enabled: true,
-        },
-      ]),
-    ),
-    ...(config.named ?? {}),
+    ...autoArtifact(),
+    ...autoJudge(),
+    ...config,
+    spec_check: { enabled: true, mode: "strict", ...config.spec_check },
+  }
+  for (const key of ["build", "test", "lint"] as const) {
+    if (config[key] === undefined && discovered[key].length > 0) {
+      next[key] = discovered[key].map((item) => item.command)
+    }
+  }
+  const named = { ...config.named }
+  for (const [key, value] of Object.entries(discovered.named)) {
+    named[key] = {
+      label: value.label ?? checkLabel(key),
+      family: value.family,
+      commands: value.commands.map((item) => item.command),
+      enabled: true,
+      ...named[key],
+    }
   }
   if (Object.keys(named).length > 0) next.named = named
   return CheckConfig.parse(next)

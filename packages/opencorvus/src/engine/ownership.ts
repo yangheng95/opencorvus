@@ -576,16 +576,6 @@ export namespace Ownership {
       return releaseFromSnapshot(snapshot, (marker) => marker.taskID === input.taskID)
     }
 
-    export async function releaseDirectoryOwners(input: {
-      primaryWorktreeDir: string
-      worktreeDir: string
-    }): Promise<ReleaseReceipt> {
-      const snapshot = await ownershipSnapshot(input.primaryWorktreeDir)
-      return releaseFromSnapshot(snapshot, (marker) =>
-        sameWorktree(marker.cwd, input.worktreeDir, "compare-release-directory-owner"),
-      )
-    }
-
     export type OwnerProof =
       | { status: "owned"; marker: Pick<Marker, "taskID" | "sessionID" | "cwd"> }
       | {

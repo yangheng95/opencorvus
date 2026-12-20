@@ -30292,7 +30292,7 @@
             "type": "string"
           },
           "reuseIfValid": {
-            "description": "When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. A resumed physical dispatch may use this to continue in its verified Session worktree. Invalid existing trees continue through the standard reclaim path, so corrupt state is not preserved.",
+            "description": "When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. A resumed dispatch can continue in its verified Session worktree. Conflicting or unobservable ownership is preserved and reported.",
             "type": "boolean"
           },
           "sessionID": {
@@ -41092,6 +41092,77 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecycleIdentityConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecycleAdmissionConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecyclePendingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Workspace identity or lifecycle conflict"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -41191,6 +41262,77 @@
               }
             },
             "description": "Bad request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecycleIdentityConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecycleAdmissionConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorkspaceLifecyclePendingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Workspace identity or lifecycle conflict"
           }
         },
         "summary": "Create worktree",
@@ -51934,46 +52076,92 @@
                           },
                           "named": {
                             "additionalProperties": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "commands": {
-                                  "description": "Executable shell commands for this named check.",
-                                  "items": {
-                                    "minLength": 1,
-                                    "type": "string"
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "commands": {
+                                      "description": "Executable shell commands for this named check.",
+                                      "items": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "cwd": {
+                                      "description": "Optional project-relative working directory for the commands.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "enabled": {
+                                      "description": "Whether this named check is enabled.",
+                                      "type": "boolean"
+                                    },
+                                    "family": {
+                                      "description": "Check result family used for acceptance reporting.",
+                                      "enum": [
+                                        "build",
+                                        "test",
+                                        "lint",
+                                        "verify_cmd"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "description": "Human-readable check label.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
                                   },
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "cwd": {
-                                  "description": "Optional project-relative working directory for the commands.",
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "enabled": {
-                                  "description": "Whether this named check is enabled.",
-                                  "type": "boolean"
-                                },
-                                "family": {
-                                  "description": "Check result family used for acceptance reporting.",
-                                  "enum": [
-                                    "build",
-                                    "test",
-                                    "lint",
-                                    "verify_cmd"
+                                  "required": [
+                                    "commands"
                                   ],
-                                  "type": "string"
+                                  "type": "object"
                                 },
-                                "label": {
-                                  "description": "Human-readable check label.",
-                                  "minLength": 1,
-                                  "type": "string"
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "commands": {
+                                      "description": "Executable shell commands for this named check.",
+                                      "items": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "cwd": {
+                                      "description": "Optional project-relative working directory for the commands.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "enabled": {
+                                      "const": false,
+                                      "type": "boolean"
+                                    },
+                                    "family": {
+                                      "description": "Check result family used for acceptance reporting.",
+                                      "enum": [
+                                        "build",
+                                        "test",
+                                        "lint",
+                                        "verify_cmd"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "description": "Human-readable check label.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "enabled"
+                                  ],
+                                  "type": "object"
                                 }
-                              },
-                              "required": [
-                                "commands"
-                              ],
-                              "type": "object"
+                              ]
                             },
                             "description": "Host-authored named check definitions keyed by stable check name.",
                             "propertyNames": {
@@ -54267,46 +54455,92 @@
                           },
                           "named": {
                             "additionalProperties": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "commands": {
-                                  "description": "Executable shell commands for this named check.",
-                                  "items": {
-                                    "minLength": 1,
-                                    "type": "string"
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "commands": {
+                                      "description": "Executable shell commands for this named check.",
+                                      "items": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "cwd": {
+                                      "description": "Optional project-relative working directory for the commands.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "enabled": {
+                                      "description": "Whether this named check is enabled.",
+                                      "type": "boolean"
+                                    },
+                                    "family": {
+                                      "description": "Check result family used for acceptance reporting.",
+                                      "enum": [
+                                        "build",
+                                        "test",
+                                        "lint",
+                                        "verify_cmd"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "description": "Human-readable check label.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
                                   },
-                                  "minItems": 1,
-                                  "type": "array"
-                                },
-                                "cwd": {
-                                  "description": "Optional project-relative working directory for the commands.",
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "enabled": {
-                                  "description": "Whether this named check is enabled.",
-                                  "type": "boolean"
-                                },
-                                "family": {
-                                  "description": "Check result family used for acceptance reporting.",
-                                  "enum": [
-                                    "build",
-                                    "test",
-                                    "lint",
-                                    "verify_cmd"
+                                  "required": [
+                                    "commands"
                                   ],
-                                  "type": "string"
+                                  "type": "object"
                                 },
-                                "label": {
-                                  "description": "Human-readable check label.",
-                                  "minLength": 1,
-                                  "type": "string"
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "commands": {
+                                      "description": "Executable shell commands for this named check.",
+                                      "items": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "cwd": {
+                                      "description": "Optional project-relative working directory for the commands.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "enabled": {
+                                      "const": false,
+                                      "type": "boolean"
+                                    },
+                                    "family": {
+                                      "description": "Check result family used for acceptance reporting.",
+                                      "enum": [
+                                        "build",
+                                        "test",
+                                        "lint",
+                                        "verify_cmd"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "description": "Human-readable check label.",
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "enabled"
+                                  ],
+                                  "type": "object"
                                 }
-                              },
-                              "required": [
-                                "commands"
-                              ],
-                              "type": "object"
+                              ]
                             },
                             "description": "Host-authored named check definitions keyed by stable check name.",
                             "propertyNames": {
@@ -73498,46 +73732,92 @@
                       },
                       "named": {
                         "additionalProperties": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "commands": {
-                              "description": "Executable shell commands for this named check.",
-                              "items": {
-                                "minLength": 1,
-                                "type": "string"
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commands": {
+                                  "description": "Executable shell commands for this named check.",
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "cwd": {
+                                  "description": "Optional project-relative working directory for the commands.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "description": "Whether this named check is enabled.",
+                                  "type": "boolean"
+                                },
+                                "family": {
+                                  "description": "Check result family used for acceptance reporting.",
+                                  "enum": [
+                                    "build",
+                                    "test",
+                                    "lint",
+                                    "verify_cmd"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "description": "Human-readable check label.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
                               },
-                              "minItems": 1,
-                              "type": "array"
-                            },
-                            "cwd": {
-                              "description": "Optional project-relative working directory for the commands.",
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "enabled": {
-                              "description": "Whether this named check is enabled.",
-                              "type": "boolean"
-                            },
-                            "family": {
-                              "description": "Check result family used for acceptance reporting.",
-                              "enum": [
-                                "build",
-                                "test",
-                                "lint",
-                                "verify_cmd"
+                              "required": [
+                                "commands"
                               ],
-                              "type": "string"
+                              "type": "object"
                             },
-                            "label": {
-                              "description": "Human-readable check label.",
-                              "minLength": 1,
-                              "type": "string"
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commands": {
+                                  "description": "Executable shell commands for this named check.",
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "cwd": {
+                                  "description": "Optional project-relative working directory for the commands.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "const": false,
+                                  "type": "boolean"
+                                },
+                                "family": {
+                                  "description": "Check result family used for acceptance reporting.",
+                                  "enum": [
+                                    "build",
+                                    "test",
+                                    "lint",
+                                    "verify_cmd"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "description": "Human-readable check label.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "enabled"
+                              ],
+                              "type": "object"
                             }
-                          },
-                          "required": [
-                            "commands"
-                          ],
-                          "type": "object"
+                          ]
                         },
                         "description": "Host-authored named check definitions keyed by stable check name.",
                         "propertyNames": {
@@ -107341,46 +107621,92 @@
                       },
                       "named": {
                         "additionalProperties": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "commands": {
-                              "description": "Executable shell commands for this named check.",
-                              "items": {
-                                "minLength": 1,
-                                "type": "string"
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commands": {
+                                  "description": "Executable shell commands for this named check.",
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "cwd": {
+                                  "description": "Optional project-relative working directory for the commands.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "description": "Whether this named check is enabled.",
+                                  "type": "boolean"
+                                },
+                                "family": {
+                                  "description": "Check result family used for acceptance reporting.",
+                                  "enum": [
+                                    "build",
+                                    "test",
+                                    "lint",
+                                    "verify_cmd"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "description": "Human-readable check label.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
                               },
-                              "minItems": 1,
-                              "type": "array"
-                            },
-                            "cwd": {
-                              "description": "Optional project-relative working directory for the commands.",
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "enabled": {
-                              "description": "Whether this named check is enabled.",
-                              "type": "boolean"
-                            },
-                            "family": {
-                              "description": "Check result family used for acceptance reporting.",
-                              "enum": [
-                                "build",
-                                "test",
-                                "lint",
-                                "verify_cmd"
+                              "required": [
+                                "commands"
                               ],
-                              "type": "string"
+                              "type": "object"
                             },
-                            "label": {
-                              "description": "Human-readable check label.",
-                              "minLength": 1,
-                              "type": "string"
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commands": {
+                                  "description": "Executable shell commands for this named check.",
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "cwd": {
+                                  "description": "Optional project-relative working directory for the commands.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "enabled": {
+                                  "const": false,
+                                  "type": "boolean"
+                                },
+                                "family": {
+                                  "description": "Check result family used for acceptance reporting.",
+                                  "enum": [
+                                    "build",
+                                    "test",
+                                    "lint",
+                                    "verify_cmd"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "description": "Human-readable check label.",
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "enabled"
+                              ],
+                              "type": "object"
                             }
-                          },
-                          "required": [
-                            "commands"
-                          ],
-                          "type": "object"
+                          ]
                         },
                         "description": "Host-authored named check definitions keyed by stable check name.",
                         "propertyNames": {
