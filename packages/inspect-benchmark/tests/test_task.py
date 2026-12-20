@@ -25,5 +25,5 @@ def test_task_loads_jsonl_dataset_with_model_free_solver(tmp_path: Path) -> None
     assert configured.model is None
     assert configured.metadata == {
         "adapter": "opencorvus-task-api",
-        "adapter_schema_version": 1,
+        "adapter_schema_version": 2,
     }

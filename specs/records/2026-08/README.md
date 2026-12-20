@@ -1,5 +1,18 @@
 # August 2026 Records
 
+- [2026-08-16-code-smell-report](2026-08-16-code-smell-report.md)
+- [2026-08-16-code-smell-remediation-plan](2026-08-16-code-smell-remediation-plan.md)
+- [2026-08-17-framework-architecture-design](2026-08-17-framework-architecture-design.md)
+- [2026-08-17-host-design-critique](2026-08-17-host-design-critique.md)
+- [2026-08-17-host-reform-plan](2026-08-17-host-reform-plan.md)
+- [2026-08-17-state-audit](2026-08-17-state-audit.md)
+- [2026-08-18-evolution-gate-audit](2026-08-18-evolution-gate-audit.md)
+- [2026-08-18-algorithm-layer-antipatterns](2026-08-18-algorithm-layer-antipatterns.md)
+- [2026-08-18-algorithm-layer-architecture-antipatterns](2026-08-18-algorithm-layer-architecture-antipatterns.md)
+- [2026-08-18-algorithm-layer-architecture-remediation-plan](2026-08-18-algorithm-layer-architecture-remediation-plan.md)
+- [2026-08-18-algorithm-layer-architecture-antipatterns-round2](2026-08-18-algorithm-layer-architecture-antipatterns-round2.md)
+- [2026-08-18-website-restyle-plan](2026-08-18-website-restyle-plan.md)
+
 - [2026-08-24-character-led-product-video-v8](2026-08-24-character-led-product-video-v8.md)
 - [2026-08-24-minimax-h3-mission-promo-video](2026-08-24-minimax-h3-mission-promo-video.md)
 - [2026-08-24-paper-collage-explainer-v6](2026-08-24-paper-collage-explainer-v6.md)

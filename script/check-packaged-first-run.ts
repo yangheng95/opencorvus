@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
+import { verifyPackagedTask } from "../packages/script/src/packaged-task"
 import { CredentialRedactor } from "../packages/opencorvus/script/real-provider-audit"
 import { latestAuditSnapshotFiles } from "../packages/opencorvus/script/audit-snapshot"
 import fs from "node:fs/promises"
@@ -113,8 +114,13 @@ try {
         assert.deepEqual(stored.metadata, prior.metadata)
       }
       if (realProvider && taskID && taskDirectory) {
-        const board = await request(`/task/${taskID}/board?directory=${encodeURIComponent(taskDirectory)}`, 200)
-        assert.equal(board.task.status, "completed", "Native Task terminality must survive restart")
+        const evidence = await verifyPackagedTask(taskID, taskDirectory, request)
+        assert(evidence, "Native Task must remain inactive and settled after restart")
+        assert.deepEqual(evidence, {
+          settledTurns: result.settledTurns,
+          workers: result.workers,
+          fixtureReads: result.fixtureReads,
+        })
         result.taskRestart = "passed"
       }
       for (const experience of ["work", "chat"]) {
@@ -192,6 +198,7 @@ try {
         taskDirectory = created[0]!.directory
         await fs.writeFile(path.join(taskDirectory, "fixture.txt"), "LOCAL-NATIVE-CHECK: 17\n")
         const accepted = await request(`/task?directory=${encodeURIComponent(taskDirectory)}&init-git=true`, 202, { method: "POST", headers: { "content-type": "application/json", "x-opencorvus-request-id": crypto.randomUUID() }, body: JSON.stringify({ title: "Native worker acceptance", request: "Have the appropriate read-only worker directly inspect the local fixture.txt in this Task directory using the read Tool, then report its exact LOCAL-NATIVE-CHECK value. Do not modify files. Read the real worker result and complete this Task.", productPillar: "code", promptProfile: "base", model, source: "native-real-acceptance" }) })
+        assert(typeof accepted.task_id === "string" && accepted.task_id.length > 0)
         taskID = accepted.task_id
         result.taskID = taskID
         result.taskDirectory = taskDirectory
@@ -225,40 +232,12 @@ try {
           for (;;) {
             if (streamFailure) throw streamFailure
             if ((await audits()).some((entry) => entry.exhausted)) throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
-            const board = await request(`/task/${taskID}/board?directory=${encodeURIComponent(taskDirectory)}`, 200)
-            if (board.task.status === "completed") {
-              const lineages = board.artifacts.filter((artifact: any) => artifact.kind === "dispatch_lineage")
-              assert(lineages.length > 0, "Native Task requires an actual worker dispatch")
-              const workers = []
-              const fixtureReads: Array<{ sessionID: string; messageID: string; toolPartID: string }> = []
-              for (const lineage of lineages) {
-                const settlement = board.artifacts.find((artifact: any) => artifact.kind === "dispatch_settlement" && artifact.payload.dispatch_id === lineage.payload.dispatch_id)
-                assert.equal(settlement?.payload?.outcome?.kind, "terminal_success")
-                const outcome = settlement.payload.outcome
-                const child = await request(`/session/${outcome.session_id}?directory=${encodeURIComponent(taskDirectory)}`, 200)
-                const messages = await request(`/session/${child.id}/message?directory=${encodeURIComponent(child.directory)}`, 200)
-                const final = messages.find((message: any) => message.info.id === outcome.final_message_id)
-                assert(final?.info?.time?.completed && final.info.role === "assistant", "Native worker must have an exact completed final reply")
-                for (const message of messages) {
-                  for (const part of message.parts) {
-                    if (part.type !== "tool" || part.tool !== "read" || part.state.status !== "completed") continue
-                    const file = part.state.input?.filePath
-                    if (typeof file !== "string" || path.resolve(child.directory, file) !== path.join(taskDirectory!, "fixture.txt")) continue
-                    if (typeof part.state.output !== "string" || !/LOCAL-NATIVE-CHECK: 17(?:\r?\n|<|$)/.test(part.state.output)) continue
-                    assert(final.parts.some((part: any) => part.type === "text" && /\b17\b/.test(part.text)), "Reading worker final must report the observed exact fixture value")
-                    fixtureReads.push({ sessionID: child.id, messageID: message.info.id, toolPartID: part.id })
-                  }
-                }
-                workers.push({ sessionID: child.id, dispatchID: lineage.payload.dispatch_id, adapter: lineage.payload.projected_worker_identity.dispatchAdapterID, finalMessageID: outcome.final_message_id })
-              }
-              assert(fixtureReads.length > 0, "Native acceptance requires an actual worker read of the exact fixture and its reported value")
-              assert.equal(await fs.readFile(path.join(taskDirectory!, "fixture.txt"), "utf8"), "LOCAL-NATIVE-CHECK: 17\n")
-              result.fixtureReads = fixtureReads
-              result.workers = workers
+            const evidence = await verifyPackagedTask(taskID!, taskDirectory!, request)
+            if (evidence) {
+              Object.assign(result, evidence)
               result.taskExecution = "passed"
               break
             }
-            if (["failed", "cancelled"].includes(board.task.status)) throw new Error(`Native Task reached ${board.task.status}`)
             if (Date.now() - lastActivity > 180_000) throw new Error("Native Task meaningful inactivity")
             await fs.writeFile(resultPath, JSON.stringify({ ...result, audits: await audits() }, null, 2))
             await sleep(500)

@@ -1,13 +1,13 @@
 # 算法框架层结构反模式审计
 
-> 2026-10-14：MySQL 转换及其全文索引重建路径已按用户要求删除；下文相关条目仅保留历史调查事实，当前范围见 [删除记录](../specs/records/2026-10/2026-10-14-remove-mysql-transfer.md)。
+> 2026-10-14：MySQL 转换及其全文索引重建路径已按用户要求删除；下文相关条目仅保留历史调查事实，当前范围见 [删除记录](../2026-10/2026-10-14-remove-mysql-transfer.md)。
 
-> 系列第六份。前五份：[code-smell-report.md](code-smell-report.md)（全仓坏味道）、[code-smell-remediation-plan.md](code-smell-remediation-plan.md)（整改）、[host-design-critique.md](host-design-critique.md)（Host 过度工程）、[state-audit.md](state-audit.md)（状态面）、[algorithm-layer-antipatterns.md](algorithm-layer-antipatterns.md)（算法层判定数值）。
+> 系列第六份。前五份：[code-smell-report.md](2026-08-16-code-smell-report.md)（全仓坏味道）、[code-smell-remediation-plan.md](2026-08-16-code-smell-remediation-plan.md)（整改）、[host-design-critique.md](2026-08-17-host-design-critique.md)（Host 过度工程）、[state-audit.md](2026-08-17-state-audit.md)（状态面）、[algorithm-layer-antipatterns.md](2026-08-18-algorithm-layer-antipatterns.md)（算法层判定数值）。
 > 生成：2026-08-18。
 >
 > **与第五份严格互补。** 第五份审的是**判定数值对不对**——阈值怎么标定的、置信区间算了用不用、失败方向对不对。本文审的是**同一批代码的结构**：依赖方向、分层纯净度、模块组织、耦合形态、可扩展性、包边界。同一个文件在两份文档里出现时，取的是不同角度的证据。
 >
-> **裁决标准**：[framework-architecture-design.md](framework-architecture-design.md) 第二节十条原则。
+> **裁决标准**：[framework-architecture-design.md](2026-08-17-framework-architecture-design.md) 第二节十条原则。
 >
 > **方法**：5 个子 agent 分区并行调查（依赖方向 / 模块组织 / 耦合接口 / 可扩展性 / 包边界），共 63 条发现，每条附可复现命令与 `文件:行`。本文作者对全部 P0 条目**逐条重读源码复核**，复核结论见下节，其中一条对子 agent 的结论做了修正。
 
@@ -61,9 +61,9 @@
 
 
 > 只读审计，不改源码。范围：`packages/opencorvus/src/{acceptance,verification,fact-check,review,capability,memory,browser-preview,visual-qa,scheduler,expert-squad,orchestrator,decision-log,work-ledger,metrics,usage,intent-analysis,goal-workload-analyst,integrity,work-artifact}`、`util/pixel-stats.ts`、`util/token.ts`、`llm/activity.ts`、`expert-squads/builtin/evolution-lab/lib/**`。
-> 与 [algorithm-layer-antipatterns.md](algorithm-layer-antipatterns.md) 互补：那份审**数值对不对**（阈值标定、统计推断、fail-open/closed）；本篇审**结构**——依赖方向、纯度、算法-宿主耦合方向、层内环。凡是本篇引用到与 ALG 系列相同的文件，取的都是不同角度的证据（import 边、函数边界），不重复其数值结论。
+> 与 [algorithm-layer-antipatterns.md](2026-08-18-algorithm-layer-antipatterns.md) 互补：那份审**数值对不对**（阈值标定、统计推断、fail-open/closed）；本篇审**结构**——依赖方向、纯度、算法-宿主耦合方向、层内环。凡是本篇引用到与 ALG 系列相同的文件，取的都是不同角度的证据（import 边、函数边界），不重复其数值结论。
 > 方法：`tsconfig.json` 用 `@/*` → `./src/*` 别名，故所有 grep 直接按 `from "@/xxx"` 匹配即为包内依赖边，无需额外解析。排除 `*.test.ts`、`node_modules`、`generated/`。
-> 裁决标准：[framework-architecture-design.md](framework-architecture-design.md) 第二节十条原则。
+> 裁决标准：[framework-architecture-design.md](2026-08-17-framework-architecture-design.md) 第二节十条原则。
 
 ---
 
@@ -187,7 +187,7 @@ grep -rn 'from "@/' packages/opencorvus/src/$d --include="*.ts" | grep -v ".test
 ## 维度 B · 模块组织与概念重复
 
 
-> 范围：模块组织与概念重复，**不判定数值/阈值对错**（那是 `docs/algorithm-layer-antipatterns.md` 的范围，凡与其 ALG-01~12 重叠的仅作交叉引用，不重复展开）。
+> 范围：模块组织与概念重复，**不判定数值/阈值对错**（那是 `specs/records/2026-08/2026-08-18-algorithm-layer-antipatterns.md` 的范围，凡与其 ALG-01~12 重叠的仅作交叉引用，不重复展开）。
 > 方法：每条先 grep 定位命中数，再 Read 实现体逐字比对，只记亲自读过确认的结论。
 
 ---
@@ -246,7 +246,7 @@ grep -rn 'from "@/' packages/opencorvus/src/$d --include="*.ts" | grep -v ".test
   - `packages/opencorvus/src/memory/index.ts` `function estimateTokens(text) { return Math.ceil(text.length / 4) }`
   - `packages/opencorvus/src/memory/project-memory-organizer.ts` 同名同体
   - `packages/opencorvus/src/memory/project-memory.ts` 同名同体，另在 :519 有内联的第 4 份 `Math.ceil(payload.length / 4)`
-  - 权威实现：`packages/opencorvus/src/util/token.ts` `Token.estimate`——`CHARS_PER_TOKEN_LATIN=4`、`CHARS_PER_TOKEN_DENSE=1.5`（对 CJK/假名/谚文按密集文字系数折算），这是 `docs/algorithm-layer-antipatterns.md` ALG-04 明确记录"已修复"的那份实现。
+  - 权威实现：`packages/opencorvus/src/util/token.ts` `Token.estimate`——`CHARS_PER_TOKEN_LATIN=4`、`CHARS_PER_TOKEN_DENSE=1.5`（对 CJK/假名/谚文按密集文字系数折算），这是 `specs/records/2026-08/2026-08-18-algorithm-layer-antipatterns.md` ALG-04 明确记录"已修复"的那份实现。
 - **事实**：三份函数体逐字节相同（`Math.ceil(text.length / 4)`），`rg "function estimateTokens" packages/opencorvus/src` 命中 3 处，全部在 `memory/` 目录内，无一 `import { Token } from "@/util/token"`。
 - **违反原则**：第 4 条。ALG-04 花力气把权威估算器修成 CJK 感知的，但这三处（连带内联的第 4 处）的调用者——chunk 切分（`splitChunks`）、prompt token 预算（`usableInputTokens`/`documentTokens`）、文档 token 上限（`DEFAULT_DOCUMENT_TOKEN_LIMIT`）——完全绕过了那次修复，**中文内容在 `memory/` 的 token 记账上仍然被系统性低估约 3 倍**，这正是 ALG-04 描述的同一 bug，只是发生在权威实现之外的三个复制品里。
 - **后果**：`memory/project-memory-organizer.ts` 用它算 `documentTokens`/`documentTokenLimit` 来决定要不要把文档内容塞进 prompt；`memory/index.ts` 用它决定 markdown chunk 何时切分；两者对中文项目记忆都会低估用量，与 ALG-04 修复前的 `session/compaction.ts` 是同一失败模式，只是没被那次修复覆盖到。
@@ -421,8 +421,8 @@ grep -rn 'from "@/' packages/opencorvus/src/$d --include="*.ts" | grep -v ".test
 
 
 > 范围：验收（acceptance）→ 验证（verification）→ 视觉 QA（visual-qa / browser-preview）→ 进化对照实验（evolution-lab）→ 晋升判定，以及 `orchestrator/`、`scheduler/`、`capability/`、`memory/`、`work-artifact/` 的判定入口。
-> 与 [algorithm-layer-antipatterns.md](algorithm-layer-antipatterns.md) 互补：本文件不评价任何数值常数、统计方法、重试分类方向是否合理。与 [host-design-critique.md](host-design-critique.md) 互补：本文件不评价锁/租约/状态机/终态吸收态/WeakMap 侧带状态设计本身，只评它们暴露出的**调用边耦合类型**。
-> 裁决标准：[framework-architecture-design.md 第二节十条原则](framework-architecture-design.md)。
+> 与 [algorithm-layer-antipatterns.md](2026-08-18-algorithm-layer-antipatterns.md) 互补：本文件不评价任何数值常数、统计方法、重试分类方向是否合理。与 [host-design-critique.md](2026-08-17-host-design-critique.md) 互补：本文件不评价锁/租约/状态机/终态吸收态/WeakMap 侧带状态设计本身，只评它们暴露出的**调用边耦合类型**。
+> 裁决标准：[framework-architecture-design.md 第二节十条原则](2026-08-17-framework-architecture-design.md)。
 > 方法：全部条目亲自 Read 源码确认签名与行号；part of the raw evidence was gathered by four parallel sub-audits (acceptance/verification/browser-preview、evolution-lab/work-artifact、orchestrator、scheduler/capability/memory)，其中数条被本文作者独立复现（见各条「复核」标记）。命令均可在仓库根 `/d/myhexin-local/opencorvus` 重跑。
 
 **总计 28 条发现。** P0（判定链路会实际报错/规则永久不可达/安全不变式无代码执行）6 条，P1（控制/内容/时序耦合，判定结果可被静默扭曲）16 条，P2（死接口/浅模块宽接口/接口卫生）6 条。
@@ -898,7 +898,7 @@ grep -rn 'from "@/' packages/opencorvus/src/$d --include="*.ts" | grep -v ".test
 ## 维度 D · 可扩展性与开闭原则
 
 
-> 只读审计，未修改任何源码。范围：判定单元的可扩展性——新增一个 scorer / 检查项 / 匹配策略 / 阈值来源，需要改几处核心代码。与 `docs/algorithm-layer-antipatterns.md`（判定数值对不对）互补，不重叠。
+> 只读审计，未修改任何源码。范围：判定单元的可扩展性——新增一个 scorer / 检查项 / 匹配策略 / 阈值来源，需要改几处核心代码。与 `specs/records/2026-08/2026-08-18-algorithm-layer-antipatterns.md`（判定数值对不对）互补，不重叠。
 > 仓库：`D:\myhexin-local\opencorvus`，分支 `v0.0.46beta`。生成：2026-08-18。
 
 ---
@@ -1223,7 +1223,7 @@ evolution-lab 与 acceptance 两条判定链共享同一个结构病：**判定�
 ## 维度 E · 包边界与算法所有权
 
 
-审计范围：`expert-squads/builtin/evolution-lab/**`、`packages/opencorvus/src/expert-squad/**`、`packages/opencorvus/generated/expert-squad-payload.ts`、`packages/plugin/src/**`（evolution 相关）、`packages/opencorvus/src/tool/artifact-catalog.ts`。工作区当前内容（含未提交改动），非 HEAD。与 `docs/algorithm-layer-antipatterns.md` 互补，不重复其 ALG-03/ALG-08/ALG-11 已点名的数值判据问题；本文只审包边界与所有权。
+审计范围：`expert-squads/builtin/evolution-lab/**`、`packages/opencorvus/src/expert-squad/**`、`packages/opencorvus/generated/expert-squad-payload.ts`、`packages/plugin/src/**`（evolution 相关）、`packages/opencorvus/src/tool/artifact-catalog.ts`。工作区当前内容（含未提交改动），非 HEAD。与 `specs/records/2026-08/2026-08-18-algorithm-layer-antipatterns.md` 互补，不重复其 ALG-03/ALG-08/ALG-11 已点名的数值判据问题；本文只审包边界与所有权。
 
 ---
 

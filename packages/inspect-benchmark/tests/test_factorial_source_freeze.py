@@ -143,3 +143,50 @@ async def test_mission_cleanup_preserves_settled_outcomes_and_aborts_pending(
         ],
         "active_after_cleanup": [],
     }
+
+
+@pytest.mark.asyncio
+async def test_task_cleanup_requests_cancellation_and_confirms_inactivity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    episode = Episode(
+        arm="TS",
+        block=Block(1, "case", 1, ("TS", "TE", "MS", "ME")),
+        directory=tmp_path / "block-01" / "TS",
+        source=tmp_path,
+        url="http://host.test",
+    )
+    directory = str(episode.directory / "projects" / "attempt-1")
+    owned = {"directory": directory, "source": "inspect-ai"}
+    polls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal polls
+        if request.method == "GET" and request.url.path == "/global/tasks":
+            polls += 1
+            status = "running" if polls == 1 else "inactive"
+            return httpx.Response(200, json={
+                "tasks": [
+                    {"task": {**owned, "id": "busy", "status": status}},
+                    {"task": {**owned, "id": "quiet", "status": "inactive"}},
+                    {"task": {**owned, "id": "other", "directory": str(tmp_path),
+                              "status": "running"}},
+                ],
+            })
+        assert request.method == "POST"
+        assert request.url.path == "/task/busy/cancel"
+        assert request.url.params["directory"] == directory
+        return httpx.Response(200, json={"status": "stopped"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "script.run_factorial_trials.httpx.AsyncClient",
+        lambda **kwargs: client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    receipt = await settle_owned_activity(episode)
+    assert polls == 2
+    assert receipt["owned_actions"] == [
+        {"task_id": "busy", "state": "cancel_requested", "http_status": 200,
+         "request_id": "trial:1:TS:cleanup"},
+        {"task_id": "quiet", "state": "inactive"},
+    ]

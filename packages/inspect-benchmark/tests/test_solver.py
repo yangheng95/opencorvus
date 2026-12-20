@@ -35,13 +35,13 @@ async def test_solver_projects_terminal_result_into_inspect_state(
                 project_id="project-1",
                 directory="D:/bench",
                 request_id=kwargs["request_id"],
-                lifecycle_status="completed",
-                terminal_reason="completed",
-                error=None,
+                outcome="answered",
+                session_id="session-orchestrator",
+                input_message_id="input-1",
+                execution_event_id="event-1",
                 completion="final accepted answer",
                 completion_message_id="message-1",
-                completion_decision_artifact={"artifact_id": "artifact-1"},
-                accepted_delivery_slice_revision_ids=("goal-1",),
+                artifacts=(),
                 package_revision_binding={"manifest_id": "builtin/base@1"},
             )
 

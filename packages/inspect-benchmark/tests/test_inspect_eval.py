@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +12,9 @@ from opencorvus_inspect.adapter import TaskResult
 from opencorvus_inspect.task import opencorvus_benchmark
 
 
+@pytest.mark.parametrize("outcome", ["answered", "cancelled", "infrastructure_failure"])
 def test_inspect_eval_records_task_score_and_trace_metadata(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
 ) -> None:
     class Client:
         def __init__(self, _config: object) -> None:
@@ -30,13 +32,15 @@ def test_inspect_eval_records_task_score_and_trace_metadata(
                 project_id="project-inspect-eval",
                 directory="D:/bench",
                 request_id=kwargs["request_id"],
-                lifecycle_status="completed",
-                terminal_reason="completed",
-                error=None,
-                completion="OPENCORVUS_INSPECT_OK",
-                completion_message_id="message-inspect-eval",
-                completion_decision_artifact={"artifact_id": "artifact-inspect-eval"},
-                accepted_delivery_slice_revision_ids=("goal-inspect-eval",),
+                outcome=outcome,
+                stop_event_id="stop" if outcome == "cancelled" else None,
+                failure_reason="execution_error" if outcome == "infrastructure_failure" else None,
+                session_id="session-orchestrator",
+                input_message_id="input-1",
+                execution_event_id="event-1",
+                completion="OPENCORVUS_INSPECT_OK" if outcome == "answered" else "",
+                completion_message_id="message-inspect-eval" if outcome == "answered" else None,
+                artifacts=(),
                 package_revision_binding={"manifest_id": "builtin/base@1"},
             )
 
@@ -71,8 +75,12 @@ def test_inspect_eval_records_task_score_and_trace_metadata(
     assert log.status == "success"
     assert log.samples is not None and len(log.samples) == 1
     sample = log.samples[0]
-    assert sample.output.completion == "OPENCORVUS_INSPECT_OK"
     assert sample.metadata["opencorvus_result"]["task_id"] == "task-inspect-eval"
     assert sample.scores is not None
-    assert sample.scores["task_completed"].value == "C"
-    assert sample.scores["includes"].value == "C"
+    if outcome == "answered":
+        assert sample.output.completion == "OPENCORVUS_INSPECT_OK"
+        assert sample.scores["task_completed"].value == "C"
+        assert sample.scores["includes"].value == "C"
+    else:
+        assert math.isnan(sample.scores["task_completed"].value)
+        assert math.isnan(sample.scores["includes"].value)

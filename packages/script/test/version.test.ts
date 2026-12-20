@@ -1,5 +1,23 @@
 import { describe, expect, test } from "bun:test"
-import { computeNextVersion, isPreviewVersion, normalizeScriptVersion } from "../src/version"
+import { computeNextVersion, isPreviewVersion, normalizeScriptVersion, parseReleaseFlag, previewVersion } from "../src/version"
+
+test("OPENCORVUS_RELEASE selects the release matrix only for explicit true values", () => {
+  expect([undefined, "", " false ", "0", "True", "1"].map(parseReleaseFlag))
+    .toEqual([false, false, false, false, true, true])
+  expect(() => parseReleaseFlag("maybe")).toThrow("OPENCORVUS_RELEASE must be true, false, 1 or 0")
+})
+
+test("branch previews round-trip through the script version parser", () => {
+  const at = new Date("2026-12-20T09:30:00Z")
+  const previews = ["feature/foo_bar", "123/release..x", "", "main"].map((name) => previewVersion(name, at))
+  expect(previews).toEqual([
+    "0.0.0-feature-foo-bar-202612200930",
+    "0.0.0-dev-123-release-x-202612200930",
+    "0.0.0-dev-202612200930",
+    "0.0.0-main-202612200930",
+  ])
+  expect(previews.map(normalizeScriptVersion)).toEqual(previews)
+})
 
 /**
  * audit-2026-04-29 W2-V20. Lock the strict-semver guard so a future

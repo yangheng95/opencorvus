@@ -1,5 +1,27 @@
 import { normalizeReleaseVersion } from "../../../script/release-version"
 
+export function parseReleaseFlag(input?: string): boolean {
+  switch (input?.trim().toLowerCase()) {
+    case "true":
+    case "1":
+      return true
+    case undefined:
+    case "":
+    case "false":
+    case "0":
+      return false
+    default:
+      throw new Error("OPENCORVUS_RELEASE must be true, false, 1 or 0")
+  }
+}
+
+export function previewVersion(channel: string, now = new Date()): string {
+  const slug = channel.replace(/[^a-zA-Z0-9-]+/g, "-").replace(/^-+|-+$/g, "")
+  const prefix = !slug ? "dev" : /^[a-zA-Z]/.test(slug) ? slug : `dev-${slug}`
+  const timestamp = now.toISOString().slice(0, 16).replace(/[-:T]/g, "")
+  return `0.0.0-${prefix}-${timestamp}`
+}
+
 // Only the reserved 0.0.0-<channel> namespace permits development builds.
 export function isPreviewVersion(version: string) {
   return version !== "0.0.0-beta" && /^0\.0\.0-[a-zA-Z][0-9a-zA-Z-]*(?:\.[0-9A-Za-z-]+)*$/.test(version)

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 
 from inspect_ai.scorer import Scorer, accuracy, scorer, stderr
 
+from ..scorer import score_answer
 from .definition import BenchmarkDefinition, BenchmarkScorerFactory
 from .judge import Judge
 
@@ -57,13 +58,16 @@ def build_benchmark_scorer(
 
 
 @scorer(metrics=[accuracy(), stderr()])
-def benchmark_quality(benchmark: str, judge_model: str | None = None) -> Scorer:
+def benchmark_quality(
+    benchmark: str, judge_model: str | None = None, require_task_answer: bool = False
+) -> Scorer:
     """Resolve one versioned benchmark and run its registered quality scorer."""
 
     from .catalog import BENCHMARKS
 
     definition = BENCHMARKS.resolve(benchmark)
-    return build_benchmark_scorer(definition, judge_model=judge_model)
+    quality = build_benchmark_scorer(definition, judge_model=judge_model)
+    return score_answer(quality) if require_task_answer else quality
 
 
 __all__ = [

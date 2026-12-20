@@ -1,6 +1,6 @@
 /* OpenCorvus public site primitives.
  *
- * Depends on tokens.css. Calibration basis: docs/website-restyle-plan.md §2.2, §2.3, §8 期 2.
+ * Depends on tokens.css. Calibration basis: specs/records/2026-08/2026-08-18-website-restyle-plan.md §2.2, §2.3, §8 期 2.
  *
  * House rules, enforced by review and (from 期 9) by lint:
  *   - No bare spacing or radius values. Use var(--oc-space-*) / var(--oc-radius-*).

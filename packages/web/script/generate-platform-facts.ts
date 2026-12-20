@@ -24,7 +24,7 @@ import { GLOBAL_TOOL_IDS } from "../../opencorvus/src/tool/tool-id-catalog"
  *   count of working channels).
  * - Tools are the global built-in IDs declared by the current owning catalog.
  *
- * @see docs/website-restyle-plan.md 数字出处标记 — every published number carries its provenance.
+ * @see specs/records/2026-08/2026-08-18-website-restyle-plan.md 数字出处标记 — every published number carries its provenance.
  */
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")

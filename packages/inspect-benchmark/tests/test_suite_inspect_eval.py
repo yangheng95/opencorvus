@@ -31,13 +31,13 @@ class DeterministicClient:
             project_id="project-suite-eval",
             directory="D:/bench",
             request_id=kwargs["request_id"],
-            lifecycle_status="completed",
-            terminal_reason="completed",
-            error=None,
+            outcome="answered",
+            session_id="session-orchestrator",
+            input_message_id="input-1",
+            execution_event_id="event-1",
             completion="The named item",
             completion_message_id="message-suite-eval",
-            completion_decision_artifact={"artifact_id": "artifact-suite-eval"},
-            accepted_delivery_slice_revision_ids=("goal-suite-eval",),
+            artifacts=(),
             package_revision_binding={"manifest_id": "builtin/base@1"},
         )
 

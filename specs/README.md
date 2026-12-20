@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 命令行界面（CLI）二轮深度缺口挖掘与全面对齐 SOTA 实施方案（Milestone 4 / Waves M4-1～M4-4）](records/2026-12/2026-12-20-sota-cli-gap-closure-m4.md)
 - [本地认证与模型发现通知迁移至左下角悬浮气泡方案](records/2026-12/2026-12-20-bottom-left-discovery-bubble-notification.md)
 - [OpenCorvus 第五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 22–27）](records/2026-12/2026-12-20-round5-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 16–21）](records/2026-12/2026-12-20-round4-systemic-coherence-audit-and-consolidation.md)
@@ -3170,6 +3171,19 @@
 - [Primitive-first frosted workspace implementation](records/2026-09/2026-09-21-primitive-ui-implementation.md)
 
 - [Codex-aligned UI review and design proposal](records/2026-09/2026-09-21-codex-aligned-ui-design.md)
+
+- [2026-08-16-code-smell-report](records/2026-08/2026-08-16-code-smell-report.md)
+- [2026-08-16-code-smell-remediation-plan](records/2026-08/2026-08-16-code-smell-remediation-plan.md)
+- [2026-08-17-framework-architecture-design](records/2026-08/2026-08-17-framework-architecture-design.md)
+- [2026-08-17-host-design-critique](records/2026-08/2026-08-17-host-design-critique.md)
+- [2026-08-17-host-reform-plan](records/2026-08/2026-08-17-host-reform-plan.md)
+- [2026-08-17-state-audit](records/2026-08/2026-08-17-state-audit.md)
+- [2026-08-18-evolution-gate-audit](records/2026-08/2026-08-18-evolution-gate-audit.md)
+- [2026-08-18-algorithm-layer-antipatterns](records/2026-08/2026-08-18-algorithm-layer-antipatterns.md)
+- [2026-08-18-algorithm-layer-architecture-antipatterns](records/2026-08/2026-08-18-algorithm-layer-architecture-antipatterns.md)
+- [2026-08-18-algorithm-layer-architecture-remediation-plan](records/2026-08/2026-08-18-algorithm-layer-architecture-remediation-plan.md)
+- [2026-08-18-algorithm-layer-architecture-antipatterns-round2](records/2026-08/2026-08-18-algorithm-layer-architecture-antipatterns-round2.md)
+- [2026-08-18-website-restyle-plan](records/2026-08/2026-08-18-website-restyle-plan.md)
 
 - [2026-08-24-character-led-product-video-v8](records/2026-08/2026-08-24-character-led-product-video-v8.md)
 - [2026-08-24-minimax-h3-mission-promo-video](records/2026-08/2026-08-24-minimax-h3-mission-promo-video.md)

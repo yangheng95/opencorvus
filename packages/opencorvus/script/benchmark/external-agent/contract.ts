@@ -537,7 +537,7 @@ export function automationBenchHarnessRequest(prompt: unknown): string {
     "A projected worker that calls the benchmark client must load this Skill. Mission and a child Task Orchestrator must not search for, activate, load, or inspect it merely to confirm or pass through the directive. When a coordination or acceptance decision materially depends on client-contract content absent from visible evidence, that coordinator may load the exact named Skill directly without capability discovery.",
     "Use the child-Task authority block at the end of this Message to preserve the benchmark operations, constraints and client Skill directive in every applicable assignment. You may paraphrase and organize each Task request for its assigned scope; preserve exact source values when required by the operation.",
     "The SYSTEM/USER block defines the benchmark outcome. Mission must assign every requested effect across the complete child-Task set. For panel_create_task.request it may author a clear assignment while preserving the intended outcome and constraints. Distinguish implementation guidance from additional user requirements or permissions. Title, selected Squad, structured Artifact authorities, dependencies, and accepted Delivery Slices carry allocation. The full block remains authority context and does not make one child duplicate effects explicitly assigned to a sibling Task.",
-    "Reconcile a terminal child through the public Mission contract. Read its current Completion Decision first, then deduplicate the exact Orchestrator identity with every named session_message identity, split only a unique set larger than eight into consecutive bounded `panel_read_task_message.messages` batches, and continue only from returned `next_messages` while `complete=false`; judge the returned real Orchestrator and workflow-verifier agent texts first. An earlier planning Artifact's stage-local statement that execution had not happened cannot establish a present omission when later concrete execution and verification evidence resolves that statement. Persistent user constraints, authoritative source facts, and contradictions not resolved by later concrete evidence still require independent judgment; recency alone does not make a participant claim true. Judge the business result through the semantics and observable fields of the actual API; independent verification does not require a second API projection for every fact. A current authoritative operational record with concrete rules for the exact action is applicable guidance regardless of its title. Compare final-state rules with the final destination; process, approval, historical, referenced-policy, incomplete-coverage, and conflicting-authority rules require their own applicable evidence. Do not require the destination to echo an already covered source policy or invent a separately titled policy requirement. Resume only for a new evidence-backed acceptance gap derived from the original request and completely read canonical evidence, with a newly available source or authorized supported correction that can change the unmet business result. A child omission does not prevent Mission from identifying such a gap; a product API that lacks a separate proof field and already exhausted discovery are truthful limitations rather than reasons to repeat work.",
+    "Reconcile a settled child through the public Mission contract. Use panel_query_task to inspect its current Task observation and deduplicate the exact Orchestrator Message identity with every named session_message identity, split only a unique set larger than eight into consecutive bounded `panel_read_task_message.messages` batches, and continue only from returned `next_messages` while `complete=false`; judge the returned real Orchestrator and workflow-verifier agent texts first. An earlier planning Artifact's stage-local statement that execution had not happened cannot establish a present omission when later concrete execution and verification evidence resolves that statement. Persistent user constraints, authoritative source facts, and contradictions not resolved by later concrete evidence still require independent judgment; recency alone does not make a participant claim true. Judge the business result through the semantics and observable fields of the actual API; independent verification does not require a second API projection for every fact. A current authoritative operational record with concrete rules for the exact action is applicable guidance regardless of its title. Compare final-state rules with the final destination; process, approval, historical, referenced-policy, incomplete-coverage, and conflicting-authority rules require their own applicable evidence. Do not require the destination to echo an already covered source policy or invent a separately titled policy requirement. Resume only for a new evidence-backed acceptance gap derived from the original request and completely read canonical evidence, with a newly available source or authorized supported correction that can change the unmet business result. A child omission does not prevent Mission from identifying such a gap; a product API that lacks a separate proof field and already exhausted discovery are truthful limitations rather than reasons to repeat work.",
     "Do not ask the operator a question, do not modify product files, and do not replace benchmark operations with a prose report.",
     "OpenCorvus is the evaluated multi-Agent harness. Tool, model, Agent, retry, and concurrent call counts are measured without a stock single-model turn budget.",
     childTaskAuthority,
@@ -1153,20 +1153,36 @@ export function auditMissionEvidenceCollections(input: {
   }
 }
 
-export function auditTaskOutcome(lifecycleStatus: unknown, transcript: TranscriptMessage[]) {
-  let explicitFailTask = false
+/** Workflow choices belong to individual dispatches. A Task can use more than one. */
+export function missionWorkflowEvidence(tasks: Array<{ task_id: string; board: Record<string, any> }>) {
+  const workflowBindings = tasks.flatMap(({ task_id, board }) =>
+    board.artifacts
+      .filter((artifact: any) => artifact.kind === "dispatch_lineage")
+      .map((artifact: any) => {
+        const { dispatch_id, workflow_binding } = artifact.payload
+        if (artifact.taskID !== task_id || !dispatch_id || !workflow_binding) {
+          throw new Error(`Incomplete dispatch workflow evidence for Task ${task_id}`)
+        }
+        return { task_id, dispatch_id, workflow_binding }
+      }),
+  )
+  const selectedWorkflowIDs = workflowBindings.map(({ task_id, dispatch_id, workflow_binding }) => ({
+    task_id,
+    dispatch_id,
+    workflow_id: workflow_binding.kind === "virtual_workflow" ? workflow_binding.workflow_id : null,
+  }))
+  return { workflowBindings, selectedWorkflowIDs }
+}
+
+export function auditTaskOutcome(
+  lifecycleStatus: unknown,
+  transcript: TranscriptMessage[],
+  execution?: Record<string, any>,
+) {
   const infrastructureFailures: Array<{ operation: string | null; message: string | null }> = []
   for (const message of transcript) {
     for (const part of message.parts ?? []) {
       const state = part.state && typeof part.state === "object" ? part.state : undefined
-      if (
-        part.type === "tool" &&
-        part.tool === "manage_task" &&
-        state?.status === "completed" &&
-        state.input?.action === "fail_task"
-      ) {
-        explicitFailTask = true
-      }
       const raw = state?.output
       let output: any = raw
       if (typeof raw === "string") {
@@ -1182,12 +1198,18 @@ export function auditTaskOutcome(lifecycleStatus: unknown, transcript: Transcrip
       }
     }
   }
-  const naturalSettled = lifecycleStatus === "inactive" && infrastructureFailures.length === 0
+  const settlement = execution && executionSettlement(execution)
+  const failures = settlement?.execution_failures ?? []
+  const naturalSettled =
+    lifecycleStatus === "inactive" &&
+    !infrastructureFailures.length &&
+    !failures.length &&
+    (!settlement || (settlement.occurrence_count > 0 && !settlement.unsettled_occurrences.length))
   return {
     passed: naturalSettled,
     scored_terminal: naturalSettled,
     lifecycle_status: lifecycleStatus,
-    explicit_fail_task: explicitFailTask,
+    execution_failures: failures,
     infrastructure_failures: infrastructureFailures,
     outcome: naturalSettled ? "completed" : "invalid_terminal",
   }
@@ -1322,17 +1344,25 @@ export function auditTaskInfrastructureIncidents(input: { snapshot?: unknown; bo
   }
 }
 
-export function auditTerminalQuiescence(board: any) {
-  const lifecycleStatus = String(board?.task?.status ?? "")
-  const terminal = lifecycleStatus === "inactive"
-  const occurrences = Array.isArray(board?.executionProjection?.occurrences)
-    ? board.executionProjection.occurrences
-    : []
-  const unsettled = occurrences.flatMap((occurrence: any, index: number) => {
+function executionSettlement(projection: Record<string, any>) {
+  const occurrences = Array.isArray(projection.occurrences) ? projection.occurrences : []
+  const stop = projection.stopBoundaries?.at(-1)
+  const current = occurrences.filter((row: any) =>
+    !stop || (row.preparedAt ?? row.events?.[0]?.emittedAt) > stop.settledAt,
+  )
+  const failures: Array<{ session_id: string; input_message_id: string; reason: string }> = []
+  const unsettled = current.flatMap((occurrence: any, index: number) => {
     const events = Array.isArray(occurrence?.events) ? occurrence.events : []
     const last = events.at(-1)
     const lastStatus = last?.status?.type
     const agent = typeof occurrence?.agent === "string" ? occurrence.agent : null
+    if (lastStatus === "terminal" && ["aborted", "error"].includes(last.status.reason)) {
+      failures.push({
+        session_id: occurrence.sessionID,
+        input_message_id: occurrence.inputMessageID,
+        reason: last.status.reason,
+      })
+    }
     if (lastStatus === "terminal" || (agent === "orchestrator" && lastStatus === "idle")) return []
     return [
       {
@@ -1344,10 +1374,21 @@ export function auditTerminalQuiescence(board: any) {
     ]
   })
   return {
-    passed: terminal && unsettled.length === 0,
-    lifecycle_status: lifecycleStatus || null,
-    occurrence_count: occurrences.length,
+    occurrence_count: current.length,
     unsettled_occurrences: unsettled,
+    execution_failures: failures,
+    stopped: Boolean(stop && !current.length),
+  }
+}
+
+export function auditTerminalQuiescence(board: any) {
+  const status = board.task.status
+  const settlement = executionSettlement(board.executionProjection)
+  return {
+    passed: status === "inactive" && !board.task.cancellation &&
+      !settlement.unsettled_occurrences.length && settlement.occurrence_count > 0,
+    lifecycle_status: status,
+    ...settlement,
   }
 }
 
@@ -1359,14 +1400,17 @@ export function auditMissionOutcome(input: {
 }) {
   const statusTasks = Array.isArray(input.missionStatus?.tasks) ? input.missionStatus.tasks : []
   const recordTasks = Array.isArray(input.missionRecord?.tasks) ? input.missionRecord.tasks : []
-  const statusByID = new Map(statusTasks.map((task: any) => [String(task.taskID), task]))
+  const statusByID = new Map<string, any>(statusTasks.map((task: any) => [String(task.taskID), task]))
   const recordIDs = recordTasks.map((task: any) => String(task.id)).sort()
   const statusIDs = statusTasks.map((task: any) => String(task.taskID)).sort()
   const transcriptIDs = input.taskTranscripts.map((task) => task.task_id).sort()
-  const childTasks = input.taskTranscripts.map((task) => ({
-    task_id: task.task_id,
-    ...auditTaskOutcome(task.lifecycle_status, task.transcript),
-  }))
+  const childTasks = input.taskTranscripts.map((task) => {
+    const status = statusByID.get(task.task_id)
+    return {
+      task_id: task.task_id,
+      ...auditTaskOutcome(task.lifecycle_status, task.transcript, status?.executionProjection),
+    }
+  })
   const missionInactive = input.missionStatus?.status === "inactive" && input.missionRecord?.interruptible === false
   const exactTaskSet =
     JSON.stringify(recordIDs) === JSON.stringify(statusIDs) &&
@@ -2603,19 +2647,28 @@ export function benchmarkActivitySignature(input: {
     .createHash("sha256")
     .update(
       JSON.stringify({
-        task: {
-          id: input.board.task?.id,
-          status: input.board.task?.status,
-          activityStatus: input.board.task?.activityStatus ?? input.board.task?.status,
-        },
-        progress: (input.board.progress ?? []).map?.((item: any) => [
-          item.id,
-          item.kind,
-          item.status,
-          item.time?.created,
-          item.time?.completed,
-        ]),
-        artifactRevisions: (input.board.artifacts ?? []).map((item: any) => [item.id, item.revision, item.kind]),
+        tasks: (input.board.tasks ?? [])
+          .map(({ task_id, board }: { task_id: string; board: Record<string, any> }) => {
+            if (board.task.id !== task_id) throw new Error(`Mission Task identity mismatch: ${task_id}`)
+            return {
+              id: task_id,
+              status: board.task.status,
+              cancellation: board.task.cancellation,
+              occurrences: board.executionProjection.occurrences.map((turn: any) => [
+                turn.sessionID, turn.inputMessageID, turn.preparedAt, turn.latest,
+              ]),
+              stops: board.executionProjection.stopBoundaries,
+              progress: board.goals.map((goal: any) => [
+                goal.goalID, goal.deliverySliceRevisionID, goal.revision, goal.activity,
+                goal.reviewAssociations, goal.acceptance, goal.contribution,
+              ]),
+              requirements: board.requirements,
+              artifacts: board.artifacts.map((artifact: any) => [
+                artifact.id, artifact.kind, artifact.locator.catalog_revision,
+              ]),
+            }
+          })
+          .sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)),
         messages,
         trace: input.trace.map((event) => [event.ts, event.kind, event.sessionID, event.agentName]),
         benchmarkEventCount: input.benchmarkEventCount,

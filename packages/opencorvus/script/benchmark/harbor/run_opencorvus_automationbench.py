@@ -404,6 +404,18 @@ def start_execution(instruction: str) -> tuple[str, str]:
     raise ValueError(f"Unsupported entrypoint: {ENTRYPOINT}")
 
 
+def current_stop_boundary(projection: dict[str, Any]) -> dict[str, Any] | None:
+    stops = projection["stopBoundaries"]
+    if not stops:
+        return None
+    stop = stops[-1]
+    for turn in projection["occurrences"]:
+        started = turn.get("preparedAt") or turn["events"][0]["emittedAt"]
+        if started > stop["settledAt"]:
+            return None
+    return stop
+
+
 def cancel_admitted_execution() -> dict[str, Any]:
     """Use the real admission receipt and public APIs for this owned execution only."""
     receipt = LOGS / ("mission-wake-response.json" if ENTRYPOINT == "mission" else "task-create-response.json")
@@ -422,7 +434,9 @@ def cancel_admitted_execution() -> dict[str, Any]:
         actions.append(action)
         try:
             value = request_json(route, method=method, body=body if method == "POST" else None, timeout=30)
-            action.update(status="acknowledged", response=value)
+            action.update(status="acknowledged")
+            if not route.endswith("/board"):
+                action["response"] = value
             return value
         except Exception as error:
             action.update(status="error", error_type=type(error).__name__, message=str(error))
@@ -439,11 +453,30 @@ def cancel_admitted_execution() -> dict[str, Any]:
     else:
         task_ids = [root_id]
     for task_id in task_ids:
-        task = call(f"/task/{task_id}")
-        if task and task.get("status") in {"completed", "failed", "cancelled"}:
-            actions.append({"task_id": task_id, "status": "already_terminal", "native_status": task["status"]})
-        else:
+        board = call(f"/task/{task_id}/board")
+        if board is None:
+            continue
+        task = board["task"]
+        projection = board["executionProjection"]
+        if task["id"] != task_id or projection["taskID"] != task_id:
+            raise RuntimeError(f"Cleanup Task identity mismatch: {task_id}")
+        cancellation = task.get("cancellation") or {}
+        if task["status"] == "inactive":
+            stop = current_stop_boundary(projection)
+            actions.append({
+                "task_id": task_id,
+                "status": "already_stopped" if stop else "already_inactive",
+                "stop_boundary": stop,
+            })
+        elif cancellation.get("status") == "cancelling":
+            actions.append({
+                "task_id": task_id, "status": "stop_requested",
+                "request_event_id": cancellation["requestEventID"],
+            })
+        elif task["status"] == "running":
             call(f"/task/{task_id}/cancel", method="POST")
+        else:
+            raise RuntimeError(f"Unknown Task activity for {task_id}")
     result["request_status"] = "acknowledged" if all(row["status"] != "error" for row in actions) else "incomplete"
     return result
 
@@ -738,7 +771,7 @@ def durable_settlement(task_ids: list[str]) -> dict[str, Any]:
 def task_evidence(task_id: str) -> dict[str, Any]:
     return {
         "task_id": task_id,
-        "board": request_json(f"/task/{task_id}/board?sync=0"),
+        "board": request_json(f"/task/{task_id}/board"),
         "transcript": request_json(f"/task/{task_id}/transcript"),
         "trace": request_json(f"/task/{task_id}/trace"),
         "interactions": request_json(f"/task/{task_id}/interactions"),
@@ -820,10 +853,12 @@ def activity_signature(observation: dict[str, Any]) -> str:
 def natural_terminal(observation: dict[str, Any]) -> bool:
     if observation["durable_settlement"].get("passed") is not True:
         return False
+    for task in observation["tasks"]:
+        board = task["board"]
+        if board["task"]["status"] != "inactive" or current_stop_boundary(board["executionProjection"]):
+            return False
     if observation["entrypoint"] == "task":
-        return bool(observation["tasks"]) and all(
-            task["board"]["task"]["status"] == "inactive" for task in observation["tasks"]
-        )
+        return bool(observation["tasks"])
     record = observation["mission_record"]
     return bool(
         (record.get("outcome") or {}).get("kind") in {"accepted", "blocked"}

@@ -1,6 +1,6 @@
 # 公开站收敛改版方案
 
-> 历史方案。文中样式断言测试和截图基线流程已按当前 AGENTS.md 第四节移除，现以真实页面交互和人工视觉复核验收。迁移记录见 [网站 PoC 论文发布](../specs/records/2026-09/2026-09-11-website-poc-paper.md)。保留旧记录描述当时过程，不作为当前运行指令。
+> 历史方案。文中样式断言测试和截图基线流程已按当前 AGENTS.md 第四节移除，现以真实页面交互和人工视觉复核验收。迁移记录见 [网站 PoC 论文发布](../2026-09/2026-09-11-website-poc-paper.md)。保留旧记录描述当时过程，不作为当前运行指令。
 
 日期：2026-08-18。取代 2026-08-17 的 B 档多页方案。
 最终形态：**一个落地页 + 一个专家团市场页（含 SSR 详情）**，公开站从 8 个 surface 收敛到 2 个。
@@ -204,7 +204,7 @@ radius 6 / brand 4 / font 4 / static 3 / effect 2 / other 1`【测】。五组�
 不动的非页面路由：`api/registry/v1/**`（3）、`api/site/v1/visitors/**`（2）、
 `health/live`、`health/ready`、`[...slug].md.ts`。
 
-样式现状：[public-site.css](../packages/web/src/styles/public-site.css) 2103 行【测】，
+样式现状：[public-site.css](../../../packages/web/src/styles/public-site.css) 2103 行【测】，
 顶层类选择器 99 个【测】（`^\.[a-zA-Z0-9_-]+` 去重，**漏复合选择器，方向对不精确**），
 4 个宽度断点 + 1 个 `prefers-reduced-motion`【测】，**零处深色模式**【测】。
 
@@ -223,7 +223,7 @@ radius 6 / brand 4 / font 4 / static 3 / effect 2 / other 1`【测】。五组�
 有利条件：
 
 - 内容层已隔离：双语同构的落地页文案模块 + `src/i18n/`（当时是 `content/landing.ts`；期 0–8 落地后改由
-  [`landing-copy.ts`](../packages/web/src/content/landing-copy.ts) 承担，旧模块已于 2026-08-19 删除）
+  [`landing-copy.ts`](../../../packages/web/src/content/landing-copy.ts) 承担，旧模块已于 2026-08-19 删除）
 - `src/assets/lander/` 已有 20+ 张产品截图与概念 GIF，参考站截图位**现成有料填**
 - 已用 `@fontsource/ibm-plex-mono` 自托管字体，加字体通路现成
 - `PublicSiteLayout` 已有 `data-*` + inline script 的偏好机制，主题切换可挂同一处

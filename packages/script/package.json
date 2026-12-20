@@ -2,6 +2,9 @@
   "$schema": "https://json.schemastore.org/package",
   "name": "@opencorvus-ai/script",
   "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "devDependencies": {
     "@types/bun": "catalog:"
   },

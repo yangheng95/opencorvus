@@ -1,10 +1,10 @@
 # Host 拨乱反正方案
 
-日期：2026-08-17。校准依据：[host-design-critique.md](host-design-critique.md) 与正式规格
-[`2026-08-17-minimal-host-reform-plan-calibration.md`](../specs/records/2026-08/2026-08-17-minimal-host-reform-plan-calibration.md)。
+日期：2026-08-17。校准依据：[host-design-critique.md](2026-08-17-host-design-critique.md) 与正式规格
+[`2026-08-17-minimal-host-reform-plan-calibration.md`](2026-08-17-minimal-host-reform-plan-calibration.md)。
 
 状态：**校准说明稿，非正式 authority**。唯一正式计划是
-[`2026-08-17-minimal-host-reform-plan-calibration.md`](../specs/records/2026-08/2026-08-17-minimal-host-reform-plan-calibration.md)。
+[`2026-08-17-minimal-host-reform-plan-calibration.md`](2026-08-17-minimal-host-reform-plan-calibration.md)。
 本说明稿展开其设计理由和阶段语义；两者冲突时以 `specs` 为准。每个实现切片另在 `specs/records/**`
 记录 Recall，并同步替换相关 `specs/current/architecture/**`，不让 `docs` 成为运行时事实源。
 
@@ -190,7 +190,7 @@ completed/failed 描述一个 execution occurrence 的历史结算，不描述�
 3. 普通用户或真实外部事件如何离开它？
 4. 它属于哪个精确 occurrence，还是错误地冻结了整个 Task/Project？
 
-没有第 1 项且不保护第 2 项的机制删除；没有第 3 项的驻留状态删除；回答不了第 4 项的 Task/Project 级 gate 收缩到 exact operation/occurrence。具体清单见 [state-audit.md](state-audit.md)。
+没有第 1 项且不保护第 2 项的机制删除；没有第 3 项的驻留状态删除；回答不了第 4 项的 Task/Project 级 gate 收缩到 exact operation/occurrence。具体清单见 [state-audit.md](2026-08-17-state-audit.md)。
 
 `blocked/integrity_conflict` 的终局不是改名，也不是挑最早事实继续：删除用户 Task 吸收态，把冲突结算为 exact occurrence 的 Host fault；有歧义的副作用 fail closed，后续无关输入继续。
 

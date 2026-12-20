@@ -3,7 +3,7 @@
  * Chinese deliberately falls through to the reader's system font stack
  * (Noto Sans SC / PingFang SC / Microsoft YaHei). The reference design does the same — it ships
  * no CJK webfont at all — and a CJK woff2 costs megabytes for a site whose primary locale is
- * Chinese. See docs/website-restyle-plan.md §2.2.
+ * Chinese. See specs/records/2026-08/2026-08-18-website-restyle-plan.md §2.2.
  */
 
 /* Display: headings and the hero line. */

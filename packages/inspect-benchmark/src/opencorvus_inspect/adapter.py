@@ -7,7 +7,7 @@ import math
 import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
@@ -15,10 +15,9 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-LifecycleStatus = Literal["active", "completed", "failed", "cancelled"]
+TASK_SCHEMA_VERSION = 2
 ProductPillar = Literal["code", "work"]
 EntryPoint = Literal["task", "mission"]
-TERMINAL_LIFECYCLES = frozenset({"completed", "failed", "cancelled"})
 T = TypeVar("T")
 
 
@@ -56,7 +55,7 @@ class OpenCorvusTaskTimeout(OpenCorvusAdapterError):
     def __init__(self, task_id: str, timeout_seconds: float, last_status: str) -> None:
         super().__init__(
             f"OpenCorvus Task {task_id} observation stalled for "
-            f"{timeout_seconds:g}s; last lifecycle={last_status}"
+            f"{timeout_seconds:g}s; last status={last_status}"
         )
         self.task_id = task_id
         self.timeout_seconds = timeout_seconds
@@ -207,92 +206,208 @@ def _required_string(value: object, *, label: str) -> str:
     return value
 
 
-def _optional_string(value: object) -> str | None:
-    return value if isinstance(value, str) and value.strip() else None
-
-
 def _directory_key(value: str) -> str:
     """Compare public and stored project paths without changing their identities."""
     return os.path.normcase(os.path.normpath(value))
 
 
-def extract_completion(
-    task: Mapping[str, Any], part: Mapping[str, Any] | None
-) -> tuple[str, str | None]:
-    """Resolve the exact accepted completion Tool input; failures have no accepted output."""
+def _rows(value: object, label: str) -> list[Mapping[str, Any]]:
+    if not isinstance(value, list):
+        raise OpenCorvusProtocolError(f"{label} must be an array")
+    return [_mapping(item, label=label) for item in value]
 
-    lifecycle = _required_string(task.get("status"), label="task.status")
-    decision = task.get("completionDecision")
-    if lifecycle == "completed":
-        decision_map = _mapping(decision, label="task.completionDecision")
-        message_id = _required_string(
-            decision_map.get("orchestratorMessageID"),
-            label="task.completionDecision.orchestratorMessageID",
-        )
-        session_id = _required_string(
-            decision_map.get("orchestratorSessionID"),
-            label="completionDecision.orchestratorSessionID",
-        )
-        part_id = _required_string(
-            decision_map.get("toolPartID"), label="completionDecision.toolPartID"
-        )
-        call_id = _required_string(
-            decision_map.get("toolCallID"), label="completionDecision.toolCallID"
-        )
-        selected = _mapping(part, label="completion Tool Part")
-        expected = {
-            "id": part_id,
-            "messageID": message_id,
-            "sessionID": session_id,
-            "callID": call_id,
-            "type": "tool",
-        }
-        if any(selected.get(key) != value for key, value in expected.items()):
-            raise OpenCorvusProtocolError("Completion Decision Tool identity disagrees")
-        state = _mapping(selected.get("state"), label="completion Tool.state")
-        arguments = _mapping(state.get("input"), label="completion Tool.state.input")
-        summary = _required_string(arguments.get("summary"), label="completion summary")
-        return summary.strip(), message_id
 
-    return "", None
+def _positive_int(value: object, label: str) -> int:
+    if type(value) is not int or value <= 0:
+        raise OpenCorvusProtocolError(f"{label} must be a positive integer")
+    return value
+
+
+def _execution(snapshot: Mapping[str, Any], task_id: str) -> Mapping[str, Any]:
+    topology = _mapping(snapshot.get("sessionInvocationTopology"), label="topology")
+    projection = _mapping(snapshot.get("executionProjection"), label="executionProjection")
+    if topology.get("taskID") != task_id or projection.get("taskID") != task_id:
+        raise OpenCorvusProtocolError("Task execution identity disagrees")
+    _rows(projection.get("occurrences"), "execution occurrences")
+    _rows(projection.get("stopBoundaries"), "stop boundaries")
+    return projection
+
+
+def _artifact_facts(
+    board: Mapping[str, Any], task_id: str
+) -> tuple[tuple[dict[str, Any], ...], str | None]:
+    facts = []
+    failure = None
+    for artifact in _rows(board.get("artifacts"), "board.artifacts"):
+        locator = _mapping(artifact.get("locator"), label="artifact.locator")
+        artifact_id = _required_string(artifact.get("id"), label="artifact.id")
+        if (
+            artifact.get("taskID") != task_id
+            or locator.get("source") != "engine_artifact"
+            or locator.get("artifact_id") != artifact_id
+        ):
+            raise OpenCorvusProtocolError("Artifact locator identity disagrees")
+        kind = _required_string(artifact.get("kind"), label="artifact.kind")
+        facts.append(
+            {
+                "kind": kind,
+                "artifact_id": artifact_id,
+                "catalog_revision": _positive_int(
+                    locator.get("catalog_revision"), "catalog revision"
+                ),
+            }
+        )
+        if kind == "task-infrastructure-error":
+            failure = kind
+        if kind == "dispatch_settlement":
+            payload = _mapping(artifact.get("payload"), label="dispatch settlement")
+            outcome = _mapping(payload.get("outcome"), label="dispatch outcome")
+            if outcome.get("kind") == "infrastructure_failure":
+                failure = "dispatch_infrastructure_failure"
+    return tuple(facts), failure
 
 
 @dataclass(frozen=True, slots=True)
 class TaskResult:
-    """Bounded, serializable projection of one terminal OpenCorvus Task."""
+    """A quiescent Task observation with evidence independent of business quality."""
 
     task_id: str
     project_id: str
     directory: str
     request_id: str
-    lifecycle_status: LifecycleStatus
-    terminal_reason: str | None
-    error: str | None
-    completion: str
-    completion_message_id: str | None
-    completion_decision_artifact: Mapping[str, Any] | None
-    accepted_delivery_slice_revision_ids: tuple[str, ...]
-    package_revision_binding: Mapping[str, Any] | None
+    package_revision_binding: Mapping[str, Any]
+    artifacts: tuple[dict[str, Any], ...]
+    outcome: Literal["answered", "cancelled", "infrastructure_failure"]
+    status: Literal["inactive"] = field(default="inactive", init=False)
+    session_id: str | None = None
+    input_message_id: str | None = None
+    execution_event_id: str | None = None
+    stop_event_id: str | None = None
+    failure_reason: str | None = None
+    completion: str = ""
+    completion_message_id: str | None = None
 
     def metadata(self) -> dict[str, Any]:
         return {
-            "schema_version": 1,
+            "schema_version": TASK_SCHEMA_VERSION,
+            "entrypoint": "task",
             "task_id": self.task_id,
             "project_id": self.project_id,
             "directory": self.directory,
             "request_id": self.request_id,
-            "lifecycle_status": self.lifecycle_status,
-            "terminal_reason": self.terminal_reason,
-            "error": self.error,
+            "status": self.status,
+            "outcome": self.outcome,
+            "session_id": self.session_id,
+            "input_message_id": self.input_message_id,
+            "execution_event_id": self.execution_event_id,
+            "stop_event_id": self.stop_event_id,
+            "failure_reason": self.failure_reason,
             "completion_message_id": self.completion_message_id,
-            "completion_decision_artifact": dict(self.completion_decision_artifact)
-            if self.completion_decision_artifact
-            else None,
-            "accepted_delivery_slice_revision_ids": list(self.accepted_delivery_slice_revision_ids),
-            "package_revision_binding": dict(self.package_revision_binding)
-            if self.package_revision_binding
-            else None,
+            "artifacts": list(self.artifacts),
+            "package_revision_binding": dict(self.package_revision_binding),
         }
+
+
+def _current_turns(
+    projection: Mapping[str, Any],
+) -> tuple[list[Mapping[str, Any]], Mapping[str, Any] | None]:
+    """A settled stop covers prior work only, including unfinished retained turns."""
+    stops = projection["stopBoundaries"]
+    boundary = max(
+        stops, key=lambda row: _positive_int(row.get("settledAt"), "settledAt"), default=None
+    )
+    cutoff = boundary["settledAt"] if boundary else 0
+    turns = []
+    for turn in projection["occurrences"]:
+        events = _rows(turn.get("events"), "occurrence.events")
+        started = turn.get("preparedAt") or (events[0].get("emittedAt") if events else None)
+        if _positive_int(started, "occurrence start") <= cutoff:
+            continue
+        _required_string(turn.get("kind"), label="occurrence.kind")
+        if events:
+            latest = _mapping(turn.get("latest"), label="occurrence.latest")
+            if events[-1] != latest:
+                raise OpenCorvusProtocolError("Execution event history disagrees with latest")
+            _positive_int(latest.get("sequence"), "execution sequence")
+            _mapping(latest.get("status"), label="execution status")
+        elif turn.get("latest") is not None:
+            raise OpenCorvusProtocolError("Execution event history is missing")
+        turns.append(turn)
+    return turns, boundary
+
+
+def _settlement(
+    projection: Mapping[str, Any],
+) -> tuple[Mapping[str, Any] | None, str | None, str | None]:
+    turns, boundary = _current_turns(projection)
+    if boundary and not turns:
+        return None, _required_string(boundary.get("eventID"), label="stop event"), None
+
+    orchestrator = max(
+        (turn for turn in turns if turn.get("kind") == "orchestrator"),
+        key=lambda turn: turn["latest"]["sequence"],
+        default=None,
+    )
+    for turn in turns:
+        status = turn["latest"]["status"]
+        if turn["kind"] == "orchestrator" and status.get("type") == "idle":
+            continue
+        if status.get("type") != "terminal":
+            raise OpenCorvusProtocolError("Inactive Task has an unsettled execution")
+        reason = status.get("reason")
+        if reason in {"error", "aborted"}:
+            return turn, None, f"execution_{reason}"
+        if reason not in {"completed", "coordinated"}:
+            raise OpenCorvusProtocolError("Unknown execution settlement")
+    if orchestrator and orchestrator["latest"]["status"].get("reason") != "completed":
+        return orchestrator, None, "missing_final_turn"
+    return orchestrator, None, None
+
+
+def extract_completion(
+    messages: list[Mapping[str, Any]], *, session_id: str, input_id: str
+) -> tuple[str, str]:
+    """Resolve the latest real Orchestrator reply, never an earlier successful attempt."""
+    replies = []
+    for message in messages:
+        info = _mapping(message.get("info"), label="message.info")
+        if info.get("sessionID") != session_id:
+            raise OpenCorvusProtocolError("Assistant Session identity disagrees")
+        if info.get("role") == "assistant" and not info.get("summary"):
+            timing = _mapping(info.get("time"), label="assistant.time")
+            _positive_int(timing.get("created"), "assistant.time.created")
+            _required_string(info.get("id"), label="assistant.id")
+            replies.append(message)
+    if not replies:
+        raise OpenCorvusProtocolError("Missing Orchestrator reply")
+    reply = max(replies, key=lambda row: (row["info"]["time"]["created"], row["info"]["id"]))
+    info = reply["info"]
+    message_id = info["id"]
+    accepted = info.get("acceptedInputMessageIDs", [info.get("parentID")])
+    if (
+        not isinstance(accepted, list)
+        or input_id not in accepted
+        or accepted[-1] != info.get("parentID")
+        or info.get("agent") != "orchestrator"
+    ):
+        raise OpenCorvusProtocolError("Orchestrator reply does not match the execution input")
+    finish = _required_string(info.get("finish"), label="assistant.finish")
+    if (
+        not info["time"].get("completed")
+        or info.get("error") is not None
+        or "tool" in finish
+        or finish in {"error", "length", "content-filter"}
+    ):
+        raise OpenCorvusProtocolError("Orchestrator reply is not a healthy final message")
+    texts = []
+    for part in _rows(reply.get("parts"), "assistant.parts"):
+        if part.get("type") != "text" or part.get("ignored") or part.get("synthetic"):
+            continue
+        if part.get("sessionID") != session_id or part.get("messageID") != message_id:
+            raise OpenCorvusProtocolError("Assistant text Part identity disagrees")
+        if isinstance(part.get("text"), str):
+            texts.append(part["text"])
+    return _required_string("\n".join(texts).strip(), label="final assistant text"), message_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -524,18 +639,6 @@ class OpenCorvusClient:
         # Terminal/reopened Task boundaries also clear the sequence in the same process.
         return epoch, sequence
 
-    async def completion_part(self, task: Mapping[str, Any]) -> Mapping[str, Any]:
-        decision = _mapping(task.get("completionDecision"), label="task.completionDecision")
-        ids = [
-            quote(_required_string(decision.get(key), label=f"completionDecision.{key}"), safe="")
-            for key in ("orchestratorSessionID", "orchestratorMessageID", "toolPartID")
-        ]
-        return await self._request_json(
-            "GET",
-            f"/session/{ids[0]}/message/{ids[1]}/part/{ids[2]}",
-            params=self._project_params(),
-        )
-
     async def _within_task_deadline(
         self,
         *,
@@ -554,7 +657,7 @@ class OpenCorvusClient:
                 task_id, self.config.timeout_seconds, last_status
             ) from error
 
-    async def wait_for_terminal(
+    async def wait_for_inactive(
         self, task_id: str, *, deadline: float | None = None
     ) -> Mapping[str, Any]:
         if deadline is None:
@@ -569,19 +672,25 @@ class OpenCorvusClient:
                 last_status=last_status,
                 operation=lambda: self.task_status(task_id),
             )
-            last_status = _required_string(
-                status.get("lifecycleStatus"), label="task.status.lifecycleStatus"
-            )
-            if last_status in TERMINAL_LIFECYCLES:
-                return status
-            if last_status != "active":
-                raise OpenCorvusProtocolError(
-                    f"OpenCorvus Task {task_id} returned unknown lifecycle {last_status}"
-                )
+            last_status = _required_string(status.get("status"), label="task.status")
+            if status.get("taskID") != task_id:
+                raise OpenCorvusProtocolError("Observed Task identity disagrees")
+            projection = _execution(status, task_id)
+            if last_status not in {"running", "inactive"}:
+                raise OpenCorvusProtocolError(f"Unknown Task activity status {last_status}")
+            if last_status == "inactive":
+                turns, _ = _current_turns(projection)
+                if all(
+                    turn.get("latest")
+                    and turn["latest"]["status"].get("type") not in {"streaming", "retry"}
+                    for turn in turns
+                ):
+                    return status
             durable_status = {
                 key: status.get(key)
                 for key in (
-                    "lifecycleStatus",
+                    "status",
+                    "activity",
                     "time",
                     "goals",
                     "requirements",
@@ -592,11 +701,7 @@ class OpenCorvusClient:
             if durable_status != previous_status:
                 previous_status = durable_status
                 deadline = time.monotonic() + self.config.timeout_seconds
-            topology = _mapping(
-                status.get("sessionInvocationTopology"), label="status.sessionInvocationTopology"
-            )
-            if topology.get("taskID") != task_id:
-                raise OpenCorvusProtocolError("Observed Task topology identity disagrees")
+            topology = status["sessionInvocationTopology"]
             root_session_id = topology.get("rootSessionID")
             if root_session_id is not None:
                 root_session_id = _required_string(root_session_id, label="topology.rootSessionID")
@@ -647,72 +752,102 @@ class OpenCorvusClient:
             "directory": directory,
             "request_id": request_id,
         }
-        terminal_status = await self.wait_for_terminal(task_id)
-        observed_lifecycle = _required_string(
-            terminal_status.get("lifecycleStatus"), label="task.status.lifecycleStatus"
-        )
-        terminal_deadline = time.monotonic() + self.config.timeout_seconds
-        task = await self._within_task_deadline(
+        observed = await self.wait_for_inactive(task_id)
+        return await self._within_task_deadline(
             task_id=task_id,
-            deadline=terminal_deadline,
-            last_status=observed_lifecycle,
-            operation=lambda: self.task(task_id),
+            deadline=time.monotonic() + self.config.timeout_seconds,
+            last_status="inactive",
+            operation=lambda: self._result(task_id, project_id, directory, request_id, observed),
         )
-        returned_task_id = _required_string(task.get("id"), label="task.id")
-        if returned_task_id != task_id:
-            raise OpenCorvusProtocolError(
-                f"OpenCorvus Task identity drifted from {task_id} to {returned_task_id}"
-            )
-        lifecycle = _required_string(task.get("status"), label="task.status")
-        if lifecycle != observed_lifecycle or lifecycle not in TERMINAL_LIFECYCLES:
-            raise OpenCorvusProtocolError(
-                f"OpenCorvus Task {task_id} terminal projections disagree"
-            )
 
-        part = (
-            await self._within_task_deadline(
-                task_id=task_id,
-                deadline=terminal_deadline,
-                last_status=observed_lifecycle,
-                operation=lambda: self.completion_part(task),
+    async def _result(
+        self,
+        task_id: str,
+        project_id: str,
+        directory: str,
+        request_id: str,
+        observed: Mapping[str, Any],
+    ) -> TaskResult:
+        board_path = f"/task/{quote(task_id, safe='')}/board"
+        board = await self._request_json("GET", board_path, params=self._project_params())
+        task = _mapping(board.get("task"), label="board.task")
+        projection = _execution(board, task_id)
+        if (
+            task.get("id") != task_id
+            or task.get("projectID") != project_id
+            or task.get("status") != "inactive"
+            or task.get("cancellation")
+            or ("requestID" in task and task["requestID"] != request_id)
+            or (
+                "directory" in task
+                and _directory_key(task["directory"]) != _directory_key(directory)
             )
-            if lifecycle == "completed"
-            else None
-        )
-        completion, completion_message_id = extract_completion(task, part)
-        decision_raw = task.get("completionDecision")
-        decision = _mapping(decision_raw, label="task.completionDecision") if decision_raw else None
-        artifact = (
-            _mapping(
-                decision.get("artifactLocator"), label="task.completionDecision.artifactLocator"
-            )
-            if decision
-            else None
-        )
-        accepted_ids_raw = decision.get("acceptedDeliverySliceRevisionIDs", []) if decision else []
-        if not isinstance(accepted_ids_raw, list) or not all(
-            isinstance(item, str) for item in accepted_ids_raw
+            or projection != observed["executionProjection"]
+            or task.get("sessionID") != observed["sessionInvocationTopology"].get("rootSessionID")
+            or board["sessionInvocationTopology"].get("rootSessionID") != task.get("sessionID")
         ):
-            raise OpenCorvusProtocolError(
-                "OpenCorvus Completion Decision accepted revisions must be strings"
+            raise OpenCorvusProtocolError("Task identity or execution changed during observation")
+        artifacts, failure = _artifact_facts(board, task_id)
+        facts: dict[str, Any] = {
+            "task_id": task_id,
+            "project_id": project_id,
+            "directory": directory,
+            "request_id": request_id,
+            "artifacts": artifacts,
+            "package_revision_binding": _mapping(
+                task.get("packageRevisionBinding"), label="task.packageRevisionBinding"
+            ),
+        }
+        turn, stop, execution_failure = _settlement(projection)
+        if stop:
+            return TaskResult(**facts, outcome="cancelled", stop_event_id=stop)
+        if turn:
+            facts.update(
+                session_id=_required_string(turn.get("sessionID"), label="turn.sessionID"),
+                input_message_id=_required_string(
+                    turn.get("inputMessageID"), label="turn.inputMessageID"
+                ),
+                execution_event_id=_required_string(
+                    turn["latest"].get("eventID"), label="turn.latest.eventID"
+                ),
             )
-        binding_raw = task.get("packageRevisionBinding")
-        binding = (
-            _mapping(binding_raw, label="task.packageRevisionBinding") if binding_raw else None
+        incidents = _rows(board.get("processIncidents"), "board.processIncidents")
+        if any(item.get("source") == "infrastructure" for item in incidents):
+            failure = "task_infrastructure_incident"
+        if failure or execution_failure:
+            return TaskResult(
+                **facts,
+                outcome="infrastructure_failure",
+                failure_reason=failure or execution_failure,
+            )
+        if not turn:
+            raise OpenCorvusProtocolError("Inactive Task lacks an Orchestrator execution")
+        session_id = facts["session_id"]
+        nodes = _rows(board["sessionInvocationTopology"].get("nodes"), "topology.nodes")
+        if not any(
+            node.get("sessionID") == session_id
+            and node.get("parentSessionID") == task.get("sessionID")
+            and node.get("kind") == "orchestrator"
+            for node in nodes
+        ):
+            raise OpenCorvusProtocolError("Orchestrator Session is outside the Task topology")
+        messages = await self._request_list(
+            "GET", f"/session/{quote(session_id, safe='')}/message", params=self._project_params()
         )
+        text, message_id = extract_completion(
+            messages, session_id=session_id, input_id=facts["input_message_id"]
+        )
+        confirmed = await self._request_json("GET", board_path, params=self._project_params())
+        if (
+            confirmed.get("task") != task
+            or _execution(confirmed, task_id) != projection
+            or confirmed["sessionInvocationTopology"] != board["sessionInvocationTopology"]
+            or _artifact_facts(confirmed, task_id) != (artifacts, failure)
+            or confirmed.get("processIncidents") != incidents
+        ):
+            raise OpenCorvusProtocolError("Task evidence changed while reading the final reply")
         return TaskResult(
-            task_id=task_id,
-            project_id=project_id,
-            directory=directory,
-            request_id=request_id,
-            lifecycle_status=cast(LifecycleStatus, lifecycle),
-            terminal_reason=_optional_string(task.get("terminalReason")),
-            error=_optional_string(task.get("error")),
-            completion=completion,
-            completion_message_id=completion_message_id,
-            completion_decision_artifact=artifact,
-            accepted_delivery_slice_revision_ids=tuple(cast(list[str], accepted_ids_raw)),
-            package_revision_binding=binding,
+            **facts, outcome="answered", completion=text, completion_message_id=message_id
         )
 
     async def _find_mission(self, mission_id: str) -> Mapping[str, Any]:

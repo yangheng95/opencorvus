@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from mcp.server.fastmcp import FastMCP
 
 
 def public_catalog(service: str | None = None) -> str:
@@ -35,7 +38,7 @@ def public_catalog(service: str | None = None) -> str:
 
 
 def register_tools(
-    mcp: Any,
+    mcp: FastMCP,
     call: Callable[[str, dict[str, Any]], str],
     catalog: Callable[[str | None], str],
 ) -> None:

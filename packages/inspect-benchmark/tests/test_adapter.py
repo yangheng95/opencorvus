@@ -10,6 +10,7 @@ from opencorvus_inspect.adapter import (
     AdapterConfig,
     OpenCorvusAPIError,
     OpenCorvusClient,
+    OpenCorvusProtocolError,
     OpenCorvusTaskTimeout,
 )
 
@@ -30,24 +31,106 @@ def test_profile_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
         AdapterConfig.resolve(project_dir="D:/bench", prompt_profile="")
 
 
+def execution(task_id: str, reason: str = "completed") -> dict:
+    latest = {
+        "eventID": "event-final",
+        "sequence": 9,
+        "emittedAt": 12,
+        "status": {"type": "terminal", "reason": reason},
+    }
+    turn = {
+        "sessionID": "session-agent",
+        "agent": "orchestrator",
+        "kind": "orchestrator",
+        "inputMessageID": "input-final",
+        "preparedAt": 10,
+        "latest": latest,
+        "events": [latest],
+    }
+    return {
+        "taskID": task_id,
+        "status": "inactive",
+        "sessionInvocationTopology": {
+            "taskID": task_id,
+            "rootSessionID": "session-root",
+            "nodes": [
+                {
+                    "sessionID": "session-agent",
+                    "kind": "orchestrator",
+                    "parentSessionID": "session-root",
+                }
+            ],
+        },
+        "executionProjection": {
+            "taskID": task_id,
+            "occurrences": [turn],
+            "stopBoundaries": [{"eventID": "stop-before-reopen", "settledAt": 8}],
+        },
+    }
+
+
+def task_board(snapshot: dict) -> dict:
+    return {
+        "task": {
+            "id": "task-1",
+            "projectID": "project-1",
+            "sessionID": "session-root",
+            "status": "inactive",
+            "packageRevisionBinding": {"id": "base"},
+        },
+        "sessionInvocationTopology": snapshot["sessionInvocationTopology"],
+        "executionProjection": snapshot["executionProjection"],
+        "processIncidents": [],
+        "artifacts": [
+            {
+                "id": "artifact-1",
+                "taskID": "task-1",
+                "kind": "requirement_set",
+                "locator": {
+                    "source": "engine_artifact",
+                    "artifact_id": "artifact-1",
+                    "catalog_revision": 3,
+                    "expected_sha256": "a" * 64,
+                },
+            }
+        ],
+    }
+
+
 @pytest.mark.asyncio
-async def test_public_task_lifecycle_returns_exact_completion_decision_message() -> None:
+async def test_public_task_resolves_current_orchestrator_turn_and_artifacts() -> None:
     status_calls = 0
     seen_create: dict[str, object] = {}
 
     async def handler(request: httpx.Request) -> httpx.Response:
         nonlocal status_calls
-        if request.url.path == "/session/session-root/message/message-accepted/part/part-complete":
+        if request.url.path == "/session/session-agent/message":
+            info = {
+                "role": "assistant",
+                "agent": "orchestrator",
+                "id": "message-final",
+                "parentID": "input-final",
+                "sessionID": "session-agent",
+                "finish": "stop",
+                "time": {"created": 10, "completed": 11},
+            }
             return httpx.Response(
                 200,
-                json={
-                    "type": "tool",
-                    "id": "part-complete",
-                    "callID": "call-complete",
-                    "sessionID": "session-root",
-                    "messageID": "message-accepted",
-                    "state": {"status": "completed", "input": {"summary": "accepted answer"}},
-                },
+                json=[
+                    {
+                        "info": info,
+                        "parts": [
+                            {
+                                "type": "text",
+                                "text": "accepted answer",
+                                "sessionID": "session-agent",
+                                "messageID": "message-final",
+                            }
+                        ],
+                    },
+                    {"info": {**info, "summary": True, "time": {"created": 13}}, "parts": []},
+                    {"info": {**info, "id": "old", "time": {"created": 1}}, "parts": []},
+                ],
             )
         if request.method == "POST" and request.url.path == "/task":
             seen_create["query"] = dict(request.url.params)
@@ -61,44 +144,13 @@ async def test_public_task_lifecycle_returns_exact_completion_decision_message()
             )
         if request.method == "GET" and request.url.path == "/task/task-1/status":
             status_calls += 1
-            lifecycle = "active" if status_calls == 1 else "completed"
-            return httpx.Response(
-                200,
-                json={
-                    "lifecycleStatus": lifecycle,
-                    "sessionInvocationTopology": {
-                        "taskID": "task-1",
-                        "rootSessionID": "session-root",
-                    },
-                },
-            )
-        if request.method == "GET" and request.url.path == "/task/task-1":
-            return httpx.Response(
-                200,
-                json={
-                    "id": "task-1",
-                    "sessionID": "session-root",
-                    "status": "completed",
-                    "terminalReason": "completed",
-                    "completionDecision": {
-                        "orchestratorMessageID": "message-accepted",
-                        "orchestratorSessionID": "session-root",
-                        "toolPartID": "part-complete",
-                        "toolCallID": "call-complete",
-                        "artifactLocator": {
-                            "source": "engine_artifact",
-                            "artifact_id": "artifact-1",
-                            "catalog_revision": 1,
-                            "expected_sha256": "a" * 64,
-                        },
-                        "acceptedDeliverySliceRevisionIDs": ["goal-1"],
-                    },
-                    "packageRevisionBinding": {
-                        "manifest_id": "builtin/base@1",
-                        "manifest_digest": "b" * 64,
-                    },
-                },
-            )
+            snapshot = execution("task-1")
+            if status_calls == 1:
+                snapshot["status"] = "running"
+                snapshot["executionProjection"]["occurrences"] = []
+            return httpx.Response(200, json=snapshot)
+        if request.url.path == "/task/task-1/board":
+            return httpx.Response(200, json=task_board(execution("task-1")))
         if request.url.path == "/task/task-1/conversation/session/session-root":
             return httpx.Response(
                 200,
@@ -149,16 +201,78 @@ async def test_public_task_lifecycle_returns_exact_completion_decision_message()
         "request_id": "inspect:sample-uuid",
     }
     assert status_calls == 2
-    assert result.lifecycle_status == "completed"
+    assert result.outcome == "answered"
     assert result.completion == "accepted answer"
-    assert result.completion_message_id == "message-accepted"
-    assert result.accepted_delivery_slice_revision_ids == ("goal-1",)
-    assert result.metadata()["completion_decision_artifact"] == {
-        "source": "engine_artifact",
-        "artifact_id": "artifact-1",
-        "catalog_revision": 1,
-        "expected_sha256": "a" * 64,
-    }
+    assert result.completion_message_id == "message-final"
+    assert result.execution_event_id == "event-final"
+    assert result.metadata()["artifacts"] == [
+        {"kind": "requirement_set", "artifact_id": "artifact-1", "catalog_revision": 3}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("condition", "outcome", "evidence"),
+    [
+        ("stop", "cancelled", "stop-current"),
+        ("error", "infrastructure_failure", "execution_error"),
+        ("aborted", "infrastructure_failure", "execution_aborted"),
+        ("incident", "infrastructure_failure", "task_infrastructure_incident"),
+        ("dispatch", "infrastructure_failure", "dispatch_infrastructure_failure"),
+    ],
+)
+async def test_inactive_evidence_classification(
+    condition: str, outcome: str, evidence: str
+) -> None:
+    snapshot = execution("task-1", condition if condition in {"error", "aborted"} else "completed")
+    board = task_board(snapshot)
+    if condition == "stop":
+        snapshot["executionProjection"]["stopBoundaries"].append(
+            {"eventID": "stop-current", "settledAt": 12}
+        )
+    if condition == "incident":
+        board["processIncidents"].append({"source": "infrastructure"})
+    if condition == "dispatch":
+        board["artifacts"][0].update(
+            kind="dispatch_settlement", payload={"outcome": {"kind": "infrastructure_failure"}}
+        )
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "/task": {"task_id": "task-1", "project_id": "project-1", "directory": "D:/bench"},
+                "/task/task-1/status": snapshot,
+                "/task/task-1/board": board,
+            }[request.url.path],
+        )
+
+    config = AdapterConfig.resolve(prompt_profile="base", project_dir="D:/bench")
+    async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
+        result = await client.run_task(
+            request="solve",
+            request_id="request",
+            title="title",
+            sample_id="sample",
+            sample_uuid="uuid",
+            epoch=1,
+        )
+    assert result.outcome == outcome
+    assert (result.stop_event_id or result.failure_reason) == evidence
+
+
+@pytest.mark.asyncio
+async def test_inactive_without_execution_cannot_establish_a_reply() -> None:
+    snapshot = execution("task-1")
+    snapshot["executionProjection"].update(occurrences=[], stopBoundaries=[])
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=task_board(snapshot))
+
+    config = AdapterConfig.resolve(prompt_profile="base", project_dir="D:/bench")
+    async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(OpenCorvusProtocolError, match="lacks an Orchestrator execution"):
+            await client._result("task-1", "project-1", "D:/bench", "request", snapshot)
 
 
 @pytest.mark.asyncio
@@ -203,7 +317,7 @@ async def test_task_creation_deadline_returns_typed_api_observation_failure() ->
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("hanging_stage", "expected_last_status"),
-    [("status", "unobserved"), ("terminal_projection", "completed")],
+    [("status", "unobserved"), ("terminal_projection", "inactive")],
 )
 async def test_task_observation_deadline_returns_typed_timeout(
     hanging_stage: str, expected_last_status: str
@@ -221,11 +335,8 @@ async def test_task_observation_deadline_returns_typed_timeout(
         if request.method == "GET" and request.url.path == "/task/task-timeout/status":
             if hanging_stage == "status":
                 await asyncio.sleep(1)
-            return httpx.Response(200, json={"lifecycleStatus": "completed"})
-        if request.method == "GET" and request.url.path in {
-            "/task/task-timeout",
-            "/task/task-timeout/conversation",
-        }:
+            return httpx.Response(200, json=execution("task-timeout"))
+        if request.url.path == "/task/task-timeout/board":
             await asyncio.sleep(1)
             raise AssertionError("deadline should cancel the terminal projection request")
         raise AssertionError(f"unexpected request: {request.method} {request.url}")

@@ -3,7 +3,7 @@
 This package connects [Inspect AI](https://inspect.aisi.org.uk/) to the real
 OpenCorvus Task lifecycle. Inspect owns datasets, sample concurrency, scoring,
 logs, and the log viewer. OpenCorvus continues to own Provider selection,
-streaming model calls, Agents, tools, persistence, and terminal acceptance.
+streaming model calls, Agents, tools, persistence, and execution settlement.
 
 It has three benchmark entry points:
 
@@ -15,11 +15,11 @@ It has three benchmark entry points:
 - `opencorvus_automationbench` runs an exact official AutomationBench case manifest
   with a fresh simulated world, project, and API-only expert squad per occurrence.
 
-The integration is an Inspect solver rather than a model provider. One Inspect
-sample creates one OpenCorvus Task through `POST /task`, observes its public
-status snapshots, and resolves the completed Task's exact Completion Decision
-Tool summary from the exact public Session Part endpoint, binding Session, Message,
-Tool Part and call identities. Free-text narration is not required.
+One Inspect sample creates one Task through `POST /task`. The solver reads
+`GET /task/{id}/status` and follows the root Session live cursor while work is
+running. An `inactive` Task is quiet. To score an answer the solver also needs
+a settled Orchestrator turn, its final assistant reply and the matching Task
+board. The answer consists of that reply's visible text Parts.
 
 ## Install
 
@@ -174,7 +174,7 @@ inspect eval opencorvus_inspect/opencorvus_benchmark \
   --model none
 ```
 
-To also compare the final accepted Message with each sample target:
+To also compare the final Orchestrator reply with each sample target:
 
 ```bash
 inspect eval opencorvus_inspect/opencorvus_benchmark \
@@ -204,11 +204,19 @@ inspect eval opencorvus_inspect/opencorvus_benchmark \
 repository. Set `-T init_git=true` only when creating and initializing the
 directory is an intentional part of the run.
 
-The adapter records `task_id`, `project_id`, request identity, lifecycle,
-terminal reason, exact completion Message identity, package revision binding,
-and Completion Decision locator under `opencorvus_result` in Inspect sample
-metadata. It does not copy reasoning, Tool bodies, credentials, or database
-rows.
+The ordinary Task result in `opencorvus_result` uses schema version 2. It records
+the Task, project and request identities, `status: inactive`, the package
+revision binding, artifact IDs, kinds and catalog revisions. An `answered`
+result also binds the Session, input Message, execution event and final Message.
+A text-only reply may have an empty artifact list. Artifact presence alone
+cannot establish a reply or its quality.
+
+A stop covering the current execution produces `cancelled` with the stop event.
+An execution error, an abort without a settled stop or a recorded infrastructure
+fault produces `infrastructure_failure`. Both are unscored across built-in
+scorers and AutomationBench. Missing or inconsistent evidence raises an
+observation error. A genuine reply that fails the business objective still
+receives its measured quality score. The log omits reasoning and Tool bodies.
 
 ## Reuse the solver
 
@@ -329,9 +337,9 @@ Google Sheets row-write tracking, and strict/partial rubric results. Offline
 `inspect score` recomputes the official rubric from that snapshot and checks its
 identity and recorded score. It does not re-execute mutations: official record IDs
 and timestamps are nondeterministic. The logs contain simulated business records
-and belong outside agent-readable projects. Failed/cancelled observations preserve
-diagnostics; infrastructure errors and cancellation are unscored. A normally
-settled failed Task still receives its actual official business score.
+and belong outside agent-readable projects. A verified Task reply or a Mission
+outcome of accepted or blocked allows official rubric scoring. Cancellation
+and infrastructure errors preserve diagnostics and remain unscored.
 
 Specify the fully qualified scorer when re-scoring a packaged task (Inspect
 0.3.259 stores unqualified scorer names in logs):

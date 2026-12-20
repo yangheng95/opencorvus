@@ -11,38 +11,82 @@ from inspect_ai.scorer import (
     Scorer,
     Target,
     accuracy,
+    includes,
+    match,
     scorer,
     stderr,
 )
 from inspect_ai.solver import TaskState
 
+from .adapter import TASK_SCHEMA_VERSION
+
+
+def answered_task(state: TaskState) -> bool:
+    result = state.metadata.get("opencorvus_result")
+    return (
+        isinstance(result, dict)
+        and result.get("schema_version") == TASK_SCHEMA_VERSION
+        and result.get("entrypoint") == "task"
+        and result.get("status") == "inactive"
+        and result.get("outcome") == "answered"
+        and not result.get("stop_event_id")
+        and not result.get("failure_reason")
+        and all(
+            isinstance(result.get(key), str) and result[key].strip()
+            for key in (
+                "task_id",
+                "session_id",
+                "input_message_id",
+                "execution_event_id",
+                "completion_message_id",
+            )
+        )
+        and isinstance(result.get("artifacts"), list)
+        and bool(state.output.completion.strip())
+    )
+
+
+def _unscored(state: TaskState) -> Score:
+    raw = state.metadata.get("opencorvus_result")
+    result = raw if isinstance(raw, dict) else {}
+    reason = result.get("failure_reason") or result.get("outcome", "missing evidence")
+    return Score.unscored(explanation=f"OpenCorvus Task has no scorable final reply ({reason}).")
+
+
+def score_answer(delegate: Scorer) -> Scorer:
+    async def score(state: TaskState, target: Target) -> Score | None:
+        if not answered_task(state):
+            return _unscored(state)
+        return await delegate(state, target)
+
+    return score
+
+
+@scorer(metrics=[accuracy(), stderr()], name="includes")
+def task_includes() -> Scorer:
+    return score_answer(includes())
+
+
+@scorer(metrics=[accuracy(), stderr()], name="match")
+def task_exact() -> Scorer:
+    return score_answer(match(location="exact", ignore_case=False))
+
 
 @scorer(metrics=[accuracy(), stderr()])
 def task_completed() -> Scorer:
-    """Score the positive durable Task completion contract."""
+    """Measure durable reply coverage separately from the quality of the answer."""
 
     async def score(state: TaskState, _target: Target) -> Score:
-        raw = state.metadata.get("opencorvus_result")
-        result: dict[str, Any] = raw if isinstance(raw, dict) else {}
-        lifecycle = result.get("lifecycle_status")
-        task_id = result.get("task_id", "unknown")
-        message_id = result.get("completion_message_id")
-        artifact = result.get("completion_decision_artifact")
-        completed = lifecycle == "completed" and bool(message_id) and isinstance(artifact, dict)
-        explanation = (
-            f"OpenCorvus Task {task_id} completed with Completion Decision Message {message_id}."
-            if completed
-            else f"OpenCorvus Task {task_id} ended with lifecycle {lifecycle}."
-        )
+        if not answered_task(state):
+            return _unscored(state)
+        result = state.metadata["opencorvus_result"]
+        task_id = result["task_id"]
+        message_id = result["completion_message_id"]
         return Score(
-            value=CORRECT if completed else INCORRECT,
+            value=CORRECT,
             answer=state.output.completion,
-            explanation=explanation,
-            metadata={
-                "task_id": task_id,
-                "lifecycle_status": lifecycle,
-                "completion_message_id": message_id,
-            },
+            explanation=f"Task {task_id} returned Orchestrator Message {message_id}.",
+            metadata=result,
         )
 
     return cast(Scorer, score)

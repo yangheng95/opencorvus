@@ -381,6 +381,12 @@ def in_episode_directory(directory: str, episode: Episode) -> bool:
     return Path(directory).resolve().is_relative_to(episode.directory)
 
 
+def task_running(task: dict[str, Any]) -> bool:
+    if task.get("status") not in {"running", "inactive"}:
+        raise ValueError(f"Unknown Task activity for {task['id']}")
+    return task["status"] == "running"
+
+
 async def settle_owned_activity(episode: Episode) -> dict[str, Any]:
     assert episode.url is not None
     receipts: list[dict[str, Any]] = []
@@ -429,7 +435,7 @@ async def settle_owned_activity(episode: Episode) -> dict[str, Any]:
                     continue
                 if not in_episode_directory(directory, episode):
                     continue
-                if task.get("status") != "active":
+                if not task_running(task):
                     receipts.append({"task_id": task["id"], "state": task.get("status")})
                     continue
                 request_id = f"trial:{episode.block.index}:{episode.arm}:cleanup"
@@ -462,7 +468,7 @@ async def settle_owned_activity(episode: Episode) -> dict[str, Any]:
                 if isinstance(task := item.get("task"), dict)
                 and isinstance(directory := task.get("directory"), str)
                 and in_episode_directory(directory, episode)
-                and task.get("status") == "active"
+                and task_running(task)
             ]
             if not active:
                 break

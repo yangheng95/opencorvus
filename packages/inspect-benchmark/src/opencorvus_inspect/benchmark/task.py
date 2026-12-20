@@ -10,7 +10,7 @@ from inspect_ai import Task, task
 from inspect_ai.scorer import Scorer
 from inspect_ai.solver import Solver
 
-from ..adapter import AdapterConfig
+from ..adapter import TASK_SCHEMA_VERSION, AdapterConfig
 from ..scorer import task_completed
 from ..solver import ProjectIsolation, opencorvus_system_metadata, opencorvus_task
 from .catalog import BENCHMARKS
@@ -50,7 +50,11 @@ def build_benchmark_task(
         solver=solver,
         scorer=[
             *lifecycle_scorers,
-            benchmark_quality(benchmark=definition.id, judge_model=judge_model),
+            benchmark_quality(
+                benchmark=definition.id,
+                judge_model=judge_model,
+                require_task_answer=adapter == "opencorvus-task-api",
+            ),
         ],
         model=None,
         metadata={
@@ -161,7 +165,7 @@ def opencorvus_suite(
             project_isolation=project_isolation,
         ),
         adapter="opencorvus-task-api",
-        adapter_schema_version=1,
+        adapter_schema_version=TASK_SCHEMA_VERSION,
         system_metadata=system_metadata,
         lifecycle_scorers=(task_completed(),),
         manifest=manifest,

@@ -1,6 +1,6 @@
 # 算法框架层结构反模式审计 · 第二轮
 
-> 系列第七份。直接前置：[algorithm-layer-architecture-antipatterns.md](algorithm-layer-architecture-antipatterns.md)（ARCH-A/B/C/D/E 共 63 条）与 [algorithm-layer-architecture-remediation-plan.md](algorithm-layer-architecture-remediation-plan.md)（整改，63 条里 40+ 条已 ✅）。
+> 系列第七份。直接前置：[algorithm-layer-architecture-antipatterns.md](2026-08-18-algorithm-layer-architecture-antipatterns.md)（ARCH-A/B/C/D/E 共 63 条）与 [algorithm-layer-architecture-remediation-plan.md](2026-08-18-algorithm-layer-architecture-remediation-plan.md)（整改，63 条里 40+ 条已 ✅）。
 > 生成：2026-08-18，基于**当前工作区**（含未提交改动），不以 HEAD 为准。
 >
 > **本轮的问题不是「还有哪里耦合」。** 第一轮的粗粒度分层违规（判定层反向 import `@/session`/`@/engine`、包级环、零调用死代码）确实被修掉了，五个维度独立复核都确认了这一点。本轮问的是另一个问题：**那些标着 ✅ 的整改，真的把问题修完了吗？新引入的注册表/端口/派生 schema，自己是不是新的反模式？**
@@ -241,7 +241,7 @@ ARCH-A-1 说它「难测」，实测是「一次也没测过」。这两个函�
 
 ### R2-14　ARCH-C-5 从未进入整改表，而 ARCH-C-1 的根因正是它
 
-`grep -n "ARCH-C-5" docs/algorithm-layer-architecture-remediation-plan.md` **零命中**——63 条处置总表里既非 ✅ 也非 ⬜，是被遗漏而非被裁决。
+`grep -n "ARCH-C-5" specs/records/2026-08/2026-08-18-algorithm-layer-architecture-remediation-plan.md` **零命中**——63 条处置总表里既非 ✅ 也非 ⬜，是被遗漏而非被裁决。
 
 `orchestrator/agent.ts:510-529` 的 `processInvocation` 仍是 7 个位置参数（6 个可选），`terminalConversation` 布尔驱动 5 处相隔数百行的分支：`:521,526`（早期守卫）、`:672`（prompt 分支）、`:837`（`runOnce: terminalConversation || !appendCreatorMessage`——两个语义无关的理由 OR 进同一个布尔）、`:1123`。
 

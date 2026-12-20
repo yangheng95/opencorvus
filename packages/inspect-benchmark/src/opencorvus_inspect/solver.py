@@ -14,7 +14,7 @@ from uuid import uuid4
 from inspect_ai.model import ModelOutput
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
-from .adapter import AdapterConfig, EntryPoint, OpenCorvusClient
+from .adapter import TASK_SCHEMA_VERSION, AdapterConfig, EntryPoint, OpenCorvusClient
 
 ProjectIsolation = Literal["shared", "sample_epoch"]
 SampleSetup = Callable[[TaskState, AdapterConfig], AbstractAsyncContextManager[None]]
@@ -54,7 +54,7 @@ def opencorvus_system_metadata(
 
     return {
         "adapter": f"opencorvus-{entrypoint}-api",
-        "adapter_schema_version": 1,
+        "adapter_schema_version": TASK_SCHEMA_VERSION if entrypoint == "task" else 1,
         "adapter_distribution": {
             "name": "opencorvus-inspect",
             "version": version("opencorvus-inspect"),
@@ -145,6 +145,9 @@ def build_opencorvus_solver(
             "attempt": attempt,
             "request_id": request_id,
         }
+        # An observation failure on a retry must not re-use the preceding result.
+        state.metadata.pop("opencorvus_result", None)
+        state.metadata.pop("opencorvus_observation", None)
         async with AsyncExitStack() as stack:
             if sample_setup is not None:
                 await stack.enter_async_context(sample_setup(state, sample_config))

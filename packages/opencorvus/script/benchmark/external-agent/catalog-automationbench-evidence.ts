@@ -16,6 +16,7 @@ import {
   auditSkillEvidenceSeal,
   auditTaskInfrastructureIncidents,
   auditMissionOutcome,
+  missionWorkflowEvidence,
   auditMissionEvidenceLineage,
   auditMissionEvidenceCollections,
   auditTaskBoundPromptCompositionCoverage,
@@ -389,15 +390,7 @@ async function inspectRawRunEvidence(
       taskBoards,
     })
     const profilePassed = bindingAudit.passed
-    const workflowBindings = taskBoards.map((task: any) => ({
-      task_id: task.task_id,
-      workflow_binding: task.board?.task?.completionDecision?.workflowBinding ?? null,
-    }))
-    const selectedWorkflowIDs = workflowBindings.map((item: any) => ({
-      task_id: item.task_id,
-      workflow_id:
-        item.workflow_binding?.kind === "virtual_workflow" ? item.workflow_binding.workflow_id : null,
-    }))
+    const { workflowBindings, selectedWorkflowIDs } = missionWorkflowEvidence(taskBoards)
     const workflowPassed =
       JSON.stringify(workflowBindings) === JSON.stringify((result.opencorvus as any).workflow_bindings ?? null) &&
       JSON.stringify(selectedWorkflowIDs) ===

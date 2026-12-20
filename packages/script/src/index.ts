@@ -1,6 +1,6 @@
 import { $, semver } from "bun"
 import path from "path"
-import { computeNextVersion, isPreviewVersion, normalizeScriptVersion } from "./version"
+import { computeNextVersion, isPreviewVersion, normalizeScriptVersion, parseReleaseFlag, previewVersion } from "./version"
 
 const rootPkgPath = path.resolve(import.meta.dir, "../../../package.json")
 const rootPkg = await Bun.file(rootPkgPath).json()
@@ -20,7 +20,7 @@ const env = {
   CHANNEL: process.env["OPENCORVUS_CHANNEL"],
   BUMP: process.env["OPENCORVUS_BUMP"],
   VERSION: normalizeScriptVersion(process.env["OPENCORVUS_VERSION"]),
-  RELEASE: process.env["OPENCORVUS_RELEASE"],
+  RELEASE: parseReleaseFlag(process.env["OPENCORVUS_RELEASE"]),
 }
 
 const channel = await (async () => {
@@ -34,7 +34,7 @@ const preview = channel !== "latest" || (!!env.VERSION && isPreviewVersion(env.V
 
 const version = await (async () => {
   if (env.VERSION) return env.VERSION
-  if (preview) return `0.0.0-${channel}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`
+  if (preview) return previewVersion(channel)
 
   const latestVersion = await fetch("https://registry.npmjs.org/opencorvus-ai/latest")
     .then((res) => {
@@ -73,7 +73,7 @@ export const Script = {
     return preview
   },
   get release() {
-    return !!env.RELEASE
+    return env.RELEASE
   },
   get team() {
     return team

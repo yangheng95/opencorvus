@@ -16,11 +16,11 @@ import httpx
 import pytest
 from inspect_ai import eval
 from inspect_ai._cli.util import parse_cli_config
-from inspect_ai.model import ChatMessageUser
+from inspect_ai.model import ChatMessageUser, ModelOutput
 from inspect_ai.scorer import Target
 from inspect_ai.solver import TaskState
 
-from opencorvus_inspect.adapter import AdapterConfig
+from opencorvus_inspect.adapter import AdapterConfig, TaskResult
 from opencorvus_inspect.automationbench.check import automationbench_local_check
 from opencorvus_inspect.automationbench.mcp import world_server
 from opencorvus_inspect.automationbench.task import (
@@ -283,7 +283,21 @@ async def test_sample_setup_settles_separate_worlds_and_releases_owned_endpoints
                 (Path(config.project_dir) / ".opencorvus/opencorvus.jsonc").read_text()
             )
             url = settings["mcp"]["automationbench"]["url"]
-            state.metadata["opencorvus_result"] = {"lifecycle_status": "failed"}
+            state.output = ModelOutput.from_content(model="opencorvus/task", content="No invoice")
+            state.metadata["opencorvus_result"] = TaskResult(
+                task_id="task-1",
+                project_id="project-1",
+                directory=config.project_dir,
+                request_id="request",
+                outcome="answered",
+                package_revision_binding={"id": "base"},
+                session_id="session-1",
+                input_message_id="input-1",
+                execution_event_id="event-1",
+                completion="No invoice",
+                completion_message_id="message-1",
+                artifacts=(),
+            ).metadata()
         return url, state
 
     results = await asyncio.gather(occurrence(1), occurrence(2))
@@ -294,6 +308,25 @@ async def test_sample_setup_settles_separate_worlds_and_releases_owned_endpoints
         async with httpx.AsyncClient(trust_env=False) as client:
             with pytest.raises(httpx.ConnectError):
                 await client.get(url)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["cancelled", "infrastructure_failure"])
+async def test_unscored_task_preserves_the_official_world(tmp_path: Path, outcome: str) -> None:
+    case = load_cases(MANIFEST)[0]
+    state = state_for(case)
+    config = AdapterConfig.resolve(
+        prompt_profile="automationbench", project_dir=str(tmp_path / "p")
+    )
+    async with sample_environment([case], SQUAD)(state, config):
+        state.metadata["opencorvus_result"] = {
+            "entrypoint": "task",
+            "status": "inactive",
+            "outcome": outcome,
+        }
+    assert state.metadata["automationbench_execution"] == {"status": "unscored"}
+    score = await automationbench_score()(state, Target(""))
+    assert score.explanation == "AutomationBench execution is unscored"
 
 
 @pytest.mark.asyncio
@@ -311,7 +344,7 @@ async def test_mission_world_seals_after_accepted_or_blocked_business_outcome(
         state.metadata["opencorvus_result"] = {
             "entrypoint": "mission",
             "task_id": "task-first-completed",
-            "lifecycle_status": "completed",
+            "status": "inactive",
         }
     assert state.metadata["automationbench_execution"] == {"status": "unscored"}
 

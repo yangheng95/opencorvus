@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import json_dataset
-from inspect_ai.scorer import Scorer, includes, match
+from inspect_ai.scorer import Scorer
 
-from .scorer import task_completed
+from .adapter import TASK_SCHEMA_VERSION
+from .scorer import task_completed, task_exact, task_includes
 from .solver import opencorvus_task
 
 
@@ -14,9 +15,9 @@ def _scorers(name: str) -> Scorer | list[Scorer]:
     if name == "task_completed":
         return task_completed()
     if name == "includes":
-        return [task_completed(), includes()]
+        return [task_completed(), task_includes()]
     if name == "exact":
-        return [task_completed(), match(location="exact", ignore_case=False)]
+        return [task_completed(), task_exact()]
     raise ValueError("scorer must be task_completed, includes, or exact")
 
 
@@ -50,5 +51,5 @@ def opencorvus_benchmark(
         ),
         scorer=_scorers(scorer),
         model=None,
-        metadata={"adapter": "opencorvus-task-api", "adapter_schema_version": 1},
+        metadata={"adapter": "opencorvus-task-api", "adapter_schema_version": TASK_SCHEMA_VERSION},
     )

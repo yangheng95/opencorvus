@@ -1,7 +1,7 @@
 # Evolution 链路 gate 扫荡（Phase 6 四问）
 
 日期：2026-08-18
-依据：`docs/host-reform-plan.md` 宪法第 5 条与 Phase 6 四问
+依据：`specs/records/2026-08/2026-08-17-host-reform-plan.md` 宪法第 5 条与 Phase 6 四问
 证据：luna1–luna13 隔离运行；`scratchpad/research-*.md` 五份业界调研
 
 ## 规模

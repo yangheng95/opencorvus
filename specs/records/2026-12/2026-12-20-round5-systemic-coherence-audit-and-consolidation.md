@@ -139,12 +139,25 @@
   - Overlay 产物测试（`conversation-artifact-{scope,compound-authority}`）：**17 pass, 0 fail**（42 断言）。
   - 核心 6 组套件（`wave24-domain-agents-and-office` 9/9、`office-document-plan`、`qualification` 22/22、`research-runtime-path-contract`、`orchestrator-tool-surface-contract`、`conversation-artifact-read`）：**79 pass, 0 fail**（978 断言；Astra 另覆盖全套 233+ 通过及 Office profile 检查全绿）。
 
-### Wave 25 验收记录（2026-12-20）
+### Wave 25 验收记录（2026-12-20，提交 `b0cb704d5`）
 
 - **交付范围（51 文件：新增 `server/routes/session/*` 9 模块、`task-api/*` 13 模块及 `test/wave25-server-contracts-and-task-api.test.ts`；修改 27 个含 `server/routes/session.ts` 3,043 行→24 行、`task-api/index.ts` 4,237 行→126 行、`script/check/routes.ts`、`packages/sdk/**` 与中英文 `reference/api.mdx` + 本方案）**：
   - **公开接口错误、响应模型与查询参数契约统一（`R5O-P1-09`～`11`, Slice O §5.3 & §6.4）**：为 `task.create` 补齐 `DirectoryRequiredError`/`InvalidInitGitParameterError`/`WorktreeNotGitError` 共享错误声明；补全 `task.{delete,setArchived,updateBudget,updateTitle}`、`computer.health`、`attachment.get` 与 `interactiveArtifact.requestMcpApp` 的明确响应结构彻底消除 SDK `unknown` 退化，并扩展 `script/check/routes.ts` 禁止无结构 `200` 成功响应；`task.list` 复用 `TaskActivityStatus` 并在 `server/query-schema.ts` 统一事件/时间/复合游标校验与 400 错误响应；删除无生产者 `PlannerFailureError` 及零引用符号/导入；`session.update` 标题+归档改用单事务原子提交；统一历史全局任务 409 错误服务并将列表事件投影迁出 `routes/orchestrator.ts`；对齐 `experimental.tool.list` 契约并重生成 SDK 与双语 API 文档。
   - **两大后端巨石无环拆分**：将 `server/routes/session.ts`（3,043 → 24 行，保留全部 44 个操作）拆为 9 个子模块、将 `task-api/index.ts`（4,237 → 126 行，保留全部 48 个 `EngineService` 方法与唯一取消集合）拆为 13 个子模块，零反向导入。
 - **主代理独立复核与验证证据**：
   - 5 项仓库契约检查全部通过：`api:routes-check`（50 文件、14 流）、`docs:check`（465 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`、`check:package-topology`。
+  - `module-topology` 验证：**1,438 模块、8,107 运行时边、0 环、11 clean imports 全通**。
   - 4 包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`、`channel-runtime`）：全部退出码 0，零诊断。
   - 4 组核心套件（`wave25-server-contracts-and-task-api` 10/10、`server/registry-and-gateway-routes`、`mailbox-protocol-envelope-projection`、`server/conversation-artifact-read`）：**27 pass, 0 fail**（312 断言；Astra 另覆盖全套 **88/88 通过**、518 断言）。
+
+### Wave 26 验收记录（2026-12-20）
+
+- **交付范围（66 文件次变更：新增 4 个测试/辅助模块 + 12 份按原日期归档至 `specs/records/2026-08/` 的历史文档；删除原根目录 `docs/` 下 12 份已归档历史文档仅保留修正后的 `docs/packaging.md`；修改 38 个含 `packages/inspect-benchmark/**`、`script/check-packaged-first-run.ts`、`packages/opencorvus/script/benchmark/{external-agent,harbor}/**`、`packages/script/**`、`packages/opencorvus/script/build.ts`、`packages/web` 5 处归档路径引用、`specs/current/architecture/inspect-benchmark.md` 与各级索引 + 本方案）**：
+  - **Inspect 普通 Task 全契约迁移（`R5P-P1-01`, `R5P-P1-02`）**：彻底移除 `lifecycleStatus` 与 `completionDecision` 依赖，基于当前 `status: running | inactive`、执行轮次、停止边界、权威助手消息与真实产物证据完成轮询、提取与评分（取消与基础设施失败不计分），同步修订 `specs/current/architecture/inspect-benchmark.md` 与全部测试夹具。
+  - **打包首跑、AutomationBench/Harbor 与构建脚本收敛（`R5P-P1-03`, `R5P-P1-04`, `R5P-P2-11`）**：修复 `script/check-packaged-first-run.ts` 脱离已退役 `"completed"` 改读当前静止与结算证据；修复 `run-automationbench.ts` Mission 活动签名按稳定任务标识聚合子任务状态/轮次/进度/产物修订；清理退役 `completionDecision.workflowBinding`、`manage_task.action=fail_task`、无消费 `board?sync=0` 与 Harbor 旧三态清理；修复 `packages/script/src/index.ts` 与 `build.ts` 对 `RELEASE` 的显式布尔解析及含 `/` 开发分支版本号与 `version.ts` 解析器一致性。
+  - **根目录 `docs/` 清理归档（`R5P-P2-10`）**：修正现行 `docs/packaging.md` 移除不存在的 `build.local.ts`；将 12 份历史审计与方案按原 2026-08 日期归档至 `specs/records/2026-08/`，同步更新全部 5 处 `packages/web` 注释引用（零残留）与各级 `specs/` 索引。
+- **主代理独立复核与验证证据**：
+  - `packages/inspect-benchmark` `.venv` `pytest`：**115 passed, 1 deselected**（跳过 1 项真实 Git 写操作测试；Astra 另验证 `mypy` 25 文件零问题、`ruff check` 全通）。
+  - Harbor 清理 `pytest`：**3 passed, 0 failed**。
+  - `bun run check:architecture-index`（21 篇全绿）与 `bun run --cwd packages/script typecheck`（0 诊断）；Astra 另验证 `packages/web check`（106 文件 0 errors / 0 warnings）。
+  - `packages/script` 与 `external-agent/mission-activity.test.ts`：**20 pass, 0 fail**（43 断言；Astra 另覆盖全 5 组 78/78 通过）；全 `packages/web/src` 旧 `docs/website-restyle-plan.md` 引用清零（`0`）。

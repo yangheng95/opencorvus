@@ -33,14 +33,25 @@ runs additionally require an explicit model.
 Each solver attempt has a fresh request identity. `sample_epoch` creates a fresh
 project occurrence even when Inspect restores an existing sample UUID. Observation
 uses an inactivity window renewed by durable Task/Session execution facts and the
-Task live event cursor. Poll success and observer timestamps do not renew it. Task
-acceptance and terminal evidence retrieval have separate bounded stages. Failed
-observations remain errors; accepted completion text is resolved only from the
-`summary` input of the exact Completion Decision Tool invocation, bound to its
-Session, Message, Tool Part and call identities. No final narration is required.
-This is read through the canonical Session Part endpoint, not the display-only
-conversation projection that defers large tool inputs. Observation reads the
-existing `(liveEpoch, lastLiveSequence)` from the Task Session conversation endpoint,
+Task live event cursor. Poll success and observer timestamps do not renew it.
+Task acceptance and final evidence retrieval have separate bounded stages.
+The status endpoint projects `running` or `inactive`. The latter establishes
+quiescence only. The observer validates the Task, project, root Session and
+execution projection against the control board. A settled stop covers turns
+started at or before its boundary. New turns after it can produce a new answer.
+The latest Orchestrator turn is ordered by protocol event sequence, including
+when a Session is reused. A worker, a summary or a Tool call cannot supply
+the final reply. The canonical `/session/{id}/message` list supplies the latest
+non-summary assistant reply for the exact Orchestrator Session. Its parent or
+accepted input batch must cover the observed input, and its visible text Parts
+must belong to that Message and Session. The solver rechecks execution, incident
+and artifact facts after the read. Inconsistent evidence is a protocol error.
+
+Ordinary Task metadata uses schema version 2. Each artifact is recorded by
+its board identity, kind and locator catalog revision. A text answer can stand
+alone. Neither artifact counts nor task activity measure business acceptance.
+The observer reads the existing `(liveEpoch, lastLiveSequence)` from the Task
+Session conversation endpoint,
 using the root Session in the status topology. This Task-wide cursor includes
 unpersisted reasoning, text and Tool deltas from descendant Sessions, while display
 transport omits reasoning bodies. Heartbeats and other Tasks do not advance it.
@@ -96,9 +107,13 @@ The installed official rubric must retain its strict assertion mode, recorded as
 remain infrastructure failures rather than becoming business scores.
 
 Cleanup closes only the sample-owned MCP service and preserves evidence/project
-files. Observation failure does not silently cancel the product Task. Completed
-and naturally failed Task lifecycles have official business scores; cancellation
-and infrastructure failures are unscored. Services and credentials are operator-owned.
+files. Observation failure does not silently cancel the product Task. The Task
+completion scorer recognizes an `answered` result with its bound final text.
+The quality and official rubric scorers measure the actual business result,
+including zero for an ineffective answer. Settled stops produce `cancelled`.
+Execution errors, aborts without a stop, infrastructure incidents and dispatch
+infrastructure failures produce `infrastructure_failure`. These outcomes remain
+unscored. Mission trials use their own accepted or blocked outcome evidence. Services and credentials are operator-owned.
 
 The local harness is co-located with the OpenCorvus service and explicitly records
 `comparable=false`: project/world separation is not an operating-system security

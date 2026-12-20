@@ -15,7 +15,7 @@ from inspect_ai.scorer import Score, Scorer, Target, mean, scorer, stderr
 from inspect_ai.solver import Solver, TaskState, solver
 
 from ..adapter import AdapterConfig, EntryPoint
-from ..scorer import mission_completed, task_completed
+from ..scorer import answered_task, mission_completed, task_completed
 from ..solver import SampleSetup, build_opencorvus_solver, opencorvus_system_metadata
 from .environment import freeze_squad_files, project_environment, sample_settings
 from .world import (
@@ -42,18 +42,18 @@ def sample_environment(
     async def setup(state: TaskState, config: AdapterConfig) -> AsyncIterator[None]:
         case = by_id[str(state.sample_id)]
         world = OfficialWorld(case)
+        state.metadata.pop("automationbench_score", None)
         state.metadata["automationbench_execution"] = {"status": "preparing"}
         try:
             async with project_environment(config, files, world):
                 state.metadata["automationbench_execution"] = {"status": "running"}
                 yield
             result = state.metadata.get("opencorvus_result", {})
-            lifecycle = result.get("lifecycle_status")
             mission_settled = bool(
                 result.get("mission_completion_message_id")
                 or result.get("mission_blockage_message_id")
             )
-            if (entrypoint == "task" and lifecycle in {"completed", "failed"}) or (
+            if (entrypoint == "task" and answered_task(state)) or (
                 entrypoint == "mission" and mission_settled
             ):
                 score = world.seal()
@@ -91,6 +91,10 @@ def automationbench_score(metric: str = "strict") -> Scorer:
         disposition = state.metadata.get("automationbench_execution", {}).get("status")
         if disposition != "scored" or not isinstance(result, dict):
             return Score.unscored(explanation=f"AutomationBench execution is {disposition}")
+        if state.metadata.get("execution_mode") == "opencorvus-task-api" and not answered_task(
+            state
+        ):
+            return Score.unscored(explanation="AutomationBench Task lacks a verified reply")
         if (
             result.get("schema_version") != 1
             or result.get("benchmark") != BENCHMARK

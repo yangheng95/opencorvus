@@ -172,7 +172,7 @@ const runtimeName = (item: (typeof allTargets)[number]) =>
 type Target = (typeof allTargets)[number]
 
 // Dev and CI builds only need a native binary; full matrix is for release packaging.
-const single = singleFlag || (!allFlag && !Script.release)
+const single = singleFlag || (!allFlag && Script.release === false)
 const targets = selectBuildTargets(allTargets, {
   platform: process.platform,
   arch: process.arch,

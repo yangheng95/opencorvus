@@ -35,7 +35,7 @@ export default defineConfig({
    * Retired public surfaces.
    *
    * The public site collapsed from eight surfaces to two (landing + Expert Squad market); see
-   * docs/website-restyle-plan.md §4. These twelve URLs are indexed and linked from outside, so they
+   * specs/records/2026-08/2026-08-18-website-restyle-plan.md §4. These twelve URLs are indexed and linked from outside, so they
    * redirect rather than 404. The market's own URLs are unchanged and deliberately absent here.
    *
    * Two destinations, by kind:

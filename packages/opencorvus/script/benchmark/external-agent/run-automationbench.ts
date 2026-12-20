@@ -30,6 +30,7 @@ import {
   auditDispatchedSkillCoverage,
   auditSkillProjection,
   auditMissionOutcome,
+  missionWorkflowEvidence,
   auditMissionQuiescence,
   auditMissionRunBinding,
   completeTaskTraceReceipt,
@@ -947,7 +948,7 @@ async function collectObservations() {
   const tasks = await Promise.all(
     observedTaskIDs.map(async (observedTaskID) => {
       const [board, transcript, traceProjection, interactions] = await Promise.all([
-        requestJSON<Record<string, any>>(`/task/${observedTaskID}/board?sync=0`),
+        requestJSON<Record<string, any>>(`/task/${observedTaskID}/board`),
         requestJSON<Array<{ info: Record<string, any>; parts: Array<Record<string, any>> }>>(
           `/task/${observedTaskID}/transcript`,
         ),
@@ -1783,15 +1784,7 @@ try {
     projectGitInit: projectInitReceipt,
     taskBoards,
   })
-  const workflowBindings = terminal.tasks.map((task) => ({
-    task_id: task.task_id,
-    workflow_binding: task.board.task?.completionDecision?.workflowBinding ?? null,
-  }))
-  const selectedWorkflowIDs = workflowBindings.map((item) => ({
-    task_id: item.task_id,
-    workflow_id:
-      item.workflow_binding?.kind === "virtual_workflow" ? item.workflow_binding.workflow_id : null,
-  }))
+  const { workflowBindings, selectedWorkflowIDs } = missionWorkflowEvidence(taskBoards)
   const isolationAudit = auditBenchmarkIsolation(terminal.allTranscript, {
     protectedPaths: [
       path.dirname(path.dirname(arguments_.python)),

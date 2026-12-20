@@ -1,7 +1,7 @@
 # OpenCorvus 目标框架设计
 
-> 系列第三份，承接 [code-smell-report.md](code-smell-report.md)（诊断）与 [code-smell-remediation-plan.md](code-smell-remediation-plan.md)（整改）。
-> 本文件回答一个探索性问题：**如果从零设计一个分层框架，它可能长什么样。** 它不是当前 Host 重构的实施计划，也不是架构事实源。Host 范围唯一正式计划是 [`2026-08-17-minimal-host-reform-plan-calibration.md`](../specs/records/2026-08/2026-08-17-minimal-host-reform-plan-calibration.md)：优先删除状态、gate、wrapper 和侧带 authority，不为了满足本图而新建层、包、端口或通用原语。
+> 系列第三份，承接 [code-smell-report.md](2026-08-16-code-smell-report.md)（诊断）与 [code-smell-remediation-plan.md](2026-08-16-code-smell-remediation-plan.md)（整改）。
+> 本文件回答一个探索性问题：**如果从零设计一个分层框架，它可能长什么样。** 它不是当前 Host 重构的实施计划，也不是架构事实源。Host 范围唯一正式计划是 [`2026-08-17-minimal-host-reform-plan-calibration.md`](2026-08-17-minimal-host-reform-plan-calibration.md)：优先删除状态、gate、wrapper 和侧带 authority，不为了满足本图而新建层、包、端口或通用原语。
 > 生成：2026-08-17
 
 ---

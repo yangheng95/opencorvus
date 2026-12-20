@@ -28,7 +28,13 @@ async def test_live_streaming_cursor_extends_the_inactivity_window(restart: bool
             return httpx.Response(
                 200,
                 json={
-                    "lifecycleStatus": "completed" if polls == 10 else "active",
+                    "taskID": "task-progress",
+                    "status": "inactive" if polls == 10 else "running",
+                    "executionProjection": {
+                        "taskID": "task-progress",
+                        "occurrences": [],
+                        "stopBoundaries": [],
+                    },
                     "sessionInvocationTopology": {
                         "taskID": "task-progress",
                         "rootSessionID": "session-root",
@@ -61,8 +67,8 @@ async def test_live_streaming_cursor_extends_the_inactivity_window(restart: bool
     )
     started = time.monotonic()
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
-        status = await client.wait_for_terminal("task-progress")
-    assert status["lifecycleStatus"] == "completed"
+        status = await client.wait_for_inactive("task-progress")
+    assert status["status"] == "inactive"
     assert polls == 10
     assert time.monotonic() - started > config.timeout_seconds
 
@@ -74,7 +80,13 @@ async def test_observer_clock_with_unchanged_facts_reaches_typed_idle_timeout(
 ) -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         payload = {
-            "lifecycleStatus": "active",
+            "taskID": "task-stalled",
+            "status": "running",
+            "executionProjection": {
+                "taskID": "task-stalled",
+                "occurrences": [],
+                "stopBoundaries": [],
+            },
             "generatedAt": time.time(),
             "sessionInvocationTopology": {
                 "taskID": "task-stalled",
@@ -98,8 +110,8 @@ async def test_observer_clock_with_unchanged_facts_reaches_typed_idle_timeout(
     )
     async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(OpenCorvusTaskTimeout) as caught:
-            await client.wait_for_terminal("task-stalled")
-    assert (caught.value.task_id, caught.value.last_status) == ("task-stalled", "active")
+            await client.wait_for_inactive("task-stalled")
+    assert (caught.value.task_id, caught.value.last_status) == ("task-stalled", "running")
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), 0, -1])
@@ -110,14 +122,6 @@ def test_invalid_timeout_has_explicit_configuration_error(value: float) -> None:
             project_dir="D:/bench",
             timeout_seconds=value,
         )
-
-
-def test_failed_task_has_empty_accepted_completion_contract() -> None:
-    result = extract_completion(
-        {"status": "failed", "error": "business criterion unresolved"},
-        None,
-    )
-    assert result == ("", None)
 
 
 @pytest.mark.parametrize("poll", [0.05, 0.1])
@@ -162,25 +166,77 @@ async def test_terminal_boundary_cursor_reset_is_a_valid_observation() -> None:
         assert await client.task_live_cursor("task-thinking", "session-root", (1, 5)) == (1, 0)
 
 
-def test_raw_completion_preserves_long_summary_and_validates_exact_identity() -> None:
-    task = {
-        "status": "completed",
-        "completionDecision": {
-            "orchestratorSessionID": "session-1",
-            "orchestratorMessageID": "message-1",
-            "toolPartID": "part-1",
-            "toolCallID": "call-1",
+def test_long_reply_uses_only_text_from_the_exact_input_batch_and_session() -> None:
+    text = "complete business evidence " * 2000
+    part = {"type": "text", "messageID": "message-1", "sessionID": "session-1", "text": text}
+    reply = {
+        "info": {
+            "role": "assistant",
+            "agent": "orchestrator",
+            "id": "message-1",
+            "time": {"created": 20, "completed": 21},
+            "finish": "stop",
+            "sessionID": "session-1",
+            "parentID": "input-2",
+            "acceptedInputMessageIDs": ["input-1", "input-2"],
         },
+        "parts": [{"type": "tool"}, part, {**part, "text": "end"}],
     }
-    summary = "complete business evidence " * 2000
-    part = {
-        "id": "part-1",
-        "type": "tool",
-        "messageID": "message-1",
-        "sessionID": "session-1",
-        "callID": "call-1",
-        "state": {"status": "completed", "input": {"summary": summary}},
-    }
-    assert extract_completion(task, part) == (summary.strip(), "message-1")
-    with pytest.raises(OpenCorvusProtocolError, match="Tool identity disagrees"):
-        extract_completion(task, {**part, "sessionID": "other-session"})
+    assert extract_completion([reply], session_id="session-1", input_id="input-1") == (
+        text + "\nend",
+        "message-1",
+    )
+    with pytest.raises(OpenCorvusProtocolError, match="execution input"):
+        extract_completion([reply], session_id="session-1", input_id="other")
+    with pytest.raises(OpenCorvusProtocolError, match="Session identity"):
+        extract_completion([reply], session_id="session-2", input_id="input-1")
+
+
+@pytest.mark.asyncio
+async def test_durable_turn_changes_renew_the_inactivity_window() -> None:
+    polls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal polls
+        polls += 1
+        await asyncio.sleep(0.02)
+        event = {
+            "eventID": f"event-{polls}",
+            "sequence": polls,
+            "emittedAt": polls,
+            "status": {"type": "terminal", "reason": "completed"}
+            if polls == 10
+            else {"type": "streaming"},
+        }
+        return httpx.Response(
+            200,
+            json={
+                "taskID": "task-turns",
+                "status": "inactive" if polls >= 9 else "running",
+                "sessionInvocationTopology": {"taskID": "task-turns"},
+                "executionProjection": {
+                    "taskID": "task-turns",
+                    "stopBoundaries": [],
+                    "occurrences": [
+                        {
+                            "inputMessageID": f"input-{polls}",
+                            "sessionID": "session",
+                            "kind": "orchestrator",
+                            "agent": "orchestrator",
+                            "events": [event],
+                            "latest": event,
+                        }
+                    ],
+                },
+            },
+        )
+
+    config = AdapterConfig.resolve(
+        prompt_profile="base",
+        project_dir="D:/bench",
+        timeout_seconds=0.15,
+        poll_seconds=0.01,
+    )
+    async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
+        snapshot = await client.wait_for_inactive("task-turns")
+    assert snapshot["executionProjection"]["occurrences"][0]["inputMessageID"] == "input-10"

@@ -1,6 +1,6 @@
 # 算法框架层设计反模式审计
 
-> 系列第五份。前四份分别是 [code-smell-report.md](code-smell-report.md)（全仓坏味道）、[code-smell-remediation-plan.md](code-smell-remediation-plan.md)（整改）、[host-design-critique.md](host-design-critique.md)（Host 过度工程）、[state-audit.md](state-audit.md)（状态面）。
+> 系列第五份。前四份分别是 [code-smell-report.md](2026-08-16-code-smell-report.md)（全仓坏味道）、[code-smell-remediation-plan.md](2026-08-16-code-smell-remediation-plan.md)（整改）、[host-design-critique.md](2026-08-17-host-design-critique.md)（Host 过度工程）、[state-audit.md](2026-08-17-state-audit.md)（状态面）。
 > 生成：2026-08-18。
 >
 > **本文范围与前四份互补，不重叠。** 前四份审的是「宿主机制」——锁、租约、状态机、闸门、依赖方向。本文审的是**做判断的代码**：打分、匹配、排序、收敛、预算、统计推断、验收判定。这一层此前没有被单独审过。
@@ -31,23 +31,23 @@
 
 ### ALG-01 重试分类器 fail-open，而豁免是逐点 opt-in：4535 处 throw 里只有 8 处受保护 ✅
 
-- **位置**：[llm/activity.ts:269](../packages/opencorvus/src/llm/activity.ts)（`classify` 末行 `return "unknown"`）、:345（`isRetryable`，`unknown` 不在拒绝表里）、:381（`maxRetries: { default: 5 }`）；[llm/host-fault.ts](../packages/opencorvus/src/llm/host-fault.ts)（`isHostProcessingFault` 要求显式 `HostProcessingFaultError` 或 `SQLITE_CONSTRAINT` 码）。
-- **事实**：`rg "throw new " packages/opencorvus/src -g "*.ts" -g "!*.test.ts"` = **4535 处**。`HostProcessingFaultError` 的构造点 = **8 处，全部在 [session/index.ts:1707-1893](../packages/opencorvus/src/session/index.ts) 一个文件里**，且注释自陈是 2026-08-16 那次事故后补的。
+- **位置**：[llm/activity.ts:269](../../../packages/opencorvus/src/llm/activity.ts)（`classify` 末行 `return "unknown"`）、:345（`isRetryable`，`unknown` 不在拒绝表里）、:381（`maxRetries: { default: 5 }`）；[llm/host-fault.ts](../../../packages/opencorvus/src/llm/host-fault.ts)（`isHostProcessingFault` 要求显式 `HostProcessingFaultError` 或 `SQLITE_CONSTRAINT` 码）。
+- **事实**：`rg "throw new " packages/opencorvus/src -g "*.ts" -g "!*.test.ts"` = **4535 处**。`HostProcessingFaultError` 的构造点 = **8 处，全部在 [session/index.ts:1707-1893](../../../packages/opencorvus/src/session/index.ts) 一个文件里**，且注释自陈是 2026-08-16 那次事故后补的。
 - **四问**：③判断错了怎么观察到——观察不到，一个确定性不变量错误会被静默重试 5 次（退避基数 2s、上限 30s），只在日志里表现为同一个错误连出 5 遍。④失败方向——反的。分类器对**未识别的**错误默认「可重试」，可是未识别的错误里绝大多数是宿主自己的不变量，而 provider 侧的真实瞬时错误（5xx、429、ECONNRESET、TLS）**全部有显式分支**。默认分支实际承接的只有宿主错误。
-- **补充反模式**：`classify` 对 4xx body 和 message 做正则匹配（`/context.{0,12}overflow|maximum context|too many tokens|prompt is too long|.../i`）来判定 `context_overflow`。这是**拿供应商自撰的、可本地化的、随时会变的文案当控制流**——[host-design-critique.md](host-design-critique.md) 第三节点名过一次，`host_fault` 分支落地了，正则表仍在。
+- **补充反模式**：`classify` 对 4xx body 和 message 做正则匹配（`/context.{0,12}overflow|maximum context|too many tokens|prompt is too long|.../i`）来判定 `context_overflow`。这是**拿供应商自撰的、可本地化的、随时会变的文案当控制流**——[host-design-critique.md](2026-08-17-host-design-critique.md) 第三节点名过一次，`host_fault` 分支落地了，正则表仍在。
 - **删除方向**：反转默认。`unknown` 归为不可重试，可重试性由**显式的 provider 传输类**（HTTP 状态、传输错误码、abort cause 标记）授予；正则匹配的两条（`context_overflow`、`stream_protocol`）降级为诊断标签，不参与重试决策。这样 4535 处 `throw` 不需要逐个改写就自动获得正确语义，8 处显式包装可以删掉。
 
 ### ALG-02 决策修复的唯一杠杆是一段英文；结构化约束已接通但从未启用 ✅
 
-- **位置**：[session/loop.ts:177](../packages/opencorvus/src/session/loop.ts)（`taskRootDecisionRepairPrompt`）、:1576-1587（把它 push 进 `system`）、:1858（`toolChoice: undefined`）；[engine/task-root-fact-store.ts:71](../packages/opencorvus/src/engine/task-root-fact-store.ts)（`semanticTurnLimit: 3, activationLimit: 4`）；[engine/task-root-ingress-reducer.ts:422](../packages/opencorvus/src/engine/task-root-ingress-reducer.ts)（`exhausted / semantic_limit`）。
+- **位置**：[session/loop.ts:177](../../../packages/opencorvus/src/session/loop.ts)（`taskRootDecisionRepairPrompt`）、:1576-1587（把它 push 进 `system`）、:1858（`toolChoice: undefined`）；[engine/task-root-fact-store.ts:71](../../../packages/opencorvus/src/engine/task-root-fact-store.ts)（`semanticTurnLimit: 3, activationLimit: 4`）；[engine/task-root-ingress-reducer.ts:422](../../../packages/opencorvus/src/engine/task-root-ingress-reducer.ts)（`exhausted / semantic_limit`）。
 - **事实**：编排器一步结束却没产出合法 decision receipt 时，宿主的全部动作是在 system 尾部追加一个 `<task-root-decision-repair>` 段落，说明「这是第 N 次 / 共 3 次」。采样参数不变，工具面不变，模型不变。第 2、3 次尝试与第 1 次是同一分布的重抽样，只多了自己上一步的失败记录。3 次之后 ingress 转 `exhausted`。
-- **`toolChoice` 的现状**：`rg toolChoice` 在非 provider、非测试代码里只有三个结果——[session/llm.ts:61](../packages/opencorvus/src/session/llm.ts) 的类型声明（含 `"required"` 与 `{ type: "tool"; toolName: string }`）、[session/loop.ts:1858](../packages/opencorvus/src/session/loop.ts) 的 `undefined`、[memory/project-memory-organizer.ts:295](../packages/opencorvus/src/memory/project-memory-organizer.ts) 的 `"none"`。**约束模型必须落在决策工具集上的机制已经完整接到 provider 层，生产路径一次都没调用过。**
+- **`toolChoice` 的现状**：`rg toolChoice` 在非 provider、非测试代码里只有三个结果——[session/llm.ts:61](../../../packages/opencorvus/src/session/llm.ts) 的类型声明（含 `"required"` 与 `{ type: "tool"; toolName: string }`）、[session/loop.ts:1858](../../../packages/opencorvus/src/session/loop.ts) 的 `undefined`、[memory/project-memory-organizer.ts:295](../../../packages/opencorvus/src/memory/project-memory-organizer.ts) 的 `"none"`。**约束模型必须落在决策工具集上的机制已经完整接到 provider 层，生产路径一次都没调用过。**
 - **四问**：①`3` 从哪来——无出处。②验证——这条路径没有决策级测试。③错了怎么观察——表现为「任务卡住不动」，与模型能力不足不可区分。
 - **删除方向**：修复阶梯改成机制升级而非文案升级。第 1 次失败 → `toolChoice: "required"`；第 2 次 → 把工具面裁到 `ORCHESTRATOR_DECISION_TOOL_NAMES` 并 pin 到该集合。文案块随之删除。若三级机制约束仍拿不到 receipt，那才是真的 `exhausted`，而且此时这个结论有信息量。
 
 ### ALG-03 进化晋升规则：算出置信区间不用，权重完全不影响结果 ✅
 
-- **位置**：[comparison.ts:168-188](../expert-squads/builtin/evolution-lab/lib/evolution-lab/comparison.ts)（配对差值统计）、:216-231（`directionalMeans` / `aggregateScore` / `regressions`）、:237（`confidence`）、:273-282（`recommendation`）。
+- **位置**：[comparison.ts:168-188](../../../expert-squads/builtin/evolution-lab/lib/evolution-lab/comparison.ts)（配对差值统计）、:216-231（`directionalMeans` / `aggregateScore` / `regressions`）、:237（`confidence`）、:273-282（`recommendation`）。
 - **规则原文**：`aggregateScore > 0 && regressions.length === 0 && outcomeRates.candidate.failure <= outcomeRates.baseline.failure → "promote"`。
 - **三个独立缺陷**：
   1. **权重是装饰品**。`regressions` = `directionalMeans` 中 `value < 0` 的项；要求 `regressions.length === 0` 就是要求**每个 scorer 的定向均值 ≥ 0**（Pareto 支配）。在全部分量 ≥ 0 且权重为正的前提下，加权平均 `aggregateScore > 0` 唯一能否决的情形是「全部分量恰为 0」。也就是说 **campaign 里声明、校验、并写进产物的 `scorer.weight`，除了 0/非 0 这个二值之外，对晋升决定没有任何影响**。相对权重可以任意改写而结果不变。
@@ -62,26 +62,26 @@
 
 ### ALG-04 token 预算建立在「JSON 序列化字符数 ÷ 4」之上，且它把关一条 fail-closed 出口 ✅
 
-- **位置**：[util/token.ts:2](../packages/opencorvus/src/util/token.ts)（`CHARS_PER_TOKEN = 4`）；[session/compaction.ts:517](../packages/opencorvus/src/session/compaction.ts)、:550（`Token.estimate(JSON.stringify(...))`）；[session/loop.ts:681-707](../packages/opencorvus/src/session/loop.ts)（`predictiveCompactionDecision`）。
+- **位置**：[util/token.ts:2](../../../packages/opencorvus/src/util/token.ts)（`CHARS_PER_TOKEN = 4`）；[session/compaction.ts:517](../../../packages/opencorvus/src/session/compaction.ts)、:550（`Token.estimate(JSON.stringify(...))`）；[session/loop.ts:681-707](../../../packages/opencorvus/src/session/loop.ts)（`predictiveCompactionDecision`）。
 - **事实**：全部上下文预算判断——预测性压缩触发、尾部保留轮次选择、`fail-tool-schema`、`fail-prompt-budget`——都来自同一个标量：`JSON.stringify(messages).length / 4`。
 - **四问**：①`4` 是英文 ASCII 的经验值。本项目的主要使用语言是中文；CJK 在主流 BPE 下大致 1~1.5 字符/token，`/4` 在中文内容上**系统性低估 3~6 倍**。同时 `JSON.stringify` 把引号、转义、键名一起计入，在小消息上又高估。两个方向的偏差都不受控。②`predictiveCompactionDecision` 被文档明确标注为 "Pure decision"、有完整的四步注释、是为修一次死循环而写的——`rg predictiveCompactionDecision packages/opencorvus/test` **零结果**。③错了怎么观察——低估时表现为 provider 端 context overflow（尚可恢复），高估时表现为 `fail-prompt-budget` 直接终结这一轮，且这条路径不可恢复。
 - **修正方向**：估算器改为按脚本分段（ASCII / CJK / base64 走不同系数），并且只对**内容**估算而非序列化结果；`fail-prompt-budget` 这类不可恢复出口改由 provider 的真实 usage 回执驱动，估算值只用于「提前触发压缩」这类可恢复决定。给 `predictiveCompactionDecision` 补决策表测试。
 
 ### ALG-05 记忆排序把种类权重计了两次，第二次直接压过分数 ✅
 
-- **位置**：[memory/search.ts:13-21](../packages/opencorvus/src/memory/search.ts)（`KIND_WEIGHT`）、:117（`score *= KIND_WEIGHT[row.kind]`）、:149-153（`compareResults`）。
-- **事实**：`score` 里已经乘过 `KIND_WEIGHT`；`compareResults` 的**第一判据**又是 `KIND_WEIGHT[b.kind] - KIND_WEIGHT[a.kind]`，只有同种类才比较分数。结果是**跨种类时相关性分数完全不起作用**——一条 BM25 极低的 `profile` 永远排在一条命中极准的 `fact` 前面。[memory/index.ts:566-583](../packages/opencorvus/src/memory/index.ts) 的 `recall()` 恰好在一次调用里混合 `profile/lesson/fact/note` 四种，是这个路径的主要使用者。
-- **同处第二个缺陷**：`user_message: 0` 与 `project_context: 0`。默认 `kindFilter` 只排除 `user_message`（:63），所以 `project_context` 行**能通过 SQL 过滤、占用 200 条候选名额、然后被 `score *= 0` 清零并被 `score < minScore` 丢弃**——索引了但永远搜不出来，且挤占候选预算。显式传 `kinds: ["project_context"]` 的调用者恒定得到空数组。[code-smell-report.md:37](code-smell-report.md) 点过这个笑点，当前 HEAD 仍在。
+- **位置**：[memory/search.ts:13-21](../../../packages/opencorvus/src/memory/search.ts)（`KIND_WEIGHT`）、:117（`score *= KIND_WEIGHT[row.kind]`）、:149-153（`compareResults`）。
+- **事实**：`score` 里已经乘过 `KIND_WEIGHT`；`compareResults` 的**第一判据**又是 `KIND_WEIGHT[b.kind] - KIND_WEIGHT[a.kind]`，只有同种类才比较分数。结果是**跨种类时相关性分数完全不起作用**——一条 BM25 极低的 `profile` 永远排在一条命中极准的 `fact` 前面。[memory/index.ts:566-583](../../../packages/opencorvus/src/memory/index.ts) 的 `recall()` 恰好在一次调用里混合 `profile/lesson/fact/note` 四种，是这个路径的主要使用者。
+- **同处第二个缺陷**：`user_message: 0` 与 `project_context: 0`。默认 `kindFilter` 只排除 `user_message`（:63），所以 `project_context` 行**能通过 SQL 过滤、占用 200 条候选名额、然后被 `score *= 0` 清零并被 `score < minScore` 丢弃**——索引了但永远搜不出来，且挤占候选预算。显式传 `kinds: ["project_context"]` 的调用者恒定得到空数组。[code-smell-report.md:37](2026-08-16-code-smell-report.md) 点过这个笑点，当前 HEAD 仍在。
 - **四问**：①1.45/1.25/1.1/0.95/0.8、`0.8 + importance/200`、`0.85 + confidence/250`、半衰期 30 天、`1/(1+exp(-(rank-1)*1.5))`——全部无出处。②`rg MemorySearch packages/opencorvus/test` 零结果。
 - **修正方向**：`compareResults` 删掉种类主键，只按 score 再按时间；种类影响只保留乘法那一处。`project_context` 要么给非零权重并进默认过滤白名单，要么和 `user_message` 一样从默认查询里排除，别让它占候选名额。
 
 ### ALG-06 能力发现分：15 个手调常数 + 内嵌中文停用词表，10 条个案断言当验证 ◐
 
-- **位置**：[capability/fuzzy.ts](../packages/opencorvus/src/capability/fuzzy.ts) 全文。常数清单：`MINIMUM_DISCOVERY_SCORE = 0.22`、`SEPARATORLESS_RUN_SCORES = [0,0,0.15,0.46,0.72,0.86,0.94]`、`SEPARATORLESS_MINIMUM_PAIR_COVERAGE = 0.25`、`coverage * 1.6`、`* 0.85`、`TOKEN_STEM_MINIMUM = 5`、`token.length >= 4 → 0.8`、`shared >= min-3 → 0.7`、`DOCUMENT_TOKEN_DAMPING = 0.75`、`includes → 0.98`、`0.82 + min(0.12, coverage*0.12)`、`tokenCoverage * 0.9`、`dice * 0.88`。
+- **位置**：[capability/fuzzy.ts](../../../packages/opencorvus/src/capability/fuzzy.ts) 全文。常数清单：`MINIMUM_DISCOVERY_SCORE = 0.22`、`SEPARATORLESS_RUN_SCORES = [0,0,0.15,0.46,0.72,0.86,0.94]`、`SEPARATORLESS_MINIMUM_PAIR_COVERAGE = 0.25`、`coverage * 1.6`、`* 0.85`、`TOKEN_STEM_MINIMUM = 5`、`token.length >= 4 → 0.8`、`shared >= min-3 → 0.7`、`DOCUMENT_TOKEN_DAMPING = 0.75`、`includes → 0.98`、`0.82 + min(0.12, coverage*0.12)`、`tokenCoverage * 0.9`、`dice * 0.88`。
 - **反模式本体**：`scoreField` 的最终形态是 `Math.max(fuzzysort分, token覆盖分*0.9, Dice系数*0.88, 无分隔符脚本分)`——**对四个量纲不同、值域分布不同的打分器取最大值**，再用一个全局阈值 0.22 截断。取 max 意味着任何一个打分器的假阳性都能单独把候选推过阈值，四个打分器的假阳性率直接相加。
 - **停用词表硬编码在算法里**：`SEPARATORLESS_FILLER` 正则内联了约 70 个中文虚词与全部平假名。这是**语言资源写进了打分函数**，改词表要改算法文件，且没有任何机制保证它对新增语言（韩语已在 `SEPARATORLESS_SCRIPT` 里，却没有对应的 filler 表）成立。
-- **验证现状**：[test/capability/fuzzy.test.ts](../packages/opencorvus/test/capability/fuzzy.test.ts) 56 行、10 条 `expect`，全部是手写个案，断言形如 `toBeGreaterThan(0.22)` / `toBeGreaterThan(0.4)`——**断言是照着常数写的，不是常数的来源**。没有排序数据集，没有 P@k / MRR，没有回归基线。
-- **风险方向**：这条打分链决定编排器**能不能发现某个专家团**。排序退化是静默的——与 [host-design-critique.md](host-design-critique.md) 事故 #7（能力表漏登记导致静默失能）同一故障类别，只是从「手工表漏行」换成了「打分器排序漂移」。
+- **验证现状**：[test/capability/fuzzy.test.ts](../../../packages/opencorvus/test/capability/fuzzy.test.ts) 56 行、10 条 `expect`，全部是手写个案，断言形如 `toBeGreaterThan(0.22)` / `toBeGreaterThan(0.4)`——**断言是照着常数写的，不是常数的来源**。没有排序数据集，没有 P@k / MRR，没有回归基线。
+- **风险方向**：这条打分链决定编排器**能不能发现某个专家团**。排序退化是静默的——与 [host-design-critique.md](2026-08-17-host-design-critique.md) 事故 #7（能力表漏登记导致静默失能）同一故障类别，只是从「手工表漏行」换成了「打分器排序漂移」。
 - **另有隐性全局**：`separatorlessRunCacheQuery` / `separatorlessRunCache` 是模块级可变单例（原则 6）。功能上无误（同一 query 扫多个候选时命中），但它使这个纯函数模块携带进程状态，交替 query 时静默退化为全量重算。
 - **修正方向**：先建排序验证集（真实请求 → 期望包）并落地 P@k 基线，再谈调参；四路取 max 换成显式的证据合并（先按证据类型分级，同级内才比较分数）；停用词表移出算法文件成为数据；缓存显式传入或删除。
 
@@ -91,37 +91,37 @@
 
 ### ALG-07 编排器工具面：单文件 90 处 `throw`，全是散文式 `Error`，无 expected/received ◐
 
-- **位置**：[orchestrator/tools.ts](../packages/opencorvus/src/orchestrator/tools.ts)（90 处 `throw`，其中 39 处 `throw new Error(...)` 模板串）。决策路径合计：`task-root-ingress-delivery.ts` 38、`task-root-fact-store.ts` 43、`orchestrator/agent.ts` 30、`dispatch-agent-tool.ts` 32、`session/loop.ts` 62 —— **7 个文件 264 处**。
+- **位置**：[orchestrator/tools.ts](../../../packages/opencorvus/src/orchestrator/tools.ts)（90 处 `throw`，其中 39 处 `throw new Error(...)` 模板串）。决策路径合计：`task-root-ingress-delivery.ts` 38、`task-root-fact-store.ts` 43、`orchestrator/agent.ts` 30、`dispatch-agent-tool.ts` 32、`session/loop.ts` 62 —— **7 个文件 264 处**。
 - **问题**：这些几乎全是宿主不变量（"Continuation Session … has no persisted Task authority descriptor"），却抛裸 `Error`。经 ALG-01 的链路它们被分类为 `unknown` → 可重试 → 最多 5 次。同时它们不带 `expected` / `received`（memory 里 `model-facing-errors-need-expected-value` 记过：模型面报错不写期望值会导致编排器无限重试）。
 - **修正**：先落地 ALG-01 的默认反转（一次性覆盖全部 264 处），再逐类判定哪些应当是模型可见的输入校验（补 expected/received）、哪些是纯宿主 fault（不进模型上下文）。
 
 ### ALG-08 视觉验收：全局 SSIM > 0.95 一刀切 ⬜
 
-- **位置**：[verification/visual/evaluate.ts:51](../packages/opencorvus/src/verification/visual/evaluate.ts)（`WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD = 0.95`）、:53（`report.ssimScore > threshold`）；消费方 [browser-preview/region-comparison.ts:496](../packages/opencorvus/src/browser-preview/region-comparison.ts)、[browser-preview/scroll-slice-comparison.ts:199](../packages/opencorvus/src/browser-preview/scroll-slice-comparison.ts)。
+- **位置**：[verification/visual/evaluate.ts:51](../../../packages/opencorvus/src/verification/visual/evaluate.ts)（`WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD = 0.95`）、:53（`report.ssimScore > threshold`）；消费方 [browser-preview/region-comparison.ts:496](../../../packages/opencorvus/src/browser-preview/region-comparison.ts)、[browser-preview/scroll-slice-comparison.ts:199](../../../packages/opencorvus/src/browser-preview/scroll-slice-comparison.ts)。
 - **问题**：SSIM 0.95 在真实网页截图上接近像素级同一。字体渲染差异、抗锯齿、1px 布局位移都会击穿它，而这些与「实现是否忠实于设计稿」无关。同一个常数同时服务于「大块图像区域」和「密集文本表格区域」，二者的 SSIM 分布完全不同。`overallScore` 被明确降级为 "diagnostic only"——即**唯一参与判定的是这个未标定的单一标量**。
 - **叠加**：该判定通过 ALG-03 的 `visualReview.status === "unavailable" → inconclusive` 直接否决进化晋升。
 - **修正**：阈值按 region 类型（图像 / 文本 / 混合）标定并可在 campaign 中声明；或改为「相对基线的 SSIM 差值」而非绝对值——后者天然消掉渲染环境常量偏置。
 
 ### ALG-09 空白检测假设背景是白色 ✅
 
-- **位置**：[util/pixel-stats.ts:35-63](../packages/opencorvus/src/util/pixel-stats.ts)（`nonWhiteDensity`：`max(r,g,b) < 250` 即记为有内容）；判据在 [acceptance/visual-feedback-verification.ts:367-375](../packages/opencorvus/src/acceptance/visual-feedback-verification.ts)（`source >= 0.002 && implementation <= 0.0001` → 判空白；`source unique_color >= 3 && implementation <= 1` → 判单色空白）。
+- **位置**：[util/pixel-stats.ts:35-63](../../../packages/opencorvus/src/util/pixel-stats.ts)（`nonWhiteDensity`：`max(r,g,b) < 250` 即记为有内容）；判据在 [acceptance/visual-feedback-verification.ts:367-375](../../../packages/opencorvus/src/acceptance/visual-feedback-verification.ts)（`source >= 0.002 && implementation <= 0.0001` → 判空白；`source unique_color >= 3 && implementation <= 1` → 判单色空白）。
 - **问题**：深色主题页面的 `nonWhiteDensity` 恒等于 1.0，该指标对深色 UI **不携带任何信息**——一个全黑的失败截图与一个正常的深色页面得到相同的度量。0.002 / 0.0001 / 3 / 1 四个常数同样无出处。本仓库自己的产物是 theme-aware 的，这个假设与产品事实冲突。
 - **修正**：改为「与该 crop 众数背景色的距离」而非「与白色的距离」；四个常数按主题分别标定或改为相对基线的比值。
 
 ### ALG-10 算法层生产代码里 99 处测试钩子 ◐
 
-- **事实**：`rg "TestHooks|ForTest\b"` 在 `session/ orchestrator/ engine/ scheduler/ capability/ llm/ agent/` 的非测试文件中 = **99 处 / 18 个文件**。典型：[scheduler/execution-inactivity.ts:16](../packages/opencorvus/src/scheduler/execution-inactivity.ts) 的模块级 `let timeoutForTest`（超时判据的实际来源）、[orchestrator/tools.ts:189-197](../packages/opencorvus/src/orchestrator/tools.ts) 的 `WeakMap` lineage 钩子（同时命中 host-design-critique 事故 #6 的侧带状态类别）。
+- **事实**：`rg "TestHooks|ForTest\b"` 在 `session/ orchestrator/ engine/ scheduler/ capability/ llm/ agent/` 的非测试文件中 = **99 处 / 18 个文件**。典型：[scheduler/execution-inactivity.ts:16](../../../packages/opencorvus/src/scheduler/execution-inactivity.ts) 的模块级 `let timeoutForTest`（超时判据的实际来源）、[orchestrator/tools.ts:189-197](../../../packages/opencorvus/src/orchestrator/tools.ts) 的 `WeakMap` lineage 钩子（同时命中 host-design-critique 事故 #6 的侧带状态类别）。
 - **问题**：违反原则 8。判定逻辑的输入（超时、时钟、lineage）由全局可变量提供，意味着这些算法**无法在不改全局状态的前提下被参数化验证**——这正是 ALG-04/05/06 都缺验证集的结构性原因。
 - **修正**：判定所需的时钟、超时、策略作为显式入参下沉到纯函数；测试通过传参而非改全局。
 
 ### ALG-11 `confidence` / `regressions` / `unavailable` 三套词表语义重叠 ⬜
 
-- **位置**：[comparison.ts:229-240](../expert-squads/builtin/evolution-lab/lib/evolution-lab/comparison.ts)。`unavailable` 与 `required_unavailable` 两个集合、`regressions` 一个集合、`confidence` 三值枚举，四者对「这次实验能不能下结论」各表达了一部分，判定时又只用其中两个。产物读者需要同时理解四个字段才能复现一个布尔结论。
+- **位置**：[comparison.ts:229-240](../../../expert-squads/builtin/evolution-lab/lib/evolution-lab/comparison.ts)。`unavailable` 与 `required_unavailable` 两个集合、`regressions` 一个集合、`confidence` 三值枚举，四者对「这次实验能不能下结论」各表达了一部分，判定时又只用其中两个。产物读者需要同时理解四个字段才能复现一个布尔结论。
 - **修正**：把「能不能下结论」收敛成单一派生谓词，其余字段降级为诊断明细。
 
 ### ALG-12 `test/algorithm-*.test.ts` 名不副实 ◐
 
-- **位置**：[test/algorithm-batch-one.test.ts](../packages/opencorvus/test/algorithm-batch-one.test.ts)（实际内容是 worktree 所有权、git lock、session 取消作用域）、[test/algorithm-repair-contracts.test.ts](../packages/opencorvus/test/algorithm-repair-contracts.test.ts)（实际内容是 URL 规范化与压缩投影）。
+- **位置**：[test/algorithm-batch-one.test.ts](../../../packages/opencorvus/test/algorithm-batch-one.test.ts)（实际内容是 worktree 所有权、git lock、session 取消作用域）、[test/algorithm-repair-contracts.test.ts](../../../packages/opencorvus/test/algorithm-repair-contracts.test.ts)（实际内容是 URL 规范化与压缩投影）。
 - **问题**："algorithm" 在这里是批次编号而非领域名，`batch-one` 更是纯序号。本文点名的判定逻辑（打分、晋升、预算）**一条都不在这两个文件里**，而名字会让人以为已覆盖。
 - **修正**：按被测判定重命名（`capability-ranking`、`evolution-promotion-rule`、`context-budget-decision`），或直接并入对应模块的测试文件。
 
@@ -187,7 +187,7 @@
 
 为免误读为「全层都烂」，以下判定逻辑复查后认为设计正确，不需要动：
 
-- [orchestrator/loop.ts](../packages/opencorvus/src/orchestrator/loop.ts)：单趟决策、无内部循环、无水位线，注释里记录了三个被删掉的 FSM 伪装唤醒。这是本层最干净的一处。
-- [scheduler/recurrence.ts](../packages/opencorvus/src/scheduler/recurrence.ts)：用 rrule + luxon，显式处理 TZID 与宿主时区的漂移，`MAX_STALE_OCCURRENCES` 有明确的推进语义。
-- [session/context-budget.ts](../packages/opencorvus/src/session/context-budget.ts)：常数集中、全部可配置覆盖、语义单一。问题在喂给它的估算值（ALG-04），不在它本身。
-- [capability/harness-projection.ts](../packages/opencorvus/src/capability/harness-projection.ts)：内容寻址 + 去重 + 冻结，是「一个概念一处实现」的正面例子。
+- [orchestrator/loop.ts](../../../packages/opencorvus/src/orchestrator/loop.ts)：单趟决策、无内部循环、无水位线，注释里记录了三个被删掉的 FSM 伪装唤醒。这是本层最干净的一处。
+- [scheduler/recurrence.ts](../../../packages/opencorvus/src/scheduler/recurrence.ts)：用 rrule + luxon，显式处理 TZID 与宿主时区的漂移，`MAX_STALE_OCCURRENCES` 有明确的推进语义。
+- [session/context-budget.ts](../../../packages/opencorvus/src/session/context-budget.ts)：常数集中、全部可配置覆盖、语义单一。问题在喂给它的估算值（ALG-04），不在它本身。
+- [capability/harness-projection.ts](../../../packages/opencorvus/src/capability/harness-projection.ts)：内容寻址 + 去重 + 冻结，是「一个概念一处实现」的正面例子。

@@ -1,9 +1,9 @@
 # OpenCorvus 技术债整改方案
 
-> 配套文档：[code-smell-report.md](code-smell-report.md)（441 条编号问题）。本文件是"怎么修"，报告是"有什么问题"。每个整改项引用报告里的问题 ID。
+> 配套文档：[code-smell-report.md](2026-08-16-code-smell-report.md)（441 条编号问题）。本文件是"怎么修"，报告是"有什么问题"。每个整改项引用报告里的问题 ID。
 > 生成：2026-08-16 · 修订：优先级调整为**框架架构债优先**。
 >
-> **Host 范围校准（2026-08-17）**：本文件保留为问题库存和非 Host 模块的整改参考；Host/session/orchestrator/task-control/project-instance 的唯一正式计划是 [`2026-08-17-minimal-host-reform-plan-calibration.md`](../specs/records/2026-08/2026-08-17-minimal-host-reform-plan-calibration.md)，[host-reform-plan.md](host-reform-plan.md) 仅为说明稿。不得为了本文件的分层、通用 primitive 或防复发门禁，保留已被证明无真实边界的 Host gate，也不得建立平行实现。
+> **Host 范围校准（2026-08-17）**：本文件保留为问题库存和非 Host 模块的整改参考；Host/session/orchestrator/task-control/project-instance 的唯一正式计划是 [`2026-08-17-minimal-host-reform-plan-calibration.md`](2026-08-17-minimal-host-reform-plan-calibration.md)，[host-reform-plan.md](2026-08-17-host-reform-plan.md) 仅为说明稿。不得为了本文件的分层、通用 primitive 或防复发门禁，保留已被证明无真实边界的 Host gate，也不得建立平行实现。
 
 ## 优先级定调：架构债是主线
 

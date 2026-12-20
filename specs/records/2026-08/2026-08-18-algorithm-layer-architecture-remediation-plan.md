@@ -1,14 +1,14 @@
 # 算法框架层结构反模式整改方案
 
-> 2026-10-14：MySQL 转换及其全文索引重建路径已按用户要求删除；下文相关条目仅保留历史调查事实，当前范围见 [删除记录](../specs/records/2026-10/2026-10-14-remove-mysql-transfer.md)。
+> 2026-10-14：MySQL 转换及其全文索引重建路径已按用户要求删除；下文相关条目仅保留历史调查事实，当前范围见 [删除记录](../2026-10/2026-10-14-remove-mysql-transfer.md)。
 
-> 承接 [algorithm-layer-architecture-antipatterns.md](algorithm-layer-architecture-antipatterns.md)（诊断，ARCH-A/B/C/D/E 共 63 条）。
+> 承接 [algorithm-layer-architecture-antipatterns.md](2026-08-18-algorithm-layer-architecture-antipatterns.md)（诊断，ARCH-A/B/C/D/E 共 63 条）。
 > 生成：2026-08-18。本文件是**执行文档**，随修随记状态。
 >
-> **裁决依据**：[host-reform-plan.md](host-reform-plan.md) 的宪法六条 + [framework-architecture-design.md](framework-architecture-design.md) 的十条原则。
+> **裁决依据**：[host-reform-plan.md](2026-08-17-host-reform-plan.md) 的宪法六条 + [framework-architecture-design.md](2026-08-17-framework-architecture-design.md) 的十条原则。
 > 二者冲突时以宪法为准（宪法是本仓库正式约束，十条原则是探索性设计参考）。
 >
-> **总方针**：删除优先于新增。每条整改先问宪法的三问——它保护哪个进程外或不可逆边界？能否从原始事实直接验证？删除后真实参与者是否仍能自然观察和继续？第一问无答案、或第二问只能回答「看 status」，默认删除。**不新建层、不新建包、不新建通用原语**。数据库结构和持久数据变更遵循[当前数据架构](../specs/current/architecture/02-data.md)的版本化自动迁移合同：从版本1基线起保留已有数据，不再要求通过重置进行兼容升级。
+> **总方针**：删除优先于新增。每条整改先问宪法的三问——它保护哪个进程外或不可逆边界？能否从原始事实直接验证？删除后真实参与者是否仍能自然观察和继续？第一问无答案、或第二问只能回答「看 status」，默认删除。**不新建层、不新建包、不新建通用原语**。数据库结构和持久数据变更遵循[当前数据架构](../../current/architecture/02-data.md)的版本化自动迁移合同：从版本1基线起保留已有数据，不再要求通过重置进行兼容升级。
 
 ## 执行约束
 
