@@ -1,7 +1,7 @@
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
 import { SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database, eq, inArray } from "@/storage/db"
 
 export type SchedulerMissionReservation =
   | { kind: "non_mission"; openedEventID: null; disposition: null; closureEventID: null }
@@ -22,7 +22,8 @@ export function schedulerMissionReservationInTransaction(
     return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
   }
   const current = currentMissionExecutionClosureInTransaction(db, sessionID)
-  if (!current) throw new Error(`Scheduler fact for Mission Session ${sessionID} has no exact opened occurrence binding`)
+  if (!current)
+    throw new Error(`Scheduler fact for Mission Session ${sessionID} has no exact opened occurrence binding`)
   if (current.state === "opened") {
     return { kind: "active", openedEventID: current.eventID, disposition: null, closureEventID: null }
   }
@@ -34,41 +35,67 @@ export function schedulerMissionReservationInTransaction(
   }
 }
 
+type ReservationFacts = {
+  mission_opened_event_id: string | null
+  mission_disposition: "mission_closed" | null
+  mission_closure_event_id: string | null
+}
+
+export function schedulerMissionReservationReader(db: Database.TxOrDb, sessionIDs: string[], rows: ReservationFacts[]) {
+  const sessions = sessionIDs.length
+    ? db
+        .select({ id: SessionTable.id, kind: SessionTable.kind })
+        .from(SessionTable)
+        .where(inArray(SessionTable.id, sessionIDs))
+        .all()
+    : []
+  const missions = new Set(sessions.filter((row) => row.kind === "mission").map((row) => row.id))
+  const ids = rows.flatMap((row) =>
+    [row.mission_opened_event_id, row.mission_closure_event_id].filter((id): id is string => id !== null),
+  )
+  const events = new Map(
+    ids.length
+      ? db
+          .select({
+            id: ProtocolEventTable.id,
+            domain: ProtocolEventTable.aggregate_type,
+            sessionID: ProtocolEventTable.aggregate_id,
+            type: ProtocolEventTable.type,
+          })
+          .from(ProtocolEventTable)
+          .where(inArray(ProtocolEventTable.id, ids))
+          .all()
+          .map((event) => [event.id, event] as const)
+      : [],
+  )
+  return (sessionID: string, stored: ReservationFacts): SchedulerMissionReservation => {
+    if (!missions.has(sessionID)) {
+      if (stored.mission_opened_event_id || stored.mission_disposition || stored.mission_closure_event_id)
+        throw new Error(`Non-Mission Session ${sessionID} carries Mission scheduler reservation authority`)
+      return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
+    }
+    const opened = stored.mission_opened_event_id
+    const closure = stored.mission_closure_event_id
+    const event = events.get(opened ?? closure ?? "")
+    if (event?.domain === "session" && event.sessionID === sessionID) {
+      if (opened && !closure && !stored.mission_disposition && event.type === "mission.execution.opened")
+        return { kind: "active", openedEventID: opened, disposition: null, closureEventID: null }
+      if (
+        !opened &&
+        closure &&
+        stored.mission_disposition === "mission_closed" &&
+        (event.type === "mission.execution.closing" || event.type === "mission.execution.closed")
+      )
+        return { kind: "mission_closed", openedEventID: null, disposition: "mission_closed", closureEventID: closure }
+    }
+    throw new Error(`Mission Session ${sessionID} has no exact scheduler reservation authority`)
+  }
+}
+
 export function assertSchedulerMissionReservationInTransaction(
   db: Database.TxOrDb,
   sessionID: string,
-  stored: {
-    mission_opened_event_id: string | null
-    mission_disposition: "mission_closed" | null
-    mission_closure_event_id: string | null
-  },
-): SchedulerMissionReservation {
-  const target = db.select({ kind: SessionTable.kind }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
-  if (target?.kind !== "mission") {
-    if (stored.mission_opened_event_id || stored.mission_disposition || stored.mission_closure_event_id) {
-      throw new Error(`Non-Mission Session ${sessionID} carries Mission scheduler reservation authority`)
-    }
-    return { kind: "non_mission", openedEventID: null, disposition: null, closureEventID: null }
-  }
-  if (stored.mission_opened_event_id && !stored.mission_disposition && !stored.mission_closure_event_id) {
-    const opened = db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable).where(and(
-      eq(ProtocolEventTable.id, stored.mission_opened_event_id),
-      eq(ProtocolEventTable.aggregate_type, "session"),
-      eq(ProtocolEventTable.aggregate_id, sessionID),
-      eq(ProtocolEventTable.type, "mission.execution.opened"),
-    )).get()
-    if (!opened) throw new Error(`Mission Session ${sessionID} has invalid active scheduler reservation ${stored.mission_opened_event_id}`)
-    return { kind: "active", openedEventID: opened.id, disposition: null, closureEventID: null }
-  }
-  if (!stored.mission_opened_event_id && stored.mission_disposition === "mission_closed" && stored.mission_closure_event_id) {
-    const closure = db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable).where(and(
-      eq(ProtocolEventTable.id, stored.mission_closure_event_id),
-      eq(ProtocolEventTable.aggregate_type, "session"),
-      eq(ProtocolEventTable.aggregate_id, sessionID),
-      sql`${ProtocolEventTable.type} IN ('mission.execution.closing','mission.execution.closed')`,
-    )).get()
-    if (!closure) throw new Error(`Mission Session ${sessionID} has invalid terminal scheduler reservation ${stored.mission_closure_event_id}`)
-    return { kind: "mission_closed", openedEventID: null, disposition: "mission_closed", closureEventID: closure.id }
-  }
-  throw new Error(`Mission Session ${sessionID} has no exact scheduler reservation authority`)
+  stored: ReservationFacts,
+) {
+  return schedulerMissionReservationReader(db, [sessionID], [stored])(sessionID, stored)
 }

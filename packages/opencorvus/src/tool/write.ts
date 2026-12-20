@@ -92,6 +92,7 @@ export const WriteTool = Tool.define("write", {
         ctx.abort.throwIfAborted()
         if (expected) {
           if (!stat?.isFile()) throw replacementConflict(filepath)
+          await mutations.observe(filepath, false)
           const original = await verifiedOriginal(projectID, expected, ctx.abort)
           ctx.abort.throwIfAborted()
           if (stat.size !== original.bytes.length) throw replacementConflict(filepath)
@@ -111,7 +112,7 @@ export const WriteTool = Tool.define("write", {
         attachment = snapshot.reference
         committedBytes = snapshot.bytes
       } else {
-        const beforeBytes = exists ? await files.readFile(filepath) : Buffer.alloc(0)
+        const beforeBytes = exists ? await mutations.observe(filepath) : Buffer.alloc(0)
         if (exists) priorBytesForCheckpoint = beforeBytes
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
         const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
@@ -125,6 +126,7 @@ export const WriteTool = Tool.define("write", {
         let afterBytes: Uint8Array
         let contentNew: string
         try {
+          await mutations.assertPublished(filepath)
           const formatted = await Format.file(filepath, processAuthority, { trigger: "tool_write" })
           if (typeof formatted === "object") formatting = formatted.warning
           if (formatted) {

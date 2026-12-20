@@ -6,7 +6,6 @@ import {
   type Tool as AITool,
   type ToolExecutionOptions,
 } from "ai"
-import { Identifier } from "@/id/id"
 import { Message } from "@/session/message"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { Session } from "@/session"
@@ -18,7 +17,6 @@ import { McpAppResultFields } from "@/interactive-artifact/schema"
 import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
 import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
-import { AgentRoleContract } from "@/agent/role-contract"
 import { Plugin } from "@/plugin"
 import { ToolRegistry } from "@/tool/registry"
 import { getBuiltinToolManifest } from "@/tool/tool-manifest"
@@ -42,7 +40,7 @@ import type { ResolvedSkillSurface } from "@/skill/surface"
 import { skillLoaderAvailable } from "@/skill/eligibility"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { CapabilityRules } from "@/capability/rules"
-import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
+import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { SessionStatus } from "@/session/status"
 import { Truncate } from "@/tool/truncation"
 import {
@@ -141,11 +139,9 @@ import {
 import {
   prepareProviderTool,
   providerBoundInputSchema,
-  ToolInputSchemaError,
-  type ProviderToolSource,
 } from "./provider-tool"
 
-export { prepareProviderTool, providerBoundInputSchema, ToolInputSchemaError, type ProviderToolSource }
+export { prepareProviderTool, providerBoundInputSchema }
 
 const log = Log.create({ service: "tool.surface-resolver" })
 

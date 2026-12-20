@@ -64,4 +64,5 @@ export const PanelQueryTaskSummaryRow = PanelQueryTaskListRow.extend({
 export const PanelQueryTaskRow = z.union([PanelQueryTaskSummaryRow, PanelQueryTaskErrorRow, PanelQueryTaskListRow])
 export const PanelQueryTaskOutput = z.object({
   tasks: z.array(PanelQueryTaskRow),
+  nextCursor: z.string().optional(),
 })

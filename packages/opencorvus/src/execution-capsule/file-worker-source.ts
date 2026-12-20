@@ -66,11 +66,11 @@ async function openParent(root, value, label, createParents) {
   }
 }
 
-async function openTarget(root, value, label, flags = constants.O_RDONLY) {
+async function openTarget(root, value, label, flags = constants.O_RDONLY, mode) {
   const anchored = await openParent(root, value, label, false);
   if (anchored.name === "") return { ...anchored, handle: anchored.parent, shared: true };
   try {
-    const handle = await fs.open(fdPath(anchored.parent, anchored.name), flags | constants.O_NOFOLLOW);
+    const handle = await fs.open(fdPath(anchored.parent, anchored.name), flags | constants.O_NOFOLLOW, mode);
     return { ...anchored, handle, shared: false };
   } catch (cause) {
     await anchored.parent.close().catch(() => undefined);
@@ -105,7 +105,7 @@ function encode(value) {
     const type = fileType(value);
     if (typeof value.name === "string") return { __dirent: true, name: value.name, parentPath: value.parentPath, ...type };
     const fields = {};
-    for (const key of ["dev", "ino", "mode", "nlink", "uid", "gid", "rdev", "size", "blksize", "blocks", "atimeMs", "mtimeMs", "ctimeMs", "birthtimeMs"]) {
+    for (const key of ["dev", "ino", "mode", "nlink", "uid", "gid", "rdev", "size", "blksize", "blocks", "atimeMs", "mtimeMs", "ctimeMs", "birthtimeMs", "ctimeNs", "mtimeNs", "birthtimeNs"]) {
       const item = value[key];
       if (typeof item === "number" || typeof item === "bigint") fields[key] = typeof item === "bigint" ? { __bigint: String(item) } : item;
     }
@@ -167,6 +167,18 @@ async function copyAnchoredTree(source, destination, options, logicalDestination
 }
 
 async function operation(root, name, args) {
+  if (name === "streamFile") {
+    const target = await openTarget(root, args[0], name);
+    try {
+      const buffer = Buffer.allocUnsafe(64 * 1024);
+      for (;;) {
+        const { bytesRead } = await target.handle.read(buffer, 0, buffer.length, null);
+        if (!bytesRead) return;
+        const frame = buffer.toString("base64", 0, bytesRead) + "\n";
+        if (!process.stdout.write(frame)) await require("node:events").once(process.stdout, "drain");
+      }
+    } finally { await closeTarget(target); }
+  }
   if (name === "readFile") {
     const target = await openTarget(root, args[0], name);
     try { return await target.handle.readFile(args[1]); } finally { await closeTarget(target); }
@@ -175,7 +187,7 @@ async function operation(root, name, args) {
     const option = args[2];
     const flag = typeof option === "object" && option ? option.flag || "w" : "w";
     if (!(flag in writeFlags)) throw Object.assign(new Error("Unsupported anchored write flag " + flag), { code: "ENOSYS" });
-    const target = await openTarget(root, args[0], name, writeFlags[flag]);
+    const target = await openTarget(root, args[0], name, writeFlags[flag], option?.mode);
     try { return await target.handle.writeFile(args[1], option); } finally { await closeTarget(target); }
   }
   if (name === "stat") {

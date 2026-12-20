@@ -6,6 +6,7 @@ import { decodeBase64Candidate, decodeRawBase64Payload } from "@/util/base64"
 export { redactToolDiagnosticValue } from "./diagnostic-value"
 
 type MaterializationContext = {
+  signal?: AbortSignal
   projectID: string | (() => string)
   resolvedProjectID?: string
   references: Map<string, AttachmentStore.Reference>
@@ -30,6 +31,7 @@ async function materializeString(
   let cursor = 0
   let span: ReturnType<typeof findNextInlineBase64DataUrl> = first
   while (span) {
+    context.signal?.throwIfAborted()
     if (span.start > cursor) {
       chunks.push(input.slice(cursor, span.start))
     }
@@ -43,7 +45,7 @@ async function materializeString(
       if (bytes) {
         context.resolvedProjectID ??=
           typeof context.projectID === "function" ? context.projectID() : context.projectID
-        reference = await AttachmentStore.write(context.resolvedProjectID, bytes, mediaType(span.mime), declared?.filename)
+        reference = await AttachmentStore.write(context.resolvedProjectID, bytes, mediaType(span.mime), declared?.filename, context.signal)
         context.references.set(dataUrl, reference)
       }
     }
@@ -159,7 +161,7 @@ export function cloneToolInputForPersistence<T>(value: T): T {
   return cloneInputValue(value, new WeakMap(), new WeakSet()) as T
 }
 
-type ResultInput<T> = { projectID: string | (() => string); value: T }
+type ResultInput<T> = { signal?: AbortSignal; projectID: string | (() => string); value: T }
 type Owner = Pick<Message.FilePart, "sessionID" | "messageID">
 export type ToolResultFile = AttachmentStore.Reference & Pick<Message.FilePart, "presentation">
 
@@ -175,6 +177,7 @@ export function toolResultFileParts(files: readonly ToolResultFile[], owner: Own
 export async function materializeToolResultData<T>(input: ResultInput<T>) {
   const files: OutputFiles = new Map()
   const result = await materializeValue(input.value, {
+    signal: input.signal,
     projectID: input.projectID,
     references: new Map(),
     memo: new WeakMap(),

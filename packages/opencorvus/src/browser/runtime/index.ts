@@ -329,12 +329,17 @@ export namespace BrowserRuntime {
     }
   }
 
+  export type BrowserConnection = {
+    browser: import("playwright-core").Browser
+    disposeTransport: () => Promise<void>
+  }
+
   export async function connectPlaywrightBrowserOverCdpInNodeProcess(input: {
     endpointURL: string
     timeoutMs?: number
     target?: "endpoint" | "chrome" | "extension"
     headers?: Record<string, string>
-  }): Promise<any> {
+  }): Promise<BrowserConnection> {
     if (typeof Bun !== "undefined") {
       throw new RuntimeError({
         code: "browser_connect_failed",
@@ -345,11 +350,15 @@ export namespace BrowserRuntime {
     }
     try {
       const { chromium } = await loadPlaywright()
-      return await chromium.connectOverCDP(input.endpointURL, {
+      const browser = await chromium.connectOverCDP(input.endpointURL, {
         headers: input.headers,
         noDefaults: input.target === "extension",
         timeout: resolveBrowserLaunchTimeoutMs(input.timeoutMs),
       })
+      // For a connectOverCDP handle Playwright binds close to this client's
+      // transport. No process or default context is owned by this connection.
+      let disposal: Promise<void> | undefined
+      return { browser, disposeTransport: () => disposal ??= browser.close() }
     } catch (error) {
       void error
       throw new RuntimeError(cdpConnectionDiagnostic(input.target))
@@ -389,7 +398,7 @@ export namespace BrowserRuntime {
     userDataDir?: string
     executablePath?: string
     env?: NodeJS.ProcessEnv
-  }): Promise<any> {
+  }): Promise<BrowserConnection> {
     if (typeof Bun !== "undefined") {
       throw new RuntimeError({
         code: "browser_connect_failed",

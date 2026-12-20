@@ -24,15 +24,15 @@ export async function collectSearchFiles(ctx: Tool.Context, cwd: string, glob: s
 /** Keep file offsets separate from line hits and from a bounded scan. */
 export function searchPage(unit: "files" | "matches", offset: number, shown: number, total: number, capped = false) {
   const end = offset + shown
-  const truncated = end < total || capped
-  if (!total) return { truncated, notice: "No files found" }
+  const hasMore = end < total || capped
+  if (!total) return { hasMore, notice: "No files found" }
   const narrow = " Narrow the path or pattern."
   if (!shown) {
     const bound = capped ? `within the scan limit of ${total} files.${narrow}` : `(total ${unit}: ${total})`
-    return { truncated, notice: `No ${unit} at offset=${offset} ${bound}` }
+    return { hasMore, notice: `No ${unit} at offset=${offset} ${bound}` }
   }
-  if (!offset && !truncated) return { truncated, notice: "" }
+  if (!offset && !hasMore) return { hasMore, notice: "" }
   const hint = end < total ? ` Pass offset=${end} for the next page.` : capped ? narrow : ""
   const bound = capped ? `within the first ${total} files scanned` : `of ${total}`
-  return { truncated, notice: `Showing ${unit} ${offset + 1}..${end} ${bound}.${hint}` }
+  return { hasMore, notice: `Showing ${unit} ${offset + 1}..${end} ${bound}.${hint}` }
 }

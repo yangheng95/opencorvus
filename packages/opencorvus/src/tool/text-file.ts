@@ -36,6 +36,7 @@ type TextFilePageInput = {
   mime?: string
   signal?: AbortSignal
   onBytes?: (bytes: Uint8Array) => void
+  stream?: (consume: (bytes: Uint8Array) => void) => Promise<void>
 }
 
 export class BinaryTextFileError extends Error {
@@ -201,6 +202,9 @@ function textFilePageCollector(input: TextFilePageInput) {
   let truncatedByBytes = false
   let lineContinues = false
   return {
+    // Retain at most the requested window and one adjacent code unit on each
+    // side, even for a single line spanning the entire file.
+    startColumn() { return lines === start ? column - 1 : 0 },
     needsNextLine() {
       const nextLine = lines + 1
       return !(
@@ -214,11 +218,11 @@ function textFilePageCollector(input: TextFilePageInput) {
     skipLine() {
       lines += 1
     },
-    add(text: string) {
+    add(text: string, skipped: number) {
       lines += 1
-      const begin = lines === offset ? column - 1 : 0
+      const begin = (lines === offset ? column - 1 : 0) - skipped
       if (begin >= Math.max(1, text.length)) {
-        throw new Error(`Column ${column} is out of range for line ${offset} (${text.length} UTF-16 code units)`)
+        throw new Error(`Column ${column} is out of range for line ${offset} (${text.length + skipped} UTF-16 code units)`)
       }
       if (splitsSurrogatePair(text, begin)) {
         throw new Error(`Column ${column} splits a Unicode character on line ${offset}`)
@@ -258,6 +262,13 @@ function createLineChunkScanner(page: ReturnType<typeof textFilePageCollector>) 
   let pendingCR = false
   let hasContentInLine = false
   let currentLine = ""
+  let skipped = 0
+  function append(piece: string) {
+    const drop = Math.min(piece.length, Math.max(0, page.startColumn() - 1 - skipped))
+    skipped += drop
+    const keep = MAX_LINE_LENGTH + 2 - currentLine.length
+    if (keep > 0) currentLine += piece.slice(drop, drop + keep)
+  }
 
   return {
     consume(text: string) {
@@ -276,7 +287,9 @@ function createLineChunkScanner(page: ReturnType<typeof textFilePageCollector>) 
         if (code === 10 || code === 13) {
           if (page.needsNextLine()) {
             const piece = i > segStart ? text.slice(segStart, i) : ""
-            page.add(currentLine ? currentLine + piece : piece)
+            append(piece)
+            page.add(currentLine, skipped)
+            skipped = 0
             currentLine = ""
           } else {
             page.skipLine()
@@ -291,7 +304,7 @@ function createLineChunkScanner(page: ReturnType<typeof textFilePageCollector>) 
       }
       if (segStart < text.length) {
         if (page.needsNextLine()) {
-          currentLine += segStart === 0 ? text : text.slice(segStart)
+          append(text.slice(segStart))
         } else if (currentLine) {
           currentLine = ""
         }
@@ -300,7 +313,7 @@ function createLineChunkScanner(page: ReturnType<typeof textFilePageCollector>) 
     finish() {
       if (hasContentInLine) {
         if (page.needsNextLine()) {
-          page.add(currentLine)
+          page.add(currentLine, skipped)
         } else {
           page.skipLine()
         }
@@ -319,28 +332,25 @@ export async function readTextFilePage(
   if (signal?.aborted) throw abortReason(signal)
   const page = textFilePageCollector(input)
   const scanner = createLineChunkScanner(page)
-  const source = createReadStream(filepath)
   const decode = createTextFileDecoder(filepath, { mime: input.mime })
-  const onAbort = () => {
-    source.destroy(abortReason(signal!))
-  }
-  signal?.addEventListener("abort", onAbort, { once: true })
-
-  try {
-    for await (const bytes of source) {
-      if (signal?.aborted) throw abortReason(signal)
-      const chunk = bytes as Uint8Array
-      input.onBytes?.(chunk)
-      scanner.consume(decode(chunk, true))
-    }
+  const consume = (bytes: Uint8Array) => {
     if (signal?.aborted) throw abortReason(signal)
-    scanner.consume(decode())
-    scanner.finish()
-  } finally {
-    signal?.removeEventListener("abort", onAbort)
-    source.destroy()
-    await Promise.allSettled([finished(source, { cleanup: true })])
+    input.onBytes?.(bytes)
+    scanner.consume(decode(bytes, true))
   }
+  if (input.stream) await input.stream(consume)
+  else {
+    const source = createReadStream(filepath, { signal })
+    try {
+      for await (const bytes of source) consume(bytes as Uint8Array)
+    } finally {
+      source.destroy()
+      await Promise.allSettled([finished(source, { cleanup: true })])
+    }
+  }
+  if (signal?.aborted) throw abortReason(signal)
+  scanner.consume(decode())
+  scanner.finish()
   return page.finish()
 }
 

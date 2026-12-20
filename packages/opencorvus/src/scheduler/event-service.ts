@@ -1079,7 +1079,7 @@ export namespace EventService {
         } else if (s.lifecycle.signal.aborted || runtimeSignal.aborted) {
           deferFire(claimed, s.ownerID, error)
         } else {
-          scheduleRetry(claimed, job, s.ownerID, error)
+          scheduleRetry(claimed, s.ownerID, error)
         }
       } catch (settlementError) {
         log.error("event fire failure settlement failed", {
@@ -1573,7 +1573,7 @@ export namespace EventService {
     log.info("event fire deferred to its current owner", { fireID: fire.id, ownerID, error: errorMessage(error) })
   }
 
-  function scheduleRetry(fire: EventJobFire, job: EventJob | undefined, ownerID: string, error: unknown): void {
+  function scheduleRetry(fire: EventJobFire, ownerID: string, error: unknown): void {
     const now = Date.now()
     const message = errorMessage(error)
     const retryAt = now + Math.min(FIRE_RETRY_MAX_MS, FIRE_RETRY_BASE_MS * 2 ** Math.min(16, fire.attempt - 1))

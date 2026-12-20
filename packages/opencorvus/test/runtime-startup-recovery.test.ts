@@ -82,8 +82,8 @@ describe("runtime startup recovery", () => {
   test("serves health while the owned application recovery is still running", async () => {
     const order: string[] = []
     const loadTools = GlobalTools.builtInGlobalTools
-    const tools = spyOn(GlobalTools, "builtInGlobalTools").mockImplementation(async () => {
-      const definitions = await loadTools()
+    const tools = spyOn(GlobalTools, "builtInGlobalTools").mockImplementation(async (script) => {
+      const definitions = await loadTools(script)
       expect(definitions.map((tool) => tool.id)).toEqual(
         expect.arrayContaining(["read", "write", "delegate_agent", "schedule"]),
       )

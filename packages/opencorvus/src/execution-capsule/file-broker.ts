@@ -8,7 +8,7 @@ import { EXECUTION_CAPSULE_FILE_WORKER_SOURCE } from "./file-worker-source"
 import { Filesystem } from "@/util/filesystem"
 import { PhysicalOperationScope } from "@/util/physical-operation-scope"
 
-type Operation = keyof ToolFiles
+type Operation = keyof ToolFiles | "streamFile"
 const operationPathIndexes: Partial<Record<Operation, readonly number[]>> = {
   access: [0],
   copyFile: [0, 1],
@@ -17,6 +17,7 @@ const operationPathIndexes: Partial<Record<Operation, readonly number[]>> = {
   mkdir: [0],
   mkdtemp: [0],
   readFile: [0],
+  streamFile: [0],
   readdir: [0],
   realpath: [0],
   rename: [0, 1],
@@ -81,12 +82,29 @@ function operationError(payload: Record<string, unknown>) {
   return error
 }
 
-async function collect(stream: NodeJS.ReadableStream | null) {
+// The worker emits one bounded frame per chunk followed by its normal terminal receipt.
+export async function collectFileFrames(stream: NodeJS.ReadableStream, consume: (bytes: Uint8Array) => void) {
+  let pending = ""
+  for await (const chunk of stream) {
+    pending += chunk.toString()
+    let end: number
+    while ((end = pending.indexOf("\n")) >= 0) {
+      if (end > 90_000) throw new Error("Oversized Capsule file frame")
+      consume(Buffer.from(pending.slice(0, end), "base64"))
+      PhysicalOperationScope.current()?.activity()
+      pending = pending.slice(end + 1)
+    }
+    if (pending.length > 90_000) throw new Error("Invalid Capsule file stream")
+  }
+  return pending
+}
+
+async function collect(stream: NodeJS.ReadableStream | null, limit = Infinity) {
   if (!stream) return ""
   let output = ""
   const physical = PhysicalOperationScope.current()
   for await (const chunk of stream) {
-    output += chunk.toString()
+    if (output.length < limit) output += chunk.toString().slice(0, limit - output.length)
     if (chunk.length) physical?.activity()
   }
   return output
@@ -95,11 +113,12 @@ async function collect(stream: NodeJS.ReadableStream | null) {
 export async function executeCapsuleFileOperation(input: {
   taskID: string
   cwd: string
-  operation: Operation
   args: unknown[]
-}): Promise<unknown> {
+  signal?: AbortSignal
+} & ({ operation: "streamFile"; consume: (chunk: Uint8Array) => void } | { operation: keyof ToolFiles })): Promise<unknown> {
   const physical = PhysicalOperationScope.current()
-  physical?.signal.throwIfAborted()
+  const signal = input.signal && physical ? AbortSignal.any([input.signal, physical.signal]) : input.signal ?? physical?.signal
+  signal?.throwIfAborted()
   const runtime = await activeExecutionCapsuleRuntimeFact()
   if (!runtime) throw new ExecutionCapsuleRuntimeUnavailableError("Capsule file broker requires an active runtime")
   const capsule = await activeTaskExecutionCapsule({ taskID: input.taskID, cwd: input.cwd })
@@ -122,12 +141,12 @@ export async function executeCapsuleFileOperation(input: {
       env: {},
       stdin: "pipe",
       owner: "task-file-broker",
-      signal: physical?.signal,
+      signal,
     },
   )
   physical?.own(handle.settled, () => ProcessSupervisor.disposeAndWaitForExit(handle, "task file broker"))
-  const stdout = collect(handle.stdout)
-  const stderr = collect(handle.stderr)
+  const stdout = input.operation === "streamFile" && handle.stdout ? collectFileFrames(handle.stdout, input.consume) : collect(handle.stdout)
+  const stderr = collect(handle.stderr, 65536)
   const streams = Promise.all([stdout, stderr])
   void streams.catch(() => undefined)
   let exitCode: number
@@ -142,8 +161,8 @@ export async function executeCapsuleFileOperation(input: {
   try {
     physical?.signal.throwIfAborted()
     handle.stdin?.end(JSON.stringify({ operation: input.operation, args: encode(mappedArgs) }))
-    exitCode = await handle.exited
-    ;[output, errorOutput] = await streams
+    ;[exitCode, [output, errorOutput]] = await Promise.all([handle.exited, streams])
+    signal?.throwIfAborted()
     if (inputFailure) throw inputFailure
     physical?.signal.throwIfAborted()
   } catch (error) {
@@ -159,8 +178,7 @@ export async function executeCapsuleFileOperation(input: {
     const failures = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []))
     if (failures.length)
       throw ProcessSupervisor.combineFailures("File broker execution and cleanup failed", [
-        ...(failed ? [primaryFailure] : []),
-        ...failures,
+        ...new Set([...(failed ? [primaryFailure] : []), ...failures]),
       ])
   }
   let response: { ok: boolean; value?: unknown; error?: Record<string, unknown> }

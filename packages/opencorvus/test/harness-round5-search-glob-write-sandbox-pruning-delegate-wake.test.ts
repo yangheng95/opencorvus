@@ -121,7 +121,7 @@ describe("Harness Round 5: SearchCode Native Type, Glob True-Newest, Write Rollb
         const session = await Session.create({ kind: "assistant", title: "Round 5 Glob Newest" })
         const glob = await GlobTool.init()
         const result = await glob.execute({ pattern: "*.txt", path: project.path }, toolContext(session.id, ["glob"]))
-        expect(result.metadata).toEqual({ count: 100, totalMatches: 121, offset: 0, limit: 100, truncated: true })
+        expect(result.metadata).toEqual({ count: 100, totalMatches: 121, offset: 0, limit: 100, hasMore: true, truncated: false })
         const lines = result.output.split("\n")
         expect(path.resolve(lines[0]!)).toBe(path.resolve(newestPath))
       },
