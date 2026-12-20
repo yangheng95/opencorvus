@@ -69,7 +69,7 @@ export async function collectTaskRunEvidence(input: {
   }
   if (!durableTask.session_id) throw new Error(`Task ${request.taskID} has no root Session identity`)
   const taskProjectDirectory = taskPrimaryProjectRoot(request.taskID, { activeProjectID: input.projectID })
-  const projectedTask = EngineGit.project(durableTask)
+  const projectedTask = Database.readSnapshot(() => EngineGit.project(durableTask))
   const gitMetadata = z.record(z.string(), z.unknown()).parse(
     z.record(z.string(), z.unknown()).parse(projectedTask.metadata).git,
   )
@@ -79,7 +79,8 @@ export async function collectTaskRunEvidence(input: {
       ? request.terminalOccurrence.last_activity.time_updated
       : request.terminalOccurrence.time_created
   const persistedResult =
-    request.terminalOccurrence.status === "inactive" ? EngineGit.resultCheckpoint(durableTask) : undefined
+    request.terminalOccurrence.status === "inactive" && gitMetadata.result
+      ? z.record(z.string(), z.unknown()).parse(gitMetadata.result) : undefined
   const evidenceCheckpoint =
     persistedResult && !("error" in persistedResult)
       ? {

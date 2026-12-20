@@ -108,7 +108,7 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
   const helper = await HelperAgentRegistry.get("summary", { config })
   const model = await resolveAgentModel(helper.name, resolutionScope)
   const [baseLanguage, provider, auth] = await Promise.all([
-    Provider.getLanguage(model, { config }),
+    Provider.getLanguage(model, { config, requestContext: { origin: "agent" } }),
     Provider.getProvider(model.providerID, { config }),
     Auth.get(model.providerID),
   ])

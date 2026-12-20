@@ -35,7 +35,7 @@ import {
 import {
   bindProviderRequestContext,
   takeProviderResponseObserver,
-  type ProviderRequestContext,
+  type PhysicalRequestContext,
 } from "@/util/provider-response-observation"
 import { DurableExecutionCapacity } from "@/runtime/durable-execution-capacity"
 import { globalExecutionCapacity } from "@/runtime/execution-capacity"
@@ -89,7 +89,7 @@ export namespace Provider {
   export function providerFetchInit(
     opts: BunFetchRequestInit,
     proxyUrl?: string,
-    context?: ProviderRequestContext,
+    context?: PhysicalRequestContext,
   ): BunFetchRequestInit {
     const init: BunFetchRequestInit = {
       ...proxiedFetchInit(opts, proxyUrl, "llmProvider"),
@@ -1035,7 +1035,7 @@ export namespace Provider {
 
   async function getSDK(
     model: Model,
-    opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: ProviderRequestContext },
+    opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: PhysicalRequestContext },
   ) {
     const requestContext = opts?.requestContext
     try {
@@ -1170,7 +1170,7 @@ export namespace Provider {
             const wrapped = fetchActivity
               ? activityTrackedReadableStream({ ...body, activity: fetchActivity })
               : settlementTrackedReadableStream({ ...body, signal: opts.signal ?? undefined })
-            observer?.onBind(requestContext)
+            observer?.onBind(requestContext && "streamRequest" in requestContext ? requestContext : undefined)
             response = new Response(wrapped, {
               status: response.status,
               statusText: response.statusText,
@@ -1294,17 +1294,20 @@ export namespace Provider {
 
   export async function getLanguage(
     model: Model,
-    opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: ProviderRequestContext },
+    opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: PhysicalRequestContext },
   ): Promise<LanguageModel> {
     // A delayed SDK step retains this caller's immutable provenance. Shared
     // models and SDKs only own context-free declarative Provider state.
-    const requestContext = opts?.requestContext
-      ? Object.freeze({
-          sessionID: opts.requestContext.sessionID,
-          streamRequest: Object.freeze({ ...opts.requestContext.streamRequest }),
-          ...(opts.requestContext.activity ? { activity: Object.freeze({ ...opts.requestContext.activity }) } : {}),
-        })
-      : undefined
+    const caller = opts?.requestContext
+    const requestContext: PhysicalRequestContext | undefined = !caller ? undefined
+      : "streamRequest" in caller
+        ? Object.freeze({
+            sessionID: caller.sessionID,
+            origin: caller.origin,
+            streamRequest: Object.freeze({ ...caller.streamRequest }),
+            ...(caller.activity ? { activity: Object.freeze({ ...caller.activity }) } : {}),
+          })
+        : Object.freeze({ origin: caller.origin })
     const state = opts?.state ?? stateFor(opts?.config)
     const s = await state
     const provider = runnableProvider(s, model.providerID)
@@ -1343,9 +1346,9 @@ export namespace Provider {
     }
   }
 
-  export async function getLanguageGlobal(model: Model, config: Config.Info): Promise<LanguageModel> {
+  export async function getLanguageGlobal(model: Model, config: Config.Info, requestContext?: PhysicalRequestContext): Promise<LanguageModel> {
     const globalState = globalStateFor(config)
-    return getLanguage(model, { config, state: globalState })
+    return getLanguage(model, { config, state: globalState, requestContext })
   }
 
   const priority = ["gpt-5", "claude-sonnet-4", "gemini-3-pro"]

@@ -281,10 +281,10 @@ describe("StructuredOutput json_schema enforcement", () => {
       capabilities: { ...testModel.capabilities, reasoning: true },
     } as ProviderType.Model
     expect(
-      ProviderTransform.optionsForToolRequest(deepseekReasoner, { temperature: 0 }, { toolChoice: forcedChoice, activeToolCount: 3 }),
+      ProviderTransform.optionsForToolRequest(deepseekReasoner, { temperature: 0 }, { toolChoice: forcedChoice }),
     ).toEqual({ temperature: 0, thinking: { type: "disabled" } })
     expect(
-      ProviderTransform.optionsForToolRequest(deepseekReasoner, { temperature: 0 }, { toolChoice: undefined, activeToolCount: 3 }),
+      ProviderTransform.optionsForToolRequest(deepseekReasoner, { temperature: 0 }, { toolChoice: undefined }),
     ).toEqual({ temperature: 0 })
 
     const zhipuModel = {
@@ -298,7 +298,7 @@ describe("StructuredOutput json_schema enforcement", () => {
       ProviderTransform.optionsForToolRequest(
         zhipuModel,
         { thinking: { type: "enabled", clear_thinking: false } },
-        { toolChoice: forcedChoice, activeToolCount: 3 },
+        { toolChoice: forcedChoice },
       ),
     ).toEqual({ thinking: { type: "disabled" } })
 
@@ -313,7 +313,7 @@ describe("StructuredOutput json_schema enforcement", () => {
       ProviderTransform.optionsForToolRequest(
         kimiDashScope,
         { enable_thinking: true },
-        { toolChoice: forcedChoice, activeToolCount: 3 },
+        { toolChoice: forcedChoice },
       ),
     ).toEqual({ enable_thinking: false })
   })

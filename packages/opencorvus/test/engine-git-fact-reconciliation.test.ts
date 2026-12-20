@@ -38,11 +38,12 @@ describe("Engine Git immutable checkpoint facts", () => {
 
         expect(interrupted).toBeDefined()
         const publishedHead = (await hostGit(["rev-parse", "HEAD"], { cwd: project.path })).text().trim()
+        await fs.writeFile(path.join(project.path, "checkpoint.txt"), "edits after publication\n")
         const replay = await EngineGit.prepare(requireTask(taskID))
-        expect(replay.error).toContain("unknown outcome")
+        expect(await fs.readFile(path.join(project.path, "checkpoint.txt"), "utf8")).toBe("edits after publication\n")
+        expect((replay.task.metadata as any).git.baseline.checkpoint_receipt).toMatchObject({ outcome: "success", reconciled: true })
         expect((await hostGit(["rev-parse", "HEAD"], { cwd: project.path })).text().trim()).toBe(publishedHead)
 
-        EngineGit.reconcileCheckpoint(interrupted!)
         const recovered = await EngineGit.prepare(requireTask(taskID))
         expect((recovered.task.metadata as any).git.baseline.checkpoint_receipt.outcome).toBe("success")
         const checkpoint = (recovered.task.metadata as any).git.baseline

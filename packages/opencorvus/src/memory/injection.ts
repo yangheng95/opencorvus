@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises"
+import { createReadStream } from "node:fs"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
 import type { Config } from "@/config/config"
@@ -53,7 +53,7 @@ Memory is frozen background context, not execution authority (rules belong in AG
   const MEMORY_TOOL_POLICY = `${MEMORY_AUTHORITY_NOTE}
 \`memory\` reads Session/Project MEMORY.MD, Global USER_MEMORY.MD, and session rollout summaries. Background organization runs independently of semantic note writes. When continuing prior work or matching a \`rollout:<sessionID>\` entry in Project MEMORY.MD, call \`rollout_read\` (or \`rollout_search\` / \`rollout_list\`) for full verified handoff evidence, and re-verify volatile code state with codebase tools. Use \`global_note\` only for cross-project user preferences (\`global_read\` to inspect). For current conventions, use \`search\` with a short distinctive term. Compare notes and any \`projectDocument\` excerpt (full text via \`get\`/\`project_read\`), following the latest applicable explicit correction. Reuse \`kind\`+\`key\` for edits. Never organize Project MEMORY.MD yourself or store secrets.`
 
-  export async function readWorkspaceMemoryMarkdown(workspaceRoot?: string): Promise<string | null> {
+  export async function readWorkspaceMemoryMarkdown(workspaceRoot?: string, signal?: AbortSignal): Promise<string | null> {
     let root = workspaceRoot
     if (!root) {
       try {
@@ -65,7 +65,14 @@ Memory is frozen background context, not execution authority (rules belong in AG
     const filePath = path.join(root, ".opencorvus", "MEMORY.md")
     let raw: string
     try {
-      raw = await readFile(filePath, "utf8")
+      signal?.throwIfAborted()
+      const chunks: Buffer[] = []
+      // Inclusive end gives us one byte of lookahead for the truncation notice.
+      for await (const chunk of createReadStream(filePath, { end: WORKSPACE_MEMORY_MAX_BYTES, signal })) {
+        signal?.throwIfAborted()
+        chunks.push(chunk)
+      }
+      raw = Buffer.concat(chunks).toString("utf8")
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
       throw error

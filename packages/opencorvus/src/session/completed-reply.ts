@@ -72,7 +72,13 @@ export function executionOrigin(user: Message.User, accepted: readonly string[])
   const seen = new Set<string>()
   for (;;) {
     const source = continuationSource(origin)
-    if (!source) return origin
+    if (!source) {
+      // Steering changes the current parent, not the initial turn policy.
+      if (origin.deliveryLane !== "next_step" || origin.id === accepted[0]) return origin
+      const first = MessageStore.info({ sessionID: user.sessionID, messageID: accepted[0]! })
+      if (first.role !== "user") throw new Error(`Expected an accepted input for ${user.id}`)
+      return first
+    }
     if (seen.has(origin.id) || !accepted.includes(source.inputID)) {
       throw new Error(`Invalid continuation input ${source.inputID} for ${user.id}`)
     }
@@ -83,13 +89,18 @@ export function executionOrigin(user: Message.User, accepted: readonly string[])
   }
 }
 
-/** Recover consumed steps when re-entering a continuation after a restart.
- * Compacted history can omit some of the completed assistant rows. */
-export function consumedTurnSteps(origin: Message.User) {
+/** Each completed local assistant is one admitted step. Provider attempts
+ * share that row. Steering and authored continuations keep the first input
+ * in their acceptance receipt even when the visible history was compacted. */
+export function consumedTurnSteps(sessionID: string, accepted: readonly string[]) {
+  const first = accepted[0]
+  if (!first) throw new Error("Missing accepted turn input")
   return Database.use(db => db.select({ count: sql<number>`count(*)` }).from(MessageTable).where(and(
-    eq(MessageTable.session_id, origin.sessionID),
-    sql`${MessageTable.time_created} >= ${origin.time.created}`,
-    completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${origin.id}` }),
+    eq(MessageTable.session_id, sessionID),
+    sql`${MessageTable.time_created} >= (SELECT time_created FROM message WHERE id=${first} AND session_id=${sessionID})`,
+    sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
+    sql`coalesce(json_extract(${MessageTable.data}, '$.error.name'),'') <> 'ProcessExecutionInterruptedError'`,
+    completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${first}` }),
   )).get()!.count)
 }
 

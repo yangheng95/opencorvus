@@ -1,3 +1,4 @@
+import { isOriginalUserMessage } from "@opencorvus-ai/util/conversation-history"
 import { Provider } from "@/provider/provider"
 import { ProviderLLM } from "@/provider/llm"
 import { Log } from "@/util/log"
@@ -45,9 +46,14 @@ export namespace LLM {
     }) => void
   }
 
+  export function requestOrigin(user?: Message.User, step?: number, parentID?: string | null): "user" | "agent" {
+    return user && !parentID && step === 1 && isOriginalUserMessage(user) ? "user" : "agent"
+  }
+
   export type StreamInput = {
     /** Real transcript user message when this stream belongs to a conversation turn. */
     user?: Message.User
+    origin?: "user" | "agent"
     /** Real non-message occurrence identity for an internal, tool-free participant request. */
     requestID?: string
     /** Real owning processor occurrence; absent for callers without this boundary. */
@@ -200,17 +206,16 @@ export namespace LLM {
       .tag("sessionID", input.sessionID)
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
+    const requestContext: ProviderRequestContext = {
+      sessionID: input.sessionID,
+      origin: input.origin ?? requestOrigin(),
+      streamRequest,
+      ...(input.activity ? { activity: input.activity } : {}),
+    }
     const [language, provider, auth] = await Promise.all([
       input.globalScope
-        ? Provider.getLanguageGlobal(input.model, config)
-        : Provider.getLanguage(input.model, {
-            config,
-            requestContext: {
-              sessionID: input.sessionID,
-              streamRequest,
-              ...(input.activity ? { activity: input.activity } : {}),
-            },
-          }),
+        ? Provider.getLanguageGlobal(input.model, config, requestContext)
+        : Provider.getLanguage(input.model, { config, requestContext }),
       input.globalScope
         ? Provider.getProviderGlobal(input.model.providerID, config)
         : Provider.getProvider(input.model.providerID, { config }),
@@ -219,7 +224,6 @@ export namespace LLM {
 
     const tools = input.toolsPreResolved ? input.tools : resolveTools(input)
     const toolKeys = Object.keys(tools)
-    const activeToolCount = toolKeys.length
     const { system, headerChanged } = input.systemPrecomposed
       ? { system: input.system, headerChanged: false }
       : await prepareSystem({
@@ -284,7 +288,6 @@ export namespace LLM {
       input.model,
       ProviderTransform.optionsForToolRequest(input.model, params.options, {
         toolChoice,
-        activeToolCount,
       }),
     )
     const requestHeaders = {

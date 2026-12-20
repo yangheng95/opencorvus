@@ -76,7 +76,8 @@ async function scopedModel(providerID: string, modelID: string, scope: ProviderO
 }
 
 async function scopedLanguage(model: Provider.Model, scope: ProviderOperationScope, config: Config.Info) {
-  return scope.global ? Provider.getLanguageGlobal(model, config) : Provider.getLanguage(model, { config })
+  const requestContext = { origin: "agent" } as const
+  return scope.global ? Provider.getLanguageGlobal(model, config, requestContext) : Provider.getLanguage(model, { config, requestContext })
 }
 
 export async function discoverProviderModels(

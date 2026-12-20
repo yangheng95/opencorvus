@@ -2,7 +2,6 @@ import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import z from "zod"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
-import { configuredDefaultModelRef } from "@/agent/model"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import type { Config } from "@/config/config"
 import { HabitGuardConfigSchema, type HabitGuardMode, isRecord } from "@/config/schema"
@@ -21,7 +20,7 @@ import { continuationInputs, executionOrigin } from "./completed-reply"
 import { LLM } from "./llm"
 import { HabitGuardReviewSchema, type HabitGuardReview, Message } from "./message"
 import { MessageStore } from "./message-store"
-import { localAssistantSql } from "./session.sql"
+import { acceptedTurnMembership, verificationOutcome } from "./accepted-turn"
 
 const log = Log.create({ service: "session.habit-guard" })
 const REVIEW_TIMEOUT_MS = 25_000
@@ -47,6 +46,7 @@ const redact = sanitizeMemoryText
 type MemoryInput = {
   projectID: string
   workspaceRoot: string
+  signal?: AbortSignal
   config: Config.Info
 }
 
@@ -55,6 +55,7 @@ export async function collectUserHabitSources(input: MemoryInput): Promise<Habit
 }
 
 async function readHabitSources(input: MemoryInput): Promise<HabitSource[]> {
+  input.signal?.throwIfAborted()
   const memory = input.config.experimental?.memory
   if (memory?.enabled === false || memory?.auto_inject === false) return []
   const sources: HabitSource[] = []
@@ -71,8 +72,9 @@ async function readHabitSources(input: MemoryInput): Promise<HabitSource[]> {
       .orderBy(desc(note.time_created), desc(note.id)).limit(100).all())
     add("global_note", notes.map(row => row.content).join("\n"))
   }
+  input.signal?.throwIfAborted()
   add("project_memory", ProjectMemory.readForPrompt(input.projectID).content)
-  add("workspace_memory", await MemoryInjection.readWorkspaceMemoryMarkdown(input.workspaceRoot))
+  add("workspace_memory", await MemoryInjection.readWorkspaceMemoryMarkdown(input.workspaceRoot, input.signal))
   return sources
 }
 
@@ -100,14 +102,14 @@ function skipDelivery(input: Delivery) {
 
 type TurnFacts = {
   isReplay: boolean
-  completedQuestion: boolean
+  waitingQuestion: boolean
   toolCount: number
   priorHabitBlocks: number
 }
 
 function skipTurn(input: TurnFacts & { replyText: string }) {
   if (input.isReplay) return "replay"
-  if (input.completedQuestion) return "question"
+  if (input.waitingQuestion) return "question"
   const reply = input.replyText.trim()
   if (!input.toolCount && !input.priorHabitBlocks && reply.length < 400 && !/^\s*(?:```|~~~)/m.test(reply)) {
     return "short_chat"
@@ -138,22 +140,32 @@ export function countHabitGuardBlocksInChain(sessionID: string, source: Message.
 
 type TurnInput = { message: Message.Assistant; source: Message.User; replyText: string }
 
-// Use the immutable acceptance receipt, including steering and interleaved Stop hooks.
-// Read just request identities and question outcomes until the turn qualifies for review.
-function deliveryTurn({ message, source }: TurnInput) {
-  const accepted = Message.acceptedInputMessageIDs(message)
-  const { inputs, blocks } = acceptedTurn(message.sessionID, source, accepted)
-  const tools = Database.use(db => db.all<{ messageID: string; id: string; question: number }>(sql`
-    SELECT m.id messageID, q.id, (json_extract(q.data,'$.tool')='question'
-      AND json_extract(o.data,'$.outcome')='completed') question
+type ToolFact = {
+  messageID: string
+  id: string
+  tool: string
+  outcome: string | null
+  metadata: string | null
+  command: string | null
+  filePath: string | null
+}
+
+function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const turn = acceptedTurnMembership(message)
+  const { inputs, blocks } = acceptedTurn(message.sessionID, source, turn.inputs)
+  // Aggregate from request/outcome facts without opening persisted tool outputs.
+  const tools = Database.use(db => db.all<ToolFact>(sql`
+    SELECT m.id messageID, q.id, json_extract(q.data,'$.tool') tool,
+      json_extract(o.data,'$.outcome') outcome, json_extract(o.data,'$.metadata') metadata,
+      json_extract(q.data,'$.input.command') command, json_extract(q.data,'$.input.filePath') filePath
     FROM message m JOIN tool_part_request q ON q.message_id=m.id
     LEFT JOIN tool_part_outcome o ON o.request_part_id=q.id
-    WHERE m.session_id=${message.sessionID} AND ${localAssistantSql(sql`m.data`)}
+    WHERE m.session_id=${message.sessionID} AND ${turn.assistant(sql`m.data`)}
       AND m.time_created >= ${Math.min(...inputs.map(info => info.time.created))}
-      AND json_extract(m.data,'$.parentID') IN (SELECT value FROM json_each(${JSON.stringify(accepted)}))
-      AND coalesce(json_extract(m.data,'$.summary'),0)=0
       AND (m.time_created,m.id) <= (SELECT time_created,id FROM message WHERE id=${message.id})
     ORDER BY m.time_created,m.id,q.time_created,q.id`))
+  signal?.throwIfAborted()
   return { inputs, blocks, tools }
 }
 
@@ -162,69 +174,72 @@ function boundedText(text: string) {
   return clean.length <= 4000 ? clean : clean.slice(0, 1999) + "\n…\n" + clean.slice(-1998)
 }
 
-// Descriptive ledger counts only. A command name never decides whether to intercept.
-function verificationCommand(command: string) {
-  const invocation = command.trim()
-    .replace(/^(?:python3?\s+-m|npx|bunx|(?:bun|npm|pnpm|yarn|deno|cargo|go|dotnet|make)(?:\s+run)?)\s+/i, "")
-    .replace(/^(?:--cwd|--prefix|-C)(?:=|\s+)(?:"[^"]+"|'[^']+'|\S+)\s+/, "")
-  return /^(?:test|tests|build|check|typecheck|lint|pytest|unittest|jest|vitest|tsc|eslint|clippy|ctest)(?=$|[\s:])/i.test(invocation)
-}
-
 type ToolEntry = {
   tool: string
   input: string
   status: "completed" | "error"
   exit?: number
+  verification?: "passed" | "failed" | "unknown"
   modifiedFiles: string[]
   outputTail: string
 }
 
-function toolLedger(parts: Message.ToolPart[]) {
+function toolLedger(facts: ToolFact[], parts: Message.ToolPart[], signal?: AbortSignal) {
+  const details = new Map(parts.map(part => [part.id, part]))
   const files = new Set<string>()
   const checks = { passed: 0, failed: 0, unknown: 0 }
   let failedTools = 0
   const tools: ToolEntry[] = []
-  for (const [index, part] of parts.entries()) {
-    const { tool, state } = part
-    if (state.status !== "completed" && state.status !== "error") continue
-    const input = isRecord(state.input) ? state.input : {}
-    const exit = typeof state.metadata?.exit === "number" ? state.metadata.exit : undefined
-    const failed = toolExecutionStatus(state, tool) !== "completed" || (exit != null && exit !== 0)
+  for (const fact of facts) {
+    signal?.throwIfAborted()
+    if (!fact.outcome) continue
+    const { tool } = fact
+    const metadata = fact.metadata ? JSON.parse(fact.metadata) : {}
+    const status = fact.outcome === "completed" ? "completed" : "error"
+    const exit = typeof metadata.exit === "number" ? metadata.exit : undefined
+    const failed = status === "error" || toolExecutionStatus({ status, metadata }, tool) !== "completed" || (exit != null && exit !== 0)
     if (failed) failedTools++
-    if (typeof input.command === "string" && verificationCommand(input.command)) {
-      checks[failed ? "failed" : exit === 0 ? "passed" : "unknown"]++
-    }
-    const changes = Message.observedFileChanges(part)
+    const verification = verificationOutcome(fact.command, metadata.verdict, exit, failed)
+    if (verification) checks[verification]++
+    const changes = Message.observedFileChanges({ tool, state: { status, metadata } })
     const paths = changes?.flatMap(file => file.movePath ? [file.filePath, file.movePath] : [file.filePath])
-      ?? (!failed && (tool === "edit" || tool === "write") && typeof input.filePath === "string" ? [input.filePath] : [])
+      ?? (!failed && (tool === "edit" || tool === "write") && typeof fact.filePath === "string" ? [fact.filePath] : [])
     for (const file of paths) files.add(file)
-    if (index < parts.length - MAX_TOOLS) continue
+    const state = details.get(fact.id)?.state
+    if (state?.status !== "completed" && state?.status !== "error") continue
+    const input = isRecord(state.input) ? state.input : {}
     const summary = ["command", "workdir", "filePath", "path", "query", "pattern", "url"]
       .flatMap(key => typeof input[key] === "string" ? [key + "=" + input[key]] : []).join(" ")
     tools.push({
       tool: redact(tool).slice(0, 128),
       input: redact(summary).slice(0, 600),
       status: state.status,
-      exit,
+      exit, verification,
       modifiedFiles: paths.slice(0, 16).map(file => redact(file).slice(0, 256)),
       outputTail: redact(state.status === "completed" ? state.output : state.failure.message).slice(-400),
     })
   }
-  return { tools, summary: { totalTools: parts.length, failedTools, modifiedFiles: files.size, checks } }
+  return { tools, summary: { totalTools: facts.length, failedTools, modifiedFiles: files.size, checks } }
 }
 
-export function collectHabitGuardEvidence(input: TurnInput, turn = deliveryTurn(input)) {
+export function collectHabitGuardEvidence(input: TurnInput, signal?: AbortSignal) {
+  return Database.readSnapshot(() => collectEvidence(input, deliveryTurn(input, signal), signal))
+}
+
+function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const recent = turn.tools.slice(-MAX_TOOLS)
   const requests = turn.inputs.filter(isOriginalUserMessage).flatMap(info =>
     MessageStore.textParts(info).filter(isUserTextPart).map(part => part.text))
   const messages = MessageStore.matching({
     sessionID: input.message.sessionID,
-    messageIDs: turn.tools.map(tool => tool.messageID),
-    partIDs: turn.tools.map(tool => tool.id),
+    messageIDs: recent.map(tool => tool.messageID),
+    partIDs: recent.map(tool => tool.id),
   })
   const previous = turn.blocks.at(-1)
   return {
     userRequest: boundedText(requests.join("\n\n")),
-    ...toolLedger(messages.flatMap(row => row.parts.filter(part => part.type === "tool"))),
+    ...toolLedger(turn.tools, messages.flatMap(row => row.parts.filter(part => part.type === "tool")), signal),
     reply: boundedText(input.replyText),
     priorHabitBlocks: turn.blocks.length,
     previousInterception: previous && {
@@ -267,23 +282,17 @@ type GuardInput = TurnInput & {
   reviewStream?: ReviewStream
 }
 type Result =
-  | { action: "pass" }
+  | { action: "pass"; unavailable?: { reviewer: string; reason: string } }
   | { action: "intercept"; review: HabitGuardReview; promptText: string }
   | { action: "attach"; review: HabitGuardReview }
 
 async function reviewModel(input: GuardInput, override?: string) {
-  const { model, config } = input
-  if (override) {
-    try {
-      const ref = Provider.parseModel(override)
-      return await Provider.getModel(ref.providerID, ref.modelID, { config })
-    } catch {
-      log.warn("habit reviewer override unavailable", { sessionID: input.message.sessionID })
-    }
+  if (override !== undefined) {
+    const ref = Provider.parseModel(override)
+    return Provider.getModel(ref.providerID, ref.modelID, { config: input.config })
   }
-  if (model) return model
-  const ref = configuredDefaultModelRef(config)
-  return Provider.getModel(ref.providerID, ref.modelID, { config })
+  if (!input.model) throw new Error("Missing active conversation model for habit review")
+  return input.model
 }
 
 async function reviewDeliveryAgainstHabits(
@@ -302,7 +311,7 @@ async function reviewDeliveryAgainstHabits(
     : collectLLMText({
         context: { sessionID, provider: model.providerID, model: model.id },
         external: abort,
-        policy: { ...NonReplayableLLMActivityPolicy, totalMs: REVIEW_TIMEOUT_MS },
+        policy: NonReplayableLLMActivityPolicy,
         start: async run => {
           // A registered helper shares usage accounting without replacing the active conversation prefix.
           const helper = await HelperAgentRegistry.get("memory", { config: input.config })
@@ -361,34 +370,36 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
     const policy = resolveHabitGuardPolicy(input.config)
     const delivery = { ...input, mode: policy.mode, aborted: input.abort.aborted }
     if (skipDelivery(delivery)) return { action: "pass" }
-    const isReplay = isReplaySessionOrProject(input.session)
-    if (isReplay) return { action: "pass" }
-    const turn = deliveryTurn(input)
-    const facts = {
-      ...delivery, isReplay,
-      completedQuestion: turn.tools.some(row => row.question === 1),
-      toolCount: turn.tools.length, priorHabitBlocks: turn.blocks.length,
-    }
-    if (skipTurn(facts)) return { action: "pass" }
-    const habits = await readHabitSources({
-      projectID: input.session.projectID, workspaceRoot: input.session.directory, config: input.config,
-    })
-    const eligibility = evaluateHabitGuardEligibility({
-      ...facts, aborted: input.abort.aborted, hasHabits: habits.length > 0,
-    })
-    if (eligibility !== "eligible") return { action: "pass" }
-    const evidence = collectHabitGuardEvidence(input, turn)
     const timeout = abortAfterAny(REVIEW_TIMEOUT_MS, input.abort)
+    const { signal } = timeout
     try {
-      return await awaitWithAbort(reviewDeliveryAgainstHabits(input, policy, habits, evidence, timeout.signal), timeout.signal)
+      if (isReplaySessionOrProject(input.session)) return { action: "pass" }
+      const evidence = Database.readSnapshot(() => {
+        const turn = deliveryTurn(input, signal)
+        const facts = {
+          ...delivery, isReplay: false,
+          waitingQuestion: turn.tools.some(row => row.tool === "question" && row.outcome === null),
+          toolCount: turn.tools.length, priorHabitBlocks: turn.blocks.length,
+        }
+        if (!skipTurn(facts)) return collectEvidence(input, turn, signal)
+      })
+      if (!evidence) return { action: "pass" }
+      const habits = await awaitWithAbort(readHabitSources({
+        projectID: input.session.projectID, workspaceRoot: input.session.directory, config: input.config, signal,
+      }), signal)
+      if (!habits.length) return { action: "pass" }
+      signal.throwIfAborted()
+      return await awaitWithAbort(reviewDeliveryAgainstHabits(input, policy, habits, evidence, signal), signal)
     } finally {
       timeout.clearTimeout()
     }
   } catch (error) {
+    const reviewer = input.config.habit_guard?.model
+    const reason = error instanceof Error ? error.name : "unknown"
     log.warn("habit delivery review unavailable, allowing delivery", {
       sessionID: input.message.sessionID, messageID: input.message.id,
-      reason: error instanceof Error ? error.name : "unknown",
+      reviewer, reason,
     })
-    return { action: "pass" }
+    return reviewer ? { action: "pass", unavailable: { reviewer, reason } } : { action: "pass" }
   }
 }

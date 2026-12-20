@@ -380,6 +380,9 @@ export const EngineGitProcess = {
       timeoutProfile: "fast",
     })
   },
+  checkpointCommit(repository: EngineGitRepository, commit: string) {
+    return execute(["log", "-1", "--format=%H%x00%T%x00%P%x00%s", commit], inRepository(repository))
+  },
   commitSubject(repository: EngineGitRepository, ref: string) {
     return execute(["log", "-1", "--pretty=%s", ref], { ...inRepository(repository), timeoutProfile: "fast" })
   },

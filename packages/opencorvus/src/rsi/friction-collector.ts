@@ -60,6 +60,11 @@ export namespace FrictionCollector {
         catalog: latest.catalog,
       }
   }
+  export function habitSignal(exhausted: boolean, completed: boolean): RsiFrictionKind | undefined {
+    if (exhausted) return "unresolved_quality"
+    if (completed) return "verifier_rejection_recovery"
+  }
+
   export function signals(rows: Outcome[]) {
     const signals: { kind: RsiFrictionKind; target: string; parts: string[] }[] = []
     const repeats = new Map<string, Outcome[]>(),

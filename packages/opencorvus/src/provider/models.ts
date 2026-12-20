@@ -7,6 +7,7 @@ import z from "zod"
 import { Installation } from "../installation"
 import { Flag } from "../flag/flag"
 import { statSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { Filesystem } from "../util/filesystem"
 import { withKeyedLock } from "../util/lock"
 import bootstrapCatalogText from "./models-bootstrap.json" with { type: "text" }
@@ -423,6 +424,7 @@ export namespace ModelsDev {
    */
   export async function refresh(): Promise<{ ok: true; fetchedAt: number } | { ok: false; error: string }> {
     try {
+      const before = await versionedCatalog()
       const result = await fetch(`${url()}/api.json`, {
         headers: { "User-Agent": Installation.USER_AGENT },
         signal: AbortSignal.timeout(10 * 1000),
@@ -435,7 +437,16 @@ export namespace ModelsDev {
       }
       const source = `${url()}/api.json`
       const remote = parseCatalog(await result.json(), source, false)
-      await writeCatalogTransaction(() => withLocalProviders(remote))
+      await writeCatalogTransaction(current => {
+        const next = withLocalProviders(remote)
+        for (const [id, provider] of Object.entries(current)) {
+          // Live discovery owns the complete OpenCorvus model set. Preserve
+          // other model publications that raced this registry fetch too.
+          if (id !== "opencorvus" && isDeepStrictEqual(provider.models, before.catalog[id]?.models)) continue
+          next[id] = { ...(next[id] ?? provider), models: provider.models }
+        }
+        return next
+      })
       const fetchedAt = Date.now()
       log.info("registry refreshed", { fetchedAt })
       return { ok: true, fetchedAt }

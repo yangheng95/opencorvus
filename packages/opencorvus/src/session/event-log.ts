@@ -253,10 +253,25 @@ function watchDatabase(filename: string) {
   let retry: ReturnType<typeof setTimeout> | undefined
   let retryMs = 0
 
+  let verification: ReturnType<typeof setTimeout> | undefined
+  let verificationMs = 0
+
   function check() {
-    if (!listeners.size) return
+    if (!listeners.size || verification) return
     const next = readDataVersion(filename)
-    if (!next || (next.epoch === last?.epoch && next.version === last.version)) return
+    if (!next) {
+      // A native edge is outstanding until this connection can verify it.
+      // Watch reopening and version verification own independent timers.
+      verificationMs = Math.min(verificationMs ? verificationMs * 2 : 50, 5000)
+      verification = setTimeout(() => {
+        verification = undefined
+        check()
+      }, verificationMs)
+      verification.unref()
+      return
+    }
+    verificationMs = 0
+    if (next.epoch === last?.epoch && next.version === last.version) return
     last = next
     for (const wake of [...listeners]) {
       if (!listeners.has(wake)) continue
@@ -311,6 +326,7 @@ function watchDatabase(filename: string) {
     start,
     close() {
       if (retry) clearTimeout(retry)
+      if (verification) clearTimeout(verification)
       watcher?.close()
     },
   }
@@ -468,10 +484,14 @@ const HydrationBundle = z.discriminatedUnion("version", [
 
 function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]) {
   const first = lines[0]!
+  for (const [position, event] of lines.entries()) {
+    if (event.session_id !== first.session_id) invalidRollout('Source Session changed at event ' + (position + 1))
+    if (position && event.seq <= lines[position - 1]!.seq) invalidRollout('Non-increasing sequence at event ' + (position + 1))
+  }
   const index = lines.findIndex((line) => ROLLOUT_HYDRATION_KEY in line.payload)
   if (index === -1) return { messages: [], version: 1, resources: undefined, outputs: undefined }
   if (index !== 0 || lines.some((line, i) =>
-    line.session_id !== first.session_id || (i > 0 && ROLLOUT_HYDRATION_KEY in line.payload)
+    i > 0 && ROLLOUT_HYDRATION_KEY in line.payload
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
   const bundle = HydrationBundle.safeParse(first.payload[ROLLOUT_HYDRATION_KEY])
   if (!bundle.success) invalidRollout(`Invalid rollout bundle at ${bundle.error.issues[0]!.path.join(".")}`)

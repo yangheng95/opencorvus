@@ -1,5 +1,5 @@
 import path from "path"
-import { exists, runGit, errorText, withGitLock, mutateGit } from "./git-operations"
+import { canonical, outputText, exists, runGit, errorText, withGitLock, mutateGit } from "./git-operations"
 import { Instance } from "../project/instance"
 import { findWorktreeEntry, readRegistry } from "./registry"
 import fs from "fs/promises"
@@ -29,13 +29,41 @@ export async function isValid(directory: string, primaryDir = Instance.worktree,
   const entry = await findWorktreeEntry(await readRegistry(primaryDir, signal), directory)
   if (!entry) return { valid: false as const, reason: "directory not registered in 'git worktree list'" }
   const gitLink = path.join(directory, ".git")
-  try {
-    await fs.stat(gitLink)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    return { valid: false as const, reason: "missing .git linkage at " + gitLink }
+  const conflict = (reason: string) => ({
+    valid: false as const, conflict: true as const, reason: `Worktree linkage conflict at ${directory}: ${reason}`,
+  })
+  if (!(await exists(gitLink))) return { valid: false as const, reason: "missing .git linkage at " + gitLink }
+  if (entry.prunable) return conflict(entry.prunableReason ?? "stale worktree registration")
+  const options = { cwd: directory, timeoutProfile: "fast" as const, abort: signal }
+  const [primary, checkout, branch, head] = await Promise.all([
+    runGit(["rev-parse", "--path-format=absolute", "--git-common-dir"], { ...options, cwd: primaryDir }),
+    runGit(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"], options),
+    runGit(["symbolic-ref", "--quiet", "HEAD"], options),
+    runGit(["rev-parse", "--verify", "HEAD^{commit}"], options),
+  ])
+  const [gitDir, commonDir, root] = outputText(checkout.stdout).split(/\r?\n/)
+  if (primary.exitCode || checkout.exitCode || !gitDir || !commonDir || !root) return conflict("invalid Git directory")
+  const common = await canonical(outputText(primary.stdout))
+  if (common !== await canonical(commonDir) || await canonical(root) !== await canonical(entry.path)) {
+    return conflict(`expected ${entry.path} in ${common}, observed ${root} in ${commonDir}`)
   }
-  if (entry.prunable) return { valid: false as const, reason: entry.prunableReason ?? "stale worktree registration" }
+  const marker = await fs.lstat(gitLink)
+  if (marker.isFile()) {
+    const admin = await canonical(gitDir)
+    if (path.dirname(admin) !== path.join(common, "worktrees")) return conflict(`unexpected gitdir ${gitDir}`)
+    const back = path.join(gitDir, "gitdir")
+    if (!(await exists(back))) return conflict(`missing registration at ${back}`)
+    const owner = (await fs.readFile(back, "utf8")).trim()
+    if (await canonical(path.resolve(gitDir, owner)) !== await canonical(gitLink)) {
+      return conflict(`gitdir ${gitDir} belongs to ${owner}`)
+    }
+  } else if (!marker.isDirectory() || await canonical(gitDir) !== common || await canonical(gitLink) !== common) {
+    return conflict(`invalid Git marker ${gitLink}`)
+  }
+  if (head.exitCode !== 0 || entry.head !== outputText(head.stdout) ||
+      (entry.branch ? branch.exitCode !== 0 || outputText(branch.stdout) !== `refs/heads/${entry.branch}` : branch.exitCode !== 1)) {
+    return conflict(`expected ${entry.branch ?? "detached"} at ${entry.head}, observed ${outputText(branch.stdout)} at ${outputText(head.stdout)}`)
+  }
   return { valid: true as const, entry }
 }
 
@@ -62,6 +90,7 @@ async function recoverUnderLease(input: {
     return { status: "recovered", directory: input.directory, branch: input.branch }
   }
 
+  if ("conflict" in validity) return { status: "unrecoverable", reason: validity.reason }
   const branchCheck = await runGit(["show-ref", "--verify", "--quiet", `refs/heads/${input.branch}`], {
     cwd: Instance.worktree,
     timeoutProfile: "fast",

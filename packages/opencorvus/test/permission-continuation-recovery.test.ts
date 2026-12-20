@@ -4,6 +4,8 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { PermissionLedgerTable } from "@/permission/permission.sql"
+import "@/project/bootstrap"
+import * as PermissionExecution from "@/permission/authority-execution"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
@@ -235,7 +237,7 @@ describe("Permission continuation recovery", () => {
     })
     await Instance.disposeAll()
 
-    const recovery = spyOn(PermissionAuthority, "resumeApprovedContinuations").mockRejectedValue(
+    const recovery = spyOn(PermissionExecution, "resumeApprovedContinuations").mockRejectedValue(
       new Error("continuation recovery is unavailable"),
     )
     try {

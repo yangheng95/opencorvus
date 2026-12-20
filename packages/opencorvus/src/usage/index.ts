@@ -16,7 +16,7 @@ export namespace UsageLedger {
     purpose?: UsagePurpose
     tokens: Message.TokenUsage
     costUSD: number
-    billing: Message.BillingCoverage
+    billing: Message.BillingCoverage | undefined
     sessionID?: string
     agentID?: string
     callID?: string
@@ -41,7 +41,7 @@ export namespace UsageLedger {
           cache_write_tokens: input.tokens.cache.write,
           total_tokens: input.tokens.total,
           cost_usd: input.costUSD,
-          billing_status: input.billing.status,
+          billing_status: input.billing?.status ?? "unknown",
           session_id: input.sessionID ?? null,
           agent_id: input.agentID ?? null,
         })

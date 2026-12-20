@@ -731,17 +731,6 @@ export namespace ExpertSquadPackageManager {
     return { disposition: "rolled_back" as const }
   }
 
-  async function packageRootByID(
-    projectDirectory: string,
-    id: string,
-    installationScope: ExpertSquadPackageLocations.InstallationScope,
-  ) {
-    const entries = await ExpertSquadRegistry.discoverInstalledPackageIdentities(projectDirectory)
-    const entry = entries.find((candidate) => candidate.id === id && candidate.location === installationScope)
-    if (!entry) throw new Error(`Expert squad package does not exist: ${id}`)
-    return entry.root
-  }
-
   function assertNoCrossNamespaceDuplicate(input: {
     id: string
     target: string
@@ -2158,29 +2147,37 @@ export namespace ExpertSquadPackageManager {
 
   export async function exportArchive(input: ExportInput): Promise<ExportResult> {
     const id = ExpertSquadRegistry.parseID(input.id, "export id")
-    const root = await packageRootByID(input.projectDirectory, id, input.installationScope)
-    if (!ExpertSquadRegistry.isImmutableSnapshotRoot(root)) {
-      assertInsideLocation({
-        locations: ExpertSquadPackageLocations.discover(input.projectDirectory),
-        child: root,
-        context: "expert squad export root",
+    return ExpertSquadInstallLock.run(id, async lease => {
+      await reconcilePendingPackageMutationUnderLease({ projectDirectory: input.projectDirectory, id, lease })
+      const entries = await ExpertSquadRegistry.discoverInstalledPackageIdentities(input.projectDirectory, {
+        reconcileEvolutionMutations: false,
       })
-    }
-    const loaded = await ExpertSquadRegistry.loadPackage(root)
-    const files = (await collectPackageFiles(root)).sort((left, right) =>
-      ExpertSquadArchive.compareUTF8(left.replace(/\\/g, "/"), right.replace(/\\/g, "/")),
-    )
-    return ExpertSquadArchive.create({
-      namespace: loaded.namespace,
-      id: loaded.id,
-      version: loaded.version,
-      packageDigest: loaded.packageDigest,
-      files: await Promise.all(
-        files.map(async (file) => ({
-          path: file.split(path.sep).join("/"),
-          bytes: new Uint8Array(await Filesystem.readArrayBuffer(path.join(root, file))),
-        })),
-      ),
+      const entry = entries.find(candidate => candidate.id === id && candidate.location === input.installationScope)
+      if (!entry) throw new Error(`Expert squad package does not exist: ${id}`)
+      const root = entry.root
+      if (!ExpertSquadRegistry.isImmutableSnapshotRoot(root)) {
+        assertInsideLocation({
+          locations: ExpertSquadPackageLocations.discover(input.projectDirectory),
+          child: root,
+          context: "expert squad export root",
+        })
+      }
+      const loaded = await ExpertSquadRegistry.loadPackage(root)
+      const files = (await collectPackageFiles(root)).sort((left, right) =>
+        ExpertSquadArchive.compareUTF8(left.replace(/\\/g, "/"), right.replace(/\\/g, "/")),
+      )
+      return ExpertSquadArchive.create({
+        namespace: loaded.namespace,
+        id: loaded.id,
+        version: loaded.version,
+        packageDigest: loaded.packageDigest,
+        files: await Promise.all(
+          files.map(async (file) => ({
+            path: file.split(path.sep).join("/"),
+            bytes: new Uint8Array(await Filesystem.readArrayBuffer(path.join(root, file))),
+          })),
+        ),
+      })
     })
   }
 }

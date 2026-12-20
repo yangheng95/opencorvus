@@ -3,6 +3,7 @@ import { parseModelReference } from "@/provider/model-ref"
 
 type ModelPath =
   | ["model"]
+  | ["habit_guard", "model"]
   | ["agent" | "runtime_templates" | "command", string, "model"]
   | ["expert_squads", string, "agents", string, "runtime", "model"]
 
@@ -12,6 +13,7 @@ export function activeModelReferences(input: Source) {
     if (value?.trim()) refs.push({ path, ...parseModelReference(value) })
   }
   add(["model"], input.model)
+  add(["habit_guard", "model"], input.habit_guard?.model)
   for (const [id, agent] of Object.entries(input.agent ?? {})) {
     if ("model" in agent) add(["agent", id, "model"], agent.model)
   }

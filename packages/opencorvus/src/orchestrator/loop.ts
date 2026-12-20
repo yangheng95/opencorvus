@@ -89,20 +89,11 @@ async function runTaskLoopInner(input: {
     if (finalMessageID && !signal?.aborted) {
       const { EngineGit } = await import("@/engine/git")
       if (EngineGit.hasBaseline(taskID)) {
-        const { Database } = await import("@/storage/db")
-        const { assertTaskDispatchesSettledInTransaction } = await import("@/engine/dispatch-settlement")
-        const dispatchesSettled = Database.use((db) => {
-          try {
-            assertTaskDispatchesSettledInTransaction(db, taskID)
-            return true
-          } catch {
-            return false
-          }
-        })
+        const dispatchesSettled = await taskDispatchesSettled(taskID)
         const settledTask = dispatchesSettled ? findTask(taskID) : undefined
         if (settledTask) {
           const checkpoint = await EngineGit.captureCheckpoint(settledTask, {
-            operationKey: `result:${finalMessageID}`,
+            finalMessageID,
           })
           if (checkpoint.error) {
             log.error("EngineGit.captureCheckpoint failed", { taskID, finalMessageID, error: checkpoint.error })
@@ -123,7 +114,19 @@ async function runTaskLoopInner(input: {
       errorName: err instanceof Error ? err.name : undefined,
       now: Date.now(),
     })
+    throw err
   }
+}
 
-  log.info("task loop exited", { taskID })
+export async function taskDispatchesSettled(taskID: string) {
+  const { Database } = await import("@/storage/db")
+  const { assertTaskDispatchesSettledInTransaction, TaskDispatchSettlementPendingError } =
+    await import("@/engine/dispatch-settlement")
+  try {
+    Database.use(db => assertTaskDispatchesSettledInTransaction(db, taskID))
+    return true
+  } catch (error) {
+    if (error instanceof TaskDispatchSettlementPendingError) return false
+    throw error
+  }
 }

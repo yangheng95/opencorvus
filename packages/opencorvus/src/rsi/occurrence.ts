@@ -1,5 +1,6 @@
 import path from "node:path"
-import { HabitGuardReviewSchema } from "@/session/message"
+import { acceptedTurnMembership, verificationOutcome } from "@/session/accepted-turn"
+import { HabitGuardReviewSchema, type Message } from "@/session/message"
 import type { ToolOutcomePartData } from "@/session/session.sql"
 import { completedToolOutcomeOutputs } from "@/session/tool-outcome-facts"
 import { reviewJudgment } from "@/workbench/review-judgment"
@@ -44,7 +45,9 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number) {
+type Membership = ReturnType<typeof acceptedTurnMembership>
+
+function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number, turn?: Membership) {
   const rows = db.all<{
     seq: number
     part: string
@@ -59,7 +62,7 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
  FROM session_event e JOIN tool_part_request q ON q.id=e.ref_id JOIN tool_part_outcome o ON o.request_part_id=q.id
  JOIN message m ON m.id=q.message_id AND m.session_id=e.session_id JOIN session s ON s.id=e.session_id
  WHERE e.session_id=${x.sessionID} AND e.kind='tool_result' AND e.seq BETWEEN ${from} AND ${through}
- AND (${x.kind}!='session' OR json_extract(m.data,'$.parentID')=${x.kind === "session" ? x.userMessageID : null})
+ AND ${turn ? turn.assistant(sql`m.data`) : sql`1`}
  ORDER BY e.seq`)
   const results = rows.map(({ id, data }) => ({ id, data: JSON.parse(data) as ToolOutcomePartData }))
   const unavailable = new Set<string>()
@@ -97,6 +100,7 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
     const result = outputs.get(r.id)
     const ok =
       valid && !unavailable.has(r.id) && outcome === "completed" && (metadata?.exit == null || metadata.exit === 0)
+    const check = verificationOutcome(input.command, metadata?.verdict, metadata?.exit, !ok)
     return {
       seq: r.seq,
       part: r.part,
@@ -106,35 +110,38 @@ function outcomes(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, throu
       ok,
       result: result ? createHash("sha256").update(result).digest("hex") : "",
       change: ok && ["write", "edit", "apply_patch"].includes(r.tool) ? "assistant" : undefined,
-      verification:
-        ok && (metadata?.exit === 0 || metadata?.verdict === "pass")
-          ? "accepted"
-          : metadata?.verdict === "needs_correction"
-            ? "rejected"
-            : undefined,
+      verification: check === "passed" ? "accepted" : metadata?.verdict === "needs_correction" ? "rejected" : undefined,
     }
   })
 }
 
-function habitGuardInterceptions(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number) {
+function habitGuardInterceptions(db: Database.TxOrDb, x: RuntimeOccurrence, from: number, through: number,
+  turn: Membership | undefined, terminal?: Message.Assistant["habitGuard"]) {
   const rows = db.all<{ messageID: string; review: string }>(sql`
     SELECT m.id messageID, json_extract(m.data,'$.extra.habit_guard') review
     FROM session_event e JOIN message m ON m.session_id=e.session_id AND m.id=e.ref_id
     WHERE e.session_id=${x.sessionID} AND e.kind='user_input' AND e.seq BETWEEN ${from} AND ${through}
+      AND ${turn ? sql`m.id IN ${turn.members}` : sql`1`}
       AND json_extract(m.data,'$.role')='user' AND json_extract(m.data,'$.author')='hook'
       AND json_type(m.data,'$.copySources') IS NULL
       AND json_extract(m.data,'$.extra.habit_guard.verdict')='intercepted'
     ORDER BY e.seq`)
+  const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase()
+  const exhausted = terminal?.verdict === "exhausted" ? terminal : undefined
+  if (exhausted && x.terminalAssistantMessageID) {
+    rows.push({ messageID: x.terminalAssistantMessageID, review: JSON.stringify(exhausted) })
+  }
   const seen = new Set<string>()
   return rows.flatMap(({ messageID, review }) => {
     const parsed = HabitGuardReviewSchema.safeParse(JSON.parse(review))
     if (!parsed.success) return []
     const { violatedHabit: habit, category, summary } = parsed.data
-    const normalizedHabit = habit.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase()
+    const normalizedHabit = normalize(habit)
     const target = `habit_guard:${category}:${normalizedHabit}`
     if (!normalizedHabit || seen.has(target)) return []
     seen.add(target)
-    return [{ target, details: { habit, category, messageID, summary } }]
+    const unresolved = exhausted?.category === category && normalize(exhausted.violatedHabit) === normalizedHabit
+    return [{ target, unresolved, details: { habit, category, messageID, summary } }]
   })
 }
 
@@ -268,21 +275,18 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
   const through = db.get<{ n: number }>(
     sql`SELECT coalesce(max(seq),0) n FROM session_event WHERE session_id=${x.sessionID}`,
   )!.n
-  // The final parent may itself be a later Stop or structured-output continuation.
-  // Include earlier guard receipts accepted by this exact terminal reply.
-  const start =
-    x.kind === "session"
-      ? db.get<{ seq: number }>(
-          sql`SELECT min(seq) seq FROM session_event WHERE session_id=${x.sessionID} AND kind='user_input'
-            AND (ref_id=${x.userMessageID} OR ref_id IN (
-              SELECT h.id FROM message a, json_each(a.data,'$.acceptedInputMessageIDs') i
-              JOIN message h ON h.id=i.value AND h.session_id=a.session_id
-              WHERE a.id=${x.terminalAssistantMessageID} AND a.session_id=${x.sessionID}
-                AND json_extract(h.data,'$.author')='hook'
-                AND json_extract(h.data,'$.extra.habit_guard.verdict')='intercepted'
-            ))`,
-        )?.seq
-      : 1
+  const receipt = x.terminalAssistantMessageID && db.get<{ data: string }>(sql`
+    SELECT data FROM message WHERE session_id=${x.sessionID} AND id=${x.terminalAssistantMessageID}
+      AND json_extract(data,'$.role')='assistant'`)
+  const assistant: Message.Assistant | undefined = receipt ? JSON.parse(receipt.data) : undefined
+  // Task and Mission windows are bounded by their own durable occurrence
+  // receipts. Only an ordinary Session settles an individual accepted batch.
+  const turn = x.kind === "session" && assistant ? acceptedTurnMembership(assistant) : undefined
+  if (x.kind === "session" && !turn?.inputs.includes(x.userMessageID)) return
+  const start = turn
+    ? db.get<{ seq: number }>(sql`SELECT min(seq) seq FROM session_event
+        WHERE session_id=${x.sessionID} AND kind='user_input' AND ref_id IN ${turn.members}`)?.seq
+    : 1
   if (!start) return
   const last = db.get<{
     n: number
@@ -334,15 +338,14 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
         )
     }
   }
-  const rows = outcomes(db, x, from, through)
+  const rows = outcomes(db, x, from, through, turn)
   const links = SkillAttribution.associate(db, x.sessionID, id, rows)
   const review = x.kind === "task" ? taskReviews(db, x.taskID, scope) : undefined
   const signals = [...FrictionCollector.signals(rows), ...(review?.signals ?? [])]
   const identity = { ...x, occurrenceID: id }
-  if (successful) {
-    for (const { target, details } of habitGuardInterceptions(db, x, from, through)) {
-      FrictionCollector.append(db, identity, "verifier_rejection_recovery", target, details)
-    }
+  for (const { target, unresolved, details } of habitGuardInterceptions(db, x, from, through, turn, assistant?.habitGuard)) {
+    const kind = FrictionCollector.habitSignal(unresolved, successful)
+    if (kind) FrictionCollector.append(db, identity, kind, target, details)
   }
   for (const signal of signals)
     FrictionCollector.append(db, identity, signal.kind, signal.target, {

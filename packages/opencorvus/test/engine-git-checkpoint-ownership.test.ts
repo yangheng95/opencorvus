@@ -71,7 +71,7 @@ test("baseline, acceptance and result retain exact snapshots with the user's sta
         "declared artifact\n",
       )
       expect(await userState(project.path)).toEqual(expected)
-      const completed = await EngineGit.captureCheckpoint(requireTask(taskID))
+      const completed = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
       const result = (completed.task.metadata as any).git.result
       await captured(project.path, result, "result working\n")
       expect((await git(project.path, ["show", `${result.commit}:declared.log`])).toString()).toBe(
@@ -107,7 +107,7 @@ test("parallel Tasks retain distinct checkpoint anchors within and across Projec
           expect(await userState(project.path)).toEqual(before)
           await fs.writeFile(path.join(project.path, "user.txt"), `project ${index} result\n`)
           const expected = await userState(project.path)
-          const results = await Promise.all(tasks.map((taskID) => EngineGit.captureCheckpoint(requireTask(taskID))))
+          const results = await Promise.all(tasks.map((taskID) => EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })))
           expect(await userState(project.path)).toEqual(expected)
           const checkpoints = [
             ...baselines.map((row) => (row.task.metadata as any).git.baseline),
@@ -148,11 +148,11 @@ test("capturing a workspace result checkpoint retains readable evidence and the 
       const prepared = await EngineGit.prepare(requireTask(taskID))
       expect(prepared.error).toBeUndefined()
       const before = await userState(project.path)
-      const outcome = await EngineGit.captureCheckpoint(requireTask(taskID))
+      const outcome = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
       expect(outcome.error).toBeUndefined()
       const task = requireTask(taskID)
       expect(await userState(project.path)).toEqual(before)
-      await captured(project.path, EngineGit.resultCheckpoint(task), "working result\n")
+      await captured(project.path, EngineGit.resultCheckpoint(task, "msg_result"), "working result\n")
     },
   })
 }, 120_000)

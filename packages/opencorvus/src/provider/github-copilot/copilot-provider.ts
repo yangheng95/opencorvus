@@ -34,6 +34,7 @@ export interface OpenaiCompatibleProviderSettings {
    * Custom fetch implementation.
    */
   fetch?: FetchFunction
+  includeUsage?: boolean
 }
 
 export interface OpenaiCompatibleProvider {
@@ -69,6 +70,7 @@ export function createOpenaiCompatible(options: OpenaiCompatibleProviderSettings
   const createChatModel = (modelId: OpenaiCompatibleModelId) => {
     return new OpenAICompatibleChatLanguageModel(modelId, {
       provider: `${options.name ?? "openai-compatible"}.chat`,
+      includeUsage: options.includeUsage ?? true,
       headers: getHeaders,
       url: ({ path }) => `${baseURL}${path}`,
       fetch: options.fetch,

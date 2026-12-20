@@ -38,6 +38,7 @@ export type RsiEvaluationStatus = z.infer<typeof RsiEvaluationStatusSchema>
 export const RsiFrictionKindSchema = z.enum([
   "verified_error_recovery",
   "verifier_rejection_recovery",
+  "unresolved_quality",
   "repeat_execution",
   "user_rewind",
   "post_edit_correction",

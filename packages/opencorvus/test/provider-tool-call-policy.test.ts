@@ -29,7 +29,7 @@ describe("Provider Tool-call request policy", () => {
     const options = ProviderTransform.optionsForToolRequest(
       openAI,
       { store: false, parallelToolCalls: true },
-      { toolChoice: "auto", activeToolCount: 5 },
+      { toolChoice: "auto" },
     )
 
     expect(ProviderTransform.providerOptions(openAI, options)).toEqual({
@@ -42,7 +42,7 @@ describe("Provider Tool-call request policy", () => {
     const options = ProviderTransform.optionsForToolRequest(
       anthropic,
       { parallelToolCalls: true },
-      { toolChoice: "auto", activeToolCount: 3 },
+      { toolChoice: "auto" },
     )
 
     expect(ProviderTransform.providerOptions(anthropic, options)).toEqual({
@@ -55,7 +55,7 @@ describe("Provider Tool-call request policy", () => {
     const options = ProviderTransform.optionsForToolRequest(
       azure,
       { store: false, parallelToolCalls: true },
-      { toolChoice: "auto", activeToolCount: 4 },
+      { toolChoice: "auto" },
     )
 
     expect(ProviderTransform.providerOptions(azure, options)).toEqual({
@@ -70,7 +70,7 @@ describe("Provider Tool-call request policy", () => {
     const options = ProviderTransform.optionsForToolRequest(
       kimi,
       { enable_thinking: true },
-      { toolChoice: "required", activeToolCount: 2 },
+      { toolChoice: "required" },
     )
 
     expect(ProviderTransform.providerOptions(kimi, options)).toEqual({

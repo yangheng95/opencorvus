@@ -3168,6 +3168,8 @@ export namespace Session {
         if (!Number.isFinite(value) || Number(value) < 0) return 0
         return Number(value)
       }
+      const measured = [input.usage.inputTokens, input.usage.outputTokens]
+        .every(count => typeof count === "number" && Number.isFinite(count) && count >= 0)
       const inputTokens = safe(input.usage.inputTokens)
       const outputTokens = safe(input.usage.outputTokens)
       const reasoningTokens = safe(input.usage.outputTokenDetails?.reasoningTokens)
@@ -3220,9 +3222,11 @@ export namespace Session {
           ? input.model.cost.experimentalOver200K
           : input.model.cost
       return {
-        billing: {
-          status: input.model.cost.available === true ? ("priced" as const) : ("unpriced" as const),
-        },
+        // An absent measurement is unknown coverage even for a priced
+        // model. A reported zero is a real, billable measurement.
+        billing: measured
+          ? { status: input.model.cost.available === true ? ("priced" as const) : ("unpriced" as const) }
+          : undefined,
         cost: safe(
           new Decimal(0)
             .add(new Decimal(tokens.input).mul(costInfo?.input ?? 0).div(1_000_000))

@@ -108,7 +108,7 @@ function parallelToolRequestOptions(model: Provider.Model) {
     ProviderTransform.optionsForToolRequest(
       model,
       { store: false, parallelToolCalls: true },
-      { toolChoice: "auto", activeToolCount: 3 },
+      { toolChoice: "auto" },
     ),
   )
 }

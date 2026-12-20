@@ -692,16 +692,7 @@ export async function runGithubAgent(args: { event?: string }) {
       const value = process.env["MODEL"]
       if (!value) throw new Error(local(`Environment variable "MODEL" is not set`, `未设置 MODEL 环境变量`))
 
-      const { providerID, modelID } = Provider.parseModel(value)
-
-      if (!providerID.length || !modelID.length)
-        throw new Error(
-          local(
-            `Invalid model ${value}. Model must be in the format "provider/model".`,
-            `无效模型 ${value}，请使用 provider/model 格式。`,
-          ),
-        )
-      return { providerID, modelID }
+      return Provider.parseModel(value)
     }
 
     function normalizeRunId() {

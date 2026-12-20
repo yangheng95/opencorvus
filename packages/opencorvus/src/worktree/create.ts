@@ -280,7 +280,10 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
         const reused = await withGitLock(async () => {
           await assertPlan()
           const validity = await isValid(directory, primaryDir, signal)
-          if (!validity.valid) return { validity }
+          if (!validity.valid) {
+            if ("conflict" in validity) throw new CreateFailedError({ message: validity.reason })
+            return { validity }
+          }
           const registered = validity.entry
           if (registered?.branch?.replace(/^refs\/heads\//, "") !== branch) {
             throw new CreateFailedError({

@@ -4,6 +4,7 @@ import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
 import type { PhysicalProviderHooks } from "@/plugin/physical-provider-hooks"
 import type { Model } from "@opencorvus-ai/sdk"
 import { Installation } from "../../installation"
+import { providerRequestOrigin } from "@/util/provider-response-observation"
 import { iife } from "@/util/iife"
 import { ManagedOAuthDeviceAuthorization, OAUTH_AUTHORIZATION_TIMEOUT_MS } from "../oauth-lifecycle"
 import { CopilotModels } from "./models"
@@ -46,22 +47,6 @@ function base(enterpriseUrl?: string, metadata?: Record<string, unknown>) {
   return enterpriseUrl ? `https://copilot-api.${normalizeDomain(enterpriseUrl)}` : "https://api.githubcopilot.com"
 }
 
-const SYNTHETIC_ATTACHMENT_PROMPT = "Attached media from tool result:"
-
-// Check if a message is a synthetic user msg used to attach an image from a tool call
-function imgMsg(msg: any): boolean {
-  if (msg?.role !== "user") return false
-
-  // Handle the 3 api formats
-
-  const content = msg.content
-  if (typeof content === "string") return content === SYNTHETIC_ATTACHMENT_PROMPT
-  if (!Array.isArray(content)) return false
-  return content.some(
-    (part: any) => (part?.type === "text" || part?.type === "input_text") && part.text === SYNTHETIC_ATTACHMENT_PROMPT,
-  )
-}
-
 function fix(model: Model, url: string): Model {
   return {
     ...model,
@@ -73,7 +58,7 @@ function fix(model: Model, url: string): Model {
   }
 }
 
-export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & PhysicalProviderHooks> {
+export async function CopilotAuthPlugin(_input: PluginInput): Promise<Hooks & PhysicalProviderHooks> {
   return {
     provider: {
       id: "github-copilot",
@@ -133,38 +118,33 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
             if (!activeToken) throw new Error("GitHub Copilot OAuth credential was removed during a request")
 
             const url = request instanceof URL ? request.href : typeof request === "string" ? request : request.url
-            const { isVision, isAgent } = iife(() => {
+            const origin = providerRequestOrigin(init)
+            if (!origin) throw new Error("Copilot request requires a physical request origin")
+            const { isVision } = iife(() => {
               const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body
 
               // Completions API
               if (body?.messages && url.includes("completions")) {
-                const last = body.messages[body.messages.length - 1]
                 return {
                   isVision: body.messages.some(
                     (msg: any) =>
                       Array.isArray(msg.content) && msg.content.some((part: any) => part.type === "image_url"),
                   ),
-                  isAgent: last?.role !== "user" || imgMsg(last),
                 }
               }
 
               // Responses API
               if (body?.input) {
-                const last = body.input[body.input.length - 1]
                 return {
                   isVision: body.input.some(
                     (item: any) =>
                       Array.isArray(item?.content) && item.content.some((part: any) => part.type === "input_image"),
                   ),
-                  isAgent: last?.role !== "user" || imgMsg(last),
                 }
               }
 
               // Messages API
               if (body?.messages) {
-                const last = body.messages[body.messages.length - 1]
-                const hasNonToolCalls =
-                  Array.isArray(last?.content) && last.content.some((part: any) => part?.type !== "tool_result")
                 return {
                   isVision: body.messages.some(
                     (item: any) =>
@@ -178,27 +158,19 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
                             part.content.some((nested: any) => nested?.type === "image")),
                       ),
                   ),
-                  isAgent: !(last?.role === "user" && hasNonToolCalls) || imgMsg(last),
                 }
               }
-              return { isVision: false, isAgent: false }
+              return { isVision: false }
             })
 
-            const headers: Record<string, string> = {
-              "x-initiator": isAgent ? "agent" : "user",
-              ...(init?.headers as Record<string, string>),
-              "User-Agent": `opencorvus/${Installation.VERSION}`,
-              Authorization: `Bearer ${activeToken}`,
-              "Openai-Intent": "conversation-edits",
-              "X-GitHub-Api-Version": API_VERSION,
-            }
-
-            if (isVision) {
-              headers["Copilot-Vision-Request"] = "true"
-            }
-
-            delete headers["x-api-key"]
-            delete headers["authorization"]
+            const headers = new Headers(init?.headers)
+            headers.delete("x-api-key")
+            headers.set("X-Initiator", origin)
+            headers.set("User-Agent", `opencorvus/${Installation.VERSION}`)
+            headers.set("Authorization", `Bearer ${activeToken}`)
+            headers.set("Openai-Intent", "conversation-edits")
+            headers.set("X-GitHub-Api-Version", API_VERSION)
+            if (isVision) headers.set("Copilot-Vision-Request", "true")
 
             return fetch(request, {
               ...init,
@@ -425,31 +397,6 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
       if (incoming.model.api.npm === "@ai-sdk/anthropic") {
         output.headers["anthropic-beta"] = "interleaved-thinking-2025-05-14"
       }
-
-      if (incoming.message) {
-        const message = await input.sessions.message({
-          sessionID: incoming.message.sessionID,
-          messageID: incoming.message.id,
-        })
-
-        if (
-          message.parts.some(
-            (part) =>
-              part.type === "compaction" ||
-              // Auto-compaction resumes via a synthetic user text part. Treat only
-              // that marked followup as agent-initiated so manual prompts stay user-initiated.
-              (part.type === "text" && part.metadata?.compaction_continue === true),
-          )
-        ) {
-          output.headers["x-initiator"] = "agent"
-          return
-        }
-      }
-
-      const session = await input.sessions.get({ sessionID: incoming.sessionID })
-      if (!session.parentID) return
-      // mark subagent sessions as agent initiated matching standard that other copilot tools have
-      output.headers["x-initiator"] = "agent"
     },
   }
 }

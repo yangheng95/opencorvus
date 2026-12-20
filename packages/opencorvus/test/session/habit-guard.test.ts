@@ -65,7 +65,7 @@ test("eligibility identifies each fast skip and the exact substantive delivery b
   const base: Input = {
     mode: "intercept", message: { finish: "stop" }, session: { kind: "assistant" }, replyText: "Delivered.",
     aborted: false, isLastStep: false, committedToolControl: false, isReplay: false, hasHabits: true,
-    completedQuestion: false, toolCount: 1, priorHabitBlocks: 0,
+    waitingQuestion: false, toolCount: 1, priorHabitBlocks: 0,
   }
   const cases: [Partial<Input>, string][] = [
     [{ mode: "off" }, "off"],
@@ -79,7 +79,7 @@ test("eligibility identifies each fast skip and the exact substantive delivery b
     [{ session: { kind: "root" } }, "session_kind"],
     [{ session: { kind: "assistant", parentID: "parent" } }, "child"],
     [{ isReplay: true }, "replay"],
-    [{ completedQuestion: true }, "question"],
+    [{ waitingQuestion: true }, "question"],
     [{ replyText: "  " }, "empty_reply"],
     [{ hasHabits: false }, "no_habits"],
     [{ toolCount: 0, replyText: "a".repeat(399) }, "short_chat"],
@@ -286,7 +286,7 @@ async function block(message: Message.Assistant, count: number, review?: HabitGu
 function recoveries(sessionID: string) {
   return Database.use(db => db.all<{ kind: string; evidence: string }>(sql`
     SELECT kind, evidence FROM rsi_friction_event WHERE session_id=${sessionID}
-      AND kind='verifier_rejection_recovery' ORDER BY rowid`))
+      AND kind IN ('verifier_rejection_recovery','unresolved_quality') ORDER BY rowid`))
     .map(row => ({ kind: row.kind, ...JSON.parse(row.evidence) }))
 }
 
@@ -384,7 +384,7 @@ test("real streaming completion commits visible repairs and the exhausted review
         expect(provider.requests.filter(row => row.kind === "memory").map(row => row.body)).toMatchObject([
           { model: reviewerID, stream: true }, { model: reviewerID, stream: true },
         ])
-        expect(recoveries(session.id)).toMatchObject([{ messageID: hook.info.id, habit: flag.violatedHabit }])
+        expect(recoveries(session.id)).toMatchObject([{ kind: "unresolved_quality", messageID: hook.info.id, habit: flag.violatedHabit }])
       },
     })
   } finally {

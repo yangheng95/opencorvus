@@ -1244,10 +1244,8 @@ export namespace ProviderTransform {
     options: { [x: string]: any },
     input: {
       toolChoice: ToolChoice | undefined
-      activeToolCount: number
     },
   ) {
-    void input.activeToolCount
     if (!toolChoiceForcesToolCall(input.toolChoice)) return options
     if (hasKimiDashScopeThinkingToolChoiceConflict(model)) {
       if (options.enable_thinking !== true) return options

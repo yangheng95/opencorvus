@@ -643,7 +643,9 @@ export namespace AgentLoop {
       }
       if (abort.aborted) return { steps: step, outcome: "aborted" }
       const { kind: _kind, consumedSteps, ...messages } = next
-      if (consumedSteps !== undefined) step = Math.max(step, consumedSteps)
+      // A fresh acceptance receipt can start a new turn in this same loop.
+      // Physical retries stay inside executeStep and share its step number.
+      if (consumedSteps !== undefined) step = consumedSteps
       const turn = await adapter.executeStep({ ...messages, sessionID, abort, step: ++step })
       const after = await adapter.afterStep?.({ sessionID, step, turn, lastUser: messages.lastUser, abort })
       if (after?.kind === "stop") return { steps: step, outcome: "stop", result: after.result }

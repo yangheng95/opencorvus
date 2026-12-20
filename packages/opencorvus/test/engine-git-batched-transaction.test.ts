@@ -123,7 +123,7 @@ test("a partial nested-ref failure settles its recovery and the next Task retain
         )
       let failed: Awaited<ReturnType<typeof EngineGit.captureCheckpoint>>
       try {
-        failed = await EngineGit.captureCheckpoint(requireTask(taskID))
+        failed = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
       } finally {
         EngineGitProcess.compareAndSwapRef = original
       }
@@ -177,7 +177,7 @@ test("a competing private-ref winner retains its exact commit and external user 
         })
       let result: Awaited<ReturnType<typeof EngineGit.captureCheckpoint>>
       try {
-        result = await EngineGit.captureCheckpoint(requireTask(taskID))
+        result = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
       } finally {
         Worktree.withGitLock = original
       }

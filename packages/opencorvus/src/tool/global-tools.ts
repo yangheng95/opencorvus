@@ -164,7 +164,12 @@ async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonl
   ])
 }
 
-export async function builtInGlobalTools(script: Tool.Info): Promise<readonly Tool.Info[]> {
-  builtInGlobalToolLoad ??= loadBuiltInGlobalTools(script)
-  return builtInGlobalToolLoad
+export function builtInGlobalTools(script: Tool.Info): Promise<readonly Tool.Info[]> {
+  if (builtInGlobalToolLoad) return builtInGlobalToolLoad
+  const operation = loadBuiltInGlobalTools(script).catch(error => {
+    if (builtInGlobalToolLoad === operation) builtInGlobalToolLoad = undefined
+    throw error
+  })
+  builtInGlobalToolLoad = operation
+  return operation
 }

@@ -657,7 +657,10 @@ export namespace Message {
   export type ToolPart = z.infer<typeof ToolPart>
 
   /** Committed comparisons can survive a later tool failure. */
-  export function observedFileChanges(part: ToolPart): ConversationToolFileChange[] | undefined {
+  export function observedFileChanges(part: {
+    tool: string
+    state: { status: ToolPart["state"]["status"]; metadata?: Record<string, unknown> }
+  }): ConversationToolFileChange[] | undefined {
     if (part.state.status !== "completed" && part.state.status !== "error") return undefined
     const metadata = part.state.metadata ?? {}
     if (part.tool === "write") {

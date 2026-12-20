@@ -1,3 +1,4 @@
+import { LLM } from "./llm"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import z from "zod"
 import { Identifier } from "../id/id"
@@ -1177,6 +1178,7 @@ export namespace SessionLoop {
                 {
                   config: turnConfig.config,
                   user: stepInput.lastUser,
+                  origin: LLM.requestOrigin(stepInput.lastUser, stepInput.step, input.session.parentID),
                   agentID,
                   agent,
                   abort: stepInput.abort,
@@ -1928,9 +1930,7 @@ export namespace SessionLoop {
 
                 return {
                   kind: "execute",
-                  consumedSteps: currentStep === 0 && continuationSource(lastUser)
-                    ? consumedTurnSteps(executionOrigin(lastUser, acceptedInputMessageIDs))
-                    : undefined,
+                  consumedSteps: consumedTurnSteps(sessionID, acceptedInputMessageIDs),
                   msgs,
                   lastUser,
                   lastFinished,

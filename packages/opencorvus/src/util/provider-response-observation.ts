@@ -3,20 +3,27 @@ import type { StreamRequestIdentity } from "../session/stream-request"
 
 export type ProviderRequestContext = Readonly<{
   sessionID: string
+  origin: "user" | "agent"
   streamRequest: Readonly<StreamRequestIdentity>
   activity?: Readonly<{ id: string; attempt: number; assistantMessageID?: string }>
 }>
 
 // The SDK can dispatch several callers concurrently through one transport.
 // Bind each immutable caller to its own init object, outside the wire headers.
-const requests = new WeakMap<RequestInit, ProviderRequestContext>()
+export type PhysicalRequestContext = ProviderRequestContext | Readonly<{ origin: "agent" }>
+const requests = new WeakMap<RequestInit, PhysicalRequestContext>()
 
-export function bindProviderRequestContext(init: RequestInit, context: ProviderRequestContext) {
+export function bindProviderRequestContext(init: RequestInit, context: PhysicalRequestContext) {
   requests.set(init, context)
 }
 
 export function providerRequestContext(init: RequestInit | undefined) {
-  return init && requests.get(init)
+  const context = init && requests.get(init)
+  return context && "streamRequest" in context ? context : undefined
+}
+
+export function providerRequestOrigin(init: RequestInit | undefined) {
+  return init && requests.get(init)?.origin
 }
 
 export interface ProviderResponseObserver {

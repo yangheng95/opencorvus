@@ -1,6 +1,6 @@
 import { Global } from "../global"
 import { Plugin } from "../plugin"
-import { Instance } from "./instance"
+import { configureInstanceRecovery, Instance } from "./instance"
 import { Log } from "@/util/log"
 import { Truncate } from "../tool/truncation"
 import { Config } from "@/config/config"
@@ -8,6 +8,11 @@ import { ProjectOpenLifecycle } from "./open-lifecycle"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
 import { markConversationCapabilityTransactionalInit } from "@/conversation/capability-transaction"
 import { resolveRuntimeProfile } from "@/runtime/extension-host"
+
+configureInstanceRecovery(async () => {
+  const PermissionAuthority = await import("@/permission/authority-execution")
+  return PermissionAuthority.resumeApprovedContinuations()
+})
 
 async function validateInstanceConversationCapabilities() {
   const lifecycleContext = {
