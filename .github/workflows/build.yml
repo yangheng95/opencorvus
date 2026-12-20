@@ -403,20 +403,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun script/release-automation.ts check
 
-      - name: Transfer completed archives to the draft release
-        id: draft
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          UPLOAD_DIR="$(mktemp -d)"
-          bun ./script/stage-release-upload-assets.ts --source /tmp/release-assets --out "$UPLOAD_DIR" --version "$VERSION"
-          cp LICENSE THIRD_PARTY_NOTICES.md "$UPLOAD_DIR/"
-          echo "directory=$UPLOAD_DIR" >> "$GITHUB_OUTPUT"
-          mapfile -t FILES < <(find "$UPLOAD_DIR" -type f | sort)
-          printf '%s\n' "${FILES[@]}"
-          gh release upload "v${VERSION}" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-
       - name: Report matrix completeness
         id: completeness
         env:
@@ -445,28 +431,33 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload release assets to GitHub Release
-        if: steps.completeness.outputs.complete == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          UPLOAD_DIR: ${{ steps.draft.outputs.directory }}
+          MATRIX_COMPLETE: ${{ steps.completeness.outputs.complete }}
         run: |
-          bun ./script/stage-release-upload-assets.ts --verify-complete "$UPLOAD_DIR" --version "$VERSION"
-          PUBLISHED_AT="$(date -u -d "$(git show -s --format=%cI HEAD)" +%Y-%m-%dT%H:%M:%S.000Z)"
-          NOTES_FILE="$(mktemp)"
-          bun ./script/check-release-notes.ts "$VERSION" --out "$NOTES_FILE"
-          bun ./script/generate-desktop-update-manifest.ts \
-            --notes-file "$NOTES_FILE" \
-            --dir "$UPLOAD_DIR" \
-            --out "$UPLOAD_DIR/latest.json" \
-            --version "$VERSION" \
-            --repository "$GITHUB_REPOSITORY" \
-            --pub-date "$PUBLISHED_AT"
-          (
-            cd "$UPLOAD_DIR"
-            sha256sum -- * > SHA256SUMS
-          )
-          FILES=("$UPLOAD_DIR/latest.json" "$UPLOAD_DIR/SHA256SUMS")
+          UPLOAD_DIR="$(mktemp -d)"
+          bun ./script/stage-release-upload-assets.ts --source /tmp/release-assets --out "$UPLOAD_DIR" --version "$VERSION"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$UPLOAD_DIR/"
+          if test "$MATRIX_COMPLETE" = "true"; then
+            bun ./script/stage-release-upload-assets.ts --verify-complete "$UPLOAD_DIR" --version "$VERSION"
+            PUBLISHED_AT="$(date -u -d "$(git show -s --format=%cI HEAD)" +%Y-%m-%dT%H:%M:%S.000Z)"
+            NOTES_FILE="$(mktemp)"
+            bun ./script/check-release-notes.ts "$VERSION" --out "$NOTES_FILE"
+            bun ./script/generate-desktop-update-manifest.ts \
+              --notes-file "$NOTES_FILE" \
+              --dir "$UPLOAD_DIR" \
+              --out "$UPLOAD_DIR/latest.json" \
+              --version "$VERSION" \
+              --repository "$GITHUB_REPOSITORY" \
+              --pub-date "$PUBLISHED_AT"
+            (
+              cd "$UPLOAD_DIR"
+              sha256sum -- * > SHA256SUMS
+            )
+          fi
+          mapfile -t FILES < <(find "$UPLOAD_DIR" -type f | sort)
+          printf '%s\n' "${FILES[@]}"
           gh release upload "v${VERSION}" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
 
   publish-release:
