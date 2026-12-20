@@ -1,0 +1,273 @@
+import { Instance } from "@/project/instance"
+import { Database, and, eq, sql } from "@/storage/db"
+import { Session } from "@/session"
+import { Wildcard } from "@/util/wildcard"
+import { Identifier } from "@/id/id"
+import { EventJobDefinitionTombstoneTable, EventJobTable } from "./event.sql"
+import {
+  completedOneShotEventDefinitionIDsInTransaction,
+  currentEventDefinitionPageInTransaction,
+  projectEventJobInTransaction,
+} from "./event-projection"
+import { assertScheduledToolOccurrenceInTransaction, scheduledToolOccurrenceConflict } from "./tool-occurrence"
+import { assertSchedulerProjectOwner } from "./project-owner"
+import {
+  type Match,
+  type EventEnvelope,
+  type EventJob,
+  type ScheduleToolCausation,
+  type EventJobView,
+  type CreateEventJobInput,
+} from "./event-contracts"
+
+function latestEventDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
+  const row = db
+    .select()
+    .from(EventJobTable)
+    .where(eq(EventJobTable.definition_id, definitionID))
+    .orderBy(sql`${EventJobTable.revision} DESC`, sql`${EventJobTable.id} DESC`)
+    .get()
+  const tombstone = db
+    .select()
+    .from(EventJobDefinitionTombstoneTable)
+    .where(eq(EventJobDefinitionTombstoneTable.definition_id, definitionID))
+    .orderBy(sql`${EventJobDefinitionTombstoneTable.revision} DESC`, sql`${EventJobDefinitionTombstoneTable.id} DESC`)
+    .get()
+  return row && (!tombstone || row.revision > tombstone.revision) ? row : undefined
+}
+
+function appendEventDefinitionTombstoneInTransaction(
+  db: Database.TxOrDb,
+  row: typeof EventJobTable.$inferSelect,
+  now: number,
+  causation?: ScheduleToolCausation,
+) {
+  db.insert(EventJobDefinitionTombstoneTable)
+    .values({
+      id: causation
+        ? Identifier.deterministic("event_job", `event-job-tombstone-v1\0${causation.occurrence.toolPartID}`)
+        : Identifier.ascending("event_job"),
+      definition_id: row.definition_id,
+      revision: row.revision + 1,
+      tool_part_id: causation?.occurrence.toolPartID,
+      tool_input_digest: causation?.inputDigest,
+      time_created: now,
+    })
+    .run()
+}
+
+export function list(projectID: string): EventJobView[] {
+  const rows = Database.use((db) => {
+    const selected: Array<typeof EventJobTable.$inferSelect> = []
+    let afterDefinitionID: string | undefined
+    while (true) {
+      const page = currentEventDefinitionPageInTransaction(db, { projectID, afterDefinitionID })
+      selected.push(...page.rows)
+      if (!page.hasMore) break
+      afterDefinitionID = page.rows.at(-1)?.definition_id
+      if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
+    }
+    return selected
+  })
+  return rows
+    .map((row) => Database.use((db) => projectEventJobInTransaction(db, row, Date.now())))
+    .map((j) => ({
+      id: j.id,
+      name: j.name,
+      eventType: j.event_type,
+      match: j.match_json ?? {},
+      prompt: j.prompt,
+      enabled: j.enabled,
+      oneShot: j.one_shot,
+      cooldownMs: j.cooldown_ms,
+      lastRun: j.last_run,
+      lastEvent: j.last_event ?? null,
+      failureCount: j.failure_count,
+      lastError: j.last_error ?? null,
+    }))
+}
+
+async function assertSessionInProject(input: { sessionId?: string; projectId: string }) {
+  const sessionId = input.sessionId
+  if (!sessionId) return
+  await Session.assertLineageInProject({ sessionID: sessionId, projectID: input.projectId })
+}
+
+export function definitionReceiptInTransaction(row: typeof EventJobTable.$inferSelect) {
+  return {
+    id: row.definition_id,
+    name: row.name,
+    eventType: row.event_type,
+    oneShot: row.one_shot,
+    cooldownMs: row.cooldown_ms,
+    match: row.match_json ?? {},
+  }
+}
+
+export function deletionReceiptInTransaction(
+  db: Database.TxOrDb,
+  tombstone: typeof EventJobDefinitionTombstoneTable.$inferSelect,
+) {
+  const definition = db
+    .select()
+    .from(EventJobTable)
+    .where(
+      and(
+        eq(EventJobTable.definition_id, tombstone.definition_id),
+        eq(EventJobTable.revision, tombstone.revision - 1),
+      ),
+    )
+    .get()
+  if (!definition) throw new Error(`Event tombstone ${tombstone.id} has no terminated definition`)
+  return { id: definition.definition_id, name: definition.name, projectID: definition.project_id }
+}
+
+export async function create(input: CreateEventJobInput): Promise<{ id: string; name: string; eventType: string }> {
+  const receipt = await createEventJob(input)
+  return { id: receipt.id, name: receipt.name, eventType: receipt.eventType }
+}
+
+export async function createFromTool(
+  input: CreateEventJobInput,
+  causation: ScheduleToolCausation,
+): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
+  return createEventJob(input, causation)
+}
+
+async function createEventJob(
+  input: CreateEventJobInput,
+  causation?: ScheduleToolCausation,
+): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
+  const id = causation
+    ? Identifier.deterministic("event_job", `event-job-definition-v1\0${causation.occurrence.toolPartID}`)
+    : Identifier.ascending("event_job")
+  const readAccepted = (db: Database.TxOrDb) => {
+    if (!causation) return
+    const existing = db
+      .select()
+      .from(EventJobTable)
+      .where(eq(EventJobTable.tool_part_id, causation.occurrence.toolPartID))
+      .get()
+    assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, existing ? "read" : "register")
+    if (existing && (existing.id !== id || existing.tool_input_digest !== causation.inputDigest)) {
+      throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event create input")
+    }
+    return existing
+  }
+  if (causation) {
+    const replay = Database.immediateTransaction(readAccepted)
+    if (replay) return definitionReceiptInTransaction(replay)
+  }
+  await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
+  const row = Database.immediateTransaction((db) => {
+    assertSchedulerProjectOwner(db, {
+      occurrenceID: id,
+      projectID: input.projectId,
+      generation: Instance.projectGeneration,
+    })
+    const accepted = readAccepted(db)
+    if (accepted) return accepted
+    db.insert(EventJobTable)
+      .values({
+        id,
+        definition_id: id,
+        revision: 1,
+        project_id: input.projectId,
+        session_id: input.sessionId,
+        name: input.name,
+        event_type: input.eventType,
+        match_json: input.match,
+        prompt: input.prompt,
+        enabled: true,
+        one_shot: input.oneShot ?? false,
+        cooldown_ms: input.cooldownMs ?? 0,
+        tool_part_id: causation?.occurrence.toolPartID,
+        tool_input_digest: causation?.inputDigest,
+      })
+      .run()
+    return db.select().from(EventJobTable).where(eq(EventJobTable.id, id)).get()!
+  })
+  return definitionReceiptInTransaction(row)
+}
+
+export function remove(id: string, projectID: string): boolean {
+  return removeEventJob(id, projectID)
+}
+
+export function removeFromTool(
+  id: string,
+  projectID: string,
+  causation: ScheduleToolCausation,
+): { id: string; name: string } | undefined {
+  return Database.immediateTransaction((db) => {
+    const replay = db
+      .select()
+      .from(EventJobDefinitionTombstoneTable)
+      .where(eq(EventJobDefinitionTombstoneTable.tool_part_id, causation.occurrence.toolPartID))
+      .get()
+    assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, replay ? "read" : "register")
+    if (replay) {
+      if (replay.definition_id !== id || replay.tool_input_digest !== causation.inputDigest) {
+        throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event cancel input")
+      }
+      const receipt = deletionReceiptInTransaction(db, replay)
+      if (receipt.projectID !== projectID) throw new Error(`Cancelled Event task ${id} lost its project identity`)
+      return { id: receipt.id, name: receipt.name }
+    }
+    const row = latestEventDefinitionInTransaction(db, id)
+    if (!row || row.project_id !== projectID) return undefined
+    appendEventDefinitionTombstoneInTransaction(db, row, Date.now(), causation)
+    return { id, name: row.name }
+  })
+}
+
+function removeEventJob(id: string, projectID: string): boolean {
+  return Database.immediateTransaction((db) => {
+    assertSchedulerProjectOwner(db, { occurrenceID: id, projectID, generation: Instance.projectGeneration })
+    const row = latestEventDefinitionInTransaction(db, id)
+    if (!row || row.project_id !== projectID) return false
+    appendEventDefinitionTombstoneInTransaction(db, row, Date.now())
+    return true
+  })
+}
+
+export function* matchingDefinitions(db: Database.TxOrDb, event: EventEnvelope) {
+  let afterDefinitionID: string | undefined
+  while (true) {
+    const page = currentEventDefinitionPageInTransaction(db, { projectID: Instance.project.id, afterDefinitionID })
+    const completed = completedOneShotEventDefinitionIDsInTransaction(db, page.rows)
+    const matches = page.rows.filter(job => job.enabled && !completed.has(job.definition_id)
+      && Wildcard.match(event.type, job.event_type) && ok(event, job.match_json ?? {}))
+    if (matches.length) yield matches
+    if (!page.hasMore) return
+    afterDefinitionID = page.rows.at(-1)?.definition_id
+    if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
+  }
+}
+
+export function ready(job: EventJob, now: number) {
+  if (job.last_run === null) return true
+  return now - job.last_run >= job.cooldown_ms
+}
+
+function ok(event: EventEnvelope, match: Match) {
+  for (const [key, value] of Object.entries(match)) {
+    const got = pick({ type: event.type, properties: event.properties }, key)
+    if (got !== value) return false
+  }
+  return true
+}
+
+function pick(input: unknown, key: string): unknown {
+  const parts = key.split(".").filter(Boolean)
+  let current: unknown = input
+  for (const part of parts) {
+    if (!current || typeof current !== "object") return undefined
+    current = (current as Record<string, unknown>)[part]
+  }
+  return current
+}
+
+export function objectRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+}

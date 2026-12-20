@@ -126,11 +126,8 @@ export function parseDesktopUpdateManifest(text: string, input: { repository: st
     throw new DesktopUpdateManifestValidationError("Desktop update manifest has an invalid top-level shape")
   }
 
-  const platforms: DesktopUpdateManifest["platforms"] = {}
+  const platforms: DesktopUpdateManifest["platforms"] = Object.create(null)
   const entries = Object.entries(value.platforms)
-  if (entries.length === 0) {
-    throw new DesktopUpdateManifestValidationError("Desktop update manifest has no platform assets")
-  }
   for (const [target, platform] of entries) {
     if (
       typeof platform !== "object" ||
@@ -163,6 +160,9 @@ export function parseDesktopUpdateManifest(text: string, input: { repository: st
       repository: input.repository,
       version,
     })
+  }
+  if (entries.length !== DESKTOP_UPDATE_PLATFORMS.length) {
+    throw new DesktopUpdateManifestValidationError("Desktop update manifest requires every platform asset")
   }
   return {
     version,

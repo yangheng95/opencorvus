@@ -1,11 +1,3 @@
-import { reclaimDispatchPreparationInTransaction } from "./dispatch-lineage"
-import {
-  readTaskWorkerTerminalOccurrence,
-  readSettledTaskWorkerLifecycleInTransaction,
-} from "./task-worker-terminal-facts"
-import { publishSettledSessionTerminalStatusInCurrentProject } from "@/session/status-publication"
-import { MissionAcceptanceGapIntegrityError, readTaskAcceptanceLedgerArtifact } from "@/mission/acceptance-ledger"
-import { readMissionAcceptanceExtensionRequest, readMissionAcceptanceExtensionOutcome } from "@/mission/acceptance-extension"
 /**
  * Fact-reduced Task-root control plane.
  *
@@ -15,13 +7,15 @@ import { readMissionAcceptanceExtensionRequest, readMissionAcceptanceExtensionOu
  * Normal wakeup, restart and post-Turn continuation all enter the same
  * reconciler below.
  */
-import { createHash } from "node:crypto"
-import { ZodError } from "zod"
+import { reclaimDispatchPreparationInTransaction } from "./dispatch-lineage"
+import {
+  readTaskWorkerTerminalOccurrence,
+  readSettledTaskWorkerLifecycleInTransaction,
+} from "./task-worker-terminal-facts"
+import { publishSettledSessionTerminalStatusInCurrentProject } from "@/session/status-publication"
 import { Identifier } from "@/id/id"
 import { OrchestratorEventSchema, type OrchestratorEvent } from "./orchestrator-event"
-import { orchestratorCommittedDecisionInPart } from "./decision-tool-names"
-import { Instance, reenterActiveInstance, runOutsideInstanceContext } from "@/project/instance"
-import { Project } from "@/project/project"
+import { Instance, reenterActiveInstance } from "@/project/instance"
 import { projectControlReentry, runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { createInstanceState } from "@/project/instance-state"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -34,38 +28,21 @@ import {
 } from "@/runtime/process-occurrence"
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Message } from "@/session/message"
-import { isSettledReplyToUserMessage } from "@/session/completed-reply"
 import { sessionLineageIdentity, taskSession } from "./task-session-lineage"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { SessionStatus } from "@/session/status"
-import {
-  MessageTable,
-  PartTable,
-  ProviderActivityOutcomeTable,
-  ProviderActivityRequestTable,
-  ToolPartRequestTable,
-  SessionTable,
-} from "@/session/session.sql"
-import { projectToolPartsInTransaction } from "@/session/tool-part-facts"
+import { MessageTable, ProviderActivityRequestTable, ToolPartRequestTable, SessionTable } from "@/session/session.sql"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { Log } from "@/util/log"
-import { canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
-import { MissionTaskResumeReceiptIntegrityError, readMissionTaskResumeReceipt } from "@/mission/acceptance-resume-receipt"
-import { requireMissionTaskLineageAuthority } from "./cross-task-artifact-import"
+import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Filesystem } from "@/util/filesystem"
 import { IntentBundle } from "@/intent/bundle"
-import {
-  TaskRootMessageProvenance,
-  type SchedulerDeliveryReference,
-  type TaskRootMessageKind,
-} from "@/protocol/task-root-message-schema"
 import {
   EngineInteractionRequestTable,
   EngineArtifactTable,
   EngineTaskRootIngressTable,
   EngineTaskTable,
 } from "./engine.sql"
-import { findTask, interactionRowsInTransaction, projectInteractionRowInTransaction, taskDeletedInTransaction, type TaskRow } from "./store"
+import { findTask, taskDeletedInTransaction } from "./store"
 import {
   currentTaskIngressEpochInTransaction,
   findPendingTaskStopWaveInTransaction,
@@ -77,30 +54,9 @@ import {
 } from "./task-stop-fence"
 import { listTaskSessionIDsInTransaction } from "./task-session-tree"
 import { taskHasDispatchObligationInTransaction } from "./dispatch-recovery-candidates"
-import { taskWorkInTransaction } from "./task-observation"
-import { EngineProtocol } from "./protocol"
-import { Event } from "./model"
-import { Bus } from "@/bus"
 import { settleIdleTaskInTransaction } from "./task-idle-settlement"
-import {
-  acceptTaskRootIngressInTransaction,
-  acquireTaskRootIngressLease,
-  DEFAULT_TASK_ROOT_INGRESS_POLICY,
-  renewTaskRootIngressLease,
-  taskRootIngressFactsInTransaction,
-  taskRootIngressLeasesInTransaction,
-  type TaskRootIngressEvidence,
-} from "./task-root-fact-store"
-import type {
-  ActivityOutcomeFact,
-  ActivityRequestFact,
-  AssistantTurnFact,
-  DecisionFact,
-  InteractionFact,
-  TaskLifecycleFact,
-  TaskRootIngressProjection,
-  TaskRootIngressFacts,
-} from "./task-root-ingress-reducer"
+import { acquireTaskRootIngressLease, renewTaskRootIngressLease, taskRootIngressFactsInTransaction } from "./task-root-fact-store"
+import type { TaskLifecycleFact, TaskRootIngressProjection, TaskRootIngressFacts } from "./task-root-ingress-reducer"
 import {
   CANCELLATION_RECONCILE_WAKE_MS,
   classifyTaskRootIngressWake,
@@ -137,7 +93,6 @@ import {
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransaction } from "./persist"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
-import { taskRootIngressSourceKind } from "./task-root-ingress-source"
 import { insertEngineInteractionRequest } from "./interaction-request"
 import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
 import { resolveDispatchOccurrenceAuthority } from "./dispatch-lineage"
@@ -161,6 +116,9 @@ import {
   type TaskControlProjectFrontierCursor,
   type TaskRootIngressFrontierCursor,
 } from "./task-root-ingress-disposition"
+import { persistTaskRootIngressInTransaction } from "./task-ingress-acceptance"
+import { eventForIngress } from "./task-ingress-event"
+import { readTaskRootIngressEvidence } from "./task-ingress-evidence"
 
 export { TaskRootIngressError } from "./task-directory"
 
@@ -249,82 +207,11 @@ function cancellationReconciler(): TaskCancellationReconciler | undefined {
   return runtimeState().cancellationReconciler
 }
 
-function sourceForEvent(event: OrchestratorEvent, identity: Record<string, string | undefined>) {
-  const messageID = identity.messageID?.trim()
-  if (messageID) return { source: "message" as const, sourceID: messageID }
-  const lifecycleEventID = identity.lifecycleEventID?.trim()
-  if (lifecycleEventID) return { source: "protocol_event" as const, sourceID: lifecycleEventID }
-  const artifactID =
-    identity.infrastructureFactID?.trim() || identity.recoveryFactID?.trim() || identity.requestID?.trim()
-  if (artifactID) return { source: "engine_artifact" as const, sourceID: artifactID }
-  const taskCreationID = identity.taskCreationID?.trim()
-  if (taskCreationID) return { source: "task" as const, sourceID: taskCreationID }
-  return {
-    source: "inline" as const,
-    sourceID: identity.waitJobID?.trim() || createHash("sha256").update(JSON.stringify(event)).digest("hex"),
-    inlinePayload: event,
-  }
-}
-
-export function persistTaskRootIngressInTransaction(
-  db: Database.TxOrDb,
-  task: Pick<TaskRow, "id" | "session_id">,
-  event: OrchestratorEvent,
-  identity: {
-    messageID?: string
-    requestID?: string
-    recoveryFactID?: string
-    infrastructureFactID?: string
-    waitJobID?: string
-    lifecycleEventID?: string
-    taskCreationID?: string
-  },
-  now = Date.now(),
-): string {
-  if (!task.session_id)
-    throw new TaskRootIngressError(`Task ${task.id} has no root Session`, "session_not_bound", task.id)
-  return acceptTaskRootIngressInTransaction(db, {
-    taskID: task.id,
-    executionEpoch: "current",
-    ...sourceForEvent(OrchestratorEventSchema.parse(event), identity),
-    ...DEFAULT_TASK_ROOT_INGRESS_POLICY,
-    now,
-  }).id
-}
-
-export function persistTaskRootMessageIngressInTransaction(
-  db: Database.TxOrDb,
-  input: {
-    task: TaskRow
-    messageID: string
-    kind: TaskRootMessageKind
-    schedulerDelivery?: SchedulerDeliveryReference
-    now: number
-  },
-): string {
-  return persistTaskRootIngressInTransaction(
-    db,
-    input.task,
-    {
-      rootMessage: {
-        messageID: input.messageID,
-        kind: input.kind,
-        ...(input.schedulerDelivery ? { schedulerDelivery: input.schedulerDelivery } : {}),
-      },
-    },
-    { messageID: input.messageID },
-    input.now,
-  )
-}
-
-export function persistMissionAcceptanceResumeIngressInTransaction(
-  db: Database.TxOrDb,
-  input: { task: TaskRow; event: Extract<OrchestratorEvent, { missionAcceptanceResume?: unknown }>; now: number },
-): string {
-  const resume = input.event.missionAcceptanceResume
-  if (!resume) throw new Error("Mission acceptance resume has no exact Message source")
-  return persistTaskRootIngressInTransaction(db, input.task, input.event, { messageID: resume.messageID }, input.now)
-}
+export {
+  persistTaskRootIngressInTransaction,
+  persistTaskRootMessageIngressInTransaction,
+  persistMissionAcceptanceResumeIngressInTransaction,
+} from "./task-ingress-acceptance"
 
 export function persistCoordinationIngressInTransaction(
   db: Database.TxOrDb,
@@ -348,490 +235,7 @@ export function persistCoordinationIngressInTransaction(
   return ingressID
 }
 
-function eventForIngress(ingress: typeof EngineTaskRootIngressTable.$inferSelect): OrchestratorEvent {
-  if (ingress.source === "inline") return OrchestratorEventSchema.parse(ingress.inline_payload)
-  if (ingress.source === "task") {
-    const task = Database.use((db) =>
-      db
-        .select({ id: EngineTaskTable.id })
-        .from(EngineTaskTable)
-        .where(eq(EngineTaskTable.id, ingress.source_id))
-        .get(),
-    )
-    if (!task || task.id !== ingress.task_id)
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root ingress ${ingress.id} references missing Task creation ${ingress.source_id}`,
-      )
-    return OrchestratorEventSchema.parse({ taskCreation: { taskID: task.id } })
-  }
-  if (ingress.source === "engine_artifact") {
-    const artifact = Database.use((db) =>
-      db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, ingress.source_id)).get(),
-    )
-    if (!artifact || artifact.task_id !== ingress.task_id)
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root ingress ${ingress.id} references invalid Engine Artifact ${ingress.source_id}`,
-      )
-    if (artifact.kind === "agent_coordination_request")
-      return OrchestratorEventSchema.parse({ coordinationRequest: { requestID: artifact.id } })
-    if (artifact.kind === "task-infrastructure-error") {
-      const payload = artifact.payload as {
-        operation?: string
-        reason?: string
-        errorName?: string
-        sessionID?: string
-        context?: { dispatchID?: string }
-      }
-      const dispatchID = payload.context?.dispatchID
-      if (!payload.operation || !payload.reason || !dispatchID)
-        return OrchestratorEventSchema.parse({ processRecovery: { recoveryFactID: artifact.id } })
-      return OrchestratorEventSchema.parse({
-        dispatchInfrastructureFailure: {
-          infrastructureFactID: artifact.id,
-          outcome: DispatchOutcome.infrastructureFailure({
-            operation: payload.operation,
-            message: payload.reason,
-            errorName: payload.errorName,
-            sessionID: payload.sessionID,
-            recoveryAuthority: resolveDispatchOccurrenceAuthority({ taskID: ingress.task_id, dispatchID }),
-            infrastructureError: {
-              source: "engine_artifact",
-              artifact_id: artifact.id,
-              catalog_revision: artifact.catalog_revision,
-              expected_sha256: artifact.payload_sha256,
-            },
-          }),
-        },
-      })
-    }
-    return OrchestratorEventSchema.parse({ processRecovery: { recoveryFactID: artifact.id } })
-  }
-  if (ingress.source === "protocol_event") {
-    const event = Database.use((db) =>
-      db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, ingress.source_id)).get(),
-    )
-    if (!event)
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root ingress ${ingress.id} references missing Protocol Event ${ingress.source_id}`,
-      )
-    if (event.type === "agent.execution.lifecycle") {
-      const payload = event.payload as Record<string, unknown>
-      const sessionID = event.session_id
-      const inputMessageID = typeof payload.inputMessageID === "string" ? payload.inputMessageID : undefined
-      if (!sessionID || !inputMessageID) {
-        throw new TaskRootIngressIntegrityError(
-          ingress.id,
-          `Agent lifecycle Protocol Event ${event.id} has no exact Session/input Message authority`,
-        )
-      }
-      const descriptor = WorkerTurnDescriptor.findForMessageAuthority({ sessionID, inputMessageID })
-      const dispatchID = descriptor?.payload.dispatchTurn?.current_dispatch_id
-      if (!descriptor || descriptor.payload.lifecycle.taskID !== ingress.task_id || !dispatchID) {
-        throw new TaskRootIngressIntegrityError(
-          ingress.id,
-          `Agent lifecycle Protocol Event ${event.id} has no exact Worker Turn dispatch authority`,
-        )
-      }
-      return OrchestratorEventSchema.parse({
-        note: `Agent lifecycle ${event.id}`,
-        agentLifecycleDelivery: { eventID: event.id, sessionID, dispatchID },
-      })
-    }
-    return OrchestratorEventSchema.parse({ note: `Protocol occurrence ${event.id}` })
-  }
-  return eventForTaskRootMessage(ingress)
-}
-
-function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inferSelect): OrchestratorEvent {
-  const row = Database.use((db) =>
-    db
-      .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(eq(MessageTable.id, ingress.source_id))
-      .get(),
-  )
-  if (!row)
-    throw new TaskRootIngressIntegrityError(
-      ingress.id,
-      `Task-root ingress ${ingress.id} references missing Message ${ingress.source_id}`,
-    )
-  const parsedMessage = Message.Info.safeParse({ ...row.data, id: row.id, sessionID: row.sessionID })
-  if (!parsedMessage.success)
-    throw new TaskRootIngressIntegrityError(ingress.id, `Task-root Message ${row.id} is malformed`)
-  const message = parsedMessage.data
-  if (message.role !== "user")
-    throw new TaskRootIngressIntegrityError(
-      ingress.id,
-      `Task-root ingress ${ingress.id} source Message is not participant-authored input`,
-    )
-  const parsedProvenance = TaskRootMessageProvenance.safeParse(message.extra?.task_root_message)
-  if (!parsedProvenance.success)
-    throw new TaskRootIngressIntegrityError(
-      ingress.id,
-      `Task-root ingress ${ingress.id} source Message ${message.id} has no well-formed Task-root provenance`,
-    )
-  const provenance = parsedProvenance.data
-  if (provenance.kind === "mission" && provenance.source === "mission.acceptance_extension") {
-    try {
-      const recorded = Database.use((db) =>
-        readMissionAcceptanceExtensionRequest(db, ingress.task_id, { ingressID: ingress.id }),
-      )
-      if (!recorded)
-        throw new MissionAcceptanceGapIntegrityError(
-          ingress.task_id,
-          "Mission extension Message has no durable request",
-        )
-      const request = recorded.request
-      const task = requireMissionTaskLineageAuthority({
-        sourceTaskID: ingress.task_id,
-        projectID: Instance.project.id,
-        importer: { missionID: request.mission_id, sessionID: request.mission_session_id },
-      })
-      if (
-        provenance.taskID !== ingress.task_id ||
-        message.author !== "mission" ||
-        message.sessionID !== task.session_id ||
-        request.message_id !== message.id
-      )
-        throw new MissionAcceptanceGapIntegrityError(
-          ingress.task_id,
-          "Mission extension request and Message occurrence differ",
-        )
-      const application = Database.use((db) => readMissionAcceptanceExtensionOutcome(db, ingress.task_id, ingress.id))
-      if (application && application.outcome.request_artifact_id !== recorded.artifactID)
-        throw new MissionAcceptanceGapIntegrityError(
-          ingress.task_id,
-          "Extension application refers to a different request",
-        )
-      if (application?.outcome.result.kind === "applied") {
-        const ledger = readTaskAcceptanceLedgerArtifact(ingress.task_id, application.outcome.result.ledger_artifact_id)
-        if (
-          ledger.revision.previous_revision_artifact_id !== request.expected_ledger_artifact_id ||
-          canonicalJSONValue(ledger.revision.gap) !== canonicalJSONValue(request.acceptance_gap)
-        )
-          throw new MissionAcceptanceGapIntegrityError(
-            ingress.task_id,
-            "Extension application does not identify the exact ledger",
-          )
-        return OrchestratorEventSchema.parse({
-          missionAcceptanceExtension: {
-            missionID: request.mission_id,
-            missionSessionID: request.mission_session_id,
-            messageID: message.id,
-            panelMessageID: request.panel_message_id,
-            toolCallID: request.tool_call_id,
-            toolPartID: request.tool_part_id,
-            reviewedTaskObservation: request.acceptance_gap.reviewed_task_observation,
-            acceptanceLedgerRevisionArtifactID: ledger.artifactID,
-            acceptanceGap: ledger.revision.gap,
-          },
-        })
-      }
-    } catch (error) {
-      if (!(error instanceof MissionAcceptanceGapIntegrityError) && !(error instanceof ZodError)) throw error
-      throw new TaskRootIngressIntegrityError(ingress.id, error.message)
-    }
-  }
-  if (provenance.kind === "mission" && provenance.source === "mission.acceptance_resume") {
-    let recorded: ReturnType<typeof readMissionTaskResumeReceipt>
-    try {
-      recorded = readMissionTaskResumeReceipt(ingress.task_id, { ingressID: ingress.id })
-    } catch (error) {
-      if (!(error instanceof MissionTaskResumeReceiptIntegrityError)) throw error
-      throw new TaskRootIngressIntegrityError(ingress.id, error.message)
-    }
-    if (!recorded)
-      throw new TaskRootIngressIntegrityError(ingress.id, "Mission resume Message has no exact durable receipt")
-    const receipt = recorded.receipt
-    let ledger: ReturnType<typeof readTaskAcceptanceLedgerArtifact>
-    try {
-      ledger = readTaskAcceptanceLedgerArtifact(ingress.task_id, receipt.acceptance_ledger_revision_artifact_id)
-    } catch (error) {
-      if (!(error instanceof MissionAcceptanceGapIntegrityError) && !(error instanceof ZodError)) throw error
-      throw new TaskRootIngressIntegrityError(ingress.id, error.message)
-    }
-    const task = requireMissionTaskLineageAuthority({
-      sourceTaskID: ingress.task_id,
-      projectID: Instance.project.id,
-      importer: { missionID: receipt.mission_id, sessionID: receipt.mission_session_id },
-    })
-    if (
-      provenance.taskID !== ingress.task_id ||
-      message.author !== "mission" ||
-      message.sessionID !== task.session_id ||
-      receipt.message_id !== message.id ||
-      receipt.wake_id !== message.id ||
-      canonicalJSONValue(ledger.revision.gap) !== canonicalJSONValue(receipt.acceptance_gap) ||
-      canonicalJSONValue(receipt.prior_task_observation) !==
-        canonicalJSONValue(receipt.acceptance_gap.reviewed_task_observation)
-    ) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        "Mission resume receipt, Message and acceptance ledger do not identify the same occurrence",
-      )
-    }
-    return OrchestratorEventSchema.parse({
-      missionAcceptanceResume: {
-        missionID: receipt.mission_id,
-        missionSessionID: receipt.mission_session_id,
-        messageID: receipt.message_id,
-        panelMessageID: receipt.panel_message_id,
-        toolCallID: receipt.tool_call_id,
-        toolPartID: receipt.tool_part_id,
-        reviewedTaskObservation: receipt.prior_task_observation,
-        acceptanceLedgerRevisionArtifactID: receipt.acceptance_ledger_revision_artifact_id,
-        acceptanceGap: ledger.revision.gap,
-      },
-    })
-  }
-  return OrchestratorEventSchema.parse({
-    note: `Task-root Message ${message.id}`,
-    rootMessage: {
-      messageID: message.id,
-      kind: provenance.kind,
-      ...(provenance.schedulerDelivery ? { schedulerDelivery: provenance.schedulerDelivery } : {}),
-    },
-  })
-}
-
-function interactionFacts(
-  db: Database.TxOrDb,
-  ingress: typeof EngineTaskRootIngressTable.$inferSelect,
-  activationByAssistant: ReadonlyMap<string, string>,
-): InteractionFact[] {
-  const ingressID = ingress.id
-  return (
-    interactionRowsInTransaction(db, { taskIDs: [ingress.task_id] })
-      .map((row) => projectInteractionRowInTransaction(db, row))
-      .flatMap((row) => {
-        const payload = row.payload as {
-          tool?: { messageID?: string }
-          expiry?: { timeExpires?: number }
-          activity_reconciliation?: { ingress_id?: string; request_id?: string; assistant_message_id?: string }
-        }
-        const reconciliation = payload.activity_reconciliation
-        const assistantMessageID =
-          reconciliation?.ingress_id === ingressID ? reconciliation.assistant_message_id : payload.tool?.messageID
-        if (!assistantMessageID || !activationByAssistant.has(assistantMessageID)) return []
-        return [
-          {
-            id: row.id,
-            ingressID,
-            assistantMessageID,
-            ...(row.status === "pending" ? {} : { outcome: row.status as "answered" | "rejected" | "expired" }),
-            ...(Number.isSafeInteger(payload.expiry?.timeExpires) ? { resumeAt: payload.expiry!.timeExpires } : {}),
-            ...(reconciliation?.request_id ? { activityRequestID: reconciliation.request_id } : {}),
-          },
-        ]
-      })
-  )
-}
-
-/** Read canonical conversation/effect facts. Mutable transport rows are
- * interpreted only at their terminal immutable boundary; the Tool storage
- * normalization in the same cutover replaces the remaining transport shape. */
-export function readTaskRootIngressEvidence(
-  db: Database.TxOrDb,
-  ingress: typeof EngineTaskRootIngressTable.$inferSelect,
-  leases: TaskRootIngressFacts["leases"] = taskRootIngressLeasesInTransaction(db, ingress.id),
-): TaskRootIngressEvidence {
-  // Source identity violations must reduce to host_fault before acquisition,
-  // rather than appearing only after the driver has projected this input ready.
-  if (ingress.source === "message") eventForTaskRootMessage(ingress)
-  if (leases.length === 0)
-    return {
-      turns: [],
-      decisions: [],
-      interactions: [],
-      activityRequests: [],
-      activityOutcomes: [],
-    }
-  const assistantRows = db
-    .select()
-    .from(MessageTable)
-    .where(inArray(sql<string>`json_extract(${MessageTable.data}, '$.activationID')`, leases.map((lease) => lease.id)))
-    .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
-    .all()
-  const decisions: DecisionFact[] = []
-  const activityRequests: ActivityRequestFact[] = []
-  const activityOutcomes: ActivityOutcomeFact[] = []
-  const activationByAssistant = new Map<string, string>()
-  const seenActivations = new Set<string>()
-  const continuations = new Map<string, AssistantTurnFact | null>()
-  const task = db
-    .select({ sessionID: EngineTaskTable.session_id, projectID: EngineTaskTable.project_id })
-    .from(EngineTaskTable)
-    .where(eq(EngineTaskTable.id, ingress.task_id))
-    .get()
-  if (!task?.sessionID)
-    throw new TaskRootIngressIntegrityError(ingress.id, `Task-root ingress ${ingress.id} has no root Session authority`)
-  for (const row of assistantRows) {
-    const parsedAssistant = Message.Assistant.safeParse({ ...row.data, id: row.id, sessionID: row.session_id })
-    if (!parsedAssistant.success) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root assistant Message ${row.id} is not a well-formed assistant Message`,
-      )
-    }
-    const assistant = parsedAssistant.data
-    if (!assistant.activationID) continue
-    const session = db
-      .select({ parentID: SessionTable.parent_id, projectID: SessionTable.project_id, kind: SessionTable.kind })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, row.session_id))
-      .get()
-    if (
-      !session ||
-      session.parentID !== task.sessionID ||
-      session.projectID !== task.projectID ||
-      session.kind !== "orchestrator" ||
-      seenActivations.has(assistant.activationID)
-    ) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root activation ${assistant.activationID} has conflicting assistant authority`,
-      )
-    }
-    seenActivations.add(assistant.activationID)
-    activationByAssistant.set(assistant.id, assistant.activationID)
-    const parent = db
-      .select({ data: MessageTable.data, sessionID: MessageTable.session_id })
-      .from(MessageTable)
-      .where(eq(MessageTable.id, assistant.parentID))
-      .get()
-    const control = (
-      parent?.data as
-        | { extra?: { orchestrator_control_ingress?: { ingress_id?: unknown; predecessor_id?: unknown } } }
-        | undefined
-    )?.extra?.orchestrator_control_ingress
-    if (
-      parent?.sessionID !== row.session_id ||
-      control?.ingress_id !== ingress.id ||
-      typeof control.predecessor_id !== "string" ||
-      orchestratorControlOccurrenceIdentity(ingress.id, control.predecessor_id).messageID !== assistant.parentID
-    ) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Assistant Message ${assistant.id} is outside ingress ${ingress.id} continuation chain`,
-      )
-    }
-    const requests = db
-      .select()
-      .from(ToolPartRequestTable)
-      .where(eq(ToolPartRequestTable.message_id, assistant.id))
-      .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
-      .all()
-    const { parts, outcomes } = projectToolPartsInTransaction(db, requests, new Map([[assistant.id, row.session_id]]))
-    const toolParts: Message.ToolPart[] = []
-    for (const request of requests) {
-      const part = parts.get(request.id)
-      if (!part) throw new TaskRootIngressIntegrityError(ingress.id, `Invalid tool request ${request.id} on ${assistant.id}`)
-      toolParts.push(part)
-      activityRequests.push({
-        id: part.id,
-        activationID: assistant.activationID,
-        assistantMessageID: assistant.id,
-        idempotency: "query_required",
-      })
-      const outcome = outcomes.get(part.id)
-      if (outcome) {
-        activityOutcomes.push({
-          id: outcome.id,
-          requestID: part.id,
-          outcome: outcome.data.outcome === "completed" ? "completed" : "failed",
-        })
-      }
-      const command = orchestratorCommittedDecisionInPart(part)
-      if (command) decisions.push({ id: part.id, assistantMessageID: assistant.id, command })
-    }
-    const predecessorID = control.predecessor_id
-    if (continuations.has(predecessorID)) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root continuation ${assistant.parentID} has multiple assistant Messages`,
-      )
-    }
-    if (!assistant.time.completed) {
-      continuations.set(predecessorID, null)
-      continue
-    }
-    if (!isSettledReplyToUserMessage({ info: assistant, parts: toolParts }, assistant.parentID)) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Completed Task-root assistant ${assistant.id} has no durable reply to ${assistant.parentID}`,
-      )
-    }
-    // The settled-reply check above requires committed turn control for tool-calls.
-    // The reducer checks all outstanding Tool and Provider requests together.
-    const boundary: AssistantTurnFact["boundary"] =
-      assistant.error || assistant.finish === "error"
-        ? "provider_error"
-        : assistant.finish === "tool-calls"
-          ? "wait"
-          : "final"
-    continuations.set(predecessorID, {
-      id: assistant.id,
-      activationID: assistant.activationID,
-      predecessorID,
-      timeCompleted: assistant.time.completed,
-      boundary,
-    })
-  }
-  // A control occurrence names its predecessor. Only the tail can still be open.
-  const turns: AssistantTurnFact[] = []
-  let predecessor = ingress.id
-  while (continuations.size) {
-    const turn = continuations.get(predecessor)
-    if (turn === undefined || (turn === null && continuations.size > 1)) {
-      throw new TaskRootIngressIntegrityError(ingress.id, `Broken continuation chain after ${predecessor}`)
-    }
-    if (turn === null) break
-    continuations.delete(predecessor)
-    turns.push(turn)
-    predecessor = turn.id
-  }
-  if (activationByAssistant.size > 0) {
-    const providerRequests = db
-      .select({
-        id: ProviderActivityRequestTable.id,
-        assistantID: ProviderActivityRequestTable.assistant_message_id,
-        outcome: { id: ProviderActivityOutcomeTable.id, data: ProviderActivityOutcomeTable.data },
-      })
-      .from(ProviderActivityRequestTable)
-      .leftJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
-      .where(inArray(ProviderActivityRequestTable.assistant_message_id, [...activationByAssistant.keys()]))
-      .all()
-    for (const { id, assistantID, outcome } of providerRequests) {
-      activityRequests.push({
-        id,
-        activationID: activationByAssistant.get(assistantID)!,
-        assistantMessageID: assistantID,
-        idempotency: "query_required",
-      })
-      if (outcome) {
-        activityOutcomes.push({
-          id: outcome.id,
-          requestID: id,
-          outcome: outcome.data.outcome === "done" ? "completed" : "failed",
-        })
-      }
-    }
-  }
-  const interactions = interactionFacts(db, ingress, activationByAssistant)
-  for (const interaction of interactions) {
-    if (interaction.activityRequestID && interaction.outcome === "answered") {
-      activityOutcomes.push({
-        id: interaction.id,
-        requestID: interaction.activityRequestID,
-        outcome: "reconciled_unknown",
-      })
-    }
-  }
-  return { turns, decisions, interactions, activityRequests, activityOutcomes }
-}
+export { readTaskRootIngressEvidence } from "./task-ingress-evidence"
 
 function ensureActivityReconciliationInteractions(
   taskID: string,

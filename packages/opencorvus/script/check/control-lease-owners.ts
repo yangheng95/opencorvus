@@ -137,11 +137,11 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     release:
       "All scheduled and manual Fires share the single claim path whose recurring, one-shot, activity and failure settlements each release with their receipts inside the same transaction. A busy recurring Session creates no Fire or receipt: its short admission-delay lease deliberately ends by expiry, preserving the original due occurrence for the next revalidated poll.",
   },
-  "scheduler/event-service.ts": {
+  "scheduler/event-claims.ts": {
     targets: ["event_fire"],
     sites: 1,
     release:
-      "settleSuccess, settleDisposition and scheduleRetry release with their receipts. deferFire deliberately rides the current owner's lease as the recovery schedule.",
+      "In scheduler/event-service.ts, settleSuccess, settleDisposition and scheduleRetry release with their receipts. deferFire deliberately rides the current owner's lease as the recovery schedule.",
   },
   "session/loop.ts": {
     targets: ["session_control"],

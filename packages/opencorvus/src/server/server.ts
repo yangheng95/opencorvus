@@ -1,6 +1,6 @@
 import { Log } from "../util/log"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
-import { describeRoute, generateSpecs, uniqueSymbol, type HandlerUniqueProperty } from "hono-openapi"
+import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { basicAuth } from "hono/basic-auth"
@@ -20,7 +20,6 @@ import { StreamTransportRoutes } from "./routes/transport"
 import z from "zod"
 import { mkdir } from "node:fs/promises"
 import { AuthRoutes } from "./routes/auth"
-import { AppDocumentation } from "./routes/documentation"
 import { GlobalRoutes } from "./routes/global"
 import { MDNS } from "./mdns"
 import { muteAISdkWarnings } from "@/runtime/shims"
@@ -615,17 +614,12 @@ export namespace Server {
     return requireServerUrl()
   }
 
-  async function projectRoutes(factory: typeof import("./routes/app").AppRoutes) {
-    const { LspRoutes } = await import("./routes/lsp")
-    return factory().route("/lsp", LspRoutes())
-  }
-
   async function loadProjectRoutesApp() {
     if (projectRoutesApp) return projectRoutesApp
     if (!projectRoutesAppPromise) {
       projectRoutesAppPromise = import("./routes/app")
-        .then(async ({ AppRoutes }) => {
-          projectRoutesApp = await projectRoutes(AppRoutes)
+        .then(async (routes) => {
+          projectRoutesApp = await projectRoutes(routes)
           return projectRoutesApp
         })
         .catch((error) => {
@@ -642,179 +636,7 @@ export namespace Server {
   }
 
   export async function routeInventoryApp(): Promise<Hono> {
-    const { AppRoutes, resetAppRouteFactoriesForOpenApi } = await import("./routes/app")
-    resetAppRouteFactoriesForOpenApi()
-    GlobalRoutes.reset()
-    AuthRoutes.reset()
-    const documented = (await projectRoutes(AppRoutes))
-      .route("/global/transport", StreamTransportRoutes())
-      .route("/global", GlobalRoutes())
-      .route("/auth", AuthRoutes())
-      .route("/ui", OverlayUI.routes(Object.freeze({ kind: "missing", identity: "missing" })))
-    const routed = documented as unknown as Hono & {
-      routes: Array<{ method: string }>
-    }
-    routed.routes = routed.routes
-      .filter((route) => route.method !== "ALL")
-      .map((route) => {
-        const metadata = (route.handler as typeof route.handler & { [uniqueSymbol]?: HandlerUniqueProperty })[
-          uniqueSymbol
-        ]
-        if (!metadata || !("spec" in metadata)) return route
-        const responses = metadata.spec.responses
-        // hono-openapi replaces each media.schema with its resolved JSON schema.
-        // Give this inventory its own containers so shared responses keep their
-        // resolvers and register components on every independent generation.
-        return {
-          ...route,
-          handler: describeRoute({
-            ...metadata.spec,
-            ...(responses
-              ? {
-                  responses: Object.fromEntries(
-                    Object.entries(responses).map(([status, response]) => [
-                      status,
-                      response && "content" in response && response.content
-                        ? {
-                            ...response,
-                            content: Object.fromEntries(
-                              Object.entries(response.content).map(([media, value]) => [
-                                media,
-                                value ? { ...value } : value,
-                              ]),
-                            ),
-                          }
-                        : response,
-                    ]),
-                  ),
-                }
-              : {}),
-          }),
-        }
-      })
-    return routed
-  }
-
-  type OpenAPIParameter = {
-    name?: string
-    in?: string
-    [key: string]: unknown
-  }
-
-  type OpenAPIOperation = {
-    parameters?: OpenAPIParameter[]
-    requestBody?: {
-      required?: boolean
-      content?: Record<string, { schema?: unknown }>
-      [key: string]: unknown
-    }
-    [key: string]: unknown
-  }
-
-  type OpenAPISpecWithPaths = {
-    components?: {
-      schemas?: Record<string, unknown>
-      [key: string]: unknown
-    }
-    paths?: Record<string, unknown>
-    [key: string]: unknown
-  }
-
-  const DIRECTORY_QUERY_PARAMETER = {
-    name: "directory",
-    in: "query",
-    required: false,
-    description:
-      "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
-    schema: {
-      type: "string",
-    },
-  } as const
-  const TASK_CREATE_INIT_GIT_QUERY_PARAMETER = {
-    name: "init-git",
-    in: "query",
-    required: false,
-    description:
-      "POST /task only. Defaults to true. When true, the selected directory is created when missing and initialized as Git when needed before task creation.",
-    schema: {
-      type: "boolean",
-      default: true,
-    },
-  } as const
-
-  const OPENAPI_OPERATION_METHODS = ["get", "post", "put", "patch", "delete"] as const
-
-  function hasQueryParameter(operation: OpenAPIOperation, name: string) {
-    return (operation.parameters ?? []).some((parameter) => parameter.in === "query" && parameter.name === name)
-  }
-
-  function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
-    for (const [routePath, pathItem] of Object.entries(spec.paths ?? {})) {
-      if (!pathItem || typeof pathItem !== "object") continue
-      const operations = pathItem as Record<string, unknown>
-      for (const method of OPENAPI_OPERATION_METHODS) {
-        if (!routeRequiresProjectDirectory(routePath, method.toUpperCase())) continue
-        const rawOperation = operations[method]
-        if (!rawOperation || typeof rawOperation !== "object") continue
-        const operation = rawOperation as OpenAPIOperation
-        if (hasQueryParameter(operation, "directory")) continue
-        operation.parameters = [DIRECTORY_QUERY_PARAMETER satisfies OpenAPIParameter, ...(operation.parameters ?? [])]
-      }
-    }
-    return spec
-  }
-
-  function addTaskCreateInitGitQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
-    const pathItem = spec.paths?.["/task"]
-    if (!pathItem || typeof pathItem !== "object") return spec
-    const operations = pathItem as Record<string, unknown>
-    const rawOperation = operations.post
-    if (!rawOperation || typeof rawOperation !== "object") return spec
-    const operation = rawOperation as OpenAPIOperation
-    if (hasQueryParameter(operation, "init-git")) return spec
-    operation.parameters = [...(operation.parameters ?? []), TASK_CREATE_INIT_GIT_QUERY_PARAMETER]
-    return spec
-  }
-
-  function hasRequiredSchemaFields(schema: unknown, spec: OpenAPISpecWithPaths, seen = new Set<string>()): boolean {
-    if (!schema || typeof schema !== "object") return false
-    const value = schema as {
-      $ref?: unknown
-      required?: unknown
-      oneOf?: unknown
-      anyOf?: unknown
-      allOf?: unknown
-    }
-    if (typeof value.$ref === "string" && value.$ref.startsWith("#/components/schemas/")) {
-      if (seen.has(value.$ref)) return false
-      seen.add(value.$ref)
-      const name = value.$ref.slice("#/components/schemas/".length)
-      return hasRequiredSchemaFields(spec.components?.schemas?.[name], spec, seen)
-    }
-    if (Array.isArray(value.required) && value.required.length > 0) return true
-    for (const union of [value.oneOf, value.anyOf, value.allOf]) {
-      if (Array.isArray(union) && union.some((branch) => hasRequiredSchemaFields(branch, spec, new Set(seen)))) {
-        return true
-      }
-    }
-    return false
-  }
-
-  function markRequiredJsonRequestBodies<T extends OpenAPISpecWithPaths>(spec: T) {
-    for (const pathItem of Object.values(spec.paths ?? {})) {
-      if (!pathItem || typeof pathItem !== "object") continue
-      const operations = pathItem as Record<string, unknown>
-      for (const method of OPENAPI_OPERATION_METHODS) {
-        const rawOperation = operations[method]
-        if (!rawOperation || typeof rawOperation !== "object") continue
-        const operation = rawOperation as OpenAPIOperation
-        const requestBody = operation.requestBody
-        const jsonSchema = requestBody?.content?.["application/json"]?.schema
-        if (!requestBody || !hasRequiredSchemaFields(jsonSchema, spec)) continue
-        requestBody.required = true
-      }
-    }
-    return spec
+    return buildRouteInventory(await import("./routes/app"))
   }
 
   function isTaskCreateRequest(routePath: string, method: string) {
@@ -992,17 +814,7 @@ export namespace Server {
   })
 
   export async function openapi() {
-    const { resetAppRouteFactoriesForOpenApi } = await import("./routes/app")
-    try {
-      const result = await generateSpecs(await routeInventoryApp(), {
-        documentation: AppDocumentation,
-      })
-      return markRequiredJsonRequestBodies(addTaskCreateInitGitQueryParameter(addDirectoryQueryParameter(result)))
-    } finally {
-      resetAppRouteFactoriesForOpenApi()
-      GlobalRoutes.reset()
-      AuthRoutes.reset()
-    }
+    return generateOpenApi(await import("./routes/app"))
   }
 
   export function initializeGlobalAutomation() {

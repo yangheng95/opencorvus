@@ -2,38 +2,10 @@ import { etag } from "hono/etag"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import {
-  HttpCursorTime,
-  HttpEventCursor,
-  HttpGlobalTaskListQuery,
-  HttpTaskEventQuery,
-  HttpTaskHistoryQuery,
-  HttpTaskTranscriptQuery,
-  HttpTaskListQuery,
-  HttpTaskSessionQuery,
-} from "../query-schema"
-import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { HttpGlobalTaskListQuery, HttpTaskListQuery } from "../query-schema"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
-import {
-  conversationMessageHasDisplay,
-  conversationTranscriptMessageOrder,
-  executionProjectionLifecycleEvents,
-  projectConversationAgentView,
-  projectHistoryAgentView,
-  projectConversationView,
-} from "@/conversation/view"
 import { projectTaskTurnArtifacts, readTurnArtifactDetails } from "@/conversation/turn-artifacts"
-import {
-  CONVERSATION_HISTORY_PAGE_LIMIT,
-  CONVERSATION_TAIL_MESSAGE_LIMIT,
-  CONVERSATION_ACTIVITY_MEMBER_LIMIT,
-  ConversationHydrationQuery,
-  compareConversationItems,
-  conversationExecutionWindow,
-  conversationHistoryState,
-  conversationHistoryBoundary,
-} from "@/conversation/history-window"
 import {
   AgentSessionCancelResult,
   AgentSessionOperatorSteerInput,
@@ -48,20 +20,14 @@ import {
   UserRejectInteractionInput,
   UserReplyInteractionInput,
   TaskBoard,
-  TaskConversationBoard,
   TaskRootIngressDebugProjection,
   TaskBrief,
-  TaskConversationEventPage,
-  TaskConversationHistoryPage,
-  TaskConversationHydration,
   ConversationTurnArtifactSummary,
   ConversationTurnArtifactDetail,
-  TaskConversationSessionPage,
   TaskMessageInput,
   TaskMessageResult,
   TaskOperatorModelContext,
   TaskAccepted,
-  TaskEvent,
   Task,
   TraceEventList,
   UpdateGoalTitleInput,
@@ -69,25 +35,18 @@ import {
 import { ArtifactInlineReadInputSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { artifactCatalogAuthority, artifactContentRange, readTaskArtifactBytes } from "@/artifact-catalog"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
-import { RewindTaskInput, taskRewindCursor } from "@/engine/rewind"
+import { RewindTaskInput } from "@/engine/rewind"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { abortChildExecutionForSession } from "@/engine/execution-abort"
 import { EngineService } from "@/task-api"
 import { GlobalTaskService } from "@/task-api/global-task-service"
 import { GlobalTaskCreateInput } from "@/task-api/global-task-request"
-import { ProtocolStore } from "@/protocol/store"
-import { SessionWakeHub } from "@/session/wake-hub"
 import { ChannelIngress } from "@/channel/ingress"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
-import { Message } from "@/session/message"
-import { MessageStore } from "@/session/message-store"
-import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
-import { TodoStore } from "@/session/todo-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
-import { compileConversationBoard } from "@/workbench/board"
 import { buildTaskProjectArchive, ProjectArchiveUnsupportedProjectError } from "@/engine/task-project-archive"
 import {
   badRequestOrNamedErrorResponse, errors, namedErrorResponse, operatorSteerRouteErrors,
@@ -97,18 +56,9 @@ import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { Log } from "@/util/log"
-import {
-  listTaskConversationAgentSessions,
-  isAgentInvocationSession,
-} from "@/orchestrator/task-event"
-import { sessionBelongsToTask, sessionRole, taskIDForSession, taskSession } from "@/engine/task-session-lineage"
-import { bridgePeerPart, ensureTaskMessageProtocolBridge, projectPersistedTaskTranscript } from "@/orchestrator/protocol/message-bridge"
-import { BusEvent } from "@/bus/bus-event"
+import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
+import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
-import { Project } from "@/project/project"
-import { taskRootDirectory } from "@/engine/task-directory"
-import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
 import { TaskArchiveRequestBody, TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
 import { TaskCancellationProjection } from "@/engine/cancellation-origin"
 import {
@@ -116,27 +66,15 @@ import {
   BuildObservationContentError,
   readBuildObservationContentRange,
 } from "@/engine/build-observation-content"
-import {
-  conversationTransportEventDisposition,
-  projectConversationTransportEventPayload,
-  projectConversationTransportTranscript,
-} from "@/conversation/transport"
-const log = Log.create({ service: "server.routes.orchestrator" })
-const CONVERSATION_EVENT_PAGE_LIMIT = ProtocolStore.TASK_EVENT_PAGE_LIMIT
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return String(error)
-}
+import { archiveTranscript } from "./task-history"
+import { TaskEventStreamRoutes } from "./task-event-stream"
+import { TaskConversationRoutes, TaskTranscriptRoutes } from "./task-conversation"
+
+export { protocolTaskEvent } from "./task-event-codec"
+export { taskEventReplay } from "./task-event-stream"
 
 const ProjectArchiveUnsupportedProjectResponse = z.object({
   message: z.string(),
-})
-
-const ConversationEventPageQuery = z.object({
-  after: HttpEventCursor.default(0),
-  until: HttpEventCursor.optional(),
-  limit: z.coerce.number().int().min(1).max(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
-  since: HttpCursorTime.optional(),
 })
 
 const TaskBindingList = z.array(
@@ -151,46 +89,6 @@ const TaskBindingList = z.array(
     time_updated: z.number().optional(),
   }),
 )
-
-type TaskEvent = ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]
-type TaskFrame = { sequence: number; liveSequence: number; data?: string }
-
-/** Omitted frames are ordered markers. They must wait behind visible frames. */
-export function taskEventReplay(cursor: number, liveCursor: number, write: (data: string) => Promise<void>) {
-  const buffered: TaskFrame[] = []
-  let bytes = 0
-  function project(event: TaskEvent): TaskFrame {
-    return {
-      sequence: event.sequence,
-      liveSequence: event.liveSequence ?? 0,
-      data: conversationTransportEventDisposition(event.type, event.payload) === "omit"
-        ? undefined : JSON.stringify(protocolTaskEvent(event)),
-    }
-  }
-  function deliver(frame: TaskFrame) {
-    if (frame.sequence > 0) {
-      if (frame.sequence <= cursor) return
-      cursor = frame.sequence
-    } else {
-      if (frame.liveSequence <= liveCursor) return
-      liveCursor = frame.liveSequence
-    }
-    if (frame.data !== undefined) return write(frame.data)
-  }
-  return {
-    get cursor() { return cursor },
-    deliver(event: TaskEvent) { return deliver(project(event)) },
-    buffer(event: TaskEvent, withinCapacity: (count: number, bytes: number) => boolean) {
-      const frame = project(event)
-      bytes += Buffer.byteLength(frame.data ?? "")
-      if (withinCapacity(buffered.length + 1, bytes)) buffered.push(frame)
-    },
-    drain() {
-      for (const frame of buffered) void deliver(frame)
-      buffered.length = bytes = 0
-    },
-  }
-}
 
 export const EngineRoutes = lazy(() =>
   new Hono()
@@ -535,183 +433,7 @@ export const EngineRoutes = lazy(() =>
         return c.json(await EngineService.getProgress(c.req.valid("param").taskID))
       },
     )
-    .get(
-      "/task/:taskID/events",
-      describeRoute({
-        summary: "Subscribe to task events",
-        operationId: "task.events",
-        responses: {
-          ...sseEncodingResponses,
-          200: {
-            description: "Task event stream",
-            content: {
-              "text/event-stream": {
-                schema: resolver(TaskEvent),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", HttpTaskEventQuery),
-      async (c) => {
-        const taskID = c.req.valid("param").taskID
-        // Task record reads are independent of a live Project instance.
-        const task = requireTaskInCurrentProject(taskID)
-        taskRootDirectory(task)
-        const occurrence = Project.occurrence(task.project_id)
-        if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
-        const cursors = c.req.valid("query")
-        const { after = 0, after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
-        const shouldReplayLive = cursors.after_live !== undefined
-        c.header("X-Accel-Buffering", "no")
-        c.header("X-Content-Type-Options", "nosniff")
-        return streamGlobalSSE(c, async (stream, bind) => {
-          const sessionID = taskSession(taskID)
-          // No registry to reseed: session role and Task ownership read
-          // directly from session.kind and the Session parent chain in the
-          // database, so reconnecting observes the durable execution lineage.
-          let ready = false
-          let peerChanged = false
-          let heartbeat: ReturnType<typeof setInterval> | undefined
-          let stop = () => {}
-          let stopPeer = () => {}
-          let finishStream = () => {}
-          let closed = false
-          const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
-            if (closed) return
-            closed = true
-            if (heartbeat) clearInterval(heartbeat)
-            stopPeer()
-            stop()
-            if (input?.error) {
-              log.warn("task event stream write failed", {
-                taskID,
-                sessionID,
-                error: errorMessage(input.error),
-              })
-            }
-            if (input?.closeStream) stream.close()
-            finishStream()
-          }
-          const finished = new Promise<void>((resolve) => {
-            finishStream = resolve
-          })
-          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
-          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
-          const replay = taskEventReplay(after, afterLive, writeData)
-          const expireForPeer = async () => {
-            const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
-            await writeData(JSON.stringify(protocolTaskEvent(event)))
-            cleanup()
-          }
-          const forwardEvent = (event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) => {
-            if (peerChanged || closed) return
-            if (!event.taskID || event.taskID !== taskID) return
-            if (ready) void replay.deliver(event)
-            else replay.buffer(event, writer.withinCapacity)
-          }
-          const catchUp = (until?: number) => {
-            if (!ready || closed || peerChanged) return
-            for (const event of ProtocolStore.iterateTaskEvents(taskID, replay.cursor, until)) forwardEvent(event)
-          }
-          const enqueueProtocolEvent = bind((event: Parameters<typeof forwardEvent>[0]) => {
-            // A local notification can overtake an external commit signal.
-            // Fill the durable gap before advancing this connection's cursor.
-            if (event.sequence > replay.cursor + 1) catchUp(event.sequence - 1)
-            forwardEvent(event)
-          })
-          try {
-            stop = ProtocolStore.subscribeEvents(enqueueProtocolEvent, {
-              aggregate: "task",
-              taskID,
-            })
-            const fail = (error: unknown) => cleanup({ closeStream: true, error })
-            stopPeer = SessionWakeHub.subscribePeerConversation({
-              onPart: bridgePeerPart,
-              projectID: occurrence.project.id,
-              projectGeneration: occurrence.generation,
-              ownsSession: (candidate) => sessionBelongsToTask(candidate, taskID),
-              onExternalCommit: bind(() => catchUp()),
-              onWake: bind(() => {
-                if (closed || peerChanged) return
-                peerChanged = true
-                if (ready) void expireForPeer().catch(fail)
-              }),
-              onError: fail,
-            })
-            if (closed) stopPeer()
-            stream.onAbort(() => cleanup())
-          const replayed = ProtocolStore.iterateTaskEvents(taskID, after)
-          for (const event of replayed) {
-            if (closed) return
-            await replay.deliver(event)
-          }
-          if (shouldReplayLive) {
-            const liveReplay = ProtocolStore.listTaskLiveEventsAfter(taskID, afterLive, {
-              liveEpoch: afterLiveEpoch,
-            })
-            if (liveReplay.expired) {
-              await writeData(JSON.stringify(protocolTaskEvent(liveReplay.event)))
-              cleanup()
-              return
-            }
-            for (const event of liveReplay.events) {
-              if (closed) return
-              await replay.deliver(event)
-            }
-          }
-          if (closed) {
-            await writer.idle()
-            return
-          }
-          if (peerChanged) {
-            await expireForPeer()
-            return
-          }
-          ready = true
-          catchUp()
-          replay.drain()
-          const connData = JSON.stringify(
-            taskEvent(taskID, {
-              type: "task.connected",
-              properties: {
-                taskID,
-                summary: "Task event stream connected",
-              },
-            }),
-          )
-          await writeData(connData)
-          if (closed) {
-            await writer.idle()
-            return
-          }
-            heartbeat = setInterval(
-              bind(() => {
-                const data = JSON.stringify(
-                  taskEvent(taskID, {
-                    type: "task.heartbeat",
-                    properties: {
-                      taskID,
-                      summary: "Task event stream heartbeat",
-                    },
-                  }),
-                )
-                void writeData(data)
-              }),
-              10_000,
-            )
-            heartbeat.unref?.()
-            await finished
-            await writer.idle()
-          } finally {
-            cleanup()
-          }
-        })
-      },
-    )
+    .route("/", TaskEventStreamRoutes())
     .get(
       "/task/:taskID/build-observation/:artifactID/content",
       describeRoute({
@@ -883,311 +605,7 @@ export const EngineRoutes = lazy(() =>
         })
       },
     )
-    .get(
-      "/task/:taskID/conversation/board",
-      describeRoute({
-        summary: "Refresh the conversation board and recent execution summaries",
-        operationId: "task.conversation.board",
-        responses: {
-          200: { description: "Conversation board", content: { "application/json": { schema: resolver(TaskConversationBoard) } } },
-          304: { description: "Conversation board is unchanged" },
-          ...errors(404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      etag({ weak: true }),
-      async (c) => {
-        const { taskID } = c.req.valid("param")
-        requireTaskInCurrentProject(taskID)
-        const { board } = compileConversationBoard(taskID, listTaskConversationAgentSessions(taskID))
-        c.header("ETag", board.snapshotVersion)
-        return c.json(board)
-      },
-    )
-    .get(
-      "/task/:taskID/conversation",
-      describeRoute({
-        summary: "Hydrate task conversation state",
-        description:
-          "Load the current task board plus the persisted conversation inputs " +
-          "needed to rebuild the overlay conversation tree before SSE resumes.",
-        operationId: "task.conversation",
-        responses: {
-          200: {
-            description: "Task conversation hydrate payload",
-            content: {
-              "application/json": {
-                schema: resolver(TaskConversationHydration),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", ConversationHydrationQuery),
-      async (c) => {
-        const taskID = c.req.valid("param").taskID
-        const query = c.req.valid("query")
-        const { sessionIDs } = await taskSessionIDs(taskID)
-        const rewindCursor = taskRewindCursor(taskID)
-        const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
-        const agentSessions = listTaskConversationAgentSessions(taskID)
-        const primary = new Set(agentSessions
-          .filter(session => session.stage === "root" || session.stage === "orchestrator")
-          .map(session => session.sessionID))
-        const primaryIDs = sessionIDs.filter(id => primary.has(id))
-        const { board, executionProjection } = compileConversationBoard(taskID, agentSessions)
-        // Progress cards are keyed by physical Session. Earlier occurrences have
-        // their own transcript and must never inherit the latest tool state.
-        const latestBySession = new Map(board.executionProjection.occurrences.map(row => [row.sessionID, row]))
-        const members = agentSessions.filter(isAgentInvocationSession)
-          .sort((a, b) => (b.latestStatusEmittedAt ?? b.timeUpdated) - (a.latestStatusEmittedAt ?? a.timeUpdated))
-          .slice(0, CONVERSATION_ACTIVITY_MEMBER_LIMIT)
-        const latest = (sessionIDs: string[], limit: number) =>
-          MessageStore.pageAcrossSessions({ sessionIDs, limit, beforeOrAt: rewindCursor })
-        const [globalPage, protectedPage, agentActivityByExecution, todoSnapshotsBySession] =
-          await Promise.all([
-            latest(sessionIDs, tailLimit),
-            primaryIDs.length === sessionIDs.length ? null : latest(primaryIDs, tailLimit),
-            MessageStore.latestConversationAgentActivityByExecution({
-              executions: members.map(({ sessionID }) => ({
-                sessionID,
-                inputMessageID: latestBySession.get(sessionID)?.inputMessageID,
-              })),
-              beforeOrAt: rewindCursor,
-            }),
-            Promise.resolve(TodoStore.getBySessionIDs(agentSessions.map((session) => session.sessionID))),
-          ])
-        const globalTranscript = projectPersistedTaskTranscript(globalPage.messages, taskID)
-        const visible = new Map(globalTranscript.slice(-tailLimit).map(message => [message.info.id, message]))
-        const protectedMessages = protectedPage?.messages.filter(message => !visible.has(message.info.id)) ?? []
-        if (protectedMessages.length) {
-          for (const message of projectPersistedTaskTranscript(protectedMessages, taskID)) {
-            visible.set(message.info.id, message)
-          }
-        }
-        const transcript = [...visible.values()].sort(compareConversationItems)
-        // Only the global page proves continuous coverage. Protected rows can precede an unknown gap.
-        const history = conversationHistoryState(globalTranscript, transcript, tailLimit)
-        if (globalPage.hasMore) history.hasMore = true
-        const latestSequence = Number(board.lastSequence)
-        if (!Number.isInteger(latestSequence) || latestSequence < 0) {
-          throw new Error(`conversation hydrate board.lastSequence invalid: ${JSON.stringify(board.lastSequence)}`)
-        }
-        const eventPage = conversationEventPage(taskID, {
-          after: 0,
-          until: latestSequence,
-          limit: CONVERSATION_EVENT_PAGE_LIMIT,
-          rewindCursor,
-          sinceTimestamp: history.hasMore ? history.oldestTimestamp : null,
-        })
-        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
-        const turnArtifacts = projectTaskTurnArtifacts({ taskID, view })
-        const occurrences = conversationExecutionWindow(executionProjection.occurrences, transcript)
-        const agentView = projectConversationAgentView(
-          transcript,
-          executionProjectionLifecycleEvents({ occurrences }),
-          agentSessions,
-          agentActivityByExecution,
-          todoSnapshotsBySession,
-          occurrences,
-        )
-        return c.json({
-          lastSequence: latestSequence,
-          board,
-          transcript: projectConversationTransportTranscript(transcript),
-          events: eventPage.events,
-          eventReplay: eventPage.eventReplay,
-          history,
-          agentView,
-          view,
-          turnArtifacts,
-        })
-      },
-    )
-    .get(
-      "/task/:taskID/conversation/session/:sessionID",
-      describeRoute({
-        summary: "Get one task conversation session transcript",
-        description:
-          "Read one bounded page of a task session or resume its live changes. Omit the history cursor for the newest page.",
-        operationId: "task.conversation.session",
-        responses: {
-          200: {
-            description: "Task conversation session transcript",
-            content: {
-              "application/json": {
-                schema: resolver(TaskConversationSessionPage),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("query", HttpTaskSessionQuery),
-      validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
-      async (c) => {
-        const { taskID, sessionID } = c.req.valid("param")
-        const task = requireTaskInCurrentProject(taskID)
-        const rewindCursor = taskRewindCursor(taskID)
-        const cursors = c.req.valid("query")
-        const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
-        // Rewinding changes membership without producing live Message events.
-        // A historical snapshot has no live cursor to resume after a clear.
-        const liveEpoch = rewindCursor == null ? ProtocolStore.currentTaskLiveEpoch() : 0
-        const lastLiveSequence = rewindCursor == null ? ProtocolStore.currentTaskLiveSequence(taskID) : 0
-        const replay = !cursors.before && rewindCursor == null && afterLiveSequence !== undefined &&
-          afterLiveEpoch !== undefined && afterLiveSequence <= lastLiveSequence
-          ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })
-          : undefined
-        const delta = replay && !replay.expired
-        let transcript: ReturnType<typeof projectPersistedTaskTranscript> = []
-        let hasMore = false
-        let removedMessageIDs: string[] = []
-        if (delta) {
-          if (!task.session_id) throw new Error(`task conversation ${taskID} missing root session`)
-          const changedMessageIDs = new Set<string>()
-          for (const event of replay.events) {
-            const payload = event.payload && typeof event.payload === "object" ? event.payload : {}
-            const movedFromRequestedSession =
-              event.type === Message.Event.Moved.type &&
-              "sourceSessionID" in payload &&
-              payload.sourceSessionID === sessionID
-            if (
-              (event.sessionID !== sessionID && !movedFromRequestedSession) ||
-              !isPersistedMessageTaskEvent(event.type)
-            ) {
-              continue
-            }
-            const info =
-              payload.info && typeof payload.info === "object" ? (payload.info as Record<string, unknown>) : {}
-            const part =
-              payload.part && typeof payload.part === "object" ? (payload.part as Record<string, unknown>) : {}
-            const messageID = String(payload.messageID || info.id || part.messageID || "")
-            if (messageID) changedMessageIDs.add(messageID)
-          }
-          const changed = await MessageStore.byIDs({
-            sessionID,
-            messageIDs: [...changedMessageIDs],
-          })
-          transcript = projectPersistedTaskTranscript(changed, taskID)
-          for (const message of changed) changedMessageIDs.delete(message.info.id)
-          removedMessageIDs = [...changedMessageIDs]
-        } else {
-          const { sessionIDs } = await taskSessionIDs(taskID)
-          if (sessionIDs.includes(sessionID)) {
-            const page = await taskTranscriptPage(taskID, [sessionID], cursors, rewindCursor)
-            transcript = page.transcript
-            hasMore = page.hasMore
-          }
-        }
-        const history = conversationHistoryBoundary(delta ? null : transcript[0], hasMore, cursors.limit)
-        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(taskID, {
-          sessionID, after:cursors.after_event_sequence,
-          from: hasMore ? history.oldestTimestamp : 0,
-          before: cursors.before?.timeCreated ?? Number.MAX_SAFE_INTEGER,
-        }, rewindCursor)
-        const events = eventPage.events.map(protocolTaskEvent)
-        return c.json({
-          transcript: projectConversationTransportTranscript(transcript),
-          removedMessageIDs,
-          lastLiveSequence,
-          liveEpoch,
-          nextEventSequence: eventPage.nextEventSequence,
-          transcriptMode: delta ? "delta" : "snapshot",
-          events,
-          view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
-          history,
-        })
-      },
-    )
-    .get(
-      "/task/:taskID/conversation/history",
-      describeRoute({
-        summary: "Page older task conversation transcript",
-        description:
-          "Read a bounded page of messages, execution events and delivery receipts. Omit the cursor for the newest page.",
-        operationId: "task.conversation.history",
-        responses: {
-          200: {
-            description: "Task conversation history page",
-            content: {
-              "application/json": {
-                schema: resolver(TaskConversationHistoryPage),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", HttpTaskHistoryQuery),
-      async (c) => {
-        const taskID = c.req.valid("param").taskID
-        const query = c.req.valid("query")
-        const { sessionIDs } = await taskSessionIDs(taskID)
-        const rewindCursor = taskRewindCursor(taskID)
-        const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
-        const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
-        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(
-          taskID, { after:query.after_event_sequence, from: history.oldestTimestamp, before: query.before?.timeCreated ?? Number.MAX_SAFE_INTEGER }, rewindCursor,
-        )
-        const events = eventPage.events.map(protocolTaskEvent)
-        const agentSessions = listTaskConversationAgentSessions(taskID)
-        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
-        return c.json({
-          turnArtifacts: projectTaskTurnArtifacts({ taskID, view }),
-          transcript: projectConversationTransportTranscript(transcript),
-          events,
-          nextEventSequence: eventPage.nextEventSequence,
-          agentView: projectHistoryAgentView(transcript, events, agentSessions),
-          view,
-          history,
-        })
-      },
-    )
-    .get(
-      "/task/:taskID/conversation/events",
-      describeRoute({
-        summary: "Page task conversation replay events",
-        description:
-          "Return a bounded protocol_event slice for rebuilding task conversation history after the initial hydrate.",
-        operationId: "task.conversation.events",
-        responses: {
-          200: {
-            description: "Task conversation event page",
-            content: {
-              "application/json": {
-                schema: resolver(TaskConversationEventPage),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", ConversationEventPageQuery),
-      async (c) => {
-        const taskID = c.req.valid("param").taskID
-        const query = c.req.valid("query")
-        await EngineService.getTask(taskID)
-        return c.json(
-          conversationEventPage(taskID, {
-            after: query.after,
-            until: query.until,
-            limit: query.limit,
-            rewindCursor: taskRewindCursor(taskID),
-            sinceTimestamp: query.since ?? null,
-          }),
-        )
-      },
-    )
+    .route("/", TaskConversationRoutes())
     .get(
       "/task/:taskID/brief",
       describeRoute({
@@ -1256,33 +674,7 @@ export const EngineRoutes = lazy(() =>
       validator("param", z.object({ taskID: Task.shape.id })),
       async (c) => c.json(await EngineService.getTaskRootIngressDebug(c.req.valid("param").taskID)),
     )
-    .get(
-      "/task/:taskID/transcript",
-      describeRoute({
-        summary: "Page task transcript, newest messages first by page",
-        operationId: "task.transcript",
-        responses: {
-          200: {
-            description: "Task session messages including tool calls",
-            content: {
-              "application/json": {
-                schema: resolver(Message.VisibleWithParts.array()),
-              },
-            },
-          },
-          ...errors(400, 404),
-          409: TaskProjectConflict,
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", HttpTaskTranscriptQuery),
-      async (c) => {
-        const taskID = c.req.valid("param").taskID
-        const {sessionIDs} = await taskSessionIDs(taskID)
-        const page = await taskTranscriptPage(taskID, sessionIDs, c.req.valid("query"), taskRewindCursor(taskID))
-        return c.json(page.transcript)
-      },
-    )
+    .route("/", TaskTranscriptRoutes())
     .get(
       "/task/:taskID/operator-model-context",
       describeRoute({
@@ -1868,160 +1260,5 @@ async function assertDirectAgentSession(taskID: string, sessionID: string) {
     throw new HTTPException(400, {
       message: error instanceof Error ? error.message : String(error),
     })
-  }
-}
-
-function taskEvent(taskID: string, event: { type: string; properties: Record<string, unknown> }, sequence?: number) {
-  const now = Date.now()
-  const eventID = `${now}-${Math.random().toString(36).slice(2, 10)}`
-  const seq = sequence ?? 0
-  return {
-    event_id: eventID,
-    task_id: taskID,
-    orderKey: timelineOrderKey({ domain: "protocol", time: now, sequence: seq, id: eventID }),
-    type: event.type.replace("engine.", ""),
-    emittedAt: now,
-    timestamp: now,
-    sequence: seq,
-    summary: typeof event.properties.summary === "string" ? event.properties.summary : event.type,
-    payload: event.properties,
-  }
-}
-
-function isPersistedMessageTaskEvent(type: string): boolean {
-  return (
-    type === "message.moved" ||
-    type === "message.updated" ||
-    type === "message.part.updated" ||
-    type === "message.removed" ||
-    type === "message.part.removed"
-  )
-}
-
-async function taskSessionIDs(taskID: string) {
-  const task = requireTaskInCurrentProject(taskID)
-  const rootSessionID = task.session_id
-  if (!rootSessionID) {
-    return {
-      task,
-      rootSessionID: "",
-      sessionIDs: [] as string[],
-    }
-  }
-  const rootSession = await Session.get(rootSessionID)
-  if (rootSession.projectID !== task.project_id) {
-    throw new Error(
-      `Task ${taskID} root session ${rootSessionID} belongs to project ${rootSession.projectID}, expected ${task.project_id}`,
-    )
-  }
-  const sessionIDs = await Session.treeInProject({ sessionID: rootSessionID, projectID: task.project_id })
-  return { task, rootSessionID, sessionIDs }
-}
-
-async function taskTranscriptPage(
-  taskID: string,
-  sessionIDs: string[],
-  query: z.output<typeof HttpTaskTranscriptQuery>,
-  beforeOrAt: number | null,
-) {
-  const { messages, hasMore } = await MessageStore.pageAcrossSessions({
-    sessionIDs, before: query.before, beforeOrAt, limit: query.limit,
-  })
-  const groups = Map.groupBy(messages, message => message.info.sessionID)
-  const transcript = projectPersistedTaskTranscript(
-    [...groups].flatMap(([id, rows]) => SessionObservationMicroCompactor.projectLatchedReceipts(id, rows))
-      .sort(conversationTranscriptMessageOrder), taskID,
-  )
-  return { transcript, hasMore }
-}
-
-// An archive still includes every displayed message. Read pages sequentially
-// and discard non-display messages before retaining the archive projection.
-async function archiveTranscript(taskID: string) {
-  const { sessionIDs } = await taskSessionIDs(taskID)
-  const pages: ReturnType<typeof projectPersistedTaskTranscript>[] = []
-  let before: { id: string; timeCreated: number } | undefined
-  const beforeOrAt = taskRewindCursor(taskID)
-  for (;;) {
-    const page = await MessageStore.pageAcrossSessions({
-      sessionIDs,
-      before,
-      beforeOrAt,
-      limit: CONVERSATION_HISTORY_PAGE_LIMIT,
-    })
-    pages.push(projectPersistedTaskTranscript(page.messages, taskID).filter(conversationMessageHasDisplay))
-    if (!page.hasMore) return pages.reverse().flat()
-    const first = page.messages[0]!.info
-    before = { id: first.id, timeCreated: first.time.created }
-  }
-}
-
-function conversationEventPage(
-  taskID: string,
-  input: {
-    after: number
-    until?: number
-    limit: number
-    rewindCursor: number | null
-    sinceTimestamp?: number | null
-  },
-) {
-  const latestSequence = typeof input.until === "number" ? input.until : ProtocolStore.latestTaskSequence(taskID)
-  const rows = ProtocolStore.listTaskEventsAfter(taskID, input.after, {
-    until: latestSequence,
-    limit: input.limit,
-    emittedFrom: input.sinceTimestamp,
-    emittedThrough: input.rewindCursor,
-  })
-  const cursor = rows.reduce((max, event) => Math.max(max, event.sequence), input.after)
-  const events = rows.map(protocolTaskEvent)
-  return {
-    events,
-    eventReplay: {
-      cursor,
-      latestSequence,
-      complete: cursor >= latestSequence || rows.length === 0,
-      limit: input.limit,
-      sinceTimestamp: input.sinceTimestamp ?? null,
-    },
-  }
-}
-
-export function protocolTaskEvent(event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) {
-  // Schema (protocol/schema.ts) requires `emitted_at` to be a positive int.
-  // Reading `time.emitted || time.created || Date.now()` was a rule-1
-  // cascading substitute that silently repaired schema-invalid rows — if we ever
-  // reach that branch the upstream writer is broken and the right answer
-  // is to crash loudly, not to stamp envelopes with a client-local clock.
-  const timestamp = event.time.emitted
-  if (!(typeof timestamp === "number" && timestamp > 0)) {
-    throw new Error(`protocolTaskEvent: event ${event.id} missing time.emitted (schema-invariant violated)`)
-  }
-  const notify = BusEvent.resolveNotify(event.type, event.payload ?? {})
-  const orderKey = typeof event.orderKey === "string" && event.orderKey.length > 0 ? event.orderKey : undefined
-  if (!orderKey) throw new Error(`protocolTaskEvent: event ${event.id} (${event.type}) missing orderKey`)
-  const source = typeof event.source === "string" && event.source.length > 0 ? event.source : undefined
-  if (!source) throw new Error(`protocolTaskEvent: event ${event.id} (${event.type}) missing source`)
-  const payload = projectConversationTransportEventPayload(event.type, event.payload || {})
-  if (event.type === "agent.execution.lifecycle" || event.type === "session.error") {
-    requireTimelineOrderKeyDomain(orderKey, `protocolTaskEvent: event ${event.id} (${event.type}) envelope`, "session")
-  }
-  return {
-    event_id: event.id,
-    task_id: event.taskID,
-    orderKey,
-    source,
-    ...(event.sessionID ? { session_id: event.sessionID } : {}),
-    ...(event.correlationID ? { correlation_id: event.correlationID } : {}),
-    ...(event.causationID ? { causation_id: event.causationID } : {}),
-    type: event.type.replace("engine.", ""),
-    emittedAt: timestamp,
-    timestamp,
-    sequence: event.sequence,
-    ...(event.liveSequence !== undefined ? { live_sequence: event.liveSequence } : {}),
-    ...(event.liveEpoch !== undefined ? { live_epoch: event.liveEpoch } : {}),
-    summary: event.summary,
-    payload,
-    ...(notify ? { notify } : {}),
   }
 }

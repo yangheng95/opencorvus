@@ -3,7 +3,52 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 
+import { stageReleaseUploadAssets, verifyCompleteReleaseAssets } from "./stage-release-upload-assets"
+import { generateDesktopUpdateManifest } from "./generate-desktop-update-manifest"
+
 describe("GitHub Release asset staging", () => {
+  test("same-run retries retain CLI archives as partial desktop artifacts arrive", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-draft-"))
+    const source = path.join(root, "source")
+    const directory = path.join(root, "draft")
+    const version = "0.0.35-beta"
+    const cli = "opencorvus-linux-arm64.tar.gz"
+    const bundle = "OpenCorvus_0.0.35-beta_amd64.AppImage"
+    const stage = () => stageReleaseUploadAssets(source, directory, version)
+    const manifest = () =>
+      generateDesktopUpdateManifest({
+        directory,
+        version,
+        repository: "owner/repository",
+        publicationDate: "2026-08-08T12:00:00.000Z",
+        notes: "Signed desktop update",
+      })
+    try {
+      await fs.mkdir(path.join(source, "cli-linux-arm64"), { recursive: true })
+      await fs.writeFile(path.join(source, "cli-linux-arm64", cli), "completed archive")
+      expect(await stage()).toEqual([cli])
+      expect(await fs.readFile(path.join(directory, cli), "utf8")).toBe("completed archive")
+      await expect(manifest()).rejects.toMatchObject({ code: "desktop_update_manifest_invalid" })
+
+      const overlay = path.join(source, "overlay-linux-x64")
+      await fs.mkdir(overlay)
+      await fs.writeFile(path.join(overlay, bundle), "completed installer")
+      expect(await stage()).toEqual([bundle, cli])
+      await fs.writeFile(path.join(overlay, bundle + ".sig"), "signature")
+      const expected = [bundle, bundle + ".sig", cli]
+      expect(await stage()).toEqual(expected)
+      expect(await stage()).toEqual(expected)
+      expect((await fs.readdir(directory)).sort()).toEqual(expected)
+      expect(await fs.readFile(path.join(directory, cli), "utf8")).toBe("completed archive")
+      await expect(manifest()).rejects.toMatchObject({
+        code: "desktop_update_manifest_invalid",
+        message: "Linux AppImage updater bundle for linux-arm64 must resolve to exactly one asset; found 0",
+      })
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("transfers and stages all five native installer and CLI rows as independent upload files", async () => {
     const temporary = path.resolve(os.tmpdir())
     const root = await fs.mkdtemp(path.join(temporary, "opencorvus-release-assets-"))
@@ -117,6 +162,21 @@ describe("GitHub Release asset staging", () => {
       ])
 
       expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+      await verifyCompleteReleaseAssets(output, "0.0.35-beta")
+      const manifest = await generateDesktopUpdateManifest({
+        directory: output,
+        version: "0.0.35-beta",
+        repository: "owner/repository",
+        publicationDate: "2026-08-08T12:00:00.000Z",
+        notes: "Signed desktop update",
+      })
+      expect(Object.keys(manifest.platforms)).toEqual([
+        "linux-x86_64",
+        "linux-aarch64",
+        "darwin-x86_64",
+        "darwin-aarch64",
+        "windows-x86_64",
+      ])
       const assets = Object.values(artifacts).flat().toSorted()
       expect((await fs.readdir(output)).sort()).toEqual(assets)
       expect(stdout.trim().split(/\r?\n/).sort()).toEqual(assets)

@@ -1,0 +1,394 @@
+import { etag } from "hono/etag"
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import { HttpTaskHistoryQuery, HttpTaskTranscriptQuery, HttpTaskSessionQuery } from "../query-schema"
+import z from "zod"
+import {
+  executionProjectionLifecycleEvents,
+  projectConversationAgentView,
+  projectHistoryAgentView,
+  projectConversationView,
+} from "@/conversation/view"
+import { projectTaskTurnArtifacts } from "@/conversation/turn-artifacts"
+import {
+  CONVERSATION_TAIL_MESSAGE_LIMIT,
+  CONVERSATION_ACTIVITY_MEMBER_LIMIT,
+  ConversationHydrationQuery,
+  compareConversationItems,
+  conversationExecutionWindow,
+  conversationHistoryState,
+  conversationHistoryBoundary,
+} from "@/conversation/history-window"
+import {
+  TaskConversationBoard,
+  TaskConversationEventPage,
+  TaskConversationHistoryPage,
+  TaskConversationHydration,
+  TaskConversationSessionPage,
+  Task,
+} from "@/engine/model"
+import { taskRewindCursor } from "@/engine/rewind"
+import { requireTaskInCurrentProject } from "@/engine/task-project-read"
+import { EngineService } from "@/task-api"
+import { ProtocolStore } from "@/protocol/store"
+import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
+import { TodoStore } from "@/session/todo-store"
+import { compileConversationBoard } from "@/workbench/board"
+import { errors, TaskProjectConflict } from "../error"
+import {
+  listTaskConversationAgentSessions,
+  isAgentInvocationSession,
+} from "@/orchestrator/task-event"
+import { projectPersistedTaskTranscript } from "@/orchestrator/protocol/message-bridge"
+import { projectConversationTransportTranscript } from "@/conversation/transport"
+import { protocolTaskEvent } from "./task-event-codec"
+import {
+  CONVERSATION_EVENT_PAGE_LIMIT,
+  ConversationEventPageQuery,
+  isPersistedMessageTaskEvent,
+  taskSessionIDs,
+  taskTranscriptPage,
+  conversationEventPage,
+} from "./task-history"
+
+export function TaskConversationRoutes() {
+  return new Hono()
+    .get(
+      "/task/:taskID/conversation/board",
+      describeRoute({
+        summary: "Refresh the conversation board and recent execution summaries",
+        operationId: "task.conversation.board",
+        responses: {
+          200: { description: "Conversation board", content: { "application/json": { schema: resolver(TaskConversationBoard) } } },
+          304: { description: "Conversation board is unchanged" },
+          ...errors(404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      etag({ weak: true }),
+      async (c) => {
+        const { taskID } = c.req.valid("param")
+        requireTaskInCurrentProject(taskID)
+        const { board } = compileConversationBoard(taskID, listTaskConversationAgentSessions(taskID))
+        c.header("ETag", board.snapshotVersion)
+        return c.json(board)
+      },
+    )
+    .get(
+      "/task/:taskID/conversation",
+      describeRoute({
+        summary: "Hydrate task conversation state",
+        description:
+          "Load the current task board plus the persisted conversation inputs " +
+          "needed to rebuild the overlay conversation tree before SSE resumes.",
+        operationId: "task.conversation",
+        responses: {
+          200: {
+            description: "Task conversation hydrate payload",
+            content: {
+              "application/json": {
+                schema: resolver(TaskConversationHydration),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", ConversationHydrationQuery),
+      async (c) => {
+        const taskID = c.req.valid("param").taskID
+        const query = c.req.valid("query")
+        const { sessionIDs } = await taskSessionIDs(taskID)
+        const rewindCursor = taskRewindCursor(taskID)
+        const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
+        const agentSessions = listTaskConversationAgentSessions(taskID)
+        const primary = new Set(agentSessions
+          .filter(session => session.stage === "root" || session.stage === "orchestrator")
+          .map(session => session.sessionID))
+        const primaryIDs = sessionIDs.filter(id => primary.has(id))
+        const { board, executionProjection } = compileConversationBoard(taskID, agentSessions)
+        // Progress cards are keyed by physical Session. Earlier occurrences have
+        // their own transcript and must never inherit the latest tool state.
+        const latestBySession = new Map(board.executionProjection.occurrences.map(row => [row.sessionID, row]))
+        const members = agentSessions.filter(isAgentInvocationSession)
+          .sort((a, b) => (b.latestStatusEmittedAt ?? b.timeUpdated) - (a.latestStatusEmittedAt ?? a.timeUpdated))
+          .slice(0, CONVERSATION_ACTIVITY_MEMBER_LIMIT)
+        const latest = (sessionIDs: string[], limit: number) =>
+          MessageStore.pageAcrossSessions({ sessionIDs, limit, beforeOrAt: rewindCursor })
+        const [globalPage, protectedPage, agentActivityByExecution, todoSnapshotsBySession] =
+          await Promise.all([
+            latest(sessionIDs, tailLimit),
+            primaryIDs.length === sessionIDs.length ? null : latest(primaryIDs, tailLimit),
+            MessageStore.latestConversationAgentActivityByExecution({
+              executions: members.map(({ sessionID }) => ({
+                sessionID,
+                inputMessageID: latestBySession.get(sessionID)?.inputMessageID,
+              })),
+              beforeOrAt: rewindCursor,
+            }),
+            Promise.resolve(TodoStore.getBySessionIDs(agentSessions.map((session) => session.sessionID))),
+          ])
+        const globalTranscript = projectPersistedTaskTranscript(globalPage.messages, taskID)
+        const visible = new Map(globalTranscript.slice(-tailLimit).map(message => [message.info.id, message]))
+        const protectedMessages = protectedPage?.messages.filter(message => !visible.has(message.info.id)) ?? []
+        if (protectedMessages.length) {
+          for (const message of projectPersistedTaskTranscript(protectedMessages, taskID)) {
+            visible.set(message.info.id, message)
+          }
+        }
+        const transcript = [...visible.values()].sort(compareConversationItems)
+        // Only the global page proves continuous coverage. Protected rows can precede an unknown gap.
+        const history = conversationHistoryState(globalTranscript, transcript, tailLimit)
+        if (globalPage.hasMore) history.hasMore = true
+        const latestSequence = Number(board.lastSequence)
+        if (!Number.isInteger(latestSequence) || latestSequence < 0) {
+          throw new Error(`conversation hydrate board.lastSequence invalid: ${JSON.stringify(board.lastSequence)}`)
+        }
+        const eventPage = conversationEventPage(taskID, {
+          after: 0,
+          until: latestSequence,
+          limit: CONVERSATION_EVENT_PAGE_LIMIT,
+          rewindCursor,
+          sinceTimestamp: history.hasMore ? history.oldestTimestamp : null,
+        })
+        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
+        const turnArtifacts = projectTaskTurnArtifacts({ taskID, view })
+        const occurrences = conversationExecutionWindow(executionProjection.occurrences, transcript)
+        const agentView = projectConversationAgentView(
+          transcript,
+          executionProjectionLifecycleEvents({ occurrences }),
+          agentSessions,
+          agentActivityByExecution,
+          todoSnapshotsBySession,
+          occurrences,
+        )
+        return c.json({
+          lastSequence: latestSequence,
+          board,
+          transcript: projectConversationTransportTranscript(transcript),
+          events: eventPage.events,
+          eventReplay: eventPage.eventReplay,
+          history,
+          agentView,
+          view,
+          turnArtifacts,
+        })
+      },
+    )
+    .get(
+      "/task/:taskID/conversation/session/:sessionID",
+      describeRoute({
+        summary: "Get one task conversation session transcript",
+        description:
+          "Read one bounded page of a task session or resume its live changes. Omit the history cursor for the newest page.",
+        operationId: "task.conversation.session",
+        responses: {
+          200: {
+            description: "Task conversation session transcript",
+            content: {
+              "application/json": {
+                schema: resolver(TaskConversationSessionPage),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("query", HttpTaskSessionQuery),
+      validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
+      async (c) => {
+        const { taskID, sessionID } = c.req.valid("param")
+        const task = requireTaskInCurrentProject(taskID)
+        const rewindCursor = taskRewindCursor(taskID)
+        const cursors = c.req.valid("query")
+        const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
+        // Rewinding changes membership without producing live Message events.
+        // A historical snapshot has no live cursor to resume after a clear.
+        const liveEpoch = rewindCursor == null ? ProtocolStore.currentTaskLiveEpoch() : 0
+        const lastLiveSequence = rewindCursor == null ? ProtocolStore.currentTaskLiveSequence(taskID) : 0
+        const replay = !cursors.before && rewindCursor == null && afterLiveSequence !== undefined &&
+          afterLiveEpoch !== undefined && afterLiveSequence <= lastLiveSequence
+          ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })
+          : undefined
+        const delta = replay && !replay.expired
+        let transcript: ReturnType<typeof projectPersistedTaskTranscript> = []
+        let hasMore = false
+        let removedMessageIDs: string[] = []
+        if (delta) {
+          if (!task.session_id) throw new Error(`task conversation ${taskID} missing root session`)
+          const changedMessageIDs = new Set<string>()
+          for (const event of replay.events) {
+            const payload = event.payload && typeof event.payload === "object" ? event.payload : {}
+            const movedFromRequestedSession =
+              event.type === Message.Event.Moved.type &&
+              "sourceSessionID" in payload &&
+              payload.sourceSessionID === sessionID
+            if (
+              (event.sessionID !== sessionID && !movedFromRequestedSession) ||
+              !isPersistedMessageTaskEvent(event.type)
+            ) {
+              continue
+            }
+            const info =
+              payload.info && typeof payload.info === "object" ? (payload.info as Record<string, unknown>) : {}
+            const part =
+              payload.part && typeof payload.part === "object" ? (payload.part as Record<string, unknown>) : {}
+            const messageID = String(payload.messageID || info.id || part.messageID || "")
+            if (messageID) changedMessageIDs.add(messageID)
+          }
+          const changed = await MessageStore.byIDs({
+            sessionID,
+            messageIDs: [...changedMessageIDs],
+          })
+          transcript = projectPersistedTaskTranscript(changed, taskID)
+          for (const message of changed) changedMessageIDs.delete(message.info.id)
+          removedMessageIDs = [...changedMessageIDs]
+        } else {
+          const { sessionIDs } = await taskSessionIDs(taskID)
+          if (sessionIDs.includes(sessionID)) {
+            const page = await taskTranscriptPage(taskID, [sessionID], cursors, rewindCursor)
+            transcript = page.transcript
+            hasMore = page.hasMore
+          }
+        }
+        const history = conversationHistoryBoundary(delta ? null : transcript[0], hasMore, cursors.limit)
+        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(taskID, {
+          sessionID, after:cursors.after_event_sequence,
+          from: hasMore ? history.oldestTimestamp : 0,
+          before: cursors.before?.timeCreated ?? Number.MAX_SAFE_INTEGER,
+        }, rewindCursor)
+        const events = eventPage.events.map(protocolTaskEvent)
+        return c.json({
+          transcript: projectConversationTransportTranscript(transcript),
+          removedMessageIDs,
+          lastLiveSequence,
+          liveEpoch,
+          nextEventSequence: eventPage.nextEventSequence,
+          transcriptMode: delta ? "delta" : "snapshot",
+          events,
+          view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
+          history,
+        })
+      },
+    )
+    .get(
+      "/task/:taskID/conversation/history",
+      describeRoute({
+        summary: "Page older task conversation transcript",
+        description:
+          "Read a bounded page of messages, execution events and delivery receipts. Omit the cursor for the newest page.",
+        operationId: "task.conversation.history",
+        responses: {
+          200: {
+            description: "Task conversation history page",
+            content: {
+              "application/json": {
+                schema: resolver(TaskConversationHistoryPage),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpTaskHistoryQuery),
+      async (c) => {
+        const taskID = c.req.valid("param").taskID
+        const query = c.req.valid("query")
+        const { sessionIDs } = await taskSessionIDs(taskID)
+        const rewindCursor = taskRewindCursor(taskID)
+        const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
+        const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
+        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(
+          taskID, { after:query.after_event_sequence, from: history.oldestTimestamp, before: query.before?.timeCreated ?? Number.MAX_SAFE_INTEGER }, rewindCursor,
+        )
+        const events = eventPage.events.map(protocolTaskEvent)
+        const agentSessions = listTaskConversationAgentSessions(taskID)
+        const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
+        return c.json({
+          turnArtifacts: projectTaskTurnArtifacts({ taskID, view }),
+          transcript: projectConversationTransportTranscript(transcript),
+          events,
+          nextEventSequence: eventPage.nextEventSequence,
+          agentView: projectHistoryAgentView(transcript, events, agentSessions),
+          view,
+          history,
+        })
+      },
+    )
+    .get(
+      "/task/:taskID/conversation/events",
+      describeRoute({
+        summary: "Page task conversation replay events",
+        description:
+          "Return a bounded protocol_event slice for rebuilding task conversation history after the initial hydrate.",
+        operationId: "task.conversation.events",
+        responses: {
+          200: {
+            description: "Task conversation event page",
+            content: {
+              "application/json": {
+                schema: resolver(TaskConversationEventPage),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", ConversationEventPageQuery),
+      async (c) => {
+        const taskID = c.req.valid("param").taskID
+        const query = c.req.valid("query")
+        await EngineService.getTask(taskID)
+        return c.json(
+          conversationEventPage(taskID, {
+            after: query.after,
+            until: query.until,
+            limit: query.limit,
+            rewindCursor: taskRewindCursor(taskID),
+            sinceTimestamp: query.since ?? null,
+          }),
+        )
+      },
+    )
+}
+
+export function TaskTranscriptRoutes() {
+  return new Hono()
+    .get(
+      "/task/:taskID/transcript",
+      describeRoute({
+        summary: "Page task transcript, newest messages first by page",
+        operationId: "task.transcript",
+        responses: {
+          200: {
+            description: "Task session messages including tool calls",
+            content: {
+              "application/json": {
+                schema: resolver(Message.VisibleWithParts.array()),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpTaskTranscriptQuery),
+      async (c) => {
+        const taskID = c.req.valid("param").taskID
+        const {sessionIDs} = await taskSessionIDs(taskID)
+        const page = await taskTranscriptPage(taskID, sessionIDs, c.req.valid("query"), taskRewindCursor(taskID))
+        return c.json(page.transcript)
+      },
+    )
+}

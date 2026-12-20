@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **基线提交**：`ce6cd5f12`（已在启动盘点中发现并无损恢复被并发索引提交 `e6f798b46` 误回退的 118 个 Wave 30 文件，`head:ce6cd5f12f89` 达 1,581 模块 / 9,009 运行时边 / 0 环；审计期间并发分支推进至 `cc5c592f1`）
-- **状态**：实施中（Wave 34–39 逐波次实施、沙箱外独立验收、真实双语视觉复核与精准提交推送）
+- **状态**：已完成（Wave 34–39 全量独立复核、沙箱外测试与双语实页视觉验收交付；2 项依赖并行活跃文件 `project/instance.ts` 的条目诚实顺延至并行任务合入后落地）
 
 ---
 
@@ -150,7 +150,7 @@
   - 沙箱外回归单测：`packages/plugin` **41/41**、`packages/transport-protocol` 全通过、`packages/opencorvus` 5 大基础设施套件（`--isolate`）**85 pass、0 fail、450 expect() 断言**（`wave36-platform-infrastructure` **13/13**、`acp-prompt-terminal` 全绿、`auth-config-read-authority` **7/7**、`permission-continuation-recovery` **8/8**、`storage/schema-contract` **14/14**）。
 - **诚实顺延与平台边界说明**：因 `packages/opencorvus/src/project/instance.ts` 存在并行任务活跃未提交编辑（行 806 `callerLease.serving`），按工作区安全红线严格保持该文件未改动；依赖该文件的 2 项 P1（`R7U-P1-02`、`R7U-P1-06`）、`project/instance.ts` 拆分及涉及 `instance.ts` 的 1 组 Slice U 扩展环明确顺延至并行任务合入后落地（已保留通过隔离验证 15/15 0 环的参考补丁）。Windows 宿主下 POSIX 可执行权限位恢复逻辑由单测覆盖，原生 POSIX 文件系统实跑留待 Linux/macOS CI。
 
-### Wave 37 验收记录（2026-12-20）
+### Wave 37 验收记录（2026-12-20，提交 `251b3f0d6`）
 
 - **交付范围（152 文件：修改 83 个含 7 大内置专家团出版商 `commercial-legal`/`data-analysis`/`hr-operations`/`omnichannel-distribution`/`sales-strategy`/`tax-compliance`/`viral-content`、`frontend-replica` 骨架与工程生成器、同步 `generated/expert-squad-payload.ts`、`work-artifact/`、`task-artifact/store.ts`、`artifact-catalog/index.ts`、`visual-qa/`、`frontend-design/`、`browser/`、`browser-preview/`、`browser-use/`、`interactive-artifact/mcp-app-settlement.ts`、`metrics/executor.ts`、`acceptance/visual-feedback-verification.ts`、`tool/{metric-evaluation-host,plugin-tool-host}.ts`、`orchestrator/{tools,visual-qa-stage}.ts`、`agent/dispatch-adapter-input.ts`、`research/output-tools.ts`、`control/message.ts`、`global/index.ts`、`trace/index.ts`、`packages/plugin/src/{artifact-catalog,metric-evaluation,webpage-evidence}.ts` 及 22 份测试与夹具 + 本方案；新增 68 个含 66 个 0 环领域拆分模块、`browser/runtime/sidecar-policy.ts` 及 `test/wave37-artifacts-visual-squads.test.ts`；删除 3 个已迁出遗留空目录 `src/{frontend-research,pipeline,work}`）**：
   - **8 项 P1 根因修复全量落地（`R7V-P1-01`～`08`）**：`office-document` 独立保留并核验原生未格式化数值（不以显示文本作期望）；`artifact-catalog` 新增专用定位符身份校验操作替代 `visual-qa/{evidence,persist}.ts` 的 1 字节 UTF-8 内联读，彻底修复中文/多字节首字产物校验；规范参考对齐需求透传至生产 `VisualQa` 调度上下文；预置视觉评分器直读规范 `visual_review` 与预览证据；7 个内置专家团出版商（50 种类型化产物）统一强制校验 `context.agent` 当前作者并重生成 `generated/expert-squad-payload.ts`；`plugin-tool-host.ts` 严格隔离单次发布语义来源；`frontend-replica` 接入全量 PNG 光栅解码；`capture_frontend_visual_evidence` 绑定真实比较清单与裁剪尺寸。
@@ -170,3 +170,15 @@
   - 三包 `typecheck`（`sdk/js`、`opencorvus`、`overlay`）：全部 0 诊断。
   - 沙箱外 7 大核心后端与 CLI 套件（`--isolate`）：**73 pass、0 fail、502 expect() 断言**（`wave38-cli-execution-events-recovery` **20/20**、`cli/attach` **9/9**、`cli/execution-contract` **10/10**、`cli/m4-workflows` **9/9**、`cli/headless` **16/16**、`event-current-frontier` **6/6**、`process-shutdown-task-lifecycle` **3/3**）。
   - **并发隔离说明**：提交前检出并行会话在磁盘上未提交的 `HabitGuard` 增量触及 `session/loop.ts` 并渗入生成的 `openapi.json`/`types.gen.ts`；已通过隔离索引精准仅入库纯净 Wave 38 对象（零 `HabitGuard` 泄漏）同时完整保留工作树上的并行文件。交互终端视觉外观未做有头页面渲染验证。
+
+### Wave 39 验收记录（2026-12-20）
+
+- **交付范围（59 文件：修改 24 个含 `.github/workflows/{build,test}.yml`、`script/{stage-release-upload-assets,desktop-update-manifest,generate-desktop-update-manifest,package-binary-matrix}.ts` 及 3 份发布测试、`packages/opencorvus/script/check/{control-lease-owners,module-topology}.ts`、`packages/sdk/js/script/build.ts`、`packages/transport-protocol/src/index.ts`、`packages/channel-config/src/index.ts`、`packages/opencorvus/src/{engine/{task,task-creation-facts,task-root-ingress-delivery},orchestrator/tools,scheduler/event-service,server/{server,routes/{app,global,orchestrator}},session/index}.ts` + 本方案；新增 33 个含 `server/openapi.ts`、31 个 0 环拆分模块及 `test/wave39-ci-cycles-splits.test.ts`；删除死生产文件 `packages/opencorvus/src/orchestrator/agent-coordination-session-lifecycle.ts`）**：
+  - **发布与持续集成契约对齐（`R7W-P2-13`, `R7W-P2-14`）**：分离 `.github/workflows/build.yml` 草稿资产归档与完整桌面更新清单校验，确保仅 CLI 产物成功或桌面端部分成功时草稿归档不丢失，同时保持正式更新清单完整性门槛严格；在 `.github/workflows/test.yml` 接入此前遗漏的 5 组非 UI 合约单测（`verify-release-identity`、`secret-scan`、`package-native-binary`、`packaged-task`、`channel-config/native-docs`）。
+  - **动态环消除与死债务清理（`R7W-P2-15`, `R7W-P2-16`）**：抽取独立 `server/openapi.ts` 消除 `server/server.ts <-> server/routes/app.ts` 动态导入环并在 `module-topology.ts` 增设服务端字面动态导入 0 环守卫；删除死生产文件 `orchestrator/agent-coordination-session-lifecycle.ts` 及 4 处验证未使用导出（`deleteEngineTask`、`TaskCreationResolutionSeed`、`ConversationTarget`、`supportedMatrixRows`）。
+  - **全部 8 座核心运行时/路由/共享包巨石 0 环拆解（Slice W §5 W-01～W-08）**：完整保留 Wave 37/38 全部行为修复、公共导出及 1,448 条路由注册顺序，无环拆解 `scheduler/event-service.ts`、`engine/task-root-ingress-delivery.ts`、`server/routes/orchestrator.ts`、`session/index.ts`、`orchestrator/tools.ts`、`server/routes/global.ts`、`packages/transport-protocol/src/index.ts`（同步更新 `packages/sdk/js/script/build.ts` 指向 `packages/transport-protocol/src/route-policy.ts`）与 `packages/channel-config/src/index.ts`。
+- **主代理沙箱外独立复核与验证证据**：
+  - 全量 7 项仓库门禁全绿：`api:routes-check`（58 文件、14 流）、`docs:check`（470 ops、28 groups）、`check:sdk-imports`（`OpenCorvusClient`）、`check:control-lease-owners`（21 所有者、23 获取点）、`check:architecture-index`（21 篇活链）、`check:package-topology`（10 包）、`check:module-topology`（工作树 **1,680 模块、9,536 运行时边、0 静态环、0 服务端动态导入环、11 clean imports 全通**）。
+  - 四包 `typecheck`（`transport-protocol`、`channel-config`、`sdk/js`、`opencorvus`）：全部 0 诊断。
+  - 沙箱外全量根脚本与共享包单测（18 组套件，含全部 5 组新接入 CI 套件及完整 `secret-scan` 25 用例）：**222 pass、0 fail、1,832 expect() 断言**。
+  - 沙箱外后端 4 大核心回归套件（`--isolate`）：**35 pass、0 fail、119 expect() 断言**（`wave39-ci-cycles-splits` **6/6**、`wave38-cli-execution-events-recovery` **20/20**、`event-current-frontier` **6/6**、`process-shutdown-task-lifecycle` **3/3**）。

@@ -2,7 +2,6 @@
 import { fileURLToPath } from "url"
 
 const dir = fileURLToPath(new URL("..", import.meta.url))
-process.chdir(dir)
 
 import { $ } from "bun"
 import fs from "node:fs/promises"
@@ -10,7 +9,7 @@ import path from "path"
 import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction"
 
 const sdkRoot = path.resolve(dir, "..")
-const routePolicySourcePath = path.resolve(dir, "..", "..", "transport-protocol", "src", "index.ts")
+const routePolicySourcePath = path.resolve(dir, "..", "..", "transport-protocol", "src", "route-policy.ts")
 const platformArtifactToolIDsSourcePath = path.resolve(
   dir,
   "..",
@@ -194,16 +193,9 @@ async function requireFlatSdkBodyFieldsFromOpenApi(input: { openapiPath: string;
   await writeFileWithRetry(sdkPath, source)
 }
 
-async function generatedRoutePolicySource() {
-  const source = await fs.readFile(routePolicySourcePath, "utf8")
-  const startMarker = "// ── Server route directory policy ──"
-  const endMarker = "// ── Host native commands ──"
-  const start = source.indexOf(startMarker)
-  const end = source.indexOf(endMarker)
-  if (start < 0 || end <= start) {
-    throw new Error("transport protocol route policy block markers were not found")
-  }
-  const block = source.slice(start, end).trim()
+export async function generatedRoutePolicySource() {
+  const block = (await fs.readFile(routePolicySourcePath, "utf8")).trim()
+  // Retain the public protocol entry point in the generated attribution.
   return (
     "// Auto-generated from packages/transport-protocol/src/index.ts by script/build.ts.\n" +
     "// Do not edit - regenerate via `bun run build`.\n\n" +
@@ -230,12 +222,6 @@ const generatedDefaults =
   `export const DEFAULT_SERVER_HOST = ${JSON.stringify(serverDefaults.host)}\n` +
   `export const DEFAULT_SERVER_PORT = ${serverDefaults.port}\n` +
   `export const DEFAULT_SERVER_URL = \`http://\${DEFAULT_SERVER_HOST}:\${DEFAULT_SERVER_PORT}\`\n`
-
-const generatedRoutePolicy = await generatedRoutePolicySource()
-const generatedPlatformArtifactToolIDs = await generatedPlatformArtifactToolIDsSource()
-const generatedOpenapi = await $`bun --conditions=source ./script/generate-openapi.ts`
-  .cwd(path.resolve(dir, "../../opencorvus"))
-  .text()
 
 const generate = async (input: string, output: string) =>
   createClient({
@@ -351,66 +337,75 @@ const transactionPlatformArtifactToolIDs = path.join(transactionSrc, "platform-a
 const transactionTsconfig = path.join(transactionRoot, "tsconfig.json")
 const transactionDist = path.join(transactionRoot, "dist")
 
-await replaceGeneratedArtifactsAfterSuccessfulBuild({
-  packageRoot: sdkRoot,
-  stagingRelative: "js/.tmp-sdk-artifacts",
-  artifacts: [
-    { stagingRelative: "dist", targetRelative: "js/dist", kind: "directory" },
-    { stagingRelative: "gen", targetRelative: "js/src/gen", kind: "directory" },
-    { stagingRelative: "defaults.ts", targetRelative: "js/src/defaults.ts", kind: "file" },
-    { stagingRelative: "route-policy.ts", targetRelative: "js/src/route-policy.ts", kind: "file" },
-    {
-      stagingRelative: "platform-artifact-tool-ids.ts",
-      targetRelative: "js/src/platform-artifact-tool-ids.ts",
-      kind: "file",
-    },
-    { stagingRelative: "openapi.json", targetRelative: "openapi.json", kind: "file" },
-  ],
-  build: async (stagingRoot) => {
-    // The existing generation lock must own shared compilation scratch as well
-    // as publication: another build's cleanup otherwise deletes this one's dist.
-    await rmWithinPackage(transactionRelative, { recursive: true })
-    try {
-      await fs.cp(path.join(dir, "src"), transactionSrc, { recursive: true, force: true })
-      await fs.copyFile(path.join(dir, "tsconfig.json"), transactionTsconfig)
-      await writeFileWithRetry(transactionDefaults, generatedDefaults)
-      await writeFileWithRetry(transactionRoutePolicy, generatedRoutePolicy)
-      await writeFileWithRetry(transactionPlatformArtifactToolIDs, generatedPlatformArtifactToolIDs)
-      await writeFileWithRetry(transactionOpenapi, generatedOpenapi)
-      await generate(transactionOpenapi, transactionGen)
-      await waitForGeneratedClient(transactionGen)
-      await preserveGeneratedBodyArguments(transactionGen)
-      await joinGeneratedStreamCancellation(transactionGen)
+if (import.meta.main) {
+  process.chdir(dir)
+  const generatedRoutePolicy = await generatedRoutePolicySource()
+  const generatedPlatformArtifactToolIDs = await generatedPlatformArtifactToolIDsSource()
+  const generatedOpenapi = await $`bun --conditions=source ./script/generate-openapi.ts`
+    .cwd(path.resolve(dir, "../../opencorvus"))
+    .text()
 
-      const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)
-      for (let attempt = 1; attempt <= 5; attempt++) {
-        try {
-          await $`bun ${prettierBin} --write ${transactionSrc}`
-          break
-        } catch (error) {
-          if (attempt === 5) throw error
-          Bun.gc(true)
-          await Bun.sleep(500 * attempt)
+  await replaceGeneratedArtifactsAfterSuccessfulBuild({
+    packageRoot: sdkRoot,
+    stagingRelative: "js/.tmp-sdk-artifacts",
+    artifacts: [
+      { stagingRelative: "dist", targetRelative: "js/dist", kind: "directory" },
+      { stagingRelative: "gen", targetRelative: "js/src/gen", kind: "directory" },
+      { stagingRelative: "defaults.ts", targetRelative: "js/src/defaults.ts", kind: "file" },
+      { stagingRelative: "route-policy.ts", targetRelative: "js/src/route-policy.ts", kind: "file" },
+      {
+        stagingRelative: "platform-artifact-tool-ids.ts",
+        targetRelative: "js/src/platform-artifact-tool-ids.ts",
+        kind: "file",
+      },
+      { stagingRelative: "openapi.json", targetRelative: "openapi.json", kind: "file" },
+    ],
+    build: async (stagingRoot) => {
+      // The existing generation lock must own shared compilation scratch as well
+      // as publication: another build's cleanup otherwise deletes this one's dist.
+      await rmWithinPackage(transactionRelative, { recursive: true })
+      try {
+        await fs.cp(path.join(dir, "src"), transactionSrc, { recursive: true, force: true })
+        await fs.copyFile(path.join(dir, "tsconfig.json"), transactionTsconfig)
+        await writeFileWithRetry(transactionDefaults, generatedDefaults)
+        await writeFileWithRetry(transactionRoutePolicy, generatedRoutePolicy)
+        await writeFileWithRetry(transactionPlatformArtifactToolIDs, generatedPlatformArtifactToolIDs)
+        await writeFileWithRetry(transactionOpenapi, generatedOpenapi)
+        await generate(transactionOpenapi, transactionGen)
+        await waitForGeneratedClient(transactionGen)
+        await preserveGeneratedBodyArguments(transactionGen)
+        await joinGeneratedStreamCancellation(transactionGen)
+
+        const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          try {
+            await $`bun ${prettierBin} --write ${transactionSrc}`
+            break
+          } catch (error) {
+            if (attempt === 5) throw error
+            Bun.gc(true)
+            await Bun.sleep(500 * attempt)
+          }
         }
+        await requireFlatSdkBodyFieldsFromOpenApi({
+          openapiPath: transactionOpenapi,
+          sdkPath: path.join(transactionGen, "sdk.gen.ts"),
+        })
+        await $`bun tsc --project ${transactionTsconfig}`
+        await fs.cp(transactionDist, path.join(stagingRoot, "dist"), { recursive: true, force: true })
+        await fs.cp(transactionGen, path.join(stagingRoot, "gen"), { recursive: true, force: true })
+        await writeFileWithRetry(path.join(stagingRoot, "defaults.ts"), generatedDefaults)
+        await writeFileWithRetry(path.join(stagingRoot, "route-policy.ts"), generatedRoutePolicy)
+        await writeFileWithRetry(
+          path.join(stagingRoot, "platform-artifact-tool-ids.ts"),
+          generatedPlatformArtifactToolIDs,
+        )
+        await writeFileWithRetry(path.join(stagingRoot, "openapi.json"), generatedOpenapi)
+      } catch (error) {
+        await rmWithinPackage(transactionRelative, { recursive: true }).catch(() => undefined)
+        throw error
       }
-      await requireFlatSdkBodyFieldsFromOpenApi({
-        openapiPath: transactionOpenapi,
-        sdkPath: path.join(transactionGen, "sdk.gen.ts"),
-      })
-      await $`bun tsc --project ${transactionTsconfig}`
-      await fs.cp(transactionDist, path.join(stagingRoot, "dist"), { recursive: true, force: true })
-      await fs.cp(transactionGen, path.join(stagingRoot, "gen"), { recursive: true, force: true })
-      await writeFileWithRetry(path.join(stagingRoot, "defaults.ts"), generatedDefaults)
-      await writeFileWithRetry(path.join(stagingRoot, "route-policy.ts"), generatedRoutePolicy)
-      await writeFileWithRetry(
-        path.join(stagingRoot, "platform-artifact-tool-ids.ts"),
-        generatedPlatformArtifactToolIDs,
-      )
-      await writeFileWithRetry(path.join(stagingRoot, "openapi.json"), generatedOpenapi)
-    } catch (error) {
-      await rmWithinPackage(transactionRelative, { recursive: true }).catch(() => undefined)
-      throw error
-    }
-    await rmWithinPackage(transactionRelative, { recursive: true })
-  },
-})
+      await rmWithinPackage(transactionRelative, { recursive: true })
+    },
+  })
+}

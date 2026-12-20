@@ -367,9 +367,10 @@ async function checkForbiddenDependencies(
 async function runtimeGraph(
   snapshotRoot: string,
   files: readonly string[],
-): Promise<{ graph: Graph; edgeCount: number }> {
+): Promise<{ graph: Graph; withLazyImports: Graph; edgeCount: number }> {
   const modules = new Set(files)
   const graph = new Map<string, Set<string>>(files.map((file) => [file, new Set()]))
+  const withLazyImports = new Map<string, Set<string>>()
   for (const file of files) {
     const source = await readFile(path.join(snapshotRoot, file), "utf8")
     const sourceFile = ts.createSourceFile(
@@ -385,9 +386,27 @@ async function runtimeGraph(
       const target = resolveProductionModule(file, specifier, modules)
       if (target) graph.get(file)!.add(target)
     }
+    const allTargets = new Set(graph.get(file))
+    function visit(node: ts.Node) {
+      if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+      ) {
+        const argument = node.arguments[0]
+        if (argument && ts.isStringLiteralLike(argument)) {
+          const target = resolveProductionModule(file, argument.text, modules)
+          if (target) allTargets.add(target)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(sourceFile)
+    withLazyImports.set(file, allTargets)
   }
   return {
     graph,
+    withLazyImports,
     edgeCount: [...graph.values()].reduce((total, targets) => total + targets.size, 0),
   }
 }
@@ -513,7 +532,7 @@ async function main() {
 
 async function checkSnapshot(snapshot: MaterializedSnapshot) {
   const files = snapshot.productionModules
-  const { graph, edgeCount } = await runtimeGraph(snapshot.root, files)
+  const { graph, withLazyImports, edgeCount } = await runtimeGraph(snapshot.root, files)
   const allComponents = stronglyConnectedComponents(graph)
   const multiModuleComponents = allComponents
     .filter((component) => component.length > 1)
@@ -523,6 +542,17 @@ async function checkSnapshot(snapshot: MaterializedSnapshot) {
     .map((component) => component[0]!)
     .sort()
   const failures: string[] = []
+
+  // The deferred project router and its document provider must never pull
+  // the server back in, even through intermediate lazy modules.
+  const server = sourcePrefix + "server/server.ts"
+  const lazyComponents = stronglyConnectedComponents(withLazyImports).filter(
+    (component) => component.length > 1 || withLazyImports.get(component[0]!)?.has(component[0]!),
+  )
+  const serverCycles = lazyComponents.filter((component) => component.includes(server))
+  for (const component of serverCycles) {
+    failures.push("server import cycle including literal imports\n" + componentDiagnostic(component, withLazyImports))
+  }
 
   const componentSizes = multiModuleComponents.map((component) => component.length)
   for (const component of multiModuleComponents) {
@@ -560,7 +590,7 @@ async function checkSnapshot(snapshot: MaterializedSnapshot) {
     `module-topology ok (${snapshot.label}) — ${files.length} modules, ${edgeCount} runtime edges, retained SCC sizes ${[
       ...componentSizes,
       ...selfReferences.map(() => 1),
-    ].join(", ")}; ${cleanImportEntrypoints.length} clean imports passed`,
+    ].join(", ") || "none"}; server cycles including literal imports ${serverCycles.length}; ${cleanImportEntrypoints.length} clean imports passed`,
   )
 }
 

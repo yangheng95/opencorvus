@@ -93,4 +93,3 @@ export const TaskCreationResolutionSeedSchema = z
     resolved_checks: CheckConfig,
   })
   .strict()
-export type TaskCreationResolutionSeed = z.infer<typeof TaskCreationResolutionSeedSchema>

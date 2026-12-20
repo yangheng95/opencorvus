@@ -84,14 +84,6 @@ export function parseBinaryMatrixArgs(argv: readonly string[]): BinaryPackageMat
   }
 }
 
-export function supportedMatrixRows(
-  opts: Pick<BinaryPackageMatrixOptions, "platform" | "arch"> = {},
-): BinaryPackageMatrixRow[] {
-  const platform = opts.platform ?? process.platform
-  const arch = opts.arch ?? process.arch
-  return BINARY_PACKAGE_MATRIX.filter((row) => row.hostPlatform === platform && row.hostArch === arch)
-}
-
 export async function packageBinaryMatrix(
   repoRoot: string,
   opts: BinaryPackageMatrixOptions = {},

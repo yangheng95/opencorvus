@@ -1,0 +1,265 @@
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import { HttpTaskEventQuery } from "../query-schema"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
+import { HTTPException } from "hono/http-exception"
+import z from "zod"
+import { TaskEvent, Task } from "@/engine/model"
+import { requireTaskInCurrentProject } from "@/engine/task-project-read"
+import { ProtocolStore } from "@/protocol/store"
+import { SessionWakeHub } from "@/session/wake-hub"
+import { errors, TaskProjectConflict } from "../error"
+import { Log } from "@/util/log"
+import { sessionBelongsToTask, taskSession } from "@/engine/task-session-lineage"
+import { bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
+import { Project } from "@/project/project"
+import { taskRootDirectory } from "@/engine/task-directory"
+import { timelineOrderKey } from "@/timeline/order"
+import { conversationTransportEventDisposition } from "@/conversation/transport"
+import { protocolTaskEvent } from "./task-event-codec"
+
+const log = Log.create({ service: "server.routes.orchestrator" })
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+type TaskEvent = ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]
+type TaskFrame = { sequence: number; liveSequence: number; data?: string }
+
+/** Omitted frames are ordered markers. They must wait behind visible frames. */
+export function taskEventReplay(cursor: number, liveCursor: number, write: (data: string) => Promise<void>) {
+  const buffered: TaskFrame[] = []
+  let bytes = 0
+  function project(event: TaskEvent): TaskFrame {
+    return {
+      sequence: event.sequence,
+      liveSequence: event.liveSequence ?? 0,
+      data: conversationTransportEventDisposition(event.type, event.payload) === "omit"
+        ? undefined : JSON.stringify(protocolTaskEvent(event)),
+    }
+  }
+  function deliver(frame: TaskFrame) {
+    if (frame.sequence > 0) {
+      if (frame.sequence <= cursor) return
+      cursor = frame.sequence
+    } else {
+      if (frame.liveSequence <= liveCursor) return
+      liveCursor = frame.liveSequence
+    }
+    if (frame.data !== undefined) return write(frame.data)
+  }
+  return {
+    get cursor() { return cursor },
+    deliver(event: TaskEvent) { return deliver(project(event)) },
+    buffer(event: TaskEvent, withinCapacity: (count: number, bytes: number) => boolean) {
+      const frame = project(event)
+      bytes += Buffer.byteLength(frame.data ?? "")
+      if (withinCapacity(buffered.length + 1, bytes)) buffered.push(frame)
+    },
+    drain() {
+      for (const frame of buffered) void deliver(frame)
+      buffered.length = bytes = 0
+    },
+  }
+}
+
+export function TaskEventStreamRoutes() {
+  return new Hono()
+    .get(
+      "/task/:taskID/events",
+      describeRoute({
+        summary: "Subscribe to task events",
+        operationId: "task.events",
+        responses: {
+          ...sseEncodingResponses,
+          200: {
+            description: "Task event stream",
+            content: {
+              "text/event-stream": {
+                schema: resolver(TaskEvent),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
+        },
+      }),
+      validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpTaskEventQuery),
+      async (c) => {
+        const taskID = c.req.valid("param").taskID
+        // Task record reads are independent of a live Project instance.
+        const task = requireTaskInCurrentProject(taskID)
+        taskRootDirectory(task)
+        const occurrence = Project.occurrence(task.project_id)
+        if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
+        const cursors = c.req.valid("query")
+        const { after = 0, after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
+        const shouldReplayLive = cursors.after_live !== undefined
+        c.header("X-Accel-Buffering", "no")
+        c.header("X-Content-Type-Options", "nosniff")
+        return streamGlobalSSE(c, async (stream, bind) => {
+          const sessionID = taskSession(taskID)
+          // No registry to reseed: session role and Task ownership read
+          // directly from session.kind and the Session parent chain in the
+          // database, so reconnecting observes the durable execution lineage.
+          let ready = false
+          let peerChanged = false
+          let heartbeat: ReturnType<typeof setInterval> | undefined
+          let stop = () => {}
+          let stopPeer = () => {}
+          let finishStream = () => {}
+          let closed = false
+          const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
+            if (closed) return
+            closed = true
+            if (heartbeat) clearInterval(heartbeat)
+            stopPeer()
+            stop()
+            if (input?.error) {
+              log.warn("task event stream write failed", {
+                taskID,
+                sessionID,
+                error: errorMessage(input.error),
+              })
+            }
+            if (input?.closeStream) stream.close()
+            finishStream()
+          }
+          const finished = new Promise<void>((resolve) => {
+            finishStream = resolve
+          })
+          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
+          const replay = taskEventReplay(after, afterLive, writeData)
+          const expireForPeer = async () => {
+            const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
+            await writeData(JSON.stringify(protocolTaskEvent(event)))
+            cleanup()
+          }
+          const forwardEvent = (event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) => {
+            if (peerChanged || closed) return
+            if (!event.taskID || event.taskID !== taskID) return
+            if (ready) void replay.deliver(event)
+            else replay.buffer(event, writer.withinCapacity)
+          }
+          const catchUp = (until?: number) => {
+            if (!ready || closed || peerChanged) return
+            for (const event of ProtocolStore.iterateTaskEvents(taskID, replay.cursor, until)) forwardEvent(event)
+          }
+          const enqueueProtocolEvent = bind((event: Parameters<typeof forwardEvent>[0]) => {
+            // A local notification can overtake an external commit signal.
+            // Fill the durable gap before advancing this connection's cursor.
+            if (event.sequence > replay.cursor + 1) catchUp(event.sequence - 1)
+            forwardEvent(event)
+          })
+          try {
+            stop = ProtocolStore.subscribeEvents(enqueueProtocolEvent, {
+              aggregate: "task",
+              taskID,
+            })
+            const fail = (error: unknown) => cleanup({ closeStream: true, error })
+            stopPeer = SessionWakeHub.subscribePeerConversation({
+              onPart: bridgePeerPart,
+              projectID: occurrence.project.id,
+              projectGeneration: occurrence.generation,
+              ownsSession: (candidate) => sessionBelongsToTask(candidate, taskID),
+              onExternalCommit: bind(() => catchUp()),
+              onWake: bind(() => {
+                if (closed || peerChanged) return
+                peerChanged = true
+                if (ready) void expireForPeer().catch(fail)
+              }),
+              onError: fail,
+            })
+            if (closed) stopPeer()
+            stream.onAbort(() => cleanup())
+          const replayed = ProtocolStore.iterateTaskEvents(taskID, after)
+          for (const event of replayed) {
+            if (closed) return
+            await replay.deliver(event)
+          }
+          if (shouldReplayLive) {
+            const liveReplay = ProtocolStore.listTaskLiveEventsAfter(taskID, afterLive, {
+              liveEpoch: afterLiveEpoch,
+            })
+            if (liveReplay.expired) {
+              await writeData(JSON.stringify(protocolTaskEvent(liveReplay.event)))
+              cleanup()
+              return
+            }
+            for (const event of liveReplay.events) {
+              if (closed) return
+              await replay.deliver(event)
+            }
+          }
+          if (closed) {
+            await writer.idle()
+            return
+          }
+          if (peerChanged) {
+            await expireForPeer()
+            return
+          }
+          ready = true
+          catchUp()
+          replay.drain()
+          const connData = JSON.stringify(
+            taskEvent(taskID, {
+              type: "task.connected",
+              properties: {
+                taskID,
+                summary: "Task event stream connected",
+              },
+            }),
+          )
+          await writeData(connData)
+          if (closed) {
+            await writer.idle()
+            return
+          }
+            heartbeat = setInterval(
+              bind(() => {
+                const data = JSON.stringify(
+                  taskEvent(taskID, {
+                    type: "task.heartbeat",
+                    properties: {
+                      taskID,
+                      summary: "Task event stream heartbeat",
+                    },
+                  }),
+                )
+                void writeData(data)
+              }),
+              10_000,
+            )
+            heartbeat.unref?.()
+            await finished
+            await writer.idle()
+          } finally {
+            cleanup()
+          }
+        })
+      },
+    )
+}
+
+function taskEvent(taskID: string, event: { type: string; properties: Record<string, unknown> }, sequence?: number) {
+  const now = Date.now()
+  const eventID = `${now}-${Math.random().toString(36).slice(2, 10)}`
+  const seq = sequence ?? 0
+  return {
+    event_id: eventID,
+    task_id: taskID,
+    orderKey: timelineOrderKey({ domain: "protocol", time: now, sequence: seq, id: eventID }),
+    type: event.type.replace("engine.", ""),
+    emittedAt: now,
+    timestamp: now,
+    sequence: seq,
+    summary: typeof event.properties.summary === "string" ? event.properties.summary : event.type,
+    payload: event.properties,
+  }
+}

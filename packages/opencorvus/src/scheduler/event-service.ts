@@ -2,44 +2,25 @@ import { Bus } from "@/bus"
 import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { createInstanceState } from "@/project/instance-state"
-import { Database, and, desc, eq, sql } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { Session } from "@/session"
-import { MessageTable, SessionTable } from "@/session/session.sql"
+import { SessionTable } from "@/session/session.sql"
 import type { SessionWake } from "@/session/wake"
-import { Wildcard } from "@/util/wildcard"
 import { Identifier } from "@/id/id"
-import { createHash, randomUUID } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
-import {
-  EventJobDefinitionTombstoneTable,
-  EventJobFireReceiptTable,
-  EventJobFireTable,
-  EventJobTable,
-  EventOccurrenceTable,
-  type EventJobFireCausationEntry,
-} from "./event.sql"
+import { EventJobFireReceiptTable, EventJobFireTable, EventJobTable, EventOccurrenceTable } from "./event.sql"
 import { BusPublicationOutboxTable, BusPublicationOwnerTable } from "@/bus/bus.sql"
 import {
-  completedOneShotEventDefinitionIDsInTransaction,
-  currentEventDefinitionPageInTransaction,
   currentEventFireHeadForDefinitionInTransaction,
-  currentEventFireHeadForOccurrenceInTransaction,
   currentEventFireHeadPageInTransaction,
   nextEventFireQueuePositionsInTransaction,
   projectEventFireInTransaction,
   projectEventJobForFireInTransaction,
-  projectEventJobInTransaction,
   unresolvedEventProjectPageInTransaction,
-  type EventJobFireRow,
-  type EventJobRow,
 } from "./event-projection"
-import {
-  acquireControlLeaseInTransaction,
-  currentControlLeaseInTransaction,
-  releaseControlLeaseInTransaction,
-  renewControlLease,
-} from "@/engine/control-lease"
+import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Project } from "@/project/project"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
@@ -51,7 +32,6 @@ import {
   MissionExecutionWakeNotOpenedError,
   type MissionExecutionWakeAdmission,
 } from "@/mission/execution-closure"
-import { SchedulerEventWakeReason, schedulerEventWakeReasonJSONPath } from "@/protocol/scheduler-event-wake-reason"
 import {
   assertMissionSchedulerOccurrenceAdmission,
   MissionSchedulerOccurrenceClosedError,
@@ -59,52 +39,23 @@ import {
   type MissionSchedulerOccurrenceDisposition,
 } from "@/protocol/delivery"
 import { schedulerMissionReservationInTransaction } from "./mission-reservation"
-import {
-  assertScheduledToolOccurrenceInTransaction,
-  scheduledToolOccurrenceConflict,
-  type ScheduledToolOccurrence,
-} from "./tool-occurrence"
 import { FifoPermitPool } from "@/util/queue"
 import { globalExecutionCapacity } from "@/runtime/execution-capacity"
 import { assertSchedulerProjectOwner, schedulerProjectDisposition } from "./project-owner"
 import { Filesystem } from "@/util/filesystem"
+import { type EventEnvelope, type EventJob, type EventJobFire, type FireCausation } from "./event-contracts"
+import * as definitions from "./event-definitions"
+import {
+  claimFire,
+  renewFireLease,
+  fenceEventWakeCommit,
+  assertEventProjectOwner,
+  deterministicEventWakeID,
+  findWakeMessageID,
+} from "./event-claims"
+import { resolveCausation } from "./event-causation"
 
-type Match = Record<string, string | number | boolean>
-type EventEnvelope = Bus.Envelope
-type EventJob = EventJobRow
-type ScheduleToolCausation = { occurrence: ScheduledToolOccurrence; inputDigest: string }
-type EventJobFire = EventJobFireRow
-
-export type EventJobView = {
-  id: string
-  name: string
-  eventType: string
-  match: Match
-  prompt: string
-  enabled: boolean
-  oneShot: boolean
-  cooldownMs: number
-  lastRun: number | null
-  lastEvent: string | null
-  failureCount: number
-  lastError: string | null
-}
-
-export type CreateEventJobInput = {
-  name: string
-  eventType: string
-  match?: Match
-  prompt: string
-  projectId: string
-  sessionId?: string
-  oneShot?: boolean
-  cooldownMs?: number
-}
-
-type FireCausation = {
-  parentFireID?: string
-  ancestry: EventJobFireCausationEntry[]
-}
+export type { CreateEventJobInput, EventJobView } from "./event-contracts"
 
 type EventWakeExecutor = (input: {
   fire: EventJobFire
@@ -127,7 +78,6 @@ type AfterEventFireClaimHook = (input: {
 
 export namespace EventService {
   const log = Log.create({ service: "event-service" })
-  const FIRE_LEASE_MS = 30_000
   /**
    * A recovery timer floor. A row whose retry time has already passed while a
    * lease is still live would otherwise re-enter claim every millisecond until
@@ -162,42 +112,6 @@ export namespace EventService {
   let createFireFailuresForTest = 0
   let beforeProcessRollbackRecoveryForTest: (() => void | Promise<void>) | undefined
   let processSettlementGate: { token: symbol; projectIDs: Set<string> } | undefined
-
-  function latestEventDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
-    const row = db
-      .select()
-      .from(EventJobTable)
-      .where(eq(EventJobTable.definition_id, definitionID))
-      .orderBy(sql`${EventJobTable.revision} DESC`, sql`${EventJobTable.id} DESC`)
-      .get()
-    const tombstone = db
-      .select()
-      .from(EventJobDefinitionTombstoneTable)
-      .where(eq(EventJobDefinitionTombstoneTable.definition_id, definitionID))
-      .orderBy(sql`${EventJobDefinitionTombstoneTable.revision} DESC`, sql`${EventJobDefinitionTombstoneTable.id} DESC`)
-      .get()
-    return row && (!tombstone || row.revision > tombstone.revision) ? row : undefined
-  }
-
-  function appendEventDefinitionTombstoneInTransaction(
-    db: Database.TxOrDb,
-    row: typeof EventJobTable.$inferSelect,
-    now: number,
-    causation?: ScheduleToolCausation,
-  ) {
-    db.insert(EventJobDefinitionTombstoneTable)
-      .values({
-        id: causation
-          ? Identifier.deterministic("event_job", `event-job-tombstone-v1\0${causation.occurrence.toolPartID}`)
-          : Identifier.ascending("event_job"),
-        definition_id: row.definition_id,
-        revision: row.revision + 1,
-        tool_part_id: causation?.occurrence.toolPartID,
-        tool_input_digest: causation?.inputDigest,
-        time_created: now,
-      })
-      .run()
-  }
 
   const state = createInstanceState(
     () => ({
@@ -256,7 +170,7 @@ export namespace EventService {
         await accept(event)
       },
       { durableID: "scheduler.event-service", effect: "idempotent_by_occurrence",
-        requiresProjection: event => Database.use(db => !matchingDefinitions(db, event).next().done) },
+        requiresProjection: event => Database.use(db => !definitions.matchingDefinitions(db, event).next().done) },
     )
     s.runtimeReopen = RuntimeExecutionSettlement.onAdmissionReopened("scheduler_event_fire", () => {
       runRecoveryOperation(s, recoverProjectFires)
@@ -352,194 +266,13 @@ export namespace EventService {
     }
   }
 
-  export function list(projectID: string): EventJobView[] {
-    const rows = Database.use((db) => {
-      const selected: Array<typeof EventJobTable.$inferSelect> = []
-      let afterDefinitionID: string | undefined
-      while (true) {
-        const page = currentEventDefinitionPageInTransaction(db, { projectID, afterDefinitionID })
-        selected.push(...page.rows)
-        if (!page.hasMore) break
-        afterDefinitionID = page.rows.at(-1)?.definition_id
-        if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
-      }
-      return selected
-    })
-    return rows
-      .map((row) => Database.use((db) => projectEventJobInTransaction(db, row, Date.now())))
-      .map((j) => ({
-        id: j.id,
-        name: j.name,
-        eventType: j.event_type,
-        match: j.match_json ?? {},
-        prompt: j.prompt,
-        enabled: j.enabled,
-        oneShot: j.one_shot,
-        cooldownMs: j.cooldown_ms,
-        lastRun: j.last_run,
-        lastEvent: j.last_event ?? null,
-        failureCount: j.failure_count,
-        lastError: j.last_error ?? null,
-      }))
-  }
-
-  async function assertSessionInProject(input: { sessionId?: string; projectId: string }) {
-    const sessionId = input.sessionId
-    if (!sessionId) return
-    await Session.assertLineageInProject({ sessionID: sessionId, projectID: input.projectId })
-  }
-
-  export function definitionReceiptInTransaction(row: typeof EventJobTable.$inferSelect) {
-    return {
-      id: row.definition_id,
-      name: row.name,
-      eventType: row.event_type,
-      oneShot: row.one_shot,
-      cooldownMs: row.cooldown_ms,
-      match: row.match_json ?? {},
-    }
-  }
-
-  export function deletionReceiptInTransaction(
-    db: Database.TxOrDb,
-    tombstone: typeof EventJobDefinitionTombstoneTable.$inferSelect,
-  ) {
-    const definition = db
-      .select()
-      .from(EventJobTable)
-      .where(
-        and(
-          eq(EventJobTable.definition_id, tombstone.definition_id),
-          eq(EventJobTable.revision, tombstone.revision - 1),
-        ),
-      )
-      .get()
-    if (!definition) throw new Error(`Event tombstone ${tombstone.id} has no terminated definition`)
-    return { id: definition.definition_id, name: definition.name, projectID: definition.project_id }
-  }
-
-  export async function create(input: CreateEventJobInput): Promise<{ id: string; name: string; eventType: string }> {
-    const receipt = await createEventJob(input)
-    return { id: receipt.id, name: receipt.name, eventType: receipt.eventType }
-  }
-
-  export async function createFromTool(
-    input: CreateEventJobInput,
-    causation: ScheduleToolCausation,
-  ): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
-    return createEventJob(input, causation)
-  }
-
-  async function createEventJob(
-    input: CreateEventJobInput,
-    causation?: ScheduleToolCausation,
-  ): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
-    const id = causation
-      ? Identifier.deterministic("event_job", `event-job-definition-v1\0${causation.occurrence.toolPartID}`)
-      : Identifier.ascending("event_job")
-    const readAccepted = (db: Database.TxOrDb) => {
-      if (!causation) return
-      const existing = db
-        .select()
-        .from(EventJobTable)
-        .where(eq(EventJobTable.tool_part_id, causation.occurrence.toolPartID))
-        .get()
-      assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, existing ? "read" : "register")
-      if (existing && (existing.id !== id || existing.tool_input_digest !== causation.inputDigest)) {
-        throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event create input")
-      }
-      return existing
-    }
-    if (causation) {
-      const replay = Database.immediateTransaction(readAccepted)
-      if (replay) return definitionReceiptInTransaction(replay)
-    }
-    await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
-    const row = Database.immediateTransaction((db) => {
-      assertSchedulerProjectOwner(db, {
-        occurrenceID: id,
-        projectID: input.projectId,
-        generation: Instance.projectGeneration,
-      })
-      const accepted = readAccepted(db)
-      if (accepted) return accepted
-      db.insert(EventJobTable)
-        .values({
-          id,
-          definition_id: id,
-          revision: 1,
-          project_id: input.projectId,
-          session_id: input.sessionId,
-          name: input.name,
-          event_type: input.eventType,
-          match_json: input.match,
-          prompt: input.prompt,
-          enabled: true,
-          one_shot: input.oneShot ?? false,
-          cooldown_ms: input.cooldownMs ?? 0,
-          tool_part_id: causation?.occurrence.toolPartID,
-          tool_input_digest: causation?.inputDigest,
-        })
-        .run()
-      return db.select().from(EventJobTable).where(eq(EventJobTable.id, id)).get()!
-    })
-    return definitionReceiptInTransaction(row)
-  }
-
-  export function remove(id: string, projectID: string): boolean {
-    return removeEventJob(id, projectID)
-  }
-
-  export function removeFromTool(
-    id: string,
-    projectID: string,
-    causation: ScheduleToolCausation,
-  ): { id: string; name: string } | undefined {
-    return Database.immediateTransaction((db) => {
-      const replay = db
-        .select()
-        .from(EventJobDefinitionTombstoneTable)
-        .where(eq(EventJobDefinitionTombstoneTable.tool_part_id, causation.occurrence.toolPartID))
-        .get()
-      assertScheduledToolOccurrenceInTransaction(db, causation.occurrence, replay ? "read" : "register")
-      if (replay) {
-        if (replay.definition_id !== id || replay.tool_input_digest !== causation.inputDigest) {
-          throw scheduledToolOccurrenceConflict(causation.occurrence, "changed its Event cancel input")
-        }
-        const receipt = deletionReceiptInTransaction(db, replay)
-        if (receipt.projectID !== projectID) throw new Error(`Cancelled Event task ${id} lost its project identity`)
-        return { id: receipt.id, name: receipt.name }
-      }
-      const row = latestEventDefinitionInTransaction(db, id)
-      if (!row || row.project_id !== projectID) return undefined
-      appendEventDefinitionTombstoneInTransaction(db, row, Date.now(), causation)
-      return { id, name: row.name }
-    })
-  }
-
-  function removeEventJob(id: string, projectID: string): boolean {
-    return Database.immediateTransaction((db) => {
-      assertSchedulerProjectOwner(db, { occurrenceID: id, projectID, generation: Instance.projectGeneration })
-      const row = latestEventDefinitionInTransaction(db, id)
-      if (!row || row.project_id !== projectID) return false
-      appendEventDefinitionTombstoneInTransaction(db, row, Date.now())
-      return true
-    })
-  }
-
-  function* matchingDefinitions(db: Database.TxOrDb, event: EventEnvelope) {
-    let afterDefinitionID: string | undefined
-    while (true) {
-      const page = currentEventDefinitionPageInTransaction(db, { projectID: Instance.project.id, afterDefinitionID })
-      const completed = completedOneShotEventDefinitionIDsInTransaction(db, page.rows)
-      const matches = page.rows.filter(job => job.enabled && !completed.has(job.definition_id)
-        && Wildcard.match(event.type, job.event_type) && ok(event, job.match_json ?? {}))
-      if (matches.length) yield matches
-      if (!page.hasMore) return
-      afterDefinitionID = page.rows.at(-1)?.definition_id
-      if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
-    }
-  }
+  export const list = definitions.list
+  export const definitionReceiptInTransaction = definitions.definitionReceiptInTransaction
+  export const deletionReceiptInTransaction = definitions.deletionReceiptInTransaction
+  export const create = definitions.create
+  export const createFromTool = definitions.createFromTool
+  export const remove = definitions.remove
+  export const removeFromTool = definitions.removeFromTool
 
   async function accept(event: EventEnvelope): Promise<void> {
     if (event.type === Bus.InstanceDisposed.type) return
@@ -607,7 +340,7 @@ export namespace EventService {
       if (outbox) db.insert(EventOccurrenceTable).values(occurrence).run()
       const accepted: EventJobFire[] = []
       let causation: FireCausation | undefined
-      for (const jobs of matchingDefinitions(db, event)) {
+      for (const jobs of definitions.matchingDefinitions(db, event)) {
         if (!outbox && accepted.length === 0) db.insert(EventOccurrenceTable).values(occurrence).run()
         causation ??= resolveCausation(event)
         accepted.push(...createFires({ jobs, occurrenceID: event.occurrenceID, causation, now }))
@@ -691,70 +424,6 @@ export namespace EventService {
         return projectEventFireInTransaction(db, existing, input.now)
       })
     })
-  }
-
-  function resolveCausation(event: EventEnvelope): FireCausation {
-    if (event.causation?.source === "scheduler.event") {
-      const parent = requireParentFire(event.causation.occurrenceID)
-      return causationFromParent(parent)
-    }
-    const wakeReason = eventWakeReason(event)
-    if (wakeReason?.source === "scheduler.event") {
-      const parent = requireParentFire(wakeReason.fireID)
-      if (parent.event_job_id !== wakeReason.jobID) {
-        throw new Error(
-          `Event wake ${wakeReason.fireID} names job ${wakeReason.jobID}, expected ${parent.event_job_id}`,
-        )
-      }
-      return causationFromParent(parent)
-    }
-    if (event.type !== Session.Event.Created.type) return { ancestry: [] }
-    const sessionID = eventInfoID(event)
-    if (!sessionID) return { ancestry: [] }
-    const parent = Database.use((db) => {
-      const candidate = db
-        .select({ fire: EventJobFireTable })
-        .from(EventJobFireTable)
-        .innerJoin(EventJobTable, eq(EventJobTable.id, EventJobFireTable.event_job_revision_id))
-        .where(
-          and(eq(EventJobFireTable.created_session_id, sessionID), eq(EventJobTable.project_id, Instance.project.id)),
-        )
-        .orderBy(desc(EventJobFireTable.time_created), desc(EventJobFireTable.id))
-        .get()
-      return candidate ? projectEventFireInTransaction(db, candidate.fire, Date.now()) : undefined
-    })
-    return parent ? causationFromParent(parent) : { ancestry: [] }
-  }
-
-  function eventWakeReason(event: EventEnvelope): SchedulerEventWakeReason | undefined {
-    const properties = objectRecord(event.properties)
-    const info = objectRecord(properties?.info)
-    const extra = objectRecord(info?.extra)
-    const parsed = SchedulerEventWakeReason.safeParse(extra?.wake_reason)
-    return parsed.success ? parsed.data : undefined
-  }
-
-  function eventInfoID(event: EventEnvelope): string | undefined {
-    const properties = objectRecord(event.properties)
-    const info = objectRecord(properties?.info)
-    return typeof info?.id === "string" ? info.id : undefined
-  }
-
-  function requireParentFire(fireID: string): EventJobFire {
-    const parent = Database.use((db) => {
-      const row = db.select().from(EventJobFireTable).where(eq(EventJobFireTable.id, fireID)).get()
-      return row ? projectEventFireInTransaction(db, row, Date.now()) : undefined
-    })
-    if (!parent || parent.project_id !== Instance.project.id)
-      throw new Error(`Event wake ${fireID} has no durable Event Job fire authority`)
-    return parent
-  }
-
-  function causationFromParent(parent: EventJobFire): FireCausation {
-    return {
-      parentFireID: parent.id,
-      ancestry: [...parent.causation_ancestry, { fireID: parent.id, jobID: parent.event_job_id }],
-    }
   }
 
   function recoverProjectFires(): void {
@@ -1034,7 +703,7 @@ export namespace EventService {
         settleDisposition(claimed, s.ownerID, "job_disabled", "Event Job is no longer enabled")
         return
       }
-      if (!ready(job, Date.now())) {
+      if (!definitions.ready(job, Date.now())) {
         settleDisposition(claimed, s.ownerID, "cooldown", "Event Job cooldown has not elapsed")
         return
       }
@@ -1097,47 +766,6 @@ export namespace EventService {
       // deferred or lost claim still rides the current owner's lease.
       scheduleLeaseRecovery(claimed.id)
     }
-  }
-
-  /**
-   * Take the fire owner for the exact fire that is still at the head of its
-   * job's queue.
-   *
-   * Head-of-queue validation and lease acquisition share one write
-   * transaction. Split apart, another process can settle or supersede the fire
-   * between the two, and this claim then holds a lease over a fire it never
-   * validated.
-   */
-  function claimFire(fireID: string, ownerID: string): EventJobFire | undefined {
-    const now = Date.now()
-    return Database.immediateTransaction((db) => {
-      const candidate = db
-        .select({ fire: EventJobFireTable, projectID: EventJobTable.project_id })
-        .from(EventJobFireTable)
-        .innerJoin(EventJobTable, eq(EventJobTable.id, EventJobFireTable.event_job_revision_id))
-        .where(eq(EventJobFireTable.id, fireID))
-        .get()
-      if (!candidate) return undefined
-      const head = currentEventFireHeadForOccurrenceInTransaction(db, {
-        projectID: candidate.projectID,
-        fireID,
-        now,
-      })
-      if (!head || head.status !== "pending") return undefined
-      const acquired = acquireControlLeaseInTransaction(db, {
-        target: "event_fire",
-        targetID: fireID,
-        ownerOccurrenceID: ownerID,
-        now,
-        leaseMilliseconds: FIRE_LEASE_MS,
-      })
-      if (!acquired.acquired) return undefined
-      // Re-project inside the same transaction. `attempt` and `time_started`
-      // are derived from the lease rows, so a projection taken before the
-      // acquire under-counts this very attempt — and `attempt` is the retry
-      // backoff exponent.
-      return projectEventFireInTransaction(db, candidate.fire, now)
-    })
   }
 
   function scheduleLeaseRecovery(fireID: string): void {
@@ -1241,20 +869,6 @@ export namespace EventService {
       })
       .finally(() => s.recoveryOperations.delete(operation))
     s.recoveryOperations.add(operation)
-  }
-
-  function renewFireLease(fireID: string, ownerID: string): boolean {
-    const now = Date.now()
-    const lease = Database.use((db) => currentControlLeaseInTransaction(db, "event_fire", fireID))
-    if (!lease || lease.owner_occurrence_id !== ownerID || lease.expires_at <= now) return false
-    renewControlLease({
-      target: "event_fire",
-      targetID: fireID,
-      leaseID: lease.id,
-      ownerOccurrenceID: ownerID,
-      leaseMilliseconds: FIRE_LEASE_MS,
-    })
-    return true
   }
 
   function createEventFireLeaseFence(
@@ -1392,57 +1006,6 @@ export namespace EventService {
       throw new Error(`Event fire ${input.fire.id} wake returned outside its deterministic Message identity`)
     }
     return { sessionID, messageID: persistedMessageID }
-  }
-
-  function fenceEventWakeCommit(input: { fireID: string; ownerID: string; sessionID: string }): void {
-    const committedAt = Date.now()
-    const authority = Database.use((db) => {
-      const row = db.select().from(EventJobFireTable).where(eq(EventJobFireTable.id, input.fireID)).get()
-      const fire = row ? projectEventFireInTransaction(db, row, committedAt) : undefined
-      if (fire) assertEventProjectOwner(db, fire)
-      return fire
-    })
-    if (
-      authority?.status !== "running" ||
-      authority.owner_id !== input.ownerID ||
-      authority.lease_until <= committedAt ||
-      authority.target_session_id !== input.sessionID
-    ) {
-      throw new Error(`Event fire ${input.fireID} lost its lease before wake Message commit`)
-    }
-  }
-
-  function assertEventProjectOwner(db: Database.TxOrDb, fire: EventJobFire, requireInstance = true): void {
-    assertSchedulerProjectOwner(
-      db,
-      { occurrenceID: fire.id, projectID: fire.project_id, generation: fire.project_generation },
-      requireInstance,
-    )
-  }
-
-  function deterministicEventWakeID(prefix: "msg" | "prt", fireID: string): string {
-    const digest = createHash("sha256").update(fireID).digest("hex")
-    return `${prefix}_event_${digest.slice(0, 32)}`
-  }
-
-  function findWakeMessageID(fire: Pick<EventJobFire, "id" | "target_session_id">): string | undefined {
-    const rows = Database.use((db) =>
-      db
-        .select({ id: MessageTable.id })
-        .from(MessageTable)
-        .where(
-          and(
-            eq(MessageTable.session_id, fire.target_session_id),
-            sql`json_extract(${MessageTable.data}, ${schedulerEventWakeReasonJSONPath("source")}) = 'scheduler.event'`,
-            sql`json_extract(${MessageTable.data}, ${schedulerEventWakeReasonJSONPath("fireID")}) = ${fire.id}`,
-          ),
-        )
-        .orderBy(MessageTable.time_created, MessageTable.id)
-        .limit(2)
-        .all(),
-    )
-    if (rows.length > 1) throw new Error(`Event fire ${fire.id} has ${rows.length} persisted wake Messages`)
-    return rows[0]?.id
   }
 
   function settleSuccess(
@@ -1606,33 +1169,6 @@ export namespace EventService {
       return true
     })
     if (settled) scheduleLeaseRecovery(fire.id)
-  }
-
-  function ready(job: EventJob, now: number) {
-    if (job.last_run === null) return true
-    return now - job.last_run >= job.cooldown_ms
-  }
-
-  function ok(event: EventEnvelope, match: Match) {
-    for (const [key, value] of Object.entries(match)) {
-      const got = pick({ type: event.type, properties: event.properties }, key)
-      if (got !== value) return false
-    }
-    return true
-  }
-
-  function pick(input: unknown, key: string): unknown {
-    const parts = key.split(".").filter(Boolean)
-    let current: unknown = input
-    for (const part of parts) {
-      if (!current || typeof current !== "object") return undefined
-      current = (current as Record<string, unknown>)[part]
-    }
-    return current
-  }
-
-  function objectRecord(value: unknown): Record<string, unknown> | undefined {
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
   }
 
   function throwIfAborted(signal: AbortSignal): void {

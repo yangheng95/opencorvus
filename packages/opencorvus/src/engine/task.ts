@@ -68,10 +68,6 @@ export function setEngineTaskPinned(db: Database.TxOrDb, input: { taskID: string
     .run()
 }
 
-export function deleteEngineTask(db: Database.TxOrDb, input: { taskID: string }): void {
-  db.delete(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).run()
-}
-
 export function deleteEngineTasksForProjectSessions(
   db: Database.TxOrDb,
   input: { projectID: string; sessionIDs: string[] },

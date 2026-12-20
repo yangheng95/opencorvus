@@ -13,12 +13,21 @@ function candidate(version: string): string {
       version,
       notes: "Signed desktop update",
       pub_date: "2026-08-29T00:00:00.000Z",
-      platforms: {
-        "linux-x86_64": {
-          url: `https://github.com/${repository}/releases/download/v${version}/OpenCorvus_${version}_amd64.AppImage`,
-          signature: "trusted-signature",
-        },
-      },
+      platforms: Object.fromEntries(
+        Object.entries({
+          "linux-x86_64": "amd64.AppImage",
+          "linux-aarch64": "aarch64.AppImage",
+          "darwin-x86_64": "x64.app.tar.gz",
+          "darwin-aarch64": "aarch64.app.tar.gz",
+          "windows-x86_64": "x64-setup.exe",
+        }).map(([target, suffix]) => [
+          target,
+          {
+            url: `https://github.com/${repository}/releases/download/v${version}/OpenCorvus_${version}_${suffix}`,
+            signature: "trusted-signature",
+          },
+        ]),
+      ),
     },
     null,
     2,

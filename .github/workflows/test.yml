@@ -179,6 +179,17 @@ jobs:
         with:
           prepare_sdk: "true"
 
+      - name: Run non-UI release and package contract inventory
+        if: runner.os == 'Linux'
+        run: >-
+          bun test
+          ./script/verify-release-identity.test.ts
+          ./script/secret-scan.test.ts
+          ./script/package-native-binary.test.ts
+          ./packages/script/test/packaged-task.test.ts
+          ./packages/channel-config/test/native-docs.test.ts
+          ./script/stage-release-upload-assets.test.ts
+
       - name: Configure git identity
         run: |
           git config --global user.email "bot@opencorvus.ai"

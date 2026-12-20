@@ -2,7 +2,13 @@
 
 import fs from "node:fs/promises"
 import path from "node:path"
-import { cliArchiveNames, overlayReleaseAssetName, selectOverlayReleaseAssets } from "./release-asset-contract"
+import { DESKTOP_UPDATE_PLATFORMS } from "./desktop-update-manifest"
+import {
+  cliArchiveNames,
+  overlayBundlePatterns,
+  overlayReleaseAssetName,
+  selectOverlayReleaseAssets,
+} from "./release-asset-contract"
 
 function arg(name: string): string {
   const index = process.argv.indexOf(name)
@@ -10,10 +16,6 @@ function arg(name: string): string {
   if (!value) throw new Error(`missing required ${name}`)
   return value
 }
-
-const sourceRoot = path.resolve(arg("--source"))
-const outRoot = path.resolve(arg("--out"))
-const releaseVersion = arg("--version").replace(/^v(?=\d)/, "")
 
 async function* walk(dir: string): AsyncGenerator<string> {
   const entries = await fs.readdir(dir, { withFileTypes: true })
@@ -27,13 +29,12 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
-function downloadedArtifactName(file: string): string {
+function downloadedArtifactName(sourceRoot: string, file: string): string {
   const relative = path.relative(sourceRoot, file).replace(/\\/g, "/")
   return relative.split("/", 1)[0] ?? ""
 }
 
-function stagedName(file: string): string | undefined {
-  const artifact = downloadedArtifactName(file)
+function stagedName(artifact: string, file: string, releaseVersion: string): string | undefined {
   const basename = path.basename(file)
   if (artifact.startsWith("overlay-")) {
     const platform = artifact.slice("overlay-".length)
@@ -46,35 +47,48 @@ function stagedName(file: string): string | undefined {
   throw new Error(`unexpected downloaded artifact directory for release upload: ${artifact}`)
 }
 
-await fs.mkdir(outRoot, { recursive: true })
-
-const staged: string[] = []
-const stagedByArtifact = new Map<string, string[]>()
-for await (const file of walk(sourceRoot)) {
-  const artifact = downloadedArtifactName(file)
-  const asset = stagedName(file)
-  if (!asset) continue
-  const target = path.join(outRoot, asset)
-  try {
-    await fs.lstat(target)
-    throw new Error(`Duplicate release asset name after staging: ${asset}`)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+/** Drafts keep every recognized asset. Only publication requires complete rows. */
+export async function stageReleaseUploadAssets(sourceRoot: string, outRoot: string, version: string) {
+  const staged = new Map<string, string>()
+  for await (const file of walk(sourceRoot)) {
+    const asset = stagedName(downloadedArtifactName(sourceRoot, file), file, version)
+    if (!asset) continue
+    if (staged.has(asset)) throw new Error(`Duplicate release asset name after staging: ${asset}`)
+    staged.set(asset, file)
   }
-  await fs.copyFile(file, target)
-  staged.push(asset)
-  stagedByArtifact.set(artifact, [...(stagedByArtifact.get(artifact) ?? []), asset])
+  if (!staged.size) throw new Error(`No release upload assets staged from ${sourceRoot}`)
+
+  await fs.mkdir(outRoot, { recursive: true })
+  for (const [asset, file] of staged) {
+    const target = path.join(outRoot, asset)
+    // A retry may replace an earlier copy, but never follow a link outside staging.
+    const existing = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error
+    })
+    if (existing && !existing.isFile()) throw new Error(`Invalid release asset target: ${asset}`)
+    await fs.copyFile(file, target)
+  }
+  return [...staged.keys()].sort()
 }
 
-if (staged.length === 0) throw new Error(`No release upload assets staged from ${sourceRoot}`)
-for (const [artifact, assets] of stagedByArtifact) {
-  if (artifact.startsWith("overlay-")) {
-    const platform = artifact.slice("overlay-".length)
-    selectOverlayReleaseAssets(platform, releaseVersion, assets, `downloaded artifact ${artifact}`)
-    continue
+export async function verifyCompleteReleaseAssets(directory: string, version: string) {
+  const files = (await fs.readdir(directory, { withFileTypes: true })).filter((entry) => entry.isFile())
+  const names = files.map((entry) => entry.name)
+  for (const platform of DESKTOP_UPDATE_PLATFORMS) {
+    const missing = cliArchiveNames(platform).filter((name) => !names.includes(name))
+    if (missing.length) throw new Error(`Missing CLI release archives for ${platform}: ${missing.join(", ")}`)
+    const patterns = overlayBundlePatterns(platform, version)
+    const assets = names.filter((name) => patterns.some(({ pattern }) => pattern.test(name.replace(/\.sig$/, ""))))
+    selectOverlayReleaseAssets(platform, version, assets, directory)
   }
-  const platform = artifact.slice("cli-".length)
-  const missing = cliArchiveNames(platform).filter((asset) => !assets.includes(asset))
-  if (missing.length > 0) throw new Error(`Missing CLI release archives in ${artifact}: ${missing.join(", ")}`)
 }
-for (const asset of staged.sort()) console.log(asset)
+
+if (import.meta.main) {
+  const version = arg("--version").replace(/^v(?=\d)/, "")
+  if (process.argv.includes("--verify-complete")) {
+    await verifyCompleteReleaseAssets(path.resolve(arg("--verify-complete")), version)
+  } else {
+    const staged = await stageReleaseUploadAssets(path.resolve(arg("--source")), path.resolve(arg("--out")), version)
+    for (const asset of staged) console.log(asset)
+  }
+}

@@ -5,6 +5,7 @@ import { toolProgressSuperseded } from "@/session/tool-part-facts"
 import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Global } from "@/global"
+import { generateOpenApi } from "../openapi"
 import { HttpQueryBoolean } from "../query-schema"
 import { Vcs } from "@/project/vcs"
 import { streamCommitMessage } from "@/project/vcs-commit-message"
@@ -168,8 +169,7 @@ export function AppRoutes() {
   return new Hono()
     .onError(serverErrorResponse)
     .get("/doc", async (c) => {
-      const { Server } = await import("../server")
-      return c.json(await Server.openapi())
+      return c.json(await generateOpenApi({ AppRoutes, resetAppRouteFactoriesForOpenApi }))
     })
     .route("/project", ProjectRoutes())
     .route("/terminal", TerminalRoutes())

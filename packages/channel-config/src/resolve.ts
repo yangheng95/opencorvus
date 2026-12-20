@@ -1,0 +1,92 @@
+import z from "zod"
+import { type ChannelName } from "./channel-contracts"
+import { ChannelCatalog } from "./catalog"
+
+export function channelInfo(id: ChannelName) {
+  const result = ChannelCatalog.find((item) => item.id === id)
+  if (!result) throw new Error(`Unknown channel: ${id}`)
+  return result
+}
+
+export function channelRequiredFields(id: ChannelName) {
+  return channelInfo(id).fields.filter((field) => field.required && field.env)
+}
+
+export function buildChannelSchema(id: ChannelName, ref: string) {
+  const shape = Object.fromEntries(
+    channelInfo(id).fields.map((field) => [
+      field.key,
+      field.type === "boolean"
+        ? z.boolean().optional().describe(field.description)
+        : z.string().optional().describe(field.description),
+    ]),
+  ) as Record<string, z.ZodTypeAny>
+  return z.object(shape).strict().meta({ ref })
+}
+
+function text(...values: Array<unknown>) {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim()
+  }
+  return undefined
+}
+
+export function resolveChannel(
+  id: ChannelName,
+  raw: Record<string, unknown> | undefined,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const info = channelInfo(id)
+  const values = info.fields.reduce<Record<string, string | undefined>>((acc, field) => {
+    if (!field.env) return acc
+    const configured = raw?.[field.key]
+    // A supplied port, including blank input, must reach adapter validation.
+    if (field.key === "webhookPort") {
+      acc[field.key] = configured === undefined ? env[field.env] : String(configured)
+      return acc
+    }
+    acc[field.key] =
+      field.type === "boolean" && typeof configured === "boolean"
+        ? String(configured)
+        : text(configured, env[field.env])
+    return acc
+  }, {})
+  return {
+    enabled: raw?.enabled !== false,
+    values,
+  }
+}
+
+export function channelState(
+  id: ChannelName,
+  raw: Record<string, unknown> | undefined,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const info = channelInfo(id)
+  const resolved = resolveChannel(id, raw, env)
+  const required = info.fields.filter((field) => field.required).map((field) => resolved.values[field.key])
+  const configured = required.length > 0 && required.every(Boolean)
+  const partial = Object.values(resolved.values).some(Boolean)
+  const status = !resolved.enabled ? "disabled" : configured ? "configured" : partial ? "partial" : "missing"
+  return {
+    ...resolved,
+    status,
+  }
+}
+
+export function channelEnv(
+  id: ChannelName,
+  raw: Record<string, unknown> | undefined,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const info = channelInfo(id)
+  const resolved = channelState(id, raw, env)
+  if (!resolved.enabled || resolved.status !== "configured") return
+  return info.fields.reduce<Record<string, string>>((acc, field) => {
+    if (!field.env) return acc
+    const value = resolved.values[field.key]
+    if (value === undefined) return acc
+    acc[field.env] = value
+    return acc
+  }, {})
+}

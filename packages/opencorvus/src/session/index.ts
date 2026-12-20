@@ -10,12 +10,9 @@ import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { type LanguageModelUsage, type ProviderMetadata } from "ai"
 import { Config } from "../config/config"
-import { Flag } from "../flag/flag"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
-
-import { Database, NotFoundError, eq, and, asc, gte, isNull, desc, like, inArray, or, sql } from "../storage/db"
-import type { SQL } from "../storage/db"
+import { Database, NotFoundError, eq, and, asc, desc, inArray, or, sql } from "../storage/db"
 import {
   SessionTable,
   MessageTable,
@@ -28,13 +25,10 @@ import {
   SessionEventTable,
   TodoTable,
   TodoSnapshotTable,
-  SESSION_KINDS,
   type PartData,
   type SessionKind,
 } from "./session.sql"
-import { ProjectTable, belongsToRegisteredProject } from "../project/project.sql"
 import { Project } from "../project/project"
-import { sessionDirectoryFilterCondition } from "./directory-filter"
 import { Log } from "../util/log"
 import { Message } from "./message"
 import { MessageCopyEvidence } from "./copy-evidence"
@@ -47,7 +41,7 @@ import {
   settleMcpAppsInTransaction,
 } from "@/interactive-artifact/persist"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
-import { settleCompletedReply,assistantAcceptsInputSql, isSettledReplyToUserMessage } from "./completed-reply"
+import { settleCompletedReply, assistantAcceptsInputSql } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import {
   REPEAT_CALL_GUARD_METADATA_KEY,
@@ -70,7 +64,6 @@ import path from "path"
 import { fn } from "@opencorvus-ai/util/fn"
 import { FileDiff as SnapshotFileDiff } from "@/snapshot/types"
 import { Filesystem } from "@/util/filesystem"
-
 import type { Provider } from "@/provider/provider"
 import { CapabilityRules } from "@/capability/rules"
 import { iife } from "@/util/iife"
@@ -104,7 +97,6 @@ import {
   assembleToolPart,
   equivalentToolOutcome,
   insertCopiedProgress,
-  isToolRequestPartData,
   safeToolProgress,
   reconcileToolRequestFact,
   projectToolPartInTransaction,
@@ -143,6 +135,10 @@ import {
   resolveSessionCacheAffinityKey,
   sessionForkLineage,
 } from "./fork-lineage"
+import { selectSettledHistory, historyThrough } from "./session-history-selection"
+import * as model from "./session-model"
+import * as relocation from "./session-relocation"
+import * as queries from "./session-queries"
 
 export namespace Session {
   const log = Log.create({ service: "session" })
@@ -160,289 +156,27 @@ export namespace Session {
     ).test(title)
   }
 
-  type SessionRow = typeof SessionTable.$inferSelect
-
   export const deletedInTransaction = sessionDeletedInTransaction
 
-  export function fromRow(row: SessionRow): Info {
-    const summary =
-      row.summary_additions !== null || row.summary_deletions !== null || row.summary_files !== null
-        ? {
-            additions: row.summary_additions ?? 0,
-            deletions: row.summary_deletions ?? 0,
-            files: row.summary_files ?? 0,
-          }
-        : undefined
-    const share = row.share_url ? { url: row.share_url } : undefined
-    return {
-      id: row.id,
-      slug: row.slug,
-      projectID: row.project_id,
-      directory: row.directory,
-      parentID: row.parent_id ?? undefined,
-      title: row.title,
-      version: row.version,
-      kind: row.kind,
-      metadata: row.metadata ?? undefined,
-      summary,
-      share,
-      permission: row.permission ?? undefined,
-      time: {
-        created: row.time_created,
-        updated: row.time_updated,
-        archived: row.time_archived ?? undefined,
-        pinned: row.time_pinned ?? undefined,
-      },
-    }
-  }
+  export const fromRow = model.fromRow
 
-  function relocatedDirectory(value: string, source: string, destination: string): string {
-    if (!Filesystem.contains(source, value)) return value
-    return path.join(destination, path.relative(source, value))
-  }
+  export const relocateProject = relocation.relocateProject
+  export type ProjectRelocationSnapshot = relocation.ProjectRelocationSnapshot
+  export const restoreProjectRelocation = relocation.restoreProjectRelocation
 
-  function relocatedMetadata(metadata: Record<string, unknown> | null, source: string, destination: string) {
-    if (!metadata) return metadata
-    const mission = metadata.mission
-    if (!mission || typeof mission !== "object" || Array.isArray(mission)) return metadata
-    const cwd = (mission as Record<string, unknown>).cwd
-    if (typeof cwd !== "string" || !Filesystem.contains(source, cwd)) return metadata
-    return {
-      ...metadata,
-      mission: {
-        ...(mission as Record<string, unknown>),
-        cwd: relocatedDirectory(cwd, source, destination),
-      },
-    }
-  }
-
-  export function relocateProject(
-    input: {
-      projectID: string
-      sourceDirectory: string
-      destinationDirectory: string
-    },
-    db: Database.TxOrDb,
-  ) {
-    const rows = db.select().from(SessionTable).where(eq(SessionTable.project_id, input.projectID)).all()
-    const updatedAt = Date.now()
-    for (const row of rows) {
-      assertSessionDeletionAdmissionInTransaction(db, row.id)
-      db.update(SessionTable)
-        .set({
-          directory: relocatedDirectory(row.directory, input.sourceDirectory, input.destinationDirectory),
-          metadata: relocatedMetadata(row.metadata, input.sourceDirectory, input.destinationDirectory),
-          time_updated: updatedAt,
-        })
-        .where(eq(SessionTable.id, row.id))
-        .run()
-    }
-  }
-
-  export type ProjectRelocationSnapshot = Array<{
-    id: string
-    directory: string
-    metadata: Record<string, unknown> | null
-    timeUpdated: number
-  }>
-
-  /** Restore exactly the session fields changed by Project relocation. The
-   * current rows must still be the deterministic forward projection, so this
-   * rollback never overwrites a concurrent session mutation. */
-  export function restoreProjectRelocation(
-    input: {
-      projectID: string
-      sourceDirectory: string
-      destinationDirectory: string
-      snapshot: ProjectRelocationSnapshot
-    },
-    db: Database.TxOrDb,
-  ): void {
-    const current = db
-      .select({
-        id: SessionTable.id,
-        directory: SessionTable.directory,
-        metadata: SessionTable.metadata,
-      })
-      .from(SessionTable)
-      .where(eq(SessionTable.project_id, input.projectID))
-      .all()
-    if (current.length !== input.snapshot.length) {
-      throw new Error(`Project session rollback fence rejected ${input.projectID}: session set changed`)
-    }
-    const byID = new Map(current.map((row) => [row.id, row]))
-    for (const before of input.snapshot) {
-      const row = byID.get(before.id)
-      const expectedDirectory = relocatedDirectory(before.directory, input.sourceDirectory, input.destinationDirectory)
-      const expectedMetadata = relocatedMetadata(before.metadata, input.sourceDirectory, input.destinationDirectory)
-      if (
-        !row ||
-        !Project.samePath(row.directory, expectedDirectory) ||
-        !isDeepStrictEqual(row.metadata, expectedMetadata)
-      ) {
-        throw new Error(`Project session rollback fence rejected ${input.projectID}: session ${before.id} changed`)
-      }
-    }
-    for (const before of input.snapshot) {
-      assertSessionDeletionAdmissionInTransaction(db, before.id)
-      db.update(SessionTable)
-        .set({ directory: before.directory, metadata: before.metadata, time_updated: before.timeUpdated })
-        .where(and(eq(SessionTable.id, before.id), eq(SessionTable.project_id, input.projectID)))
-        .run()
-    }
-  }
-
-  export function toRow(info: Info) {
-    return {
-      id: info.id,
-      project_id: info.projectID,
-      parent_id: info.parentID,
-      slug: info.slug,
-      directory: info.directory,
-      title: info.title,
-      version: info.version,
-      kind: info.kind,
-      metadata: info.metadata ?? null,
-      share_url: info.share?.url,
-      summary_additions: info.summary?.additions,
-      summary_deletions: info.summary?.deletions,
-      summary_files: info.summary?.files,
-      permission: info.permission,
-      time_created: info.time.created,
-      time_updated: info.time.updated,
-      time_archived: info.time.archived,
-      time_pinned: info.time.pinned,
-    }
-  }
+  export const toRow = model.toRow
 
   export const ForkLineage = SessionForkLineage
   export type ForkLineage = SessionForkLineage
   export const forkLineage = sessionForkLineage
   export const cacheAffinityKey = resolveSessionCacheAffinityKey
 
-  function closeSettledHelperDependencies(
-    msgs: readonly Message.WithParts[],
-    selectedIDs: Set<string>,
-  ): Message.WithParts[] {
-    // A checkpoint can be created after the owner Message that later completes.
-    // Keep its original representation only when all local dependencies are already completed history.
-    for (const message of msgs) {
-      if (
-        selectedIDs.has(message.info.id) ||
-        message.info.role !== "assistant" ||
-        !HelperAgentRegistry.isID(message.info.agent) ||
-        message.info.time.completed === undefined
-      )
-        continue
-      const markers = message.parts.filter((part): part is Message.CompactionPart => part.type === "compaction")
-      const settled =
-        message.info.summary === true
-          ? CompactionHandoff.isValidSummaryMessage(message.info) && markers.length > 0
-          : isSettledReplyToUserMessage(message, message.info.parentID)
-      if (!settled) continue
-      const dependencies = [
-        message.info.parentID,
-        ...Message.acceptedInputMessageIDs(message.info),
-        ...markers.flatMap((marker) =>
-          [
-            marker.anchor_id,
-            marker.tail_start_id,
-            ...(marker.covered_parts ?? []).map((entry) => entry.messageID),
-          ].filter((id): id is string => id !== undefined),
-        ),
-      ]
-      if (dependencies.every((id) => selectedIDs.has(id))) selectedIDs.add(message.info.id)
-    }
-    return msgs.filter((message) => selectedIDs.has(message.info.id))
-  }
-
-  function selectSettledHistory(msgs: readonly Message.WithParts[]): Message.WithParts[] {
-    // A live turn may contain unresolved Tool calls. Fork only through a
-    // completed assistant response, keeping whole real turns as context.
-    const lastComplete = msgs.findLastIndex(
-      (message) =>
-        message.info.role === "assistant" &&
-        !HelperAgentRegistry.isID(message.info.agent) &&
-        isSettledReplyToUserMessage(message, message.info.parentID),
-    )
-    return historyThrough(msgs, lastComplete)
-  }
-
-  function historyThrough(msgs: readonly Message.WithParts[], end: number) {
-    const acceptedInputs = new Set(
-      msgs.slice(0, end + 1).flatMap((msg) =>
-        msg.info.role === "assistant" ? Message.acceptedInputMessageIDs(msg.info) : [],
-      ),
-    )
-    // A steering input can be created after the assistant Message starts
-    // and still belong to its completed reply. Preserve that exact accepted
-    // batch, rather than cutting it off at the assistant's creation order.
-    const completedHistory = msgs.filter(
-      (msg, index) => index <= end || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
-    )
-    return closeSettledHelperDependencies(
-      msgs,
-      new Set(completedHistory.map((message) => message.info.id)),
-    )
-  }
-
-  export const Info = z
-    .object({
-      id: Identifier.schema("session"),
-      slug: z.string(),
-      projectID: z.string(),
-      directory: z.string(),
-      parentID: Identifier.schema("session").optional(),
-      summary: z
-        .object({
-          additions: z.number(),
-          deletions: z.number(),
-          files: z.number(),
-        })
-        .optional(),
-      share: z
-        .object({
-          url: z.string(),
-        })
-        .optional(),
-      title: z.string(),
-      version: z.string(),
-      /** Session's role/purpose, fixed at creation. Authoritative source of
-       *  "what is this session for"; UI channel routing reads this column
-       *  directly. See SessionKind in session.sql.ts. */
-      kind: z.enum(SESSION_KINDS),
-      /** Free-form per-session state. */
-      metadata: z.record(z.string(), z.any()).optional(),
-      time: z.object({
-        created: z.number(),
-        updated: z.number(),
-        archived: z.number().optional(),
-        pinned: z.number().optional(),
-      }),
-      permission: CapabilityRules.Ruleset.optional(),
-    })
-    .meta({
-      ref: "Session",
-    })
-  export type Info = z.output<typeof Info>
-
-  export const ProjectInfo = z
-    .object({
-      id: z.string(),
-      name: z.string().optional(),
-      worktree: z.string(),
-    })
-    .meta({
-      ref: "ProjectSummary",
-    })
-  export type ProjectInfo = z.output<typeof ProjectInfo>
-
-  export const GlobalInfo = Info.extend({
-    project: ProjectInfo.nullable(),
-  }).meta({
-    ref: "GlobalSession",
-  })
-  export type GlobalInfo = z.output<typeof GlobalInfo>
+  export const Info = model.Info
+  export type Info = model.Info
+  export const ProjectInfo = model.ProjectInfo
+  export type ProjectInfo = model.ProjectInfo
+  export const GlobalInfo = model.GlobalInfo
+  export type GlobalInfo = model.GlobalInfo
 
   export const Event = {
     Created: BusEvent.define(
@@ -1776,180 +1510,12 @@ export namespace Session {
     },
   )
 
-  export function statusInProject(projectID: string): Record<string, SessionStatusLifecycle.Info> {
-    const statuses = SessionStatusLifecycle.list()
-    const ids = Object.keys(statuses)
-    if (ids.length === 0) return {}
-    const sessions = Database.use((db) =>
-      db.select({ id: SessionTable.id }).from(SessionTable)
-        .where(and(eq(SessionTable.project_id, projectID), inArray(SessionTable.id, ids), sessionNotDeletedSql(SessionTable.id)))
-        .all(),
-    )
-    return Object.fromEntries(sessions.map((session) => [session.id, statuses[session.id]!]))
-  }
-
-  /** Stable keyset walk. Updating an overlay changes time_updated but never the session ID. */
-  export function* rootSessionsByID() {
-    const projectID = Instance.project.id
-    let after: string | undefined
-    const pageSize = 256
-    for (;;) {
-      const rows = Database.transaction((db) =>
-        db
-          .select()
-          .from(SessionTable)
-          .where(
-            and(
-              eq(SessionTable.project_id, projectID),
-              isNull(SessionTable.parent_id),
-              sessionNotDeletedSql(SessionTable.id),
-              after === undefined ? undefined : sql`${SessionTable.id} > ${after}`,
-            ),
-          )
-          .orderBy(asc(SessionTable.id))
-          .limit(pageSize)
-          .all(),
-      )
-      for (const row of rows) yield fromRow(row)
-      if (rows.length < pageSize) return
-      after = rows.at(-1)!.id
-    }
-  }
-
-  export function* list(input?: {
-    directory?: string
-    roots?: boolean
-    start?: number
-    search?: string
-    limit?: number
-  }) {
-    const project = Instance.project
-    const conditions = [eq(SessionTable.project_id, project.id), sessionNotDeletedSql(SessionTable.id)]
-
-    if (input?.roots) {
-      conditions.push(isNull(SessionTable.parent_id))
-    }
-    if (input?.start) {
-      conditions.push(gte(SessionTable.time_updated, input.start))
-    }
-    if (input?.search) {
-      conditions.push(like(SessionTable.title, `%${input.search}%`))
-    }
-
-    const limit = input?.limit ?? 100
-
-    const rows = Database.transaction((db) =>
-      db
-        .select()
-        .from(SessionTable)
-        .where(and(...conditions, sessionDirectoryFilterCondition(db, input?.directory, project.id)))
-        .orderBy(desc(SessionTable.time_updated))
-        .limit(limit)
-        .all(),
-    )
-    for (const row of rows) {
-      yield fromRow(row)
-    }
-  }
-
-  export function* listGlobal(input?: {
-    directory?: string
-    roots?: boolean
-    start?: number
-    cursorUpdated?: number
-    cursorSessionID?: string
-    search?: string
-    limit?: number
-    archived?: boolean
-  }) {
-    const conditions: SQL[] = [
-      sessionNotDeletedSql(SessionTable.id),
-      belongsToRegisteredProject(SessionTable.project_id),
-    ]
-
-    if (input?.roots) {
-      conditions.push(isNull(SessionTable.parent_id))
-    }
-    if (input?.start) {
-      conditions.push(gte(SessionTable.time_updated, input.start))
-    }
-    if ((input?.cursorUpdated === undefined) !== (input?.cursorSessionID === undefined)) {
-      throw new Error("Session.listGlobal requires cursorUpdated and cursorSessionID together")
-    }
-    if (input?.cursorUpdated !== undefined && input.cursorSessionID) {
-      const cursorUpdated = input.cursorUpdated
-      const cursorSessionID = input.cursorSessionID
-      conditions.push(
-        or(
-          sql`${SessionTable.time_updated} < ${cursorUpdated}`,
-          sql`${SessionTable.time_updated} = ${cursorUpdated} AND ${SessionTable.id} < ${cursorSessionID}`,
-        )!,
-      )
-    }
-    if (input?.search) {
-      conditions.push(like(SessionTable.title, `%${input.search}%`))
-    }
-    if (!input?.archived) {
-      conditions.push(isNull(SessionTable.time_archived))
-    }
-
-    const limit = input?.limit ?? 100
-
-    const rows = Database.transaction((db) => {
-      const directoryCondition = sessionDirectoryFilterCondition(db, input?.directory)
-      if (directoryCondition) conditions.push(directoryCondition)
-      return db.select().from(SessionTable).where(and(...conditions))
-        .orderBy(desc(SessionTable.time_updated), desc(SessionTable.id)).limit(limit).all()
-    })
-
-    const ids = [...new Set(rows.map((row) => row.project_id))]
-    const projects = new Map<string, ProjectInfo>()
-
-    if (ids.length > 0) {
-      const items = Database.use((db) =>
-        db
-          .select({ id: ProjectTable.id, name: ProjectTable.name, worktree: ProjectTable.worktree })
-          .from(ProjectTable)
-          .where(inArray(ProjectTable.id, ids))
-          .all(),
-      )
-      for (const item of items) {
-        projects.set(item.id, {
-          id: item.id,
-          name: item.name ?? undefined,
-          worktree: item.worktree,
-        })
-      }
-    }
-
-    for (const row of rows) {
-      const project = projects.get(row.project_id) ?? null
-      yield { ...fromRow(row), project }
-    }
-  }
-
-  /** Task activation and side history must select the same retained conversation. */
-  export function latestOrchestrator(db: Database.TxOrDb, parentID: string) {
-    const row = db.select().from(SessionTable).where(and(
-      eq(SessionTable.project_id, Instance.project.id),
-      eq(SessionTable.parent_id, parentID),
-      eq(SessionTable.kind, "orchestrator"),
-      sessionNotDeletedSql(SessionTable.id),
-    )).orderBy(desc(SessionTable.time_created), desc(SessionTable.id)).limit(1).get()
-    return row && fromRow(row)
-  }
-
-  export const children = fn(Identifier.schema("session"), async (parentID) => {
-    const project = Instance.project
-    const rows = Database.use((db) =>
-      db
-        .select()
-        .from(SessionTable)
-        .where(and(eq(SessionTable.project_id, project.id), eq(SessionTable.parent_id, parentID), sessionNotDeletedSql(SessionTable.id)))
-        .all(),
-    )
-    return rows.map(fromRow)
-  })
+  export const statusInProject = queries.statusInProject
+  export const rootSessionsByID = queries.rootSessionsByID
+  export const list = queries.list
+  export const listGlobal = queries.listGlobal
+  export const latestOrchestrator = queries.latestOrchestrator
+  export const children = queries.children
 
   export const forks = fn(Identifier.schema("session"), async (sourceSessionID) => {
     const project = Instance.project
