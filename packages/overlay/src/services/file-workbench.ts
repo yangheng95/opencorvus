@@ -7,6 +7,8 @@ import type {
   FileCreateResponse,
   FileDeleteResponse,
   FileListResponse,
+  FileStatData,
+  FileStatResponse,
   FileMoveData,
   FileMoveResponse,
   FileUploadData,
@@ -1094,6 +1096,21 @@ export async function loadFileDirectory(path: string, scope: FileOperationScope,
   return apiJson<FileListResponse>(fileQueryPath("file", { path }, scope), { authority, signal })
 }
 
+export async function loadFileEntries(paths: string[], scope: FileOperationScope, signal: AbortSignal): Promise<FileNode[]> {
+  if (!paths.length) return []
+  return apiJson<FileStatResponse>(projectScopedPath("file/stat", scope.directory), {
+    authority: scope.authority, signal, method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths } satisfies FileStatData["body"]),
+  })
+}
+
+type FileSelection = Pick<FileNode, "path" | "entryKind" | "entryIdentity">
+
+function mutationSource(item: FileSelection) {
+  return { path: item.path, expectedEntryIdentity: item.entryIdentity, expectedEntryKind: item.entryKind }
+}
+
 export async function uploadDroppedFiles(
   targetDir: string,
   files: File[],
@@ -1134,7 +1151,9 @@ export async function createFileItem(input: FileCreateRequest, scope: FileOperat
   return result
 }
 
-export async function moveFileItem(path: string, newPath: string, scope: FileOperationScope): Promise<FileMoveResult> {
+export async function moveFileItem(item: FileSelection, newPath: string, scope: FileOperationScope): Promise<FileMoveResult> {
+  const source = mutationSource(item)
+  const { path } = source
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   let result: FileMoveResult
@@ -1168,7 +1187,7 @@ export async function moveFileItem(path: string, newPath: string, scope: FileOpe
       authority,
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, newPath } satisfies FileMoveData["body"]),
+      body: JSON.stringify({ ...source, newPath } satisfies FileMoveData["body"]),
     })
     admission?.commit()
     bumpFileWorkbenchRevision()
@@ -1192,7 +1211,9 @@ export async function copyFileItem(path: string, newPath: string, scope: FileOpe
   return result
 }
 
-export async function deleteFileItem(path: string, scope: FileOperationScope): Promise<FileDeleteResult> {
+export async function deleteFileItem(item: FileSelection, scope: FileOperationScope): Promise<FileDeleteResult> {
+  const source = mutationSource(item)
+  const { path } = source
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const admission = await admitFileMutation(
@@ -1208,7 +1229,7 @@ export async function deleteFileItem(path: string, scope: FileOperationScope): P
   )
   try {
     if (!admission) assertFileEditorAvailable()
-    const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", { path }, scope), {
+    const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", source, scope), {
       authority,
       method: "DELETE",
     })

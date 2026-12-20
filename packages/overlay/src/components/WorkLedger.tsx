@@ -35,6 +35,9 @@ import {
   workLedgerRenameLabel,
   workLedgerTaskCanStop,
   type WorkLedgerChatRow,
+  type ConversationStopTarget,
+  conversationStopTarget,
+  ownsConversationStop,
   type WorkLedgerCursor,
   type WorkLedgerItemRow,
   type WorkLedgerMissionRow,
@@ -146,7 +149,7 @@ export interface WorkLedgerProps {
   onStartMulticaImport: (directory: string) => void | Promise<void>
   onDeleteProject: NonNullable<ProjectLedgerGroupProps["onDeleteProject"]>
   onSelectProject: (directory: string) => void | Promise<void>
-  onStopChat: (row: WorkLedgerChatRow) => void | Promise<void>
+  onStopChat: (target: ConversationStopTarget) => void | Promise<void>
   onForkChat?: (row: WorkLedgerChatRow, isolation: SessionForkIsolation) => void | Promise<void>
   onRenameChat: (row: WorkLedgerChatRow, presentation?: WorkLedgerRenamePresentation) => void | Promise<void>
   onArchiveChat: (row: WorkLedgerChatRow) => void | Promise<void>
@@ -474,7 +477,7 @@ function WorkLedgerRowView(props: {
   onDownloadTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onRenameTask: WorkLedgerProps["onRenameTask"]
   onArchiveTask: (row: WorkLedgerTaskRow) => void | Promise<void>
-  onStopChat: (row: WorkLedgerChatRow) => void | Promise<void>
+  onStopChat: (target: ConversationStopTarget) => void | Promise<void>
   onForkChat?: WorkLedgerProps["onForkChat"]
   onRenameChat: WorkLedgerProps["onRenameChat"]
   onArchiveChat: (row: WorkLedgerChatRow) => void | Promise<void>
@@ -546,7 +549,7 @@ function WorkLedgerRowView(props: {
     const current = row()
     if (current.kind === "mission") return current.interruptible && !missionHasVisibleStoppableTask(current)
     if (current.kind === "task") return workLedgerTaskCanStop(current)
-    return !current.archived && (current.status === "active" || current.status === "idle")
+    return !!conversationStopTarget(current)
   }
   const canDownload = () => row().kind !== "chat" && !!row().directory
   const showDownloadActions = getHostTransport().kind !== "tauri"
@@ -633,12 +636,30 @@ function WorkLedgerRowView(props: {
     return t("work_ledger.kind.task")
   }
 
+  const chatStop = createMemo(() => {
+    const current = row()
+    return current.kind === "chat" ? conversationStopTarget(current) : undefined
+  }, undefined, {
+    equals: (previous, next) => previous === next || !!previous && !!next && ownsConversationStop(previous, row()),
+  })
+  const confirmationScope = createMemo(() => {
+    const target = chatStop()
+    if (!target) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    return { target, signal: controller.signal }
+  })
+
   async function confirmAndStopCurrentRow(): Promise<void> {
     const current = row()
     const authority = captureApiAuthority()
-    const background = current.kind === "chat" && current.status === "idle"
-    const ownsTarget = () => isApiAuthorityCurrent(authority) && row().id === current.id &&
-      row().kind === current.kind && row().directory === current.directory
+    const confirmationScopeAtOpen = confirmationScope()
+    const target = confirmationScopeAtOpen?.target
+    if (current.kind === "chat" && !target) return
+    const background = target?.stopKind === "background"
+    const { id, kind, directory } = current
+    const ownsTarget = () => isApiAuthorityCurrent(authority) && row().id === id &&
+      row().kind === kind && row().directory === directory && confirmationScopeAtOpen === confirmationScope()
     const description = t(background ? "coding_assistant.background_stop_confirm.message"
       : "work_ledger.stop_confirm.message", { title: current.title || current.id })
     const project = projectDisplayName({
@@ -647,6 +668,7 @@ function WorkLedgerRowView(props: {
     })
     const projectContext = [project, current.directory].filter(Boolean).join("\n")
     const confirmation = await showAppDialog({
+      signal: confirmationScopeAtOpen?.signal,
       title: background ? t("coding_assistant.background_stop_confirm.title")
         : t("work_ledger.stop_confirm.title", { kind: stopKindLabel(current) }),
       message: [description, projectContext].join("\n\n"),
@@ -663,7 +685,7 @@ function WorkLedgerRowView(props: {
     )
       return
     if (current.kind === "mission") return props.onAbortMission(current)
-    if (current.kind === "chat") return props.onStopChat(current)
+    if (current.kind === "chat") return props.onStopChat(target!)
     return props.onCancelTask(current)
   }
 
@@ -1057,7 +1079,7 @@ function WorkLedgerTaskChildRow(props: {
   onDownloadTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onRenameTask: WorkLedgerProps["onRenameTask"]
   onArchiveTask: (row: WorkLedgerTaskRow) => void | Promise<void>
-  onStopChat: (row: WorkLedgerChatRow) => void | Promise<void>
+  onStopChat: (target: ConversationStopTarget) => void | Promise<void>
   onForkChat?: WorkLedgerProps["onForkChat"]
   onRenameChat: WorkLedgerProps["onRenameChat"]
   onArchiveChat: (row: WorkLedgerChatRow) => void | Promise<void>

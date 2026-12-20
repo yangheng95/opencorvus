@@ -69,15 +69,6 @@ export type SessionTerminalReason = SessionTerminalStatus["reason"] | "coordinat
  *  generated Software Development Kit (SDK) type. */
 export type CardTerminalReason = SessionTerminalReason
 
-/** Synthetic "part" used by the renderer to emit a role separator between
- *  flattened messages. Carries the effective role and optional timestamp. */
-export interface BoundaryPart {
-  type: "boundary"
-  role: string
-  roleLabel: string
-  time?: number
-}
-
 /** Activity counts surfaced by collapsed bubble headers. Stored as a
  *  cached aggregate (`CardNode.subtreeCounts`) so the renderer reads
  *  `node.subtreeCounts` in O(1) instead of walking the subtree on every

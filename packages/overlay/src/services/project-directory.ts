@@ -38,11 +38,4 @@ export function restoreWorkspaceDirectory(): string {
   return directory
 }
 
-export function projectScopedPath(path: string, directory: string): string {
-  const cleanPath = path.replace(/^\/+/, "")
-  const cleanDirectory = directory.trim()
-  if (!cleanDirectory) throw new Error("projectScopedPath: directory is required")
-  const query = new URLSearchParams({ directory: cleanDirectory })
-  const separator = cleanPath.includes("?") ? "&" : "?"
-  return `${cleanPath}${separator}${query.toString()}`
-}
+export { directoryScopedPath as projectScopedPath } from "./task-path"

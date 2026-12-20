@@ -1,0 +1,134 @@
+import type { ComposerExpertSquadPackage, ComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
+import type { JSX } from "solid-js"
+import { type AcceptedSessionInput } from "../store/messages"
+import { type ComposerProjectOperation } from "../services/workspace"
+import type { ConversationExperience } from "../store/conversation-session"
+import { type ApiAuthority } from "../services/api"
+import { type VisibleComposerReferences } from "@opencorvus-ai/transport-protocol"
+import { type ComposerDraftRevision } from "../services/composer-draft"
+import type {
+  ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption,
+} from "../services/expert-squad"
+import { type SessionInboxLane } from "../store/session-inbox"
+import { type ComposerReferenceOrigin } from "./ComposerReferenceSelector"
+import { type ComposerAttachmentKind } from "../services/composer-attachment-capacity"
+import type { ComposerIntent, ProductPillar } from "@opencorvus-ai/transport-protocol"
+import type { WorkLedgerKind } from "../services/work-ledger"
+
+export interface ChatAttachment {
+  kind: ComposerAttachmentKind
+  sha: string
+  mime: string
+  url: string
+  filename: string
+  size: number
+}
+
+export function sameAttachmentReferences(left: readonly ChatAttachment[], right: readonly ChatAttachment[]): boolean {
+  return left.length === right.length && left.every((item, index) => {
+    const other = right[index]!
+    return item.kind === other.kind && item.sha === other.sha && item.mime === other.mime &&
+      item.url === other.url && item.filename === other.filename && item.size === other.size
+  })
+}
+
+export type { ExpertSquadOption } from "../services/expert-squad"
+
+export type ComposerLaunchMode = "work" | "code" | "mission"
+
+export interface ComposerLaunchModeOption {
+  value: ComposerLaunchMode
+  label: string
+  description: string
+  icon: "work" | "terminal" | "mission"
+}
+
+export interface ComposerSkillOption {
+  name: string
+  description?: string
+}
+
+export interface ComposerSubmitDirectives {
+  expertSquadIDs: string[]
+  missionSkillNames: string[]
+  queueLane?: SessionInboxLane
+}
+
+export interface ComposerSubmissionCallbacks {
+  onScope: (draftKey: string, selectionEpoch: number) => void
+  onDispatch: () => void
+  onAccepted: (input?: AcceptedSessionInput) => void
+}
+
+export const COMPOSER_STOP_COPY = {
+  task: { label: "chat.stop_task", description: "chat.stop_task_description" },
+  mission: { label: "chat.stop_mission", description: "chat.stop_mission_description" },
+  conversation: { label: "chat.stop_conversation", description: "chat.stop_conversation_description" },
+} as const
+
+export type ComposerStopAction = {
+  scope: keyof typeof COMPOSER_STOP_COPY
+  run: () => void
+}
+
+export interface ChatComposerProps {
+  /**
+   * Availability derived by the existing connection and launcher owners.
+   */
+  availability: "ready" | "submitting" | "unavailable"
+  unavailableReason?: string
+  /** The same exact operation owns the Stop control and its explanation. */
+  stopAction?: ComposerStopAction
+  /**
+   * Whether the busy request is being stopped (transitional state).
+   */
+  stopping?: boolean
+  /** Called when the user submits a message. */
+  onSubmit: (
+    text: string,
+    attachments: ChatAttachment[],
+    webSearch: boolean,
+    directives: ComposerSubmitDirectives,
+    submission: ComposerSubmissionCallbacks,
+    authority: ApiAuthority,
+  ) => void | Promise<void>
+  /** A real accepted input still owned by this displayed composer. */
+  onAcceptedSubmit: () => void
+  /** Resolve and activate the Project that owns a real attachment upload. */
+  resolveAttachmentDirectory: (selectionEpoch: number, authority: ApiAuthority) => ComposerProjectOperation
+  onSideChat?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
+  onForkConversation?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
+  onGoal?: () => void
+  goalHud?: () => JSX.Element
+  formID?: string
+  textareaID?: string
+  sendID?: string
+  stopID?: string
+  textareaDataUI?: string
+  sendDataUI?: string
+  /** Stable task/mission scoped key used to save and restore draft text. */
+  draftKey?: string
+  /** Optional single prompt hint for scoped composers such as Mission launch. */
+  placeholder?: string
+  skills: ComposerSkillOption[]
+  missionSkills: ComposerSkillOption[]
+  referenceCatalogError?: string
+  onReferenceCatalogRetry?: (query: string, selectedExpertSquadIDs: readonly string[]) => void
+  expertSquads: ExpertSquadOption[]
+  expertSquadSearch: ComposerExpertSquadSearch
+  referenceCatalogKey: string
+  referenceCatalogScopeKey: string
+  onMarketExpertSquadQuery?: (query: string) => Promise<readonly ExpertSquadMarketIndexItem[]>
+  onInstallMarketExpertSquad?: (item: ExpertSquadMarketIndexItem) => Promise<ExpertSquadMarketInstallOutcome>
+  onExpertSquadQuery?: (query: string, selectedExpertSquadIDs: readonly string[]) => void
+  onInstallMoreExpertSquads?: () => void
+  activeExpertSquadPackage: ComposerExpertSquadPackage | null
+  conversationActive: boolean
+  launchContext: { origin: ComposerReferenceOrigin; references: VisibleComposerReferences }
+  conversationExperience?: ConversationExperience
+  composerIntent: ComposerIntent
+  activeComposerContext?: { kind: WorkLedgerKind; productPillar?: ProductPillar }
+  onComposerIntentChange: (intent: ComposerIntent) => void
+  /** Active interactive Session supporting durable QueueDock & busy queue/steer lanes. */
+  sessionInbox?: { sessionID: string; directory: string }
+}

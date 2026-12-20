@@ -336,7 +336,7 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
         method,
         authority,
         headers,
-        signal: AbortSignal.timeout(10000),
+        timeoutMilliseconds: 10000,
       })
       if (!owns()) return
       if (res.status === 304) {

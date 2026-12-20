@@ -7,6 +7,12 @@ let serverUrl = DEFAULT_SERVER
 let authCredentials = { username: "opencorvus", password: "" }
 let directoryContext = ""
 const [authorityRevision, setAuthorityRevision] = createSignal(0)
+let identityStartRevision = 0
+
+/** An acknowledged managed restart can change ports without changing the operator. */
+export function sameConnectionIdentity(reader: ApiAuthority): boolean {
+  return reader.revision >= identityStartRevision && reader.revision <= authorityRevision()
+}
 
 export type { ApiAuthority } from "./host-transport"
 
@@ -79,23 +85,19 @@ function fireAuthChange(): void {
   }
 }
 
-export function configure(opts: { serverUrl?: string; username?: string; password?: string; directory?: string }) {
+export function configure(opts: { managedRotation?: boolean; serverUrl?: string; username?: string; password?: string; directory?: string }) {
   batch(() => {
-    let credentialChanged = false
-    if (opts.serverUrl && opts.serverUrl !== serverUrl) {
-      serverUrl = opts.serverUrl
-      credentialChanged = true
-    }
-    if (opts.username !== undefined && opts.username !== authCredentials.username) {
-      authCredentials.username = opts.username
-      credentialChanged = true
-    }
-    if (opts.password !== undefined && opts.password !== authCredentials.password) {
-      authCredentials.password = opts.password
-      credentialChanged = true
-    }
+    const accountChanged = (opts.username !== undefined && opts.username !== authCredentials.username) ||
+      (opts.password !== undefined && opts.password !== authCredentials.password)
+    const endpointChanged = !!opts.serverUrl && opts.serverUrl !== serverUrl
+    if (opts.serverUrl) serverUrl = opts.serverUrl
+    if (opts.username !== undefined) authCredentials.username = opts.username
+    if (opts.password !== undefined) authCredentials.password = opts.password
     if (opts.directory !== undefined) directoryContext = String(opts.directory || "").trim()
-    if (credentialChanged) renewApiAuthority()
+    if (endpointChanged || accountChanged) {
+      if (!opts.managedRotation || accountChanged) identityStartRevision = untrack(authorityRevision) + 1
+      renewApiAuthority()
+    }
   })
 }
 

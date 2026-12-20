@@ -66,7 +66,7 @@ test("rename resolves the shared decision at the original target before applying
     return { body: receipt }
   })
   const revision = fileWorkbenchRevision()
-  expect(await moveFileItem("notes.md", "renamed.md", { directory: "/repo" })).toEqual(receipt)
+  expect(await moveFileItem({ path: "notes.md", entryKind: "file", entryIdentity: "observed" }, "renamed.md", { directory: "/repo" })).toEqual(receipt)
   expect(steps).toEqual([{ decisionTarget: "notes.md" }, { method: "PATCH", targetAtRequest: "notes.md" }])
   expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "renamed.md", range: { startLine: 2, endLine: 2 } })
   expect(fileWorkbenchRevision()).toBe(revision + 1)
@@ -85,7 +85,7 @@ test.each(["./notes.md", "folder/../notes.md", "../repo/notes.md"])(
       steps.push({ method: request.method, targetAtRequest: selectedFileTarget()?.path })
       return { body: receipt }
     })
-    expect(await moveFileItem("./notes.md", "temporary/../renamed.md", { directory: "/repo" })).toEqual(receipt)
+    expect(await moveFileItem({ path: "./notes.md", entryKind: "file", entryIdentity: "observed" }, "temporary/../renamed.md", { directory: "/repo" })).toEqual(receipt)
     expect(steps).toEqual([{ decisionTarget: "notes.md" }, { method: "PATCH", targetAtRequest: "notes.md" }])
     expect(selectedFileTarget()).toEqual({
       directory: "/repo", path: "renamed.md", range: { startLine: 2, endLine: 2, startColumn: 4 },
@@ -105,7 +105,7 @@ test("an aliased ancestor move admits its canonical descendant and reconciles th
     steps.push({ method: request.method, targetAtRequest: selectedFileTarget()?.path })
     return { body: receipt }
   })
-  expect(await moveFileItem("missing/../src", "temporary/../lib", { directory: "/repo" })).toEqual(receipt)
+  expect(await moveFileItem({ path: "missing/../src", entryKind: "file", entryIdentity: "observed" }, "temporary/../lib", { directory: "/repo" })).toEqual(receipt)
   expect(steps).toEqual([
     { decisionTarget: "src/nested/notes.md" }, { method: "PATCH", targetAtRequest: "src/nested/notes.md" },
   ])
@@ -126,7 +126,7 @@ test.each(["C:/Repo", "//Host/Share/Repo"])(
       steps.push({ method: request.method, targetAtRequest: selectedFileTarget()?.path })
       return { body: receipt }
     })
-    expect(await moveFileItem("Note.MD", "Updated.MD", { directory })).toEqual(receipt)
+    expect(await moveFileItem({ path: "Note.MD", entryKind: "file", entryIdentity: "observed" }, "Updated.MD", { directory })).toEqual(receipt)
     expect(steps).toEqual([{ decisionTarget: "Note.MD" }, { method: "PATCH", targetAtRequest: "Note.MD" }])
     expect(selectedFileTarget()).toEqual({ directory, path: "Updated.MD" })
   },
@@ -145,7 +145,7 @@ test("deleting an aliased file admits its canonical draft before publishing the 
     return { body: receipt }
   })
   const revision = fileWorkbenchRevision()
-  expect(await deleteFileItem("./notes.md", { directory: "/repo" })).toEqual(receipt)
+  expect(await deleteFileItem({ path: "./notes.md", entryKind: "file", entryIdentity: "observed" }, { directory: "/repo" })).toEqual(receipt)
   expect(steps).toEqual([{ decisionTarget: "notes.md" }, { method: "DELETE", targetAtRequest: "notes.md" }])
   expect({ target: selectedFileTarget(), open: fileWorkbenchOpen(), revision: fileWorkbenchRevision() }).toEqual({
     target: null, open: false, revision: revision + 1,
@@ -155,7 +155,7 @@ test("deleting an aliased file admits its canonical draft before publishing the 
 test("cancelling an affected mutation returns AbortError and retains the authored resource target", async () => {
   await openFileEditor("notes.md", { directory: "/repo" })
   unregister = registerDecision(async () => false)
-  await expect(moveFileItem("notes.md", "renamed.md", { directory: "/repo" })).rejects.toMatchObject({
+  await expect(moveFileItem({ path: "notes.md", entryKind: "file", entryIdentity: "observed" }, "renamed.md", { directory: "/repo" })).rejects.toMatchObject({
     name: "AbortError",
   })
   expect({ target: selectedFileTarget(), open: fileWorkbenchOpen() }).toEqual({
@@ -175,7 +175,7 @@ test("a newer navigation supersedes an outstanding mutation decision", async () 
       resolveDecision = resolve
     })
   })
-  const pending = moveFileItem("notes.md", "renamed.md", { directory: "/repo" })
+  const pending = moveFileItem({ path: "notes.md", entryKind: "file", entryIdentity: "observed" }, "renamed.md", { directory: "/repo" })
   expect(await openFileEditor("other.md", { directory: "/repo" })).toBe(true)
   resolveDecision(true)
   await expect(pending).rejects.toMatchObject({ name: "AbortError" })
@@ -186,7 +186,7 @@ test("ancestor moves carry the selected descendant to the authoritative returned
   await openFileEditor("src/nested/notes.md", { directory: "/repo" })
   unregister = registerDecision(async () => true)
   transport(() => ({ body: moved("src", "lib") }))
-  await moveFileItem("src", "lib", { directory: "/repo" })
+  await moveFileItem({ path: "src", entryKind: "directory", entryIdentity: "observed" }, "lib", { directory: "/repo" })
   expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "lib/nested/notes.md" })
 })
 
@@ -202,18 +202,18 @@ test.each([
     requests.push(request.body)
     return { body: receipt }
   })
-  expect(await moveFileItem(before, after, { directory })).toEqual(receipt)
+  expect(await moveFileItem({ path: before, entryKind: "directory", entryIdentity: "observed" }, after, { directory })).toEqual(receipt)
   expect(selectedFileTarget()).toEqual({ directory, path: expected })
-  expect(requests).toEqual([{ kind: "json", value: { path: before, newPath: after } }])
+  expect(requests).toEqual([{ kind: "json", value: { path: before, newPath: after, expectedEntryKind: "directory", expectedEntryIdentity: "observed" } }])
 })
 
 test("unrelated directories and sibling paths preserve their independent selected resource", async () => {
   await openFileEditor("src/notes.md", { directory: "/repo" })
   unregister = registerDecision(async () => false)
   transport(() => ({ body: moved("src", "lib") }))
-  expect((await moveFileItem("src", "lib", { directory: "/other" })).path).toBe("lib")
+  expect((await moveFileItem({ path: "src", entryKind: "directory", entryIdentity: "observed" }, "lib", { directory: "/other" })).path).toBe("lib")
   transport(() => ({ body: moved("src-copy", "copy") }))
-  expect((await moveFileItem("src-copy", "copy", { directory: "/repo" })).path).toBe("copy")
+  expect((await moveFileItem({ path: "src-copy", entryKind: "directory", entryIdentity: "observed" }, "copy", { directory: "/repo" })).path).toBe("copy")
   expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "src/notes.md" })
 })
 
@@ -222,7 +222,7 @@ test("deleting an approved ancestor closes the exact writable target and advance
   unregister = registerDecision(async () => true)
   transport(() => ({ body: { path: "src" } }))
   const revision = fileWorkbenchRevision()
-  expect(await deleteFileItem("src", { directory: "/repo" })).toEqual({ path: "src" })
+  expect(await deleteFileItem({ path: "src", entryKind: "directory", entryIdentity: "observed" }, { directory: "/repo" })).toEqual({ path: "src" })
   expect({ target: selectedFileTarget(), open: fileWorkbenchOpen(), revision: fileWorkbenchRevision() }).toEqual({
     target: null,
     open: false,
@@ -234,7 +234,7 @@ test("project mutations retain the independent read-only source target", async (
   await openSourceFileEditor("/source/notes.md", { directory: "/repo" })
   unregister = registerDecision(async () => false)
   transport(() => ({ body: { path: "source" } }))
-  expect(await deleteFileItem("source", { directory: "/repo" })).toEqual({ path: "source" })
+  expect(await deleteFileItem({ path: "source", entryKind: "directory", entryIdentity: "observed" }, { directory: "/repo" })).toEqual({ path: "source" })
   expect(selectedFileTarget()).toEqual({
     directory: "/repo",
     path: "/source/notes.md",
@@ -247,9 +247,9 @@ test("each successful mutation remains reconciled when a later batch member fail
   unregister = registerDecision(async () => true)
   transport(() => ({ body: moved("first.md", "moved.md") }))
   const revision = fileWorkbenchRevision()
-  await moveFileItem("first.md", "moved.md", { directory: "/repo" })
+  await moveFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, "moved.md", { directory: "/repo" })
   transport(() => ({ status: 409, body: { message: "Destination already exists" } }))
-  await expect(moveFileItem("second.md", "taken.md", { directory: "/repo" })).rejects.toMatchObject({
+  await expect(moveFileItem({ path: "second.md", entryKind: "file", entryIdentity: "observed" }, "taken.md", { directory: "/repo" })).rejects.toMatchObject({
     name: "ApiError",
     status: 409,
   })
@@ -258,9 +258,9 @@ test("each successful mutation remains reconciled when a later batch member fail
     revision: revision + 1,
   })
   transport(() => ({ body: { path: "moved.md" } }))
-  await deleteFileItem("moved.md", { directory: "/repo" })
+  await deleteFileItem({ path: "moved.md", entryKind: "file", entryIdentity: "observed" }, { directory: "/repo" })
   transport(() => ({ status: 403, body: { message: "File is protected" } }))
-  await expect(deleteFileItem("second.md", { directory: "/repo" })).rejects.toMatchObject({
+  await expect(deleteFileItem({ path: "second.md", entryKind: "file", entryIdentity: "observed" }, { directory: "/repo" })).rejects.toMatchObject({
     name: "ApiError",
     status: 403,
   })
@@ -295,7 +295,7 @@ test("prepared close holds the approved draft until durable commit and commits i
   expect(fileEditorAdmissionPhase()).toBe("reserved")
   expect(await prepareFileEditorClose()).toEqual({ status: "busy" })
   await openFileEditor("other.md", { directory: "/b" })
-  await expect(deleteFileItem("draft.md", { directory: "/a" })).rejects.toMatchObject({ name: "AbortError", reason: "busy" })
+  await expect(deleteFileItem({ path: "draft.md", entryKind: "file", entryIdentity: "observed" }, { directory: "/a" })).rejects.toMatchObject({ name: "AbortError", reason: "busy" })
   expect(selectedFileTarget()).toEqual({ directory: "/a", path: "draft.md" })
   // Persistence has succeeded. Closing the initiating view cannot retract that fact.
   currentView = false
@@ -367,7 +367,7 @@ test("an affected rename holds its target through the actual pending transport a
     openStream() { throw new Error("This fixture only implements HTTP requests") },
     async native() { throw new Error("This fixture only implements HTTP requests") },
   } as HostTransport)
-  const operation = moveFileItem("draft.md", "renamed.md", { directory: "/a" })
+  const operation = moveFileItem({ path: "draft.md", entryKind: "file", entryIdentity: "observed" }, "renamed.md", { directory: "/a" })
   await dispatched
   expect({ held: fileEditorReserved(), preparation: await prepareFileEditorClose() }).toEqual({
     held: true, preparation: { status: "busy" },
@@ -395,7 +395,7 @@ test("a retired rename retains its real response receipt and releases the origin
     openStream() { throw new Error("This fixture only implements HTTP requests") },
     async native() { throw new Error("This fixture only implements HTTP requests") },
   } as HostTransport)
-  const operation = moveFileItem("draft.md", "renamed.md", { directory: "/a" })
+  const operation = moveFileItem({ path: "draft.md", entryKind: "file", entryIdentity: "observed" }, "renamed.md", { directory: "/a" })
   await dispatched
   renewApiAuthority()
   const receipt = moved("draft.md", "renamed.md")
@@ -438,9 +438,9 @@ test("all file operation entry points preserve a caller's retired logical author
     () => loadFileDirectory("", scope),
     () => uploadDroppedFiles("", [], scope),
     () => createFileItem({ path: "created.md", type: "file" }, scope),
-    () => moveFileItem("first.md", "moved.md", scope),
+    () => moveFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, "moved.md", scope),
     () => copyFileItem("first.md", "copied.md", scope),
-    () => deleteFileItem("first.md", scope),
+    () => deleteFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, scope),
   ]
   for (const operation of operations) {
     await expect(operation()).rejects.toMatchObject({

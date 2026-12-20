@@ -242,6 +242,8 @@ import type {
   FileReadResponses,
   FileReadSourceErrors,
   FileReadSourceResponses,
+  FileStatErrors,
+  FileStatResponses,
   FileStatusErrors,
   FileStatusResponses,
   FileUploadErrors,
@@ -2577,6 +2579,9 @@ export class Session extends HeyApiClient {
     parameters: {
       sessionID: string
       directory?: string
+      expectedInputMessageID?: string
+      expectedUpdatedAt?: number
+      stopKind: "foreground" | "background"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2587,6 +2592,9 @@ export class Session extends HeyApiClient {
           args: [
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedInputMessageID" },
+            { in: "body", key: "expectedUpdatedAt" },
+            { in: "body", key: "stopKind" },
           ],
         },
       ],
@@ -2599,6 +2607,11 @@ export class Session extends HeyApiClient {
       url: "/coding/chat/session/{sessionID}/abort",
       ...options,
       ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -2966,6 +2979,9 @@ export class Session2 extends HeyApiClient {
     parameters: {
       sessionID: string
       directory?: string
+      expectedInputMessageID?: string
+      expectedUpdatedAt?: number
+      stopKind: "foreground" | "background"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2976,6 +2992,9 @@ export class Session2 extends HeyApiClient {
           args: [
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedInputMessageID" },
+            { in: "body", key: "expectedUpdatedAt" },
+            { in: "body", key: "stopKind" },
           ],
         },
       ],
@@ -2988,6 +3007,11 @@ export class Session2 extends HeyApiClient {
       url: "/coding/work/session/{sessionID}/abort",
       ...options,
       ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -5340,6 +5364,8 @@ export class File_ extends HeyApiClient {
     parameters: {
       directory?: string
       path: string
+      expectedEntryIdentity: string
+      expectedEntryKind: "file" | "directory" | "symlink"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -5350,6 +5376,8 @@ export class File_ extends HeyApiClient {
           args: [
             { in: "query", key: "directory" },
             { in: "query", key: "path" },
+            { in: "query", key: "expectedEntryIdentity" },
+            { in: "query", key: "expectedEntryKind" },
           ],
         },
       ],
@@ -5369,6 +5397,8 @@ export class File_ extends HeyApiClient {
   public move<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      expectedEntryIdentity: string
+      expectedEntryKind: "file" | "directory" | "symlink"
       newPath: string
       path: string
     },
@@ -5380,6 +5410,8 @@ export class File_ extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedEntryIdentity" },
+            { in: "body", key: "expectedEntryKind" },
             { in: "body", key: "newPath" },
             { in: "body", key: "path" },
           ],
@@ -5501,6 +5533,41 @@ export class File_ extends HeyApiClient {
       url: "/file/source-content",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Stat file entries
+   *
+   * Read physical entry identities for project paths. Omit entries that disappeared since search.
+   */
+  public stat<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      paths: Array<string>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "paths" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<FileStatResponses, FileStatErrors, ThrowOnError>({
+      url: "/file/stat",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 

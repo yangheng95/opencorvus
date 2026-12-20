@@ -2,7 +2,9 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { Session } from "@/session"
+import { Session, SessionStatus } from "@/session"
+import { Identifier } from "@/id/id"
+import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { Instance } from "@/project/instance"
 import { PersistedProjectContext } from "../persisted-project-context"
 import { Config } from "@/config/config"
@@ -45,6 +47,14 @@ const ConversationSessionCreateInput = z
 const ConversationSessionUpdateInput = z.object({
   title: z.string().trim().min(1).max(200).optional(),
 })
+
+const ConversationAbortInput = z.object({
+  stopKind: z.enum(["foreground", "background"]),
+  expectedInputMessageID: Identifier.schema("message").optional(),
+  expectedUpdatedAt: z.number().optional(),
+}).strict().refine((input) => input.stopKind === "foreground"
+  ? input.expectedInputMessageID !== undefined
+  : input.expectedUpdatedAt !== undefined && input.expectedInputMessageID === undefined)
 
 const ConversationSessionArchiveInput = z.object({ archived: z.boolean() })
 
@@ -326,23 +336,34 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         operationId: `${operation}.session.abort`,
         responses: {
           200: {
-            description: `Aborted ${label} session`,
+            description: `True on admission, false if the confirmed ${label} execution changed`,
             content: {
               "application/json": {
                 schema: resolver(z.boolean()),
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: CancellationIncompleteResponse,
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),
+      validator("json", ConversationAbortInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const session = await assertRightSidebarConversationSession(sessionID, experience)
-        const peer = sessionAbortPeer(c.req.raw, sessionID, experience)
+        const { stopKind, expectedInputMessageID, expectedUpdatedAt } = c.req.valid("json")
+        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, false, expectedInputMessageID, expectedUpdatedAt)
         if (peer) return peer
+        // Keep admission synchronous through cancelSessionPromptInScope, including on the owning peer.
+        if (session.time.archived !== undefined) return c.json(false)
+        if (stopKind === "foreground") {
+          const current = SessionStatus.executionOccurrence(sessionID)
+          if (!current?.status || !SessionStatus.isExecuting(current.status) || current.inputMessageID !== expectedInputMessageID)
+            return c.json(false)
+        } else if (session.time.updated !== expectedUpdatedAt || resolveSessionActivityStatus(sessionID) !== "idle") {
+          return c.json(false)
+        }
         await closeRightSidebarConversationSession(
           session,
           experience,

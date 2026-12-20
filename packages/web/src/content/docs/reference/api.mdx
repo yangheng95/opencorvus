@@ -319,7 +319,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | DELETE | `/coding/chat/session/{sessionID}` | Delete right sidebar Chat session Errors: `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
 | GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session Errors: `NotFoundError`. | `coding.chat.session.get` |
 | PATCH | `/coding/chat/session/{sessionID}` | Update right sidebar Chat session Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `coding.chat.session.update` |
-| POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session Errors: `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
+| POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
 | PATCH | `/coding/chat/session/{sessionID}/archive` | Archive or restore right sidebar Chat session Body: `archived`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
 | PATCH | `/coding/chat/session/{sessionID}/selection` | Update right sidebar Chat task selection Body: `taskID`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.chat.session.selection.update` |
 | GET | `/coding/chat/sessions` | List right sidebar Chat sessions Errors: `BadRequestError`. | `coding.chat.sessions.list` |
@@ -329,7 +329,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | DELETE | `/coding/work/session/{sessionID}` | Delete right sidebar Work session Errors: `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
 | GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session Errors: `NotFoundError`. | `coding.work.session.get` |
 | PATCH | `/coding/work/session/{sessionID}` | Update right sidebar Work session Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `coding.work.session.update` |
-| POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session Errors: `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
+| POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
 | PATCH | `/coding/work/session/{sessionID}/archive` | Archive or restore right sidebar Work session Body: `archived`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
 | PATCH | `/coding/work/session/{sessionID}/selection` | Update right sidebar Work task selection Body: `taskID`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.work.session.selection.update` |
 | GET | `/coding/work/sessions` | List right sidebar Work sessions Errors: `BadRequestError`. | `coding.work.sessions.list` |
@@ -586,11 +586,12 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/file/content` | Read file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
 | PATCH | `/file/content` | Write file Body: `content`, `expectedRevision`, `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
 | GET | `/file/download` | Download an original file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
-| DELETE | `/file/item` | Delete file item Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
-| PATCH | `/file/item` | Move file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
+| DELETE | `/file/item` | Delete file item Required query parameters `path`, `expectedEntryIdentity`, `expectedEntryKind`; Errors: `BadRequestError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
+| PATCH | `/file/item` | Move file item Body: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | Copy file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
 | GET | `/file/source-content` | Read an absolute source file Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
+| POST | `/file/stat` | Stat file entries Body: `paths`; Errors: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | Get file status Errors: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
 | POST | `/file/upload` | Upload files Body: `files`, `targetDir`; Errors: `BadRequestError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `UnknownError`. | `file.upload` |
 | GET | `/find` | Find text Errors: `BadRequestError`, `UnknownError`. | `find.text` |

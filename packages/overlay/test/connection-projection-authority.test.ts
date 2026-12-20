@@ -406,6 +406,7 @@ test("explicit Chat Stop uses its captured target and stale Stop has a local adm
   setChatRequest({
     authority: a,
     requestID: "dummy-a",
+    messageID: "msg_a",
     controller: new AbortController(),
     target: { kind: "session", sessionID: "ses_a", directory },
   })

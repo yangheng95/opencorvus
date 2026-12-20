@@ -19,7 +19,8 @@ import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/p
 import { Project } from "@/project/project"
 import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
-import { Session } from "@/session"
+import { Session, SessionStatus } from "@/session"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
@@ -289,8 +290,14 @@ function searchPattern(search: string | undefined): string | undefined {
   return term ? unicodeCaseInsensitiveGlob(term) : undefined
 }
 
-function chatStatus(sessionID: string): z.infer<typeof WorkLedgerChatStatus> {
-  return resolveSessionActivityStatus(sessionID)
+function chatExecution(sessionID: string) {
+  const status = resolveSessionActivityStatus(sessionID)
+  if (status !== "active") return { status }
+  const local = SessionStatus.executionOccurrence(sessionID)
+  const inputMessageID = local?.status && SessionStatus.isExecuting(local.status)
+    ? local.inputMessageID
+    : SessionPromptOwner.activeExecution(sessionID)?.inputMessageID
+  return { status, ...(inputMessageID ? { inputMessageID } : {}) }
 }
 
 function workLedgerProjectFromCandidate(candidate: WorkLedgerTopRowCandidate) {
@@ -442,7 +449,7 @@ function workLedgerChatFromSession(
     ...(lastSettledAt !== undefined ? { lastSettledAt } : {}),
     pinned: session.time.pinned !== undefined,
     archived: session.time.archived,
-    status: chatStatus(session.id),
+    ...chatExecution(session.id),
     ...(lineage
       ? {
           fork: {

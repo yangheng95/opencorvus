@@ -120,9 +120,9 @@ export interface StreamHandle {
 export function transportRequestSignal(
   input: Pick<TransportRequest, "signal" | "timeoutMilliseconds">,
 ): AbortSignal | undefined {
-  if (input.signal) return input.signal
-  if (input.timeoutMilliseconds === null) return undefined
-  return AbortSignal.timeout(input.timeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS)
+  if (input.timeoutMilliseconds === null) return input.signal
+  const deadline = AbortSignal.timeout(input.timeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS)
+  return input.signal ? AbortSignal.any([input.signal, deadline]) : deadline
 }
 
 // ── Native (host-specific) commands ──
@@ -144,7 +144,6 @@ export type {
   NativeCommand,
   NativeCommandKind,
   NativeResult,
-  NativeResultMap,
   ProjectEditorID,
 } from "@opencorvus-ai/transport-protocol"
 export { NATIVE_COMMAND_KINDS, PROJECT_EDITOR_IDS } from "@opencorvus-ai/transport-protocol"

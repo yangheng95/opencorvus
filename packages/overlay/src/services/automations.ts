@@ -164,8 +164,21 @@ export function hasPendingAutomationRun(id: string): boolean {
   }
 }
 
-export async function runAutomationNow(id: string): Promise<AutomationRunView[]> {
+// The server uses the HTTP disconnect signal for execution. Only cancel
+// the local wait. A late reply cannot consume the key retained for replay.
+function waitForManualReceipt<T>(response: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return response
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(signal.reason)
+    signal.addEventListener("abort", cancel, { once: true })
+    response.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel))
+    if (signal.aborted) cancel()
+  })
+}
+
+export async function runAutomationNow(id: string, signal?: AbortSignal): Promise<AutomationRunView[]> {
   const authority = captureApiAuthority()
+  signal?.throwIfAborted()
   const storage = window.sessionStorage
   const storageKey = manualRunStorageKey(id)
   const requestID = storage.getItem(storageKey) ?? randomUUID()
@@ -174,12 +187,14 @@ export async function runAutomationNow(id: string): Promise<AutomationRunView[]>
     if (storage.getItem(storageKey) === requestID) storage.removeItem(storageKey)
   }
   try {
-    const runs = await apiJson<AutomationRunView[]>(automationPath(`/${encodeURIComponent(id)}/run`), serverSettledRequest({
+    const response = apiJson<AutomationRunView[]>(automationPath(`/${encodeURIComponent(id)}/run`), serverSettledRequest({
       authority,
       method: "POST",
       headers: jsonHeaders,
       body: JSON.stringify({ requestID }),
     }))
+    const runs = await waitForManualReceipt(response, signal)
+    signal?.throwIfAborted()
     const fireID = Array.isArray(runs) ? runs[0]?.fireId : undefined
     if (!fireID || !runs.every((run) => run?.automationId === id && run.fireId === fireID && Boolean(run.id))) {
       throw new Error(`Automation ${id} returned an unreadable run receipt.`)
@@ -188,7 +203,7 @@ export async function runAutomationNow(id: string): Promise<AutomationRunView[]>
     return runs
   } catch (error) {
     const failure = manualRunFailure(error)
-    if (failure === "failed" || failure === "conflict") retire()
+    if (!signal?.aborted && isApiAuthorityCurrent(authority) && (failure === "failed" || failure === "conflict")) retire()
     throw error
   }
 }

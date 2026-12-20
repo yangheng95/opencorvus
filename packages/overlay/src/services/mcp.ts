@@ -1,3 +1,4 @@
+import { directoryOwnedPath } from "./task-path"
 // ── MCP Service ──
 // configure, connect, disconnect, auth cleanup, and atomic project removal.
 // DOM-rendering is handled by declarative Solid.js components.
@@ -52,11 +53,6 @@ type McpAddRequest =
 
 type McpRequestOptions = { authority?: ApiAuthority; directory?: string }
 
-function mcpPath(path: string, options: McpRequestOptions = {}): string {
-  const directory = options.directory?.trim()
-  return directory ? `${path}?directory=${encodeURIComponent(directory)}` : path
-}
-
 function mcpNamedRequest(
   path: "mcp/connect" | "mcp/disconnect" | "mcp/auth",
   method: "POST" | "DELETE",
@@ -64,7 +60,7 @@ function mcpNamedRequest(
   options: McpRequestOptions,
   headers?: Record<string, string>,
 ): Promise<unknown> {
-  return apiJson(mcpPath(path, options), {
+  return apiJson(directoryOwnedPath(path, options), {
     authority: options.authority,
     method,
     headers: { "Content-Type": "application/json", ...headers },
@@ -207,7 +203,7 @@ export class InvalidMcpAddReceiptError extends Error {
 }
 
 export async function addMcpServer(request: McpAddRequest, options: { directory: string; authority: ApiAuthority }): Promise<void> {
-  const response = await apiJson<unknown>(mcpPath("mcp", options), {
+  const response = await apiJson<unknown>(directoryOwnedPath("mcp", options), {
     authority: options.authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -295,7 +291,7 @@ export class InvalidMcpRemovalReceiptError extends Error {
  * connection, and credential cleanup.
  */
 export async function deleteAllMcp(options: { directory: string; authority: ApiAuthority; names: readonly string[] }): Promise<void> {
-  const response = await apiJson<unknown>(mcpPath("mcp", options), {
+  const response = await apiJson<unknown>(directoryOwnedPath("mcp", options), {
     authority: options.authority,
     method: "DELETE",
     headers: { "Content-Type": "application/json" },

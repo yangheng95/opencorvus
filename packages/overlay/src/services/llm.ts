@@ -1,3 +1,4 @@
+import { directoryOwnedPath } from "./task-path"
 // This module reads provider state from appStore; it does NOT write to appStore
 // directly — callers are responsible for store mutations after API calls.
 
@@ -18,14 +19,9 @@ type ProviderRequestOptions = {
   authority?: ApiAuthority
 }
 
-function providerPath(path: string, options: ProviderRequestOptions = {}): string {
-  const directory = options.directory?.trim()
-  return directory ? `${path}?directory=${encodeURIComponent(directory)}` : path
-}
-
 function providerOperationPath(projectPath: string, globalPath: string, options: ProviderRequestOptions = {}): string {
   const directory = options.directory?.trim()
-  return directory ? providerPath(projectPath, options) : globalPath
+  return directory ? directoryOwnedPath(projectPath, options) : globalPath
 }
 
 function providerAuthPath(providerID: string, operation: string, options: ProviderRequestOptions = {}): string {
@@ -488,7 +484,7 @@ export async function providerAuthInputs(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ method: methodIndex, inputs }),
-      signal: AbortSignal.timeout(300_000),
+      timeoutMilliseconds: 300_000,
     })
 
     assertApiAuthorityCurrent(authority)
@@ -544,7 +540,7 @@ export async function executeProviderAuth(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ method: methodIndex, inputs }),
-    signal: AbortSignal.timeout(300_000),
+    timeoutMilliseconds: 300_000,
   })
   return true
 }
@@ -615,7 +611,7 @@ export async function authorizeProvider(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ method: match.index, inputs: collected }),
-    signal: AbortSignal.timeout(300_000),
+    timeoutMilliseconds: 300_000,
   })
 
   if (
@@ -689,7 +685,7 @@ export async function authorizeProvider(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ method: match.index, code, flowID: authorization.flowID }),
-      signal: AbortSignal.timeout(300_000),
+      timeoutMilliseconds: 300_000,
     })
     return true
   }
@@ -701,7 +697,7 @@ export async function authorizeProvider(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ method: match.index, flowID: authorization.flowID }),
-    signal: AbortSignal.timeout(300_000),
+    timeoutMilliseconds: 300_000,
   })
   return true
 }

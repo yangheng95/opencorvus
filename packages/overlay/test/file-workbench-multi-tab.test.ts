@@ -187,7 +187,7 @@ describe("file-workbench multi-file tabs", () => {
         node: { name: "lib", path: "lib", absolute: "/repo/lib", type: "directory", ignored: false },
       },
     }))
-    await moveFileItem("src", "lib", { directory: "/repo" })
+    await moveFileItem({ path: "src", entryKind: "directory", entryIdentity: "observed" }, "lib", { directory: "/repo" })
     expect(admittedMoves).toEqual(["a", "b"])
     expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["lib/a.ts", "lib/nested/b.ts", "docs/guide.md"])
 
@@ -213,7 +213,7 @@ describe("file-workbench multi-file tabs", () => {
     })
 
     mockTransport(() => ({ body: { path: "lib" } }))
-    await deleteFileItem("lib", { directory: "/repo" })
+    await deleteFileItem({ path: "lib", entryKind: "directory", entryIdentity: "observed" }, { directory: "/repo" })
     expect(admittedDeletes).toEqual(["a", "b"])
     expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["docs/guide.md"])
     expect(activeFileTabID()).toBe(tabDoc)

@@ -1,3 +1,4 @@
+import { createRevision } from "../utils/operation-revision"
 import { formatErrorDetails } from "../utils/error-details"
 
 export interface ProviderSaveIssue {
@@ -36,4 +37,23 @@ export async function settleProviderSaveFollowups(
     }
   }
   return issues
+}
+
+/** Saving one provider never consumes a newer edit, even if the text is identical. */
+export function createProviderEdits() {
+  const revisions = new Map<string, ReturnType<typeof createRevision>>()
+  function revision(id: string) {
+    let current = revisions.get(id)
+    if (!current) revisions.set(id, current = createRevision())
+    return current
+  }
+  return {
+    edit: (id: string) => revision(id).advance(),
+    capture(id: string) {
+      const owner = revision(id)
+      const submitted = owner.snapshot({})
+      return () => revisions.get(id) === owner && owner.current(submitted.revision)
+    },
+    clear: () => revisions.clear(),
+  }
 }

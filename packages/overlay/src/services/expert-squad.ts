@@ -1,3 +1,4 @@
+import { directoryScopedPath } from "./task-path"
 import { createSignal } from "solid-js"
 import type {
   ExpertSquadCatalogResponse,
@@ -128,13 +129,6 @@ export function clearExpertSquadUninstallReceipt(receipt: ExpertSquadUninstallRe
 export function markExpertSquadCatalogStale(): void {
   pendingExpertSquadCatalogLoad = null
   setExpertSquadCatalogRefreshTokenValue((value) => value + 1)
-}
-
-function directoryScopedPath(path: string, directory: string, label: string): string {
-  const trimmed = directory.trim()
-  if (!trimmed) throw new Error(`${label}: directory is required`)
-  const params = new URLSearchParams({ directory: trimmed })
-  return `${path}?${params.toString()}`
 }
 
 export function expertSquadCatalogPath(scope: ExpertSquadCatalogScope): string {

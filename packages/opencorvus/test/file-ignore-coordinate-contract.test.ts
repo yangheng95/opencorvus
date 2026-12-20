@@ -63,7 +63,7 @@ async function api(directory: string) {
 }
 
 function node(directory: string, full: string, ignored: boolean, type = "file") {
-  return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored }
+  return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
 }
 function listed(result: { status: number; body: any }, nodes: ReturnType<typeof node>[]) {
   expect(result).toMatchObject({
@@ -244,7 +244,10 @@ test("terminal links retain their names and one entry-based directory hint acros
     node(fixture.path, path.join(fixture.path, "terminal-dir"), false),
     node(fixture.path, path.join(fixture.path, "terminal-file.md"), false),
   ])
-  expect(await http.request("PATCH", "/file/item", { path: "terminal-dir", newPath: "moved-terminal" })).toEqual({
+  const [selected] = (await http.request("POST", "/file/stat", { paths: ["terminal-dir"] })).body
+  expect(await http.request("PATCH", "/file/item", {
+    path: "terminal-dir", newPath: "moved-terminal", expectedEntryKind: selected.entryKind, expectedEntryIdentity: selected.entryIdentity,
+  })).toEqual({
     status: 200,
     body: {
       previousPath: "terminal-dir",

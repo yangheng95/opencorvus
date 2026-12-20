@@ -43,7 +43,6 @@ import {
   apiJson,
   ApiError,
   configure as configureApi,
-  mergeAbortSignals,
   serverSettledRequest,
   captureApiAuthority,
   assertApiAuthorityCurrent,
@@ -51,7 +50,7 @@ import {
   type ApiAuthority,
 } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
-import { DEFAULT_REQUEST_TIMEOUT_MILLISECONDS, type ProjectEditorID } from "./host-transport"
+import { type ProjectEditorID } from "./host-transport"
 import { nativeMessage, showAppDialog, type AppDialogOpenOptions } from "./app-dialog"
 import { nativeOpen } from "../utils/native"
 import { checkConnection } from "./connection"
@@ -734,7 +733,7 @@ export async function chooseWorkspaceDirectory(options: {
       const query = new URLSearchParams({ path: directory })
       const checked = await apiJson<{ directory: string }>(`global/projects/check-directory?${query}`, {
         authority,
-        signal: mergeAbortSignals(signal, AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MILLISECONDS)),
+        signal,
       })
       assertApiAuthorityCurrent(authority)
       checkedDirectory = checked.directory

@@ -7,7 +7,7 @@ import fs from "fs"
 import ignore from "ignore"
 import { Log } from "../util/log"
 import { Filesystem } from "../util/filesystem"
-import { readFileEntry, sameFileEntry, type FileEntry } from "../util/file-entry"
+import { physicalEntryIdentity, readFileEntry, sameFileEntry, type FileEntry } from "../util/file-entry"
 import { filePositionKey, walkFileAccess } from "../util/file-access"
 import { observeRelocationTree, verifyRelocationTargets, type RelocationTree } from "../util/file-relocation"
 import { Instance } from "../project/instance"
@@ -56,6 +56,9 @@ export namespace File {
 
   export type Info = z.infer<typeof Info>
 
+  const EntryKind = z.enum(["file", "directory", "symlink"])
+  const EntryIdentity = z.string().min(1)
+
   export const Node = z
     .object({
       name: z.string(),
@@ -63,6 +66,8 @@ export namespace File {
       absolute: z.string(),
       type: z.enum(["file", "directory"]),
       ignored: z.boolean(),
+      entryKind: EntryKind,
+      entryIdentity: EntryIdentity,
     })
     .meta({
       ref: "FileNode",
@@ -169,8 +174,14 @@ export namespace File {
   })
   export type CreateRequest = z.infer<typeof CreateRequest>
 
-  export const MoveRequest = z.object({
+  export const DeleteRequest = z.object({
     path: z.string(),
+    expectedEntryIdentity: EntryIdentity,
+    expectedEntryKind: EntryKind,
+  })
+  export type DeleteRequest = z.infer<typeof DeleteRequest>
+
+  export const MoveRequest = DeleteRequest.extend({
     newPath: z.string(),
   })
   export type MoveRequest = z.infer<typeof MoveRequest>
@@ -254,6 +265,11 @@ export namespace File {
       path: z.string(),
       message: z.string(),
     }),
+  )
+
+  export const EntryChangedError = NamedError.create(
+    "FileEntryChangedError",
+    z.object({ path: z.string(), message: z.string() }),
   )
 
   export const WriteConflictError = FileWriteConflictError
@@ -1253,12 +1269,37 @@ export namespace File {
     }
   }
 
+  // Use the physical entry, including a dangling link. Content edits do not
+  // replace an inode. A different birth time distinguishes reused inode numbers.
+  function entryStamp(entry: fs.BigIntStats): Pick<Node, "entryKind" | "entryIdentity"> {
+    return {
+      entryKind: entry.isSymbolicLink() ? "symlink" : entry.isDirectory() ? "directory" : "file",
+      entryIdentity: physicalEntryIdentity(entry),
+    }
+  }
+
+  function checkEntry(input: DeleteRequest, entry: fs.BigIntStats) {
+    const stamp = entryStamp(entry)
+    if (stamp.entryKind !== input.expectedEntryKind || stamp.entryIdentity !== input.expectedEntryIdentity)
+      throw new EntryChangedError({ path: input.path, message: `File entry changed since selection: ${input.path}` })
+  }
+
+  async function recheckEntry(input: DeleteRequest, full: string) {
+    const entry = await fs.promises.lstat(full, { bigint: true }).catch((error) => {
+      if (isMissingPathError(error)) throw fileNotFound({ path: input.path })
+      throw error
+    })
+    checkEntry(input, entry)
+  }
+
   function nodeForEntry(
     fullPath: string,
-    directory: boolean,
+    entry: fs.BigIntStats,
     ignored: (fullPath: string, directory: boolean) => boolean,
   ): Node {
+    const directory = entry.isDirectory()
     return {
+      ...entryStamp(entry),
       name: path.basename(fullPath),
       path: relativePathFor(fullPath),
       absolute: fullPath,
@@ -1267,13 +1308,19 @@ export namespace File {
     }
   }
 
+  export async function stat(file: string): Promise<Node> {
+    const fullPath = path.join(Instance.directory, file)
+    await assertAllowedFilePath({ file, fullPath })
+    return nodeForPath(fullPath)
+  }
+
   async function nodeForPath(fullPath: string): Promise<Node> {
-    const entry = await fs.promises.lstat(fullPath).catch((error) => {
+    const entry = await fs.promises.lstat(fullPath, { bigint: true }).catch((error) => {
       if (isMissingPathError(error)) throw fileNotFound({ path: relativePathFor(fullPath) })
       throw error
     })
     const ignored = await createIgnoreMatcher(path.dirname(fullPath))
-    return nodeForEntry(fullPath, entry.isDirectory(), ignored)
+    return nodeForEntry(fullPath, entry, ignored)
   }
 
   async function assertRelocatedSymlinkTargetsAllowed(input: {
@@ -1441,6 +1488,7 @@ export namespace File {
       target: { file: target, fullPath: targetFull },
     })
 
+    checkEntry(input, sourceEntry)
     const destination = await fs.promises.lstat(targetFull, { bigint: true }).catch((error) => {
       if (isMissingPathError(error)) return undefined
       throw error
@@ -1472,6 +1520,7 @@ export namespace File {
       retire: relocation,
     })
 
+    await recheckEntry(input, sourceFull)
     try {
       await Filesystem.renameNoReplace(sourceFull, targetFull)
     } catch (error) {
@@ -1592,13 +1641,15 @@ export namespace File {
     }
   }
 
-  export async function remove(input: { path: string }): Promise<DeleteResult> {
+  export async function remove(input: DeleteRequest): Promise<DeleteResult> {
     using _ = log.time("remove", { path: input.path })
     const file = input.path
     const full = path.join(Instance.directory, file)
     const entry = await assertFileMutationPaths({ action: "delete", source: { file, fullPath: full } })
 
-    if (entry.isDirectory()) {
+    checkEntry(input, entry)
+    await recheckEntry(input, full)
+    if (input.expectedEntryKind === "directory") {
       await fs.promises.rm(full, { recursive: true, force: false })
     } else {
       await fs.promises.unlink(full)
@@ -1751,9 +1802,13 @@ export namespace File {
     })
     const ignored = await createIgnoreMatcher(resolved)
     const nodes: ListingNode[] = []
-    for (const entry of entries) {
-      if (exclude.includes(entry.name)) continue
-      const fullPath = path.join(resolved, entry.name)
+    for (const child of entries) {
+      if (exclude.includes(child.name)) continue
+      const fullPath = path.join(resolved, child.name)
+      const entry = await fs.promises.lstat(fullPath, { bigint: true }).catch((error) => {
+        if (!isMissingPathError(error)) throw error
+      })
+      if (!entry) continue
       let directoryTarget = entry.isDirectory()
       if (entry.isSymbolicLink() && (await isPathAllowed(fullPath))) {
         try {
@@ -1762,7 +1817,7 @@ export namespace File {
           if (!isMissingPathError(error)) throw error
         }
       }
-      nodes.push({ ...nodeForEntry(fullPath, entry.isDirectory(), ignored), directoryTarget })
+      nodes.push({ ...nodeForEntry(fullPath, entry, ignored), directoryTarget })
     }
     return nodes.sort((a, b) => {
       if (a.directoryTarget !== b.directoryTarget) {

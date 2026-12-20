@@ -154,10 +154,11 @@ describe("tauri transport error body", () => {
     expect((error as DOMException).name).toBe("AbortError")
   })
 
-  test("preserves caller-owned abort signals", async () => {
+  test("propagates caller cancellation through the request deadline", async () => {
     const callerController = new AbortController()
     globalThis.fetch = fixtureFetch(async (_url, init) => {
-      expect(init?.signal).toBe(callerController.signal)
+      callerController.abort("caller retired")
+      expect(init?.signal?.reason).toBe("caller retired")
       return new Response(JSON.stringify({ ok: true }), {
         status: 200,
         headers: { "Content-Type": "application/json" },

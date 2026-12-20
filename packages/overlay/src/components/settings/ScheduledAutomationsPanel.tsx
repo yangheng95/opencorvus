@@ -1035,19 +1035,35 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
     }
   }
 
+  let runWait: AbortController | undefined
+  function stopWaiting() {
+    runWait?.abort()
+    runWait = undefined
+    if (runningAutomationID()) {
+      setManualRunRevision((value) => value + 1)
+      setMutationOwner(null)
+    }
+  }
+  createEffect(() => {
+    captureApiAuthority()
+    if (!props.active) untrack(stopWaiting)
+    onCleanup(() => untrack(stopWaiting))
+  })
+
   async function performRun(id: string): Promise<void> {
     if (busyAction()) return
     const authority = captureApiAuthority()
+    const controller = runWait = new AbortController()
     const owner: AutomationMutationOwner = { kind: "action", id, operation: "run" }
     setMutationOwner(owner)
     setError(null)
     try {
-      await runAutomationNow(id)
-      if (!isApiAuthorityCurrent(authority)) return
+      await runAutomationNow(id, controller.signal)
+      if (runWait !== controller || !isApiAuthorityCurrent(authority)) return
       await load(id)
-      if (isApiAuthorityCurrent(authority)) await loadRuns(id)
+      if (runWait === controller && isApiAuthorityCurrent(authority)) await loadRuns(id)
     } catch (cause) {
-      if (!isApiAuthorityCurrent(authority)) return
+      if (runWait !== controller || !isApiAuthorityCurrent(authority)) return
       const failure = manualRunFailure(cause)
       if (failure === "conflict") {
         setError(automationFailure(cause, "automations.error.run_conflict"))
@@ -1058,6 +1074,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
         setError(automationFailure(cause, "automations.error.run_failed"))
       }
     } finally {
+      if (runWait === controller) runWait = undefined
       setManualRunRevision((value) => value + 1)
       if (mutationOwner() === owner) setMutationOwner(null)
     }
@@ -1389,6 +1406,11 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
       <div class="automations-page-intro">
         <p>{t("automations.subtitle")}</p>
         <div class="automations-page-actions">
+          <Show when={runningAutomationID()}>
+            <Button type="button" variant="outline" tone="neutral" size="md" onClick={stopWaiting}>
+              {t("automations.stop_waiting")}
+            </Button>
+          </Show>
           <Show when={!initialLoadError() && !showForm()}>
           <Button
             type="button"

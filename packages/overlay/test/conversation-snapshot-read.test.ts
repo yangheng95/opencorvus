@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { captureApiAuthority } from "../src/services/api"
 import { loadConversationSearchSnapshot, loadConversationSessionExport } from "../src/services/conversation-snapshot"
-import { HOST_CAPABILITIES, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
+import { transportRequestSignal, HOST_CAPABILITIES, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 
 const directory = "D:/projects/conversation-snapshot"
@@ -65,9 +65,9 @@ test.each(cases)("$title carries its exact directory, interruption cause and suc
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
     request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
-      received.push(request)
+      const signal = transportRequestSignal(request)
+      received.push({ ...request, signal })
       if (received.length === 1) {
-        const signal = request.signal
         if (!signal) throw new Error("Snapshot request requires a signal")
         return new Promise((_, reject) => {
           signal.addEventListener("abort", () => reject(signal.reason), { once: true })

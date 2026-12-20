@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 // ── Chat Service ──
 // Responsibilities:
 // - Manage pending chat metadata
@@ -5,7 +6,7 @@
 // This module owns no render-side effects. Callers drive UI updates through
 // reactive Solid stores.
 
-import { apiJson, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { apiJson, serverSettledRequest, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import {
   messageStore,
   setChatRequest,
@@ -32,13 +33,6 @@ import { workLedgerSessionExecution, type WorkLedgerMissionRow } from "./work-le
 import { randomUUID } from "../utils/random-id"
 import { configuredSessionModel, enqueueSessionInbox, retainedInboxRequest, sessionPromptParts } from "./session-inbox"
 import type { SessionInboxLane } from "../store/session-inbox"
-
-// ── Types ──
-
-export interface ConversationTarget {
-  kind: "task" | "empty"
-  taskID?: string
-}
 
 // ── Helpers ──
 
@@ -90,21 +84,6 @@ async function resolvePanelMessageTaskID(authority: ApiAuthority): Promise<strin
   return ""
 }
 
-// ── Public: conversationTarget ──
-
-/**
- * Returns the current conversation target (task or empty).
- */
-export function conversationTarget(): ConversationTarget {
-  if (activeTaskID()) {
-    return {
-      kind: "task",
-      taskID: activeTaskID(),
-    }
-  }
-  return { kind: "empty" }
-}
-
 // ── Public: canComposeChat ──
 
 /**
@@ -127,7 +106,7 @@ export function canComposeChat(): boolean {
 /**
  * Send a remote abort/cancel request for a single target.
  */
-async function abortChatTargetRemote(target: ChatAbortTarget, authority: ApiAuthority): Promise<void> {
+async function abortChatTargetRemote(target: ChatAbortTarget, authority: ApiAuthority, messageID?: string): Promise<void> {
   assertApiAuthorityCurrent(authority)
   if (target.kind === "task") {
     await requestTaskCancellation({
@@ -150,13 +129,18 @@ async function abortChatTargetRemote(target: ChatAbortTarget, authority: ApiAuth
     if (!aborted) throw new Error(`Mission abort was not accepted: ${target.missionID}`)
     return
   }
-  await apiJson(
+  // Preparation has no remote occurrence. Never interrupt an unrelated input.
+  if (!messageID) return
+  const accepted = await apiJson<boolean>(
     directoryScopedPath(`session/${encodeURIComponent(target.sessionID)}/abort`, target.directory, "abort session"),
     {
       authority,
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedInputMessageID: messageID }),
     },
   )
+  if (accepted !== true) throw new Error(t("chat.stop_unconfirmed"))
 }
 
 // ── Public: stopChatRequest ──
@@ -171,7 +155,7 @@ export async function stopChatRequest(): Promise<boolean> {
   assertApiAuthorityCurrent(request.authority)
 
   abortChatRequest()
-  await abortChatTargetRemote(request.target, request.authority)
+  await abortChatTargetRemote(request.target, request.authority, request.messageID)
   if (isApiAuthorityCurrent(request.authority) && request.composerDraftKey && request.messageID)
     forgetComposerSubmission(request.composerDraftKey, request.messageID)
   return true
@@ -286,7 +270,8 @@ export async function promptSessionMessage(input: {
     if (accepted) acknowledgeChatRequestMessage({ id: accepted.id, sessionID: accepted.sessionID, role: accepted.role })
     const result = await apiJson(
       directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/message`, input.directory, "session prompt"),
-      {
+      // The route resolves when the assistant message has finished.
+      serverSettledRequest({
         authority,
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -295,7 +280,7 @@ export async function promptSessionMessage(input: {
           ...body,
         }),
         signal: controller.signal,
-      },
+      }),
     )
     input.onAccepted?.({ sessionID: input.sessionID, messageID })
     if (ownsProjection()) ingestPersistedConversationMessage(result)

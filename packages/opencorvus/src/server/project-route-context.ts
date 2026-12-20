@@ -6,6 +6,7 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "GET /find",
   "GET /find/file",
   "GET /file",
+  "POST /file/stat",
   "GET /file/content",
   "GET /file/download",
   "GET /file/source-content",

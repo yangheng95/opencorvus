@@ -154,7 +154,8 @@ for (const kind of ["chat", "work", "session"] as const) {
     const owned = await Instance.provideProjectIdentity({ directory: project.path, fn: () => ownedInput(session) })
     try {
       const route = kind === "session" ? `/session/${session.id}/abort` : `/coding/${kind}/session/${session.id}/abort`
-      const response = await stop(project.path, route)
+      const occurrence = kind === "session" ? undefined : { stopKind: "foreground", expectedInputMessageID: owned.input.id }
+      const response = await stop(project.path, route, occurrence)
       expect({ status: response.status, body: await response.json(), ownerAborted: owned.owner.aborted }).toEqual({
         status: 200, body: true, ownerAborted: true,
       })
@@ -163,8 +164,8 @@ for (const kind of ["chat", "work", "session"] as const) {
         ProtocolStore.latestSessionOccurrenceEvent(session.id, SessionStatus.Event.Status.type, owned.input.id),
       })
       expect(fact?.payload).toMatchObject({ inputMessageID: owned.input.id, status: { type: "terminal", reason: "aborted" } })
-      const replay = await stop(project.path, route)
-      expect({ status: replay.status, body: await replay.json() }).toEqual({ status: 200, body: true })
+      const replay = await stop(project.path, route, occurrence)
+      expect({ status: replay.status, body: await replay.json() }).toEqual({ status: 200, body: kind === "session" })
     } finally {
       await Instance.provideProjectIdentity({ directory: project.path, fn: () =>
         SessionPromptState.finish(session.id, owned.owner, session.directory, owned.owner.reason),

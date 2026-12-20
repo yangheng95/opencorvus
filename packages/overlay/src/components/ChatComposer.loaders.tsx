@@ -1,0 +1,271 @@
+import { createSignal, createEffect, For, Show } from "solid-js"
+import type { JSX } from "solid-js"
+import { DropdownMenu } from "./ui/DropdownMenu"
+import { Slider } from "./ui/Slider"
+import { localeTag, t } from "../utils/i18n"
+import { formatErrorDetails } from "../services/diagnostics"
+import { Icon } from "./ui/Icon"
+import { Feedback } from "./ui/Feedback"
+import { Button } from "./ui/Button"
+import { type ComposerDraftRevision, otherLauncherDrafts, takeLauncherDraft } from "../services/composer-draft"
+import { getHostTransport } from "../services/host-transport-runtime"
+import { showComposerMessage, SUPPORTED_COMPOSER_FILE_ACCEPT } from "./ChatComposer.shared"
+
+interface ComposerAttachmentLoadersProps {
+  draftTarget?: string
+  disabled: boolean
+  parallelism: number | null
+  unattended: boolean | null
+  runControlBusy: boolean
+  parallelismFailure?: { cause: unknown }
+  onFiles: (files: readonly File[]) => void | Promise<void>
+  onFolder: () => void | Promise<void>
+  onParallelismChange: (value: number) => void
+  onUnattendedChange: (enabled: boolean) => void
+  onGoal?: () => void
+}
+
+export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.Element {
+  let fileInputRef: HTMLInputElement | undefined
+  let parallelismThumb: HTMLElement | undefined
+  const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
+  const [parallelismDraft, setParallelismDraft] = createSignal(props.parallelism ?? 1)
+  const [otherDrafts, setOtherDrafts] = createSignal<ComposerDraftRevision[]>([])
+
+  async function takeDraft(draft: ComposerDraftRevision) {
+    const target = props.draftTarget
+    if (target && await takeLauncherDraft(draft, target)) return
+    showComposerMessage("draft-changed", t("chat.draft_move_changed"), { kind: "warning" })
+  }
+
+  createEffect(() => {
+    const saved = props.parallelism
+    if (!props.runControlBusy) setParallelismDraft(saved ?? 1)
+  })
+
+  function commitParallelism(value: number | undefined): void {
+    if (props.runControlBusy || value === undefined || value === props.parallelism) return
+    props.onParallelismChange(value)
+  }
+
+  function openFilePicker(): void {
+    if (props.disabled) return
+    fileInputRef?.click()
+  }
+
+  function openFolderPicker(): void {
+    if (props.disabled || !canPickFolder) return
+    void props.onFolder()
+  }
+
+  function handleFileSelection(event: Event): void {
+    const input = event.currentTarget as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ""
+    if (files.length === 0) return
+    void props.onFiles(files)
+  }
+
+  return (
+    <div class="composer-attachment-loaders" data-ui="composer-attachment-loaders">
+      <input
+        ref={fileInputRef}
+        class="composer-attachment-input"
+        data-ui="composer-file-input"
+        type="file"
+        multiple
+        accept={SUPPORTED_COMPOSER_FILE_ACCEPT}
+        disabled={props.disabled}
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={handleFileSelection}
+      />
+      <DropdownMenu.Root
+        placement="top-start"
+        gutter={6}
+        fitViewport
+        onOpenChange={(open) => setOtherDrafts(open && props.draftTarget ? otherLauncherDrafts(props.draftTarget) : [])}
+      >
+        <DropdownMenu.Trigger
+          as={Button}
+          variant="ghost"
+          size="icon"
+          tone="neutral"
+          type="button"
+          class="composer-attachment-loader-trigger"
+          data-ui="composer-attachment-menu-trigger"
+          disabled={props.disabled}
+          title={t("chat.composer_more")}
+          aria-label={t("chat.composer_more")}
+        >
+          <Icon name="plus" size="medium" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content class="composer-attachment-menu">
+            <DropdownMenu.Item
+              as="button"
+              type="button"
+              class="composer-attachment-menu-item"
+              data-ui="composer-file-loader-trigger"
+              onSelect={openFilePicker}
+            >
+              <Icon name="attach" size="medium" />
+              <span>{t("chat.attachment_loader.file_title")}</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              as="button"
+              type="button"
+              class="composer-attachment-menu-item"
+              data-ui="composer-folder-loader-trigger"
+              disabled={props.disabled || !canPickFolder}
+              title={canPickFolder ? undefined : t("chat.attachment_loader.folder_desktop_hint")}
+              onSelect={openFolderPicker}
+            >
+              <Icon name="folder-open" size="medium" />
+              <span>
+                {t(
+                  canPickFolder ? "chat.attachment_loader.folder_title" : "chat.attachment_loader.folder_desktop_title",
+                )}
+              </span>
+            </DropdownMenu.Item>
+            <Show when={otherDrafts().length > 0 && props.draftTarget}>
+              <DropdownMenu.Sub gutter={6}>
+                <DropdownMenu.SubTrigger class="composer-attachment-menu-item composer-attachment-menu-item--command">
+                  <Icon name="restore" size="medium" />
+                  <span>{t("chat.draft_move_here")}</span>
+                  <Icon name="chevron" class="composer-runtime-menu-chevron" />
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.SubContent class="composer-draft-menu">
+                    <For each={otherDrafts()}>
+                      {(draft) => (
+                        <DropdownMenu.Item class="composer-draft-menu-item" onSelect={() => void takeDraft(draft)}>
+                          <span>{draft.entry.text.trim() || draft.entry.quotation?.text}</span>
+                          <time>{new Date(draft.entry.updated).toLocaleString(localeTag(), {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}</time>
+                        </DropdownMenu.Item>
+                      )}
+                    </For>
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+            </Show>
+            <Show when={props.onGoal}>
+              {(openGoal) => (
+                <>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    class="composer-attachment-menu-item composer-attachment-menu-item--command"
+                    data-ui="composer-goal-trigger"
+                    onSelect={openGoal()}
+                  >
+                    <Icon name="goals" size="medium" />
+                    <span>{t("continuous_goal.title")}</span>
+                    <span class="composer-attachment-menu-command">/goal</span>
+                  </DropdownMenu.Item>
+                </>
+              )}
+            </Show>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Sub
+              gutter={6}
+              onOpenChange={(open) => {
+                if (open && !props.runControlBusy) setParallelismDraft(props.parallelism ?? 1)
+              }}
+            >
+              <DropdownMenu.SubTrigger
+                class="composer-attachment-menu-item composer-runtime-menu-item"
+                data-ui="composer-parallelism-control"
+                disabled={props.parallelism === null}
+                aria-disabled={props.runControlBusy || undefined}
+                textValue={t("chat.parallelism")}
+                title={t("chat.parallelism_hint")}
+              >
+                <Icon class="composer-runtime-menu-icon" name="workflow" size="medium" />
+                <span>{t("chat.parallelism")}</span>
+                <output class="composer-runtime-menu-value" aria-live="polite">
+                  {props.parallelism ?? "—"}
+                </output>
+                <Icon class="composer-runtime-menu-chevron" name="chevron" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent
+                  class="composer-parallelism-menu"
+                  onFocus={(event) => {
+                    if (event.target === event.currentTarget) parallelismThumb?.focus()
+                  }}
+                >
+                  <div
+                    class="composer-parallelism-content"
+                    onKeyDown={(event) => {
+                      if (event.key === "Tab") event.stopPropagation()
+                    }}
+                  >
+                    <Show when={props.parallelism !== null}>
+                      <Slider.Root
+                        class="composer-parallelism-slider"
+                        value={[parallelismDraft()]}
+                        minValue={1}
+                        maxValue={(props.parallelism ?? 1) * 2}
+                        step={1}
+                        aria-busy={props.runControlBusy}
+                        getValueLabel={({ values }) => String(values[0] ?? props.parallelism)}
+                        onChange={(values) => {
+                          if (!props.runControlBusy) setParallelismDraft(values[0] ?? props.parallelism ?? 1)
+                        }}
+                        onChangeEnd={(values) => commitParallelism(values[0])}
+                      >
+                        <div class="composer-parallelism-slider-header">
+                          <Slider.Label>{t("chat.parallelism")}</Slider.Label>
+                          <Slider.ValueLabel class="composer-runtime-menu-value" />
+                        </div>
+                        <Slider.Track>
+                          <Slider.Fill />
+                          <Slider.Thumb
+                            ref={(element) => { parallelismThumb = element }}
+                            aria-disabled={props.runControlBusy || undefined}
+                            onKeyUp={() => commitParallelism(parallelismDraft())}
+                          >
+                            <Slider.Input />
+                          </Slider.Thumb>
+                        </Slider.Track>
+                        <p>{t("chat.parallelism_hint")}</p>
+                      </Slider.Root>
+                    </Show>
+                    <Show when={props.parallelismFailure}>
+                      {(failure) => (
+                        <Feedback
+                          tone="error"
+                          title={t("chat.run_control_save_failed")}
+                          details={formatErrorDetails(failure().cause)}
+                        >
+                          {t("chat.run_control_save_failed_inline")}
+                        </Feedback>
+                      )}
+                    </Show>
+                  </div>
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
+            <DropdownMenu.CheckboxItem
+              class="composer-attachment-menu-item composer-runtime-menu-item"
+              data-ui="composer-unattended-control"
+              checked={props.unattended === true}
+              disabled={props.unattended === null || props.runControlBusy}
+              onChange={props.onUnattendedChange}
+              textValue={t("chat.unattended")}
+              title={t("chat.unattended_hint")}
+            >
+              <Icon class="composer-runtime-menu-icon" name="avatar-assistant" size="medium" />
+              <span>{t("chat.unattended")}</span>
+            </DropdownMenu.CheckboxItem>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
+  )
+}

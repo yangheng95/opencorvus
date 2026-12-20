@@ -12,13 +12,13 @@ export type FileEntry = {
   shortName?: string
 }
 
+/** Physical identity survives in-place edits and distinguishes reused inode numbers. */
+export function physicalEntryIdentity(entry: BigIntStats): string {
+  return [entry.dev, entry.ino, entry.birthtimeNs, entry.mode & 0o170000n].join("-")
+}
+
 function sameIdentity(left: BigIntStats, right: BigIntStats) {
-  return (
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.birthtimeNs === right.birthtimeNs &&
-    (left.mode & 0o170000n) === (right.mode & 0o170000n)
-  )
+  return physicalEntryIdentity(left) === physicalEntryIdentity(right)
 }
 
 function changedEntry(full: string) {

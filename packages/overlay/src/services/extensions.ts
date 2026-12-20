@@ -1,3 +1,4 @@
+import { directoryOwnedPath } from "./task-path"
 // ── Extensions Service ──
 // TypeScript port of skill/extension and MCP functions
 // loadExtensions, installSkill,
@@ -122,13 +123,6 @@ function skillMountPath(
   if (options.directory) query.set("directory", options.directory)
   const suffix = query.toString()
   return suffix ? `${base}?${suffix}` : base
-}
-
-function directoryOwnedPath(base: string, options: Pick<DirectoryOwnedRequestOptions, "directory">): string {
-  const directory = String(options.directory || "").trim()
-  if (!directory) return base
-  const query = new URLSearchParams({ directory })
-  return `${base}?${query.toString()}`
 }
 
 function ownsDirectoryRequest(options: DirectoryOwnedRequestOptions): boolean {

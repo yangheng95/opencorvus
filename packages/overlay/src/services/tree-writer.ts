@@ -38,17 +38,8 @@ export {
 } from "./tree/message-facts"
 export {
   type ProjectedMessageFacts,
-  type ProjectedStepPartFacts,
-  type ProjectedToolPartFacts,
-  type LiveSessionThroughputSnapshot,
-  type SettledSessionThroughputSnapshot,
-  type SessionThroughputRuntimeState,
-  type ProjectionPrerequisiteEntity,
-  type RenderedConversationCardTarget,
-  type HydrateMessageMeta,
-  type PreparedConversationView,
 } from "./tree/contracts"
-export { conversationFactsVersion, ProjectionPrerequisiteError, isProjectionPrerequisiteError } from "./tree/indexes"
+export { conversationFactsVersion, isProjectionPrerequisiteError } from "./tree/indexes"
 export { sessionThroughputState } from "./tree/throughput"
 export {
   deferConversationTreeProjection,
@@ -58,7 +49,6 @@ export {
   applyConversationTurnArtifacts,
   hydrateConversationView,
 } from "./tree/commit"
-export { flushBufferedPartDeltas } from "./tree/deltas"
 export {
   commitStandaloneQuestionInteractions,
   commitStandalonePermissionInteractions,

@@ -1,3 +1,4 @@
+import { conversationStopTarget } from "../services/work-ledger"
 import { createSignal, createMemo, createEffect, onCleanup, createResource, on, onMount, untrack } from "solid-js"
 import { type FileEditorTextShortcuts } from "../components/FileEditorPane"
 import {
@@ -110,7 +111,7 @@ import {
   forkWorkLedgerChat,
 } from "./work-ledger-actions"
 import { messageStore } from "../store/messages"
-import { createComposerStopOwner } from "../services/composer-stop"
+import { composerStopScope, createComposerStopOwner } from "../services/composer-stop"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { stopChatRequest, canComposeChat } from "../services/chat"
 import { cancelTask } from "../services/task"
@@ -456,17 +457,9 @@ export function createOverlayState() {
       }
     })
   }
-  const stopTarget = () =>
-    JSON.stringify([
-      captureApiAuthority().revision,
-      boardStore.selectEpoch,
-      activeDirectory(),
-      activeTaskID(),
-      activeSessionID(),
-      messageStore.chatRequest?.requestID,
-      messageStore.chatRequest?.target,
-    ])
+  const stopTarget = createMemo(() => composerStopScope(captureApiAuthority().revision, activeDirectory(), boardStore.selectedSource))
   const stopOwner = createComposerStopOwner(stopTarget)
+  createEffect(on(stopTarget, stopOwner.retire, { defer: true }))
   function composerStop(
     scope: ComposerStopAction["scope"],
     stop: (owns: () => boolean) => Promise<void | boolean>,
@@ -498,7 +491,8 @@ export function createOverlayState() {
   const composerStopAction = createMemo((): ComposerStopAction | undefined => {
     const request = messageStore.chatRequest
     if (request) {
-      return composerStop(request.target.kind === "session" ? "conversation" : request.target.kind, stopChatRequest)
+      return composerStop(request.target.kind === "session" ? "conversation" : request.target.kind, () =>
+        messageStore.chatRequest?.requestID === request.requestID ? stopChatRequest() : Promise.resolve(false))
     }
     const taskID = activeTaskID()
     if (taskID && isTaskInterruptable()) {
@@ -535,12 +529,10 @@ export function createOverlayState() {
       })
     }
     if (execution.kind === "chat") {
+      const target = conversationStopTarget(execution)
+      if (!target) return undefined
       return composerStop("conversation", async (owns) => {
-        await stopConversationSession({
-          sessionID: execution.sessionID,
-          directory: execution.directory,
-          experience: execution.experience,
-        })
+        if (!await stopConversationSession(target)) throw new Error(t("chat.stop_unconfirmed"))
         if (owns()) refreshWorkLedgerViews({ sessionID: execution.sessionID })
       })
     }
@@ -822,7 +814,6 @@ export function createOverlayState() {
         setSideChatRequest(undefined)
         setMissionLauncherSubmitting(false)
         setExpertSquadLauncherSubmitting(false)
-        stopOwner.retire()
       },
     ),
   )

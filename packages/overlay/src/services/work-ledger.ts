@@ -13,19 +13,40 @@ import {
   type WorkLedgerRow,
   type WorkLedgerTaskRow,
 } from "@opencorvus-ai/transport-protocol"
-import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent, mergeAbortSignals, type ApiAuthority } from "./api"
+import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { ArchiveStateUnconfirmedError } from "./archive-state"
 import { createSignal } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
 import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { DEFAULT_REQUEST_TIMEOUT_MILLISECONDS } from "./host-transport"
 import type { BoardSource } from "../store/board"
 
 export const WORK_LEDGER_SEARCH_DELAY_MS = 150
 
 export function normalizeWorkLedgerSearch(value: string): string {
   return value.trim()
+}
+
+export type ConversationStopTarget = Readonly<Pick<WorkLedgerChatRow, "sessionID" | "experience" | "directory"> & (
+  | { stopKind: "foreground"; expectedInputMessageID: string }
+  | { stopKind: "background"; expectedUpdatedAt: number }
+)>
+
+export function conversationStopTarget(row: WorkLedgerChatRow): ConversationStopTarget | undefined {
+  if (row.archived !== undefined) return
+  const { sessionID, directory, experience } = row
+  if (row.status === "idle")
+    return Object.freeze({ sessionID, directory, experience, stopKind: "background", expectedUpdatedAt: row.updated })
+  if (row.status === "active" && row.inputMessageID)
+    return Object.freeze({ sessionID, directory, experience, stopKind: "foreground", expectedInputMessageID: row.inputMessageID })
+}
+
+export function ownsConversationStop(target: ConversationStopTarget, row: WorkLedgerItemRow) {
+  const next = row.kind === "chat" && conversationStopTarget(row)
+  return !!next && next.sessionID === target.sessionID && next.directory === target.directory &&
+    next.experience === target.experience && (target.stopKind === "foreground"
+      ? next.stopKind === "foreground" && target.expectedInputMessageID === next.expectedInputMessageID
+      : next.stopKind === "background" && target.expectedUpdatedAt === next.expectedUpdatedAt)
 }
 
 export type WorkLedgerItemRow = WorkLedgerMissionRow | WorkLedgerTaskRow | WorkLedgerChatRow
@@ -233,7 +254,7 @@ function readWorkLedgerPage(path: "work-ledger" | "work-ledger/archive", input: 
     params.set("cursorRowKey", input.cursor.rowKey)
   }
   const suffix = params.toString() ? `?${params.toString()}` : ""
-  const signal = input.signal && mergeAbortSignals(input.signal, AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MILLISECONDS))
+  const { signal } = input
   return apiJson<unknown>(`${path}${suffix}`, { signal, authority: input.authority })
 }
 

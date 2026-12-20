@@ -3153,6 +3153,14 @@ export type FileDiff = {
   status?: "added" | "deleted" | "modified"
 }
 
+export type FileEntryChangedError = {
+  data: {
+    message: string
+    path: string
+  }
+  name: "FileEntryChangedError"
+}
+
 export type FileInvalidPathError = {
   data: {
     message: string
@@ -3164,6 +3172,8 @@ export type FileInvalidPathError = {
 export type FileListingNode = {
   absolute: string
   directoryTarget: boolean
+  entryIdentity: string
+  entryKind: "file" | "directory" | "symlink"
   ignored: boolean
   name: string
   path: string
@@ -3172,6 +3182,8 @@ export type FileListingNode = {
 
 export type FileNode = {
   absolute: string
+  entryIdentity: string
+  entryKind: "file" | "directory" | "symlink"
   ignored: boolean
   name: string
   path: string
@@ -10820,7 +10832,11 @@ export type CodingChatSessionUpdateResponses = {
 export type CodingChatSessionUpdateResponse = CodingChatSessionUpdateResponses[keyof CodingChatSessionUpdateResponses]
 
 export type CodingChatSessionAbortData = {
-  body?: never
+  body: {
+    expectedInputMessageID?: string
+    expectedUpdatedAt?: number
+    stopKind: "foreground" | "background"
+  }
   path: {
     sessionID: string
   }
@@ -10834,6 +10850,10 @@ export type CodingChatSessionAbortData = {
 }
 
 export type CodingChatSessionAbortErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -10858,7 +10878,7 @@ export type CodingChatSessionAbortError = CodingChatSessionAbortErrors[keyof Cod
 
 export type CodingChatSessionAbortResponses = {
   /**
-   * Aborted Chat session
+   * True on admission, false if the confirmed Chat execution changed
    */
   200: boolean
 }
@@ -11276,7 +11296,11 @@ export type CodingWorkSessionUpdateResponses = {
 export type CodingWorkSessionUpdateResponse = CodingWorkSessionUpdateResponses[keyof CodingWorkSessionUpdateResponses]
 
 export type CodingWorkSessionAbortData = {
-  body?: never
+  body: {
+    expectedInputMessageID?: string
+    expectedUpdatedAt?: number
+    stopKind: "foreground" | "background"
+  }
   path: {
     sessionID: string
   }
@@ -11290,6 +11314,10 @@ export type CodingWorkSessionAbortData = {
 }
 
 export type CodingWorkSessionAbortErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -11314,7 +11342,7 @@ export type CodingWorkSessionAbortError = CodingWorkSessionAbortErrors[keyof Cod
 
 export type CodingWorkSessionAbortResponses = {
   /**
-   * Aborted Work session
+   * True on admission, false if the confirmed Work execution changed
    */
   200: boolean
 }
@@ -15623,6 +15651,8 @@ export type FileDeleteData = {
      */
     directory?: string
     path: string
+    expectedEntryIdentity: string
+    expectedEntryKind: "file" | "directory" | "symlink"
   }
   url: "/file/item"
 }
@@ -15636,6 +15666,10 @@ export type FileDeleteErrors = {
    * File entry not found
    */
   404: FileNotFoundError
+  /**
+   * File entry changed
+   */
+  409: FileEntryChangedError
   /**
    * File operation failed
    */
@@ -15657,6 +15691,8 @@ export type FileDeleteResponse = FileDeleteResponses[keyof FileDeleteResponses]
 
 export type FileMoveData = {
   body: {
+    expectedEntryIdentity: string
+    expectedEntryKind: "file" | "directory" | "symlink"
     newPath: string
     path: string
   }
@@ -15680,9 +15716,9 @@ export type FileMoveErrors = {
    */
   404: FileNotFoundError
   /**
-   * File destination already exists
+   * Source changed or destination exists
    */
-  409: FileConflictError
+  409: FileEntryChangedError | FileConflictError
   /**
    * File operation failed
    */
@@ -15837,6 +15873,42 @@ export type FileReadSourceResponses = {
 }
 
 export type FileReadSourceResponse = FileReadSourceResponses[keyof FileReadSourceResponses]
+
+export type FileStatData = {
+  body: {
+    paths: Array<string>
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/file/stat"
+}
+
+export type FileStatErrors = {
+  /**
+   * Invalid file request
+   */
+  400: BadRequestError | FileInvalidPathError
+  /**
+   * File operation failed
+   */
+  500: UnknownError
+}
+
+export type FileStatError = FileStatErrors[keyof FileStatErrors]
+
+export type FileStatResponses = {
+  /**
+   * File entries
+   */
+  200: Array<FileNode>
+}
+
+export type FileStatResponse = FileStatResponses[keyof FileStatResponses]
 
 export type FileStatusData = {
   body?: never
@@ -43647,6 +43719,7 @@ export type WorkLedgerListResponses = {
           }
           forkCount?: number
           id: string
+          inputMessageID?: string
           kind: "chat"
           lastSettledAt?: number
           pinned: boolean
@@ -43787,6 +43860,7 @@ export type WorkLedgerListArchivedResponses = {
           }
           forkCount?: number
           id: string
+          inputMessageID?: string
           kind: "chat"
           lastSettledAt?: number
           pinned: boolean
@@ -44103,6 +44177,7 @@ export type WorkLedgerSelectionResponses = {
         }
         forkCount?: number
         id: string
+        inputMessageID?: string
         kind: "chat"
         lastSettledAt?: number
         pinned: boolean

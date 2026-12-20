@@ -45,7 +45,7 @@ test("cold file readers use exact Project file facts with unavailable execution 
     expect(absolute).toMatchObject({ status: 200, body: { type: "text", content } })
     const listing = await readCold(directory!, "/file?path=")
     expect(listing).toMatchObject({ status: 200, body: expect.arrayContaining([
-      { name: "README.md", path: "README.md", absolute: path.join(directory!, "README.md"), type: "file", directoryTarget: false, ignored: false },
+      { name: "README.md", path: "README.md", absolute: path.join(directory!, "README.md"), type: "file", entryIdentity: expect.any(String), entryKind: "file", directoryTarget: false, ignored: false },
     ]) })
     const files = await readCold(directory!, "/find/file?query=README&dirs=false&type=file")
     expect(files).toEqual({ status: 200, body: ["README.md"] })

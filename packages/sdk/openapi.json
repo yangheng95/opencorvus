@@ -11486,6 +11486,34 @@
         ],
         "type": "object"
       },
+      "FileEntryChangedError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "FileEntryChangedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "FileInvalidPathError": {
         "properties": {
           "data": {
@@ -11522,6 +11550,18 @@
           "directoryTarget": {
             "type": "boolean"
           },
+          "entryIdentity": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "entryKind": {
+            "enum": [
+              "file",
+              "directory",
+              "symlink"
+            ],
+            "type": "string"
+          },
           "ignored": {
             "type": "boolean"
           },
@@ -11545,6 +11585,8 @@
           "absolute",
           "type",
           "ignored",
+          "entryKind",
+          "entryIdentity",
           "directoryTarget"
         ],
         "type": "object"
@@ -11552,6 +11594,18 @@
       "FileNode": {
         "properties": {
           "absolute": {
+            "type": "string"
+          },
+          "entryIdentity": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "entryKind": {
+            "enum": [
+              "file",
+              "directory",
+              "symlink"
+            ],
             "type": "string"
           },
           "ignored": {
@@ -11576,7 +11630,9 @@
           "path",
           "absolute",
           "type",
-          "ignored"
+          "ignored",
+          "entryKind",
+          "entryIdentity"
         ],
         "type": "object"
       },
@@ -37140,6 +37196,37 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expectedInputMessageID": {
+                    "format": "starts_with",
+                    "pattern": "^msg.*",
+                    "type": "string"
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "number"
+                  },
+                  "stopKind": {
+                    "enum": [
+                      "foreground",
+                      "background"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stopKind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -37149,7 +37236,17 @@
                 }
               }
             },
-            "description": "Aborted Chat session"
+            "description": "True on admission, false if the confirmed Chat execution changed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -38148,6 +38245,37 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expectedInputMessageID": {
+                    "format": "starts_with",
+                    "pattern": "^msg.*",
+                    "type": "string"
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "number"
+                  },
+                  "stopKind": {
+                    "enum": [
+                      "foreground",
+                      "background"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stopKind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -38157,7 +38285,17 @@
                 }
               }
             },
-            "description": "Aborted Work session"
+            "description": "True on admission, false if the confirmed Work execution changed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -50789,6 +50927,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedEntryIdentity",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedEntryKind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "file",
+                "directory",
+                "symlink"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -50837,6 +50997,16 @@
             },
             "description": "File entry not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntryChangedError"
+                }
+              }
+            },
+            "description": "File entry changed"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -50875,6 +51045,18 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "expectedEntryIdentity": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "expectedEntryKind": {
+                    "enum": [
+                      "file",
+                      "directory",
+                      "symlink"
+                    ],
+                    "type": "string"
+                  },
                   "newPath": {
                     "type": "string"
                   },
@@ -50884,6 +51066,8 @@
                 },
                 "required": [
                   "path",
+                  "expectedEntryIdentity",
+                  "expectedEntryKind",
                   "newPath"
                 ],
                 "type": "object"
@@ -50950,11 +51134,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/FileEntryChangedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FileConflictError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "File destination already exists"
+            "description": "Source changed or destination exists"
           },
           "500": {
             "content": {
@@ -51284,6 +51475,95 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.file.readSource({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/file/stat": {
+      "post": {
+        "description": "Read physical entry identities for project paths. Omit entries that disappeared since search.",
+        "operationId": "file.stat",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "paths": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "paths"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FileNode"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "File entries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FileInvalidPathError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid file request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "File operation failed"
+          }
+        },
+        "summary": "Stat file entries",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.file.stat({\n  ...\n})"
           }
         ]
       }
@@ -139460,6 +139740,10 @@
                               "id": {
                                 "type": "string"
                               },
+                              "inputMessageID": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "kind": {
                                 "const": "chat",
                                 "type": "string"
@@ -140065,6 +140349,10 @@
                                 "type": "integer"
                               },
                               "id": {
+                                "type": "string"
+                              },
+                              "inputMessageID": {
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "kind": {
@@ -141221,6 +141509,10 @@
                           "type": "integer"
                         },
                         "id": {
+                          "type": "string"
+                        },
+                        "inputMessageID": {
+                          "minLength": 1,
                           "type": "string"
                         },
                         "kind": {

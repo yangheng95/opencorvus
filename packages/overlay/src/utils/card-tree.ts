@@ -1,7 +1,7 @@
 // ── Card Tree — render-side helpers ──
 //
 // The canonical source of truth for the card tree types (`CardNode`,
-// `CardKind`, `CardStatus`, and `BoundaryPart`) is
+// `CardKind`, `CardStatus`) is
 // `store/card-tree.ts`. Per CLAUDE.md rule 22 (no dual-source), this file
 // re-exports those types so consumers can keep importing from utils
 // without forking the type, and holds render-side helpers used by Card /
@@ -18,7 +18,7 @@ import { isGoalControllerMessage, normalizeAgentRole } from "./message"
 import { activityHitTime, extractTodoList } from "./card-activity"
 import { partitionCardMessageRuns } from "./card-message-run"
 
-export type { CardNode, CardKind, CardStatus, BoundaryPart } from "../store/card-tree"
+export type { CardNode, CardKind, CardStatus } from "../store/card-tree"
 
 // Transient tool cards never flow through tree-writer's mutation pipeline, so
 // their cached subtree fields are never populated. Store-backed cards always

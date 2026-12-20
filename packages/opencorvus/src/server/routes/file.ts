@@ -13,15 +13,15 @@ import { Plugin } from "../../plugin"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { GitSourceEnumerationError } from "../../util/git-source-paths"
 
-function fileErrorResponse(description: string, schema: z.ZodType) {
+function fileResponse(description: string, schema: z.ZodType) {
   return { description, content: { "application/json": { schema: resolver(schema) } } }
 }
 
 const fileMutationErrors = {
-  400: fileErrorResponse("Invalid file request", z.union([BAD_REQUEST_SCHEMA, File.InvalidPathError.Schema])),
-  404: fileErrorResponse("File entry not found", File.EntryNotFoundError.Schema),
-  409: fileErrorResponse("File destination already exists", File.ConflictError.Schema),
-  500: fileErrorResponse("File operation failed", NamedError.Unknown.Schema),
+  400: fileResponse("Invalid file request", z.union([BAD_REQUEST_SCHEMA, File.InvalidPathError.Schema])),
+  404: fileResponse("File entry not found", File.EntryNotFoundError.Schema),
+  409: fileResponse("File destination already exists", File.ConflictError.Schema),
+  500: fileResponse("File operation failed", NamedError.Unknown.Schema),
 }
 
 function splitGlobQuery(raw: string | undefined): string[] | undefined {
@@ -142,6 +142,32 @@ export const FileRoutes = lazy(() =>
           type,
         })
         return c.json(results)
+      },
+    )
+    .post(
+      "/file/stat",
+      describeRoute({
+        summary: "Stat file entries",
+        description: "Read physical entry identities for project paths. Omit entries that disappeared since search.",
+        operationId: "file.stat",
+        responses: {
+          200: fileResponse("File entries", File.Node.array()),
+          400: fileMutationErrors[400],
+          500: fileMutationErrors[500],
+        },
+      }),
+      validator("json", z.object({ paths: z.array(z.string()).min(1).max(200) })),
+      async (c) => {
+        const nodes: File.Node[] = []
+        for (const file of c.req.valid("json").paths) {
+          c.req.raw.signal.throwIfAborted()
+          try {
+            nodes.push(await File.stat(file))
+          } catch (error) {
+            if (!(error instanceof File.EntryNotFoundError)) throw error
+          }
+        }
+        return c.json(nodes)
       },
     )
     .get(
@@ -299,7 +325,7 @@ export const FileRoutes = lazy(() =>
           },
           400: fileMutationErrors[400],
           404: fileMutationErrors[404],
-          409: fileErrorResponse("File changed since it was loaded", File.WriteConflictError.Schema),
+          409: fileResponse("File changed since it was loaded", File.WriteConflictError.Schema),
           500: fileMutationErrors[500],
         },
       }),
@@ -386,6 +412,7 @@ export const FileRoutes = lazy(() =>
             },
           },
           ...fileMutationErrors,
+          409: fileResponse("Source changed or destination exists", z.union([File.EntryChangedError.Schema, File.ConflictError.Schema])),
         },
       }),
       validator("json", File.MoveRequest),
@@ -413,19 +440,14 @@ export const FileRoutes = lazy(() =>
           },
           400: fileMutationErrors[400],
           404: fileMutationErrors[404],
+          409: fileResponse("File entry changed", File.EntryChangedError.Schema),
           500: fileMutationErrors[500],
         },
       }),
-      validator(
-        "query",
-        z.object({
-          path: z.string(),
-        }),
-      ),
+      validator("query", File.DeleteRequest),
       initializeFileMutationPlugins,
       async (c) => {
-        const path = c.req.valid("query").path
-        const result = await File.remove({ path })
+        const result = await File.remove(c.req.valid("query"))
         return c.json(result)
       },
     )
@@ -444,7 +466,7 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
-          400: fileErrorResponse(
+          400: fileResponse(
             "Invalid upload request",
             z.union([
               BAD_REQUEST_SCHEMA,
@@ -453,7 +475,7 @@ export const FileRoutes = lazy(() =>
               File.UploadInvalidContentError.Schema,
             ]),
           ),
-          409: fileErrorResponse("Upload destination already exists", File.UploadConflictError.Schema),
+          409: fileResponse("Upload destination already exists", File.UploadConflictError.Schema),
           500: fileMutationErrors[500],
         },
       }),
@@ -480,7 +502,7 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
-          500: fileErrorResponse(
+          500: fileResponse(
             "File status failed",
             z.union([NamedError.Unknown.Schema, GitSourceEnumerationError.Schema]),
           ),

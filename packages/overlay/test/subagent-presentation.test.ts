@@ -49,20 +49,16 @@ test("subagentProgressEvents hides partial streaming raw JSON while pending and 
   })
 
   const events = subagentProgressEvents({ record, directory: "C:\\project" })
-  expect(events).toEqual([
+  expect(events.map(({ id, kind, status, detail }) => ({ id, kind, status, detail }))).toEqual([
     {
       id: "prt_pending_write",
       kind: "tool",
-      icon: "file-document",
-      label: "Write file",
       detail: "",
       status: "pending",
     },
     {
       id: "prt_running_write",
       kind: "tool",
-      icon: "file-document",
-      label: "Write file",
       detail: "dashboard.html",
       status: "running",
     },

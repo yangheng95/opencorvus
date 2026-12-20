@@ -142,6 +142,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["FileUploadConflictError", 409],
   ["FileNotFoundError", 404],
   ["FileConflictError", 409],
+  ["FileEntryChangedError", 409],
   ["FileWriteConflictError", 409],
   ["AutomationRunningConflictError", 409],
   ["AutomationManualRunPendingError", 409],

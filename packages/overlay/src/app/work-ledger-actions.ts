@@ -1,6 +1,7 @@
 import {
   type WorkLedgerTaskRow,
   type WorkLedgerChatRow,
+  type ConversationStopTarget,
   type WorkLedgerMissionRow,
   workLedgerProjectDirectories,
   setWorkLedgerItemPinned,
@@ -649,16 +650,11 @@ export async function archiveWorkLedgerTask(row: WorkLedgerTaskRow): Promise<voi
   )
 }
 
-export async function stopWorkLedgerChat(row: WorkLedgerChatRow): Promise<void> {
+export async function stopWorkLedgerChat(row: ConversationStopTarget): Promise<void> {
   const authority = captureApiAuthority()
-  const ok = await stopConversationSession({
-    authority,
-    sessionID: row.sessionID,
-    directory: row.directory,
-    experience: row.experience,
-  })
+  const ok = await stopConversationSession({ ...row, authority })
   if (!isApiAuthorityCurrent(authority)) return
-  if (!ok) throw new Error("Coding assistant stop failed")
+  if (!ok) throw new Error(t("chat.stop_unconfirmed"))
   refreshWorkLedgerViews({ sessionID: row.sessionID, conversationExperience: row.experience })
 }
 

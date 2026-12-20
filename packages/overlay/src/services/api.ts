@@ -31,15 +31,13 @@ export {
   captureApiAuthority,
   isApiAuthorityCurrent,
   renewApiAuthority,
-  ProjectDirectoryRequiredError,
   apiHeaders,
   apiUrl,
   configure,
   getServerUrl,
   onAuthChange,
-  queryWithDirectory,
 } from "./api-state"
-export type { ApiAuthority, ApiAuthorityOutcome } from "./api-state"
+export type { ApiAuthority } from "./api-state"
 
 /**
  * Build a TransportRequest body from a legacy RequestInit.body. Most callers
@@ -275,13 +273,7 @@ export async function apiJson<T = any>(path: string, init?: ApiJsonInit): Promis
 }
 
 export function mergeAbortSignals(a: AbortSignal, b: AbortSignal): AbortSignal {
-  if (a.aborted) return a
-  if (b.aborted) return b
-  const controller = new AbortController()
-  const listenerOptions = { once: true, signal: controller.signal }
-  a.addEventListener("abort", () => controller.abort(a.reason), listenerOptions)
-  b.addEventListener("abort", () => controller.abort(b.reason), listenerOptions)
-  return controller.signal
+  return AbortSignal.any([a, b])
 }
 
 function errorMessage(error: unknown): string {
@@ -294,10 +286,8 @@ export async function apiJsonWithTimeout<T = unknown>(
   timeoutMilliseconds: number,
   init?: ApiJsonInit,
 ): Promise<T> {
-  const timeoutSignal = AbortSignal.timeout(timeoutMilliseconds)
-  const signal = init?.signal ? mergeAbortSignals(init.signal, timeoutSignal) : timeoutSignal
   try {
-    return (await apiJson(path, { ...init, signal })) as T
+    return (await apiJson(path, { ...init, timeoutMilliseconds })) as T
   } catch (error) {
     if (error instanceof ApiError || error instanceof ApiAuthorityChangedError) throw error
     throw new Error(`${path}: ${errorMessage(error)}`, {

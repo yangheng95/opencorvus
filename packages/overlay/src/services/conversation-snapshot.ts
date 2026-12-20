@@ -1,7 +1,6 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
 import { isConversationSourcePart } from "../utils/conversation-source"
-import { apiJson, mergeAbortSignals, type ApiAuthority } from "./api"
-import { DEFAULT_REQUEST_TIMEOUT_MILLISECONDS } from "./host-transport"
+import { apiJson, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 import { CONVERSATION_HISTORY_PAGE_LIMIT, conversationHistoryPath, olderCursor, type ConversationCursor } from "./conversation-history-path"
 
@@ -9,8 +8,7 @@ type SnapshotRequest = { authority: ApiAuthority; signal: AbortSignal }
 export type ConversationSearchTarget = { kind: "session" | "task"; id: string; directory: string }
 
 function loadSnapshot<T>(path: string, request: SnapshotRequest): Promise<T> {
-  const deadline = AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MILLISECONDS)
-  return apiJson<T>(path, { authority: request.authority, signal: mergeAbortSignals(request.signal, deadline) })
+  return apiJson<T>(path, request)
 }
 
 export function loadConversationSessionExport(sessionID: string, directory: string, request: SnapshotRequest) {

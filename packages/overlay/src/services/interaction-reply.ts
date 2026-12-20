@@ -90,7 +90,7 @@ export async function replyInteraction(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision: action }),
-        signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+        timeoutMilliseconds: REPLY_TIMEOUT_MS,
       })
       return
     }
@@ -101,7 +101,7 @@ export async function replyInteraction(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers }),
-        signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+        timeoutMilliseconds: REPLY_TIMEOUT_MS,
       })
       return
     }
@@ -111,7 +111,7 @@ export async function replyInteraction(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision: action, autoReply }),
-        signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+        timeoutMilliseconds: REPLY_TIMEOUT_MS,
       })
       return
     }
@@ -127,7 +127,7 @@ export async function replyInteraction(
         ...(answers ? { answers } : {}),
         ...(message ? { message } : {}),
       }),
-      signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+      timeoutMilliseconds: REPLY_TIMEOUT_MS,
     })
   })
 }
@@ -143,14 +143,14 @@ export async function rejectInteraction(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision: "deny" }),
-        signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+        timeoutMilliseconds: REPLY_TIMEOUT_MS,
       })
       return
     }
     if (endpoint === "question") {
       await apiJson(interactionPath(target, "question/:id/reject", "question reject"), {
         method: "POST",
-        signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+        timeoutMilliseconds: REPLY_TIMEOUT_MS,
       })
       return
     }
@@ -159,7 +159,7 @@ export async function rejectInteraction(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ autoReply }),
-      signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+      timeoutMilliseconds: REPLY_TIMEOUT_MS,
     })
   })
 }

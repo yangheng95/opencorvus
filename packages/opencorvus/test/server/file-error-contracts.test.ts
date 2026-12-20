@@ -60,7 +60,7 @@ test("project read publishes exact ordinary and in-scope link content under its 
   const listing = await request(project.path, "GET", "/file?path=folder")
   expect(listing).toEqual({
     status: 200,
-    body: [{ name: "notes.txt", path: path.join("folder", "notes.txt"), absolute: path.join(project.path, "folder", "notes.txt"), type: "file", ignored: false, directoryTarget: false }],
+    body: [{ name: "notes.txt", path: path.join("folder", "notes.txt"), absolute: path.join(project.path, "folder", "notes.txt"), type: "file", entryKind: "file", entryIdentity: expect.any(String), ignored: false, directoryTarget: false }],
   })
   conforms(document, "file.list", listing)
   expect(await fs.readFile(path.join(project.path, "folder", "notes.txt"), "utf8")).toBe(content)
@@ -97,8 +97,8 @@ test("directory listing publishes exact ordinary and empty directory outputs", a
   expect(actual).toEqual({
     status: 200,
     body: [
-      { name: "empty", path: path.join("folder", "empty"), absolute: path.join(project.path, "folder", "empty"), type: "directory", ignored: false, directoryTarget: true },
-      { name: "资料.txt", path: path.join("folder", "资料.txt"), absolute: path.join(project.path, "folder", "资料.txt"), type: "file", ignored: false, directoryTarget: false },
+      { name: "empty", path: path.join("folder", "empty"), absolute: path.join(project.path, "folder", "empty"), type: "directory", entryKind: "directory", entryIdentity: expect.any(String), ignored: false, directoryTarget: true },
+      { name: "资料.txt", path: path.join("folder", "资料.txt"), absolute: path.join(project.path, "folder", "资料.txt"), type: "file", entryKind: "file", entryIdentity: expect.any(String), ignored: false, directoryTarget: false },
     ],
   })
   conforms(document, "file.list", actual)
@@ -146,6 +146,9 @@ test("real file mutation errors satisfy each published operation response", asyn
   const revision = loaded.body.revision
   expect(revision).toEqual(expect.any(String))
   await fs.writeFile(path.join(project.path, "revision.txt"), "current revision\n")
+  const [source] = (await request(project.path, "POST", "/file/stat", { paths: ["source.txt"] })).body
+  const expected = { expectedEntryKind: source.entryKind, expectedEntryIdentity: source.entryIdentity }
+  const guard = new URLSearchParams(expected).toString()
   const cases = [
     {
       id: "file.create",
@@ -190,28 +193,28 @@ test("real file mutation errors satisfy each published operation response", asyn
     },
     {
       id: "file.move",
-      body: { path: "source.txt", newPath: "notes.txt" },
+      body: { ...expected, path: "source.txt", newPath: "notes.txt" },
       status: 409,
       name: "FileConflictError",
       data: { path: "notes.txt" },
     },
     {
       id: "file.move",
-      body: { path: "source.txt", newPath: "../outside.txt" },
+      body: { ...expected, path: "source.txt", newPath: "../outside.txt" },
       status: 400,
       name: "FileInvalidPathError",
     },
     {
       id: "file.move",
-      body: { path: "missing.txt", newPath: "moved.txt" },
+      body: { ...expected, path: "missing.txt", newPath: "moved.txt" },
       status: 404,
       name: "FileNotFoundError",
       data: { path: "missing.txt" },
     },
-    { id: "file.delete", query: "path=.", status: 400, name: "FileInvalidPathError" },
+    { id: "file.delete", query: `path=.&${guard}`, status: 400, name: "FileInvalidPathError" },
     {
       id: "file.delete",
-      query: "path=missing.txt",
+      query: `path=missing.txt&${guard}`,
       status: 404,
       name: "FileNotFoundError",
       data: { path: "missing.txt" },
@@ -349,11 +352,16 @@ test("file success schemas retain exact create, copy, move, delete and upload re
   const copied = await request(project.path, "POST", "/file/item/copy", { path: "created.txt", newPath: "copied.txt" })
   expect(copied).toMatchObject({ status: 200, body: { path: "copied.txt" } })
   conforms(document, "file.copy", copied)
-  const moved = await request(project.path, "PATCH", "/file/item", { path: "copied.txt", newPath: "moved.txt" })
+  const moved = await request(project.path, "PATCH", "/file/item", {
+    path: "copied.txt", newPath: "moved.txt", expectedEntryKind: copied.body.node.entryKind,
+    expectedEntryIdentity: copied.body.node.entryIdentity,
+  })
   expect(moved).toMatchObject({ status: 200, body: { path: "moved.txt" } })
   conforms(document, "file.move", moved)
   expect(await fs.readFile(path.join(project.path, "moved.txt"), "utf8")).toBe(content)
-  const deleted = await request(project.path, "DELETE", "/file/item?path=moved.txt")
+  const deleted = await request(project.path, "DELETE", "/file/item?" + new URLSearchParams({
+    path: "moved.txt", expectedEntryKind: moved.body.node.entryKind, expectedEntryIdentity: moved.body.node.entryIdentity,
+  }))
   expect(deleted).toEqual({ status: 200, body: { path: "moved.txt" } })
   conforms(document, "file.delete", deleted)
   const bytes = Buffer.from([0, 255, 1, 128, 13, 10])

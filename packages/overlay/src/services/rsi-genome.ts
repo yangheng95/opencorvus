@@ -24,8 +24,6 @@ export type {
   RsiConversationSummary,
   RsiConversationSnapshot,
   RsiConversationMessage,
-  RsiConversationStagedInfo,
-  RsiConversationRollbackTarget,
   RsiConversationStreamEvent,
 } from "@opencorvus-ai/sdk"
 

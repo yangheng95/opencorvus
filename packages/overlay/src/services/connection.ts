@@ -169,7 +169,7 @@ async function confirmManagedConnection(
         retireComposerModel(false)
       }
       setSettingsStore("serverUrl", next)
-      configureApi({ serverUrl: next })
+      configureApi({ serverUrl: next, managedRotation: true })
       if (rotated && !changed) renewApiAuthority()
       if (changed || rotated) setConnectionStatus("connecting")
       setAppStore("serverPid", typeof info.pid === "number" ? info.pid : undefined)
@@ -291,7 +291,7 @@ export async function checkConnection(options: CheckConnectionOptions = {}): Pro
   for (let i = 0; i < attempts; i++) {
     try {
       const health = await apiJson<GlobalHealthResponse>("global/health", {
-        signal: onlineWebProbe ? undefined : AbortSignal.timeout(5000),
+        timeoutMilliseconds: onlineWebProbe ? undefined : 5000,
         authority,
       })
       if (!isApiAuthorityCurrent(authority)) return false

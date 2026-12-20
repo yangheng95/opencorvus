@@ -2864,6 +2864,7 @@ body[data-resizing="true"] .pane-resizer::after {
   .right-dock,
   .right-dock-resizer,
   .rsi-dock,
+  .rsi-dock[data-open="true"],
   .rsi-dock-resizer {
     transition-duration: var(--ui-duration-instant);
     animation: none;

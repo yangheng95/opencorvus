@@ -319,7 +319,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/coding/chat/session/{sessionID}` | 删除右侧栏聊天会话 错误: `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
 | GET | `/coding/chat/session/{sessionID}` | 接管右侧栏聊天会话 错误: `NotFoundError`. | `coding.chat.session.get` |
 | PATCH | `/coding/chat/session/{sessionID}` | 更新右侧栏聊天会话 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `coding.chat.session.update` |
-| POST | `/coding/chat/session/{sessionID}/abort` | 中止右侧栏聊天会话 错误: `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
+| POST | `/coding/chat/session/{sessionID}/abort` | 中止右侧栏聊天会话 请求体: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
 | PATCH | `/coding/chat/session/{sessionID}/archive` | 归档或恢复右侧栏聊天会话 请求体: `archived`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
 | PATCH | `/coding/chat/session/{sessionID}/selection` | 更新右侧栏聊天的任务选择 请求体: `taskID`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.chat.session.selection.update` |
 | GET | `/coding/chat/sessions` | 列出右侧栏聊天会话 错误: `BadRequestError`. | `coding.chat.sessions.list` |
@@ -329,7 +329,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/coding/work/session/{sessionID}` | 删除右侧栏工作会话 错误: `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
 | GET | `/coding/work/session/{sessionID}` | 接管右侧栏工作会话 错误: `NotFoundError`. | `coding.work.session.get` |
 | PATCH | `/coding/work/session/{sessionID}` | 更新右侧栏工作会话 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `coding.work.session.update` |
-| POST | `/coding/work/session/{sessionID}/abort` | 中止右侧栏工作会话 错误: `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
+| POST | `/coding/work/session/{sessionID}/abort` | 中止右侧栏工作会话 请求体: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
 | PATCH | `/coding/work/session/{sessionID}/archive` | 归档或恢复右侧栏工作会话 请求体: `archived`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
 | PATCH | `/coding/work/session/{sessionID}/selection` | 更新右侧栏工作的任务选择 请求体: `taskID`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.work.session.selection.update` |
 | GET | `/coding/work/sessions` | 列出右侧栏工作会话 错误: `BadRequestError`. | `coding.work.sessions.list` |
@@ -586,11 +586,12 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/file/content` | 读取文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
 | PATCH | `/file/content` | 写入文件 请求体: `content`, `expectedRevision`, `path`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
 | GET | `/file/download` | 下载原始文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
-| DELETE | `/file/item` | 删除文件项 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
-| PATCH | `/file/item` | 移动文件项 请求体: `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
+| DELETE | `/file/item` | 删除文件项 必填查询参数 `path`, `expectedEntryIdentity`, `expectedEntryKind`; 错误: `BadRequestError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
+| PATCH | `/file/item` | 移动文件项 请求体: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | 创建文件项 请求体: `content`, `path`, `type`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | 复制文件项 请求体: `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
 | GET | `/file/source-content` | 按绝对路径读取源文件 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
+| POST | `/file/stat` | 读取文件条目身份和类型 请求体: `paths`; 错误: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | 获取文件状态 错误: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
 | POST | `/file/upload` | 上传文件 请求体: `files`, `targetDir`; 错误: `BadRequestError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `UnknownError`. | `file.upload` |
 | GET | `/find` | 查找文本 错误: `BadRequestError`, `UnknownError`. | `find.text` |

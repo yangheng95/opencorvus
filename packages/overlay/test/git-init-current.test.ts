@@ -16,12 +16,10 @@ mock.module("../src/services/app-dialog", () => ({
 
 mock.module("../src/services/config", () => ({
   patchConfig: async () => ({}),
-  modelContextID: () => "",
   sessionConfigRefreshToken: () => 0,
   markSessionConfigStale: () => {},
   getSessionConfig: async () => ({}),
   patchSessionConfig: async () => ({}),
-  getTaskOperatorModelContext: async () => ({}),
   updateConfig: async () => ({}),
   reloadProjectScope: async () => {
     reloadCalls += 1

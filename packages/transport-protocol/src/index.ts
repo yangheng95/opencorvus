@@ -576,6 +576,7 @@ export const WorkLedgerChatRow = z
     pinned: z.boolean(),
     archived: z.number().optional(),
     status: WorkLedgerChatStatus,
+    inputMessageID: z.string().min(1).optional(),
     fork: WorkLedgerForkInfo.optional(),
     forkCount: z.number().int().nonnegative().optional(),
   })

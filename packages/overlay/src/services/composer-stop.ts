@@ -1,5 +1,10 @@
 import { createSignal } from "solid-js"
 
+/** Ownership follows navigation, independently of the request that stop clears. */
+export function composerStopScope(revision: number, directory: string, source?: { kind: string; id: string } | null) {
+  return JSON.stringify([revision, directory, source?.kind, source?.id])
+}
+
 /** Each invocation owns its completion, including an A → B → A selection. */
 export function createComposerStopOwner(target: () => string) {
   let generation = 0

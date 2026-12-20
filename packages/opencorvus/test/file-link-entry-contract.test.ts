@@ -59,7 +59,7 @@ async function link(text: string, full: string, kind: LinkKind) {
 }
 
 function node(directory: string, full: string, ignored = false, type = "file") {
-  return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored }
+  return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
 }
 
 async function api(directory: string) {
@@ -120,12 +120,14 @@ async function api(directory: string) {
       })
     },
     request,
-    mutate(action: Action, source: string, target = "result") {
-      if (action === "delete") return request("DELETE", `/file/item?${new URLSearchParams({ path: source })}`)
-      return request(action === "copy" ? "POST" : "PATCH", action === "copy" ? "/file/item/copy" : "/file/item", {
-        path: source,
-        newPath: target,
-      })
+    async mutate(action: Action, source: string, target = "result") {
+      if (action === "copy") return request("POST", "/file/item/copy", { path: source, newPath: target })
+      const parent = path.dirname(source)
+      const listing = await request("GET", `/file?${new URLSearchParams({ path: parent })}`)
+      const node = listing.body.find((entry: File.Node) => entry.name === path.basename(source))
+      const selected = { path: source, expectedEntryKind: node.entryKind, expectedEntryIdentity: node.entryIdentity }
+      if (action === "delete") return request("DELETE", `/file/item?${new URLSearchParams(selected)}`)
+      return request("PATCH", "/file/item", { ...selected, newPath: target })
     },
     list(file = "") {
       return request("GET", `/file?${new URLSearchParams({ path: file })}`)

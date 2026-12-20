@@ -4,7 +4,7 @@ import { readableMarkdown, readingStats } from "../utils/markdown-reading"
 import { lexMarkdown, renderMarkdownToken } from "../utils/markdown"
 import { installIconHtmlRenderer } from "../utils/icon-html"
 import { setLocale, setLocaleData } from "../utils/i18n"
-import type { MarkdownOutput, MarkdownRenderReply, MarkdownRenderRequest } from "./markdown-render"
+import type { MarkdownOutput, MarkdownRenderReply, MarkdownRenderRequest } from "./markdown-render.contract"
 
 const scope = self as unknown as {
   onmessage: (event: MessageEvent<MarkdownRenderRequest & { dispose?: boolean }>) => void

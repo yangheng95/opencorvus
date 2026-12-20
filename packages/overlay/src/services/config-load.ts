@@ -1,3 +1,4 @@
+import { directoryOwnedPath } from "./task-path"
 import { batch } from "solid-js"
 import { appStore, currentConfigCommitRevision, setAppStore, setConfigSnapshot, type ConfigLoadIssue, type ProviderLoadIssue } from "../store/app"
 import { settingsStore } from "../store/settings"
@@ -18,13 +19,6 @@ export interface DirectoryOwnedLoadOptions {
 
 export interface LoadConfigInfoOptions extends DirectoryOwnedLoadOptions {
   onAcceptedConfig?: (config: Record<string, unknown>) => void
-}
-
-function directoryOwnedPath(path: string, options: DirectoryOwnedLoadOptions): string {
-  const directory = String(options.directory || "").trim()
-  if (!directory) return path
-  const query = new URLSearchParams({ directory })
-  return `${path}?${query.toString()}`
 }
 
 function ownsDirectoryLoad(options: DirectoryOwnedLoadOptions): boolean {

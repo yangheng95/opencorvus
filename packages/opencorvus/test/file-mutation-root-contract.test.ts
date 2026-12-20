@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
 import { Instance } from "../src/project/instance"
+import { File } from "../src/file"
 import { FileRoutes } from "../src/server/routes/file"
 import { serverErrorResponse } from "../src/server/error-handler"
 import { memoryProject, resetMemoryDatabase, scopedDirectory } from "./fixture/memory"
@@ -60,9 +61,11 @@ async function api(directory: string) {
   return {
     scope,
     async mutate(action: Action, source: string, target = "root-result") {
+      const node = await Instance.provide({ directory, fn: () => File.stat(source || ".") })
+      const selected = { path: source, expectedEntryIdentity: node.entryIdentity, expectedEntryKind: node.entryKind }
       const route =
         action === "delete"
-          ? `/file/item?${new URLSearchParams({ path: source })}`
+          ? `/file/item?${new URLSearchParams(selected)}`
           : action === "copy"
             ? "/file/item/copy"
             : "/file/item"
@@ -72,7 +75,7 @@ async function api(directory: string) {
           ? {}
           : {
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ path: source, newPath: target }),
+              body: JSON.stringify({ ...(action === "copy" ? { path: source } : selected), newPath: target }),
             }),
         signal: AbortSignal.timeout(20_000),
       })
@@ -213,6 +216,8 @@ test.each(["move", "delete"] as const)(
                     path: "changed-link",
                     absolute: path.join(project.path, "changed-link"),
                     type: "file",
+                    entryKind: "symlink",
+                    entryIdentity: expect.any(String),
                     ignored: false,
                   },
                 },
@@ -247,7 +252,7 @@ test("ordinary child files publish exact copy, move and delete receipts through 
       body: {
         ...(action === "copy" ? { sourcePath: source } : { previousPath: source }),
         path: target,
-        node: { name, path: name, absolute: path.join(project.path, name), type: "file", ignored: false },
+        node: { name, path: name, absolute: path.join(project.path, name), type: "file", entryKind: "file", entryIdentity: expect.any(String), ignored: false },
       },
     })
     expect(await fs.readFile(path.join(project.path, name), "utf8")).toBe(content)

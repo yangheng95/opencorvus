@@ -46,6 +46,7 @@ const Control = z.discriminatedUnion("kind", [
     surface: z.enum(["session", "chat", "work"]),
     clearInbox: z.boolean(), inputMessageID: z.string().min(1).nullable(),
     expectedInputMessageID: z.string().min(1).optional(),
+    expectedUpdatedAt: z.number().optional(),
   }),
   z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
   z.strictObject({ kind: z.literal("browserOperator"), sessionID: z.string().min(1), command: BrowserCommand }),
@@ -126,10 +127,12 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
   }
   if (control.kind === "abort") {
     headers.set(inputHeader, control.inputMessageID ?? "")
-    if (control.surface === "session") {
-      headers.set("content-type", "application/json")
-      body = JSON.stringify({ clearInbox: control.clearInbox, expectedInputMessageID: control.expectedInputMessageID })
-    }
+    headers.set("content-type", "application/json")
+    body = JSON.stringify(control.surface === "session"
+      ? { clearInbox: control.clearInbox, expectedInputMessageID: control.expectedInputMessageID }
+      : control.expectedInputMessageID
+        ? { stopKind: "foreground", expectedInputMessageID: control.expectedInputMessageID }
+        : { stopKind: "background", expectedUpdatedAt: control.expectedUpdatedAt })
   } else if (control.kind === "computer") {
     headers.set("content-type", "application/json")
     const { sessionID, computerID, displayID } = control
@@ -292,9 +295,9 @@ function unavailable() {
 }
 
 export function sessionAbortPeer(
-  request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false, expectedInputMessageID?: string,
+  request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false, expectedInputMessageID?: string, expectedUpdatedAt?: number,
 ) {
-  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null, expectedInputMessageID })
+  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null, expectedInputMessageID, expectedUpdatedAt })
 }
 
 export function nativeControlPeer(request: Request, control: Control) {
@@ -326,6 +329,7 @@ export function nativeControlPeer(request: Request, control: Control) {
   if (observation === "unknown_live") return unavailable()
   if (control.kind === "abort") {
     const active = SessionPromptOwner.activeExecution(control.sessionID)
+    if (control.expectedUpdatedAt !== undefined && active) return Response.json(false)
     if (control.expectedInputMessageID && active?.inputMessageID !== control.expectedInputMessageID)
       return Response.json(false)
     if (active && (active.authority.generation !== owner.generation || !active.inputMessageID)) return unavailable()

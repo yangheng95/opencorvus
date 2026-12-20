@@ -1,7 +1,8 @@
 import { t } from "../utils/i18n"
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
-import { abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
+import type { ConversationStopTarget } from "./work-ledger"
+import { messageStore, abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import {
   setConversationStore,
   beginSessionAction,
@@ -416,15 +417,24 @@ export async function renameConversationSession(
   }
 }
 
-export async function stopConversationSession(target: ConversationSessionActionTarget): Promise<boolean> {
+export async function stopConversationSession(target: ConversationStopTarget & { authority?: ApiAuthority }): Promise<boolean> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
   if (!id || !target.directory.trim()) throw new Error("stopConversationSession: sessionID and directory are required")
   const { owns, finish } = beginSessionAction(target, authority)
   try {
-    if (isConversationSource() && boardStore.selectedSource?.id === id) abortChatRequest()
-    await apiJson(conversationSessionPath(target, "/abort"), { method: "POST", authority })
+    const request = messageStore.chatRequest
+    const body = target.stopKind === "foreground"
+      ? { stopKind: target.stopKind, expectedInputMessageID: target.expectedInputMessageID }
+      : { stopKind: target.stopKind, expectedUpdatedAt: target.expectedUpdatedAt }
+    const accepted = await apiJson<boolean>(conversationSessionPath(target, "/abort"), {
+      method: "POST", authority, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    })
+    if (accepted !== true) return false
+    if (target.stopKind === "foreground" && request?.target.kind === "session" && request.target.sessionID === id &&
+        request.messageID === target.expectedInputMessageID && request.requestID === messageStore.chatRequest?.requestID)
+      abortChatRequest()
     return true
   } catch (error) {
     if (owns()) console.error("[conversation-session] stop failed", { sessionID: id, error })

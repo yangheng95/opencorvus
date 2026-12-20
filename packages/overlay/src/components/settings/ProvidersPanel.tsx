@@ -1,3 +1,4 @@
+import { directoryScopedPath } from "../../services/task-path"
 import { Feedback } from "../ui/Feedback"
 import type { ProviderRemovalReceipt } from "@opencorvus-ai/sdk"
 // ── ProvidersPanel ──
@@ -15,7 +16,7 @@ import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent } from ".
 import { boardStore } from "../../store/board"
 import { loadProviderInfo } from "../../services/config-load"
 import { requestProviderCatalogRefresh, requestProviderModelsRefresh } from "../../services/provider-refresh"
-import { settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSaveIssue } from "../../services/provider-save"
+import { createProviderEdits, settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSaveIssue } from "../../services/provider-save"
 import { onProviderMutation, providerMutationScope, publishProviderMutation } from "../../services/provider-mutation"
 import {
   applyProviderForm,
@@ -211,6 +212,7 @@ export default function ProvidersPanel() {
   const [disconnecting, setDisconnecting] = createSignal<Set<string>>(new Set())
   const [savingKey, setSavingKey] = createSignal<Set<string>>(new Set())
   const [deletingProviders, setDeletingProviders] = createSignal<Set<string>>(new Set())
+  const providerEdits = createProviderEdits()
   const [apiKeyInputs, setApiKeyInputs] = createSignal<Map<string, string>>(new Map())
   // Surface every save / delete / form-validation failure into the UI.
   // Before this signal existed, handleSave/handleDelete only `console.error`d
@@ -258,11 +260,6 @@ export default function ProvidersPanel() {
         scopeGeneration === providerTestScopeGeneration &&
         activeDirectory().trim() === candidate,
     }
-  }
-
-  function providerScopedPath(path: string, directory: string): string {
-    const value = directory.trim()
-    return value ? `${path}?directory=${encodeURIComponent(value)}` : path
   }
 
   async function updateActiveProviderConfig(
@@ -445,6 +442,7 @@ export default function ProvidersPanel() {
         setSavingKey(new Set<string>())
         setDeletingProviders(new Set<string>())
         setFormError(null)
+        providerEdits.clear()
         setApiKeyInputs(new Map<string, string>())
         setTesting(new Set<string>())
         setTestResults(new Map<string, ProviderTestObservation>())
@@ -637,8 +635,10 @@ export default function ProvidersPanel() {
   let providerFormTrigger: HTMLButtonElement | undefined
   let formOccurrence = 0
   let discoveryRevision = 0
+  let discoveryRequest: AbortController | undefined
 
   function invalidateDiscovery() {
+    discoveryRequest?.abort()
     discoveryRevision += 1
     setDiscoveringModels(false)
     setDiscoveredModelCount(null)
@@ -650,6 +650,7 @@ export default function ProvidersPanel() {
 
   onCleanup(() => {
     formOccurrence += 1
+    discoveryRequest?.abort()
     discoveryRevision += 1
     providerTestScopeGeneration += 1
     providerRefreshSequence += 1
@@ -790,6 +791,8 @@ export default function ProvidersPanel() {
       return
     }
     const occurrence = formOccurrence
+    discoveryRequest?.abort()
+    const controller = discoveryRequest = new AbortController()
     const revision = ++discoveryRevision
     const options = providerLoadOptions(directory)
     const ownsResponse = () =>
@@ -797,9 +800,10 @@ export default function ProvidersPanel() {
     setDiscoveringModels(true)
     try {
       const path = directory
-        ? providerScopedPath("provider/discover-models", directory)
+        ? directoryScopedPath("provider/discover-models", directory)
         : "global/providers/discover-models"
       const result = (await apiJson(path, {
+        signal: controller.signal,
         authority: options.authority,
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -820,6 +824,7 @@ export default function ProvidersPanel() {
     } catch (e) {
       if (ownsResponse()) setFormError(feedback("provider.form.discover.failed", formatErrorDetails(e)))
     } finally {
+      if (discoveryRequest === controller) discoveryRequest = undefined
       if (ownsResponse()) setDiscoveringModels(false)
     }
   }
@@ -965,6 +970,7 @@ export default function ProvidersPanel() {
   }
 
   function setApiKeyInput(id: string, value: string): void {
+    providerEdits.edit(id)
     setApiKeyInputs((prev) => {
       const next = new Map(prev)
       next.set(id, value)
@@ -983,6 +989,7 @@ export default function ProvidersPanel() {
   async function handleSaveApiKey(providerId: string) {
     const value = apiKeyInput(providerId).trim()
     if (!value || savingKey().has(providerId)) return
+    const submittedEdit = providerEdits.capture(providerId)
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     const owns = () => options.isCurrentDirectory(directory)
@@ -1005,7 +1012,7 @@ export default function ProvidersPanel() {
               scope: { kind: "global" },
               providerIDs: [providerId],
             })
-            if (owns()) {
+            if (owns() && submittedEdit()) {
               clearApiKeyInput(providerId)
             }
             return authResult.issues
@@ -1030,7 +1037,7 @@ export default function ProvidersPanel() {
           run: () => refreshProviderDetails(options),
         },
       ]
-      const issues = await settleProviderSaveFollowups(followups, owns)
+      const issues = await settleProviderSaveFollowups(followups, () => isApiAuthorityCurrent(options.authority))
       if (!owns()) return
       if (issues.length > 0) {
         setFormError(
@@ -1092,7 +1099,7 @@ export default function ProvidersPanel() {
     setDeletingProviders((prev) => new Set(prev).add(id))
     try {
       const path = directory
-        ? providerScopedPath(`provider/${encodeURIComponent(id)}`, directory)
+        ? directoryScopedPath(`provider/${encodeURIComponent(id)}`, directory)
         : `global/providers/${encodeURIComponent(id)}`
       const receipt = (await apiJson(path, {
         method: "DELETE",

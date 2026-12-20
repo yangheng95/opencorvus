@@ -1,7 +1,6 @@
 // ── Config Service ──
 import type {
   SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
-  TaskOperatorModelContextData, TaskOperatorModelContextResponse as TaskOperatorModelContext,
   ProviderAccountUsageResponse, NetworkProxyConfig, NetworkProxyTestResponse as NetworkProxyTestResult,
 } from "@opencorvus-ai/sdk"
 
@@ -120,15 +119,14 @@ export async function patchGlobalConfig(
   return await writeConfigPatch(captureConfigWriter(options, "global"), diff)
 }
 
-export type { SessionConfigResponse, TaskOperatorModelContext, ProviderAccountUsageResponse, NetworkProxyTestResult }
+export type { SessionConfigResponse, ProviderAccountUsageResponse, NetworkProxyTestResult }
 export type {
-  ProviderAccountUsageCapability, ProviderAccountUsage, ProviderMonetaryBalanceUsage,
-  ProviderRateLimitWindow, ProviderRateLimitsUsage,
+  ProviderAccountUsageCapability, ProviderMonetaryBalanceUsage,
+  ProviderRateLimitsUsage,
 } from "@opencorvus-ai/sdk"
 
 export type SessionConfigRequest = DirectoryScopedRequest & SessionConfigGetData["path"]
 export type SessionConfigPatchRequest = SessionConfigRequest & { diff: NonNullable<SessionConfigUpdateData["body"]> }
-export type TaskOperatorModelContextRequest = DirectoryScopedRequest & TaskOperatorModelContextData["path"]
 
 export interface DirectoryScopedRequest {
   authority?: ApiAuthority
@@ -136,12 +134,6 @@ export interface DirectoryScopedRequest {
 }
 
 export type NetworkProxyDraft = NetworkProxyConfig & Required<Pick<NetworkProxyConfig, "url" | "llmProvider" | "webResearch">>
-
-export function modelContextID(context: TaskOperatorModelContext | null | undefined): string {
-  const providerID = context?.model?.providerID
-  const modelID = context?.model?.modelID
-  return providerID && modelID ? `${providerID}/${modelID}` : ""
-}
 
 const [sessionConfigRefreshTokenValue, setSessionConfigRefreshTokenValue] = createSignal(0)
 
@@ -182,24 +174,6 @@ export async function patchSessionConfig(input: SessionConfigPatchRequest): Prom
   )
   if (isApiAuthorityCurrent(authority)) markSessionConfigStale(sessionID)
   return saved
-}
-
-export async function getTaskOperatorModelContext(
-  input: TaskOperatorModelContextRequest,
-): Promise<TaskOperatorModelContext> {
-  if (!appStore.connected) {
-    throw new Error("Cannot load task operator model context while disconnected")
-  }
-  const taskID = input.taskID.trim()
-  if (!taskID) throw new Error("getTaskOperatorModelContext: taskID is required")
-  return await apiJson(
-    directoryScopedPath(
-      `task/${encodeURIComponent(taskID)}/operator-model-context`,
-      input.directory,
-      "getTaskOperatorModelContext",
-    ),
-    { authority: input.authority },
-  )
 }
 
 export async function getProviderAccountUsage(input: {

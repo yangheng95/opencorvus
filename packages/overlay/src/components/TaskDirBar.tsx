@@ -416,8 +416,11 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const fileInformationScope = createMemo(() => {
     const directory = dir().trim()
     if (!appStore.connected || (!runtimePanelOpen() && !panelWarm()) || !directory) return undefined
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
     return {
       directory,
+      signal: controller.signal,
       refreshKey: fileWorkbenchRevision(),
       authority: captureApiAuthority(),
       selectionEpoch: boardStore.selectEpoch,
@@ -428,7 +431,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     async (scope): Promise<ProjectRuntimeFileInformation | undefined> => {
       const key = fileScopeKey(scope.authority, scope.selectionEpoch, scope.directory)
       try {
-        const items = await loadFileDirectory("", { directory: scope.directory, authority: scope.authority })
+        const items = await loadFileDirectory("", scope, scope.signal)
         if (!ownsProject(scope.authority, scope.directory, scope.selectionEpoch) || scope !== fileInformationScope())
           return undefined
         setAcceptedFileCount({ key, count: items.length })

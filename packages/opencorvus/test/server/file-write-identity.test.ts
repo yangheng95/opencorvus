@@ -39,6 +39,12 @@ async function request(directory: string, method: string, route: string, body?: 
   return { status: response.status, body: await response.json() }
 }
 
+async function selectedEntry(directory: string, file: string) {
+  const result = await request(directory, "POST", "/file/stat", { paths: [file] })
+  const [node] = result.body
+  return { expectedEntryKind: node.entryKind, expectedEntryIdentity: node.entryIdentity }
+}
+
 async function read(directory: string, filename: string) {
   return request(directory, "GET", `/file/content?${new URLSearchParams({ path: filename })}`)
 }
@@ -83,11 +89,11 @@ test("restoring a moved file to its former path accepts a draft based on the ori
     status: 200,
     body: { content: original, revision: expect.any(String), resourceID: expect.any(String) },
   })
-  expect(await request(project.path, "PATCH", "/file/item", { path: originalPath, newPath: movedPath }))
+  expect(await request(project.path, "PATCH", "/file/item", { ...await selectedEntry(project.path, originalPath), path: originalPath, newPath: movedPath }))
     .toMatchObject({ status: 200, body: { previousPath: originalPath, path: movedPath } })
   expect(await read(project.path, originalPath))
     .toMatchObject({ status: 404, body: { name: "FileNotFoundError", data: { path: originalPath } } })
-  expect(await request(project.path, "PATCH", "/file/item", { path: movedPath, newPath: originalPath }))
+  expect(await request(project.path, "PATCH", "/file/item", { ...await selectedEntry(project.path, movedPath), path: movedPath, newPath: originalPath }))
     .toMatchObject({ status: 200, body: { previousPath: movedPath, path: originalPath } })
   expect(await read(project.path, originalPath)).toEqual(loaded)
   const saved = await request(project.path, "PATCH", "/file/content", {
@@ -118,7 +124,7 @@ test.skipIf(process.platform !== "win32").each(["file", "directory", "junction"]
     const before = await fs.lstat(path.join(project.path, original), { bigint: true })
     const identity = (stat: typeof before) => [stat.dev, stat.ino, stat.birthtimeNs, stat.mode & 0o170000n]
     for (const [from, to] of [[original, renamed], [renamed, original]] as const) {
-      expect(await request(project.path, "PATCH", "/file/item", { path: from, newPath: to })).toMatchObject({
+      expect(await request(project.path, "PATCH", "/file/item", { ...await selectedEntry(project.path, from), path: from, newPath: to })).toMatchObject({
         status: 200,
         body: { previousPath: from, path: to, node: { name: to, path: to } },
       })
@@ -141,7 +147,7 @@ test.each(["distinct", "hardlink", "same-name"] as const)(
     const target = kind === "same-name" ? "source.txt" : "destination.txt"
     if (kind === "hardlink") await fs.link(path.join(project.path, "source.txt"), path.join(project.path, target))
     if (kind === "distinct") await fs.writeFile(path.join(project.path, target), "destination bytes\n")
-    expect(await request(project.path, "PATCH", "/file/item", { path: "source.txt", newPath: target })).toEqual({
+    expect(await request(project.path, "PATCH", "/file/item", { ...await selectedEntry(project.path, "source.txt"), path: "source.txt", newPath: target })).toEqual({
       status: 409,
       body: { name: "FileConflictError", data: { path: target, message: `File destination already exists: ${target}` } },
     })
@@ -205,8 +211,7 @@ test("cold file mutation routes commit exact Project-local bytes with unavailabl
       body: { sourcePath: "created.txt", path: "destination/copied.txt", node: { type: "file" } },
     })
     expect(await fs.readFile(path.join(project.path, "destination/copied.txt"), "utf8")).toBe(changed)
-    const moved = await request(project.path, "PATCH", "/file/item", {
-      path: "created.txt",
+    const moved = await request(project.path, "PATCH", "/file/item", { ...await selectedEntry(project.path, "created.txt"), path: "created.txt",
       newPath: "destination/moved.txt",
     })
     expect(moved).toMatchObject({
@@ -214,7 +219,7 @@ test("cold file mutation routes commit exact Project-local bytes with unavailabl
       body: { previousPath: "created.txt", path: "destination/moved.txt", node: { type: "file" } },
     })
     expect(await fs.readFile(path.join(project.path, "destination/moved.txt"), "utf8")).toBe(changed)
-    const removed = await request(project.path, "DELETE", "/file/item?path=destination%2Fmoved.txt")
+    const removed = await request(project.path, "DELETE", "/file/item?path=destination%2Fmoved.txt&" + new URLSearchParams(await selectedEntry(project.path, "destination/moved.txt")))
     expect(removed).toEqual({ status: 200, body: { path: "destination/moved.txt" } })
     expect(await read(project.path, "destination/moved.txt")).toMatchObject({
       status: 404,
@@ -247,7 +252,7 @@ test("model-independent mutations retain path, overwrite and loaded-revision err
     status: 409,
     body: { name: "FileConflictError" },
   })
-  expect(await request(project.path, "DELETE", "/file/item?path=")).toMatchObject({
+  expect(await request(project.path, "DELETE", "/file/item?path=&expectedEntryKind=directory&expectedEntryIdentity=root")).toMatchObject({
     status: 400,
     body: { name: "FileInvalidPathError" },
   })

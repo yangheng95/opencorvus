@@ -46,6 +46,7 @@ type Op = {
   operationId: string
   summary?: string
   requestBodyFields: string[]
+  requiredQueryFields: string[]
   errorNames: string[]
 }
 
@@ -135,6 +136,9 @@ function collectOps(spec: any): Op[] {
         operationId: op.operationId,
         summary: typeof op.summary === "string" ? op.summary : undefined,
         requestBodyFields: requestBodyFields(op),
+        requiredQueryFields: op.operationId === "file.delete" ? (op.parameters ?? [])
+          .filter((param: { in: string; required?: boolean }) => param.in === "query" && param.required)
+          .map((param: { name: string }) => param.name) : [],
         errorNames: responseErrorNames(op),
       })
     }
@@ -745,6 +749,7 @@ const chineseReference: Record<string, { title: string; summaries: Record<string
     title: "文件与搜索",
     summaries: {
       "file.list": "列出文件",
+      "file.stat": "读取文件条目身份和类型",
       "file.read": "读取文件",
       "file.write": "写入文件",
       "file.download": "下载原始文件",
@@ -847,6 +852,10 @@ function render(groups: Group[], i18n: I18n, lang: Lang): string {
 
 function withContract(summary: string, op: Op, isZh: boolean): string {
   const details: string[] = []
+  if (op.requiredQueryFields.length) {
+    const label = isZh ? "必填查询参数" : "Required query parameters"
+    details.push(`${label} ${op.requiredQueryFields.map((name) => `\`${name}\``).join(", ")}`)
+  }
   if (op.requestBodyFields.length > 0) {
     const label = isZh ? "请求体" : "Body"
     details.push(`${label}: ${op.requestBodyFields.map((name) => `\`${name}\``).join(", ")}`)

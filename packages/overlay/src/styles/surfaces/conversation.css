@@ -858,23 +858,6 @@
   padding-block-end: 0;
 }
 
-.conversation-virtual-item[data-agent-boundary="true"]::before {
-  content: "";
-  position: absolute;
-  inset-block-start: calc(5px * var(--ui-scale));
-  inset-inline-start: 0;
-  width: min(100%, var(--conversation-card-inline-size));
-  height: calc(1px * var(--ui-scale));
-  background: color-mix(in srgb, var(--border) 42%, transparent);
-  transform: scaleY(0.5);
-  transform-origin: top;
-  pointer-events: none;
-}
-
-.conversation-virtual-item[data-agent-boundary="true"] {
-  padding-block-start: var(--ui-gap-xl);
-}
-
 .conversation-virtual-item .chat-bubble,
 .conversation-virtual-item .chat-avatar,
 .conversation-virtual-item .chat-bubble__body-inner {
@@ -1445,7 +1428,6 @@
 
 .conversation-artifact-summary__file-stats {
   flex: 0 0 auto;
-  font-size: var(--ui-font-caption);
 }
 
 .conversation-artifact-summary__errors {
@@ -2413,18 +2395,11 @@
   color: var(--text-muted);
 }
 
-.project-runtime-category.oc-section[open] > .oc-section__head,
-.project-runtime-category.oc-section > .oc-section__head:hover {
+.project-runtime-category.oc-section[open] > .oc-section__head {
   --oc-button-bg: transparent;
 
   background: transparent;
   box-shadow: none;
-}
-
-.project-runtime-category.oc-section > .oc-section__head:focus-visible {
-  --oc-button-bg: transparent;
-
-  background: transparent;
 }
 
 .project-runtime-category.oc-section > .oc-section__head > .oc-section__title {

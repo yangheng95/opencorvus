@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { HOST_CAPABILITIES, type TransportRequest } from "../src/services/host-transport"
+import { transportRequestSignal, HOST_CAPABILITIES, type TransportRequest } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { loadArchivedWorkLedger, loadWorkLedger } from "../src/services/work-ledger"
 
@@ -20,9 +20,10 @@ test.each([
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
     request(request) {
-      received = request
+      const signal = transportRequestSignal(request)
+      received = { ...request, signal }
       return new Promise((_, reject) => {
-        request.signal?.addEventListener("abort", () => reject(request.signal?.reason), { once: true })
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true })
       })
     },
     openStream() { throw new Error("List reads use HTTP") },
