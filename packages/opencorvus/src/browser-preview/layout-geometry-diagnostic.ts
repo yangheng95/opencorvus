@@ -5,7 +5,7 @@ import z from "zod"
 import { BrowserRuntime } from "@/browser/runtime"
 import { BROWSER_PREVIEW_SIDECAR_PRELUDE } from "./sidecar-helpers"
 import { BrowserNodeSidecarError, runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
-import { resolveBrowserNodeSidecarRuntime } from "@/browser/runtime/node-sidecar"
+import { sidecarLaunchOptions } from "./sidecar-launch"
 import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { RUNTIME_CAPTURE_DEFAULTS } from "@/runtime/capture-contract"
@@ -359,7 +359,9 @@ type CaptureLayoutGeometryInput = {
   signal?: AbortSignal
 }
 
-type CaptureLayoutGeometry = (input: CaptureLayoutGeometryInput) => Promise<{
+type AdmittedLayoutInput = CaptureLayoutGeometryInput & { target: NonNullable<ReturnType<typeof findBrowserPreviewTargetByID>> }
+
+type CaptureLayoutGeometry = (input: AdmittedLayoutInput) => Promise<{
   samples: BrowserPreviewLayoutGeometrySample[]
   diagnostics: string[]
 }>
@@ -368,11 +370,15 @@ export async function diagnoseBrowserPreviewLayoutGeometry(
   input: CaptureLayoutGeometryInput & { captureForTest?: CaptureLayoutGeometry },
 ): Promise<BrowserPreviewLayoutGeometryResult> {
   requireUniqueBrowserPreviewLayoutRequest(input)
+  const target = findBrowserPreviewTargetByID({ taskID: input.taskID, targetID: input.targetID })
+  if (!target) throw new Error(`Browser preview target not found: ${input.targetID}`)
   const capture = input.captureForTest ?? captureBrowserPreviewLayoutGeometryWithSidecar
   const jobID = Identifier.ascending("artifact")
   const projectRoot = path.resolve(input.projectRoot)
   const outDir = ProjectRuntimePaths.browserPreviewJobRoot(projectRoot, input.taskID, jobID)
-  const captured = await capture(input)
+  input.signal?.throwIfAborted()
+  const captured = await capture({ ...input, target })
+  input.signal?.throwIfAborted()
   const samples = captured.samples.map((sample) => ({
     ...sample,
     regions: sample.regions.map((region) => attachSourceDelta(region)),
@@ -412,9 +418,9 @@ export async function diagnoseBrowserPreviewLayoutGeometry(
     taskID: input.taskID,
     targetID: input.targetID,
     viewportID: input.viewportID,
+    targetLocator: target.locator,
     operationKind: "layout-geometry",
     manifestPath,
-    artifactPaths: { manifest: manifestPath },
     status,
     summary:
       status === "passed"
@@ -429,11 +435,12 @@ export async function diagnoseBrowserPreviewLayoutGeometry(
   )
   let published = false
   try {
-    await fs.writeFile(path.join(preparedDir, "layout-geometry.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8")
+    await fs.writeFile(path.join(preparedDir, "layout-geometry.json"), `${JSON.stringify(manifest, null, 2)}\n`, { encoding: "utf8", signal: input.signal })
     await fs.mkdir(path.dirname(outDir), { recursive: true })
+    input.signal?.throwIfAborted()
     await fs.rename(preparedDir, outDir)
     published = true
-    await persistBrowserPreviewEvidenceBatch([{ id: evidenceID, input: evidenceInput }])
+    await persistBrowserPreviewEvidenceBatch([{ id: evidenceID, input: evidenceInput }], input.signal)
     return { ...manifest, evidenceID, manifestPath }
   } catch (error) {
     return await throwAfterBrowserPreviewPublicationCleanup({
@@ -603,15 +610,12 @@ function regionValue(
 }
 
 async function captureBrowserPreviewLayoutGeometryWithSidecar(
-  input: CaptureLayoutGeometryInput,
+  input: AdmittedLayoutInput,
 ): Promise<{ samples: BrowserPreviewLayoutGeometrySample[]; diagnostics: string[] }> {
-  const target = findBrowserPreviewTargetByID({ taskID: input.taskID, targetID: input.targetID })
-  if (!target) throw new Error(`Browser preview target not found: ${input.targetID}`)
+  const { target } = input
   const primaryViewport = browserPreviewViewportByID(target.viewports, input.viewportID)
-  const executablePath = await BrowserRuntime.findBrowserExecutable()
   const launchTimeoutMs = BrowserRuntime.resolveBrowserLaunchTimeoutMs(undefined)
   const navigationTimeoutMs = RUNTIME_CAPTURE_DEFAULTS.wait_timeout_ms
-  const runtime = await resolveBrowserNodeSidecarRuntime()
   const primarySample = {
     id: input.viewportID,
     width: primaryViewport.width,
@@ -625,12 +629,11 @@ async function captureBrowserPreviewLayoutGeometryWithSidecar(
     primary: false,
   }))
   const sidecar = await runTaskBrowserNodeSidecar<unknown>({ taskID: input.taskID, cwd: input.projectRoot }, {
-    runtime,
     script: BROWSER_PREVIEW_LAYOUT_GEOMETRY_SCRIPT,
     payload: {
       url: target.url,
       route: input.route,
-      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: launchTimeoutMs }),
+      launchOptions: await sidecarLaunchOptions("task", launchTimeoutMs),
       navigationTimeoutMs,
       settleMs: RUNTIME_CAPTURE_DEFAULTS.settle_ms,
       samples: [primarySample, ...additionalSamples],

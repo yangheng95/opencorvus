@@ -1,3 +1,4 @@
+import { createRenderer, RendererFailure } from "./RendererFailure"
 import Reveal, { type RevealApi } from "reveal.js"
 import "reveal.js/reveal.css"
 import "reveal.js/theme/serif.css"
@@ -43,6 +44,7 @@ export function PresentationArtifact(props: {
   payload: PresentationPayload
   downloads?: InteractiveArtifact["downloads"]
 }) {
+  const renderer = createRenderer()
   let host: HTMLDivElement | undefined
   let deck: RevealApi | undefined
   let observer: ResizeObserver | undefined
@@ -51,8 +53,7 @@ export function PresentationArtifact(props: {
   let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
-  const [failed, setFailed] = createSignal(false)
-  const [initialized, setInitialized] = createSignal(false)
+  const initialized = () => renderer.state().status === "ready"
   const [notesVisible, setNotesVisible] = createSignal(false)
   const resetNotesScroll = () => {
     host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: 0, left: 0 })
@@ -211,7 +212,7 @@ export function PresentationArtifact(props: {
       readingOwner = owner
       if (position) currentDeck.slide(position.indices.h, position.indices.v, position.indices.f)
       setNotesVisible(Boolean(currentDeck.getConfig().showNotes))
-      setInitialized(true)
+      renderer.ready()
       host.dataset.ready = "true"
       syncSlideInteraction()
       localizeDeck()
@@ -232,42 +233,40 @@ export function PresentationArtifact(props: {
   }
 
   onMount(() => {
-    void initialize().catch(() => {
-      if (!host?.isConnected) return
-      setInitialized(false)
-      setFailed(true)
-    })
+    void initialize().catch(renderer.fail)
   })
 
   onCleanup(() => {
-    if (deck && readingOwner) {
-      setArtifactPresentationPosition(
-        readingOwner.id,
-        {
-          indices: deck.getIndices(),
-          notesVisible: Boolean(deck.getConfig().showNotes),
-          notesScrollTop: host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTop ?? 0,
-        },
-        readingOwner.authority,
-      )
+    try {
+      if (deck && readingOwner) {
+        setArtifactPresentationPosition(
+          readingOwner.id,
+          {
+            indices: deck.getIndices(),
+            notesVisible: Boolean(deck.getConfig().showNotes),
+            notesScrollTop: host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTop ?? 0,
+          },
+          readingOwner.authority,
+        )
+      }
+    } finally {
+      contentObserver?.disconnect()
+      contentObserver = undefined
+      contentSync?.cancel()
+      contentSync = undefined
+      labelObserver?.disconnect()
+      labelObserver = undefined
+      observer?.disconnect()
+      observer = undefined
+      if (layoutFrame !== undefined) cancelAnimationFrame(layoutFrame)
+      layoutFrame = undefined
+      deck?.off("slidechanged", resetNotesScroll)
+      deck?.off("slidechanged", syncSlideInteraction)
+      deck?.off("overviewshown", syncSlideInteraction)
+      deck?.off("overviewhidden", syncSlideInteraction)
+      deck?.destroy()
+      deck = undefined
     }
-    setInitialized(false)
-    contentObserver?.disconnect()
-    contentObserver = undefined
-    contentSync?.cancel()
-    contentSync = undefined
-    labelObserver?.disconnect()
-    labelObserver = undefined
-    observer?.disconnect()
-    observer = undefined
-    if (layoutFrame !== undefined) cancelAnimationFrame(layoutFrame)
-    layoutFrame = undefined
-    deck?.off("slidechanged", resetNotesScroll)
-    deck?.off("slidechanged", syncSlideInteraction)
-    deck?.off("overviewshown", syncSlideInteraction)
-    deck?.off("overviewhidden", syncSlideInteraction)
-    deck?.destroy()
-    deck = undefined
   })
 
   return (
@@ -291,13 +290,9 @@ export function PresentationArtifact(props: {
         </Show>
       }
     >
-      <Show when={failed()}>
-        <div role="alert" class="msg-artifact-state msg-tool-error">
-          {t("artifact.presentation.load_failed")}
-        </div>
-      </Show>
+      <RendererFailure state={renderer.state()} title={t("artifact.presentation.load_failed")} />
       <div
-        hidden={failed()}
+        hidden={renderer.failed()}
         class="reveal msg-artifact-presentation"
         data-aspect-ratio={props.payload.aspectRatio}
         role="region"

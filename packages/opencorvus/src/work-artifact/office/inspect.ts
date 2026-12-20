@@ -1,3 +1,4 @@
+import { officeOperationSignal } from "../office-runtime-base"
 import path from "node:path"
 import fs from "node:fs/promises"
 import z from "zod"
@@ -20,7 +21,9 @@ export async function inspectOfficeArtifact(input: Operation) {
   const parsed = InspectOfficeInput.parse(input.raw),
     limits = WorkArtifactProfileRegistry.require(parsed.profile).limits
   const deadline = performance.now() + limits.wallClockMs
+  input = { ...input, abort: officeOperationSignal(input.abort, deadline, limits.wallClockMs) }
   const snapshot = await AttachmentStore.readVerifiedReference({
+    signal: input.abort,
     projectID: projectID(input.extra),
     url: parsed.source_url,
     mime: mime(parsed.profile),
@@ -32,10 +35,10 @@ export async function inspectOfficeArtifact(input: Operation) {
     timeoutMs: limits.parserWallClockMs,
   })
   const content = await withOfficeWorkspace(
-    { executionAuthority: input.executionAuthority, projectID: projectID(input.extra) },
+    { signal: input.abort, executionAuthority: input.executionAuthority, projectID: projectID(input.extra) },
     async (directory) => {
       const sourcePath = path.join(directory, `candidate.${format(parsed.profile)}`)
-      await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
+      await fs.writeFile(sourcePath, snapshot.bytes, { signal: input.abort, flag: "wx", mode: 0o600 })
       const native = createOfficeRunner(input, directory, deadline, limits)
       const content = await native.json(["view", sourcePath, "text", "--json"])
       if (parsed.profile === "office.document@1") {

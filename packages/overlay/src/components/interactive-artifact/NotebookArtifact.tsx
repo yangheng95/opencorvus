@@ -75,7 +75,7 @@ export function NotebookArtifact(props: { payload: NotebookPayload; stateKey: st
                     <Show when={cell.kind === "code"}>
                       <div class="msg-artifact-notebook__code">
                         <span class="msg-artifact-notebook__prompt">
-                          [{cell.kind === "code" ? (cell.executionCount ?? " ") : ""}]
+                          [{cell.kind === "code" ? (cell.executionCount?.toLocaleString(localeTag()) ?? " ") : ""}]
                         </span>
                         <CodeEditor
                           class="msg-artifact-code"

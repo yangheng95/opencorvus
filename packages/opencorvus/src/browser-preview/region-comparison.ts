@@ -10,6 +10,7 @@ import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-
 import { joinAll } from "@/util/queue"
 import {
   encodeVisualDiff,
+  type VisualComparison,
   withVisualComparison,
   evaluateTrueSizeRegionVisual,
   isEvaluationReportPassing,
@@ -194,7 +195,9 @@ export async function compareBrowserPreviewRegions(
     throw new Error("Browser preview region comparison requires taskID and targetID.")
   }
   const bindings = BrowserPreviewRegionBinding.array().parse(input.bindings)
-  if (!findBrowserPreviewTargetByID({ taskID: input.taskID, targetID: input.targetID })) {
+  input.signal?.throwIfAborted()
+  const target = findBrowserPreviewTargetByID({ taskID: input.taskID, targetID: input.targetID })
+  if (!target) {
     throw new Error(`Browser preview target not found: ${input.targetID}`)
   }
   const projectRoot = path.resolve(input.projectRoot)
@@ -203,27 +206,6 @@ export async function compareBrowserPreviewRegions(
 
   const selectedBindings = bindings
   assertUniqueBindingKeys(selectedBindings)
-  const sourceRefs = new Map<
-    string,
-    {
-      bytes: Uint8Array
-      bbox: BrowserPreviewRegionBox
-      imageSize: BrowserPreviewImageSizeValue
-    }
-  >()
-  for (const binding of selectedBindings) {
-    const sourceBytes = await readTaskArtifactRef({
-      projectID: input.projectID,
-      projectDirectory: projectRoot,
-      taskID: input.taskID,
-      ref: binding.source.reference_artifact,
-    })
-    sourceRefs.set(bindingKey(binding), {
-      bytes: sourceBytes,
-      bbox: binding.source.bbox,
-      imageSize: await readPngSize(sourceBytes),
-    })
-  }
   // Job files are private until TaskArtifact and the Engine envelope publish.
   // Reserve the unique job directory in place: moving its watched descendants
   // is not supported on Windows, even with delete-sharing handles.
@@ -236,6 +218,7 @@ export async function compareBrowserPreviewRegions(
       targetID: input.targetID,
       jobID,
       outDir,
+      target,
       bindings: selectedBindings,
       signal: input.signal,
     })
@@ -246,70 +229,80 @@ export async function compareBrowserPreviewRegions(
       const key = bindingKey(binding)
       const region = captureByBindingKey.get(key)
       if (!region) throw new Error(`Missing validated browser preview region capture: ${key}`)
-      const source = sourceRefs.get(key)
-      if (!source) throw new Error(`Missing validated browser preview region source: ${key}`)
-      if (region.status === "failed") {
-        const reason = region.reason
-        if (!reason) throw new Error(`Failed browser preview region capture has no reason: ${key}`)
-        regions.push({
-          region_id: binding.region_id,
-          viewport_id: binding.viewport_id,
-          state_id: binding.state_id,
-          crop_intent: binding.crop_intent,
-          source_artifact: binding.source.reference_artifact,
-          status: "failed",
-          reason,
-          source_bbox: binding.source.bbox,
-          source_image_size: source.imageSize,
-          implementation_viewport: region.viewport,
-          implementation_fullpage_size: region.fullpageSize,
-          implementation_screenshot_path: region.screenshotPath,
-          route_diagnostics: region.routeDiagnostics,
-          diagnostics: [reason],
+      await withVisualComparison(input.signal, async (compare) => {
+        const sourceBytes = await readTaskArtifactRef({
+          projectID: input.projectID,
+          projectDirectory: projectRoot,
+          taskID: input.taskID,
+          ref: binding.source.reference_artifact,
         })
-        continue
-      }
-      if (!region.bbox || !region.screenshotPath) {
-        throw new Error(`Completed browser preview region capture is incomplete: ${key}`)
-      }
-      try {
-        regions.push(
-          await materializeRegionComparison({
-            outDir,
-            binding,
-            sourceImageBytes: source.bytes,
-            sourceBox: source.bbox,
-            sourceImageSize: source.imageSize,
-            implementationImageBytes: region.screenshotBytes,
-            implementationBox: region.bbox,
-            implementationViewport: region.viewport,
-            implementationFullpageSize: region.fullpageSize,
-            implementationScreenshotPath: region.screenshotPath,
-            routeDiagnostics: region.routeDiagnostics,
-            includeDiff: input.includeDiff === true,
-            signal: input.signal,
-          }),
-        )
-      } catch (error) {
-        if (!(error instanceof BrowserPreviewRegionGeometryError)) throw error
-        regions.push({
-          region_id: binding.region_id,
-          viewport_id: binding.viewport_id,
-          state_id: binding.state_id,
-          crop_intent: binding.crop_intent,
-          source_artifact: binding.source.reference_artifact,
-          status: "failed",
-          reason: error.message,
-          source_bbox: binding.source.bbox,
-          implementation_bbox: region.bbox,
-          source_image_size: source.imageSize,
-          implementation_viewport: region.viewport,
-          implementation_fullpage_size: region.fullpageSize,
-          implementation_screenshot_path: region.screenshotPath,
-          route_diagnostics: region.routeDiagnostics,
-          diagnostics: [error.message],
-        })
-      }
+        const source = { bytes: sourceBytes, bbox: binding.source.bbox, imageSize: await readPngSize(sourceBytes) }
+        const screenshotBytes = await region.readScreenshot()
+        input.signal?.throwIfAborted()
+        if (region.status === "failed") {
+          const reason = region.reason
+          if (!reason) throw new Error(`Failed browser preview region capture has no reason: ${key}`)
+          regions.push({
+            region_id: binding.region_id,
+            viewport_id: binding.viewport_id,
+            state_id: binding.state_id,
+            crop_intent: binding.crop_intent,
+            source_artifact: binding.source.reference_artifact,
+            status: "failed",
+            reason,
+            source_bbox: binding.source.bbox,
+            source_image_size: source.imageSize,
+            implementation_viewport: region.viewport,
+            implementation_fullpage_size: region.fullpageSize,
+            implementation_screenshot_path: region.screenshotPath,
+            route_diagnostics: region.routeDiagnostics,
+            diagnostics: [reason],
+          })
+          return
+        }
+        if (!region.bbox || !region.screenshotPath) {
+          throw new Error(`Completed browser preview region capture is incomplete: ${key}`)
+        }
+        try {
+          regions.push(
+            await materializeRegionComparison({
+              outDir,
+              binding,
+              sourceImageBytes: source.bytes,
+              sourceBox: source.bbox,
+              sourceImageSize: source.imageSize,
+              implementationImageBytes: screenshotBytes,
+              compare,
+              implementationBox: region.bbox,
+              implementationViewport: region.viewport,
+              implementationFullpageSize: region.fullpageSize,
+              implementationScreenshotPath: region.screenshotPath,
+              routeDiagnostics: region.routeDiagnostics,
+              includeDiff: input.includeDiff === true,
+              signal: input.signal,
+            }),
+          )
+        } catch (error) {
+          if (!(error instanceof BrowserPreviewRegionGeometryError)) throw error
+          regions.push({
+            region_id: binding.region_id,
+            viewport_id: binding.viewport_id,
+            state_id: binding.state_id,
+            crop_intent: binding.crop_intent,
+            source_artifact: binding.source.reference_artifact,
+            status: "failed",
+            reason: error.message,
+            source_bbox: binding.source.bbox,
+            implementation_bbox: region.bbox,
+            source_image_size: source.imageSize,
+            implementation_viewport: region.viewport,
+            implementation_fullpage_size: region.fullpageSize,
+            implementation_screenshot_path: region.screenshotPath,
+            route_diagnostics: region.routeDiagnostics,
+            diagnostics: [error.message],
+          })
+        }
+      })
     }
 
     regions.forEach((region) => validateRegionComparisonPaths(region, outDir))
@@ -330,6 +323,7 @@ export async function compareBrowserPreviewRegions(
           taskID: input.taskID,
           targetID: input.targetID,
           viewportID: region.viewport_id,
+          targetLocator: target.locator,
           operationKind: "reference-comparison",
           regionID: region.region_id,
           stateID: region.state_id,
@@ -366,10 +360,10 @@ export async function compareBrowserPreviewRegions(
       diagnostics: [TRUE_SIZE_COMPARISON_ARTIFACT_NOTE, ...diagnostics],
     }
     const publicResult = normalizeRuntimePathRefs(projectRoot, result) as BrowserPreviewRegionComparisonResult
-    await fs.writeFile(manifestPath, JSON.stringify(publicResult, null, 2), "utf8")
+    await fs.writeFile(manifestPath, JSON.stringify(publicResult, null, 2), { encoding: "utf8", signal: input.signal })
     input.signal?.throwIfAborted()
     await persistBrowserPreviewEvidenceBatch(
-      evidenceEntries.map(({ id, input: evidenceInput }) => ({ id, input: evidenceInput })),
+      evidenceEntries, input.signal,
     )
     return publicResult
   } catch (error) {
@@ -400,6 +394,7 @@ function validateRegionComparisonPaths(
 async function materializeRegionComparison(input: {
   outDir: string
   binding: BrowserPreviewRegionBinding
+  compare: VisualComparison
   sourceImageBytes: Uint8Array
   sourceBox: BrowserPreviewRegionBox
   sourceImageSize: BrowserPreviewImageSizeValue
@@ -436,20 +431,17 @@ async function materializeRegionComparison(input: {
     implementation_crop: implementationCrop,
     side_by_side: sideBySide,
   }
-  const { visualReport, content, diffBytes } = await withVisualComparison(input.signal, async compare => {
-    const [sourceCrop, implementationCrop] = await joinAll([
-      decodePNGBuffer(sourceCropBytes),
-      decodePNGBuffer(implementationCropBytes),
-    ])
-    input.signal?.throwIfAborted()
-    const { diffImage, ...visualReport } = await evaluateTrueSizeRegionVisual({ sourceCrop, implementationCrop, compare })
-    const content = {
-      source: measureRegionContent(sourceCrop),
-      implementation: measureRegionContent(implementationCrop),
-    }
-    const diffBytes = input.includeDiff && diffImage ? await encodeVisualDiff(diffImage, input.signal) : undefined
-    return { visualReport, content, diffBytes }
-  })
+  const [sourceCropImage, implementationCropImage] = await joinAll([
+    decodePNGBuffer(sourceCropBytes),
+    decodePNGBuffer(implementationCropBytes),
+  ])
+  input.signal?.throwIfAborted()
+  const { diffImage, ...visualReport } = await evaluateTrueSizeRegionVisual({ sourceCrop: sourceCropImage, implementationCrop: implementationCropImage, compare: input.compare })
+  const content = {
+    source: measureRegionContent(sourceCropImage),
+    implementation: measureRegionContent(implementationCropImage),
+  }
+  const diffBytes = input.includeDiff && diffImage ? await encodeVisualDiff(diffImage, input.signal) : undefined
   if (diffBytes) {
     const diff = path.join(dir, "diff.png")
     await fs.writeFile(diff, diffBytes)
@@ -525,6 +517,13 @@ async function readPngSize(inputPath: string | Uint8Array): Promise<BrowserPrevi
   return { width: metadata.width, height: metadata.height }
 }
 
+// Include each pixel touched by the half-open rectangle, on both images.
+export function rasterBounds(box: BrowserPreviewRegionBox) {
+  const left = Math.floor(box.x)
+  const top = Math.floor(box.y)
+  return { left, top, width: Math.ceil(box.x + box.width) - left, height: Math.ceil(box.y + box.height) - top }
+}
+
 async function cropPng(
   inputBytes: Uint8Array,
   outputPath: string,
@@ -533,10 +532,7 @@ async function cropPng(
 ): Promise<Buffer> {
   const metadata = await sharp(inputBytes).metadata()
   if (!metadata.width || !metadata.height) throw new Error(`Cannot read ${boxRole} PNG dimensions.`)
-  const left = Math.floor(box.x)
-  const top = Math.floor(box.y)
-  const width = Math.ceil(box.width)
-  const height = Math.ceil(box.height)
+  const { left, top, width, height } = rasterBounds(box)
   assertCropBoxInsideImage({
     inputPath: `${boxRole} verified bytes`,
     box,

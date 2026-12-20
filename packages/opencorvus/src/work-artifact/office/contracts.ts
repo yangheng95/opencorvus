@@ -3,7 +3,7 @@ import { AuthorOfficeDocumentInput } from "./document-plan"
 import { AuthorOfficeSpreadsheetInput } from "./spreadsheet-plan"
 import { OfficeSourceInput, CanonicalUrl } from "../office-source"
 import { Profile, Digest } from "./primitives"
-import { RuntimeReceiptIdentity } from "../office-runtime-base"
+import { RuntimeReceiptIdentity, OfficeRendererIdentity } from "../office-runtime-base"
 
 export const AuthorOfficeInput = z.discriminatedUnion("profile", [
   AuthorOfficeDocumentInput,
@@ -27,14 +27,7 @@ export const OfficeValidationReceiptPayload = z
     source_url: CanonicalUrl,
     source_sha: Digest,
     runtime: RuntimeReceiptIdentity,
-    renderer: z
-      .object({
-        id: z.literal("officecli-html-browser@1"),
-        version: z.string().min(1),
-        playwright_version: z.string().min(1),
-        node_version: z.string().min(1),
-      })
-      .strict(),
+    renderer: OfficeRendererIdentity,
     resource_usage: z
       .object({
         input_bytes: z.number().int().nonnegative(),

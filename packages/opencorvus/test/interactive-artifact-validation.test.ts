@@ -1,0 +1,71 @@
+import { expect, test } from "bun:test"
+import { InteractiveArtifactPayload } from "@/interactive-artifact/schema"
+import { validateInteractiveArtifact } from "@/interactive-artifact/persist"
+
+test("iterative tree validation resolves deep ancestry, forests and shared parents", () => {
+  const tree = { renderer: "tree@1", title: "Links", schemaVersion: "1" }
+  const chain = Array.from({ length: 10000 }, (_, i) => ({
+    id: String(i),
+    label: String(i),
+    parentID: i ? String(i - 1) : undefined,
+  })).reverse()
+  const forest = chain.map((node, i) => ({ ...node, parentID: i < 5000 ? "1" : undefined }))
+  for (const nodes of [chain, forest]) {
+    const result = InteractiveArtifactPayload.parse({ ...tree, nodes })
+    if (result.renderer !== "tree@1") throw new Error(result.renderer)
+    expect([result.nodes.length, result.nodes[0], result.nodes.at(-1)]).toEqual([10000, nodes[0], nodes.at(-1)])
+  }
+  const result = InteractiveArtifactPayload.safeParse({
+    ...tree,
+    nodes: [
+      { id: "A", label: "A", parentID: "B" },
+      { id: "B", label: "B", parentID: "A" },
+    ],
+  })
+  expect(result.error?.issues[0]).toMatchObject({ path: ["nodes"], message: "tree parent references must be acyclic" })
+})
+
+test("attachment verification bounds simultaneous publications and preserves source order", async () => {
+  const bytes = Buffer.from("image")
+  const slides = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index),
+    title: "Section",
+    markdown: "",
+    imageAlt: "chart",
+    image: { url: "/attachment/project/chart" + index, mime: "image/png", sha: "a".repeat(64), size: bytes.length },
+  }))
+  const payload = InteractiveArtifactPayload.parse({
+    schemaVersion: "1",
+    title: "Analysis",
+    renderer: "presentation@1",
+    slides,
+  })
+  let active = 0,
+    peak = 0
+  const orders = await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      const order: string[] = []
+      await validateInteractiveArtifact(payload, async (ref) => {
+        peak = Math.max(peak, ++active)
+        await Bun.sleep(1)
+        active--
+        order.push(ref.url)
+        return { reference: slides[order.length - 1]!.image, bytes }
+      })
+      return order
+    }),
+  )
+  expect(peak).toBe(4)
+  for (const order of orders) expect(order).toEqual(slides.map((s) => s.image.url))
+  const controller = new AbortController()
+  await expect(
+    validateInteractiveArtifact(
+      payload,
+      async () => {
+        controller.abort(new Error("reader retired"))
+        return { reference: slides[0]!.image, bytes }
+      },
+      controller.signal,
+    ),
+  ).rejects.toThrow("reader retired")
+})

@@ -126,6 +126,8 @@ export function activeTabTarget(context: string, targets: readonly {
 // when another tab is selected before the popup event arrives.
 export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
   private readonly pages = new Map<string, T>()
+  private version = 0
+  get revision() { return this.version }
   private selected?: T
   private pending?: { stop: AbortController; done: Promise<void>; openerTabId?: string }
 
@@ -138,6 +140,21 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
   get size() { return this.pages.size }
   get(id: string) { return this.pages.get(id) }
   values() { return this.pages.values() }
+
+  async readCurrent<R>(signal: AbortSignal, read: (revision: number) => Promise<R>): Promise<R> {
+    for (;;) {
+      await this.settled(signal)
+      const revision = this.revision
+      try {
+        const result = await read(revision)
+        signal.throwIfAborted()
+        if (revision === this.revision) return result
+      } catch (error) {
+        signal.throwIfAborted()
+        if (revision === this.revision) throw error
+      }
+    }
+  }
 
   closedCode(tab: T) {
     if (!this.size) return "BROWSER_SESSION_NOT_FOUND"
@@ -159,6 +176,7 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
   detachAll() {
     this.supersede()
     const tabs = [...this.pages.values()]
+    this.version++
     this.pages.clear()
     this.selected = undefined
     return tabs
@@ -168,17 +186,20 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
     if (this.get(tab.tabId) !== tab) throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "The selected tab closed.")
     this.supersede()
     if (tab === this.selected) return
+    this.version++
     this.selected = tab
     this.onSelect(tab)
   }
 
   add(tab: T) {
+    this.version++
     this.pages.set(tab.tabId, tab)
     if (!tab.openerTabId || tab.openerTabId === this.activeId) this.select(tab)
   }
 
   remove(tab: T) {
     if (this.get(tab.tabId) !== tab) return "stale"
+    this.version++
     this.pages.delete(tab.tabId)
     if (this.selected !== tab && !this.pending) return "background"
     const openerId = this.pending ? this.pending.openerTabId : tab.openerTabId

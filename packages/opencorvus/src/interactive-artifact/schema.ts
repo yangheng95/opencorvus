@@ -553,14 +553,17 @@ const TreeNode = z
 
 function treeIsAcyclic(nodes: z.infer<typeof TreeNode>[]): boolean {
   const parents = new Map(nodes.map((node) => [node.id, node.parentID]))
+  const resolved = new Set<string>()
   for (const node of nodes) {
+    if (resolved.has(node.id)) continue
     const visited = new Set<string>()
     let current: string | undefined = node.id
-    while (current) {
+    while (current && !resolved.has(current)) {
       if (visited.has(current)) return false
       visited.add(current)
       current = parents.get(current)
     }
+    for (const id of visited) resolved.add(id)
   }
   return true
 }

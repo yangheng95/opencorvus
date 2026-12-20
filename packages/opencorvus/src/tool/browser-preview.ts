@@ -1,3 +1,4 @@
+import { sleepAbortable } from "@/util/abort"
 import z from "zod"
 import { persistBrowserPreviewTarget } from "@/browser-preview/persist"
 import { deriveBrowserPreviewUrlsFromDevServerCommand } from "@/browser-preview/dev-server-command"
@@ -107,12 +108,13 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
       const startupCandidates: BrowserPreviewStartupCandidate[] = []
       if (explicitUrl) {
         const reachable = await waitForBrowserPreviewUrlReachable(explicitUrl, {
+          signal: ctx.abort,
           timeoutMs: targetStartupWaitMs,
           taskID,
           cwd: workdir,
         })
         if (reachable) {
-          const persisted = await persistBrowserPreviewTarget({ taskID, url: explicitUrl, viewports })
+          const persisted = await persistBrowserPreviewTarget({ signal: ctx.abort, taskID, url: explicitUrl, viewports })
           explicitUrlPersisted = true
           startupCandidates.push({
             source: "explicit",
@@ -132,6 +134,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
       if (!explicitUrl) {
         startupCandidates.push(
           ...(await waitForProcessOutputPreviewTargets({
+            signal: ctx.abort,
             taskID,
             inspectProcess,
             timeoutMs: targetStartupWaitMs,
@@ -150,7 +153,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
       }
       for (const url of deriveBrowserPreviewUrlsFromDevServerCommand(params.command)) {
         const reason = browserPreviewPortError(url)
-        const reachable = !reason && await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir })
+        const reachable = !reason && await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir, signal: ctx.abort })
         startupCandidates.push({
           source: "command",
           url,
@@ -167,6 +170,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
       const target =
         startupTargets.length > 0
           ? await resolveBrowserPreviewTarget({
+              signal: ctx.abort,
               projectRoot,
               taskID,
             })
@@ -227,6 +231,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
 })
 
 async function waitForProcessOutputPreviewTargets(input: {
+  signal: AbortSignal
   taskID: string
   inspectProcess: () => ReturnType<typeof BackgroundProcessRegistry.peekOutput>
   timeoutMs: number
@@ -238,6 +243,7 @@ async function waitForProcessOutputPreviewTargets(input: {
   let lastOutput = ""
   let lastActivityAt = Date.now()
   while (true) {
+    input.signal.throwIfAborted()
     const current = input.inspectProcess()
     if (current?.status !== "running") break
     const currentOutput = current.output
@@ -257,6 +263,7 @@ async function waitForProcessOutputPreviewTargets(input: {
         timeoutMs: Math.min(PREVIEW_TARGET_PROBE_SLICE_MS, remainingMs),
         taskID: input.taskID,
         cwd: input.cwd,
+        signal: input.signal,
       })
       if (!reachable) {
         candidates.set(url, {
@@ -267,7 +274,7 @@ async function waitForProcessOutputPreviewTargets(input: {
         })
         continue
       }
-      const target = await persistBrowserPreviewTarget({ taskID: input.taskID, url, viewports: input.viewports })
+      const target = await persistBrowserPreviewTarget({ signal: input.signal, taskID: input.taskID, url, viewports: input.viewports })
       candidates.set(url, {
         source: "process-output",
         url,
@@ -279,7 +286,7 @@ async function waitForProcessOutputPreviewTargets(input: {
     if (persisted) break
     const remainingMs = idleTimeoutMs - (Date.now() - lastActivityAt)
     if (remainingMs <= 0) break
-    await new Promise((resolve) => setTimeout(resolve, Math.min(PREVIEW_TARGET_DISCOVERY_INTERVAL_MS, remainingMs)))
+    await sleepAbortable(Math.min(PREVIEW_TARGET_DISCOVERY_INTERVAL_MS, remainingMs), input.signal)
   }
   return [...candidates.values()]
 }

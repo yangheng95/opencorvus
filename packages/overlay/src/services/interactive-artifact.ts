@@ -13,13 +13,14 @@ export async function loadSessionInteractiveArtifact(input: {
   sessionID: string
   directory: string
   artifactID: string
+  signal?: AbortSignal
 }): Promise<InteractiveArtifact> {
   const path = directoryScopedPath(
     `session/${encodeURIComponent(input.sessionID)}/interactive-artifact/${encodeURIComponent(input.artifactID)}`,
     input.directory,
     "loadSessionInteractiveArtifact",
   )
-  return apiJson<InteractiveArtifact>(path, { authority: input.authority })
+  return apiJson<InteractiveArtifact>(path, { authority: input.authority, signal: input.signal })
 }
 
 export async function requestMcpApp<T>(input: {

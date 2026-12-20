@@ -1,3 +1,4 @@
+import { previewSubscription } from "./preview-lifetime"
 import { Show, createEffect, createResource, createSignal, onCleanup, onMount } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { captureApiAuthority, fetchResourceAsObjectUrl, peekResourceObjectUrl } from "../../services/api"
@@ -26,23 +27,33 @@ export function Model3dArtifact(props: { payload: Model3dPayload; stateKey: stri
     "loading",
   )
   const [animationState, setAnimationState] = createSignal({ available: false, paused: true })
+  const model = previewSubscription()
+  const poster = previewSubscription()
+  onCleanup(() => {
+    model.retire()
+    poster.retire()
+  })
   const [modelUrl] = createResource(
     () => ({
       url: props.payload.source.url,
+      signal: model.replace(),
       authority: props.payload.source.url.startsWith("/") ? captureApiAuthority() : undefined,
     }),
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
+    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority, signal: source.signal }),
     { initialValue: peekResourceObjectUrl(props.payload.source.url) },
   )
   const [posterUrl] = createResource(
-    () =>
-      props.payload.poster
+    () => {
+      const signal = poster.replace()
+      return props.payload.poster
         ? {
+            signal,
             url: props.payload.poster.url,
             authority: props.payload.poster.url.startsWith("/") ? captureApiAuthority() : undefined,
           }
-        : undefined,
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
+        : undefined
+    },
+    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority, signal: source.signal }),
     { initialValue: props.payload.poster ? peekResourceObjectUrl(props.payload.poster.url) : undefined },
   )
 

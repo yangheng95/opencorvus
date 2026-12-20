@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createMemo, createResource, lazy } from "solid-js"
+import { Match, Show, Switch, createEffect, createMemo, createResource, lazy, onCleanup } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority } from "../services/api-state"
 import { activeProjectDirectory } from "../services/project-directory"
@@ -10,6 +10,7 @@ import {
   requestCloseRightDockArtifactTab,
 } from "../services/right-dock-artifact"
 import { InteractiveArtifactDockContext } from "./interactive-artifact/ArtifactFrame"
+import { previewSubscription } from "./interactive-artifact/preview-lifetime"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -114,7 +115,14 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
         previous?.artifactID === current?.artifactID,
     },
   )
-  const [artifact] = createResource(source, loadSessionInteractiveArtifact)
+  const subscription = previewSubscription()
+  onCleanup(() => subscription.retire())
+  createEffect(() => {
+    if (!source()) subscription.retire()
+  })
+  const [artifact] = createResource(source, (current) =>
+    loadSessionInteractiveArtifact({ ...current, signal: subscription.replace() }),
+  )
   const readingStateKey = () => {
     const current = artifact()!
     return JSON.stringify(["artifact-reader", "interactive", source()?.authority.revision, source()?.directory, current.sessionID, current.id])

@@ -23,6 +23,7 @@ type PhysicalTab = {
   tabId: number
   targetId: string
   info: Params
+  mutations: FifoPermitPool
   clients: Set<ExtensionCdpClient>
   casts: Map<string, ExtensionCdpClient>
   children: Map<string, { parent?: string; params: Params }>
@@ -55,8 +56,8 @@ const targetReply = z.object({
   targetInfo: z.object({ targetId: z.string(), browserContextId: z.string(), url: z.string() }).passthrough(),
 })
 
-// Only attachment, release and screencast subscriptions need serialization.
-// Never queue arbitrary commands behind each other: one may need another to resume.
+// Serialize whole worker mutations per physical target. Individual protocol
+// messages, observations and casts must stay live during the operation.
 export class PhysicalTabPool {
   private readonly changes = new Map<number, FifoPermitPool>()
   private readonly physical = new Map<number, PhysicalTab>()
@@ -142,6 +143,7 @@ export class PhysicalTabPool {
             tabId,
             targetId: targetInfo.targetId,
             info: targetInfo,
+            mutations: new FifoPermitPool(1),
             clients: new Set(),
             casts: new Map(),
             children: new Map(),
@@ -250,6 +252,35 @@ export class PhysicalTabPool {
 }
 
 export class ExtensionCdpClient {
+  private readonly operations = new Map<string, { tabId: number; stop: AbortController; release?: () => void }>()
+
+  private async beginMutation(tabId: number, id: string) {
+    const target = this.attachedTabs.get(tabId)
+    if (!target || this.operations.has(id)) throw new Error("Invalid tab operation")
+    const stop = new AbortController()
+    const operation = { tabId, stop, release: undefined as (() => void) | undefined }
+    this.operations.set(id, operation)
+    try {
+      operation.release = await target.physical.mutations.acquire(stop.signal)
+      if (this.closed || stop.signal.aborted || this.attachedTabs.get(tabId) !== target) {
+        operation.release()
+        throw new Error("Tab operation retired")
+      }
+      return { id }
+    } catch (error) {
+      if (this.operations.get(id) === operation) this.operations.delete(id)
+      throw error
+    }
+  }
+
+  private endMutation(id: string) {
+    const operation = this.operations.get(id)
+    if (!operation) return
+    this.operations.delete(id)
+    operation.stop.abort()
+    operation.release?.()
+  }
+
   private readonly attachedTabs = new Map<number, Target>()
   readonly createdTabs = new Set<number>()
   private readonly sessions = new Map<string, Session>()
@@ -311,6 +342,7 @@ export class ExtensionCdpClient {
   }
 
   detached(tabId: number) {
+    for (const [id, op] of this.operations) if (op.tabId === tabId) this.endMutation(id)
     const target = this.attachedTabs.get(tabId)
     if (!target) return
     this.attachedTabs.delete(tabId)
@@ -444,6 +476,11 @@ export class ExtensionCdpClient {
         return { browserContextIds: [] }
       case "Runtime.runIfWaitingForDebugger":
         return {}
+      case "OpenCorvus.beginMutation":
+        return this.beginMutation(z.number().int().positive().parse(params.tabId), z.string().min(1).parse(params.id))
+      case "OpenCorvus.endMutation":
+        this.endMutation(z.string().min(1).parse(params.id))
+        return {}
       case "OpenCorvus.attachTab":
         return this.pool.acquire(this, z.number().int().positive().parse(params.tabId))
       case "OpenCorvus.detachTab":
@@ -495,6 +532,7 @@ export class ExtensionCdpClient {
   async close() {
     if (this.closed) return
     this.closed = true
+    for (const id of this.operations.keys()) this.endMutation(id)
     await Promise.allSettled([...this.attachedTabs.keys()].map((id) => this.pool.release(this, id)))
     this.sessions.clear()
     this.roots.clear()

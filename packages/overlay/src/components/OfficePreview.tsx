@@ -1,6 +1,8 @@
+import { pageNumber } from "./interactive-artifact/preview-lifetime"
+import { reportError } from "../services/diagnostics"
 import { selectionPages, spreadsheetSelection } from "../utils/document-selection"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createSignal, createUniqueId, onCleanup, Show, untrack } from "solid-js"
 import { DocxOutline } from "./DocxOutline"
 import { externalUrl } from "../utils/external-url"
 import { nativeOpen } from "../utils/native"
@@ -26,10 +28,19 @@ import "./OfficePreview.css"
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
 function action(icon: IconName, label: string, press: () => void, disabled = false) {
-  return <Button type="button" variant="ghost" size="icon" tone="neutral"
-    aria-label={label} disabled={disabled} onClick={press}>
-    <Icon name={icon} />
-  </Button>
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      tone="neutral"
+      aria-label={label}
+      disabled={disabled}
+      onClick={press}
+    >
+      <Icon name={icon} />
+    </Button>
+  )
 }
 
 export function OfficePreview(props: {
@@ -57,6 +68,8 @@ export function OfficePreview(props: {
   const [ready, setReady] = createSignal(false)
   const [error, setError] = createSignal<unknown>()
   const [partial, setPartial] = createSignal(false)
+  const pageErrorID = createUniqueId()
+  const [pageDraft, setPageDraft] = createSignal<{ value: string; invalid: boolean }>()
   const [index, setIndex] = createSignal(0)
   const [total, setTotal] = createSignal(0)
   const [scale, setScale] = createSignal(1)
@@ -100,6 +113,7 @@ export function OfficePreview(props: {
 
   createEffect(() => {
     const source = props.source
+    setPageDraft(undefined)
     attempt()
     const controller = new AbortController()
     const { signal } = controller
@@ -109,7 +123,9 @@ export function OfficePreview(props: {
     setFit(undefined)
     let model: DocxDocument | undefined
     let linkSequence = 0
-    const invalidateLayout = () => { if (!signal.aborted) setLayout(n => n + 1) }
+    const invalidateLayout = () => {
+      if (!signal.aborted) setLayout((n) => n + 1)
+    }
     setLinkError("")
     setOutline(false)
     host.replaceChildren(mount)
@@ -117,32 +133,42 @@ export function OfficePreview(props: {
     setError(undefined)
     setPartial(false)
     setCell(undefined)
-    const fail = (cause: unknown) => { if (!signal.aborted) setError(cause) }
+    const fail = (cause: unknown) => {
+      if (!signal.aborted) setError(cause)
+    }
     // A page can be shorter than the viewport. At the document end the
     // viewer can still report a sliver of the preceding page as topmost.
     let scrollHost: HTMLElement | undefined
     const visible = (page: number, count: number) => {
       if (signal.aborted) return
-      const atEnd = scrollHost && scrollHost.scrollTop > 0 &&
+      const atEnd =
+        scrollHost &&
+        scrollHost.scrollTop > 0 &&
         scrollHost.scrollHeight - scrollHost.clientHeight - scrollHost.scrollTop <= 1
       setIndex(atEnd && count ? count - 1 : page)
       setTotal(count)
       if (viewer && "getNotes" in viewer) setNotes(viewer.getNotes(page)?.trim() ?? "")
     }
     if (source.format === "docx") {
-      mount.addEventListener("scroll", (event) => {
-        if (!viewer || !("topVisiblePage" in viewer) || !(event.target instanceof HTMLElement)) return
-        scrollHost = event.target
-        visible(viewer.topVisiblePage, viewer.pageCount)
-      }, { capture: true, signal })
+      mount.addEventListener(
+        "scroll",
+        (event) => {
+          if (!viewer || !("topVisiblePage" in viewer) || !(event.target instanceof HTMLElement)) return
+          scrollHost = event.target
+          visible(viewer.topVisiblePage, viewer.pageCount)
+        },
+        { capture: true, signal },
+      )
     }
     const captureSelection = () => {
       const active = viewer
       if (signal.aborted || !active || !ready()) return
       if ("sheetIndex" in active) {
         const context = active.getSelectionContext({ maxCells: 100, maxTextCharacters: 8000 })
-        const selected = context?.kind === "range" && context.sheetIndex === active.sheetIndex && context.selection.areas.length
-          ? spreadsheetSelection(props.name, context) : undefined
+        const selected =
+          context?.kind === "range" && context.sheetIndex === active.sheetIndex && context.selection.areas.length
+            ? spreadsheetSelection(props.name, context)
+            : undefined
         setCell(selected ? readSelectedCell(selected) : undefined)
         props.selection.capture(selected, host)
         return
@@ -150,17 +176,28 @@ export function OfficePreview(props: {
       const context = active.getSelectionContext({ maxTextCharacters: 8000, maxRunLocators: 256 })
       if (context?.kind !== "text" || !context.text.trim()) return props.selection.capture(undefined, host)
       const pages = selectionPages("pageIndexes" in context ? context.pageIndexes : context.slideIndexes)
-      if ("slideIndex" in active && !pages.includes(active.slideIndex + 1)) return props.selection.capture(undefined, host)
-      props.selection.capture(pages.length ? {
-        name: props.name, pages, text: context.text, truncated: context.truncated,
-        kind: "pageIndexes" in context ? "docx" : "pptx",
-      } : undefined, host)
+      if ("slideIndex" in active && !pages.includes(active.slideIndex + 1))
+        return props.selection.capture(undefined, host)
+      props.selection.capture(
+        pages.length
+          ? {
+              name: props.name,
+              pages,
+              text: context.text,
+              truncated: context.truncated,
+              kind: "pageIndexes" in context ? "docx" : "pptx",
+            }
+          : undefined,
+        host,
+      )
     }
     const common = {
       onSelectionContextChange: () => untrack(captureSelection),
       enableHyperlinks: false,
       onError: fail,
-      onPartFailure: () => { if (!signal.aborted) setPartial(true) },
+      onPartFailure: () => {
+        if (!signal.aborted) setPartial(true)
+      },
       onScaleChange: (value: number) => {
         if (signal.aborted) return
         if (source.format === "docx") invalidateLayout()
@@ -168,7 +205,14 @@ export function OfficePreview(props: {
         setScale(value)
       },
     }
-    const scroll = { ...common, enableTextSelection: true, refitOnResize: false, paddingLeft: 12, paddingRight: 12, gap: 14 }
+    const scroll = {
+      ...common,
+      enableTextSelection: true,
+      refitOnResize: false,
+      paddingLeft: 12,
+      paddingRight: 12,
+      gap: 14,
+    }
     async function load() {
       const format = source.format
       const [buffer, reader] = await Promise.all([
@@ -193,12 +237,16 @@ export function OfficePreview(props: {
         const canvas = document.createElement("canvas")
         mount.append(canvas)
         active = reader.PptxViewer.fromPresentation(canvas, documentModel, {
-          ...common, enableTextSelection: true, onSlideChange: visible,
+          ...common,
+          enableTextSelection: true,
+          onSlideChange: visible,
         })
         viewer = active
       } else if ("DocxScrollViewer" in reader) {
         const documentModel = await reader.DocxDocument.load(buffer, {
-          mode: "main", onLayoutComplete: invalidateLayout, onLayoutPartial: invalidateLayout,
+          mode: "main",
+          onLayoutComplete: invalidateLayout,
+          onLayoutPartial: invalidateLayout,
         })
         if (signal.aborted) {
           documentModel.destroy()
@@ -207,8 +255,10 @@ export function OfficePreview(props: {
         model = documentModel
         if (model.partFailures.length) setPartial(true)
         active = reader.DocxScrollViewer.fromDocument(mount, model, {
-          ...scroll, onVisiblePageChange: visible, enableHyperlinks: true,
-          onHyperlinkClick: async target => {
+          ...scroll,
+          onVisiblePageChange: visible,
+          enableHyperlinks: true,
+          onHyperlinkClick: async (target) => {
             if (signal.aborted || viewer !== active || !ready()) return
             const sequence = ++linkSequence
             const owns = () => !signal.aborted && sequence === linkSequence && viewer === active
@@ -230,7 +280,7 @@ export function OfficePreview(props: {
                 return
               }
               const url = externalUrl(target.url)
-              if (!await nativeOpen(url.href) && owns()) setLinkError("artifact.file.link_failed")
+              if (!(await nativeOpen(url.href)) && owns()) setLinkError("artifact.file.link_failed")
             } catch {
               if (owns()) setLinkError(target.kind === "internal" ? "docx.bookmark" : "artifact.file.link_failed")
             }
@@ -240,14 +290,18 @@ export function OfficePreview(props: {
         setWord(model)
       } else {
         active = new reader.XlsxViewer(mount, {
-          ...common, showZoomSlider: false,
+          ...common,
+          showZoomSlider: false,
           onSheetChange: (sheet, count) => {
             if (signal.aborted) return
             setCell(undefined)
             visible(sheet, count)
             if (ready() && viewer) void fitView(viewer).catch(fail)
           },
-          minCols: 1, minRows: 1, marginCols: 0, marginRows: 0,
+          minCols: 1,
+          minRows: 1,
+          marginCols: 0,
+          marginRows: 0,
         })
         viewer = active
         await active.load(buffer)
@@ -271,7 +325,8 @@ export function OfficePreview(props: {
       signal.throwIfAborted()
       if (typeof zoom === "number") {
         await active.setScale(zoom)
-        if (!signal.aborted && saved && "scrollToPage" in active && saved.index < active.pageCount) active.scrollToPage(saved.index)
+        if (!signal.aborted && saved && "scrollToPage" in active && saved.index < active.pageCount)
+          active.scrollToPage(saved.index)
       } else {
         setFit(zoom)
         await fitView(active)
@@ -299,18 +354,29 @@ export function OfficePreview(props: {
       searchRevision++
       const active = viewer
       viewer = undefined
-      if (active && ready()) {
-        const position = "sheetIndex" in active
-          ? { index: active.sheetIndex, offset: active.getViewportOffset() }
-          : { index: index() }
-        setOfficeReadingPosition(source.key, { ...position, zoom: fit() ?? active.getScale() }, source.authority)
-      }
-      setWord(undefined)
-      active?.destroy()
-      model?.destroy()
       const documentModel = presentation()
+      const cleanup = (release: () => void) => {
+        try {
+          release()
+        } catch (error) {
+          reportError({
+            id: "office-retirement",
+            title: t("artifact.file.cleanup_failed"),
+            message: formatErrorDetails(error),
+          })
+        }
+      }
+      cleanup(() => {
+        if (!active || !ready()) return
+        const position =
+          "sheetIndex" in active ? { index: active.sheetIndex, offset: active.getViewportOffset() } : { index: index() }
+        setOfficeReadingPosition(source.key, { ...position, zoom: fit() ?? active.getScale() }, source.authority)
+      })
+      setWord(undefined)
       setPresentation(undefined)
-      documentModel?.destroy()
+      cleanup(() => active?.destroy())
+      cleanup(() => model?.destroy())
+      cleanup(() => documentModel?.destroy())
       mount.remove()
     })
   })
@@ -321,10 +387,11 @@ export function OfficePreview(props: {
     if ("scrollToPage" in viewer) {
       viewer.scrollToPage(page)
       setIndex(page)
-    }
-    else if ("goToSlide" in viewer) {
+    } else if ("goToSlide" in viewer) {
       const active = viewer
-      void active.goToSlide(page).catch((cause) => { if (viewer === active) setError(cause) })
+      void active.goToSlide(page).catch((cause) => {
+        if (viewer === active) setError(cause)
+      })
     }
   }
   const zoom = async (operation: "zoomIn" | "zoomOut" | "width" | "page") => {
@@ -338,11 +405,16 @@ export function OfficePreview(props: {
         setFit(undefined)
         await active[operation]()
       }
-    } catch (cause) { if (viewer === active) setError(cause) }
+    } catch (cause) {
+      if (viewer === active) setError(cause)
+    }
   }
   const openSearch = () => {
     setFinding(true)
-    queueMicrotask(() => { search?.focus(); search?.select() })
+    queueMicrotask(() => {
+      search?.focus()
+      search?.select()
+    })
   }
   const closeSearch = () => {
     setFinding(false)
@@ -359,13 +431,18 @@ export function OfficePreview(props: {
     active.clearFind()
     if (!value) return
     const timer = setTimeout(() => {
-      void active.findText(value).then(async (matches) => {
-        if (revision !== searchRevision) return
-        const first = matches.length ? await active.findNext() : null
-        if (revision !== searchRevision) return
-        if (first && "page" in first.location) setIndex(first.location.page)
-        setResult({ current: first ? first.matchIndex + 1 : 0, total: matches.length })
-      }).catch(() => { if (revision === searchRevision) setFindFailed(true) })
+      void active
+        .findText(value)
+        .then(async (matches) => {
+          if (revision !== searchRevision) return
+          const first = matches.length ? await active.findNext() : null
+          if (revision !== searchRevision) return
+          if (first && "page" in first.location) setIndex(first.location.page)
+          setResult({ current: first ? first.matchIndex + 1 : 0, total: matches.length })
+        })
+        .catch(() => {
+          if (revision === searchRevision) setFindFailed(true)
+        })
     }, 180)
     onCleanup(() => clearTimeout(timer))
   })
@@ -383,52 +460,114 @@ export function OfficePreview(props: {
     }
   }
   return (
-    <section class="office-preview" data-format={props.source.format} aria-label={props.name} onKeyDown={(event) => {
-      if (!ready() || error() || event.defaultPrevented || event.isComposing) return
-      if (handleDocumentFindKey(event, {
-        input: search, opened: finding(), query: query().trim(), open: openSearch, close: closeSearch, step: nextMatch,
-      })) return
-      if (deck() && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
-        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) &&
-        ["ArrowRight", "ArrowLeft", "PageDown", "PageUp"].includes(event.key)) {
-        event.preventDefault()
-        event.stopPropagation()
-        move(index() + (event.key === "ArrowRight" || event.key === "PageDown" ? 1 : -1))
-      }
-    }}>
+    <section
+      class="office-preview"
+      data-format={props.source.format}
+      aria-label={props.name}
+      onKeyDown={(event) => {
+        if (!ready() || error() || event.defaultPrevented || event.isComposing) return
+        if (
+          handleDocumentFindKey(event, {
+            input: search,
+            opened: finding(),
+            query: query().trim(),
+            open: openSearch,
+            close: closeSearch,
+            step: nextMatch,
+          })
+        )
+          return
+        if (
+          deck() &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey &&
+          !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) &&
+          ["ArrowRight", "ArrowLeft", "PageDown", "PageUp"].includes(event.key)
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+          move(index() + (event.key === "ArrowRight" || event.key === "PageDown" ? 1 : -1))
+        }
+      }}
+    >
       <Show when={ready() && !error()}>
         <div class="office-preview__toolbar">
           <Show when={props.source.format !== "xlsx"}>
             <div class="office-preview__group">
               <Show when={word()}>
-                <Button ref={outlineButton} type="button" size="sm" variant="ghost" tone="neutral"
+                <Button
+                  ref={outlineButton}
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  tone="neutral"
                   class="office-preview__toggle"
                   data-active={outline() ? "true" : undefined}
-                  data-ui="docx-outline-toggle" aria-expanded={outline()} onClick={() => setOutline(!outline())}>
+                  data-ui="docx-outline-toggle"
+                  aria-expanded={outline()}
+                  onClick={() => setOutline(!outline())}
+                >
                   <Icon name="config-expert-squad-details" size="compact" />
                   <span>{t("file_editor.contents")}</span>
                 </Button>
               </Show>
               <Show when={deck() && total() > 1}>
-                <Button type="button" size="icon" variant="ghost" tone="neutral"
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  tone="neutral"
                   class="office-preview__toggle"
                   data-active={overview() ? "true" : undefined}
-                  aria-expanded={overview()} aria-label={t("artifact.presentation.overview")}
+                  aria-expanded={overview()}
+                  aria-label={t("artifact.presentation.overview")}
                   title={t("artifact.presentation.overview")}
-                  onClick={() => setOverview(!overview())}>
+                  onClick={() => setOverview(!overview())}
+                >
                   <Icon name="presentation" size="compact" />
                 </Button>
               </Show>
-              {action("nav-back", t(deck() ? "artifact.presentation.previous" : "artifact.file.previous"), () => move(index() - 1), index() === 0)}
-              <TextField.Root size="sm" class="office-preview__page-field">
-                <TextField.Input type="text" inputmode="numeric" class="office-preview__page"
+              {action(
+                "nav-back",
+                t(deck() ? "artifact.presentation.previous" : "artifact.file.previous"),
+                () => move(index() - 1),
+                index() === 0,
+              )}
+              <TextField.Root size="sm" class="office-preview__page-field" invalid={pageDraft()?.invalid}>
+                <TextField.Input
+                  type="text"
+                  inputmode="numeric"
+                  class="office-preview__page"
                   aria-label={t("artifact.file.page_number", { total: total().toLocaleString(localeTag()) })}
-                  value={index() + 1} onFocus={(e) => e.currentTarget.select()}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
-                  onBlur={(e) => { move(Number(e.currentTarget.value) - 1); e.currentTarget.value = String(index() + 1) }} />
+                  aria-describedby={pageDraft()?.invalid ? pageErrorID : undefined}
+                  value={pageDraft()?.value ?? (index() + 1).toLocaleString(localeTag(), { useGrouping: false })}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onInput={(e) => setPageDraft({ value: e.currentTarget.value, invalid: false })}
+                  onBlur={() => setPageDraft(undefined)}
+                  onKeyDown={(e) => {
+                    if (e.isComposing || !pageDraft() || !["Enter", "Escape"].includes(e.key)) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (e.key === "Escape") return setPageDraft(undefined)
+                    const value = pageNumber(e.currentTarget.value, total())
+                    if (value === undefined) {
+                      setPageDraft({ value: e.currentTarget.value, invalid: true })
+                      return
+                    }
+                    setPageDraft(undefined)
+                    move(value - 1)
+                  }}
+                />
               </TextField.Root>
               <span class="office-preview__total">/ {total().toLocaleString(localeTag())}</span>
-              {action("nav-forward", t(deck() ? "artifact.presentation.next" : "artifact.file.next"), () => move(index() + 1), index() + 1 >= total())}
+              {action(
+                "nav-forward",
+                t(deck() ? "artifact.presentation.next" : "artifact.file.next"),
+                () => move(index() + 1),
+                index() + 1 >= total(),
+              )}
             </div>
           </Show>
           <div class="office-preview__group">
@@ -440,10 +579,16 @@ export function OfficePreview(props: {
             <Show
               when={deck()}
               fallback={
-                <Button type="button" size="sm" variant="ghost" tone="neutral"
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  tone="neutral"
                   class="office-preview__toggle"
                   data-active={fit() === "width" ? "true" : undefined}
-                  aria-pressed={fit() === "width"} onClick={() => void zoom("width")}>
+                  aria-pressed={fit() === "width"}
+                  onClick={() => void zoom("width")}
+                >
                   {t("artifact.file.fit_width")}
                 </Button>
               }
@@ -461,12 +606,18 @@ export function OfficePreview(props: {
                 }}
               />
             </Show>
-            <Button type="button" variant="ghost" size="icon" tone="neutral"
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
               class="office-preview__toggle"
               data-active={finding() ? "true" : undefined}
               aria-expanded={finding()}
-              aria-label={t("artifact.file.find")} title={t("artifact.file.find")}
-              onClick={finding() ? closeSearch : openSearch}>
+              aria-label={t("artifact.file.find")}
+              title={t("artifact.file.find")}
+              onClick={finding() ? closeSearch : openSearch}
+            >
               <Icon name="search" size="compact" />
             </Button>
           </div>
@@ -477,32 +628,73 @@ export function OfficePreview(props: {
               size="sm"
               clearable
               class="office-preview__find-field"
-              inputRef={el => { search = el }}
+              inputRef={(el) => {
+                search = el
+              }}
               value={query()}
               placeholder={t("artifact.file.find")}
               ariaLabel={t("artifact.file.find")}
               onValueChange={setQuery}
               onClear={() => setQuery("")}
             />
-            <span class="office-preview__find-status" role="status">{findFailed() ? t("artifact.file.find_failed") : !query().trim() ? "" :
-              !result() ? t("artifact.file.find_pending") : result()!.total ?
-                t("artifact.file.find_count", { current: result()!.current.toLocaleString(localeTag()), total: result()!.total.toLocaleString(localeTag()) }) : t("artifact.file.find_empty")}</span>
+            <span class="office-preview__find-status" role="status">
+              {findFailed()
+                ? t("artifact.file.find_failed")
+                : !query().trim()
+                  ? ""
+                  : !result()
+                    ? t("artifact.file.find_pending")
+                    : result()!.total
+                      ? t("artifact.file.find_count", {
+                          current: result()!.current.toLocaleString(localeTag()),
+                          total: result()!.total.toLocaleString(localeTag()),
+                        })
+                      : t("artifact.file.find_empty")}
+            </span>
             <div class="office-preview__group">
               <DocumentMatchButtons disabled={!result()?.total} step={nextMatch} />
               {action("close", t("artifact.file.find_close"), closeSearch)}
             </div>
           </div>
         </Show>
-        <Show when={props.source.format === "xlsx"}><SpreadsheetCellBar cell={cell()} /></Show>
-        <Show when={linkError()}>
-          <Feedback tone="warning" actions={<Button type="button" size="sm" variant="ghost" tone="neutral"
-            onClick={() => setLinkError("")}>{t("common.close")}</Button>}>{t(linkError())}</Feedback>
+        <Show when={props.source.format === "xlsx"}>
+          <SpreadsheetCellBar cell={cell()} />
         </Show>
-        <Show when={outline() && word()} keyed>{model =>
-          <DocxOutline model={model} layout={layout()} pages={total()} current={index()} onSelect={move}
-            onClose={() => { setOutline(false); outlineButton?.focus({ preventScroll: true }) }} />
-        }</Show>
-        <Show when={partial()}><Feedback tone="warning">{t("file_editor.partial_document")}</Feedback></Show>
+        <Show when={pageDraft()?.invalid}>
+          <Feedback id={pageErrorID} tone="error">
+            {t("artifact.file.page_number_error", { total: total().toLocaleString(localeTag()) })}
+          </Feedback>
+        </Show>
+        <Show when={linkError()}>
+          <Feedback
+            tone="warning"
+            actions={
+              <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => setLinkError("")}>
+                {t("common.close")}
+              </Button>
+            }
+          >
+            {t(linkError())}
+          </Feedback>
+        </Show>
+        <Show when={outline() && word()} keyed>
+          {(model) => (
+            <DocxOutline
+              model={model}
+              layout={layout()}
+              pages={total()}
+              current={index()}
+              onSelect={move}
+              onClose={() => {
+                setOutline(false)
+                outlineButton?.focus({ preventScroll: true })
+              }}
+            />
+          )}
+        </Show>
+        <Show when={partial()}>
+          <Feedback tone="warning">{t("file_editor.partial_document")}</Feedback>
+        </Show>
       </Show>
       <div class="office-preview__stage" ref={host} tabindex="0" hidden={!!error()} />
       <Show when={ready() && !error() && overview() && total() > 1 && presentation()} keyed>
@@ -514,14 +706,26 @@ export function OfficePreview(props: {
           <p>{notes()}</p>
         </div>
       </Show>
-      <Show when={!ready() && !error()}><div role="status" class="office-preview__loading">{t("common.loading")}</div></Show>
-      <Show when={error()}>{(cause) =>
-        <Feedback tone="error" details={formatErrorDetails(cause())} actions={
-          <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => retry((v) => v + 1)}>
-            {t("file.retry_preview")}
-          </Button>
-        }>{t("file.load_failed", { name: props.name })}</Feedback>
-      }</Show>
+      <Show when={!ready() && !error()}>
+        <div role="status" class="office-preview__loading">
+          {t("common.loading")}
+        </div>
+      </Show>
+      <Show when={error()}>
+        {(cause) => (
+          <Feedback
+            tone="error"
+            details={formatErrorDetails(cause())}
+            actions={
+              <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => retry((v) => v + 1)}>
+                {t("file.retry_preview")}
+              </Button>
+            }
+          >
+            {t("file.load_failed", { name: props.name })}
+          </Feedback>
+        )}
+      </Show>
     </section>
   )
 }

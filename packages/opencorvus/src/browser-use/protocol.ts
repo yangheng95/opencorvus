@@ -455,7 +455,7 @@ export interface BrowserSessionClosedEvent {
 
 export type BrowserWorkerEvent =
   | BrowserScreencastFrameEvent
-  | { type: "event"; event: "session.active_tab"; payload: { ownerKey: string; sessionId: string; url: string; title: string } }
+  | { type: "event"; event: "session.active_tab"; payload: { ownerKey: string; sessionId: string; url: string; title: string; revision: number } }
   | { type: "event"; event: "screencast.closed"; payload: { sessionId: string } }
   | BrowserSessionClosedEvent
 
@@ -488,10 +488,11 @@ export interface BrowserWorkerCancel {
   type: "cancel"
   id: string
   ownerKey: string
-  code: "BROWSER_HUMAN_TAKEOVER" | "BROWSER_REQUEST_CANCELLED" | "BROWSER_SESSION_NOT_FOUND"
+  code: "BROWSER_HUMAN_TAKEOVER" | "BROWSER_REQUEST_CANCELLED" | "BROWSER_SESSION_NOT_FOUND" | "BROWSER_OPERATION_TIMEOUT"
 }
 
 export function browserCancellation(code: BrowserWorkerCancel["code"]): BrowserUseError {
+  if (code === "BROWSER_OPERATION_TIMEOUT") return new BrowserUseError(code, "Browser operation timed out.")
   if (code === "BROWSER_HUMAN_TAKEOVER") {
     return new BrowserUseError(code, "Browser control changed. Wait for the user to return control and observe again.")
   }

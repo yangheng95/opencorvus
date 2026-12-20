@@ -58,23 +58,20 @@ export type BrowserPreviewVerification = z.infer<typeof BrowserPreviewVerificati
 export type BrowserPreviewVerificationInput = {
   projectRoot: string
   target: BrowserPreviewTarget
+  targetLocator: PersistBrowserPreviewEvidenceInput["targetLocator"]
   viewportIDs: BrowserPreviewViewportID[]
   taskID: string
   targetID: string
   signal?: AbortSignal
 }
 
-/**
- * What a capture job is actually given. `url` and the resolved viewport
- * presets used to ride along here too, but the job resolves both from the
- * persisted target itself, so forwarding them only created a second copy that
- * could disagree with the first.
- */
+// Freeze the admitted URL and viewport contract across asynchronous staging.
 export type BrowserPreviewVerificationCaptureJobInput = {
   projectRoot: string
   jobID: string
   taskID: string
   targetID: string
+  target: { url: string; viewports: BrowserPreviewViewport[] }
   outDir: string
   viewportIDs: BrowserPreviewViewportID[]
   signal?: AbortSignal
@@ -159,6 +156,8 @@ export async function runBrowserPreviewVerification(
     }
   }
 
+  input.signal?.throwIfAborted()
+  const target = { url: input.target.url, viewports: viewports.map((v) => ({ ...v })) }
   const jobID = Identifier.ascending("artifact")
   const outDir = ProjectRuntimePaths.browserPreviewJobRoot(projectRoot, input.taskID, jobID)
   await fs.mkdir(ProjectRuntimePaths.taskRoot(projectRoot, input.taskID), { recursive: true })
@@ -167,7 +166,9 @@ export async function runBrowserPreviewVerification(
   )
   let published = false
   try {
+    input.signal?.throwIfAborted()
     const prepared = await captureJob({
+      target,
       projectRoot,
       jobID,
       taskID: input.taskID,
@@ -176,12 +177,14 @@ export async function runBrowserPreviewVerification(
       viewportIDs,
       signal: input.signal,
     })
+    input.signal?.throwIfAborted()
     for (const viewportID of viewportIDs) {
       if (!prepared.captures[viewportID]) {
         throw new Error(`Browser preview evidence runner did not return viewport ${viewportID}`)
       }
     }
     await fs.mkdir(path.dirname(outDir), { recursive: true })
+    input.signal?.throwIfAborted()
     await fs.rename(preparedDir, outDir)
     published = true
     const { captures, manifest } = rebaseVerificationJob(prepared, preparedDir, outDir)
@@ -191,7 +194,7 @@ export async function runBrowserPreviewVerification(
     await fs.writeFile(
       manifest.manifestPath,
       JSON.stringify({ ...manifest, url: input.target.url, captures, diagnostics }, null, 2),
-      "utf8",
+      { encoding: "utf8", signal: input.signal },
     )
     const evidenceIDs: Record<string, string> = {}
     const evidenceEntries: { id: string; input: PersistBrowserPreviewEvidenceInput }[] = []
@@ -218,6 +221,7 @@ export async function runBrowserPreviewVerification(
           targetID: input.targetID,
           viewportID: viewport.id,
           operationKind: "preview-capture",
+          targetLocator: input.targetLocator,
           manifestPath: manifest.manifestPath,
           status,
           summary: result.summary,
@@ -226,7 +230,7 @@ export async function runBrowserPreviewVerification(
         },
       })
     }
-    await persistBrowserPreviewEvidenceBatch(evidenceEntries)
+    await persistBrowserPreviewEvidenceBatch(evidenceEntries, input.signal)
     const status = viewports.every((viewport) => {
       const result = captures[viewport.id]
       return result?.captured && result.passed

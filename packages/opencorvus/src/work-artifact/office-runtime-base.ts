@@ -41,11 +41,17 @@ export function requireOperationBudget(deadline: number, wallClockMs: number, ab
   return remaining
 }
 
-export async function readBoundedFile(filename: string, maxBytes: number, label: string): Promise<Buffer> {
+export function officeOperationSignal(abort: AbortSignal, deadline: number, budget: number) {
+  abort.throwIfAborted()
+  return AbortSignal.any([abort, AbortSignal.timeout(requireOperationBudget(deadline, budget, abort))])
+}
+
+export async function readBoundedFile(filename: string, maxBytes: number, label: string, signal?: AbortSignal): Promise<Buffer> {
+  signal?.throwIfAborted()
   const info = await fs.stat(filename)
   if (!info.isFile()) throw new Error(`${label} is not a regular file`)
   if (info.size > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`)
-  const bytes = await fs.readFile(filename)
+  const bytes = await fs.readFile(filename, { signal })
   if (bytes.byteLength > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`)
   return bytes
 }
@@ -254,9 +260,10 @@ export function workArtifactWorkspaceRoot(input: {
 }
 
 export async function withOfficeWorkspace<T>(
-  input: { executionAuthority: SessionExecutionAuthority; projectID: string },
+  input: { executionAuthority: SessionExecutionAuthority; projectID: string; signal?: AbortSignal },
   fn: (directory: string) => Promise<T>,
 ): Promise<T> {
+  input.signal?.throwIfAborted()
   const authority = input.executionAuthority
   if (authority.projectID !== input.projectID || authority.projectID !== Instance.project.id) {
     throw new Error(`Work Artifact execution project identity does not match ${input.projectID}`)
@@ -281,11 +288,22 @@ export async function withOfficeWorkspace<T>(
   await fs.mkdir(root, { recursive: true, mode: 0o700 })
   await secureWorkArtifactPrivateDirectory(root)
   const directory = await fs.mkdtemp(path.join(root, ".work-artifact-"))
-  await secureWorkArtifactPrivateDirectory(directory)
+  let failure: { cause: unknown } | undefined
   try {
+    input.signal?.throwIfAborted()
+    await secureWorkArtifactPrivateDirectory(directory)
+    input.signal?.throwIfAborted()
     return await fn(directory)
+  } catch (cause) {
+    failure = { cause }
+    throw cause
   } finally {
-    await fs.rm(directory, { recursive: true, force: true })
+    try {
+      await fs.rm(directory, { recursive: true, force: true })
+    } catch (error) {
+      if (failure) throw new AggregateError([failure.cause, error], "Office operation and workspace cleanup failed")
+      throw error
+    }
   }
 }
 
@@ -316,25 +334,41 @@ async function assertSafeImageBytes(bytes: Buffer, label: string): Promise<void>
   if (pages !== 1) throw new Error(`${label} must be a single-frame image, found ${pages} frames`)
 }
 
-export async function assertWorkArtifactRenderPng(bytes: Buffer, label: string): Promise<void> {
+export const OfficeRendererIdentity = z.strictObject({
+  id: z.literal("officecli-html-browser@1"),
+  version: z.string().min(1),
+  playwright_version: z.string().min(1),
+  node_version: z.string().min(1),
+})
+
+export function officeRendererIdentity(render: Omit<z.infer<typeof OfficeRendererIdentity>, "id">) {
+  const { version, playwright_version, node_version } = render
+  return OfficeRendererIdentity.parse({ id: "officecli-html-browser@1", version, playwright_version, node_version })
+}
+
+export async function assertWorkArtifactRenderPng(
+  bytes: Buffer, label: string, expected = { width: 1280, height: 720 },
+): Promise<void> {
   if (
     bytes.byteLength < 8 ||
     !bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
   ) {
     throw new Error(`${label} is not a PNG`)
   }
-  const metadata = await sharp(bytes, { animated: true, limitInputPixels: MAX_IMAGE_PIXELS, failOn: "warning" })
-    .metadata()
-    .catch((error) => {
-      throw new Error(`${label} could not be decoded safely`, { cause: error })
-    })
+  const image = sharp(bytes, { animated: true, limitInputPixels: MAX_IMAGE_PIXELS, failOn: "warning" })
+  const metadata = await image.metadata().catch(error => {
+    throw new Error(`${label} could not be decoded safely`, { cause: error })
+  })
   if (metadata.pages !== undefined && metadata.pages !== 1) throw new Error(`${label} must be single-frame`)
-  if (metadata.width !== 1280 || metadata.height !== 720) {
-    throw new Error(`${label} must be exactly 1280x720, received ${metadata.width ?? 0}x${metadata.height ?? 0}`)
+  if (metadata.width !== expected.width || metadata.height !== expected.height) {
+    throw new Error(`${label} must be exactly ${expected.width}x${expected.height}, received ${metadata.width}x${metadata.height}`)
   }
+  // Metadata alone accepts a truncated pixel stream.
+  await image.raw().toBuffer()
 }
 
 export async function stagePicture(input: {
+  signal?: AbortSignal
   projectID: string
   sourceUrl: string
   directory: string
@@ -344,6 +378,7 @@ export async function stagePicture(input: {
   const snapshot = await AttachmentStore.readVerifiedReference({
     projectID: input.projectID,
     url: input.sourceUrl,
+    signal: input.signal,
     maxBytes: Math.min(MAX_IMAGE_BYTES, input.maxBytes),
   })
   const { reference, bytes } = snapshot
@@ -366,7 +401,7 @@ export async function stagePicture(input: {
   if (!validImage) throw new Error(`Office picture bytes do not match declared MIME: ${reference.mime}`)
   await assertSafeImageBytes(bytes, "Office picture")
   const destination = path.join(input.directory, `picture-${input.index}.${extension}`)
-  await fs.writeFile(destination, bytes, { flag: "wx", mode: 0o600 })
+  await fs.writeFile(destination, bytes, { flag: "wx", mode: 0o600, signal: input.signal })
   return { destination, bytes: bytes.byteLength }
 }
 

@@ -14,6 +14,7 @@ export async function appendDocumentCommands(
   directory: string,
   currentProjectID: ReturnType<typeof projectID>,
   inputBytes: number,
+  signal?: AbortSignal,
 ) {
   const theme = DOCUMENT_THEME_PALETTES[plan.theme ?? "executive"]
   const cjkLocale = isCjkLocale(plan.locale)
@@ -300,6 +301,7 @@ export async function appendDocumentCommands(
     }
     if (block.kind === "picture") {
       const staged = await stagePicture({
+        signal,
         projectID: currentProjectID,
         sourceUrl: block.source_url,
         directory,

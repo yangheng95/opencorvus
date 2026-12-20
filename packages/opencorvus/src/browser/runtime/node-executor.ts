@@ -57,6 +57,26 @@ type BrowserNodeSpawner = (
   payload: unknown,
 ) => Promise<ProcessSupervisor.Handle>
 
+function abortReasonMessage(signal: AbortSignal | undefined, label: string): string {
+  return signal?.reason instanceof Error ? signal.reason.message : `${label} aborted`
+}
+
+export function applyCapsuleBrowserExecutable(payloadInput: unknown, browserExecutablePath: string): unknown {
+  if (!payloadInput || typeof payloadInput !== "object" || Array.isArray(payloadInput)) return payloadInput
+  const record = payloadInput as Record<string, unknown>
+  const hasTopLevel = "executablePath" in record
+  const launchOptions =
+    record.launchOptions && typeof record.launchOptions === "object" && !Array.isArray(record.launchOptions)
+      ? (record.launchOptions as Record<string, unknown>)
+      : undefined
+  if (!hasTopLevel && !launchOptions) return payloadInput
+  return {
+    ...record,
+    ...(hasTopLevel ? { executablePath: browserExecutablePath } : {}),
+    ...(launchOptions ? { launchOptions: { ...launchOptions, executablePath: browserExecutablePath } } : {}),
+  }
+}
+
 async function runBrowserNodeSidecar<TResult>(
   input: BrowserNodeSidecarInput,
   runtime: BrowserNodeSidecarRuntime,
@@ -64,130 +84,150 @@ async function runBrowserNodeSidecar<TResult>(
   spawnSidecar: BrowserNodeSpawner,
 ): Promise<BrowserNodeSidecarRunResult<TResult>> {
   if (input.signal?.aborted) {
-    throw new BrowserNodeSidecarError(
-      "aborted",
-      input.signal.reason instanceof Error ? input.signal.reason.message : `${input.label} aborted`,
-    )
+    throw new BrowserNodeSidecarError("aborted", abortReasonMessage(input.signal, input.label))
   }
   const payload = Buffer.from(JSON.stringify(payloadInput), "utf8").toString("base64")
-  const child = await spawnSidecar(runtime, payload)
-  if (!child.stdin || !child.stdout || !child.stderr) {
-    await child.dispose()
-    throw new BrowserNodeSidecarError("spawn", `${input.label} supervisor did not expose stdio pipes`)
+  let abortedDuringSpawn = false
+  const onSpawnAbort = () => {
+    abortedDuringSpawn = true
+  }
+  input.signal?.addEventListener("abort", onSpawnAbort, { once: true })
+  let child: ProcessSupervisor.Handle
+  try {
+    child = await spawnSidecar(runtime, payload)
+  } finally {
+    input.signal?.removeEventListener("abort", onSpawnAbort)
   }
   try {
-    ;(child.stdin as NodeJS.WritableStream & { end(value: string): void }).end(input.script)
-
-  let stdout = ""
-  let stderr = ""
-  let lastActivity = "start"
-  let rejectRun: ((error: unknown) => void) | undefined
-  child.stdout.setEncoding?.("utf8")
-  child.stderr.setEncoding?.("utf8")
-  child.stdout.on("data", (chunk) => {
-    stdout += chunk
-    resetInactivityTimer("stdout")
-  })
-  child.stderr.on("data", (chunk) => {
-    stderr += chunk
-    resetInactivityTimer("stderr")
-  })
-
-  let aborted = false
-  let abortError: BrowserNodeSidecarError | undefined
-  const abortHandler = () => {
-    aborted = true
-    abortError = new BrowserNodeSidecarError(
-      "aborted",
-      input.signal?.reason instanceof Error ? input.signal.reason.message : `${input.label} aborted`,
-      { stderr, stdout },
-    )
-    void terminateChildTree(child).then((terminated) => {
-      if (terminated) return
-      abortError = new BrowserNodeSidecarError(
+    if (abortedDuringSpawn || input.signal?.aborted) {
+      const baseMessage = abortReasonMessage(input.signal, input.label)
+      const terminated = await terminateChildTree(child)
+      throw new BrowserNodeSidecarError(
         "aborted",
-        `${abortError?.message ?? `${input.label} aborted`}; child process did not exit within ${CHILD_CLEANUP_TIMEOUT_MS}ms after cleanup signal.`,
-        { stderr, stdout },
+        terminated
+          ? baseMessage
+          : `${baseMessage}; child process did not exit within ${CHILD_CLEANUP_TIMEOUT_MS}ms after cleanup signal.`,
       )
-      rejectRun?.(abortError)
+    }
+    if (!child.stdin || !child.stdout || !child.stderr) {
+      throw new BrowserNodeSidecarError("spawn", `${input.label} supervisor did not expose stdio pipes`)
+    }
+
+    let stdout = ""
+    let stderr = ""
+    let lastActivity = "start"
+    let rejectRun: ((error: unknown) => void) | undefined
+    child.stdout.setEncoding?.("utf8")
+    child.stderr.setEncoding?.("utf8")
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk
+      resetInactivityTimer("stdout")
     })
-  }
-  input.signal?.addEventListener("abort", abortHandler, { once: true })
-  let timeoutError: BrowserNodeSidecarError | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const clearInactivityTimer = () => {
-    if (!timer) return
-    clearTimeout(timer)
-    timer = undefined
-  }
-  const resetInactivityTimer = (source: string) => {
-    lastActivity = source
-    clearInactivityTimer()
-    timer = setTimeout(() => {
-      const baseTimeoutError = new BrowserNodeSidecarError(
-        "timeout",
-        `${input.label} inactive for ${input.inactivityTimeoutMs}ms after ${lastActivity}. stderr=${stderr.slice(-2000)}`,
-        { stderr, stdout },
-      )
-      timeoutError = baseTimeoutError
-      void terminateChildTree(child).then((terminated) => {
-        if (!terminated) {
-          timeoutError = new BrowserNodeSidecarError(
-            "timeout",
-            `${baseTimeoutError.message}; child process did not exit within ${CHILD_CLEANUP_TIMEOUT_MS}ms after cleanup signal.`,
-            { stderr, stdout },
-            { cause: baseTimeoutError },
-          )
-        }
-        rejectRun?.(timeoutError)
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk
+      resetInactivityTimer("stderr")
+    })
+
+    let aborted = false
+    let abortError: BrowserNodeSidecarError | undefined
+    const abortHandler = () => {
+      if (aborted) return
+      aborted = true
+      abortError = new BrowserNodeSidecarError("aborted", abortReasonMessage(input.signal, input.label), {
+        stderr,
+        stdout,
       })
-    }, input.inactivityTimeoutMs)
-  }
-  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-    rejectRun = reject
-    resetInactivityTimer("start")
-    Promise.all([child.exited, child.outputSettled]).then(([code]) => {
+      void terminateChildTree(child).then((terminated) => {
+        if (terminated) return
+        abortError = new BrowserNodeSidecarError(
+          "aborted",
+          `${abortError?.message ?? `${input.label} aborted`}; child process did not exit within ${CHILD_CLEANUP_TIMEOUT_MS}ms after cleanup signal.`,
+          { stderr, stdout },
+        )
+        rejectRun?.(abortError)
+      })
+    }
+    input.signal?.addEventListener("abort", abortHandler, { once: true })
+    if (input.signal?.aborted) {
+      abortHandler()
+    } else {
+      ;(child.stdin as NodeJS.WritableStream & { end(value: string): void }).end(input.script)
+    }
+    let timeoutError: BrowserNodeSidecarError | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const clearInactivityTimer = () => {
+      if (!timer) return
+      clearTimeout(timer)
+      timer = undefined
+    }
+    const resetInactivityTimer = (source: string) => {
+      lastActivity = source
       clearInactivityTimer()
-      resolve({ code, signal: null })
-    }, reject)
-  })
-    .catch((error) => ({
-      code: 1,
-      signal: null,
-      error,
-    }))
-    .finally(() => {
-      rejectRun = undefined
-      input.signal?.removeEventListener("abort", abortHandler)
-      clearInactivityTimer()
+      timer = setTimeout(() => {
+        const baseTimeoutError = new BrowserNodeSidecarError(
+          "timeout",
+          `${input.label} inactive for ${input.inactivityTimeoutMs}ms after ${lastActivity}. stderr=${stderr.slice(-2000)}`,
+          { stderr, stdout },
+        )
+        timeoutError = baseTimeoutError
+        void terminateChildTree(child).then((terminated) => {
+          if (!terminated) {
+            timeoutError = new BrowserNodeSidecarError(
+              "timeout",
+              `${baseTimeoutError.message}; child process did not exit within ${CHILD_CLEANUP_TIMEOUT_MS}ms after cleanup signal.`,
+              { stderr, stdout },
+              { cause: baseTimeoutError },
+            )
+          }
+          rejectRun?.(timeoutError)
+        })
+      }, input.inactivityTimeoutMs)
+    }
+    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      rejectRun = reject
+      resetInactivityTimer("start")
+      Promise.all([child.exited, child.outputSettled]).then(([code]) => {
+        clearInactivityTimer()
+        resolve({ code, signal: null })
+      }, reject)
     })
+      .catch((error) => ({
+        code: 1,
+        signal: null,
+        error,
+      }))
+      .finally(() => {
+        rejectRun = undefined
+        input.signal?.removeEventListener("abort", abortHandler)
+        clearInactivityTimer()
+      })
 
-  if ("error" in exit) {
-    const error = exit.error
-    if (error instanceof BrowserNodeSidecarError) throw error
-    throw new BrowserNodeSidecarError(
-      "spawn",
-      error instanceof Error ? error.message : String(error),
-      { stderr },
-      { cause: error },
-    )
-  }
-  if (aborted) {
-    throw abortError ?? new BrowserNodeSidecarError("aborted", `${input.label} aborted`, { stderr, stdout })
-  }
-  if (timeoutError) throw timeoutError
+    if ("error" in exit) {
+      const error = exit.error
+      if (error instanceof BrowserNodeSidecarError) throw error
+      throw new BrowserNodeSidecarError(
+        "spawn",
+        error instanceof Error ? error.message : String(error),
+        { stderr },
+        { cause: error },
+      )
+    }
+    if (aborted) {
+      throw abortError ?? new BrowserNodeSidecarError("aborted", `${input.label} aborted`, { stderr, stdout })
+    }
+    if (timeoutError) throw timeoutError
 
-  let result: TResult
-  try {
-    result = JSON.parse(stdout) as TResult
-  } catch (error) {
-    throw new BrowserNodeSidecarError(
-      "invalid_json",
-      `${input.label} returned invalid JSON. stderr=${stderr.trim()} stdout=${stdout.slice(0, 500)}`,
-      { stderr, stdout },
-      { cause: error },
-    )
-  }
+    let result: TResult
+    try {
+      result = JSON.parse(stdout) as TResult
+    } catch (error) {
+      throw new BrowserNodeSidecarError(
+        "invalid_json",
+        `${input.label} returned invalid JSON. stderr=${stderr.trim()} stdout=${stdout.slice(0, 500)}`,
+        { stderr, stdout },
+        { cause: error },
+      )
+    }
 
     return {
       result,
@@ -215,6 +255,9 @@ export async function runHostBrowserNodeSidecar<TResult>(
   cwd: string,
   input: BrowserNodeSidecarInput,
 ): Promise<BrowserNodeSidecarRunResult<TResult>> {
+  if (input.signal?.aborted) {
+    throw new BrowserNodeSidecarError("aborted", abortReasonMessage(input.signal, input.label))
+  }
   const runtime = input.runtime ?? (await resolveBrowserNodeSidecarRuntime())
   return runBrowserNodeSidecar(input, runtime, input.payload, (selectedRuntime, payload) =>
     ProcessSupervisor.spawnHostCommand({ ...command(selectedRuntime, payload, process.env), cwd }),
@@ -225,6 +268,9 @@ export async function runTaskBrowserNodeSidecar<TResult>(
   identity: ProcessSupervisor.TaskProcessIdentity,
   input: BrowserNodeSidecarInput,
 ): Promise<BrowserNodeSidecarRunResult<TResult>> {
+  if (input.signal?.aborted) {
+    throw new BrowserNodeSidecarError("aborted", abortReasonMessage(input.signal, input.label))
+  }
   const execution = await resolveTaskProcessExecution(identity)
   let runtime = input.runtime ?? (await resolveBrowserNodeSidecarRuntime())
   let payloadInput = input.payload
@@ -236,9 +282,7 @@ export async function runTaskBrowserNodeSidecar<TResult>(
       playwrightRequirePath: capsuleRuntime.browserPlaywrightRequirePath,
       packaged: true,
     }
-    if (payloadInput && typeof payloadInput === "object" && "executablePath" in payloadInput) {
-      payloadInput = { ...payloadInput, executablePath: capsuleRuntime.browserExecutablePath }
-    }
+    payloadInput = applyCapsuleBrowserExecutable(payloadInput, capsuleRuntime.browserExecutablePath)
   }
   return runBrowserNodeSidecar(input, runtime, payloadInput, (selectedRuntime, payload) =>
     ProcessSupervisor.spawnTaskCommand(

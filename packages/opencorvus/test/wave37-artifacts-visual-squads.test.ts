@@ -43,7 +43,7 @@ import { BrowserRuntime } from "@/browser/runtime"
 import { classifyBrowserFailure } from "@/browser/runtime/sidecar-policy"
 import { parsePngDimensions } from "@/browser-use/execution"
 import { browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema"
-import { persistBrowserPreviewEvidence, resolvePreviewResourceRoles } from "@/browser-preview/persist"
+import { persistBrowserPreviewTarget, persistBrowserPreviewEvidence, resolvePreviewResourceRoles } from "@/browser-preview/persist"
 import { assertVisualQaEvidence } from "@/visual-qa/evidence"
 import { persistVisualReview } from "@/visual-qa/persist"
 import { VisualReviewSchema } from "@/visual-qa/schema"
@@ -520,10 +520,15 @@ test("production review and preview receipts score directly and persist selected
       const bytes = raster(240, 180, 55)
       await fs.writeFile(capture, bytes)
       await fs.writeFile(manifestPath, JSON.stringify({ viewport: "desktop", capture }))
+      const target = await persistBrowserPreviewTarget({
+        taskID, url: "https://preview.example.org/",
+        viewports: [{ id: "desktop", labelKey: "desktop", width: 240, height: 180 }],
+      })
       const artifactID = await persistBrowserPreviewEvidence({
         projectRoot: project.path,
         taskID,
-        targetID: "target",
+        targetID: target.id,
+        targetLocator: target.locator,
         viewportID: "desktop",
         operationKind: "preview-capture",
         status: "passed",

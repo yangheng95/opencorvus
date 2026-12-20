@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { BrowserNodeSidecarError, runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
-import { resolveBrowserNodeSidecarRuntime } from "@/browser/runtime/node-sidecar"
+import { sidecarLaunchOptions } from "./sidecar-launch"
 import { BrowserRuntime } from "@/browser/runtime"
 import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -224,6 +224,7 @@ export async function compareBrowserPreviewScrollSlice(
     input.signal?.throwIfAborted()
     await fs.unlink(preparedImplementationCapture)
     await fs.mkdir(jobParent, { recursive: true })
+    input.signal?.throwIfAborted()
     await fs.rename(preparedDir, outDir)
     published = true
 
@@ -247,6 +248,7 @@ export async function compareBrowserPreviewScrollSlice(
       taskID: input.taskID,
       targetID: input.targetID,
       viewportID: input.viewportID,
+      targetLocator: target.locator,
       operationKind: "scroll-slice-comparison",
       manifestPath,
       artifactPaths: artifacts,
@@ -306,7 +308,7 @@ export async function compareBrowserPreviewScrollSlice(
     const publicResult = normalizeRuntimePathRefs(projectRoot, result) as BrowserPreviewScrollSliceComparisonResult
     await fs.writeFile(result.manifestPath, JSON.stringify(publicResult, null, 2), "utf8")
     input.signal?.throwIfAborted()
-    await persistBrowserPreviewEvidenceBatch([{ id: evidenceID, input: evidenceInput }])
+    await persistBrowserPreviewEvidenceBatch([{ id: evidenceID, input: evidenceInput }], input.signal)
     return publicResult
   } catch (error) {
     return await throwAfterBrowserPreviewPublicationCleanup({
@@ -327,11 +329,8 @@ async function captureImplementationSlice(input: {
   scrollY: number
   signal?: AbortSignal
 }): Promise<BrowserPreviewScrollSliceComparisonResult["implementation"] & { screenshotBytes: Buffer }> {
-  const executablePath = await BrowserRuntime.findBrowserExecutable()
   const launchTimeoutMs = BrowserRuntime.resolveBrowserLaunchTimeoutMs(undefined)
-  const runtime = await resolveBrowserNodeSidecarRuntime()
   const sidecar = await runTaskBrowserNodeSidecar<unknown>({ taskID: input.taskID, cwd: input.projectRoot }, {
-    runtime,
     script: BROWSER_PREVIEW_SCROLL_SLICE_SCRIPT,
     payload: {
       targetUrl: input.targetUrl,
@@ -340,7 +339,7 @@ async function captureImplementationSlice(input: {
       screenshotPath: input.screenshotPath,
       viewport: input.viewport,
       scrollY: input.scrollY,
-      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: launchTimeoutMs }),
+      launchOptions: await sidecarLaunchOptions("task", launchTimeoutMs),
     },
     inactivityTimeoutMs: launchTimeoutMs + SCROLL_SLICE_CAPTURE_EXTRA_TIMEOUT_MS,
     label: "Browser preview scroll-slice comparison runner",

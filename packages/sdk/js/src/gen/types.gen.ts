@@ -308,6 +308,31 @@ export type BrowserExtensionStatus = {
   userAgent: string | null
 }
 
+export type BrowserOperationError = {
+  data: {
+    code:
+      | "BROWSER_DISABLED"
+      | "BROWSER_SESSION_NOT_FOUND"
+      | "BROWSER_TAB_NOT_FOUND"
+      | "STALE_SNAPSHOT"
+      | "BROWSER_ORIGIN_BLOCKED"
+      | "BROWSER_SSRF_BLOCKED"
+      | "BROWSER_HUMAN_TAKEOVER"
+      | "BROWSER_REQUEST_CANCELLED"
+      | "BROWSER_STORAGE_EXPORT_FORBIDDEN"
+      | "BROWSER_ATTACH_FAILED"
+      | "BROWSER_WEBMCP_UNAVAILABLE"
+      | "BROWSER_ACTION_FAILED"
+      | "BROWSER_OPERATION_TIMEOUT"
+      | "BROWSER_WORKER_ERROR"
+    details: {
+      [key: string]: unknown
+    }
+    message: string
+  }
+  success: false
+}
+
 export type BuildFileObservation = {
   additions: number
   after: GitObjectContent | null
@@ -9287,9 +9312,9 @@ export type BrowserOpenData = {
 
 export type BrowserOpenErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9341,9 +9366,9 @@ export type BrowserCloseData = {
 
 export type BrowserCloseErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9382,9 +9407,9 @@ export type BrowserDevtoolsData = {
 
 export type BrowserDevtoolsErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9463,9 +9488,9 @@ export type BrowserDevtoolsClearData = {
 
 export type BrowserDevtoolsClearErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9507,9 +9532,9 @@ export type BrowserEvalData = {
 
 export type BrowserEvalErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9622,9 +9647,9 @@ export type BrowserInputData = {
 
 export type BrowserInputErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9672,9 +9697,9 @@ export type BrowserInspectData = {
 
 export type BrowserInspectErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9750,9 +9775,9 @@ export type BrowserReturnData = {
 
 export type BrowserReturnErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9798,9 +9823,9 @@ export type BrowserScreenshotData = {
 
 export type BrowserScreenshotErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9850,9 +9875,9 @@ export type BrowserStreamData = {
 
 export type BrowserStreamErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -9916,9 +9941,9 @@ export type BrowserTabsData = {
 
 export type BrowserTabsErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -9972,9 +9997,9 @@ export type BrowserNewTabData = {
 
 export type BrowserNewTabErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -10028,9 +10053,9 @@ export type BrowserAttachTabData = {
 
 export type BrowserAttachTabErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -10083,9 +10108,9 @@ export type BrowserCloseTabData = {
 
 export type BrowserCloseTabErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -10153,9 +10178,9 @@ export type BrowserSelectTabData = {
 
 export type BrowserSelectTabErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -10210,9 +10235,9 @@ export type BrowserTakeoverData = {
 
 export type BrowserTakeoverErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */
@@ -10264,9 +10289,9 @@ export type BrowserViewportData = {
 
 export type BrowserViewportErrors = {
   /**
-   * Bad request
+   * Invalid request or browser operation failure
    */
-  400: BadRequestError
+  400: BadRequestError | BrowserOperationError
   /**
    * Internal server error
    */

@@ -21,6 +21,7 @@ async function captureWithBrowserEvidenceRunner(
   const job = await runBrowserPreviewEvidenceJob({
     projectRoot: input.projectRoot,
     jobID: input.jobID,
+    target: input.target,
     taskID: input.taskID,
     targetID: input.targetID,
     outDir: input.outDir,

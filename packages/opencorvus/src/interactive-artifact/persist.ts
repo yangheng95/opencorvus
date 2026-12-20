@@ -1,3 +1,4 @@
+import { FifoPermitPool } from "@/util/queue"
 import { isDeepStrictEqual } from "node:util"
 import { Identifier } from "@/id/id"
 import { InteractiveArtifactTable, MessageTable, SessionTable } from "@/session/session.sql"
@@ -107,9 +108,14 @@ function validateEmbeddedGltf(bytes: Buffer) {
   }
 }
 
+// Bound verified file handles across simultaneous publications, including
+// delegated sessions. Each caller retains its own ordered reference checks.
+const attachmentReads = new FifoPermitPool(4)
+
 export async function validateInteractiveArtifact(
   payload: InteractiveArtifactPayload,
   read: (ref: { url: string; mime: string }) => ReturnType<typeof AttachmentStore.readVerifiedReference>,
+  signal?: AbortSignal,
 ) {
   if (payload.renderer === "candlestick@1") {
     const projection = projectCandlestickSeries(payload.series)
@@ -135,8 +141,9 @@ export async function validateInteractiveArtifact(
   ) {
     throw new Error("MCP App resource snapshot digest does not match the supplied HTML")
   }
-  await Promise.all(
-    interactiveArtifactAttachments(payload).map(async (reference) => {
+  for (const reference of interactiveArtifactAttachments(payload)) {
+    await attachmentReads.run(async () => {
+      signal?.throwIfAborted()
       const { reference: canonical, bytes } = await read(reference)
       if (canonical.sha !== reference.sha || canonical.size !== reference.size || canonical.mime !== reference.mime) {
         throw new Error(`attachment payload does not match canonical metadata: ${reference.url}`)
@@ -144,8 +151,9 @@ export async function validateInteractiveArtifact(
       if (payload.renderer === "model-3d@1" && reference === payload.source && reference.mime.toLowerCase() === "model/gltf+json") {
         validateEmbeddedGltf(bytes)
       }
-    }),
-  )
+      signal?.throwIfAborted()
+    }, signal)
+  }
 }
 
 export function interactivePublicationID(requestPartID: string, ordinal: number) {
@@ -159,6 +167,7 @@ export async function prepareInteractiveArtifactRecord(input: {
   sessionID: string
   messageID: string
   mcpToolCallID?: string
+  signal?: AbortSignal
   payload: unknown
 }): Promise<InteractiveArtifactRecord> {
   const payload = InteractiveArtifactPayload.parse(input.payload)
@@ -176,7 +185,8 @@ export async function prepareInteractiveArtifactRecord(input: {
     validateVegaPublication(payload)
   }
   await validateInteractiveArtifact(payload, ({ url, mime }) =>
-    AttachmentStore.readVerifiedReference({ projectID: owner.projectID, url, mime }),
+    AttachmentStore.readVerifiedReference({ projectID: owner.projectID, url, mime, signal: input.signal }),
+    input.signal,
   )
   const timeCreated = Date.now()
   return {

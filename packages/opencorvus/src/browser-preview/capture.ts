@@ -57,6 +57,7 @@ export async function capturePersistedBrowserPreviewTarget(input: {
   return (input.verify ?? verifyBrowserPreview)({
     projectRoot,
     target,
+    targetLocator: persisted.locator,
     taskID: input.taskID,
     targetID: input.targetID,
     viewportIDs: input.viewportIDs,

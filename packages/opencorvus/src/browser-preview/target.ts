@@ -43,15 +43,20 @@ export type BrowserPreviewTarget = z.infer<typeof BrowserPreviewTarget>
 export async function resolveBrowserPreviewTarget(input: {
   projectRoot: string
   taskID: string
+  signal?: AbortSignal
   isVisible?: (url: string) => Promise<boolean>
 }): Promise<BrowserPreviewTarget> {
+  input.signal?.throwIfAborted()
   const projectRoot = path.resolve(input.projectRoot)
   const taskID = input.taskID.trim()
   const persistedTargets = findRecentBrowserPreviewTargets(taskID)
   if (persistedTargets.length === 0) return missingBrowserPreviewTarget({ projectRoot, taskID })
   const selected = persistedTargets[0]!
   const portError = browserPreviewPortError(selected.url)
-  if (portError || !(await isSelectedBrowserPreviewTargetVisible(selected, projectRoot, input.isVisible))) {
+  if (
+    portError ||
+    !(await isSelectedBrowserPreviewTargetVisible(selected, projectRoot, input.isVisible, input.signal))
+  ) {
     return failedBrowserPreviewTarget({
       projectRoot,
       taskID,
@@ -71,7 +76,14 @@ export async function resolveBrowserPreviewTarget(input: {
     viewports: selected.viewports,
     candidates: browserPreviewCandidates(persistedTargets, selected.id),
     diagnostics: [`Using task browser preview target ${selected.id}.`],
-    latestEvidenceIDs: await latestBrowserPreviewEvidenceIDs({ projectRoot, taskID, targetID: selected.id }),
+    latestEvidenceIDs: await latestBrowserPreviewEvidenceIDs({
+      projectRoot,
+      taskID,
+      targetID: selected.id,
+      targetLocator: selected.locator,
+      viewports: selected.viewports,
+      signal: input.signal,
+    }),
   })
 }
 
@@ -145,11 +157,11 @@ async function isSelectedBrowserPreviewTargetVisible(
   target: PersistedBrowserPreviewTarget,
   projectRoot: string,
   isVisible: ((url: string) => Promise<boolean>) | undefined,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const probe =
     isVisible ??
-    ((url: string) =>
-      isBrowserPreviewTargetVisible({ url, taskID: target.taskID, cwd: projectRoot }))
+    ((url: string) => isBrowserPreviewTargetVisible({ url, taskID: target.taskID, cwd: projectRoot, signal }))
   return (await probe(target.url)) === true
 }
 

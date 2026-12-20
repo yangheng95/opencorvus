@@ -1,10 +1,12 @@
 import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
-import { BrowserRuntime } from "@/browser/runtime"
+import { sidecarLaunchOptions } from "@/browser-preview/sidecar-launch"
 import { runExplicitBrowserNodeSidecar, type BrowserNodeSidecarAuthority } from "@/browser/runtime/node-executor"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import z from "zod"
 import fs from "node:fs/promises"
 import path from "node:path"
+import pdfReader from "pdfjs-dist/build/pdf.min.mjs" with { type: "text" }
+import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs" with { type: "text" }
 import pagedScript from "pagedjs/dist/paged.polyfill.js" with { type: "text" }
 import pagedLicense from "pagedjs/LICENSE.md" with { type: "text" }
 import pagedPackage from "pagedjs/package.json"
@@ -379,7 +381,7 @@ completed('modules-loaded');
       if (outputBytes > input.maxBytes) throw new Error('Office render output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, name), bytes, { flag:'wx', mode:0o600 });
       completed('unit-written', { unit: i + 1, bytes: bytes.length });
-      renders.push({ name, width: Math.ceil(box.width), height: Math.ceil(box.height) });
+      renders.push({ name, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) });
       if (input.format === 'xlsx') {
         const pageName = 'office-sheet-' + (i + 1);
         await unit.evaluate((element, name) => { element.style.page = name; }, pageName);
@@ -395,7 +397,58 @@ completed('modules-loaded');
       outputBytes += pdf.length;
       if (outputBytes > input.maxBytes) throw new Error('Office preview output exceeds profile limits');
       await fs.writeFile(path.join(input.directory, 'office-preview.pdf'), pdf, { flag:'wx', mode:0o600 });
-      completed('pdf-written', { bytes: pdf.length });
+      // Decode in an isolated, network-blocked page with the same PDF.js
+      // runtime as the reader. Compare rendered pages, not volatile PDF metadata.
+      const verifier = await context.newPage();
+      try {
+        const [reader, worker] = await Promise.all(['reader', 'worker'].map(name =>
+          fs.readFile(path.join(input.directory, 'pdf-' + name + '.mjs'), 'utf8')));
+        await verifier.evaluate(async ({ reader, worker }) => {
+          const load = async source => {
+            const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+            try { return await import(url); } finally { URL.revokeObjectURL(url); }
+          };
+          globalThis.pdfjsWorker = await load(worker);
+          const { getDocument } = await load(reader);
+          globalThis.openPreview = async data => getDocument({
+            data: Uint8Array.from(atob(data), c => c.charCodeAt(0)),
+            stopAtErrors: true, isEvalSupported: false,
+          }).promise;
+        }, { reader, worker });
+        const prior = input.reviewedPath && await fs.readFile(input.reviewedPath);
+        await verifier.evaluate(async ({ fresh, prior, count }) => {
+          const current = await openPreview(fresh);
+          const reviewed = prior && await openPreview(prior);
+          if (current.numPages !== count || (reviewed && reviewed.numPages !== count))
+            throw new Error('Office preview page count differs from rendered units');
+          async function render(doc, number) {
+            const page = await doc.getPage(number);
+            const viewport = page.getViewport({ scale: 96 / 72 });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            if (!canvas.width || !canvas.height || canvas.width * canvas.height > 40000000)
+              throw new Error('Office preview page dimensions exceed render budget');
+            try {
+              await page.render({ canvas, viewport }).promise;
+              if (reviewed) return canvas.toDataURL();
+            } finally {
+              page.cleanup();
+              canvas.width = canvas.height = 0;
+            }
+          }
+          for (let number = 1; number <= count; number++) {
+            const page = await render(current, number);
+            if (reviewed && page !== await render(reviewed, number))
+              throw new Error('Office preview differs from reviewed page ' + number);
+          }
+          await current.destroy();
+          if (reviewed) await reviewed.destroy();
+        }, { fresh: pdf.toString('base64'), prior: prior && prior.toString('base64'), count });
+      } finally {
+        await verifier.close();
+      }
+      completed('pdf-verified', { bytes: pdf.length, count });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
       (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@9' : input.format === 'xlsx' ? '; xlsx-layout@10' : '; pptx-layout@2'),
@@ -431,6 +484,7 @@ const Result = z.discriminatedUnion("ok", [
 export async function renderOfficeHtml(
   input: {
     html: string
+    reviewedPreview?: Buffer
     chartLabels: ReturnType<typeof officeChartValueLabels>
     directory: string
     executionAuthority: SessionExecutionAuthority | BrowserNodeSidecarAuthority
@@ -449,18 +503,26 @@ export async function renderOfficeHtml(
       : { kind: "host" as const, cwd: input.directory }
   const signal = AbortSignal.any([input.abort, AbortSignal.timeout(input.timeoutMs)])
   const htmlPath = path.join(input.directory, "office-render-input.html")
-  await fs.writeFile(htmlPath, input.html, { flag: "wx", mode: 0o600 })
+  await fs.writeFile(htmlPath, input.html, { flag: "wx", mode: 0o600, signal })
   const chartLabelsPath = input.chartLabels.some(chart => chart.labels.length)
     ? path.join(input.directory, "office-chart-labels.json") : undefined
-  if (chartLabelsPath) await fs.writeFile(chartLabelsPath, JSON.stringify(input.chartLabels), { flag: "wx", mode: 0o600 })
+  if (chartLabelsPath) await fs.writeFile(chartLabelsPath, JSON.stringify(input.chartLabels), { flag: "wx", mode: 0o600, signal })
   const pagerPath = input.format === "docx" ? path.join(input.directory, "office-pager.js") : undefined
-  if (pagerPath) await fs.writeFile(pagerPath, `/*\n${pagedLicense}\n*/\n${pagedScript}`, { flag: "wx", mode: 0o600 })
-  const executablePath = await BrowserRuntime.findBrowserExecutable()
+  if (pagerPath) await fs.writeFile(pagerPath, `/*\n${pagedLicense}\n*/\n${pagedScript}`, { flag: "wx", mode: 0o600, signal })
+  const reviewedPath = input.reviewedPreview ? path.join(input.directory, "reviewed-preview.pdf") : undefined
+  if (input.format !== "pptx") {
+    const options = { signal, flag: "wx", mode: 0o600 }
+    await fs.writeFile(path.join(input.directory, "pdf-reader.mjs"), pdfReader, options)
+    await fs.writeFile(path.join(input.directory, "pdf-worker.mjs"), pdfWorker, options)
+    if (reviewedPath && input.reviewedPreview) await fs.writeFile(reviewedPath, input.reviewedPreview, options)
+  }
   const rendered = await runExplicitBrowserNodeSidecar<unknown>(authority, {
     script: renderScript,
     payload: {
       ...input,
       html: undefined,
+      reviewedPreview: undefined,
+      reviewedPath,
       chartLabels: undefined,
       chartLabelsPath,
       htmlPath,
@@ -468,7 +530,7 @@ export async function renderOfficeHtml(
       pagerVersion: pagerPath ? pagedPackage.version : undefined,
       executionAuthority: undefined,
       abort: undefined,
-      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: input.timeoutMs }),
+      launchOptions: await sidecarLaunchOptions(authority.kind, input.timeoutMs),
     },
     signal,
     inactivityTimeoutMs: Math.min(input.timeoutMs, 45_000),

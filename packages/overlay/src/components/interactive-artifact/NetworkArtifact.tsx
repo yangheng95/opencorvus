@@ -1,11 +1,22 @@
+import { displayProperty } from "./preview-lifetime"
+import { createRenderer, RendererFailure } from "./RendererFailure"
 import { allowsMotion } from "../../utils/motion"
 import cytoscape, { type Core } from "cytoscape"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { captureApiAuthority } from "../../services/api"
-import { artifactNetworkElements, artifactNetworkMatchingIDs, type ArtifactNetworkPayload } from "../../services/artifact-network"
+import {
+  artifactNetworkElements,
+  artifactNetworkMatchingIDs,
+  type ArtifactNetworkPayload,
+} from "../../services/artifact-network"
 import { normalizeSearchText } from "../../services/text-search"
 import { observeAppliedTheme } from "../../services/theme"
-import { artifactNetworkPosition, conversationArtifactDisplayState, setArtifactNetworkPosition, setConversationArtifactDisplayState } from "../../store/conversation-ui"
+import {
+  artifactNetworkPosition,
+  conversationArtifactDisplayState,
+  setArtifactNetworkPosition,
+  setConversationArtifactDisplayState,
+} from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
@@ -13,6 +24,7 @@ import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactVisualTheme } from "./theme-color"
 
 export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateKey: string }) {
+  const renderer = createRenderer()
   let host: HTMLDivElement | undefined
   let graph: Core | undefined
   let stopThemeObserver: (() => void) | undefined
@@ -31,10 +43,11 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     const ids = new Set(selection().edges)
     return props.payload.edges.filter((edge) => ids.has(edge.id))
   })
-  const selectionLabel = () => t("artifact.network.selected", {
-    nodes: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
-    edges: new Intl.NumberFormat(localeTag()).format(selectedEdges().length),
-  })
+  const selectionLabel = () =>
+    t("artifact.network.selected", {
+      nodes: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
+      edges: new Intl.NumberFormat(localeTag()).format(selectedEdges().length),
+    })
   const query = createMemo(() => normalizeSearchText(filter()))
   const matchingIDs = createMemo(() => artifactNetworkMatchingIDs(props.payload, query()))
   const searchContext = () => {
@@ -53,12 +66,14 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   }
   const navigateNode = (direction: 1 | -1) => {
     if (!graph) return
-    const matches = graph.nodes().filter((node) => matchingIDs().has(node.data("originalID"))).toArray()
+    const matches = graph
+      .nodes()
+      .filter((node) => matchingIDs().has(node.data("originalID")))
+      .toArray()
     if (!matches.length) return
     const current = matches.findIndex((node) => node.selected())
-    const next = current < 0
-      ? direction === 1 ? 0 : matches.length - 1
-      : (current + direction + matches.length) % matches.length
+    const next =
+      current < 0 ? (direction === 1 ? 0 : matches.length - 1) : (current + direction + matches.length) % matches.length
     graph.batch(() => {
       graph!.elements(":selected").unselect()
       matches[next]!.select()
@@ -137,86 +152,107 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       .selector("node:selected")
       .style({ "border-width": 4, "border-color": theme.textStrong })
       .selector("edge:selected")
-      .style({ "line-color": theme.textStrong, "target-arrow-color": theme.textStrong, color: theme.textStrong, width: 4 })
+      .style({
+        "line-color": theme.textStrong,
+        "target-arrow-color": theme.textStrong,
+        color: theme.textStrong,
+        width: 4,
+      })
       .update()
   }
 
-  onMount(() => {
-    if (!host) return
-    const position = artifactNetworkPosition(stateKey, authority)
-    graph = cytoscape({
-      container: host,
-      elements: artifactNetworkElements(props.payload),
-      layout: { name: "preset" },
-      minZoom: 0.1,
-      maxZoom: 4,
-      boxSelectionEnabled: true,
-    })
-    applyTheme()
-    graph.on("select unselect", "node, edge", () => {
-      const selected = graph!.elements(":selected")
-      setSelection({
-        nodes: selected.nodes().map((node) => node.data("originalID")),
-        edges: selected.edges().map((edge) => edge.data("originalID")),
+  onMount(() =>
+    renderer.capture(() => {
+      if (!host) return
+      const position = artifactNetworkPosition(stateKey, authority)
+      graph = cytoscape({
+        container: host,
+        elements: artifactNetworkElements(props.payload),
+        layout: { name: "preset" },
+        minZoom: 0.1,
+        maxZoom: 4,
+        boxSelectionEnabled: true,
       })
-    })
-    graph.on("resize", () => {
-      if (fittingScope) fitGraph(fittingScope)
-    })
-    graph.on("dragpan scrollzoom pinchzoom", () => {
-      fittingScope = undefined
-    })
-    const layout = graph.layout(position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions())
-    layout.one("layoutstop", () => {
-      initialized = true
-      if (host) host.dataset.ready = "true"
-    })
-    layout.run()
-    if (position) {
-      graph.elements().filter((element) => position.selected.includes(element.id())).select()
-      fittingScope = position.fittingScope
-      if (fittingScope) fitGraph(fittingScope)
-      else graph.viewport({ pan: position.pan, zoom: position.zoom })
-    }
-    stopThemeObserver = observeAppliedTheme(applyTheme)
+      applyTheme()
+      graph.on("select unselect", "node, edge", () => {
+        const selected = graph!.elements(":selected")
+        setSelection({
+          nodes: selected.nodes().map((node) => node.data("originalID")),
+          edges: selected.edges().map((edge) => edge.data("originalID")),
+        })
+      })
+      graph.on("resize", () => {
+        if (fittingScope) fitGraph(fittingScope)
+      })
+      graph.on("dragpan scrollzoom pinchzoom", () => {
+        fittingScope = undefined
+      })
+      const layout = graph.layout(
+        position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions(),
+      )
+      layout.one("layoutstop", () => {
+        renderer.ready()
+        initialized = true
+        if (host) host.dataset.ready = "true"
+      })
+      layout.run()
+      if (position) {
+        graph
+          .elements()
+          .filter((element) => position.selected.includes(element.id()))
+          .select()
+        fittingScope = position.fittingScope
+        if (fittingScope) fitGraph(fittingScope)
+        else graph.viewport({ pan: position.pan, zoom: position.zoom })
+      }
+      stopThemeObserver = observeAppliedTheme(applyTheme)
 
-    let restoring = !!position
-    createEffect(() => {
-      const currentQuery = query()
-      matchingIDs()
-      if (!graph) return
-      graph.stop()
-      graph.elements().removeClass("dimmed")
-      if (currentQuery) {
-        graph.elements().addClass("dimmed")
-        searchContext()?.removeClass("dimmed")
-      }
-      if (restoring) {
-        restoring = false
-        return
-      }
-      fitGraph(currentQuery ? "search" : "all", !!currentQuery)
-    })
-  })
+      let restoring = !!position
+      createEffect(() => {
+        const currentQuery = query()
+        matchingIDs()
+        if (!graph) return
+        graph.stop()
+        graph.elements().removeClass("dimmed")
+        if (currentQuery) {
+          graph.elements().addClass("dimmed")
+          searchContext()?.removeClass("dimmed")
+        }
+        if (restoring) {
+          restoring = false
+          return
+        }
+        fitGraph(currentQuery ? "search" : "all", !!currentQuery)
+      })
+    }),
+  )
 
   onCleanup(() => {
-    stopThemeObserver?.()
-    if (graph && initialized) {
-      graph.stop()
-      setArtifactNetworkPosition(stateKey, {
-        positions: Object.fromEntries(graph.nodes().map((node) => [node.id(), { ...node.position() }])),
-        selected: graph.elements(":selected").map((element) => element.id()),
-        pan: { ...graph.pan() },
-        zoom: graph.zoom(),
-        fittingScope,
-      }, authority)
+    try {
+      stopThemeObserver?.()
+      if (graph && initialized) {
+        graph.stop()
+        setArtifactNetworkPosition(
+          stateKey,
+          {
+            positions: Object.fromEntries(graph.nodes().map((node) => [node.id(), { ...node.position() }])),
+            selected: graph.elements(":selected").map((element) => element.id()),
+            pan: { ...graph.pan() },
+            zoom: graph.zoom(),
+            fittingScope,
+          },
+          authority,
+        )
+      }
+    } finally {
+      graph?.destroy()
+      graph = undefined
     }
-    graph?.destroy()
-    graph = undefined
   })
 
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Network">
+      <RendererFailure state={renderer.state()} title={t("artifact.network.load_failed")} />
       <div class="msg-artifact-network__toolbar">
         <SearchField
           clearable
@@ -251,12 +287,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         >
           {t("artifact.network.next_node")}
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          tone="neutral"
-          onClick={() => fitGraph("all")}
-        >
+        <Button variant="ghost" size="sm" tone="neutral" onClick={() => fitGraph("all")}>
           {t("artifact.network.fit")}
         </Button>
         <Button
@@ -275,12 +306,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         >
           {t("artifact.network.center_selection")}
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          tone="neutral"
-          onClick={() => graph?.elements(":selected").unselect()}
-        >
+        <Button variant="ghost" size="sm" tone="neutral" onClick={() => graph?.elements(":selected").unselect()}>
           {t("artifact.network.clear_selection")}
         </Button>
         <span role="status">
@@ -312,16 +338,27 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
                 <article>
                   <h4>{node.label}</h4>
                   <dl>
-                    <div><dt>{t("artifact.network.node_id")}</dt><dd>{node.id}</dd></div>
+                    <div>
+                      <dt>{t("artifact.network.node_id")}</dt>
+                      <dd>{node.id}</dd>
+                    </div>
                     <Show when={node.group}>
-                      <div><dt>{t("artifact.network.group")}</dt><dd>{node.group}</dd></div>
+                      <div>
+                        <dt>{t("artifact.network.group")}</dt>
+                        <dd>{node.group}</dd>
+                      </div>
                     </Show>
                   </dl>
                   <h5>{t("artifact.network.properties")}</h5>
                   <Show when={entries.length} fallback={<p>{t("artifact.network.no_properties")}</p>}>
                     <dl>
                       <For each={entries}>
-                        {([name, value]) => <div><dt>{name}</dt><dd>{JSON.stringify(value)}</dd></div>}
+                        {([name, value]) => (
+                          <div>
+                            <dt>{name}</dt>
+                            <dd>{displayProperty(value, localeTag())}</dd>
+                          </div>
+                        )}
                       </For>
                     </dl>
                   </Show>
@@ -334,13 +371,30 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
               <article>
                 <h4>{edge.label ?? t("artifact.network.edge")}</h4>
                 <dl>
-                  <div><dt>{t("artifact.network.edge_id")}</dt><dd>{edge.id}</dd></div>
-                  <div><dt>{t("artifact.network.edge_source")}</dt><dd>{edge.source}</dd></div>
-                  <div><dt>{t("artifact.network.edge_target")}</dt><dd>{edge.target}</dd></div>
-                  <div><dt>{t("artifact.network.direction")}</dt><dd>{t(edge.directed ? "artifact.network.directed" : "artifact.network.undirected")}</dd></div>
-                  <div><dt>{t("artifact.network.weight")}</dt><dd>{edge.weight === undefined
-                    ? t("artifact.network.not_declared")
-                    : new Intl.NumberFormat(localeTag(), { maximumSignificantDigits: 21 }).format(edge.weight)}</dd></div>
+                  <div>
+                    <dt>{t("artifact.network.edge_id")}</dt>
+                    <dd>{edge.id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("artifact.network.edge_source")}</dt>
+                    <dd>{edge.source}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("artifact.network.edge_target")}</dt>
+                    <dd>{edge.target}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("artifact.network.direction")}</dt>
+                    <dd>{t(edge.directed ? "artifact.network.directed" : "artifact.network.undirected")}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("artifact.network.weight")}</dt>
+                    <dd>
+                      {edge.weight === undefined
+                        ? t("artifact.network.not_declared")
+                        : new Intl.NumberFormat(localeTag(), { maximumSignificantDigits: 21 }).format(edge.weight)}
+                    </dd>
+                  </div>
                 </dl>
               </article>
             )}

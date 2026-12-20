@@ -82,17 +82,17 @@ function hostErrorDetail(error: unknown): string {
 
 function hostStyleContext(): McpUiHostContext["styles"] {
   const styles = getComputedStyle(document.documentElement)
-  const token = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback
+  const token = (name: string) => styles.getPropertyValue(name).trim()
   const variables: Partial<McpUiStyles> = {
-    "--color-background-primary": token("--surface", "#111111"),
-    "--color-background-secondary": token("--surface-inset", "#181818"),
-    "--color-text-primary": token("--text", "#f5f5f5"),
-    "--color-text-secondary": token("--text-soft", "#a3a3a3"),
-    "--color-border-primary": token("--border", "#333333"),
-    "--color-ring-primary": token("--accent", "#f4f4f5"),
-    "--font-sans": token("--font", "sans-serif"),
-    "--font-mono": token("--mono", "monospace"),
-    "--border-radius-md": token("--oc-radius-soft", "12px"),
+    "--color-background-primary": token("--surface"),
+    "--color-background-secondary": token("--surface-inset"),
+    "--color-text-primary": token("--text"),
+    "--color-text-secondary": token("--text-soft"),
+    "--color-border-primary": token("--border"),
+    "--color-ring-primary": token("--accent"),
+    "--font-sans": token("--font"),
+    "--font-mono": token("--mono"),
+    "--border-radius-md": token("--oc-radius-soft"),
   }
   return {
     // ext-apps models the finite key record as required keys whose values may

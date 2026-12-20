@@ -22,7 +22,6 @@ import {
 import {
   BrowserPreviewTarget,
   resolveBrowserPreviewTarget,
-  taskBrowserPreviewTarget,
 } from "../../browser-preview/target"
 import { canonicalBrowserPreviewUrl } from "../../browser-preview/url-identity"
 import { BrowserPreviewVerification } from "../../browser-preview/verification"
@@ -89,6 +88,7 @@ export const BrowserPreviewRoutes = lazy(() =>
         const { taskID } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
         const target = await resolveBrowserPreviewTarget({
+          signal: c.req.raw.signal,
           projectRoot,
           taskID,
         })
@@ -249,22 +249,13 @@ export const BrowserPreviewRoutes = lazy(() =>
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
         if ("url" in body) {
           const url = canonicalBrowserPreviewUrl(body.url)!
-          await persistBrowserPreviewTarget({ taskID, url, viewports: body.viewports })
-          return c.json(await resolveBrowserPreviewTarget({ projectRoot, taskID }))
+          await persistBrowserPreviewTarget({ taskID, url, viewports: body.viewports, signal: c.req.raw.signal })
+        } else {
+          const targetID = body.targetID
+          const persisted = await promoteBrowserPreviewTarget({ taskID, targetID, signal: c.req.raw.signal })
+          if (!persisted) throw new NotFoundError({ message: `Browser preview target not found: ${targetID}` })
         }
-        const targetID = body.targetID
-        const persisted = await promoteBrowserPreviewTarget({ taskID, targetID })
-        if (!persisted) throw new NotFoundError({ message: `Browser preview target not found: ${targetID}` })
-        return c.json(
-          taskBrowserPreviewTarget({
-            id: persisted.id,
-            taskID,
-            projectRoot,
-            url: persisted.url,
-            viewports: persisted.viewports,
-            diagnostics: [`Selected task browser preview target ${persisted.id}.`],
-          }) satisfies BrowserPreviewTarget,
-        )
+        return c.json(await resolveBrowserPreviewTarget({ projectRoot, taskID, signal: c.req.raw.signal }))
       },
     )
     .post(

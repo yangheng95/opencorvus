@@ -1,3 +1,4 @@
+import { MAX_VISION_IMAGE_DIMENSION, MAX_VISION_IMAGE_PIXELS } from "@/vision-toolkit/protocol"
 import z from "zod"
 
 export const BrowserPreviewViewportID = z.enum(["desktop", "tablet", "mobile"])
@@ -40,11 +41,21 @@ export function normalizeBrowserPreviewViewports(input: readonly BrowserPreviewV
   return BrowserPreviewViewportList.parse(input)
 }
 
+export class UnsupportedPreviewViewportError extends RangeError {
+  readonly code = "PREVIEW_VIEWPORT_UNSUPPORTED"
+  constructor(readonly viewport: BrowserPreviewViewport) {
+    super("Preview viewport exceeds raster limits: " + viewport.width + "x" + viewport.height)
+    this.name = "UnsupportedPreviewViewportError"
+  }
+}
+
 export function browserPreviewViewportByID(
   viewports: readonly BrowserPreviewViewport[],
   id: BrowserPreviewViewportID,
 ): BrowserPreviewViewport {
   const viewport = viewports.find((item) => item.id === id)
   if (!viewport) throw new BrowserPreviewViewportNotFoundError(id)
+  if (Math.max(viewport.width, viewport.height) > MAX_VISION_IMAGE_DIMENSION ||
+      viewport.width * viewport.height > MAX_VISION_IMAGE_PIXELS) throw new UnsupportedPreviewViewportError(viewport)
   return viewport
 }

@@ -168,8 +168,8 @@
 
 .vg-tooltip h2 {
   margin-top: 0;
-  margin-bottom: 10px;
-  font-size: 13px;
+  margin-bottom: var(--ui-gap-sm);
+  font-size: var(--ui-font-secondary);
 }
 
 .vg-tooltip table {

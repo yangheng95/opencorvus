@@ -482,23 +482,23 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/browser/sessions` | 列出对话中活跃的原生浏览器会话 错误: `BadRequestError`, `UnknownError`. | `browser.sessions` |
-| POST | `/browser/sessions/open` | 为对话打开浏览器会话 请求体: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `UnknownError`. | `browser.open` |
-| POST | `/browser/{browserSessionID}/close` | 关闭浏览器会话及其受管标签页 错误: `BadRequestError`, `UnknownError`. | `browser.close` |
-| GET | `/browser/{browserSessionID}/devtools` | 在保留当前控制权的情况下读取标签页日志、请求和性能数据 错误: `BadRequestError`, `UnknownError`. | `browser.devtools` |
-| POST | `/browser/{browserSessionID}/devtools/clear` | 在保留当前控制权的情况下清除控制台、网络或全部遥测数据 请求体: `scope`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.devtoolsClear` |
-| POST | `/browser/{browserSessionID}/eval` | 由用户接管标签页并计算 JavaScript 表达式 请求体: `expression`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.eval` |
-| POST | `/browser/{browserSessionID}/input` | 接管浏览器并发送输入或导航请求 请求体: `action`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.input` |
-| POST | `/browser/{browserSessionID}/inspect` | 在保留当前控制权的情况下按视口坐标或 CSS 选择器检查元素 请求体: `selector`, `tabId`, `x`, `y`; 错误: `BadRequestError`, `UnknownError`. | `browser.inspect` |
-| POST | `/browser/{browserSessionID}/return` | 将浏览器会话交还助手控制 错误: `BadRequestError`, `UnknownError`. | `browser.return` |
-| POST | `/browser/{browserSessionID}/screenshot` | 截取并保存浏览器标签页的 PNG 图像 请求体: `fullPage`, `tabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.screenshot` |
-| GET | `/browser/{browserSessionID}/stream` | 通过服务端发送事件流传输浏览器实时画面 错误: `BadRequestError`, `UnknownError`. | `browser.stream` |
-| GET | `/browser/{browserSessionID}/tabs` | 列出受管标签页、选中项、视口和导航历史 错误: `BadRequestError`, `UnknownError`. | `browser.tabs` |
-| POST | `/browser/{browserSessionID}/tabs` | 打开并选中新标签页 请求体: `url`; 错误: `BadRequestError`, `UnknownError`. | `browser.newTab` |
-| POST | `/browser/{browserSessionID}/tabs/attach` | 连接并选中现有浏览器标签页 请求体: `browserTabId`; 错误: `BadRequestError`, `UnknownError`. | `browser.attachTab` |
-| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | 关闭标签页并返回剩余的选中项 错误: `BadRequestError`, `UnknownError`. | `browser.closeTab` |
-| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | 选择活动标签页 错误: `BadRequestError`, `UnknownError`. | `browser.selectTab` |
-| POST | `/browser/{browserSessionID}/takeover` | 接管浏览器会话以协同浏览 错误: `BadRequestError`, `UnknownError`. | `browser.takeover` |
-| POST | `/browser/{browserSessionID}/viewport` | 按 CSS 像素调整视口或恢复浏览器原生视口 请求体: `height`, `reset`, `tabId`, `width`; 错误: `BadRequestError`, `UnknownError`. | `browser.viewport` |
+| POST | `/browser/sessions/open` | 为对话打开浏览器会话 请求体: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.open` |
+| POST | `/browser/{browserSessionID}/close` | 关闭浏览器会话及其受管标签页 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.close` |
+| GET | `/browser/{browserSessionID}/devtools` | 在保留当前控制权的情况下读取标签页日志、请求和性能数据 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.devtools` |
+| POST | `/browser/{browserSessionID}/devtools/clear` | 在保留当前控制权的情况下清除控制台、网络或全部遥测数据 请求体: `scope`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.devtoolsClear` |
+| POST | `/browser/{browserSessionID}/eval` | 由用户接管标签页并计算 JavaScript 表达式 请求体: `expression`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.eval` |
+| POST | `/browser/{browserSessionID}/input` | 接管浏览器并发送输入或导航请求 请求体: `action`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.input` |
+| POST | `/browser/{browserSessionID}/inspect` | 在保留当前控制权的情况下按视口坐标或 CSS 选择器检查元素 请求体: `selector`, `tabId`, `x`, `y`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.inspect` |
+| POST | `/browser/{browserSessionID}/return` | 将浏览器会话交还助手控制 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.return` |
+| POST | `/browser/{browserSessionID}/screenshot` | 截取并保存浏览器标签页的 PNG 图像 请求体: `fullPage`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.screenshot` |
+| GET | `/browser/{browserSessionID}/stream` | 通过服务端发送事件流传输浏览器实时画面 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.stream` |
+| GET | `/browser/{browserSessionID}/tabs` | 列出受管标签页、选中项、视口和导航历史 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.tabs` |
+| POST | `/browser/{browserSessionID}/tabs` | 打开并选中新标签页 请求体: `url`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.newTab` |
+| POST | `/browser/{browserSessionID}/tabs/attach` | 连接并选中现有浏览器标签页 请求体: `browserTabId`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.attachTab` |
+| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | 关闭标签页并返回剩余的选中项 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.closeTab` |
+| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | 选择活动标签页 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.selectTab` |
+| POST | `/browser/{browserSessionID}/takeover` | 接管浏览器会话以协同浏览 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.takeover` |
+| POST | `/browser/{browserSessionID}/viewport` | 按 CSS 像素调整视口或恢复浏览器原生视口 请求体: `height`, `reset`, `tabId`, `width`; 错误: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.viewport` |
 
 ### 桌面控制
 

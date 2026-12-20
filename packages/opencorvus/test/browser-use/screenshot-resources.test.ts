@@ -1,3 +1,4 @@
+import { PNG } from "pngjs"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -18,7 +19,7 @@ import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1cAAAAASUVORK5CYII=", "base64")
+const png = PNG.sync.write(new PNG({ width: 1, height: 1, fill: true }))
 const url = "http://127.0.0.1:4173/catalog"
 
 async function observe() {

@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "../util/abort"
 import { createHash, randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { Filesystem } from "@/util/filesystem"
@@ -103,6 +104,7 @@ export class BrowserRuntimeHost {
     string,
     {
       state: BrowserOwnershipState
+      revision?: number
       ownerKey: string
       control: AbortController
       returning?: Promise<BrowserOwnershipState>
@@ -235,8 +237,8 @@ export class BrowserRuntimeHost {
       } else if (parsed.event === "screencast.closed") {
         this.finishScreencast(parsed.payload.sessionId)
       } else if (parsed.event === "session.active_tab") {
-        const { sessionId, ownerKey, url, title } = parsed.payload
-        if (this.ownership.get(sessionId)?.ownerKey === ownerKey) this.updateSessionMetadata(sessionId, { url, title })
+        const { sessionId, ownerKey, url, title, revision } = parsed.payload
+        if (this.ownership.get(sessionId)?.ownerKey === ownerKey) this.updateSessionMetadata(sessionId, { url, title }, revision)
       } else if (parsed.event === "session.closed") {
         this.unregisterSessionOwnership(parsed.payload.sessionId)
       }
@@ -261,7 +263,10 @@ export class BrowserRuntimeHost {
       return "BROWSER_REQUEST_CANCELLED"
     }
     if (signal?.aborted) throw browserCancellation(cancellation())
-    const worker = await this.ensureWorker()
+    const worker = await awaitWithAbort(this.ensureWorker(), signal).catch(error => {
+      if (signal?.aborted) throw browserCancellation(cancellation())
+      throw error
+    })
     this.assertActive()
     if (signal?.aborted) throw browserCancellation(cancellation())
     const id = randomUUID()
@@ -275,7 +280,7 @@ export class BrowserRuntimeHost {
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       // Keep the waiter until the worker reports the actual completed prefix.
       const cancel = () => {
-        const message: BrowserWorkerCancel = { type: "cancel", id, ownerKey, code: cancellation() }
+        const message: BrowserWorkerCancel = { type: "cancel", id, ownerKey, code: signal?.aborted ? cancellation() : "BROWSER_OPERATION_TIMEOUT" }
         try {
           worker.stdin!.write(`${JSON.stringify(message)}\n`)
         } catch (error) {
@@ -303,7 +308,7 @@ export class BrowserRuntimeHost {
         finish()
         reject(
           new BrowserUseError(
-            "BROWSER_WORKER_ERROR",
+            "BROWSER_OPERATION_TIMEOUT",
             `Browser worker request ${method} timed out after ${timeoutMs}ms. Check the page before retrying.`,
           ),
         )
@@ -336,9 +341,14 @@ export class BrowserRuntimeHost {
   updateSessionMetadata(
     browserSessionId: string,
     meta: { url?: string; title?: string; freshObservationRequired?: false },
+    revision?: number,
   ): void {
     const entry = this.ownership.get(browserSessionId)
     if (!entry) return
+    if (revision !== undefined) {
+      if (entry.revision !== undefined && entry.revision > revision) return
+      entry.revision = revision
+    }
     entry.state = {
       ...entry.state,
       ...(meta.url !== undefined ? { url: meta.url } : {}),
@@ -425,11 +435,12 @@ export class BrowserRuntimeHost {
     void refresh()
   }
 
-  async returnControl(browserSessionId: string): Promise<BrowserOwnershipState> {
+  async returnControl(browserSessionId: string, signal?: AbortSignal): Promise<BrowserOwnershipState> {
     const entry = this.ownership.get(browserSessionId)
     if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
     if (entry.state.ownership === "agent") return entry.state
-    if (entry.returning) return entry.returning
+    signal?.throwIfAborted()
+    if (entry.returning) return awaitWithAbort(entry.returning, signal)
     // Concurrent clients share this handoff. A new takeover or disposal
     // supersedes the worker read as well as the result delivered here.
     const previous = entry.control
@@ -443,11 +454,12 @@ export class BrowserRuntimeHost {
         session_id: browserSessionId,
         returning: true,
       },
-      control.signal,
+      signal ? AbortSignal.any([control.signal, signal]) : control.signal,
     )
       .then(({ selection }) => {
         if (this.ownership.get(browserSessionId) !== entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
         control.signal.throwIfAborted()
+        signal?.throwIfAborted()
         if (
           selection &&
           typeof selection === "object" &&
@@ -501,17 +513,20 @@ export class BrowserRuntimeHost {
     browserSessionId: string,
     listener: BrowserScreencastListener,
     onClose?: () => void,
+    signal?: AbortSignal,
   ): Promise<() => Promise<void>> {
+    signal?.throwIfAborted()
     const ownerKey = this.ownership.get(browserSessionId)?.ownerKey
     if (!ownerKey) {
       throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
     let stream = this.screencasts.get(browserSessionId)
     if (!stream) {
+      const closed = new AbortController()
       stream = {
         consumers: new Set(),
-        closed: new AbortController(),
-        started: this.request(ownerKey, "start_screencast", { session_id: browserSessionId }),
+        closed,
+        started: this.request(ownerKey, "start_screencast", { session_id: browserSessionId }, closed.signal),
       }
       this.screencasts.set(browserSessionId, stream)
     }
@@ -519,12 +534,14 @@ export class BrowserRuntimeHost {
     stream.consumers.add(consumer)
     try {
       if (stream.latest) listener(stream.latest)
-      await stream.started
+      await awaitWithAbort(stream.started, signal)
+      signal?.throwIfAborted()
       this.followHumanSelection(browserSessionId)
     } catch (error) {
       stream.consumers.delete(consumer)
       if (this.screencasts.get(browserSessionId) === stream && stream.consumers.size === 0) {
         this.finishScreencast(browserSessionId)
+        if (signal?.aborted && this.child) await this.request(ownerKey, "stop_screencast", { session_id: browserSessionId })
       }
       throw error
     }
@@ -545,7 +562,7 @@ export class BrowserRuntimeHost {
       }
     }
     if (!this.child) return
-    await this.request(ownerKey, "dispose_owner", {}).catch(() => {})
+    await this.request(ownerKey, "dispose_owner", {})
   }
 
   async dispose(): Promise<void> {

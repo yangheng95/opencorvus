@@ -202,6 +202,7 @@ export class BrowserUseService {
     const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
     try {
       const config = await resolveBrowserConfig(options?.config)
+      signal.throwIfAborted()
       this.assertEnabled(config)
       const ownerKey = ownerKeyForSession(ownerSessionID)
       const resolvedMode = params.mode ?? config.mode
@@ -299,7 +300,7 @@ export class BrowserUseService {
             this.host.updateSessionMetadata(id, {
               url: typeof late.url === "string" ? late.url : undefined,
               title: typeof late.title === "string" ? late.title : undefined,
-            })
+            }, typeof late.selection_revision === "number" ? late.selection_revision : undefined)
           }
         : undefined,
     )
@@ -319,7 +320,7 @@ export class BrowserUseService {
       this.host.updateSessionMetadata(params.session_id, {
         url: typeof result.url === "string" ? result.url : undefined,
         title: typeof result.title === "string" ? result.title : undefined,
-      })
+      }, typeof result.selection_revision === "number" ? result.selection_revision : undefined)
     }
 
     return {
@@ -345,10 +346,10 @@ export class BrowserUseService {
     }
   }
 
-  async operatorOpen(ownerSessionID: string, input: z.infer<typeof BrowserOperatorOpen>) {
+  async operatorOpen(ownerSessionID: string, input: z.infer<typeof BrowserOperatorOpen>, signal?: AbortSignal) {
     const { headless = true, ownership = "human", mode = "isolated", url, viewport, browserTabId } = BrowserOperatorOpen.parse(input)
     const { result } = await this.openSession(ownerSessionID, { action: "open", mode, url, viewport, browser_tab_id: browserTabId }, {
-      headless, ownership, trustedLoopbackOrigins: operatorOrigins(url),
+      headless, ownership, signal, trustedLoopbackOrigins: operatorOrigins(url),
     })
     return this.operatorTabsResult(result)
   }
@@ -361,10 +362,11 @@ export class BrowserUseService {
   }
 
   private async operatorRequest(
-    id: string, owner: string | undefined, method: "session" | "operator_input" | "set_viewport" | "capture_screenshot"
+    id: string, owner: string | undefined, requestSignal: AbortSignal | undefined, method: "session" | "operator_input" | "set_viewport" | "capture_screenshot"
       | "devtools_snapshot" | "devtools_clear" | "operator_eval" | "inspect_element",
     params: Record<string, unknown>, url?: string,
   ) {
+    requestSignal?.throwIfAborted()
     const key = this.host.ownerKeyForBrowserSession(id, owner)
     const config = await resolveBrowserConfig()
     this.assertEnabled(config)
@@ -374,91 +376,92 @@ export class BrowserUseService {
     if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
     const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
       (method === "session" && params.action !== "tabs")
+    requestSignal?.throwIfAborted()
     if (write && state.ownership === "agent") await this.takeover(id)
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.
-    const signal = this.host.bindSession(id, state.ownerSessionID, false)
+    const signal = this.host.bindSession(id, state.ownerSessionID, false, requestSignal)
     const raw = await this.host.request(key, method, { session_id: id, ...params }, signal)
     if (raw.closed === true) this.host.unregisterSessionOwnership(id)
     else signal.throwIfAborted()
     return { raw, signal }
   }
 
-  async operatorClose(id: string, owner?: string) {
-    const { raw } = await this.operatorRequest(id, owner, "session", { action: "close" })
+  async operatorClose(id: string, owner?: string, requestSignal?: AbortSignal) {
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "session", { action: "close" })
     return { sessionId: id, closed: z.literal(true).parse(raw.closed) }
   }
 
-  async operatorDevTools(id: string, tabId?: string, owner?: string) {
+  async operatorDevTools(id: string, tabId?: string, owner?: string, requestSignal?: AbortSignal) {
     const input = BrowserDevToolsInput.parse({ tabId })
-    const { raw } = await this.operatorRequest(id, owner, "devtools_snapshot", { tab_id: input.tabId })
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "devtools_snapshot", { tab_id: input.tabId })
     return BrowserDevToolsSnapshot.parse({
       ...pageInfo(PageReceipt.parse(raw)), console: raw.console, pageErrors: raw.page_errors, network: raw.network, perf: raw.perf,
     })
   }
 
-  async operatorDevToolsClear(id: string, input: z.infer<typeof BrowserDevToolsClearInput>, owner?: string) {
+  async operatorDevToolsClear(id: string, input: z.infer<typeof BrowserDevToolsClearInput>, owner?: string, requestSignal?: AbortSignal) {
     const { tabId, scope } = BrowserDevToolsClearInput.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "devtools_clear", { tab_id: tabId, scope })
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "devtools_clear", { tab_id: tabId, scope })
     return BrowserDevToolsCleared.parse({ sessionId: raw.session_id, tabId: raw.tab_id, cleared: raw.cleared })
   }
 
-  async operatorInspect(id: string, input: z.infer<typeof BrowserInspectElementInput>, owner?: string) {
+  async operatorInspect(id: string, input: z.infer<typeof BrowserInspectElementInput>, owner?: string, requestSignal?: AbortSignal) {
     const { tabId, ...target } = BrowserInspectElementInput.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "inspect_element", { tab_id: tabId, ...target })
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "inspect_element", { tab_id: tabId, ...target })
     return BrowserInspectResult.parse({ ...pageInfo(PageReceipt.parse(raw)), found: raw.found, element: raw.element })
   }
 
-  async operatorEval(id: string, input: z.infer<typeof BrowserOperatorEvalInput>, owner?: string) {
+  async operatorEval(id: string, input: z.infer<typeof BrowserOperatorEvalInput>, owner?: string, requestSignal?: AbortSignal) {
     const { tabId, expression } = BrowserOperatorEvalInput.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "operator_eval", { tab_id: tabId, expression })
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "operator_eval", { tab_id: tabId, expression })
     const { session_id, tab_id, ...result } = raw
     return BrowserOperatorEvalResult.parse({ ...result, sessionId: session_id, tabId: tab_id, ownership: "human" })
   }
 
-  async operatorTabs(id: string, owner?: string) {
-    return this.operatorTabsResult((await this.operatorRequest(id, owner, "session", { action: "tabs" })).raw)
+  async operatorTabs(id: string, owner?: string, requestSignal?: AbortSignal) {
+    return this.operatorTabsResult((await this.operatorRequest(id, owner, requestSignal, "session", { action: "tabs" })).raw)
   }
 
-  async operatorNewTab(id: string, input: z.infer<typeof BrowserOperatorNewTab>, owner?: string) {
+  async operatorNewTab(id: string, input: z.infer<typeof BrowserOperatorNewTab>, owner?: string, requestSignal?: AbortSignal) {
     const { url } = BrowserOperatorNewTab.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "session", { action: "new_tab", url }, url)
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "session", { action: "new_tab", url }, url)
     return this.operatorTabsResult(raw)
   }
 
-  async operatorAttachTab(id: string, input: z.infer<typeof BrowserOperatorAttachTab>, owner?: string) {
+  async operatorAttachTab(id: string, input: z.infer<typeof BrowserOperatorAttachTab>, owner?: string, requestSignal?: AbortSignal) {
     const { browserTabId } = BrowserOperatorAttachTab.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "session", { action: "attach_tab", browser_tab_id: browserTabId })
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "session", { action: "attach_tab", browser_tab_id: browserTabId })
     return this.operatorTabsResult(raw)
   }
 
-  async operatorSelectTab(id: string, tabId: string, owner?: string) {
-    const { raw } = await this.operatorRequest(id, owner, "session", { action: "select", tab_id: tabId })
+  async operatorSelectTab(id: string, tabId: string, owner?: string, requestSignal?: AbortSignal) {
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "session", { action: "select", tab_id: tabId })
     return this.operatorTabsResult(raw)
   }
 
-  async operatorCloseTab(id: string, tabId: string, owner?: string) {
-    const { raw } = await this.operatorRequest(id, owner, "session", { action: "close", tab_id: z.string().min(1).parse(tabId) })
+  async operatorCloseTab(id: string, tabId: string, owner?: string, requestSignal?: AbortSignal) {
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "session", { action: "close", tab_id: z.string().min(1).parse(tabId) })
     if (raw.closed === true) return { sessionId: id, closed: true as const, tabs: [], viewport: ViewportReceipt.parse(raw.viewport) }
     return this.operatorTabsResult(raw)
   }
 
-  async operatorInput(id: string, input: z.infer<typeof BrowserOperatorInput>, owner?: string) {
+  async operatorInput(id: string, input: z.infer<typeof BrowserOperatorInput>, owner?: string, requestSignal?: AbortSignal) {
     const { tabId, action } = BrowserOperatorInput.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "operator_input", { tab_id: tabId, action },
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "operator_input", { tab_id: tabId, action },
       action.kind === "navigate" ? action.url : undefined)
     return { ...pageInfo(PageReceipt.parse(raw)), ...historyInfo(HistoryReceipt.parse(raw)), ownership: "human" as const }
   }
 
-  async operatorViewport(id: string, input: z.infer<typeof BrowserOperatorViewport>, owner?: string) {
+  async operatorViewport(id: string, input: z.infer<typeof BrowserOperatorViewport>, owner?: string, requestSignal?: AbortSignal) {
     const { tabId, ...viewport } = BrowserOperatorViewport.parse(input)
-    const { raw } = await this.operatorRequest(id, owner, "set_viewport", { tab_id: tabId, viewport })
+    const { raw } = await this.operatorRequest(id, owner, requestSignal, "set_viewport", { tab_id: tabId, viewport })
     return { ...pageInfo(PageReceipt.parse(raw)), viewport: ViewportReceipt.parse(raw.viewport), ownership: "human" as const }
   }
 
-  async operatorScreenshot(id: string, input: z.infer<typeof BrowserOperatorScreenshot>, owner?: string) {
+  async operatorScreenshot(id: string, input: z.infer<typeof BrowserOperatorScreenshot>, owner?: string, requestSignal?: AbortSignal) {
     const { tabId, fullPage } = BrowserOperatorScreenshot.parse(input)
-    const { raw, signal } = await this.operatorRequest(id, owner, "capture_screenshot", { tab_id: tabId, fullPage })
+    const { raw, signal } = await this.operatorRequest(id, owner, requestSignal, "capture_screenshot", { tab_id: tabId, fullPage })
     const shot = ScreenshotReceipt.parse(raw)
     const { attachmentUrl, sha, mime, filename, width, height, url, title } =
       await persistScreenshot(shot, signal, shot.title, fullPage)
@@ -807,8 +810,8 @@ export class BrowserUseService {
     return this.host.takeover(browserSessionId)
   }
 
-  returnControl(browserSessionId: string): Promise<BrowserOwnershipState> {
-    return this.host.returnControl(browserSessionId)
+  returnControl(browserSessionId: string, signal?: AbortSignal): Promise<BrowserOwnershipState> {
+    return this.host.returnControl(browserSessionId, signal)
   }
 
   subscribeScreencast: BrowserRuntimeHost["subscribeScreencast"] = (...args) => this.host.subscribeScreencast(...args)

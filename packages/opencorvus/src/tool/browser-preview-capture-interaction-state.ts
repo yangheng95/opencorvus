@@ -19,6 +19,7 @@ const BrowserPreviewCaptureInteractionStateToolParameters = BrowserPreviewIntera
 
 export async function resolveBrowserInteractionScreenshot(input: {
   projectID: string
+  signal?: AbortSignal
   sessionID: string
   sourceToolPartID: string
   messages: Message.WithParts[]
@@ -50,7 +51,7 @@ export async function resolveBrowserInteractionScreenshot(input: {
       message: `Browser Use tool part ${part.id} has no matching PNG screenshot attachment.`,
     })
   }
-  const { reference, bytes } = await resolveBrowserScreenshotAttachment(input.projectID, screenshot)
+  const { reference, bytes } = await resolveBrowserScreenshotAttachment(input.projectID, screenshot, input.signal)
   return {
     messageID: part.messageID,
     partID: part.id,
@@ -74,12 +75,15 @@ export const BrowserPreviewCaptureInteractionStateTool = Tool.define(
       const target = findBrowserPreviewTargetByID({ taskID, targetID: params.targetID })
       if (!target) throw new Error(`Browser preview target not found: ${params.targetID}`)
       const source = await resolveBrowserInteractionScreenshot({
+        signal: ctx.abort,
         projectID: requireTask(taskID).project_id,
         sessionID: ctx.sessionID,
         sourceToolPartID: params.sourceToolPartID,
         messages: ctx.messages,
       })
       const persisted = await persistBrowserPreviewInteractionCapture({
+        target,
+        signal: ctx.abort,
         taskID,
         targetID: params.targetID,
         viewportID: params.viewportID,

@@ -37,10 +37,10 @@ export function parseBrowserScreenshotMetadata(metadata: Record<string, unknown>
 }
 
 /** The verified snapshot is also the byte source for consumers. Never reopen the path after verification. */
-export async function resolveBrowserScreenshotAttachment(projectID: string, screenshot: BrowserScreenshotMaterialized) {
+export async function resolveBrowserScreenshotAttachment(projectID: string, screenshot: BrowserScreenshotMaterialized, signal?: AbortSignal) {
   try {
     const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-      projectID, url: screenshot.attachmentUrl, mime: screenshot.mime,
+      projectID, url: screenshot.attachmentUrl, mime: screenshot.mime, signal,
     })
     const dimensions = parsePngDimensions(bytes)
     if ((screenshot.sha !== undefined && screenshot.sha !== reference.sha) ||
@@ -49,6 +49,7 @@ export async function resolveBrowserScreenshotAttachment(projectID: string, scre
     }
     return { reference, bytes, name: AttachmentStore.nameFromUrl(reference.url)!.name }
   } catch (cause) {
+    signal?.throwIfAborted()
     throw new BrowserScreenshotError({
       code: "BROWSER_SCREENSHOT_ATTACHMENT_INVALID",
       message: `Invalid Browser Use screenshot attachment ${screenshot.attachmentUrl}`,

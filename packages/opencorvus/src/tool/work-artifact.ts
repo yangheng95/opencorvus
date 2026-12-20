@@ -1,3 +1,4 @@
+import { officeOperationSignal } from "@/work-artifact/office-runtime-base"
 import stringify from "json-stringify-pretty-compact"
 import { prepareInteractiveArtifact } from "@/interactive-artifact/persist"
 import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "@/prompt/fragments/interactive-artifact-guidance"
@@ -247,7 +248,7 @@ export function createWorkArtifactTools(
       }
       assertActive()
       const publication = {
-        requestPartID: ctx.extra?.toolPartID, ordinal: 0, signal: ctx.abort, sessionID: ctx.sessionID, messageID: ctx.messageID,
+        requestPartID: ctx.extra?.toolPartID, ordinal: 0, signal: officeOperationSignal(ctx.abort, deadline, limits.wallClockMs), sessionID: ctx.sessionID, messageID: ctx.messageID,
       }
       if (args.profile !== "office.presentation@1") {
         const checked = await prepareAuthorizedOfficeDeliverable({

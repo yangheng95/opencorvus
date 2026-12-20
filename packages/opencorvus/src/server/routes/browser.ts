@@ -4,13 +4,13 @@ import { sseEncodingResponses, streamGlobalSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 import {
-  BrowserModeSchema, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen, BrowserOperatorScreenshot,
-  BrowserOperatorViewport, BrowserUseError, BrowserOperatorAttachTab, BrowserScreencastFrame, type BrowserScreencastFrameEvent,
+  browserCancellation, BrowserModeSchema, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorOpen, BrowserOperatorScreenshot,
+  BrowserOperatorViewport, BrowserUseError, BrowserErrorCodeSchema, BrowserOperatorAttachTab, BrowserScreencastFrame, type BrowserScreencastFrameEvent,
   BrowserOperatorPage as PageResponse, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput,
   BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
 } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
-import { badRequestBody, errors } from "../error"
+import { BAD_REQUEST_SCHEMA, errors } from "../error"
 import { validator } from "../validator"
 
 const BrowserScope = z.object({
@@ -36,32 +36,54 @@ const ScreenshotResponse = PageResponse.extend({
   mime: z.literal("image/png"), dataBase64: z.string().min(1),
 })
 
+const BrowserFailure = z.strictObject({
+  success: z.literal(false),
+  data: z.strictObject({ code: BrowserErrorCodeSchema, message: z.string(), details: z.record(z.string(), z.unknown()) }),
+}).meta({ ref: "BrowserOperationError" })
+
+function failure(error: BrowserUseError) {
+  return { success: false as const, data: { code: error.code, message: error.message, details: error.details } }
+}
+
+function browserErrors() {
+  return {
+    ...errors(500),
+    400: {
+      description: "Invalid request or browser operation failure",
+      content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, BrowserFailure])) } },
+    },
+  }
+}
+
 async function operate(c: Context, owner: string | undefined, command: BrowserCommand) {
   if (owner) {
     const peer = await nativeControlPeer(c.req.raw, { kind: "browserOperator", sessionID: owner, command })
     if (peer) return peer
   }
   const service = getBrowserUseService()
+  const signal = c.req.raw.signal
   try {
-    if (command.action === "open") return c.json(await service.operatorOpen(owner!, command.body))
+    signal.throwIfAborted()
+    if (command.action === "open") return c.json(await service.operatorOpen(owner!, command.body, signal))
     const id = command.browserSessionID
     switch (command.action) {
-      case "close": return c.json(await service.operatorClose(id, owner))
-      case "tabs": return c.json(await service.operatorTabs(id, owner))
-      case "newTab": return c.json(await service.operatorNewTab(id, command.body, owner))
-      case "attachTab": return c.json(await service.operatorAttachTab(id, command.body, owner))
-      case "selectTab": return c.json(await service.operatorSelectTab(id, command.tabId, owner))
-      case "closeTab": return c.json(await service.operatorCloseTab(id, command.tabId, owner))
-      case "input": return c.json(await service.operatorInput(id, command.body, owner))
-      case "viewport": return c.json(await service.operatorViewport(id, command.body, owner))
-      case "screenshot": return c.json(await service.operatorScreenshot(id, command.body, owner))
-      case "devtools": return c.json(await service.operatorDevTools(id, command.tabId, owner))
-      case "devtoolsClear": return c.json(await service.operatorDevToolsClear(id, command.body, owner))
-      case "eval": return c.json(await service.operatorEval(id, command.body, owner))
-      case "inspect": return c.json(await service.operatorInspect(id, command.body, owner))
+      case "close": return c.json(await service.operatorClose(id, owner, signal))
+      case "tabs": return c.json(await service.operatorTabs(id, owner, signal))
+      case "newTab": return c.json(await service.operatorNewTab(id, command.body, owner, signal))
+      case "attachTab": return c.json(await service.operatorAttachTab(id, command.body, owner, signal))
+      case "selectTab": return c.json(await service.operatorSelectTab(id, command.tabId, owner, signal))
+      case "closeTab": return c.json(await service.operatorCloseTab(id, command.tabId, owner, signal))
+      case "input": return c.json(await service.operatorInput(id, command.body, owner, signal))
+      case "viewport": return c.json(await service.operatorViewport(id, command.body, owner, signal))
+      case "screenshot": return c.json(await service.operatorScreenshot(id, command.body, owner, signal))
+      case "devtools": return c.json(await service.operatorDevTools(id, command.tabId, owner, signal))
+      case "devtoolsClear": return c.json(await service.operatorDevToolsClear(id, command.body, owner, signal))
+      case "eval": return c.json(await service.operatorEval(id, command.body, owner, signal))
+      case "inspect": return c.json(await service.operatorInspect(id, command.body, owner, signal))
     }
   } catch (error) {
-    if (error instanceof BrowserUseError) return c.json(badRequestBody(error.message), 400)
+    if (error instanceof BrowserUseError) return c.json(failure(error), 400)
+    if (signal.aborted && error === signal.reason) return c.json(failure(browserCancellation("BROWSER_REQUEST_CANCELLED")), 400)
     throw error
   }
 }
@@ -95,7 +117,7 @@ async function control(c: Context, browserSessionID: string, action: "takeover" 
   const result = await nativeControlPeer(c.req.raw, { kind: "browser", action, sessionID, browserSessionID })
   if (result) return result
   if (getBrowserUseService().getOwnership(browserSessionID)?.ownerSessionID !== sessionID) {
-    return c.json(badRequestBody("Browser session not found in this conversation."), 400)
+    return c.json(failure(new BrowserUseError("BROWSER_SESSION_NOT_FOUND", "Browser session not found in this conversation.")), 400)
   }
 }
 
@@ -108,7 +130,7 @@ export function BrowserRoutes() {
         operationId: "browser.open",
         responses: {
           200: { description: "Open a browser session for a conversation", content: { "application/json": { schema: resolver(TabsResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("json", OpenRequest),
@@ -124,7 +146,7 @@ export function BrowserRoutes() {
         operationId: "browser.close",
         responses: {
           200: { description: "Close a browser session and its managed tabs", content: { "application/json": { schema: resolver(CloseResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -142,7 +164,7 @@ export function BrowserRoutes() {
         operationId: "browser.tabs",
         responses: {
           200: { description: "List managed tabs, selection, viewport and navigation history", content: { "application/json": { schema: resolver(TabsResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -160,7 +182,7 @@ export function BrowserRoutes() {
         operationId: "browser.newTab",
         responses: {
           200: { description: "Open and select a new browser tab", content: { "application/json": { schema: resolver(TabsResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -179,7 +201,7 @@ export function BrowserRoutes() {
         operationId: "browser.attachTab",
         responses: {
           200: { description: "Managed tabs after attachment", content: { "application/json": { schema: resolver(TabsResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -196,7 +218,7 @@ export function BrowserRoutes() {
         operationId: "browser.selectTab",
         responses: {
           200: { description: "Select the active browser tab", content: { "application/json": { schema: resolver(TabsResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserTabPath),
@@ -214,7 +236,7 @@ export function BrowserRoutes() {
         operationId: "browser.closeTab",
         responses: {
           200: { description: "Close a browser tab and report the surviving selection", content: { "application/json": { schema: resolver(CloseTabResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserTabPath),
@@ -232,7 +254,7 @@ export function BrowserRoutes() {
         operationId: "browser.input",
         responses: {
           200: { description: "Take control and send browser input or navigation", content: { "application/json": { schema: resolver(InputResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -251,7 +273,7 @@ export function BrowserRoutes() {
         operationId: "browser.viewport",
         responses: {
           200: { description: "Resize the browser viewport in CSS pixels", content: { "application/json": { schema: resolver(ViewportResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -270,7 +292,7 @@ export function BrowserRoutes() {
         operationId: "browser.devtools",
         responses: {
           200: { description: "Bounded tab telemetry and live timings", content: { "application/json": { schema: resolver(BrowserDevToolsSnapshot) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -287,7 +309,7 @@ export function BrowserRoutes() {
         operationId: "browser.devtoolsClear",
         responses: {
           200: { description: "Cleared telemetry scope", content: { "application/json": { schema: resolver(BrowserDevToolsCleared) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -306,7 +328,7 @@ export function BrowserRoutes() {
         operationId: "browser.eval",
         responses: {
           200: { description: "Value preview or JavaScript exception and execution time", content: { "application/json": { schema: resolver(BrowserOperatorEvalResult) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -325,7 +347,7 @@ export function BrowserRoutes() {
         operationId: "browser.inspect",
         responses: {
           200: { description: "Element identity, geometry, attributes and computed styles", content: { "application/json": { schema: resolver(BrowserInspectResult) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -344,7 +366,7 @@ export function BrowserRoutes() {
         operationId: "browser.screenshot",
         responses: {
           200: { description: "Capture and store a PNG screenshot of a browser tab", content: { "application/json": { schema: resolver(ScreenshotResponse) } } },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("param", BrowserSessionPath),
@@ -393,7 +415,7 @@ export function BrowserRoutes() {
             description: "Updated browser ownership",
             content: { "application/json": { schema: resolver(BrowserOwnershipResponse) } },
           },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("query", BrowserScope),
@@ -402,9 +424,10 @@ export function BrowserRoutes() {
         const result = await control(c, browserSessionID, "takeover", c.req.valid("query").sessionID)
         if (result) return result
         try {
+          c.req.raw.signal.throwIfAborted()
           return c.json(await getBrowserUseService().takeover(browserSessionID))
         } catch (error) {
-          if (error instanceof BrowserUseError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof BrowserUseError) return c.json(failure(error), 400)
           throw error
         }
       },
@@ -419,7 +442,7 @@ export function BrowserRoutes() {
             description: "Updated browser ownership",
             content: { "application/json": { schema: resolver(BrowserOwnershipResponse) } },
           },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("query", BrowserScope),
@@ -428,9 +451,9 @@ export function BrowserRoutes() {
         const result = await control(c, browserSessionID, "return", c.req.valid("query").sessionID)
         if (result) return result
         try {
-          return c.json(await getBrowserUseService().returnControl(browserSessionID))
+          return c.json(await getBrowserUseService().returnControl(browserSessionID, c.req.raw.signal))
         } catch (error) {
-          if (error instanceof BrowserUseError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof BrowserUseError) return c.json(failure(error), 400)
           throw error
         }
       },
@@ -446,7 +469,7 @@ export function BrowserRoutes() {
             description: "Server-Sent Events with ready (ownership) followed by frame (screencast image) events",
             content: { "text/event-stream": { schema: resolver(BrowserStreamData) } },
           },
-          ...errors(400, 500),
+          ...browserErrors(),
         },
       }),
       validator("query", BrowserScope),
@@ -457,13 +480,15 @@ export function BrowserRoutes() {
         const service = getBrowserUseService()
         const existing = service.getOwnership(browserSessionID)
         if (!existing) {
-          return c.json(badRequestBody(`Browser session ${browserSessionID} not found`), 400)
+          return c.json(failure(new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionID} not found`)), 400)
         }
         return streamGlobalSSE(c, async (stream, bind) => {
+          const consumer = new AbortController()
           const done = Promise.withResolvers<void>()
           let closed = false
           const finish = () => {
             closed = true
+            consumer.abort()
             done.resolve()
           }
           stream.onAbort(finish)
@@ -488,6 +513,7 @@ export function BrowserRoutes() {
               if (!writing) void flush().catch(finish)
             }),
             bind(finish),
+            AbortSignal.any([c.req.raw.signal, consumer.signal]),
           )
           try {
             if (!closed) await stream.writeSSE({ event: "ready", data: JSON.stringify(existing) })

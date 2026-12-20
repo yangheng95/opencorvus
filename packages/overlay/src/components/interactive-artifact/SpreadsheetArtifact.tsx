@@ -1,3 +1,4 @@
+import { createRenderer, RendererFailure } from "./RendererFailure"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
@@ -12,12 +13,13 @@ import { reportError } from "../../services/diagnostics"
 type SpreadsheetPayload = Extract<InteractiveArtifactPayload, { renderer: "spreadsheet@1" }>
 
 export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateKey: string }) {
+  const renderer = createRenderer()
   let host: HTMLDivElement | undefined
   let stopThemeObserver: (() => void) | undefined
   let stopHistoryObserver: (() => void) | undefined
   let draftOwner: { id: string; authority: ApiAuthority } | undefined
   const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
-  const [error, setError] = createSignal(false)
+  let pending: ReturnType<typeof mountUniverSpreadsheet> | undefined
   const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
 
   async function runHistory(action: () => Promise<boolean>) {
@@ -45,27 +47,34 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
         appliedColorScheme() === "dark",
         props.payload.editable ? artifactSpreadsheetSnapshot(owner.id, owner.authority) : undefined,
       )
+      pending = mounted
       void mounted
         .ready()
         .then(() => {
-          if (disposed) return mounted.dispose()
+          if (disposed) return
           stopHistoryObserver = mounted.observeHistory(setHistory)
           stopThemeObserver = observeAppliedTheme(() => mounted.setDarkMode(appliedColorScheme() === "dark"))
           if (props.payload.editable) draftOwner = owner
           host!.dataset.ready = "true"
+          pending = undefined
           setRuntime(mounted)
+          renderer.ready()
         })
-        .catch(() => {
+        .catch((error) => {
+          if (disposed) return
+          renderer.fail(error)
+          pending = undefined
           mounted.dispose()
-          if (!disposed) setError(true)
         })
-    } catch {
-      setError(true)
+    } catch (error) {
+      renderer.fail(error)
     }
   })
 
   onCleanup(() => {
     disposed = true
+    pending?.dispose()
+    pending = undefined
     stopThemeObserver?.()
     stopHistoryObserver?.()
     const mounted = runtime()
@@ -120,12 +129,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       }
     >
       <Show
-        when={!error()}
-        fallback={
-          <div class="msg-artifact-state msg-tool-error" role="alert">
-            {t("artifact.spreadsheet.load_failed")}
-          </div>
-        }
+        when={!renderer.failed()}
+        fallback={<RendererFailure state={renderer.state()} title={t("artifact.spreadsheet.load_failed")} />}
       >
         <div class="msg-artifact-spreadsheet-workspace">
           <Show when={props.payload.editable}>

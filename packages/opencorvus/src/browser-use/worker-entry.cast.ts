@@ -1,0 +1,138 @@
+import type { ManagedSession, ManagedTab, Screencast } from "./worker-entry.model"
+import { sessionsById } from "./worker-entry.registry"
+import { writeMessage, logStderr } from "./worker-entry.wire"
+import { configureTabViewport } from "./execution"
+import { BrowserUseError } from "./protocol"
+
+// The page may switch or close without a session RPC. An asynchronous
+// title lookup must never publish an older selection or navigation.
+function publishSelectedPage(session: ManagedSession, tab: ManagedTab): void {
+  const revision = session.tabs.revision
+  const navigation = tab.navigation
+  const current = () =>
+    sessionsById.get(session.sessionId) === session &&
+    !session.cleanup &&
+    session.tabs.revision === revision &&
+    session.tabs.activeId === tab.tabId &&
+    tab.navigation === navigation &&
+    !tab.page.isClosed()
+  if (!current()) return
+  void tab.page
+    .title()
+    .then((title: string) => {
+      if (!current()) return
+      writeMessage({
+        type: "event",
+        event: "session.active_tab",
+        payload: { sessionId: session.sessionId, ownerKey: session.ownerKey, revision, title, url: tab.page.url() },
+      })
+    })
+    .catch((error: unknown) => {
+      if (current()) logStderr(`Selected page title unavailable: ${String(error)}`)
+    })
+}
+
+function activateTab(session: ManagedSession, tab: ManagedTab): void {
+  publishSelectedPage(session, tab)
+  if (!session.screencast || session.screencast.tab === tab) return
+  // A live view failure must not fail the tool action that selected the tab.
+  void startScreencast(session, tab).catch(() => {
+    writeMessage({ type: "event", event: "screencast.closed", payload: { sessionId: session.sessionId } })
+  })
+}
+
+async function stopScreencast(session: ManagedSession): Promise<void> {
+  const current = session.screencast
+  if (!current) return
+  session.screencast = undefined
+  clearTimeout(current.timer)
+  if (current.cdp) {
+    await current.cdp.send("Page.stopScreencast").catch(() => {})
+    await current.cdp.detach().catch(() => {})
+  }
+}
+
+async function startScreencast(session: ManagedSession, tab: ManagedTab): Promise<void> {
+  const stopped = stopScreencast(session)
+  const cast: Screencast = { tab }
+  session.screencast = cast
+  await stopped
+  if (session.screencast !== cast) return
+  try {
+    const cdp = await tab.page.context().newCDPSession(tab.page)
+    if (session.screencast !== cast) {
+      await cdp.detach().catch(() => {})
+      return
+    }
+    cast.cdp = cdp
+    const viewport = await tabViewport(tab)
+    type Frame = { data: string; metadata?: { deviceWidth?: number; deviceHeight?: number } }
+    let latest: Frame | undefined
+    let lastSent = 0
+    let sending = false
+    // Coalesce bursts, but always publish the last change of a now-static page.
+    const flush = async () => {
+      cast.timer = undefined
+      if (!latest || session.screencast !== cast) return
+      sending = true
+      const title = await tab.page.title().catch(() => "")
+      if (session.screencast !== cast) return
+      const frame = latest
+      latest = undefined
+      lastSent = Date.now()
+      writeMessage({
+        type: "event",
+        event: "screencast.frame",
+        payload: {
+          sessionId: session.sessionId,
+          tabId: tab.tabId,
+          mimeType: "image/jpeg",
+          dataBase64: frame.data,
+          width: tab.page.viewportSize()?.width ?? frame.metadata?.deviceWidth ?? viewport.width,
+          height: tab.page.viewportSize()?.height ?? frame.metadata?.deviceHeight ?? viewport.height,
+          url: tab.page.url(),
+          title,
+          timestamp: lastSent,
+        },
+      })
+      sending = false
+    }
+    cdp.on("Page.screencastFrame", (frame: Frame & { sessionId: number }) => {
+      void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
+      if (session.screencast !== cast) return
+      latest = frame
+      if (sending || cast.timer) return
+      const delay = lastSent + 75 - Date.now()
+      if (delay > 0) cast.timer = setTimeout(flush, delay)
+      else void flush()
+    })
+    await cdp.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 75,
+      everyNthFrame: 1,
+      maxWidth: Math.min(Math.max(viewport.width, 320), 1920),
+      maxHeight: Math.min(Math.max(viewport.height, 240), 1200),
+    })
+    // A static target may never generate a compositor update. Never replace
+    // a newer frame or resurrect a cast retired during the capture.
+    if (!lastSent && !sending && session.screencast === cast) {
+      const still = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 75 })
+      if (!lastSent && !sending && session.screencast === cast) {
+        latest = still
+        await flush()
+      }
+    }
+  } catch (error) {
+    if (session.screencast !== cast) return
+    await stopScreencast(session)
+    throw error
+  }
+}
+
+async function tabViewport(tab: ManagedTab) {
+  const viewport = await configureTabViewport(tab.page, { required: false })
+  if (!viewport) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Cannot read browser viewport.")
+  return viewport
+}
+
+export { publishSelectedPage, stopScreencast, tabViewport, startScreencast, activateTab }

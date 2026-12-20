@@ -482,23 +482,23 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/browser/sessions` | List active native Browser Use sessions for a conversation Errors: `BadRequestError`, `UnknownError`. | `browser.sessions` |
-| POST | `/browser/sessions/open` | Open a browser session for a conversation Body: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; Errors: `BadRequestError`, `UnknownError`. | `browser.open` |
-| POST | `/browser/{browserSessionID}/close` | Close a browser session and its managed tabs Errors: `BadRequestError`, `UnknownError`. | `browser.close` |
-| GET | `/browser/{browserSessionID}/devtools` | Read tab logs, requests and performance without taking control Errors: `BadRequestError`, `UnknownError`. | `browser.devtools` |
-| POST | `/browser/{browserSessionID}/devtools/clear` | Clear tab console, network or all telemetry without taking control Body: `scope`, `tabId`; Errors: `BadRequestError`, `UnknownError`. | `browser.devtoolsClear` |
-| POST | `/browser/{browserSessionID}/eval` | Take human control and evaluate a JavaScript expression in the tab Body: `expression`, `tabId`; Errors: `BadRequestError`, `UnknownError`. | `browser.eval` |
-| POST | `/browser/{browserSessionID}/input` | Take control and send browser input or navigation Body: `action`, `tabId`; Errors: `BadRequestError`, `UnknownError`. | `browser.input` |
-| POST | `/browser/{browserSessionID}/inspect` | Inspect an element by viewport coordinates or CSS selector without taking control Body: `selector`, `tabId`, `x`, `y`; Errors: `BadRequestError`, `UnknownError`. | `browser.inspect` |
-| POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control Errors: `BadRequestError`, `UnknownError`. | `browser.return` |
-| POST | `/browser/{browserSessionID}/screenshot` | Capture and store a PNG screenshot of a browser tab Body: `fullPage`, `tabId`; Errors: `BadRequestError`, `UnknownError`. | `browser.screenshot` |
-| GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE Errors: `BadRequestError`, `UnknownError`. | `browser.stream` |
-| GET | `/browser/{browserSessionID}/tabs` | List managed tabs, selection, viewport and navigation history Errors: `BadRequestError`, `UnknownError`. | `browser.tabs` |
-| POST | `/browser/{browserSessionID}/tabs` | Open and select a new browser tab Body: `url`; Errors: `BadRequestError`, `UnknownError`. | `browser.newTab` |
-| POST | `/browser/{browserSessionID}/tabs/attach` | Attach and select an existing real browser tab Body: `browserTabId`; Errors: `BadRequestError`, `UnknownError`. | `browser.attachTab` |
-| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | Close a browser tab and report the surviving selection Errors: `BadRequestError`, `UnknownError`. | `browser.closeTab` |
-| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | Select the active browser tab Errors: `BadRequestError`, `UnknownError`. | `browser.selectTab` |
-| POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing Errors: `BadRequestError`, `UnknownError`. | `browser.takeover` |
-| POST | `/browser/{browserSessionID}/viewport` | Resize the viewport in CSS pixels or restore the native browser viewport Body: `height`, `reset`, `tabId`, `width`; Errors: `BadRequestError`, `UnknownError`. | `browser.viewport` |
+| POST | `/browser/sessions/open` | Open a browser session for a conversation Body: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.open` |
+| POST | `/browser/{browserSessionID}/close` | Close a browser session and its managed tabs Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.close` |
+| GET | `/browser/{browserSessionID}/devtools` | Read tab logs, requests and performance without taking control Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.devtools` |
+| POST | `/browser/{browserSessionID}/devtools/clear` | Clear tab console, network or all telemetry without taking control Body: `scope`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.devtoolsClear` |
+| POST | `/browser/{browserSessionID}/eval` | Take human control and evaluate a JavaScript expression in the tab Body: `expression`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.eval` |
+| POST | `/browser/{browserSessionID}/input` | Take control and send browser input or navigation Body: `action`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.input` |
+| POST | `/browser/{browserSessionID}/inspect` | Inspect an element by viewport coordinates or CSS selector without taking control Body: `selector`, `tabId`, `x`, `y`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.inspect` |
+| POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.return` |
+| POST | `/browser/{browserSessionID}/screenshot` | Capture and store a PNG screenshot of a browser tab Body: `fullPage`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.screenshot` |
+| GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.stream` |
+| GET | `/browser/{browserSessionID}/tabs` | List managed tabs, selection, viewport and navigation history Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.tabs` |
+| POST | `/browser/{browserSessionID}/tabs` | Open and select a new browser tab Body: `url`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.newTab` |
+| POST | `/browser/{browserSessionID}/tabs/attach` | Attach and select an existing real browser tab Body: `browserTabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.attachTab` |
+| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | Close a browser tab and report the surviving selection Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.closeTab` |
+| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | Select the active browser tab Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.selectTab` |
+| POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.takeover` |
+| POST | `/browser/{browserSessionID}/viewport` | Resize the viewport in CSS pixels or restore the native browser viewport Body: `height`, `reset`, `tabId`, `width`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.viewport` |
 
 ### Computer
 

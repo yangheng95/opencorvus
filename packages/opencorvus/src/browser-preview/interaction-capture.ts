@@ -5,11 +5,10 @@ import { PNG } from "pngjs"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { findBrowserPreviewTargetByID, persistBrowserPreviewEvidence } from "./persist"
+import { type PersistedBrowserPreviewTarget, persistBrowserPreviewEvidence } from "./persist"
 import { throwAfterBrowserPreviewPublicationCleanup } from "./publication-cleanup"
 import { browserPreviewTaskEvidenceRoot } from "./task-evidence-root"
 import { browserPreviewViewportByID, BrowserPreviewViewportID } from "./viewport"
-import { BrowserPreviewTargetNotFoundError } from "./capture"
 
 export const BrowserPreviewInteractionCaptureRequest = z
   .object({
@@ -42,6 +41,8 @@ export async function persistBrowserPreviewInteractionCapture(input: {
   viewportID: z.infer<typeof BrowserPreviewViewportID>
   stateID: string
   summary: string
+  signal?: AbortSignal
+  target: PersistedBrowserPreviewTarget
   screenshotBytes: Buffer
   source: {
     sessionID: string
@@ -55,8 +56,9 @@ export async function persistBrowserPreviewInteractionCapture(input: {
   }
 }): Promise<{ evidenceID: string; projectRoot: string; captureSha256: string }> {
   const projectRoot = browserPreviewTaskEvidenceRoot(input.taskID)
-  const target = findBrowserPreviewTargetByID({ taskID: input.taskID, targetID: input.targetID })
-  if (!target) throw new BrowserPreviewTargetNotFoundError(input.targetID)
+  input.signal?.throwIfAborted()
+  const target = input.target
+  if (target.id !== input.targetID || target.taskID !== input.taskID) throw new Error("Mismatched preview target")
   assertBrowserInteractionSourceMatchesTarget({
     sourceUrl: input.source.sourceUrl,
     targetUrl: target.url,
@@ -85,7 +87,7 @@ export async function persistBrowserPreviewInteractionCapture(input: {
       `${input.viewportID}-${captureSha256.slice(0, 16)}.png`,
     )
     const preparedManifestPath = path.join(preparedDir, "manifest.json")
-    await fs.writeFile(preparedCapturePath, input.screenshotBytes)
+    await fs.writeFile(preparedCapturePath, input.screenshotBytes, { signal: input.signal })
     await fs.writeFile(
       preparedManifestPath,
       JSON.stringify(
@@ -105,6 +107,7 @@ export async function persistBrowserPreviewInteractionCapture(input: {
       ),
     )
     await fs.mkdir(path.dirname(outputDir), { recursive: true })
+    input.signal?.throwIfAborted()
     await fs.rename(preparedDir, outputDir)
     published = true
     const capturePath = path.join(outputDir, path.basename(preparedCapturePath))
@@ -115,6 +118,7 @@ export async function persistBrowserPreviewInteractionCapture(input: {
       targetID: input.targetID,
       viewportID: input.viewportID,
       stateID: input.stateID,
+      targetLocator: target.locator,
       operationKind: "preview-capture",
       manifestPath,
       status: "passed",
@@ -141,7 +145,7 @@ export async function persistBrowserPreviewInteractionCapture(input: {
       diagnostics: [
         `Registered Browser Use interaction state ${input.stateID} from tool part ${input.source.partID}.`,
       ],
-    })
+    }, input.signal)
     return { evidenceID, projectRoot, captureSha256 }
   } catch (error) {
     return await throwAfterBrowserPreviewPublicationCleanup({
