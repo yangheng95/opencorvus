@@ -11,7 +11,7 @@ import { readConfigMutationReceipt } from "./config-mutation-receipt"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { appStore, currentConfigObservationRevision, recordConfigCommit, setAppStore, setConfigSnapshot, type ProjectLoadIssue } from "../store/app"
 import { t } from "../utils/i18n"
-import { beginConfigSnapshotRead, loadConfigInfo } from "./config-load"
+import { beginConfigSnapshotRead, loadConfigInfo, loadProviderInfo } from "./config-load"
 import { loadExtensions } from "./extensions"
 import { loadMeta } from "./meta"
 import { directoryScopedPath } from "./task-path"
@@ -369,11 +369,25 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
       isCurrentDirectory: (candidate) => candidate === directory && owns(),
     })
     if (!owns()) return []
+    void loadProviderInfo(undefined, {
+      authority,
+      directory,
+      isCurrentDirectory: (candidate) => candidate === directory && owns(),
+    }).catch((error) => {
+      AppLog.warn("project-load", "provider catalog reload failed", { directory, error: String(error) })
+    })
     const issues = collectProjectLoadIssues({ config: { status: "fulfilled", value: configIssues } })
     setAppStore("projectLoadIssues", issues)
     return issues
   }
   configureApi({ directory })
+  void loadProviderInfo(undefined, {
+    authority,
+    directory,
+    isCurrentDirectory: (candidate) => candidate === directory && owns(),
+  }).catch((error) => {
+    AppLog.warn("project-load", "provider catalog reload failed", { directory, error: String(error) })
+  })
   const [configResult, extensionsResult, metaResult, tasksResult] = await Promise.allSettled([
     loadConfigInfo(undefined, {
       authority,

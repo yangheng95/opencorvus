@@ -1,4 +1,3 @@
-import { Ownership } from "./ownership"
 import { reclaimDispatchPreparationInTransaction } from "./dispatch-lineage"
 import {
   readTaskWorkerTerminalOccurrence,
@@ -79,9 +78,7 @@ import { taskWorkInTransaction } from "./task-observation"
 import { EngineProtocol } from "./protocol"
 import { Event } from "./model"
 import { Bus } from "@/bus"
-import { TaskCreatorMetadata } from "@/task-api/task-creator"
-import { enqueueSchedulerMessageInTransaction } from "@/protocol/delivery"
-import { signalSchedulerMessageDrain } from "@/protocol/scheduler-drain-signal"
+import { settleIdleTaskInTransaction } from "./task-idle-settlement"
 import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
@@ -1278,89 +1275,6 @@ function taskRootLifecycleDispositionEvidence(input: {
       )
     })
     .toSorted((left, right) => left.sequence - right.sequence || compareCanonicalStrings(left.id, right.id))[0]
-}
-
-function taskHasPendingInteractionsInTransaction(db: Database.TxOrDb, taskID: string): boolean {
-  return interactionRowsInTransaction(db, { taskIDs: [taskID] })
-    .some((row) => projectInteractionRowInTransaction(db, row).status === "pending")
-}
-
-function settleIdleTaskInTransaction(
-  db: Database.TxOrDb,
-  input: {
-    taskID: string
-    ingressID: string
-    dispositionID: string
-    assistantMessageID?: string
-    now: number
-  },
-): void {
-  if (taskDeletedInTransaction(db, input.taskID)) return
-  if (taskWorkInTransaction(db, input.taskID) !== "settled") return
-  if (taskHasPendingInteractionsInTransaction(db, input.taskID)) return
-  const taskRow = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
-  if (!taskRow) return
-  const summary = `Task ${input.taskID} settled ingress ${input.ingressID}`
-  const settledEvent = EngineProtocol.emitInTransaction(
-    Event.TaskSettled,
-    {
-      taskID: input.taskID,
-      ingressID: input.ingressID,
-      dispositionID: input.dispositionID,
-      ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
-      summary,
-    },
-    { source: "task-control", emittedAt: input.now },
-  )
-  Bus.publishOwnedInTransaction(Event.TaskSettled, {
-    taskID: input.taskID,
-    ingressID: input.ingressID,
-    dispositionID: input.dispositionID,
-    ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
-    summary,
-  })
-  const parsedCreator = TaskCreatorMetadata.safeParse(taskRow.metadata)
-  const project = Project.get(taskRow.project_id)
-  const release = project && Ownership.Worktree.captureTaskRelease({
-    taskID: input.taskID, projectID: project.id, primaryWorktreeDir: project.worktree,
-  })
-  Database.effect(() => {
-    if (!release) {
-      log.error("missing project for settled Task ownership release", { taskID: input.taskID })
-      return
-    }
-    return runOutsideInstanceContext(release).catch((error) => {
-      log.error("failed to release managed worktree task owners on idle settlement", {
-        taskID: input.taskID,
-        error,
-      })
-    })
-  })
-  if (!parsedCreator.success || parsedCreator.data.actor !== "mission") return
-  const creator = parsedCreator.data
-  if (!taskRow.session_id) throw new Error(`Mission-owned Task ${input.taskID} has no root Session.`)
-  enqueueSchedulerMessageInTransaction(db, {
-    invocationID: `task-settled:${input.ingressID}`,
-    kind: "notification",
-    source: {
-      kind: "task_scheduler",
-      project_id: taskRow.project_id,
-      task_id: taskRow.id,
-      root_session_id: taskRow.session_id,
-    },
-    target: {
-      kind: "mission_scheduler",
-      project_id: taskRow.project_id,
-      mission_id: creator.mission.id,
-      session_id: creator.mission.session_id,
-    },
-    subject: `Task ${taskRow.id} settled`,
-    sourceSettlementEventID: settledEvent.id,
-    correlationID: settledEvent.id,
-    threadID: `task:${taskRow.id}:settlement`,
-    now: input.now,
-  })
-  Database.effect(() => signalSchedulerMessageDrain())
 }
 
 function recordAbsorbingTaskRootIngressDisposition(input: {

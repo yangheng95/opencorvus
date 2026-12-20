@@ -92,6 +92,7 @@ import { MessageTable, PartTable } from "@/session/session.sql"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
 import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import { settleIdleTaskInTransaction } from "@/engine/task-idle-settlement"
 import { taskRootIngressSourceKind, type TaskRootIngressSourceKind } from "@/engine/task-root-ingress-source"
 import {
   describeProcessRecoveryFact,
@@ -254,7 +255,7 @@ function exhaustFailedIngressIfPresent(input: {
       context: { ingressID: ingress.id, state: "exhausted", gateReason: "runtime_error" },
       now: input.now,
     })
-    recordTaskRootIngressDispositionInTransaction(db, {
+    const disposition = recordTaskRootIngressDispositionInTransaction(db, {
       taskID: input.taskID,
       ingressID: ingress.id,
       executionEpoch: ingress.executionEpoch,
@@ -262,6 +263,14 @@ function exhaustFailedIngressIfPresent(input: {
       evidenceIDs: [gateID],
       now: input.now,
     })
+    if (disposition.created) {
+      settleIdleTaskInTransaction(db, {
+        taskID: input.taskID,
+        ingressID: ingress.id,
+        dispositionID: disposition.id,
+        now: input.now,
+      })
+    }
   })
 }
 

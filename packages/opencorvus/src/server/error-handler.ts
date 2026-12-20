@@ -1,5 +1,7 @@
 import { GenomeRepositoryCorruptError, domainError } from "@/rsi/types"
+import { LLMActivityAbortedError } from "@/llm/activity"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { ProcessAbortedError } from "@opencorvus-ai/util/process"
 import { HTTPException } from "hono/http-exception"
 import type { Context } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
@@ -177,9 +179,38 @@ export function namedErrorStatus(err: { name: string }): ContentfulStatusCode {
   return 500
 }
 
+function isAbortError(err: unknown, signal: AbortSignal): boolean {
+  if (signal.reason !== undefined && err === signal.reason) return true
+  if (!err || typeof err !== "object") return false
+  if (err instanceof ProcessAbortedError) return true
+  if (err instanceof LLMActivityAbortedError && err.cls === "external_abort") return true
+  const candidate = err as { name?: unknown; cls?: unknown; cause?: unknown }
+  if (candidate.name === "AbortError" || candidate.name === "ProcessAbortedError") return true
+  if (candidate.name === "LLMActivityAbortedError" && candidate.cls === "external_abort") return true
+  if (candidate.cause && candidate.cause !== err) return isAbortError(candidate.cause, signal)
+  return false
+}
+
+function isClientRequestAbortError(err: unknown, c: Context): boolean {
+  const signal = (c.req as typeof c.req & { raw?: { signal?: AbortSignal } }).raw?.signal
+  if (!signal?.aborted) return false
+  return isAbortError(err, signal)
+}
+
 export function serverErrorResponse(err: Error | unknown, c: Context): Response | Promise<Response> {
   const id = requestID(c)
   c.header("x-opencorvus-request-id", id)
+  if (isClientRequestAbortError(err, c)) {
+    log.debug("request aborted by client", {
+      requestID: id,
+      method: c.req.method,
+      path: c.req.path,
+    })
+    return c.newResponse(null, {
+      status: 499 as ContentfulStatusCode,
+      headers: { "x-opencorvus-request-id": id },
+    })
+  }
   if (err instanceof GenomeRepositoryCorruptError) {
     const fault=domainError(err)
     return c.json(fault.response(),fault.status)

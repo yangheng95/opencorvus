@@ -256,7 +256,9 @@ export namespace ModelsDev {
     return withKeyedLock(catalogWriterLocks, source, async () => {
       return withProcessLock(source, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, async () => {
         const current = parseCatalog(await Filesystem.readJson<unknown>(source), source)
-        const next = parseCatalog(update(current), source)
+        const updated = update(current)
+        if (updated === current) return current
+        const next = parseCatalog(updated, source)
         await Filesystem.writeAtomic(source, JSON.stringify(next, null, 2), 0o600)
         ModelsDev.Data.reset()
         return next
@@ -352,6 +354,38 @@ export namespace ModelsDev {
       }
     })
     return next[providerID]!
+  }
+
+  /**
+   * Atomically merge models that are missing from `providerID` in the persisted
+   * catalog without overwriting any existing entries.
+   */
+  export async function mergeMissingProviderModels(
+    providerID: string,
+    models: Readonly<Record<string, ModelSnapshot>>,
+  ): Promise<Provider | undefined> {
+    if (Object.keys(models).length === 0) return undefined
+    const parsedModels = z.record(z.string(), Model).parse(models)
+    const next = await writeCatalogTransaction((current) => {
+      const provider = current[providerID]
+      if (!provider) return current
+      let changed = false
+      const merged = { ...provider.models }
+      for (const [id, model] of Object.entries(parsedModels)) {
+        if (merged[id]) continue
+        merged[id] = model
+        changed = true
+      }
+      if (!changed) return current
+      return {
+        ...current,
+        [providerID]: {
+          ...provider,
+          models: merged,
+        },
+      }
+    })
+    return next[providerID]
   }
 
   /**

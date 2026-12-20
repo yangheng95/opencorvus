@@ -2059,7 +2059,7 @@ export namespace Session {
     commitAcceptance?: (db: Database.TxOrDb, inputs: readonly Message.User[]) => void,
   ): Message.VisibleInfo {
     let persisted: Message.VisibleInfo | undefined
-    Database.immediateTransaction((db) => {
+    withMutationTransaction((db) => {
       assertMutationOwner(db, msg.sessionID)
       assertSessionDeletionAdmissionInTransaction(db, msg.sessionID)
       const existing = db
@@ -2380,7 +2380,7 @@ export namespace Session {
     }
     let info: Message.VisibleInfo | undefined
     let part: Message.CompactionPart | undefined
-    Database.immediateTransaction((db) => {
+    withMutationTransaction((db) => {
       const parent = db
         .select({ data: MessageTable.data })
         .from(MessageTable)
@@ -2647,7 +2647,7 @@ export namespace Session {
     preflightBundle?: () => void,
   ) {
     const parsed = PersistMessageInput.parse(input)
-    Database.immediateTransaction(db => {
+    withMutationTransaction(db => {
       persistMessageBundleRows(db, parsed, beforeVisibilityEffects, preflightBundle)
       commit()
     })
@@ -2675,6 +2675,28 @@ export namespace Session {
   export function processorWrites(sessionID: string, owner: AbortSignal) {
     const generation = SessionPromptState.generationForOwner(sessionID, owner)
     return <T>(fn: () => T) => processorOwner.provide({ sessionID, owner, generation }, fn)
+  }
+
+  /** Clear any ambient processor write owner before entering an independent execution loop. */
+  export function withoutProcessorWrites<T>(fn: () => T): T {
+    return processorOwner.without(fn)
+  }
+
+  /**
+   * Run a SQLite mutation transaction while keeping `processorOwner` strictly inside the
+   * synchronous SQLite callback. Post-commit `Database.effect` / `Bus` callbacks drain
+   * outside `processorOwner` so subscribers and detached workers never inherit a turn's
+   * prompt generation authority.
+   */
+  function withMutationTransaction<T>(
+    callback: (db: Database.TxOrDb) => T,
+    ...synchronousOnly: T extends PromiseLike<unknown> ? [never] : []
+  ): T {
+    const execution = processorOwner.tryUse()
+    if (!execution || Database.hasActiveTransaction()) return Database.immediateTransaction(callback, ...synchronousOnly)
+    return processorOwner.without(() =>
+      Database.immediateTransaction((db) => processorOwner.provide(execution, () => callback(db)), ...synchronousOnly),
+    )
   }
 
   export function assertExternalMutationAllowed(sessionID: string) {
@@ -2707,7 +2729,7 @@ export namespace Session {
     }),
     async (input) => {
       // CASCADE delete handles parts automatically
-      Database.immediateTransaction((db) => {
+      withMutationTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
         assertMutationOwner(db, input.sessionID, true)
         const current = db
@@ -2745,7 +2767,7 @@ export namespace Session {
       partID: Identifier.schema("part"),
     }),
     async (input) => {
-      Database.immediateTransaction((db) => {
+      withMutationTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
         assertMutationOwner(db, input.sessionID, true)
         const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
@@ -2798,7 +2820,7 @@ export namespace Session {
     input: z.infer<typeof AppendToolProgressInput>,
     beforeWrite?: (db: Database.TxOrDb) => void,
   ) {
-    return Database.immediateTransaction((db) => {
+    return withMutationTransaction((db) => {
       assertMutationOwner(db, input.sessionID)
       assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
       beforeWrite?.(db)
@@ -3190,7 +3212,7 @@ export namespace Session {
       if (publishAfterCommit) publishPartUpdated()
     }
     if (transaction) write(transaction)
-    else Database.immediateTransaction(write)
+    else withMutationTransaction(write)
     return { outputPart, wrotePart }
   }
 
@@ -3235,7 +3257,7 @@ export namespace Session {
     sessionID: string; messageID: string; sources: readonly unknown[]
   }): Promise<Message.SourcePart[]> {
     const sources = input.sources.map((source) => Message.SourcePayload.parse(source))
-    return Database.immediateTransaction((db) => writeMessageSourcesInTransaction(db, { ...input, sources }))
+    return withMutationTransaction((db) => writeMessageSourcesInTransaction(db, { ...input, sources }))
   }
 
   /** Settle the complete result of one accepted Tool invocation in one commit. */
@@ -3278,7 +3300,7 @@ export namespace Session {
         throw new HostProcessingFaultError(`Tool result display Part ${part.id} belongs to a different Tool invocation`)
       }
     }
-    return Database.immediateTransaction((db) => {
+    return withMutationTransaction((db) => {
       if (publications.length) input.signal?.throwIfAborted()
       if (input.expectedResultAttemptID !== undefined) {
         const receipt = completedToolExecutionResult(db, tool)
@@ -3326,7 +3348,7 @@ export namespace Session {
     assertPartOwner(info, part)
     let persistedInfo!: Message.VisibleInfo
     let persistedPart!: Message.Part
-    Database.immediateTransaction((db) => {
+    withMutationTransaction((db) => {
       beforeWrite(db)
       persistedPart = writePartInTransaction(db, part, { publish: true }).outputPart
       persistedInfo = upsertMessageRow(info, { publishCreated: true, publishUpdated: true })
@@ -3363,13 +3385,15 @@ export namespace Session {
           },
         },
       })
-      await Bus.publish(
-        Message.Event.PartUpdated,
-        {
-          orderKey: messageOrderKey,
-          part: outputPart as Message.VisiblePart,
-        },
-        { signal },
+      await processorOwner.without(() =>
+        Bus.publish(
+          Message.Event.PartUpdated,
+          {
+            orderKey: messageOrderKey,
+            part: outputPart as Message.VisiblePart,
+          },
+          { signal },
+        ),
       )
     }
     signal?.throwIfAborted()
@@ -3398,7 +3422,7 @@ export namespace Session {
       }),
     }),
     async (input) => {
-      Database.immediateTransaction((db) => {
+      withMutationTransaction((db) => {
         Project.assertDurableAdmissionOpen(db, input.info.projectID)
         assertSessionDeletionAdmissionInTransaction(db, input.info.id)
         const { id, projectID, parentID } = input.info

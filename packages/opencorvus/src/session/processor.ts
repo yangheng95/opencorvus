@@ -697,6 +697,28 @@ export namespace SessionProcessor {
   }) {
     const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
     const withWrites = Session.processorWrites(input.sessionID, statusOwner.promptGenerationOwner)
+    // Scope prompt-generation write authority strictly to direct Session persistence
+    // mutations so tool executions, detached workers, LLM streams, and Bus subscribers
+    // never inherit this turn's AsyncLocalStorage generation across turns.
+    const processorSession = {
+      updatePart: (...args: Parameters<typeof Session.updatePart>) =>
+        withWrites(() => Session.updatePart(...args)),
+      updatePartWithSignal: (...args: Parameters<typeof Session.updatePartWithSignal>) =>
+        withWrites(() => Session.updatePartWithSignal(...args)),
+      removePart: (...args: Parameters<typeof Session.removePart>) =>
+        withWrites(() => Session.removePart(...args)),
+      persistCompletedToolResult: (...args: Parameters<typeof Session.persistCompletedToolResult>) =>
+        withWrites(() => Session.persistCompletedToolResult(...args)),
+      persistMessageSources: (...args: Parameters<typeof persistMessageSources>) =>
+        withWrites(() => persistMessageSources(...args)),
+      updateMessage: (...args: Parameters<typeof Session.updateMessage>) =>
+        withWrites(() => Session.updateMessage(...args)),
+      publishCompactionCheckpoint: (...args: Parameters<typeof Session.publishCompactionCheckpoint>) =>
+        withWrites(() => Session.publishCompactionCheckpoint(...args)),
+      persistMessageWithCommitInTransaction: (
+        ...args: Parameters<typeof Session.persistMessageWithCommitInTransaction>
+      ) => withWrites(() => Session.persistMessageWithCommitInTransaction(...args)),
+    }
     const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
     if (toolLoop.sessionID !== input.sessionID) throw new Error("Tool loop belongs to another session")
     const activeToolParts = new Map<string, Message.ToolPart>()
@@ -841,7 +863,7 @@ export namespace SessionProcessor {
         return
       }
       const start = toolStartTime(part)
-      await Session.updatePart({
+      await processorSession.updatePart({
         ...part,
         state: {
           status: "error",
@@ -926,7 +948,7 @@ export namespace SessionProcessor {
      */
     const removeAttemptPart = async (input: { sessionID: string; messageID: string; partID: string }) => {
       try {
-        await Session.removePart(input)
+        await processorSession.removePart(input)
       } catch (error) {
         if (NotFoundError.isInstance(error)) {
           log.warn("attempt part rollback found the part already removed", {
@@ -986,7 +1008,7 @@ export namespace SessionProcessor {
           throw new Error(`Open ToolPart not found for Tool call ${value.toolCallId}`)
         }
         const resolvedInput = value.input === undefined ? match.state.input : cloneToolInputForPersistence(value.input)
-        const completed = await Session.persistCompletedToolResult({
+        const completed = await processorSession.persistCompletedToolResult({
           tool: { ...match, state: {
             status: "completed",
             input: resolvedInput,
@@ -1061,7 +1083,7 @@ export namespace SessionProcessor {
       const patch = await Snapshot.patch(step.before, step.after)
       Snapshot.assertPatchEvidenceIntegrity(patch)
       if (!patch.files.length) return false
-      await Session.updatePart({
+      await processorSession.updatePart({
         id: Identifier.ascending("part"),
         messageID: input.assistantMessage.id,
         sessionID: input.sessionID,
@@ -1128,7 +1150,7 @@ export namespace SessionProcessor {
           const start = existing ? toolStartTime(existing) : Date.now()
           activePhase1ToolAdmission?.onDurableToolRequestPersisted()
           await retireToolInputDraft(existing)
-          const part = await Session.updatePart({
+          const part = await processorSession.updatePart({
             ...(existing ?? {
               id: Identifier.ascending("part"),
               messageID: input.assistantMessage.id,
@@ -1236,7 +1258,7 @@ export namespace SessionProcessor {
             dirtyDrafts.clear()
             for (const part of drafts) {
               if (part.type === "text") {
-                await Session.updatePartWithSignal(signal, part)
+                await processorSession.updatePartWithSignal(signal, part)
                 continue
               }
               await withToolPartLock(part.callID, async () => {
@@ -1289,8 +1311,8 @@ export namespace SessionProcessor {
           const closeStreamedPart = async (part: StreamedPart, signal?: AbortSignal) => {
             if (!part.time) throw new Error(`Streaming ${part.type} Part ${part.id} has no start time`)
             part.time = { ...part.time, end: Date.now() }
-            if (signal) await Session.updatePartWithSignal(signal, part)
-            else await Session.updatePart(part)
+            if (signal) await processorSession.updatePartWithSignal(signal, part)
+            else await processorSession.updatePart(part)
           }
           const closeOpenParts = async (signal?: AbortSignal) => {
             await settleReasoningFlush("all", signal)
@@ -1352,8 +1374,8 @@ export namespace SessionProcessor {
                   ...(metadata ? { metadata: metadata as Record<string, any> } : {}),
                 }
                 const part = signal
-                  ? await Session.updatePartWithSignal(signal, nextPart)
-                  : await Session.updatePart(nextPart)
+                  ? await processorSession.updatePartWithSignal(signal, nextPart)
+                  : await processorSession.updatePart(nextPart)
                 if (part.type === "tool" && part.state.status === "running") {
                   activeToolParts.set(toolCallId, part)
                 }
@@ -1410,7 +1432,7 @@ export namespace SessionProcessor {
               input.assistantMessage.billing = snapshot.billing
               input.assistantMessage.finish = snapshot.finish
               input.assistantMessage.error = snapshot.error
-              await Session.updateMessage(input.assistantMessage)
+              await processorSession.updateMessage(input.assistantMessage)
             }
             const cleanupAttemptBeforeRetry = async (
               { event, error: cause, signal, backoffMs }: LLMActivityRetryBoundary,
@@ -1569,8 +1591,8 @@ export namespace SessionProcessor {
                         time: Message.completedToolTime(toolStartTime(match)),
                       },
                     }
-                    if (errorInput.signal) await Session.updatePartWithSignal(errorInput.signal, updatedPart)
-                    else await Session.updatePart(updatedPart)
+                    if (errorInput.signal) await processorSession.updatePartWithSignal(errorInput.signal, updatedPart)
+                    else await processorSession.updatePart(updatedPart)
                   }
                   activeToolParts.delete(errorInput.toolCallId)
                   accepted = true
@@ -1752,7 +1774,7 @@ export namespace SessionProcessor {
                       const preparing = (async () => {
                         run.signal.throwIfAborted()
                         const stepStartPartID = allocateAttemptPartID(run.attempt)
-                        await Session.updatePartWithSignal(run.signal, {
+                        await processorSession.updatePartWithSignal(run.signal, {
                           id: stepStartPartID,
                           messageID: input.assistantMessage.id,
                           sessionID: input.sessionID,
@@ -1827,7 +1849,7 @@ export namespace SessionProcessor {
                             metadata: value.providerMetadata,
                           }
                           parts.set(value.id, part)
-                          await Session.updatePartWithSignal(run.signal, part)
+                          await processorSession.updatePartWithSignal(run.signal, part)
                           semanticChunkAccepted = true
                           break
                         }
@@ -1921,7 +1943,7 @@ export namespace SessionProcessor {
                               callID: toolCallID,
                               state: { status: "pending", input: {}, raw: "", time: { start: Date.now() } },
                             }
-                            await Session.updatePartWithSignal(run.signal, part)
+                            await processorSession.updatePartWithSignal(run.signal, part)
                             trackToolCall(run.attempt, toolCallID)
                             activeToolParts.set(toolCallID, part)
                             await publishToolInputDraft(part, run.signal)
@@ -2054,7 +2076,7 @@ export namespace SessionProcessor {
                             if (match?.state.status === "pending") trackCreatedPart(run.attempt, match.id)
                             trackToolCall(run.attempt, value.toolCallId)
                             await retireToolInputDraft(match, run.signal)
-                            const part = await Session.updatePartWithSignal(run.signal, {
+                            const part = await processorSession.updatePartWithSignal(run.signal, {
                               ...(match ?? {
                                 id: allocateAttemptPartID(run.attempt),
                                 messageID: input.assistantMessage.id,
@@ -2302,7 +2324,7 @@ export namespace SessionProcessor {
                                 ...(stepTiming ? { timing: stepTiming } : {}),
                               }
                             } else {
-                              await Session.updatePartWithSignal(run.signal, {
+                              await processorSession.updatePartWithSignal(run.signal, {
                                 id: allocateAttemptPartID(run.attempt),
                                 reason: input.assistantMessage.finish,
                                 messageID: input.assistantMessage.id,
@@ -2315,7 +2337,7 @@ export namespace SessionProcessor {
                               })
                             }
                           }
-                          await Session.updateMessage(input.assistantMessage)
+                          await processorSession.updateMessage(input.assistantMessage)
                           if (activeStepState === currentStepState) {
                             activeStepState = undefined
                           }
@@ -2352,7 +2374,7 @@ export namespace SessionProcessor {
                                   provider: input.assistantMessage.providerID,
                                   providerMetadata: value.providerMetadata,
                                 })
-                          const persisted = await persistMessageSources({
+                          const persisted = await processorSession.persistMessageSources({
                             sessionID: input.assistantMessage.sessionID,
                             messageID: input.assistantMessage.id,
                             sources: [source],
@@ -2589,7 +2611,7 @@ export namespace SessionProcessor {
                   try {
                     snapshot = await captureStepEnd()
                   } finally {
-                    await Session.updatePart({
+                    await processorSession.updatePart({
                       id: Identifier.ascending("part"),
                       messageID: input.assistantMessage.id,
                       sessionID: input.assistantMessage.sessionID,
@@ -2817,20 +2839,20 @@ export namespace SessionProcessor {
               // or Tool control also settles its own activation before continuation.
               if (!completedOwnerBoundary && !committedToolControl) delete input.assistantMessage.finish
               Database.immediateTransaction(() => {
-                Session.persistMessageWithCommitInTransaction({ info: input.assistantMessage, parts: [] }, () => undefined)
-                Session.persistMessageWithCommitInTransaction(continuation, () => undefined)
+                processorSession.persistMessageWithCommitInTransaction({ info: input.assistantMessage, parts: [] }, () => undefined)
+                processorSession.persistMessageWithCommitInTransaction(continuation, () => undefined)
               })
               toolLoop.calls.length = 0
               toolLoop.continuation = undefined
               return "restart"
             }
             if (input.assistantMessage.summary && input.compactionCheckpoint) {
-              await Session.publishCompactionCheckpoint({
+              await processorSession.publishCompactionCheckpoint({
                 info: input.assistantMessage,
                 part: { ...input.compactionCheckpoint, id: Identifier.ascending("part") },
               })
             } else {
-              await Session.updateMessage(input.assistantMessage)
+              await processorSession.updateMessage(input.assistantMessage)
             }
           }
           const { failureOccurrence } = input.assistantMessage
@@ -2872,13 +2894,6 @@ export namespace SessionProcessor {
         }
       },
     }
-    function bindWrites<Args extends unknown[], Result>(fn: (...args: Args) => Result) {
-      return (...args: Args) => withWrites(() => fn(...args))
-    }
-    result.process = bindWrites(result.process)
-    result.ensureToolPart = bindWrites(result.ensureToolPart)
-    result.completeRecoveredToolPart = bindWrites(result.completeRecoveredToolPart)
-    result.failRecoveredToolPart = bindWrites(result.failRecoveredToolPart)
     return result
   }
 }

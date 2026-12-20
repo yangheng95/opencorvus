@@ -14,11 +14,20 @@ import { Filesystem } from "../util/filesystem"
 import { Log } from "../util/log"
 import { withSharedJsonFactLock } from "../util/process-lock"
 import { ProviderAuth } from "./auth"
+import { ModelsDev } from "./models"
 import { Provider } from "./provider"
 
 const log = Log.create({ service: "provider.discovery" })
 
 const MAX_STATIC_ENV_FILE_BYTES = 256 * 1024
+const MAX_CODEX_MODELS_CACHE_BYTES = 4 * 1024 * 1024
+const SUPPORTED_MODEL_MODALITIES = new Set<"text" | "audio" | "image" | "video" | "pdf">([
+  "text",
+  "audio",
+  "image",
+  "video",
+  "pdf",
+])
 const REGISTRY_QUERY_TIMEOUT_MS = 1_500
 const LOCAL_RUNTIME_HTTP_TIMEOUT_MS = 1_200
 const MAX_OLLAMA_INSPECT_MODELS = 24
@@ -437,14 +446,95 @@ export namespace ProviderDiscovery {
     }
   }
 
-  async function readJsonBounded<T = unknown>(filepath: string): Promise<T | undefined> {
-    const text = await readTextBounded(filepath)
+  async function readJsonBounded<T = unknown>(
+    filepath: string,
+    maxBytes = MAX_STATIC_ENV_FILE_BYTES,
+  ): Promise<T | undefined> {
+    const text = await readTextBounded(filepath, maxBytes)
     if (!text) return undefined
     try {
       return JSON.parse(text) as T
     } catch {
       return undefined
     }
+  }
+
+  type CodexModelsCacheEntry = {
+    slug?: unknown
+    display_name?: unknown
+    visibility?: unknown
+    context_window?: unknown
+    max_output_tokens?: unknown
+    input_modalities?: unknown
+    supported_reasoning_levels?: unknown
+  }
+
+  async function loadCodexCachedModels(codexHome: string): Promise<Record<string, ModelsDev.Model>> {
+    const cache = await readJsonBounded<{
+      fetched_at?: unknown
+      models?: unknown
+    }>(path.join(codexHome, "models_cache.json"), MAX_CODEX_MODELS_CACHE_BYTES)
+    if (!Array.isArray(cache?.models)) return {}
+    const fetchedDate =
+      typeof cache.fetched_at === "string" && /^\d{4}-\d{2}-\d{2}/.test(cache.fetched_at)
+        ? cache.fetched_at.slice(0, 10)
+        : "2026-01-01"
+    const models: Record<string, ModelsDev.Model> = {}
+    for (const raw of cache.models as CodexModelsCacheEntry[]) {
+      const slug = typeof raw?.slug === "string" ? raw.slug.trim() : ""
+      if (!slug || !isCodexOAuthModelAllowed(slug)) continue
+      if (typeof raw?.visibility === "string" && raw.visibility.trim().toLowerCase() === "hide") continue
+      const displayName =
+        typeof raw?.display_name === "string" && raw.display_name.trim() ? raw.display_name.trim() : slug
+      const inputWindow =
+        typeof raw?.context_window === "number" && Number.isFinite(raw.context_window) && raw.context_window > 0
+          ? Math.floor(raw.context_window)
+          : 272_000
+      const outputTokens =
+        typeof raw?.max_output_tokens === "number" &&
+        Number.isFinite(raw.max_output_tokens) &&
+        raw.max_output_tokens > 0
+          ? Math.floor(raw.max_output_tokens)
+          : 128_000
+      const rawModalities = Array.isArray(raw?.input_modalities)
+        ? raw.input_modalities.filter(
+            (m): m is "text" | "audio" | "image" | "video" | "pdf" =>
+              typeof m === "string" && SUPPORTED_MODEL_MODALITIES.has(m as "text" | "audio" | "image" | "video" | "pdf"),
+          )
+        : []
+      const inputModalities = rawModalities.length > 0 ? Array.from(new Set(rawModalities)) : (["text"] as const)
+      const hasAttachment = inputModalities.some((m) => m !== "text")
+      const hasReasoning =
+        Array.isArray(raw?.supported_reasoning_levels) && raw.supported_reasoning_levels.length > 0
+      const familyMatch = /^(gpt-\d+(?:\.\d+)?)/i.exec(slug)
+      models[slug] = ModelsDev.Model.parse({
+        id: slug,
+        name: displayName,
+        family: familyMatch ? familyMatch[1]!.toLowerCase() : "gpt",
+        release_date: fetchedDate,
+        attachment: hasAttachment,
+        reasoning: hasReasoning,
+        temperature: false,
+        tool_call: true,
+        cost: {
+          input: 0,
+          output: 0,
+          cache_read: 0,
+          cache_write: 0,
+        },
+        limit: {
+          context: inputWindow + outputTokens,
+          input: inputWindow,
+          output: outputTokens,
+        },
+        modalities: {
+          input: [...inputModalities],
+          output: ["text"],
+        },
+        options: {},
+      })
+    }
+    return models
   }
 
   async function pathExists(filepath: string): Promise<boolean> {
@@ -498,6 +588,7 @@ export namespace ProviderDiscovery {
     sampleModels?: string[]
     auth?: Auth.Info
     globalProviderPatch?: Config.Provider
+    catalogSeedModels?: Record<string, ModelsDev.Model>
   }
 
   type Candidate = {
@@ -1537,8 +1628,17 @@ export namespace ProviderDiscovery {
           typeof rawClaims?.exp === "number" && Number.isFinite(rawClaims.exp)
             ? rawClaims.exp * 1000
             : Date.now() - 1_000
+        const codexCachedModels = await loadCodexCachedModels(codexHome)
+        const missingCodexModels: Record<string, ModelsDev.Model> = {}
+        for (const [id, model] of Object.entries(codexCachedModels)) {
+          if (!database["openai"].models[id]) missingCodexModels[id] = model
+        }
         const codexModels = sortedModels.filter((m) => isCodexOAuthModelAllowed(m.api.id))
-        const codexSampleModels = codexModels.slice(0, 3).map((m) => m.id)
+        const codexModelIDs = [
+          ...codexModels.map((m) => m.id),
+          ...Object.keys(missingCodexModels).filter((id) => !codexModels.some((m) => m.id === id)),
+        ]
+        const codexSampleModels = codexModelIDs.slice(0, 3)
         const targetID = "cli:codex:oauth"
         candidates.push({
           providerID: "openai",
@@ -1552,12 +1652,13 @@ export namespace ProviderDiscovery {
             kind: "activate",
             targetID,
             credentialKind: "oauth",
-            ...(codexModels.length > 0 ? { modelCount: codexModels.length, sampleModels: codexSampleModels } : {}),
+            ...(codexModelIDs.length > 0 ? { modelCount: codexModelIDs.length, sampleModels: codexSampleModels } : {}),
           },
           activation: {
             targetID,
             credentialKind: "oauth",
-            ...(codexModels.length > 0 ? { modelCount: codexModels.length, sampleModels: codexSampleModels } : {}),
+            ...(codexModelIDs.length > 0 ? { modelCount: codexModelIDs.length, sampleModels: codexSampleModels } : {}),
+            ...(Object.keys(missingCodexModels).length > 0 ? { catalogSeedModels: missingCodexModels } : {}),
             auth: {
               type: "oauth",
               methodID: "chatgpt-browser",
@@ -2345,7 +2446,9 @@ export namespace ProviderDiscovery {
       })
     }
 
-    await dismiss({ fingerprints: [computeFingerprint(matched)] })
+    if (activation.catalogSeedModels && Object.keys(activation.catalogSeedModels).length > 0) {
+      await ModelsDev.mergeMissingProviderModels(providerID, activation.catalogSeedModels)
+    }
 
     const invalidationIssues = input.invalidate
       ? await input.invalidate()
@@ -2357,23 +2460,39 @@ export namespace ProviderDiscovery {
     const connectedProvider = loaded.providers[providerID]
     const sortedModels = connectedProvider ? Provider.sort(Object.values(connectedProvider.models)) : []
     const firstModel = sortedModels[0]
+    const activated = Boolean(connectedProvider && sortedModels.length > 0)
+
+    if (activated) {
+      await dismiss({ fingerprints: [computeFingerprint(matched)] })
+    }
+
+    const activationIssues: Provider.LoadIssue[] = activated
+      ? []
+      : [
+          {
+            phase: "discovery.activate",
+            providerID,
+            message:
+              "Credential was saved, but no compatible models are projected for this provider in the active model catalog.",
+          },
+        ]
 
     log.info("activated discovered provider", {
       providerID,
       targetID: input.targetID,
-      connected: Boolean(connectedProvider && sortedModels.length > 0),
+      connected: activated,
       modelCount: sortedModels.length,
     })
 
     return {
-      ok: Boolean(connectedProvider && sortedModels.length > 0),
+      ok: activated,
       providerID,
       providerName: connectedProvider?.name ?? matched.providerName,
-      connected: Boolean(connectedProvider && sortedModels.length > 0),
+      connected: activated,
       modelCount: sortedModels.length,
       ...(firstModel ? { defaultModelID: firstModel.id, defaultModelName: firstModel.name || firstModel.id } : {}),
       sampleModels: sortedModels.slice(0, 3).map((m) => m.id),
-      issues: Provider.dedupeLoadIssues([...invalidationIssues, ...loaded.issues]),
+      issues: Provider.dedupeLoadIssues([...invalidationIssues, ...loaded.issues, ...activationIssues]),
     }
   }
 }

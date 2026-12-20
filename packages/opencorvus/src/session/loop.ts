@@ -6,6 +6,7 @@ import { MessageStore } from "./message-store"
 import { completedControllerFrontier } from "@/continuous-goal/store"
 import { NotFoundError } from "@/storage/db"
 import { Session } from "."
+import { SessionContext } from "./context"
 import type { Provider } from "../provider/provider"
 import type { Tool as AITool } from "ai"
 import { SessionCompaction } from "./compaction"
@@ -1305,12 +1306,24 @@ export namespace SessionLoop {
   function runLoop(input: LoopRequest): Promise<Message.WithParts>
   function runLoop(input: LoopRequest, inboxWake: SessionPromptOwner.InboxWake): Promise<Message.WithParts | "handed_off">
   async function runLoop(input: LoopRequest, inboxWake?: SessionPromptOwner.InboxWake) {
-    const { sessionID, resume_existing } = input
+    const { sessionID } = input
     const resultMode = input.result_mode ?? "reply"
     if (resultMode === "summary" && (!input.summary_source_message_id || !input.summary_control_id)) {
       throw new Error(`Session ${sessionID} summary result requires its exact source Message and control identities`)
     }
     const session = await Session.getInProject({ sessionID, projectID: Instance.project.id })
+    return Session.withoutProcessorWrites(() =>
+      SessionContext.provide(session, () => runLoopWithSession(session, input, inboxWake)),
+    )
+  }
+
+  async function runLoopWithSession(
+    session: Session.Info,
+    input: LoopRequest,
+    inboxWake?: SessionPromptOwner.InboxWake,
+  ) {
+    const { sessionID, resume_existing } = input
+    const resultMode = input.result_mode ?? "reply"
     const directory = session.directory
     assertSessionLoopRuntimeContract(SessionRuntimeContractStore.get(sessionID), `SessionLoop session ${sessionID}`)
 
