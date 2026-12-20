@@ -14,8 +14,27 @@ import type {
 export type { TerminalProfileInfo, TerminalProfileList, PtySessionInfo, PtyOutputEvent }
 export type TerminalProfileIcon = TerminalProfileInfo["icon"]
 
+export type TerminalIntent =
+  | { kind: "create" }
+  | { kind: "attach"; ptyID: string }
+  | { kind: "reconnect"; launch: TerminalLaunch }
+
+export type TerminalOutputRange = Omit<Extract<PtyOutputEvent, { type: "cursor" }>, "type"> & { ptyID: string }
+
+export function terminalOutputRange(ptyID: string, event: Extract<PtyOutputEvent, { type: "cursor" }>): TerminalOutputRange {
+  return { ptyID, cursor: event.cursor, from: event.from, truncated: event.truncated }
+}
+
+export async function resolveTerminalIntent(intent: TerminalIntent, directory: string, authority: ApiAuthority) {
+  if (intent.kind === "create") return intent
+  const ptyID = intent.kind === "attach" ? intent.ptyID : intent.launch.ptyID
+  const result = await lookupTerminalSession(directory, ptyID, authority)
+  return { ...result, ptyID }
+}
+
 export interface TerminalTabRuntimeState {
-  status: "starting" | "running" | "disconnected" | "exited" | "error"
+  outputRange?: TerminalOutputRange
+  status: "starting" | "running" | "disconnected" | "missing" | "exited" | "error"
   directory?: string
   authority?: ApiAuthority
   title?: string

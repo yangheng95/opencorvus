@@ -1,16 +1,19 @@
 import { Feedback } from "../ui/Feedback"
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
-import { patchGlobalConfig } from "../../services/config"
+import { readGlobalConfig, saveGlobalGuard, type GuardEdit } from "../../services/config"
+import { fileWorkbenchRevision } from "../../services/file-workbench"
 import { loadConfigInfo } from "../../services/config-load"
 import { appStore } from "../../store/app"
 import { activeProjectDirectory } from "../../services/project-directory"
 import {
+  activeProjectMemoryDocument,
   addGlobalUserMemoryNote,
   captureProjectOrganization,
   deleteGlobalUserMemoryNote,
   deleteProjectRollout,
   fetchGlobalUserMemory,
+  hasWorkspaceMemory,
   latestGlobalMemory,
   rolloutScope,
   listProjectRollouts,
@@ -28,7 +31,7 @@ import { loadWorkLedger, type WorkLedgerCursor } from "../../services/work-ledge
 import { subscribeWorkLedgerChanges } from "../../services/sse"
 import { matchesSearchTerms } from "../../services/text-search"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
-import { normalizeHabitGuardConfig, type HabitGuardConfig, type HabitGuardMode } from "../../utils/habit-guard"
+import { habitGuardReadiness, normalizeHabitGuardConfig, type HabitGuardMode } from "../../utils/habit-guard"
 import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../../utils/project-directory"
 import { localeTag, t } from "../../utils/i18n"
 import { MemoryPanel } from "../MemoryPanel"
@@ -151,11 +154,68 @@ export function MemoryContextPanel() {
     return state.status === "error" || state.status === "retrying" ? state : undefined
   })
 
-  const guard = createMemo(() => normalizeHabitGuardConfig(appStore.config?.habit_guard))
-  const hasHabits = () => Boolean(globalValue()?.content?.trim() || globalValue()?.notes?.length)
+  const [globalGuard, setGlobalGuard] = createSignal<ReturnType<typeof normalizeHabitGuardConfig>>()
+  const guard = () => globalGuard()!
+  const effective = createMemo(() => normalizeHabitGuardConfig(appStore.config?.habit_guard))
+  const overridden = () => activeProjectDirectory() && appStore.config && globalGuard() &&
+    (effective().mode !== guard().mode || effective().max_interceptions !== guard().max_interceptions || effective().model !== guard().model)
+  const [workspaceMemory, setWorkspaceMemory] = createSignal<boolean>()
+  const [sourceFailure, setSourceFailure] = createSignal<unknown>()
+  const [guardRefresh, retryGuard] = createSignal(0)
   const [savingGuard, setSavingGuard] = createSignal(false)
-  const [guardError, setGuardError] = createSignal<{ saved: boolean; message: string }>()
-  const guardDisabled = () => !appStore.connected || !appStore.config || savingGuard()
+  const [guardError, setGuardError] = createSignal<{ kind: "committed" | "unconfirmed" | "rejected" | "read"; cause: unknown }>()
+  const guardDisabled = () => !appStore.connected || !globalGuard() || savingGuard()
+  const readiness = createMemo(() => {
+    if (!appStore.config) return
+    const mode = effective().mode
+    const memory = appStore.config.experimental?.memory
+    const doc = globalValue()
+    const workspace = workspaceMemory()
+    const project = activeProjectMemoryDocument()
+    if (mode !== "off" && memory?.enabled !== false && memory?.auto_inject !== false &&
+        (!doc || workspace === undefined || (activeProjectDirectory() && !project))) return
+    return habitGuardReadiness({
+      mode, memory, workspace: Boolean(workspace), project: Boolean(project?.content.trim()),
+      global: Boolean(doc?.content.trim() || doc?.notes.some(note => note.content.trim())),
+    })
+  })
+  createEffect(() => {
+    guardRefresh()
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    setGlobalGuard(undefined)
+    setGuardError(undefined)
+    if (!appStore.connected) return
+    const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
+    void readGlobalConfig(authority, controller.signal).then(config => {
+      if (owns()) setGlobalGuard(normalizeHabitGuardConfig(config.habit_guard))
+    }, cause => {
+      if (owns()) setGuardError({ kind: "read", cause })
+    })
+  })
+  createEffect(() => {
+    guardRefresh()
+    fileWorkbenchRevision()
+    const authority = captureApiAuthority()
+    const directory = activeProjectDirectory()
+    const controller = new AbortController()
+    const signal = controller.signal
+    onCleanup(() => controller.abort())
+    setSourceFailure(undefined)
+    setWorkspaceMemory(undefined)
+    if (!appStore.connected) return
+    if (!directory) return void setWorkspaceMemory(false)
+    const owns = () => !signal.aborted && isApiAuthorityCurrent(authority) && directory === activeProjectDirectory()
+    void Promise.all([
+      untrack(activeProjectMemoryDocument) ?? refreshProjectMemory({ authority, directory, signal }),
+      hasWorkspaceMemory(directory, authority, signal),
+    ]).then(([, workspace]) => {
+      if (owns()) setWorkspaceMemory(workspace)
+    }, cause => {
+      if (owns()) setSourceFailure(cause)
+    })
+  })
   const guardModes = (["intercept", "advisory", "off"] as const).map((value) => ({
     value,
     get label() { return t(`habit_guard.settings.mode.${value}`) },
@@ -167,24 +227,27 @@ export function MemoryContextPanel() {
     get disabled() { return guardDisabled() },
   }))
 
-  async function changeGuard(change: Pick<HabitGuardConfig, "mode" | "max_interceptions">) {
+  async function changeGuard(change: GuardEdit) {
     if (guardDisabled()) return
     const authority = captureApiAuthority()
-    const nextConfig = { ...guard(), ...change }
-    let saved = false
     setGuardError(undefined)
     setSavingGuard(true)
     try {
-      await patchGlobalConfig({ habit_guard: nextConfig }, { authority })
-      saved = true
-      // Global receipts cannot replace the active project's merged configuration.
-      if (isApiAuthorityCurrent(authority) && activeProjectDirectory()) {
+      const result = await saveGlobalGuard(change, authority)
+      if (!isApiAuthorityCurrent(authority)) return
+      if (result.kind !== "committed") {
+        setGuardError({ kind: result.kind, cause: result.error })
+        return
+      }
+      setGlobalGuard(normalizeHabitGuardConfig(result.config.habit_guard))
+      if (result.error) setGuardError({ kind: "committed", cause: result.error })
+      if (activeProjectDirectory()) {
         const issues = await loadConfigInfo(undefined, { authority })
-        const failure = issues.find((issue) => issue.resource === "config")
+        const failure = issues.find(issue => issue.resource === "config")
         if (failure) throw failure.cause
       }
-    } catch (error) {
-      if (isApiAuthorityCurrent(authority)) setGuardError({ saved, message: formatErrorSummary(error) })
+    } catch (cause) {
+      if (isApiAuthorityCurrent(authority)) setGuardError({ kind: "committed", cause })
     } finally {
       if (isApiAuthorityCurrent(authority)) setSavingGuard(false)
     }
@@ -885,52 +948,69 @@ export function MemoryContextPanel() {
         aria-label={t("habit_guard.settings.title")}
         aria-busy={savingGuard()}
       >
-        <SettingsRow
-          title={t("habit_guard.settings.mode")}
-          desc={t(`habit_guard.settings.hint.${guard().mode}`)}
-          align="center"
-          actions={
-            <div data-ui="habit-guard-mode">
-              <SegmentedControl<HabitGuardMode>
-                size="sm"
-                ariaLabel={t("habit_guard.settings.mode")}
-                value={guard().mode}
-                options={guardModes}
-                onChange={(mode) => void changeGuard({ mode })}
-              />
-            </div>
-          }
-        />
-        <Show when={guard().mode === "intercept"}>
+        <Show when={globalGuard()}>
           <SettingsRow
-            title={t("habit_guard.settings.limit")}
-            desc={t("habit_guard.settings.limit_hint")}
+            title={t("habit_guard.settings.mode")}
+            desc={t(`habit_guard.settings.hint.${guard().mode}`)}
             align="center"
             actions={
-              <div data-ui="habit-guard-max">
-                <SegmentedControl
+              <div data-ui="habit-guard-mode">
+                <SegmentedControl<HabitGuardMode>
                   size="sm"
-                  ariaLabel={t("habit_guard.settings.limit")}
-                  value={String(guard().max_interceptions)}
-                  options={guardLimits}
-                  onChange={(value) => void changeGuard({ max_interceptions: Number(value) })}
+                  ariaLabel={t("habit_guard.settings.mode")}
+                  value={guard().mode}
+                  options={guardModes}
+                  onChange={(mode) => void changeGuard({ mode })}
                 />
               </div>
             }
           />
+          <Show when={guard().mode === "intercept"}>
+            <SettingsRow
+              title={t("habit_guard.settings.limit")}
+              desc={t("habit_guard.settings.limit_hint")}
+              align="center"
+              actions={
+                <div data-ui="habit-guard-max">
+                  <SegmentedControl
+                    size="sm"
+                    ariaLabel={t("habit_guard.settings.limit")}
+                    value={String(guard().max_interceptions)}
+                    options={guardLimits}
+                    onChange={(value) => void changeGuard({ max_interceptions: Number(value) })}
+                  />
+                </div>
+              }
+            />
+          </Show>
+          <Show when={overridden()}>
+            <SettingsRow title={t("habit_guard.settings.effective")} desc={t("habit_guard.settings.policy", {
+              mode: t(`habit_guard.settings.mode.${effective().mode}`),
+              limit: effective().max_interceptions,
+              model: effective().model ?? t("habit_guard.settings.default_model"),
+            })} />
+          </Show>
         </Show>
-        <Show when={savingGuard() || (appStore.config && globalValue() && guard().mode !== "off")}>
+        <Show when={savingGuard() || readiness()}>
           <div class="habit-guard-settings__status" role="status">
-            <Icon name={savingGuard() ? "loading" : hasHabits() ? "status-completed" : "info-circle"} size="compact" />
-            {savingGuard() ? t("common.saving") : t(hasHabits() ? "habit_guard.settings.active" : "habit_guard.settings.empty")}
+            <Icon name={savingGuard() ? "loading" : readiness() === "active" ? "status-completed" : "info-circle"} size="compact" />
+            {savingGuard() ? t("common.saving") : t(`habit_guard.settings.${readiness()}`)}
           </div>
         </Show>
         <Show when={guardError()}>
           {(failure) => (
-            <Feedback tone="error">
-              {t(failure().saved ? "habit_guard.settings.refresh_failed" : "settings.save_failed", { error: failure().message })}
+            <Feedback tone={failure().kind === "committed" ? "warning" : "error"}>
+              {t(({ committed: "habit_guard.settings.refresh_failed", rejected: "settings.save_failed",
+                unconfirmed: "habit_guard.settings.unconfirmed", read: "habit_guard.settings.read_failed" })[failure().kind],
+                { error: formatErrorSummary(failure().cause) })}
             </Feedback>
           )}
+        </Show>
+        <Show when={sourceFailure()}>
+          <Feedback tone="error">{t("habit_guard.settings.read_failed", { error: formatErrorSummary(sourceFailure()) })}</Feedback>
+        </Show>
+        <Show when={sourceFailure() || guardError()}>
+          <Button variant="outline" tone="neutral" size="sm" disabled={savingGuard()} onClick={() => retryGuard(n => n + 1)}>{t("common.retry")}</Button>
         </Show>
       </SettingsGroup>
 

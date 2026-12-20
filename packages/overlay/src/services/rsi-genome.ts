@@ -62,8 +62,8 @@ export function fetchRsiEvents(authority: ApiAuthority, after?: number, recover 
   if (recover) query.set("recover", "true")
   return apiJson<RsiEventPage>("global/rsi/events?" + query, { authority })
 }
-export function fetchRsiOperation(id: string, authority: ApiAuthority) {
-  return apiJson<GlobalRsiOperationResponse>("global/rsi/operations/" + encodeURIComponent(id), { authority })
+export function fetchRsiOperation(id: string, authority: ApiAuthority, signal?: AbortSignal) {
+  return apiJson<GlobalRsiOperationResponse>("global/rsi/operations/" + encodeURIComponent(id), { authority, signal })
 }
 
 interface RsiQuery {

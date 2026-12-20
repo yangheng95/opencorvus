@@ -16,7 +16,6 @@ import {
   scheduleCardTreeDisplayAggregates,
   messages,
   pendingPartFirstMessages,
-  projection,
   sessions,
   upsertPart,
   removeIndexedParts,

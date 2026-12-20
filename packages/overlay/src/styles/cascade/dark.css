@@ -9,22 +9,22 @@
    ───────────────────────────────────────────────────────────── */
 
 :root[data-theme="dark"] {
-  --workspace-glass-bg: #0c0c0d;
+  --workspace-glass-bg: var(--palette-dark-chrome);
   color-scheme: dark;
-  --text-on-accent: #0c0c0d;
-  --text-on-strong: #0c0c0d;
+  --text-on-accent: var(--palette-dark-chrome);
+  --text-on-strong: var(--palette-dark-chrome);
   --text-on-danger: #ffffff;
-  --bg: #0c0c0d;
-  --surface: #19191c;
-  --surface-hover: #27272c;
+  --bg: var(--palette-dark-chrome);
+  --surface: var(--palette-dark-surface);
+  --surface-hover: var(--palette-dark-hover);
   --surface-inset: #1e1e22;
   --surface-strong: #1f1f23;
   --surface-satin: var(--surface);
   --surface-pill-active: color-mix(in srgb, var(--text-strong) 10%, transparent);
-  --rail-surface: #0c0c0d;
-  --chat-canvas: #131315;
+  --rail-surface: var(--palette-dark-chrome);
+  --chat-canvas: var(--palette-dark-canvas);
   --body-bg: var(--bg);
-  --chrome: #0c0c0d;
+  --chrome: var(--palette-dark-chrome);
   --border: rgb(255 255 255 / 0.07);
   --border-hover: rgb(255 255 255 / 0.18);
   --border-strong: rgb(255 255 255 / 0.125);
@@ -32,14 +32,14 @@
   --ui-focused-popup-shadow: var(--shadow-lg);
   --ui-focused-popup-scrim: rgb(0 0 0 / 0.62);
   --text: #dedee2;
-  --text-strong: #f4f4f5;
+  --text-strong: var(--palette-dark-accent);
   --text-soft: #a1a1aa;
   --text-muted: #7b7b85;
-  --accent: #f4f4f5;
+  --accent: var(--palette-dark-accent);
   --accent-dim: rgb(244 244 245 / 0.1);
   --accent-hover: #ffffff;
-  --accent-start: #f4f4f5;
-  --accent-end: #f4f4f5;
+  --accent-start: var(--palette-dark-accent);
+  --accent-end: var(--palette-dark-accent);
   --accent-ring: rgb(244 244 245 / 0.24);
   --info: #60a5fa;
   --info-dim: rgb(96 165 250 / 0.12);

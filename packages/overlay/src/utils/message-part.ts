@@ -1,3 +1,4 @@
+import { extractAssistantHabitGuardReview, extractUserHabitGuardReview } from "./habit-guard"
 import {
   decodeProviderStreamError,
   isConversationDisplayMessagePartType,
@@ -110,9 +111,15 @@ export function structuredResponseDisplayKey(messageID: string): string {
   return JSON.stringify(["structured-response", messageID])
 }
 
+export function hasHabitGuardReview(info: unknown): boolean {
+  return !!info && typeof info === "object" &&
+    Boolean(extractAssistantHabitGuardReview(info) || extractUserHabitGuardReview(info))
+}
+
 export function conversationMessageHasDisplayContent(message: { info?: unknown; parts?: unknown } | null | undefined): boolean {
   return Boolean(
-    assistantMessageFailure(message?.info) ||
+    hasHabitGuardReview(message?.info) ||
+      assistantMessageFailure(message?.info) ||
       assistantStructuredResponseText(message?.info) !== undefined ||
       (Array.isArray(message?.parts) && message.parts.some(messagePartHasDisplayContent)),
   )

@@ -1,6 +1,6 @@
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
-import { setRsiDockProjection } from "../src/store/rsi-dock"
+import { setRsiOverviewState } from "../src/store/rsi-dock"
 import {
   syncLiveProactiveOverview, rsiDockLiveStatus, liveProactiveOpportunities, dismissProactiveOpportunity,
 } from "../src/services/rsi-proactive-bubbles"
@@ -353,7 +353,7 @@ describe("rsi-presentation", () => {
       publish("gateway-1")
       expect(rsiDockLiveStatus().activeOpportunityCount).toBe(1)
     } finally {
-      setRsiDockProjection(undefined)
+      setRsiOverviewState({ status: "retired" })
       setSettingsStore("directory", original)
     }
   })

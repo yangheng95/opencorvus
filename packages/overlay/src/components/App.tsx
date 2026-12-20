@@ -61,7 +61,6 @@ import { cardTreeStore } from "../store/card-tree"
 import { dialogStore } from "../store/dialog"
 import { rightDockExpanded } from "../store/right-dock"
 import { rsiDockExpanded } from "../store/rsi-dock"
-import { openConfigDialog } from "../services/config-dialog-control"
 import { prewarmCommandMenuSurface } from "../services/command-menu-surface"
 import type { AutomationRunSession } from "../services/automations"
 import {

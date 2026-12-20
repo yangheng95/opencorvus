@@ -121,13 +121,13 @@ export function GenomeView(input: { model: GenomeModel }) {
         </div>
       </div>
 
-      <Show when={overviewState().status === "loading"}>
+      <Show when={overviewState().status === "refreshing" || overviewState().status === "retired"}>
         <SettingsSurface>
           <Feedback>{t("rsi.loading")}</Feedback>
         </SettingsSurface>
       </Show>
 
-      <Show when={overviewState().status === "error" ? (overviewState() as { status: "error"; error: unknown }) : null}>
+      <Show when={overviewState().status === "failed" ? (overviewState() as { status: "failed"; error: unknown; stale?: unknown }) : null}>
         {(failed) => (
           <SettingsSurface>
             <Feedback
@@ -139,7 +139,7 @@ export function GenomeView(input: { model: GenomeModel }) {
                 </Button>
               }
             >
-              {t("rsi.load_failed")}
+              {t(failed().stale ? "rsi.overview_stale" : "rsi.load_failed")}
             </Feedback>
           </SettingsSurface>
         )}

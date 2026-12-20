@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import { mcpActionLabels } from "../src/components/settings/skill-market/presentation"
 import * as path from "node:path"
 import { getNodeValue, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser"
 
@@ -104,11 +105,24 @@ export function assertLocaleCatalogParity(
   }
 }
 
+export function assertTranslationDomain(
+  locale: string, catalog: Record<string, unknown>, keys: readonly string[], parameters: string[],
+): void {
+  for (const key of keys) {
+    const template = catalog[key]
+    if (typeof template !== "string" || placeholders(template).join(",") !== parameters.toSorted().join(",")) {
+      throw new LocaleCatalogMismatchError(`Locale ${locale} requires ${key} with parameters [${parameters.join(", ")}].`)
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const catalogs = await Promise.all(
     locales.map(async (locale) => {
       const file = path.join(i18nDirectory, `${locale}.json`)
       const value = readLocaleCatalog(locale, await Bun.file(file).text())
+      assertTranslationDomain(locale, value, Object.keys(mcpActionLabels), [])
+      assertTranslationDomain(locale, value, Object.values(mcpActionLabels), ["name"])
       return { locale, value }
     }),
   )

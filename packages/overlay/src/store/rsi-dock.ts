@@ -1,5 +1,5 @@
 import { batch, createSignal } from "solid-js"
-import type { RsiScope } from "../services/rsi-genome"
+import type { RsiScope, RsiOverviewResponse } from "../services/rsi-genome"
 
 export type RsiProactiveScenarioId =
   | "crystallize_skill"
@@ -34,6 +34,7 @@ export type RsiDockSubTab =
 
 export interface RsiDockNavigationRequest {
   nonce: number
+  projectID?: string | null
   scope?: "global" | "project"
   projectDirectory?: string
   subTab?: RsiDockSubTab
@@ -41,6 +42,9 @@ export interface RsiDockNavigationRequest {
 }
 
 export interface RsiDockLiveStatus {
+  freshness?: "ready" | "refreshing" | "failed" | "retired"
+  stale?: boolean
+  error?: unknown
   scope?: "global" | "project"
   reason?: string
   hasRunningOperation: boolean
@@ -63,11 +67,23 @@ export interface RsiDockProjection {
   gatewayInstanceID: string
   directoryKey: string
   scopeKey: string
+  data: RsiOverviewResponse
   status: Omit<RsiDockLiveStatus, "activeOpportunityCount">
   opportunities: RsiProactiveOpportunity[]
 }
 
-export const [rsiDockProjection, setRsiDockProjection] = createSignal<RsiDockProjection>()
+export type RsiOverviewState =
+  | { status: "retired" }
+  | { status: "refreshing"; owner: string; stale?: RsiDockProjection }
+  | { status: "failed"; owner: string; error: unknown; stale?: RsiDockProjection }
+  | { status: "ready"; owner: string; projection: RsiDockProjection }
+
+export const [rsiOverviewState, setRsiOverviewState] = createSignal<RsiOverviewState>({ status: "retired" })
+export const [rsiDockScope, setRsiDockScope] = createSignal<RsiScope>("global")
+export const [rsiOverviewRevision, setRsiOverviewRevision] = createSignal(0)
+export function refreshRsiOverview() {
+  setRsiOverviewRevision(n => n + 1)
+}
 
 let navigationNonce = 0
 
@@ -89,7 +105,6 @@ export function clampRsiDockWidth(width: number, scale = 1): number {
 
 export function setRsiDockOpenState(open: boolean): void {
   batch(() => {
-    if (rsiDockOpen() !== open) setRsiDockProjection(undefined)
     setRsiDockOpenSignal(open)
     if (!open) setRsiDockExpandedSignal(false)
   })
@@ -109,6 +124,7 @@ export function setRsiDockWidth(width: number): void {
 
 export function setRsiDockNavigation(request: Omit<RsiDockNavigationRequest, "nonce">): void {
   navigationNonce += 1
+  if (request.scope) setRsiDockScope(request.scope)
   setRsiDockNavigationSignal({ ...request, nonce: navigationNonce })
 }
 

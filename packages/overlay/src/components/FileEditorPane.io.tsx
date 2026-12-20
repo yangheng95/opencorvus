@@ -56,12 +56,12 @@ export async function writeFileContent(
   authority: ApiAuthority,
 ): Promise<FileContent> {
   if (target.sourceAbsolutePath) throw new Error("Absolute source files are read-only")
-  return (await apiJson(projectScopedPath("file/content", target.directory), {
+  return apiJson<FileContent>(projectScopedPath("file/content", target.directory), {
     authority,
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: target.path, content, expectedRevision }),
-  })) as FileContent
+  })
 }
 
 export function canEdit(content: FileContent | null | undefined): boolean {

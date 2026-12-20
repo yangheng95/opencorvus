@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { reconcile } from "solid-js/store"
+import { useDraftRecord } from "./fixtures/draft-record"
+import { describe, expect, test } from "bun:test"
 import {
   composerDraftKey,
   composerDraftStore,
@@ -15,14 +15,14 @@ import {
   otherLauncherDrafts,
   parseComposerDraftRecords,
   pruneComposerDraftRecords,
-  setComposerDraftStore,
   setComposerDraft,
   sameComposerDraftRevision,
   takeLauncherDraft,
   workspaceComposerDraftKey,
 } from "../src/services/composer-draft"
 
-afterEach(() => setComposerDraftStore("drafts", reconcile({})))
+const seedDrafts = useDraftRecord()
+
 
 describe("composer draft records", () => {
   test("Windows launcher drafts use the same project key for equivalent directory spellings", () => {
@@ -137,18 +137,18 @@ describe("composer draft records", () => {
   })
 
   test("matches independent snapshots of the same complete author revision", () => {
-    setComposerDraftStore("drafts", reconcile({ source: {
+    seedDrafts({ source: {
       text: "author question", updated: 100,
       quotation: { text: "exact reference", sessionID: "ses_source", messageID: "msg_source" },
       submission: { messageID: "msg_request", text: "submitted question" },
-    } }))
+    } })
     const first = captureComposerDraftRevision("source")!
     const second = captureComposerDraftRevision("source")!
     expect(sameComposerDraftRevision(first, second)).toBe(true)
   })
 
   test("confirmed handoff retains the target question and consumes its unchanged source command", async () => {
-    setComposerDraftStore("drafts", reconcile({ source: { text: "/side author question", updated: 100 } }))
+    seedDrafts({ source: { text: "/side author question", updated: 100 } })
     const source = captureComposerDraftRevision("source")!
     setComposerDraft("side", "author question")
     expect(await clearComposerDraftRevision(source)).toBe(true)
@@ -156,7 +156,7 @@ describe("composer draft records", () => {
   })
 
   test("confirmed handoff retains both the original target question and newer source input", async () => {
-    setComposerDraftStore("drafts", reconcile({ source: { text: "/side original question", updated: 100 } }))
+    seedDrafts({ source: { text: "/side original question", updated: 100 } })
     const source = captureComposerDraftRevision("source")!
     setComposerDraft("source", "new independent input")
     setComposerDraft("side", "original question")
@@ -165,16 +165,16 @@ describe("composer draft records", () => {
   })
 
   test("consumes the acknowledged revision while retaining independent input", async () => {
-    setComposerDraftStore("drafts", reconcile({ current: { text: "accepted input", updated: 100 }, other: { text: "later work", updated: 200 } }))
+    seedDrafts({ current: { text: "accepted input", updated: 100 }, other: { text: "later work", updated: 200 } })
     const revision = captureComposerDraftRevision("current")!
     expect(await clearComposerDraftRevision(revision)).toBe(true)
     expect(composerDraftStore.drafts).toEqual({ other: { text: "later work", updated: 200 } })
   })
 
   test("a late receipt preserves the current authored revision", async () => {
-    setComposerDraftStore("drafts", reconcile({ current: { text: "first input", updated: 100 } }))
+    seedDrafts({ current: { text: "first input", updated: 100 } })
     const revision = captureComposerDraftRevision("current")!
-    setComposerDraftStore("drafts", "current", { text: "new input", updated: 200 })
+    seedDrafts({ current: { text: "new input", updated: 200 } })
     await clearComposerDraftRevision(revision)
     expect(composerDraftStore.drafts.current).toEqual({ text: "new input", updated: 200 })
   })
@@ -182,22 +182,22 @@ describe("composer draft records", () => {
   test("a late receipt preserves an independently changed quotation", async () => {
     const first = { text: "first quote", sessionID: "ses_a", messageID: "msg_a" }
     const next = { text: "new quote", sessionID: "ses_b", messageID: "msg_b" }
-    setComposerDraftStore("drafts", reconcile({ current: { text: "input", quotation: first, updated: 100 } }))
+    seedDrafts({ current: { text: "input", quotation: first, updated: 100 } })
     const revision = captureComposerDraftRevision("current")!
-    setComposerDraftStore("drafts", "current", "quotation", next)
+    seedDrafts({ current: { text: "input", updated: 100, quotation: next } })
     await clearComposerDraftRevision(revision)
     expect(composerDraftStore.drafts.current).toEqual({ text: "input", quotation: next, updated: 100 })
   })
 
   test("confirmed cancellation retires only the matching identity and preserves author content", () => {
     const quotation = { text: "source", sessionID: "ses_a", messageID: "msg_a" }
-    setComposerDraftStore("drafts", reconcile({ current: { text: "author prose", quotation, submission: { messageID: "msg_pending", text: "request identity" }, updated: 100 } }))
+    seedDrafts({ current: { text: "author prose", quotation, submission: { messageID: "msg_pending", text: "request identity" }, updated: 100 } })
     forgetComposerSubmission("current", "msg_pending")
     expect(composerDraftStore.drafts.current).toEqual({ text: "author prose", quotation, updated: expect.any(Number) })
   })
 
   test("request identity survives serialization with author prose in its original field", async () => {
-    setComposerDraftStore("drafts", reconcile({ current: { text: "author prose", updated: 100 } }))
+    seedDrafts({ current: { text: "author prose", updated: 100 } })
     const content = JSON.stringify({ parts: [{ type: "text", text: "author prose" }], model: { providerID: "openai", modelID: "gpt-6.1-sol" } })
     const submission = await composerSubmission("current", content)
     expect(await composerSubmission("current", content)).toEqual(submission)
@@ -263,9 +263,7 @@ describe("composer draft records", () => {
     const target = workspaceComposerDraftKey("", "", "D:/allocated-project")
     const quotation = { text: "source material", sessionID: "ses_source", messageID: "msg_source" }
     const other = { text: "independent task input", updated: 90 }
-    setComposerDraftStore(
-      "drafts",
-      reconcile({
+    seedDrafts({
         [source]: {
           text: "latest recorded input",
           quotation,
@@ -273,8 +271,7 @@ describe("composer draft records", () => {
           updated: 100,
         },
         other,
-      }),
-    )
+    })
 
     moveComposerDraft(` ${source} `, ` ${target} `)
 
@@ -287,7 +284,7 @@ describe("composer draft records", () => {
   test("transfers allocated project input to the new session scope", () => {
     const source = workspaceComposerDraftKey("", "", "D:/allocated-project")
     const target = workspaceComposerDraftKey("", "ses_created", "")
-    setComposerDraftStore("drafts", reconcile({ [source]: { text: "session input", updated: 100 } }))
+    seedDrafts({ [source]: { text: "session input", updated: 100 } })
 
     moveComposerDraft(source, target)
 
@@ -298,7 +295,7 @@ describe("composer draft records", () => {
 
   test("transfers quotation-only records to the admitted scope", () => {
     const quotation = { text: "selected material", sessionID: "ses_source", messageID: "msg_source" }
-    setComposerDraftStore("drafts", reconcile({ source: { text: "", quotation, updated: 100 } }))
+    seedDrafts({ source: { text: "", quotation, updated: 100 } })
 
     moveComposerDraft("source", "target")
 
@@ -310,7 +307,7 @@ describe("composer draft records", () => {
   test("retains independently authored source and destination records", () => {
     const source = { text: "launcher input", updated: 100 }
     const target = { text: "project input", updated: 200 }
-    setComposerDraftStore("drafts", reconcile({ source, target }))
+    seedDrafts({ source, target })
 
     moveComposerDraft("source", "target")
 

@@ -508,8 +508,7 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
  * refresh sidebar freshness. Full messages arrive on the per-task stream.
  */
 export function handleTaskListNotification(
-  event: any,
-  options: { directory?: string },
+  event: { type: string; taskID: string; sequence: number; source?: string },
   recovery: SelectedTaskRecoveryScheduler,
 ): void {
   const type = normalizedEventType(event)

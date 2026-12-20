@@ -1275,7 +1275,7 @@ export function createProjectRuntimeStatusPanelController(props: ProjectRuntimeS
   }
 
   createEffect(() => {
-    const connected = appStore.connected
+    void appStore.connected
     captureApiAuthority()
     boardStore.selectEpoch
     dir()

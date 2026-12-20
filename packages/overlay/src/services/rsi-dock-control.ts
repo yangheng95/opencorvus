@@ -1,3 +1,8 @@
+import { captureApiAuthority, assertApiAuthorityCurrent } from "./api"
+import { workLedgerProjects } from "./work-ledger"
+import { setDirectory } from "./workspace"
+import { activeProjectDirectory } from "./project-directory"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { batch } from "solid-js"
 import { dialogStore } from "../store/dialog"
 import { setRightDockVisible } from "../store/right-dock"
@@ -14,15 +19,38 @@ import { closeConfigDialog } from "./config-dialog-control"
 
 export interface OpenRsiDockOptions {
   scope?: "global" | "project"
+  projectID?: string | null
   projectDirectory?: string
   subTab?: RsiDockSubTab
   assetPath?: string
 }
 
+export class RsiProjectUnavailable extends Error {
+  override readonly name = "RsiProjectUnavailable"
+}
+
+export function rsiProjectDirectory(projectID: string | null | undefined, projects = workLedgerProjects()) {
+  const directory = projects.find(row => row.id === projectID)?.directory.trim()
+  if (!projectID || !directory) throw new RsiProjectUnavailable(projectID ?? "")
+  return directory
+}
+
 export async function openRsiDock(options?: OpenRsiDockOptions): Promise<void> {
+  const authority = captureApiAuthority()
+  if (options?.scope === "project" && options.projectID !== undefined) {
+    const directory = rsiProjectDirectory(options.projectID)
+    if (projectDirectoryKey(directory) !== projectDirectoryKey(activeProjectDirectory())) {
+      await setDirectory(directory, { authority })
+    }
+    options = { ...options, projectDirectory: directory }
+  }
   if (dialogStore.config.open) {
     await closeConfigDialog()
   }
+  assertApiAuthorityCurrent(authority)
+  if (options?.scope === "project" && options.projectID !== undefined &&
+      projectDirectoryKey(activeProjectDirectory()) !== projectDirectoryKey(options.projectDirectory!))
+    throw new RsiProjectUnavailable(options.projectID ?? "")
   batch(() => {
     setRightDockVisible(false)
     if (options && (options.scope || options.projectDirectory || options.subTab || options.assetPath)) {

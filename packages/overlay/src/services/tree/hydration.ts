@@ -150,8 +150,7 @@ export function prepareConversationView(view: any, transcript: any[]): PreparedC
       parentMessageID: String(info.parentID || ""),
       serverTimeConfirmed: true,
       contextKind: messageContextKind(origin, info.extra),
-      // The server's view can omit a review-only message with no displayable parts.
-      metadataOnly: qualification.habitGuard === undefined,
+      metadataOnly: true,
       settlement: assistantMessageSettlement(info),
     }
     replaceActualPartFacts(metadata, payload.parts)

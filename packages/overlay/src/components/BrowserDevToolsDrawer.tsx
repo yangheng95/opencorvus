@@ -1,3 +1,4 @@
+import { browserDevToolsHeight } from "../utils/layout-tokens"
 import { batch, createEffect, createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, untrack } from "solid-js"
 import {
   clearBrowserDevTools, getBrowserDevTools, inspectBrowserElement, type BrowserDevToolsSnapshot,
@@ -30,7 +31,8 @@ export function createBrowserDevTools(input: {
 }) {
   const [open, setOpen] = createSignal(false)
   const [tab, setTab] = createSignal<Tab>("console")
-  const [height, setHeight] = createSignal(272)
+  const bounds = browserDevToolsHeight()
+  const [height, setHeight] = createSignal(bounds.clamp(272))
   const [snapshot, setSnapshot] = createSignal<BrowserDevToolsSnapshot>()
   const [inspectMode, setInspectMode] = createSignal(false)
   const [element, setElement] = createSignal<BrowserInspectedElement>()
@@ -177,7 +179,7 @@ export function createBrowserDevTools(input: {
 
   return {
     open, toggle, tab, select, scope, snapshot, issues, element, miss, inspectMode, inspect, sync, clear, evaluate,
-    evaluations, evaluating, height, resize: (next: number) => setHeight(Math.min(440, Math.max(160, next))),
+    evaluations, evaluating, height, bounds, resize: (next: number) => setHeight(bounds.clamp(next)),
     error: () => error() || readError(),
     togglePicker: () => setInspectMode(!inspectMode()),
     send: (text: string) => setError(sendContextToChat(text) ? "" : t("browser_preview.live.chat_unavailable")),
@@ -389,7 +391,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
   return <section class="browser-devtools" data-ui="browser-devtools-drawer" aria-label={t("browser_devtools.title")}
     style={{ height: `${tools.height()}px` }}>
     <div class="bd-handle" role="separator" tabIndex={0} aria-label={t("browser_devtools.resize")} aria-orientation="horizontal"
-      aria-valuemin={160} aria-valuemax={440} aria-valuenow={tools.height()}
+      aria-valuemin={tools.bounds.min} aria-valuemax={tools.bounds.max} aria-valuenow={tools.height()}
       onPointerDown={(event) => {
         start = tools.height() + event.clientY
         event.currentTarget.setPointerCapture(event.pointerId)

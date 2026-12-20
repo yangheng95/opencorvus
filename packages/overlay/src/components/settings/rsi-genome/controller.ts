@@ -1,11 +1,12 @@
+import { projectDirectoryKey } from "../../../utils/project-directory"
 import { createRevision } from "../../../utils/operation-revision"
 import { createStore } from "solid-js/store"
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import { activeProjectDirectory } from "../../../services/project-directory"
 import { openRsiGatewayConversation } from "../../../services/rsi-gateway-conversation"
-import { liveProactiveOpportunities, syncLiveProactiveOverview } from "../../../services/rsi-proactive-bubbles"
-import { rsiDockNavigation, setRsiDockProjection, rsiDockOpen } from "../../../store/rsi-dock"
+import { liveProactiveOpportunities } from "../../../services/rsi-proactive-bubbles"
+import { rsiDockNavigation, rsiDockOpen } from "../../../store/rsi-dock"
 import {
   editRsiAsset,
   fetchRsiAssetContent,
@@ -45,6 +46,7 @@ export function createGenomeController() {
     busyAction,
     actionBanner,
     setActionBanner,
+    watchOperation,
     runAction,
     identity,
     setLearning,
@@ -118,9 +120,11 @@ export function createGenomeController() {
   let diffRequestSeq = 0
   let assetRequestSeq = 0
   let assetRead: AbortController | undefined
+  let diffRead: AbortController | undefined
 
   function switchScope(next: RsiScope) {
     if (next === effectiveScope()) return
+    diffRead?.abort()
     diffRequestSeq++
     assetRead?.abort()
     assetRequestSeq++
@@ -145,6 +149,7 @@ export function createGenomeController() {
   onCleanup(() => {
     assetRead?.abort()
     ++assetRequestSeq
+    diffRead?.abort()
     ++diffRequestSeq
     ++logsSequence
   })
@@ -155,6 +160,7 @@ export function createGenomeController() {
     captureApiAuthority()
     setConversations([])
     setHistoryError(false)
+    diffRead?.abort()
     ++diffRequestSeq
     ++logsSequence
     setDiffState({ status: "idle" })
@@ -250,6 +256,12 @@ export function createGenomeController() {
   }
 
   const resourceKey = createMemo(() => activePointer() && JSON.stringify([projectDirectory(), view(0)]))
+  createEffect(() => {
+    resourceKey()
+    diffRead?.abort()
+    ++diffRequestSeq
+    setDiffState({ status: "idle" })
+  })
   const logWindow = createMemo(() =>
     settingsOpen() && devOpen() && logsOpen() && resourceKey()
       ? JSON.stringify([resourceKey(), logActionFilter()])
@@ -285,13 +297,15 @@ export function createGenomeController() {
   function inspectGenerationDiff(commitSha: string, baseCommitSha?: string) {
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
+    diffRead?.abort()
+    const controller = (diffRead = new AbortController())
     const request = view(++diffRequestSeq)
     batch(() => {
       setSettingsOpen(false)
       setDiffState({ status: "loading", commitSha })
     })
     queueMicrotask(() => {
-      if (refs.panelRoot.isConnected && request.requestSequence === diffRequestSeq) {
+      if (!controller.signal.aborted && refs.panelRoot?.isConnected && current(request, diffRequestSeq)) {
         refs.panelRoot.querySelector('[data-ui="rsi-diff-viewer"]')?.scrollIntoView({ block: "start" })
       }
     })
@@ -299,16 +313,17 @@ export function createGenomeController() {
       scope: activeScope,
       commitSha,
       baseCommitSha,
+      signal: controller.signal,
       projectID: request.projectID,
       authority,
     })
       .then((diff) => {
-        if (request.requestSequence !== diffRequestSeq) return
+        if (controller.signal.aborted || request.requestSequence !== diffRequestSeq) return
         if (!current(request, diffRequestSeq)) return setDiffState({ status: "idle" })
         setDiffState({ status: "ready", diff })
       })
       .catch((error) => {
-        if (request.requestSequence !== diffRequestSeq) return
+        if (controller.signal.aborted || request.requestSequence !== diffRequestSeq) return
         if (!current(request, diffRequestSeq)) return setDiffState({ status: "idle" })
         setDiffState({ status: "error", commitSha, error })
       })
@@ -319,7 +334,12 @@ export function createGenomeController() {
     untrack(() => {
       const state = assetState()
       if (state.status === "idle") return
-      if (!key) return closeEditor()
+      if (!key) {
+        assetRead?.abort()
+        ++assetRequestSeq
+        if (overviewState().status !== "failed") closeEditor()
+        return
+      }
       if (state.status === "ready" && saving()) return
       openAssetEditor(state.status === "ready" ? state.asset.path : state.path)
     })
@@ -327,7 +347,7 @@ export function createGenomeController() {
 
   function openAssetEditor(path: string) {
     assetRead?.abort()
-    assetRead = new AbortController()
+    const controller = (assetRead = new AbortController())
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
     const request = view(++assetRequestSeq)
@@ -339,10 +359,10 @@ export function createGenomeController() {
       path,
       projectID: request.projectID,
       authority,
-      signal: assetRead.signal,
+      signal: controller.signal,
     })
       .then((asset) => {
-        if (!current(request, assetRequestSeq)) return
+        if (controller.signal.aborted || !current(request, assetRequestSeq)) return
         batch(() => {
           editorView = request
           const draft = drafts.get(draftKey(request, asset.path))
@@ -361,12 +381,13 @@ export function createGenomeController() {
         })
       })
       .catch((error) => {
-        if (!current(request, assetRequestSeq)) return
+        if (controller.signal.aborted || !current(request, assetRequestSeq)) return
         setAssetState({ status: "error", path, error })
       })
   }
 
   function closeDiff() {
+    diffRead?.abort()
     ++diffRequestSeq
     setDiffState({ status: "idle" })
   }
@@ -379,6 +400,7 @@ export function createGenomeController() {
   }
 
   function acceptLatest(latest: RsiAssetContentResponse) {
+    assetRead?.abort()
     edits.advance()
     editorView = {
       ...view(++assetRequestSeq),
@@ -400,17 +422,23 @@ export function createGenomeController() {
   }
 
   async function reviewLatest(asset: RsiAssetContentResponse) {
+    if (!activePointer()) return
+    assetRead?.abort()
+    const controller = (assetRead = new AbortController())
     const request = view(++assetRequestSeq)
-    const latest = await fetchRsiAssetContent({
-      scope: asset.scope,
-      projectID: asset.projectID,
-      path: asset.path,
-      authority: { revision: request.authorityRevision },
-    })
-    if (!current(request, assetRequestSeq)) return
-    setConflict(latest)
-    setSaving()
-    refresh()
+    const owns = () => !controller.signal.aborted && current(request, assetRequestSeq)
+    try {
+      const latest = await fetchRsiAssetContent({
+        scope: asset.scope, projectID: asset.projectID, path: asset.path,
+        authority: { revision: request.authorityRevision }, signal: controller.signal,
+      })
+      if (!owns()) return
+      setConflict(latest)
+      setSaving()
+      refresh()
+    } catch (cause) {
+      if (owns()) setActionBanner({ tone: "error", titleKey: "rsi.action_failed", detail: String(cause) })
+    }
   }
 
   async function saveAsset(asset: RsiAssetContentResponse, restore: boolean) {
@@ -483,16 +511,14 @@ export function createGenomeController() {
     }
   }
 
-  createEffect(() => {
+  watchOperation(() => saving()?.operationID, op => {
     const state = assetState()
     const submission = saving()
-    const id = submission?.operationID
-    const op = readyData()?.operations.find((o) => o.operationID === id)
-    if (state.status !== "ready" || !submission || !id || !op) return
+    if (state.status !== "ready" || !submission || submission.operationID !== op.operationID) return
     if (op.state === "conflict") {
       setSaving()
       rememberDraft(state.asset)
-      void reviewLatest(state.asset).catch(() => setActionBanner({ tone: "error", titleKey: "rsi.action_failed" }))
+      void reviewLatest(state.asset)
     } else if (["activated", "staged", "promoted"].includes(op.state)) {
       if (edits.current(submission.revision)) {
         if (editorView) drafts.delete(draftKey(editorView, state.asset.path))
@@ -506,16 +532,6 @@ export function createGenomeController() {
       setSaving()
       rememberDraft(state.asset)
     }
-  })
-
-  createEffect(() => {
-    if (!rsiDockOpen()) return
-    const accepted = overviewState()
-    if (accepted.status !== "ready" || !readyData()) {
-      setRsiDockProjection(undefined)
-      return
-    }
-    syncLiveProactiveOverview(accepted.data, accepted.scope, accepted.directory, accepted.authorityRevision)
   })
 
   createEffect(() => {
@@ -547,14 +563,22 @@ export function createGenomeController() {
     const nav = rsiDockNavigation()
     if (!nav || nav.nonce === lastHandledNavNonce) return
     const currentDir = projectDirectory()
-    if (nav.scope === "project" && (!currentDir || (nav.projectDirectory && nav.projectDirectory !== currentDir)))
+    if (nav.scope === "project" && (!currentDir ||
+        (nav.projectDirectory && projectDirectoryKey(nav.projectDirectory) !== projectDirectoryKey(currentDir)))) {
+      lastHandledNavNonce = nav.nonce
+      setActionBanner({ tone: "error", titleKey: "rsi.project_unavailable", detail: nav.projectID ?? nav.projectDirectory })
       return
+    }
     if (nav.scope && nav.scope !== effectiveScope()) {
       switchScope(nav.scope)
       return
     }
     if (!activePointer()) return
     lastHandledNavNonce = nav.nonce
+    if (nav.scope === "project" && nav.projectID && activePointer()?.projectID !== nav.projectID) {
+      setActionBanner({ tone: "error", titleKey: "rsi.project_unavailable", detail: nav.projectID })
+      return
+    }
     const route = resolveDockTarget(nav.subTab, Boolean(nav.assetPath))
     batch(() => {
       setSettingsOpen(route.view === "settings")
@@ -568,7 +592,7 @@ export function createGenomeController() {
     })
     const section = route.view === "main" ? route.section : route.devTool
     queueMicrotask(() => {
-      if (!refs.panelRoot.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
+      if (!refs.panelRoot?.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
       const destination = section ? refs.panelRoot.querySelector(`#rsi-section-${section}`) : null
       const target = destination ?? refs.panelRoot
       target.scrollIntoView({ block: "start" })

@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { ApiError } from "../services/api"
-import { FileEditorAdmissionError, type FileRefreshReceipt } from "../services/file-workbench"
+import { committedFileWarning, FileEditorAdmissionError, type FileRefreshReceipt } from "../services/file-workbench"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
@@ -74,6 +74,7 @@ function feedbackTone(feedback: ExplorerFeedback): "neutral" | "error" | "warnin
   )
     return "error"
   if (
+    feedback.completed.some(committedFileWarning) ||
     feedback.failures.some((failure) => !isCancelledFailure(failure)) ||
     feedback.refresh.some((read) => read.state.status === "retired") ||
     (feedback.postOpen && feedback.postOpen.status !== "opened")
@@ -247,6 +248,11 @@ export function ExplorerActionFeedback(props: { feedback: ExplorerFeedback; data
       <Show when={props.feedback.kind === "outcome" ? props.feedback : undefined}>
         {(outcome) => (
           <>
+            <For each={outcome().completed.map(committedFileWarning)}>
+              {warning => warning && (
+                <Feedback class="file-explorer-feedback" tone="warning" details={warning.diagnostic}>{t(warning.key)}</Feedback>
+              )}
+            </For>
             <Show when={outcome().completed.length > 0 && outcome().failures.some(isCancelledFailure)}>
               <Feedback class="file-explorer-feedback" tone="neutral">
                 {t("explorer.remaining_operations_cancelled")}

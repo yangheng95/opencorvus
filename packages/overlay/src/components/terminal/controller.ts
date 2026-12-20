@@ -23,7 +23,7 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import {
   clearTerminalTabState,
   createPtySession,
-  lookupTerminalSession,
+  lookupTerminalSession, resolveTerminalIntent, terminalOutputRange, type TerminalIntent, type TerminalOutputRange,
   terminalReceipt,
   type TerminalOperation,
   loadTerminalProfiles,
@@ -213,6 +213,12 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   const [renameDraft, setRenameDraft] = createSignal("")
   const [session, setSession] = createSignal<PtySessionInfo | null>(null)
   const [status, setStatus] = createSignal<"idle" | TerminalTabRuntimeState["status"]>("idle")
+  const [outputRange, setOutputRange] = createSignal<TerminalOutputRange>()
+  const truncationNotice = () => {
+    const range = outputRange()
+    return range?.truncated ? t("terminal.truncated", range) : ""
+  }
+  const exportOutput = (text: string) => text && truncationNotice() ? [truncationNotice(), text].join("\n") : text
   const [exitCode, setExitCode] = createSignal<number | null>(null)
   const [errorDetails, setErrorDetails] = createSignal<string>("")
   const [errorKey, setErrorKey] = createSignal("")
@@ -244,8 +250,8 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       terminal?.focus()
     }
     if (status() === "running") submit(activeSessionRef)
-    else if (status() !== "starting" && status() !== "disconnected") {
-      void startSession(selectedProfileID() || undefined).then(submit)
+    else if (status() !== "starting" && status() !== "disconnected" && status() !== "missing") {
+      void retrySession().then(submit)
     }
   }
 
@@ -295,6 +301,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     const title = customTitle() || current?.title || profile?.label || t("right_dock.tool.terminal")
     setTerminalTabState(props.tabID, {
       status: nextStatus,
+      outputRange: outputRange(),
       title,
       profileID: profile?.id || selectedProfileID() || undefined,
       profileIcon: terminalProfileIconName(profile?.icon),
@@ -509,7 +516,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       title: resolvedTitle(),
       directory: currentDirectory(),
       exitCode: status() === "exited" ? exitCode() : undefined,
-      text,
+      text: exportOutput(text),
       fromSelection,
     })
     if (formatted) {
@@ -524,7 +531,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     const text = fromSelection ? selection : cleanTerminalOutputForCopy(readRecentTerminalBufferText(terminal), 80)
     if (!text) return
     const generation = sessionGeneration
-    void terminalReceipt("copy", () => copyText(text)).then((receipt) => {
+    void terminalReceipt("copy", () => copyText(exportOutput(text))).then((receipt) => {
       if (disposed || generation !== sessionGeneration) return
       publishReceipt(receipt)
       if (receipt.status === "failed") return
@@ -536,9 +543,26 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     })
   }
 
+  function retrySession() {
+    const intent: TerminalIntent = status() === "disconnected" && activeSessionRef
+      ? { kind: "reconnect", launch: activeSessionRef }
+      : pendingBinding ? { kind: "attach", ptyID: pendingBinding } : { kind: "create" }
+    return startSession(selectedProfileID() || undefined, intent)
+  }
+
+  function missingSession(ptyID: string) {
+    if (activeSessionRef) activeSessionRef.exited = true
+    pendingBinding = ptyID
+    clearPorts()
+    setStatus("missing")
+    setErrorKey("terminal.missing")
+    setErrorDetails(ptyID)
+    publishTabState("missing")
+  }
+
   async function startSession(
-    requestedProfileID?: string,
-    options?: { newSession?: boolean; reconnect?: TerminalLaunch },
+    requestedProfileID: string | undefined,
+    intent: TerminalIntent,
   ): Promise<TerminalLaunch | undefined> {
     const directory = currentDirectory()
     if (!directory) {
@@ -552,8 +576,11 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       return
     }
 
-    if (options?.newSession) pendingBinding = undefined
-    const reconnect = options?.reconnect
+    if (intent.kind === "create") {
+      pendingBinding = undefined
+      setOutputRange(undefined)
+    }
+    const reconnect = intent.kind === "reconnect" ? intent.launch : undefined
     if (
       reconnect &&
       (reconnect !== activeSessionRef ||
@@ -603,11 +630,14 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
         throw new Error(t("terminal.no_profiles"))
       }
 
-      let boundSession: PtySessionInfo | undefined
-      const lookupID = reconnect?.ptyID ?? pendingBinding
-      if (lookupID) {
-        const outcome = await lookupTerminalSession(directory, lookupID, authority)
-        if (!owns()) return
+      let boundSession: PtySessionInfo
+      const outcome = await resolveTerminalIntent(intent, directory, authority)
+      if (!owns()) return
+      if (outcome.kind !== "create") {
+        if (outcome.kind === "confirmed_missing") {
+          missingSession(outcome.ptyID)
+          return
+        }
         if (outcome.kind === "read_failed") {
           setStatus(reconnect ? "disconnected" : "error")
           setErrorKey("terminal.lookup_failed")
@@ -623,10 +653,8 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
           publishTabState("exited")
           return
         }
-        if (outcome.kind === "found") boundSession = outcome.session
-      }
-
-      if (!boundSession) {
+        boundSession = outcome.session
+      } else {
         const profileLabel = customTitle() || availableProfiles.find((p) => p.id === defaultProfileID)?.label
         boundSession = await createPtySession({
           directory,
@@ -697,6 +725,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
           setErrorKey("terminal.stream_error")
           void lookupTerminalSession(directory, sessionRef.ptyID, authority).then((result) => {
             if (!owns() || activeSessionRef !== sessionRef || sessionRef.exited) return
+            if (result.kind === "confirmed_missing") return missingSession(sessionRef.ptyID)
             if (result.kind === "exited") settleStream(undefined, "exited")
             if (result.kind === "read_failed") {
               setErrorKey("terminal.lookup_failed")
@@ -735,6 +764,11 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
         },
         onEvent: (event) => {
           if (!owns()) return
+          if (event.type === "cursor") {
+            setOutputRange(terminalOutputRange(sessionRef.ptyID, event))
+            publishTabState("running")
+            return
+          }
           if (event.type === "data") {
             scanner.push(event.data)
             terminal?.write(event.data, () => {
@@ -1005,7 +1039,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
           clearTab()
           return
         }
-        void startSession(selectedProfileID() || props.initialProfileID)
+        void startSession(selectedProfileID() || props.initialProfileID, pendingBinding ? { kind: "attach", ptyID: pendingBinding } : { kind: "create" })
       },
     ),
   )
@@ -1050,6 +1084,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       const code = exitCode()
       return code === null ? t("terminal.status.exited") : t("terminal.status.exited_code", { code })
     }
+    if (current === "missing") return t("terminal.status.missing")
     if (current === "disconnected") return t("terminal.status.disconnected")
     if (current === "error") return t("terminal.status.error")
     return t("terminal.status.idle")
@@ -1128,7 +1163,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     commitRename,
     sendTerminalToChat,
     copyTerminalSelection,
-    startSession,
+    startSession, retrySession, truncationNotice,
     runSearch,
     toggleSearch,
     statusLabel,

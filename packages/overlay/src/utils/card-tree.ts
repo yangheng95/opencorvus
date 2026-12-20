@@ -49,7 +49,6 @@ function ownsInteractivePresentation(node: CardNode): boolean {
 
 export function defaultExpandedForNode(
   node: CardNode,
-  cards: Record<string, CardNode | undefined> = cardTreeStore.cards,
 ): boolean {
   if (typeof node.defaultExpanded === "boolean") return node.defaultExpanded
   // Raw tool execution details are auxiliary transcript material. Todo tools

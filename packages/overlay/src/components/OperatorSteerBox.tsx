@@ -11,7 +11,7 @@
 // direct child-session reply.
 
 import { acquireOperatorSteer } from "../store/operator-steer"
-import { createMemo, createSignal, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
+import { createMemo, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
 import { t } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"

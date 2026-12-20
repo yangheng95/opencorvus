@@ -115,7 +115,7 @@
   - **官网构建与有头可见双语视觉复核全绿**：`astro check` + `astro build`（376 页 + Pagefind + Sitemap）成功；通过 Node.js 启动有头可见 Chromium（`headless: false`，`1440×900`）连接实跑预览服务器逐页复核并人工审阅 12 份双语截图（`/`、`/zh-cn/`、`/changelog/`、`/zh-cn/changelog/`、`/market/`、`/zh-cn/market/`、`/market/builtin/academic-paper-review/`、`/zh-cn/market/builtin/academic-paper-review/`、`/channels/slack/`、`/zh-cn/channels/slack/`、`/lsp/`、`/zh-cn/lsp/`），验证 `ERRORS=0`、拆解后的 `SquadDetailPage` 双语完整呈现且 `--oc-color-bg-surface-3` 实算为 `#0f172a08`。
   - **诚实未覆盖说明**：2 张英文 Meridian 量化工作台实景画廊截图尚无现成真实英文实拍素材，本波未伪造替代，留待真实英文环境录制后补齐。
 
-### Wave 42 验收记录（2026-12-21）
+### Wave 42 验收记录（2026-12-21，提交 `5bfdf34e5`）
 
 - **交付范围（50 文件：修改 46 个、新增 `project/instance-turns.ts`、`session/accepted-turn.ts` 与 `test/wave42-instance-habitguard-runtime.test.ts` 3 个、删除 0 个 + 同步本方案）**：
   - **解冻 `project/instance.ts` + 清零 Slice U 24 节点环 + `AA-S01` 拆解**：`CacheEntry` 绑定不可变 `occurrence`（`projectID`、`projectGeneration`、`replayRunID`、`replayRoot`）并将代次切换收敛为完整缓存条目替换；将权限恢复由竞态布尔改为同步发布的代次级可重试操作并由 `project/bootstrap.ts` 组合注入，彻底消除 `project/instance.ts -> permission/authority.ts` 反向导入（Slice U 原 24 模块与扩展 199 模块组合环全部清零：**1 → 0**）；完整保留 `2d0dc1f17` 的 `callerLease.serving` 继承（`project/instance.ts:563`）并按蓝图抽离 `project/instance-turns.ts`。
@@ -124,3 +124,13 @@
   - **拓扑、租约与类型检查全绿**：`packages/opencorvus` 工作区 `check:module-topology` 通过（**1,686 模块 / 9,568 运行时边 / 0 静态环 / 0 服务端字面导入环**，并实证 `project/instance.ts` 与 `instance-turns.ts` 零引用 `permission/authority`）；`check:control-lease-owners`（21 所有者 / 23 站点）、`check:package-topology`（10 包）与 `packages/opencorvus typecheck`（0 诊断）全部通过。
   - **7 组隔离回归套件沙箱外全绿**：绑定调试版 `opencorvus-process-supervisor.exe` 运行 `bun test --isolate` 覆盖 `wave42-instance-habitguard-runtime`（12）、`session/habit-guard`（7）、`permission-continuation-recovery`（8）、`engine-git-fact-reconciliation`（3）、`worktree-readiness`（4）、`wave36-platform-infrastructure`（13）、`wave38-cli-execution-events-recovery`（20），合计 **67/67 通过、0 失败、275 断言**。
   - **诚实未覆盖说明**：Copilot 认证/流式请求验证基于受控本地流式响应，未执行需要外部真实凭据的线上联调。
+
+### Wave 44 验收记录（2026-12-21）
+
+- **交付范围（88 文件：修改 83 个、新增 `packages/overlay/test/wave44-overlay-coherence.test.ts`、`packages/overlay/test/fixtures/draft-record.ts`、`packages/opencorvus/test/wave44-overlay-contracts.test.ts`、`packages/transport-protocol/test/wave44-work-ledger.test.ts` 4 个、删除 0 个 + 同步本方案）**：
+  - **彻底删除违规 UI 文案断言测试（`R8AB-P2-13`）**：删除 `packages/overlay/test/habit-guard-presentation.test.ts:107-122` 钉死中英文产品文案的用例，保留 5 项纯非 UI 契约测试并切换至统一服务端/前端展示判别契约。
+  - **全部 9 项剩余 P1 + 15 项 P2 与 22 处严格未使用绑定清理全量落地**（`R8AB-P1-07` 已于 Wave 40 跨端闭环）：HabitGuard 设置改读可写全局配置且仅发变更字段补丁、正确消费 `GlobalConfigCommittedReconcileError` 已提交回执、补齐项目/工作区/全局记忆与注入开关就绪判别；统一服务端 `conversation/view.ts` 与前端 `message-part.ts`/`tree/` 仅审阅消息显示判定；RSI 通知跳转保留原始 `projectID`、资产提交改由 `fetchRsiOperation` 精确结算、补齐冲突/差异读取取消信号、终态会话关闭流、统一作用域概览刷新失败新鲜度语义、暗色 RSI 时间戳提升至 `--text-soft`（实算对比度 **6.84∶1**）、基于实测停靠栏宽度计算气泡位移并覆盖减少动态过渡；跨 `transport-protocol`、`work-ledger.ts` 与 Overlay 透传浏览器预览 `source`；为浏览器预览目标挂载建立独立导航所有者并保留原生销毁失败诊断；输入草稿持久失败显式抛出 `DraftPersistenceError` 不降级重试身份；终端显式区分 `create`/`attach`/`reconnect` 与输出截断范围；文件树按完整 `entryIdentity` 退回替换目录子树、保存/新建呈现 `formatWarning`；补齐 `mcp.connect_server`/`mcp.disconnect_server` 双语无障碍键并扩展 `check:i18n` 校验有限键域；反馈改为响应式翻译键、`tc`/`fillTemplate` 统一 `formatNumber` 本地化数值；收敛主题预览 Token 与开发者工具尺寸上限；清理 `explorer.full_path_copied` 死键与全部 22 处未使用绑定（保留 `void appStore.connected` 响应式读取）。
+- **主代理沙箱外独立复核与验证证据**：
+  - **类型、双语、样式与构建全绿**：`packages/overlay typecheck`（0 诊断）、`check:i18n`（双语 5,362 键一致）、`check:css-tokens`（14,130 引用 / 285 全局 Token 0 环）、`check:renderer-surface`、Vite 生产构建、`packages/transport-protocol typecheck`、Overlay 内部模块图（720 模块 / 4,589 边 / **0 环**）全部通过。
+  - **非 UI 契约回归全绿**：`packages/transport-protocol` **101/101**、`packages/overlay --conditions=browser` 11 套件 **135/135**（422 断言，含 `wave44-overlay-coherence` 18/18 与 `habit-guard-presentation` 5/5）、`packages/opencorvus --isolate` `wave44-overlay-contracts` **5/5**，合计 **241/241 通过、0 失败**。
+  - **诚实待接续说明**：`packages/sdk/openapi.json` 与生成客户端的 3 处增量模式同步（Wave 44 `/work-ledger/events` `source` 与 Wave 42 `/global/rsi/overview`、`/gateway/rsi/overview` `unresolved_quality`）待并行 Wave 43 完成后统一重新生成并通过 `api:routes-check`/`docs:check`；Overlay 变更页面的有头可见 Chromium 双语浅/深色实页视觉复核于 Wave 45 控制器拆解完成后一并全覆盖验收。

@@ -322,7 +322,7 @@ function TerminalPane(props: TerminalPaneProps) {
     commitRename,
     sendTerminalToChat,
     copyTerminalSelection,
-    startSession,
+    startSession, retrySession, truncationNotice,
     runSearch,
     toggleSearch,
     statusLabel,
@@ -417,7 +417,7 @@ function TerminalPane(props: TerminalPaneProps) {
                     onChange={(next) => {
                       if (!next || next.id === selectedProfileID()) return
                       setCustomTitle("")
-                      void startSession(next.id, { newSession: true })
+                      void startSession(next.id, { kind: "create" })
                     }}
                   />
                 </Show>
@@ -761,7 +761,7 @@ function TerminalPane(props: TerminalPaneProps) {
                 data-ui="terminal-restart"
                 title={t("terminal.restart")}
                 aria-label={t("terminal.restart")}
-                onClick={() => void startSession(selectedProfileID() || undefined, { newSession: true })}
+                onClick={() => void startSession(selectedProfileID() || undefined, { kind: "create" })}
               >
                 <Icon name="refresh" size="compact" />
               </Button>
@@ -902,6 +902,9 @@ function TerminalPane(props: TerminalPaneProps) {
           </Feedback>
         )}
       </Show>
+      <Show when={truncationNotice()}>
+        <Feedback tone="warning">{truncationNotice()}</Feedback>
+      </Show>
       <Show when={errorSummary()}>
         <div class="terminal-panel__feedback">
           <Feedback
@@ -914,13 +917,11 @@ function TerminalPane(props: TerminalPaneProps) {
                 size="sm"
                 tone="neutral"
                 disabled={status() === "starting"}
-                onClick={() =>
-                  void startSession(selectedProfileID() || undefined, {
-                    reconnect: status() === "disconnected" ? bindings.activeSessionRef : undefined,
-                  })
-                }
+                onClick={() => status() === "missing"
+                  ? void startSession(selectedProfileID() || undefined, { kind: "create" })
+                  : void retrySession()}
               >
-                {t(status() === "disconnected" ? "terminal.reconnect" : "common.retry")}
+                {t(status() === "missing" ? "terminal.create" : status() === "disconnected" ? "terminal.reconnect" : "common.retry")}
               </Button>
             }
           >
@@ -983,7 +984,7 @@ function TerminalPane(props: TerminalPaneProps) {
               size="sm"
               tone="accent"
               data-ui="terminal-exit-restart"
-              onClick={() => void startSession(selectedProfileID() || undefined, { newSession: true })}
+              onClick={() => void startSession(selectedProfileID() || undefined, { kind: "create" })}
             >
               <Icon name="refresh" size="compact" />
               <span>{t("terminal.restart")}</span>

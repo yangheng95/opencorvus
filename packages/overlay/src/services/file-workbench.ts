@@ -41,6 +41,25 @@ import {
 import { relativePathFrom } from "../utils/tool"
 
 export type FileNode = SdkFileNode
+
+export function replacedDirectories(
+  previous: readonly Pick<SdkFileListingNode, "path" | "entryIdentity" | "entryKind" | "directoryTarget">[] | undefined,
+  children: ReadonlyMap<string, Pick<SdkFileListingNode, "entryIdentity" | "entryKind" | "directoryTarget">>,
+) {
+  const replaced = new Set<string>()
+  for (const node of previous ?? []) {
+    const accepted = children.get(node.path)
+    if (node.directoryTarget && (node.entryIdentity !== accepted?.entryIdentity ||
+        node.entryKind !== accepted.entryKind || !accepted.directoryTarget))
+      replaced.add(node.path)
+  }
+  return replaced
+}
+
+export function committedFileWarning(receipt: object) {
+  return "formatWarning" in receipt && typeof receipt.formatWarning === "string" && receipt.formatWarning
+    ? { key: "file_editor.format_warning", diagnostic: receipt.formatWarning } : undefined
+}
 export type FileListingNode = SdkFileListingNode
 
 export type FileContent = SdkFileContent

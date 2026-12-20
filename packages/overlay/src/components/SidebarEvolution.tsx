@@ -18,6 +18,8 @@ export function SidebarEvolution() {
   const shortStatus = createMemo(() => {
     if (!online()) return t(`titlebar.connection.${connection()}`)
     const current = status()
+    if (current.freshness === "failed") return t(current.stale ? "rsi.overview_stale" : "rsi.load_failed")
+    if (current.freshness === "refreshing") return t("rsi.loading")
     if (current.hasStagedApproval || current.reason === "staged_approval_pending") return t("rsi.gateway.review")
     if (current.hasRunningOperation || current.reason === "operation_in_flight") return t("rsi.operation.running")
     switch (current.reason) {

@@ -15,7 +15,6 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { committedConfigFromError, currentProjectConfigRequestOptions, updateConfig } from "../../services/config"
 import { loadConfigInfo } from "../../services/config-load"
 import { formatErrorDetails } from "../../utils/error-details"
-import { activeProjectDirectory } from "../../services/project-directory"
 import { workLedgerProject } from "../../services/work-ledger"
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { nativeOpen } from "../../utils/native"

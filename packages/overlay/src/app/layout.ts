@@ -1,7 +1,7 @@
 import { REGISTERED_ICONS, LUCIDE_ICON_NAMES, type IconName } from "../components/ui/Icon"
 import { type PaneState, type PaneConfig, PANEL_PANE_CONFIG, renderPaneLayout, bindPaneResize } from "../services/pane"
 import { createSignal } from "solid-js"
-import { createLayoutTokenResolver, currentUIScale, layoutTokenPx } from "../utils/layout-tokens"
+import { createLayoutTokenResolver, currentUIScale, layoutTokenPx, rsiDockGeometry } from "../utils/layout-tokens"
 import { rightDockOpen } from "../store/right-dock"
 import { settingsStore, setSettingsStore } from "../store/settings"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -110,8 +110,6 @@ export function renderRsiDockWidth(): void {
   } else {
     dock.style.removeProperty("--rsi-dock-width")
   }
-  const offset = rsiDockOpen() && !rsiDockExpanded() ? Math.round(clamped + 16 * scale) : 0
-  document.documentElement.style.setProperty("--rsi-dock-active-offset", `${offset}px`)
   renderRsiDockHandleSemanticsOnFrame.schedule()
 }
 
@@ -119,16 +117,17 @@ function renderRsiDockHandleSemantics(): void {
   const dock = document.getElementById("rsiDock")
   const handle = document.getElementById("rsiDockResizer")
   if (!dock || !handle) return
+  const geometry = rsiDockGeometry(dock.getBoundingClientRect().width, currentUIScale(), rsiDockOpen() && !rsiDockExpanded())
+  document.documentElement.style.setProperty("--rsi-dock-active-offset", `${geometry.offset}px`)
   if (dock.dataset.open !== "true") {
     handle.removeAttribute("aria-valuemin")
     handle.removeAttribute("aria-valuemax")
     handle.removeAttribute("aria-valuenow")
     return
   }
-  const scale = currentUIScale()
-  handle.setAttribute("aria-valuemin", String(Math.round(RSI_DOCK_MIN_WIDTH * scale)))
-  handle.setAttribute("aria-valuemax", String(Math.round(RSI_DOCK_MAX_WIDTH * scale)))
-  handle.setAttribute("aria-valuenow", String(Math.round(clampRsiDockWidth(dock.getBoundingClientRect().width, scale))))
+  handle.setAttribute("aria-valuemin", String(geometry.min))
+  handle.setAttribute("aria-valuemax", String(geometry.max))
+  handle.setAttribute("aria-valuenow", String(geometry.now))
 }
 
 export const renderRsiDockHandleSemanticsOnFrame = createAnimationFrameScheduler(renderRsiDockHandleSemantics)

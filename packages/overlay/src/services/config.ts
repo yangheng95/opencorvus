@@ -1,6 +1,6 @@
 // ── Config Service ──
 import type {
-  SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
+  GlobalConfigGetResponse, HabitGuardConfig, SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
   ProviderAccountUsageResponse, NetworkProxyConfig, NetworkProxyTestResponse as NetworkProxyTestResult,
 } from "@opencorvus-ai/sdk"
 
@@ -9,7 +9,6 @@ import { collectProjectLoadIssues } from "./project-load-issues"
 import { readConfigMutationReceipt } from "./config-mutation-receipt"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { appStore, currentConfigObservationRevision, recordConfigCommit, setAppStore, setConfigSnapshot, type ProjectLoadIssue } from "../store/app"
-import { t } from "../utils/i18n"
 import { beginConfigSnapshotRead, loadConfigInfo, loadProviderInfo } from "./config-load"
 import { loadExtensions } from "./extensions"
 import { loadMeta } from "./meta"
@@ -109,6 +108,28 @@ export function projectConfigWriteEvidence(error: unknown): ProjectConfigWriteEv
 export async function patchConfig(diff: Record<string, any>, options: ConfigRequestOptions = {}): Promise<any> {
   if (!appStore.connected) throw new Error("Cannot patch config while disconnected")
   return await writeConfigPatch(captureConfigWriter(options, "project"), diff)
+}
+
+export function readGlobalConfig(authority: ApiAuthority, signal: AbortSignal) {
+  return apiJson<GlobalConfigGetResponse>(captureConfigWriter({ authority }, "global").path, { authority, signal })
+}
+
+export type GuardEdit = { mode: NonNullable<HabitGuardConfig["mode"]> } | { max_interceptions: number }
+
+export async function saveGlobalGuard(change: GuardEdit, authority: ApiAuthority) {
+  const habit_guard = "mode" in change ? { mode: change.mode } : { max_interceptions: change.max_interceptions }
+  try {
+    const config: GlobalConfigGetResponse = await patchGlobalConfig({ habit_guard }, { authority })
+    return { kind: "committed" as const, config }
+  } catch (error) {
+    const receipt = error instanceof ApiError && error.status === 409 ? readConfigMutationReceipt(error.body) : undefined
+    if (receipt?.name === "GlobalConfigCommittedReconcileError") {
+      return { kind: "committed" as const, config: receipt.data.config as GlobalConfigGetResponse, error }
+    }
+    const rejected = error instanceof ApiError && (error.status === 400 ||
+      (isRecord(error.body) && error.body.name === "NonCanonicalConfigFileError"))
+    return { kind: rejected ? "rejected" as const : "unconfirmed" as const, error }
+  }
 }
 
 export async function patchGlobalConfig(

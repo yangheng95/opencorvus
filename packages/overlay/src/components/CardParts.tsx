@@ -32,7 +32,6 @@ import { interactionResponseText } from "../utils/transcript"
 import {
   cardAttachmentFilename,
   isCardRenderableMessagePartType,
-  isCollapsedExecutionMessagePart,
   executionDisclosureKey,
   partitionMessagePartRenderRuns,
   structuredResponseDisplayKey,

@@ -27,7 +27,7 @@ import { SettingsProjectFolderButton } from "../SettingsProjectFolderButton"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { type McpModel } from "./mcp-controller"
 import { type FormSelectOption } from "./model"
-import { mcpConnectionAction, externalMcpStatusBadgeTone, runPanelAction } from "./presentation"
+import { mcpActionLabels, mcpConnectionAction, externalMcpStatusBadgeTone, runPanelAction } from "./presentation"
 
 export function McpServers(input: { model: McpModel }) {
   const {
@@ -546,7 +546,7 @@ export function McpServers(input: { model: McpModel }) {
                                   data-ui="mcp-connection-action"
                                   aria-disabled={loading() || undefined}
                                   aria-busy={loading() || undefined}
-                                  aria-label={t(`${action()}_server`, { name: displayName() })}
+                                  aria-label={t(mcpActionLabels[action()], { name: displayName() })}
                                   aria-keyshortcuts={
                                     canBrowseMcpActions() ? "ArrowUp ArrowDown PageUp PageDown" : undefined
                                   }

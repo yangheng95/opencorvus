@@ -80,7 +80,7 @@ import {
 import { type SessionForkIsolation, forkConversationSession } from "../services/session-fork"
 import {
   type ComposerDraftRevision,
-  clearComposerDraftRevision,
+  clearComposerDraftRevision, reportDraftFailure,
   setComposerDraft,
   workspaceComposerDraftKey,
 } from "../services/composer-draft"
@@ -682,7 +682,7 @@ export async function forkWorkLedgerChat(
   })
   if (!isApiAuthorityCurrent(authority)) return
   if (options.sourceDraft) {
-    void clearComposerDraftRevision(options.sourceDraft)
+    void clearComposerDraftRevision(options.sourceDraft).catch(reportDraftFailure)
   }
   const initialDraft = options.initialDraft?.trim()
   if (initialDraft) {

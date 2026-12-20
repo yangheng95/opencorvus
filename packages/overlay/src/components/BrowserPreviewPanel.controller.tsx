@@ -1,3 +1,5 @@
+import { reportError as reportDiagnostic, formatErrorDetails } from "../services/diagnostics"
+import { feedbackText, type LocalizedFeedback } from "../utils/i18n"
 import { createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
 import {
   loadTaskBrowserPreviewEvidence, loadTaskBrowserPreviewEvidenceCaptureObjectUrl, probeWebEmbedTarget,
@@ -6,7 +8,7 @@ import {
 import {
   browserPreviewNativeCurrentPageAvailable, browserPreviewNativeNavigationAvailable,
   browserPreviewNativeSurfaceAvailable, browserPreviewNativeUrlNavigationAvailable, BrowserPreviewNativeSyncError,
-  closeBrowserPreviewNativeSurface, destroyBrowserPreviewNativeSurface, getBrowserPreviewNativeCurrentPage,
+  closeBrowserPreviewNativeSurface, teardownBrowserPreview, getBrowserPreviewNativeCurrentPage,
   navigateBrowserPreviewNativeUrl, navigateBrowserPreviewNativeSurface, normalizeBrowserPreviewNativeUrl,
   setBrowserPreviewNativeZoom, setNativeSelectionEnabled, syncBrowserPreviewNativeSurface, takeNativeSelection,
 } from "../services/browser-preview-native"
@@ -37,7 +39,7 @@ import {
   type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
 import {
-  canGoBack, canGoForward, createBrowserHistory, pushBrowserHistory, stepBrowserHistory, type BrowserHistoryState,
+  canGoBack, canGoForward, createBrowserHistory, currentBrowserHistoryUrl, mountBrowserHistory, pushBrowserHistory, stepBrowserHistory, type BrowserHistoryState,
 } from "../utils/browser-history"
 import { randomUUID } from "../utils/random-id"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -66,7 +68,8 @@ export function createBrowserPreviewPanelController(
   onCleanup(observeAppliedTheme(setAppliedTheme))
   const [viewportID, setViewportID] = createSignal<BrowserPreviewViewportID>("desktop")
   const [viewportScopeKey, setViewportScopeKey] = createSignal("")
-  const [nativePreviewError, setNativePreviewError] = createSignal("")
+  const [nativeFailure, setNativePreviewError] = createSignal<string | LocalizedFeedback>("")
+  const nativePreviewError = () => feedbackText(nativeFailure())
   const [nativePreviewCleanupError, setNativePreviewCleanupError] = createSignal("")
   const [nativeLeaseTransitionFailure, setNativeLeaseTransitionFailure] = createSignal<{ error: unknown }>()
   const [nativePreviewSyncing, setNativePreviewSyncing] = createSignal(false)
@@ -78,7 +81,7 @@ export function createBrowserPreviewPanelController(
   const nodeSelectionEnabled = () => annotationTarget() !== undefined
   const startNodeSelection = () => {
     const target = documentChatTarget()
-    if (target === undefined) return setBrowserMenuError(t("browser_preview.live.chat_unavailable"))
+    if (target === undefined) return setBrowserMenuError({ key: "browser_preview.live.chat_unavailable" })
     setAnnotationTarget(target)
   }
   // User-driven page-content zoom (browser-style Ctrl +/-). Multiplied by the
@@ -188,11 +191,11 @@ export function createBrowserPreviewPanelController(
   const [addressExternalOpening, setAddressExternalOpening] = createSignal(false)
   const [addressFeedback, setAddressFeedback] = createSignal<BrowserPreviewAddressFeedback>()
   const [browserMenuOpen, setBrowserMenuOpen] = createSignal(false)
-  const [browserMenuError, setBrowserMenuError] = createSignal("")
+  const [menuFailure, setBrowserMenuError] = createSignal<string | LocalizedFeedback>("")
+  const browserMenuError = () => feedbackText(menuFailure())
   const browserMenuOwner = `browser-menu:${props.tabID}`
   const [browserTabRequested, setBrowserTabRequested] = createSignal(false)
   const [manualNavigationRequest, setManualNavigationRequest] = createSignal<{ id: number; url: string }>()
-  const [webPreviewUrl, setWebPreviewUrl] = createSignal("")
   const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
   const [webHistory, setWebHistory] = createSignal<BrowserHistoryState>(createBrowserHistory())
   const [chosenTarget, setChosenTarget] = createSignal<BrowserTargetMode>()
@@ -233,7 +236,7 @@ export function createBrowserPreviewPanelController(
     try {
       setBookmarks(remove ? removeBrowserBookmark(url) : toggleBrowserBookmark(url, pageTitle()))
     } catch (cause) {
-      setBrowserMenuError(t("browser_preview.bookmark.failed", { error: browserPreviewErrorMessage(cause) }))
+      setBrowserMenuError({ key: "browser_preview.bookmark.failed", vars: { error: browserPreviewErrorMessage(cause) } })
     }
   }
   const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID | "custom">("responsive")
@@ -378,16 +381,12 @@ export function createBrowserPreviewPanelController(
     }
   })
   const webEmbedHostMode = () => !browserPreviewNativeSurfaceAvailable()
+  const webPreviewUrl = () => currentBrowserHistoryUrl(webHistory())
   const activeWebPreviewUrl = createMemo(() => {
     if (!webEmbedHostMode()) return ""
-    return webPreviewUrl() || targetUrl() || ""
+    return webPreviewUrl()
   })
-  createEffect(() => {
-    if (!webEmbedHostMode()) return
-    const seeded = targetUrl()?.trim()
-    if (!seeded || webHistory().entries.length > 0) return
-    setWebHistory((current) => (current.entries.length === 0 ? pushBrowserHistory(current, seeded) : current))
-  })
+
   let webProbeAbort: AbortController | undefined
   const [webProbeResult, { refetch: refetchWebProbe }] = createResource(
     () => {
@@ -440,27 +439,28 @@ export function createBrowserPreviewPanelController(
     label: () => t("browser_preview.web.copy_url"),
     diagnosticID: "browser-preview-copy-url",
   })
-  let lastReadyTaskMountKey = ""
-  createEffect(() => {
+  const taskMount = createMemo(() => {
     if (isLive()) return
     const taskID = props.taskID()
     const directory = props.directory()
     const resolved = currentTarget()
-    const key =
-      taskID && directory && resolved?.status === "ready" && resolved.id && resolved.url
-        ? `${taskID}:${directory}:${resolved.id}:${resolved.url}`
-        : ""
-    if (!key) {
-      lastReadyTaskMountKey = ""
-      return
+    if (!taskID || !directory || resolved?.status !== "ready" || !resolved.id || !resolved.url) return
+    return mountBrowserHistory(taskID, directory, resolved.id, resolved.url)
+  })
+  let lastReadyTaskMountKey = ""
+  createEffect(() => {
+    const mount = taskMount()
+    if (!mount || mount.key === lastReadyTaskMountKey) return
+    lastReadyTaskMountKey = mount.key
+    if (webEmbedHostMode()) {
+      setWebHistory(mount.history)
+      setWebPreviewNonce(value => value + 1)
     }
-    if (key === lastReadyTaskMountKey) return
-    lastReadyTaskMountKey = key
     setBrowserTabRequested(false)
     setManualNavigationRequest(undefined)
     setAddressSubmitting(false)
     setAddressDirty(false)
-    setAddressDraft(resolved.url ?? "")
+    setAddressDraft(currentBrowserHistoryUrl(mount.history))
     setAddressFeedback(undefined)
     setNativeCurrentPage(undefined)
   })
@@ -524,14 +524,7 @@ export function createBrowserPreviewPanelController(
   const previewActionPending = createMemo(() => targetLoading() || currentLatestEvidenceLoading())
   const nativePreviewScope = createMemo<BrowserPreviewNativeScope | undefined>(
     () => {
-      const taskID = props.taskID()
-      const directory = props.directory()
-      const resolved = currentTarget()
-      if (isLive() || !panelActive() || !browserPreviewNativeSurfaceAvailable()) {
-        return undefined
-      }
-      const taskTargetUrl =
-        taskID && directory && resolved?.status === "ready" && resolved.id && resolved.url ? resolved.url : undefined
+      if (isLive() || !panelActive() || !browserPreviewNativeSurfaceAvailable()) return undefined
       if (browserTabRequested()) {
         const request = manualNavigationRequest()
         const mountUrl = request?.url || nativeCurrentPage()?.url
@@ -543,11 +536,12 @@ export function createBrowserPreviewPanelController(
           manualRequestID: request?.id,
         }
       }
-      if (!taskTargetUrl || !taskID || !directory || !resolved?.id) return undefined
+      const mount = taskMount()
+      if (!mount) return undefined
       return {
         tabID: props.tabID,
-        mountKey: `task:${taskID}:${directory}:${resolved.id}:${taskTargetUrl}`,
-        mountUrl: taskTargetUrl,
+        mountKey: mount.key,
+        mountUrl: currentBrowserHistoryUrl(mount.history),
       }
     },
     undefined,
@@ -685,7 +679,7 @@ export function createBrowserPreviewPanelController(
         return {
           ...scope,
           status: "failed",
-          message: `${t("browser_preview.evidence.image_failed")}: ${browserPreviewErrorMessage(error)}`,
+          message: browserPreviewErrorMessage(error),
         }
       } finally {
         if (captureImageAbort === controller) captureImageAbort = undefined
@@ -723,7 +717,7 @@ export function createBrowserPreviewPanelController(
     ) {
       return undefined
     }
-    return result.message
+    return feedbackText({ key: "browser_preview.evidence.image_failed", diagnostic: result.message })
   })
 
   createEffect<BrowserPreviewEvidenceImage | undefined>((previous) => {
@@ -961,11 +955,11 @@ export function createBrowserPreviewPanelController(
     })
   }
 
-  function requestNativePreviewClose(lease: BrowserPreviewNativeLease | undefined, reportError = true): void {
-    const detached = lease ? detachNativeLease(lease) : detachNativeLease()
+  function requestNativePreviewClose(lease: BrowserPreviewNativeLease): void {
+    const detached = detachNativeLease(lease)
     if (!detached) return
     void releaseNativeLease(detached).catch((error) => {
-      if (reportError) setNativePreviewCleanupError(browserPreviewErrorMessage(error))
+      setNativePreviewCleanupError(browserPreviewErrorMessage(error))
     })
   }
 
@@ -1053,7 +1047,7 @@ export function createBrowserPreviewPanelController(
     // child webview while a selection is pending.
     if (!browserPreviewNativeSurfaceAvailable()) {
       setNativePreviewSyncing(false)
-      setNativePreviewError(t("browser_preview.empty.native_unsupported"))
+      setNativePreviewError({ key: "browser_preview.empty.native_unsupported" })
       return
     }
     const bounds = browserPreviewNativeElementBounds(element)
@@ -1209,7 +1203,6 @@ export function createBrowserPreviewPanelController(
       setAddressFeedback(undefined)
       setAddressDraft(stepped.url)
       setAddressDirty(false)
-      setWebPreviewUrl(stepped.url)
       setWebPreviewNonce((value) => value + 1)
     }
   }
@@ -1388,7 +1381,6 @@ export function createBrowserPreviewPanelController(
     }
     if (webEmbedHostMode()) {
       setWebHistory((current) => pushBrowserHistory(current, url))
-      setWebPreviewUrl(url)
       setWebPreviewNonce((value) => value + 1)
       setAddressSubmitting(false)
       return
@@ -1573,11 +1565,17 @@ export function createBrowserPreviewPanelController(
           const transitionFailure = nativeLeaseTransitionFailure()
           if (transitionFailure !== undefined) throw transitionFailure.error
         })
-    void release
-      .catch(() => undefined)
-      .then(() => destroyBrowserPreviewNativeSurface(mountedTabID, mountGeneration))
-      .finally(unregisterNativeSurfaceHooks)
-      .catch(() => undefined)
+    if (browserPreviewNativeSurfaceAvailable() || lease) {
+      void teardownBrowserPreview(mountedTabID, mountGeneration, release, unregisterNativeSurfaceHooks).then(receipt => {
+        if (receipt.failures.length) reportDiagnostic({
+          id: "browser-preview.teardown",
+          title: t("browser_preview.teardown_failed"),
+          details: [receipt.surfaceID, receipt.mountGeneration, ...receipt.failures.map(
+            failure => failure.phase + " · " + formatErrorDetails(failure.cause),
+          )].join("\n"),
+        })
+      })
+    } else unregisterNativeSurfaceHooks()
     const current = captureImage()
     if (current?.status === "loaded") URL.revokeObjectURL(current.url)
   })
@@ -1604,7 +1602,7 @@ export function createBrowserPreviewPanelController(
     const scope = nativePreviewScope()
     const key = scope ? browserPreviewLogicalTargetKey(scope) : undefined
     const lease = currentNativeLease()
-    if (lease && lease.logicalTargetKey !== key) requestNativePreviewClose(lease, false)
+    if (lease && lease.logicalTargetKey !== key) requestNativePreviewClose(lease)
     if (previous !== key) {
       nativePreviewSyncSequence += 1
       lastNativePreviewSyncKey = ""
@@ -1618,7 +1616,7 @@ export function createBrowserPreviewPanelController(
     }
     if (!browserPreviewNativeSurfaceAvailable()) {
       setNativePreviewSyncing(false)
-      setNativePreviewError(t("browser_preview.empty.native_unsupported"))
+      setNativePreviewError({ key: "browser_preview.empty.native_unsupported" })
       return key
     }
     if (!nativeSurfaceOccluded) scheduleNativePreviewSync()

@@ -1,22 +1,13 @@
-import { beforeAll, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { prepareConversationView } from "../src/services/tree/hydration"
 import { actualMessageQualificationFacts, habitGuardCardFields } from "../src/services/tree/message-facts"
 import {
   extractAssistantHabitGuardReview,
   extractUserHabitGuardReview,
-  habitGuardCategoryKey,
-  habitGuardSourceKey,
-  habitGuardVerdictTitle,
   normalizeHabitGuardConfig,
   parseHabitGuardReview,
   type HabitGuardReview,
 } from "../src/utils/habit-guard"
-import { getLocale, setLocale, t } from "../src/utils/i18n"
-import { userMessageAuthorLabel } from "../src/utils/message"
-import { installRealOverlayI18n } from "./fixtures/i18n"
-
-beforeAll(installRealOverlayI18n)
-
 const intercepted: HabitGuardReview = {
   verdict: "intercepted",
   category: "unverified_completion",
@@ -98,26 +89,13 @@ describe("habit guard presentation", () => {
       orderKey: "v1:0000000000000100:0000000000000030:0000000000000000:message:msg_review",
     }
     const prepared = prepareConversationView(
-      { sessions: [{ sessionID: info.sessionID, agentID: info.agentID, messageIDs: [info.id] }], messages: [] },
+      { sessions: [{ sessionID: info.sessionID, agentID: info.agentID, messageIDs: [info.id] }], messages: [{
+        messageID: info.id, inputMessageID: info.parentID, sessionID: info.sessionID, sessionAgentID: info.sessionAgentID,
+        agentID: info.agentID, stage: info.channel, time: info.time.created, orderKey: info.orderKey,
+      }] },
       [{ info, parts: [] }],
     )
-    expect(prepared.metadataOnlyMessages[0]).toMatchObject({ id: info.id, metadataOnly: false, habitGuard: advisory })
-  })
-
-  test("localizes the author, verdicts, categories and sources with the active catalog", async () => {
-    const previous = getLocale()
-    try {
-      await setLocale("zh-CN")
-      expect(userMessageAuthorLabel("hook")).toBe("习惯质检")
-      expect(habitGuardVerdictTitle(intercepted, t)).toBe("习惯质检已拦截 · 自动修正（第 1/2 次）")
-      expect(t(habitGuardCategoryKey(intercepted.category))).toBe("结果未验证")
-      await setLocale("en-US")
-      expect(userMessageAuthorLabel("hook")).toBe("Habit guard")
-      expect(habitGuardVerdictTitle(advisory, t)).toBe("Habit guard reminder")
-      expect(habitGuardVerdictTitle(exhausted, t)).toBe("After 2 automatic checks, a habit still needs attention")
-      expect(t(habitGuardSourceKey("global_note"))).toBe("Habits you added")
-    } finally {
-      await setLocale(previous)
-    }
+    expect(prepared.ordered.map(row => row.messageID)).toEqual([info.id])
+    expect(actualMessageQualificationFacts(prepared.transcriptByMessageID.get(info.id).info).habitGuard).toEqual(advisory)
   })
 })

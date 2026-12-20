@@ -124,6 +124,17 @@ function writeWorkLedgerEventData(writeData: (data: string) => void, event: Work
   writeData(JSON.stringify(WorkLedgerEvent.parse(event)))
 }
 
+export function projectTaskEvent(event: ProtocolEventView): WorkLedgerEventValue {
+  const task = taskListProtocolEvent(event)
+  return {
+    type: "work-ledger.changed",
+    sourceType: task.type,
+    source: task.source,
+    taskID: task.taskID,
+    sequence: task.sequence,
+  }
+}
+
 function mailboxNotificationEvent(event: ProtocolEventView): WorkLedgerEventValue {
   const payload = event.payload ?? {}
   const acknowledgedMessageID = typeof payload.messageID === "string" ? payload.messageID : undefined
@@ -492,25 +503,19 @@ export function WorkLedgerRoutes() {
           try {
             const readTaskEvents = ProtocolStore.createTaskEventReader()
             const readPeerActivity = SessionWakeHub.createPeerMessageReader("assistant")
-            const projectTaskEvent = (event: ProtocolEventView) => {
+            const publishTaskEvent = (event: ProtocolEventView) => {
               if (isMailboxChangeEventType(event.type, event.payload)) {
                 writeWorkLedgerEventData(writeData, mailboxNotificationEvent(event))
               }
               // A durable event can invalidate both projections (for example Task completion).
               if (!isTaskListProjectionEventType(event.type)) return
-              const taskEvent = taskListProtocolEvent(event)
-              writeWorkLedgerEventData(writeData, {
-                type: "work-ledger.changed",
-                sourceType: taskEvent.type,
-                taskID: taskEvent.taskID,
-                sequence: taskEvent.sequence,
-              })
+              writeWorkLedgerEventData(writeData, projectTaskEvent(event))
             }
             const deliverCommitted = bind(() => {
               if (closed) return
               try {
                 deliverMemoryNotices()
-                for (const event of readTaskEvents()) projectTaskEvent(event)
+                for (const event of readTaskEvents()) publishTaskEvent(event)
                 for (const { sessionID } of readPeerActivity()) {
                   if (!sessionID) continue
                   void Session.get(sessionID).then((info) => {
@@ -524,7 +529,7 @@ export function WorkLedgerRoutes() {
             })
             GlobalBus.on("event", globalBusListener)
             const protocolSubscription = ProtocolStore.subscribeEvents(
-              bind((event) => event.sequence === 0 ? projectTaskEvent(event) : deliverCommitted()),
+              bind((event) => event.sequence === 0 ? publishTaskEvent(event) : deliverCommitted()),
               { aggregate: "task" },
             )
             const stopExternal = SessionWakeHub.subscribeExternalDatabase(deliverCommitted)

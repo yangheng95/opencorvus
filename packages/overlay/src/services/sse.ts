@@ -28,7 +28,6 @@ import {
   recordConversationRecoveryStarted,
   recordConversationRecoverySucceeded,
 } from "./refresh-diagnostics"
-import { settingsStore } from "../store/settings"
 import {
   conversationSourceDirectory,
   mergeSessionConnectionSnapshot,
@@ -650,10 +649,10 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
             handleTaskListNotification(
               {
                 type: workLedgerEvent.sourceType,
+                source: workLedgerEvent.source,
                 taskID: workLedgerEvent.taskID,
                 sequence: workLedgerEvent.sequence,
               },
-              { directory: workLedgerEvent.directory || settingsStore.directory },
               selectedTaskRecoveryScheduler,
             )
           }

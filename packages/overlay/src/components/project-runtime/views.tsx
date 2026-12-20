@@ -59,7 +59,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     localEnvironmentFeedback,
     setLocalEnvironmentFeedback,
     localEnvironmentFinished,
-    worktrees,
     worktreeDirectory,
     worktreeRead,
     cleanupWarning,

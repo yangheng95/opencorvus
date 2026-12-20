@@ -1,5 +1,5 @@
 import { appStore, setAppStore, type ProjectMemoryDocument } from "../store/app"
-import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { settingsStore } from "../store/settings"
 import type {
@@ -73,12 +73,30 @@ function publishProjectMemory(scope: ReturnType<typeof memoryScope>, document: P
   return document
 }
 
+export function activeProjectMemoryDocument() {
+  const current = appStore.projectMemory
+  if (current?.directory === activeProjectDirectory() &&
+      current.directoryEpoch === settingsStore.directoryEpoch &&
+      current.authorityRevision === captureApiAuthority().revision) return current.document
+}
+
 export async function refreshProjectMemory(options: ProjectMemoryOptions & { signal?: AbortSignal } = {}): Promise<ProjectMemoryDocument> {
   const scope = memoryScope(options)
   const sequence = ++memorySequence
   const document = await apiJson<ProjectMemoryDocument>(projectScopedPath("experimental/project-memory", scope.directory), { authority: scope.authority, signal: options.signal })
   options.signal?.throwIfAborted()
   return publishProjectMemory(scope, document, sequence)
+}
+
+export async function hasWorkspaceMemory(directory: string, authority: ApiAuthority, signal: AbortSignal) {
+  const query = new URLSearchParams({ directory, path: ".opencorvus/MEMORY.md", includeDiff: "false" })
+  try {
+    const document = await apiJson<{ content: string }>(`file/content?${query}`, { authority, signal })
+    return Boolean(document.content.trim())
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && typeof error.body === "object" && error.body && "name" in error.body && error.body.name === "FileNotFoundError") return false
+    throw error
+  }
 }
 
 export async function organizeProjectMemory(options: ProjectMemoryOptions = {}): Promise<ProjectMemoryDocument> {

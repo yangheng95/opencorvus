@@ -1,16 +1,16 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
+import { rsiDockScope, setRsiDockScope, refreshRsiOverview, rsiOverviewState } from "../../store/rsi-dock"
+import { overviewOwner } from "../../services/rsi-proactive-bubbles"
 import { rsiGatewayInstance, rsiRevision } from "../../services/rsi-event-inbox"
 import {
   fetchRsiOperation,
-  fetchRsiOverview,
   triggerRsiEvolution,
   updateRsiPolicy,
   type RsiAssetKind,
   type RsiEvolveOutcome,
   type RsiEvolveResponse,
-  type RsiOverviewResponse,
   type RsiScope,
   type RsiTier,
 } from "../../services/rsi-genome"
@@ -18,11 +18,6 @@ import { localeTag, t } from "../../utils/i18n"
 import { pending } from "./rsi-presentation"
 
 export { pending }
-
-type OverviewLoadState =
-  | { status: "loading" }
-  | { status: "error"; error: unknown }
-  | { status: "ready"; data: RsiOverviewResponse; scope: RsiScope; directory: string; authorityRevision: number }
 
 export function formatTimestamp(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "-"
@@ -162,11 +157,10 @@ export function reasonLabel(reason: string) {
 }
 
 export function createRsiControl(projectDirectory: () => string, enabled: () => boolean = () => true) {
-  const [scope, setScope] = createSignal<RsiScope>("global")
-  let overviewSequence = 0
+  const scope = rsiDockScope
+  const setScope = setRsiDockScope
   let actionSequence = 0
-  const [refreshToken, setRefreshToken] = createSignal(0)
-  const [overviewState, setOverviewState] = createSignal<OverviewLoadState>({ status: "loading" })
+  const overviewState = rsiOverviewState
   const [busyAction, setBusyAction] = createSignal<string | null>(null)
   const [lastAction, setActionBanner] = createSignal<{
     tone: "info" | "warning" | "error"
@@ -179,9 +173,9 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     activationID?: string | null
   } | null>(null)
 
-  let trackedOperation: RsiEvolveResponse | undefined
+  const [trackedID, setTrackedID] = createSignal<string>()
   function showOperation(op: RsiEvolveResponse) {
-    trackedOperation = pending(op) ? op : undefined
+    setTrackedID(pending(op) ? op.operationID : undefined)
     setActionBanner({
       tone: outcomeTone(op),
       operation: op,
@@ -196,12 +190,9 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     return scope()
   })
 
-  function refresh() {
-    setRefreshToken((n) => n + 1)
-  }
+  const refresh = refreshRsiOverview
 
   onCleanup(() => {
-    ++overviewSequence
     ++actionSequence
   })
   createEffect(() => {
@@ -211,64 +202,64 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     effectiveScope()
     captureApiAuthority()
     ++actionSequence
-    trackedOperation = undefined
+    setTrackedID(undefined)
     setBusyAction(null)
     setActionBanner(null)
-    setOverviewState({ status: "loading" })
   })
-  createEffect(() => {
-    if (!enabled()) return
-    const activeScope = effectiveScope()
-    const directory = projectDirectory()
-    const sequence = ++overviewSequence
-    rsiGatewayInstance()
-    rsiRevision()
-    refreshToken()
-    const authority = captureApiAuthority()
-    const controller = new AbortController()
-    let poll: ReturnType<typeof setTimeout> | undefined
-    onCleanup(() => {
-      controller.abort()
-      clearTimeout(poll)
-    })
-
-    setOverviewState((prev) => (prev.status === "ready" ? prev : { status: "loading" }))
-    void fetchRsiOverview({
-      scope: activeScope,
-      directory: directory || undefined,
-      authority,
-      signal: controller.signal,
-    })
-      .then(async (data) => {
-        if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-        const watched = trackedOperation
-        if (watched) {
-          const progress =
-            data.operations.find((op) => op.operationID === watched.operationID) ??
-            (await fetchRsiOperation(watched.operationID, authority))
-          if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-          if (trackedOperation?.operationID === progress.operationID) showOperation(progress)
-        }
-        if (trackedOperation || data.operations.some(pending)) poll = setTimeout(refresh, 3000)
-        const pointer = activeScope === "project" ? data.project : data.global
-        if (!pointer) throw new Error(t("rsi.operation.refresh"))
-        if (rsiGatewayInstance() && rsiGatewayInstance() !== data.gatewayInstanceID) {
-          throw new Error(t("rsi.operation.refresh"))
-        }
-        setOverviewState({ status: "ready", data, scope: activeScope, directory, authorityRevision: authority.revision })
-      })
-      .catch((error) => {
-        if (sequence !== overviewSequence || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-        setOverviewState({ status: "error", error })
-      })
-  })
-
   const readyData = createMemo(() => {
-    const current = overviewState()
-    return current.status === "ready" && enabled() && current.scope === effectiveScope() &&
-      current.directory === projectDirectory() && current.authorityRevision === captureApiAuthority().revision &&
-      (!rsiGatewayInstance() || current.data.gatewayInstanceID === rsiGatewayInstance()) ? current.data : null
+    const state = overviewState()
+    if (!enabled() || state.status === "retired" ||
+        state.owner !== overviewOwner(effectiveScope(), projectDirectory(), captureApiAuthority().revision)) return null
+    if (state.status === "ready") return state.projection.data
+    return state.status === "refreshing" ? state.stale?.data ?? null : null
   })
+
+  // The overview is recent history. Authored operations settle by exact identity.
+  function watchOperation(assetID: () => string | undefined, accept: (op: RsiEvolveResponse) => void) {
+    createEffect(() => {
+      const ids = new Set([trackedID(), assetID()])
+      const scopeKey = activePointer()?.scopeKey
+      if (!enabled() || !scopeKey) return
+      rsiRevision()
+      const authority = captureApiAuthority()
+      const controller = new AbortController()
+      const timers = new Set<ReturnType<typeof setTimeout>>()
+      onCleanup(() => {
+        controller.abort()
+        for (const timer of timers) clearTimeout(timer)
+      })
+      for (const id of ids) {
+        if (!id) continue
+        const operationID = id
+        const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority) &&
+          (assetID() === operationID || trackedID() === operationID) && activePointer()?.scopeKey === scopeKey
+        async function read() {
+          try {
+            const operation = await fetchRsiOperation(operationID, authority, controller.signal)
+            if (!owns()) return
+            if (operation.operationID !== operationID || operation.scopeKey !== scopeKey)
+              throw new Error("RSI operation identity mismatch")
+            batch(() => {
+              if (trackedID() === operationID) showOperation(operation)
+              if (assetID() === operationID) accept(operation)
+            })
+            if (!pending(operation)) {
+              refresh()
+              return
+            }
+          } catch (cause) {
+            if (!owns()) return
+            setActionBanner({ tone: "error", titleKey: "rsi.action_failed", detail: formatErrorDetails(cause) })
+          }
+          if (owns()) {
+            const timer = setTimeout(() => { timers.delete(timer); void read() }, 3000)
+            timers.add(timer)
+          }
+        }
+        void read()
+      }
+    })
+  }
 
   const activePointer = createMemo(() => {
     const data = readyData()
@@ -303,7 +294,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   ): Promise<RsiEvolveResponse | undefined> {
     if (busyAction()) return
     const action = ++actionSequence
-    trackedOperation = undefined
+    setTrackedID(undefined)
     setBusyAction(label)
     setActionBanner(null)
     try {
@@ -339,7 +330,7 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     )
 
   return {
-    overviewState, readyData, activePointer, effectiveScope, setScope, refresh,
+    overviewState, readyData, activePointer, watchOperation, effectiveScope, setScope, refresh,
     busyAction, actionBanner, setActionBanner, runAction, identity, setLearning, curate,
   }
 }

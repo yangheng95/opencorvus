@@ -24,7 +24,7 @@ import {
 import { formatErrorDetails } from "../services/diagnostics"
 import {
   captureComposerDraftRevision,
-  clearComposerDraftRevision,
+  clearComposerDraftRevision, reportDraftFailure,
   composerDraftText,
   composerQuotation,
   type ComposerDraftRevision,
@@ -367,7 +367,7 @@ export function ContinuousGoalControl(props: {
       if (!owns(current.key)) return
       const draft = "objective" in body ? createDraft() : undefined
       if (draft?.revision && !pendingComposerContext()) {
-        void clearComposerDraftRevision(draft.revision)
+        void clearComposerDraftRevision(draft.revision).catch(reportDraftFailure)
       }
       if ("objective" in body) setCreateDraft(undefined)
       attempt = undefined

@@ -1,6 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import type { CardNode } from "../store/card-tree"
-import { cardTreeStore } from "../store/card-tree"
 import { collectActivityCounts, defaultExpandedForNode, visibleChildIDsForCard } from "../utils/card-tree"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import { rootTaskSessionID, activeTaskID } from "../store/board"

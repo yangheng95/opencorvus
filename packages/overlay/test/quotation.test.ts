@@ -1,3 +1,4 @@
+import { useDraftRecord } from "./fixtures/draft-record"
 import { describe, expect, test } from "bun:test"
 import { parseQuotation, quotedPrompt } from "../src/services/quotation"
 import {
@@ -6,6 +7,8 @@ import {
   composerSubmission,
   setComposerDraft,
 } from "../src/services/composer-draft"
+
+useDraftRecord()
 
 describe("quotation submission and scoped draft data", () => {
   const quotation = { text: "第一行\n\n`second line`", sessionID: "ses_source", messageID: "msg_source" }

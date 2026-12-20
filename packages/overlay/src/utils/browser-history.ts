@@ -11,6 +11,10 @@ export function createBrowserHistory(initialUrl?: string): BrowserHistoryState {
   return { entries: [trimmed], index: 0 }
 }
 
+export function mountBrowserHistory(taskID: string, directory: string, targetID: string, url: string) {
+  return { key: JSON.stringify([taskID, directory, targetID, url]), history: createBrowserHistory(url) }
+}
+
 export function currentBrowserHistoryUrl(state: BrowserHistoryState): string {
   if (state.index < 0 || state.index >= state.entries.length) return ""
   return state.entries[state.index] ?? ""

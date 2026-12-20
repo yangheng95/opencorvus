@@ -1,3 +1,4 @@
+import { committedFileWarning } from "../services/file-workbench"
 import { sameConnectionIdentity } from "../services/api-state"
 import {
   batch, createEffect, createMemo, createResource, createSignal, createUniqueId, on, onCleanup, Show, untrack,
@@ -89,7 +90,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
   const [draft, setDraft] = createSignal("")
   const htmlDependencies = createDocumentReads<FileContent>()
   const [previewRevision, setPreviewRevision] = createSignal(0)
-  const [savedBaseline, setSavedBaseline] = createSignal<Pick<FileContent, "content" | "revision" | "resourceID"> | null>(null)
+  const [savedBaseline, setSavedBaseline] = createSignal<Pick<FileContent, "content" | "revision" | "resourceID" | "formatWarning"> | null>(null)
   const [saving, setSaving] = createSignal(false)
   const [reloading, setReloading] = createSignal(false)
   const [downloading, setDownloading] = createSignal(false)
@@ -1151,7 +1152,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     const acceptSavedSnapshot = (next: EditableFileSnapshot): boolean => {
       const ownsSubmittedDraft = draftRevision() === submittedRevision
       batch(() => {
-        setSavedBaseline({ content: next.content, revision: next.revision, resourceID: next.resourceID })
+        setSavedBaseline({ content: next.content, revision: next.revision, resourceID: next.resourceID, formatWarning: next.formatWarning })
         setLoadedObservationKey(observed)
         if (ownsSubmittedDraft) setDraft(next.content)
         bumpDraftRevision(n => n + 1)
@@ -1687,6 +1688,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     },
     actions: {
       rebindDraft, reloading, error, loadFailure, leaveDialogOpen, leaveSaving, leavePrompt, unsavedDialogID,
+      formatWarning: () => committedFileWarning(savedBaseline() ?? {}),
       saveStatus, fileErrorDetails, readFailureKind, saveDraftCopyAction, fileFeedbackAction, fileFeedbackMessage,
       save, finishLeaveDecision, reload, closeCurrentFile, revertDraft, saveAndLeave,
     },

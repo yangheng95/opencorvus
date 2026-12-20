@@ -158,11 +158,16 @@ export function rsiReplayScores(reports: unknown) {
   return scores
 }
 
+export function rsiConversationSettled(status: RsiConversationSnapshot["status"]) {
+  return status === "activated" || status === "cancelled" || status === "failed" ||
+    status === "rejected" || status === "noop"
+}
+
 export function connectRsiConversationStream(
   correlationID: string,
   authority: ApiAuthority,
   handlers: {
-    onEvent: (event: RsiConversationStreamEvent) => void
+    onEvent: (event: RsiConversationStreamEvent) => RsiConversationSnapshot | null | undefined
     onConnection: (connected: boolean) => void
     onError: (error: unknown) => void
   },
@@ -179,7 +184,7 @@ export function connectRsiConversationStream(
   function connect() {
     if (!current()) return
     try {
-      handle = getHostTransport().openStream(
+      const opened = getHostTransport().openStream(
         { path: `global/rsi/conversations/${encodeURIComponent(correlationID)}/stream`, authority },
         {
           onOpen() {
@@ -195,7 +200,8 @@ export function connectRsiConversationStream(
               handle?.close("transport-error")
               return
             }
-            handlers.onEvent(event)
+            const accepted = handlers.onEvent(event)
+            if (accepted && rsiConversationSettled(accepted.status)) dispose()
           },
           onError(error) {
             if (current()) handlers.onError(error)
@@ -205,13 +211,17 @@ export function connectRsiConversationStream(
           },
         },
       )
+      if (disposed) opened.close("consumer-dispose")
+      else handle = opened
     } catch (error) {
       if (current()) handlers.onError(error)
       reconnect()
     }
   }
   connect()
-  return function dispose() {
+  return dispose
+  function dispose() {
+    if (disposed) return
     disposed = true
     clearTimeout(retry)
     handle?.close("consumer-dispose")

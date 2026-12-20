@@ -197,3 +197,20 @@ async function invokeBrowserPreviewNativeCommand<C extends NativeCommand>(comman
   }
   return host.native(command)
 }
+
+export interface NativeTeardownReceipt {
+  surfaceID: string
+  mountGeneration: string
+  failures: { phase: "release" | "destroy" | "unregister"; cause: unknown }[]
+}
+
+export async function teardownBrowserPreview(
+  surfaceID: string, mountGeneration: string, release: Promise<void>, unregister: () => void,
+  destroy = destroyBrowserPreviewNativeSurface,
+): Promise<NativeTeardownReceipt> {
+  const failures: NativeTeardownReceipt["failures"] = []
+  try { await release } catch (cause) { failures.push({ phase: "release", cause }) }
+  try { await destroy(surfaceID, mountGeneration) } catch (cause) { failures.push({ phase: "destroy", cause }) }
+  try { unregister() } catch (cause) { failures.push({ phase: "unregister", cause }) }
+  return { surfaceID, mountGeneration, failures }
+}

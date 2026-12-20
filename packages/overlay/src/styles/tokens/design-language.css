@@ -1,4 +1,18 @@
 :root {
+  --devtools-min: 160px;
+  --devtools-max: 440px;
+  /* Both palettes are available to the independent Appearance samples. */
+  --palette-light-chrome: #f6f6f7;
+  --palette-light-canvas: #ffffff;
+  --palette-light-accent: #18181b;
+  --palette-light-ink: #111113;
+  --palette-dark-chrome: #0c0c0d;
+  --palette-dark-canvas: #131315;
+  --palette-dark-surface: #19191c;
+  --palette-dark-hover: #27272c;
+  --palette-dark-accent: #f4f4f5;
+  --palette-light-outline: rgb(0 0 0 / 0.09);
+  --palette-dark-outline: rgb(255 255 255 / 0.1);
   /* Architectural flat concentric radius ladder — single source.
    * Strict inner/outer optical math: R_inner = R_outer - pad
    * (e.g. 26px composer/command-palette, 24px floating canvas/dialogs,

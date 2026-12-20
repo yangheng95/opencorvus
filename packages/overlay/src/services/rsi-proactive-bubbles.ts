@@ -5,13 +5,12 @@ import { projectDirectoryKey } from "../utils/project-directory"
 import { rsiGatewayInstance } from "./rsi-event-inbox"
 import { isManualWindowReady, pending, summarizeRsiReadiness } from "../components/settings/rsi-presentation"
 import {
-  rsiDockProjection,
+  rsiOverviewState, setRsiOverviewState, type RsiOverviewState,
   type RsiDockLiveStatus,
   type RsiProactiveOpportunity,
   type RsiProactiveScenarioId,
   rsiDockOpen,
   rsiProactiveBubblesEnabled,
-  setRsiDockProjection,
   type RsiDockSubTab,
 } from "../store/rsi-dock"
 import type { RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "./rsi-genome"
@@ -182,21 +181,40 @@ const emptyStatus: RsiDockLiveStatus = {
   hasRunningOperation: false, hasStagedApproval: false, activeOpportunityCount: 0, updatedAt: 0,
 }
 
+export function overviewOwner(scope: RsiScope, directory: string, revision: number, gateway = rsiGatewayInstance()) {
+  return JSON.stringify([scope, projectDirectoryKey(directory), revision, gateway])
+}
+
+export function refreshOverviewState(previous: RsiOverviewState, owner: string, failure?: { error: unknown }): RsiOverviewState {
+  const stale = previous.status === "retired" || previous.owner !== owner
+    ? undefined : previous.status === "ready" ? previous.projection : previous.stale
+  return failure ? { status: "failed", owner, stale, error: failure.error } : { status: "refreshing", owner, stale }
+}
+
 function currentProjection() {
-  const projection = rsiDockProjection()
+  const state = rsiOverviewState()
+  if (state.status !== "ready") return
+  const projection = state.projection
   const gateway = rsiGatewayInstance()
-  if (!projection || projection.authorityRevision !== captureApiAuthority().revision ||
+  if (projection.authorityRevision !== captureApiAuthority().revision ||
     projection.directoryKey !== projectDirectoryKey(activeProjectDirectory()) ||
     (gateway && projection.gatewayInstanceID !== gateway)) return
   return projection
 }
 
 export function rsiDockLiveStatus(): RsiDockLiveStatus {
+  const state = rsiOverviewState()
   const projection = currentProjection()
-  if (!projection) return emptyStatus
+  if (!projection) {
+    if (state.status === "failed" || state.status === "refreshing") {
+      return { ...emptyStatus, freshness: state.status, stale: !!state.stale,
+        error: state.status === "failed" ? state.error : undefined }
+    }
+    return { ...emptyStatus, freshness: "retired" }
+  }
   const hidden = dismissed()
   return {
-    ...projection.status,
+    ...projection.status, freshness: "ready",
     activeOpportunityCount: projection.opportunities.filter(item => !hidden.has(item.signature)).length,
   }
 }
@@ -240,8 +258,8 @@ export function syncLiveProactiveOverview(
 
   const opportunities = scopedOpportunities(overview, scope, directory, authorityRevision)
   const summary = summarizeRsiReadiness({ overview, pointer, scope, opportunities })
-  setRsiDockProjection({
-    authorityRevision, gatewayInstanceID: overview.gatewayInstanceID, directoryKey, scopeKey: pointer.scopeKey,
+  setRsiOverviewState({ status: "ready", owner: overviewOwner(scope, directory, authorityRevision), projection: {
+    data: overview, authorityRevision, gatewayInstanceID: overview.gatewayInstanceID, directoryKey, scopeKey: pointer.scopeKey,
     opportunities,
     status: {
       scope,
@@ -250,7 +268,7 @@ export function syncLiveProactiveOverview(
       hasStagedApproval: summary.state === "staged",
       updatedAt: Date.now(),
     },
-  })
+  } })
 }
 
 export function dismissProactiveOpportunity(opportunity: RsiProactiveOpportunity): void {

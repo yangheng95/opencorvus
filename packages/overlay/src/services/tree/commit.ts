@@ -518,8 +518,7 @@ export function handleMessageUpdated(event: any, options: { metadataOnly?: boole
   const displayRole = displayRoleForResolvedRole(rawResolvedRole)
   const qualification = actualMessageQualificationFacts(info)
   const settlement = assistantMessageSettlement(info)
-  const hasInfoDisplay = qualification.structuredResponse !== undefined ||
-    qualification.habitGuard !== undefined || Boolean(settlement?.errorReason)
+  const hasInfoDisplay = transcriptMessageHasDisplay({ info })
   const nextMessageInfo: MessageInfo = {
     ...qualification,
     stepParts: (existingMessage ?? pendingPartFirstMessage)?.stepParts,

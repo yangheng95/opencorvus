@@ -149,10 +149,10 @@ export function prepareComposerDraftDeparture(currentKey: string): { commit: () 
       const updated = Date.now()
       const preview = departComposerDrafts(currentKey, composerDraftStore.drafts, prepared.records, updated)
       release()
-      void mutateComposerDrafts(
+      void mutateComposerDrafts(currentKey,
         (records) => departComposerDrafts(currentKey, records, connectionIndependentRecords(records), updated),
         preview,
-      )
+      ).catch(reportDraftFailure)
       return preview.value
     },
   }
@@ -193,7 +193,7 @@ export function pruneComposerDraftRecords(
   maxEntries = MAX_COMPOSER_DRAFTS,
 ): ComposerDraftRecords {
   const entries = Object.entries(records)
-    .filter(([, entry]) => entry.text.length > 0 || entry.quotation)
+    .filter(([, entry]) => entry.text.length > 0 || entry.quotation || entry.submission)
     .sort((left, right) => right[1].updated - left[1].updated)
     .slice(0, Math.max(0, maxEntries))
   return Object.fromEntries(entries)
@@ -224,13 +224,27 @@ export const [composerDraftStore, setComposerDraftStore] = createStore<{ drafts:
 const [composerDraftsReady, setComposerDraftsReady] = createSignal(false)
 export { composerDraftsReady }
 
+type OpenDraftRecord = () => Promise<BrowserRecord<ComposerDraftRecords>>
+
+export class DraftPersistenceError extends Error {
+  override readonly name = "DraftPersistenceError"
+  constructor(readonly key: string, readonly editID: number, cause: unknown) {
+    super("Composer draft transaction failed", { cause })
+  }
+}
+
+const [draftPersistenceError, setDraftPersistenceError] = createSignal<DraftPersistenceError>()
+export { draftPersistenceError }
 interface DraftStorageOwner {
-  database: Promise<BrowserRecord<ComposerDraftRecords>>
+  open: OpenDraftRecord
+  database?: Promise<BrowserRecord<ComposerDraftRecords>>
   channel: BroadcastChannel
+  tail: Promise<void>
 }
 
 let draftStorage: DraftStorageOwner | undefined
-const pendingDraftPreviews = new Set<DraftMutation<unknown>>()
+let editSequence = 0
+const pendingDraftPreviews = new Map<number, DraftMutation<unknown>>()
 
 function publishDrafts(records: ComposerDraftRecords): void {
   if (preparedDeparture) preparedDeparture.records = connectionIndependentRecords(records)
@@ -238,86 +252,116 @@ function publishDrafts(records: ComposerDraftRecords): void {
 }
 
 function publishCommittedDrafts(records: ComposerDraftRecords): void {
-  for (const preview of pendingDraftPreviews) records = preview(records).records
+  for (const preview of pendingDraftPreviews.values()) records = preview(records).records
   publishDrafts(records)
 }
 
-function retireDraftStorage(owner: DraftStorageOwner): void {
-  if (draftStorage !== owner) return
-  draftStorage = undefined
-  setComposerDraftsReady(false)
-  pendingDraftPreviews.clear()
-  owner.channel.close()
-  void owner.database.then((database) => database.close(), () => {})
+function closeDraftRecord(owner: DraftStorageOwner) {
+  const opening = owner.database
+  owner.database = undefined
+  if (opening) void opening.then(db => db.close(), cause => console.warn("[composer-draft] open failed", cause))
 }
 
-function reportDraftStorageError(owner: DraftStorageOwner, error: unknown): void {
-  if (draftStorage !== owner) return
-  retireDraftStorage(owner)
-  console.warn("[composer-draft] persistent draft storage became unavailable", error)
+function openDraftRecord() {
+  return openBrowserRecord<ComposerDraftRecords>({
+    name: "opencorvus-composer-drafts",
+    store: "drafts",
+    key: "records",
+    initialValue: () => ({}),
+    upgrade: { version: 3, migrate: records => migrateLauncherDrafts(records, launcherPageID) },
+  })
 }
 
-export function startComposerDraftStorage(): () => void {
-  identifyLauncherPage()
-  const owner: DraftStorageOwner = {
-    channel: new BroadcastChannel(DRAFT_CHANNEL_NAME),
-    database: openBrowserRecord({
-      name: "opencorvus-composer-drafts",
-      store: "drafts",
-      key: "records",
-      initialValue: () => ({}),
-      upgrade: { version: 3, migrate: (records) => migrateLauncherDrafts(records, launcherPageID) },
-    }),
-  }
+export function startComposerDraftStorage(open: OpenDraftRecord = openDraftRecord): () => void {
+  if (typeof window !== "undefined") identifyLauncherPage()
+  const owner: DraftStorageOwner = { open, channel: new BroadcastChannel(DRAFT_CHANNEL_NAME), tail: Promise.resolve() }
   draftStorage = owner
   const refresh = () => {
-    void owner.database
-      .then((database) => database.read())
-      .then((records) => {
-        if (draftStorage === owner) {
-          publishCommittedDrafts(records)
-          setComposerDraftsReady(true)
-        }
-      }, (error) => reportDraftStorageError(owner, error))
+    owner.tail = owner.tail.then(async () => {
+      if (draftStorage !== owner) return
+      try {
+        const db = await (owner.database ??= owner.open())
+        const records = await db.read()
+        if (draftStorage !== owner) return
+        publishCommittedDrafts(records)
+        setComposerDraftsReady(true)
+      } catch (cause) {
+        if (draftStorage !== owner) return
+        closeDraftRecord(owner)
+        setComposerDraftsReady(false)
+        setDraftPersistenceError(new DraftPersistenceError("", ++editSequence, cause))
+      }
+    })
   }
   owner.channel.onmessage = refresh
   refresh()
-  return () => retireDraftStorage(owner)
+  return () => {
+    if (draftStorage !== owner) return
+    draftStorage = undefined
+    setComposerDraftsReady(false)
+    owner.channel.close()
+    closeDraftRecord(owner)
+  }
 }
 
+// Only authored edits are optimistic. Retry identities and acknowledgements
+// settle exclusively from the read/write transaction's completion receipt.
 function mutateComposerDrafts<T>(
+  key: string,
   mutate: DraftMutation<T>,
   preview?: true | DraftMutationResult<T>,
 ): Promise<T> {
   const owner = draftStorage
-  const current = composerDraftStore.drafts
-  if (!owner) {
-    const result = preview && preview !== true ? preview : mutate(current)
-    publishDrafts(result.records)
-    return Promise.resolve(result.value)
-  }
-  const local = preview === true ? mutate(current) : preview
-  if (local) {
-    pendingDraftPreviews.add(mutate)
+  const editID = ++editSequence
+  if (preview) {
+    const local = preview === true ? mutate(composerDraftStore.drafts) : preview
+    pendingDraftPreviews.set(editID, mutate)
     publishDrafts(local.records)
   }
-  return owner.database.then((database) => database.write(mutate)).then(
-    ({ records, value }) => {
-      if (draftStorage === owner) {
-        pendingDraftPreviews.delete(mutate)
-        publishCommittedDrafts(records)
-        owner.channel.postMessage(null)
+  if (!owner) {
+    const error = new DraftPersistenceError(key, editID, new Error("Draft storage is not open"))
+    setDraftPersistenceError(error)
+    return Promise.reject(error)
+  }
+  const transaction = owner.tail.then(async () => {
+    if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
+    const db = await (owner.database ??= owner.open())
+    if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
+    const result = await db.write(records => {
+      for (const [id, edit] of pendingDraftPreviews) {
+        if (id >= editID) break
+        records = edit(records).records
       }
-      return value
-    },
-    (error) => {
-      reportDraftStorageError(owner, error)
-      if (local) return local.value
-      const result = mutate(composerDraftStore.drafts)
-      publishDrafts(result.records)
-      return result.value
-    },
-  )
+      return mutate(records)
+    })
+    for (const id of pendingDraftPreviews.keys()) if (id <= editID) pendingDraftPreviews.delete(id)
+    if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
+    publishCommittedDrafts(result.records)
+    setComposerDraftsReady(true)
+    setDraftPersistenceError(undefined)
+    owner.channel.postMessage(null)
+    return result.value
+  }).catch(cause => {
+    if (draftStorage !== owner) throw cause
+    closeDraftRecord(owner)
+    setComposerDraftsReady(false)
+    throw new DraftPersistenceError(key, editID, cause)
+  })
+  // Later writes retry earlier pending edits in order, in the same transaction.
+  owner.tail = transaction.then(() => undefined, reportDraftFailure)
+  return transaction
+}
+
+export function reportDraftFailure(error: unknown) {
+  if (error instanceof DraftPersistenceError) {
+    setDraftPersistenceError(error)
+    return
+  }
+  console.error("[composer-draft] persistence failed", error)
+}
+
+export function retryDraftPersistence() {
+  return mutateComposerDrafts(draftPersistenceError()?.key ?? "", records => ({ records, value: undefined }))
 }
 
 export function composerDraftText(key: string | null | undefined): string {
@@ -329,7 +373,7 @@ export function composerDraftText(key: string | null | undefined): string {
 export function acceptComposerPrediction(key: string, text: string, current: () => boolean): Promise<boolean> {
   const normalized = normalizeComposerDraftKey(key)
   const updated = Date.now()
-  return mutateComposerDrafts((records) => {
+  return mutateComposerDrafts(normalized, (records) => {
     if (!normalized || records[normalized] || !current()) return { records, value: false }
     return { records: nextComposerDraftRecords({ records, key: normalized, text, updated }), value: true }
   })
@@ -339,10 +383,10 @@ export function setComposerDraft(key: string | null | undefined, text: string): 
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
   const updated = Date.now()
-  void mutateComposerDrafts((records) => ({
+  void mutateComposerDrafts(normalized, (records) => ({
     records: nextComposerDraftRecords({ records, key: normalized, text, updated }),
     value: undefined,
-  }), true)
+  }), true).catch(reportDraftFailure)
 }
 
 /** Transfer input to its admitted workspace scope while preserving independently authored drafts. */
@@ -351,14 +395,14 @@ export function moveComposerDraft(sourceKey: string, targetKey: string): void {
   const target = normalizeComposerDraftKey(targetKey)
   if (!source || !target || source === target) return
   const updated = Date.now()
-  void mutateComposerDrafts((records) => {
+  void mutateComposerDrafts(source, (records) => {
     const entry = records[source]
     const destination = records[target]
     if (!entry || destination?.text || destination?.quotation) return { records, value: undefined }
     const next = { ...records, [target]: { text: entry.text, quotation: entry.quotation, updated } }
     delete next[source]
     return { records: pruneComposerDraftRecords(next), value: undefined }
-  }, true)
+  }, true).catch(reportDraftFailure)
 }
 
 export interface ComposerDraftRevision {
@@ -408,7 +452,7 @@ export function otherLauncherDrafts(target: string): ComposerDraftRevision[] {
 export function takeLauncherDraft(source: ComposerDraftRevision, target: string): Promise<boolean> {
   const prefix = launcherPrefix(target)
   if (!prefix || launcherPrefix(source.key) !== prefix) return Promise.resolve(false)
-  return mutateComposerDrafts((records) => {
+  return mutateComposerDrafts(source.key, (records) => {
     const current = records[source.key]
     if (records[target] || !current || !sameComposerDraftRevision(source, { key: source.key, entry: current })) {
       return { records, value: false }
@@ -421,7 +465,7 @@ export function takeLauncherDraft(source: ComposerDraftRevision, target: string)
 
 /** Consume only the unchanged author's record after its real acceptance receipt. */
 export function clearComposerDraftRevision(revision: ComposerDraftRevision): Promise<boolean> {
-  return mutateComposerDrafts((records) => {
+  return mutateComposerDrafts(revision.key, (records) => {
     const current = records[revision.key]
     if (!current || !sameComposerDraftRevision(revision, { key: revision.key, entry: current })) {
       return { records, value: false }
@@ -435,7 +479,7 @@ export function clearComposerDraftRevision(revision: ComposerDraftRevision): Pro
 /** A confirmed operator cancellation retires its retry identity, preserving prose. */
 export function forgetComposerSubmission(key: string, messageID: string): void {
   const updated = Date.now()
-  void mutateComposerDrafts((records) => {
+  void mutateComposerDrafts(key, (records) => {
     const current = records[key]
     if (current?.submission?.messageID !== messageID) return { records, value: undefined }
     const { submission, ...entry } = current
@@ -443,19 +487,19 @@ export function forgetComposerSubmission(key: string, messageID: string): void {
       records: pruneComposerDraftRecords({ ...records, [key]: { ...entry, updated } }),
       value: undefined,
     }
-  }, true)
+  }, true).catch(reportDraftFailure)
 }
 
 /** Retain one identity for exact serialized request content across transport retries. */
 export function composerSubmission(key: string, text: string): Promise<{ messageID: string; text: string }> {
   const submission = { messageID: `msg_${randomUUID()}`, text }
   const updated = Date.now()
-  return mutateComposerDrafts((records) => {
+  return mutateComposerDrafts(key, (records) => {
     const current = records[key]
-    if (current?.submission?.text === text) return { records, value: current.submission }
+    if (current?.submission?.text === text) return { records, value: { ...current.submission } }
     return {
       records: { ...records, [key]: { ...current, text: current?.text ?? "", updated, submission } },
-      value: submission,
+      value: { ...submission },
     }
   })
 }
@@ -469,11 +513,11 @@ export function setComposerQuotation(key: string | null | undefined, quotation: 
   if (!normalized) return
   const updated = Date.now()
   const source = quotation ? { ...quotation } : undefined
-  void mutateComposerDrafts((records) => ({
+  void mutateComposerDrafts(normalized, (records) => ({
     records: pruneComposerDraftRecords({
       ...records,
       [normalized]: { text: records[normalized]?.text ?? "", updated, ...(source ? { quotation: source } : {}) },
     }),
     value: undefined,
-  }), true)
+  }), true).catch(reportDraftFailure)
 }

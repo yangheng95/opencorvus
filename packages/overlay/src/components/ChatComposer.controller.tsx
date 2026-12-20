@@ -26,7 +26,7 @@ import {
   clampComposerTextareaHeight, composerTextareaResizeBounds, nextComposerTextareaKeyboardHeight,
 } from "./composer-resizer"
 import {
-  acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision, type ComposerDraftRevision,
+  DraftPersistenceError, reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision, type ComposerDraftRevision,
   composerDraftText, normalizeComposerDraftKey, setComposerDraft,
 } from "../services/composer-draft"
 import { currentUIScale } from "../utils/layout-tokens"
@@ -340,7 +340,7 @@ export function createChatComposerController(props: ChatComposerProps) {
         if (!accepted || props.draftKey !== key || text() !== value || !textareaRef?.isConnected) return
         textareaRef.setSelectionRange(value.length, value.length)
         updateCaretFromTextarea()
-      })
+      }).catch(reportDraftFailure)
     return true
   }
 
@@ -686,6 +686,7 @@ export function createChatComposerController(props: ChatComposerProps) {
   // ── Submit ──
 
   function submitErrorMessage(error: unknown): string {
+    if (error instanceof DraftPersistenceError) return t("chat.draft_storage_failed")
     if (error instanceof ComposerMentionDirectiveError) {
       if (error.code === "malformed_reference") return t("chat.mention.error_malformed_reference")
       if (error.code === "unknown_skill") return t("chat.mention.error_unknown_skill", { name: error.entity })
@@ -798,7 +799,7 @@ export function createChatComposerController(props: ChatComposerProps) {
             if (textareaRef?.isConnected) {
               try { textareaRef.setSelectionRange(0, 0) } catch { /* detached native input */ }
             }
-          })
+          }).catch(reportDraftFailure)
         },
       }
       await props.onSubmit(

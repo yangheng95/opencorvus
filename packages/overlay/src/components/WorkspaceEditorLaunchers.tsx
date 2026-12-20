@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js"
+import { For, createMemo, createSignal, onCleanup } from "solid-js"
 import { type ProjectEditorID } from "../services/host-transport"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { formatErrorDetails, reportError } from "../services/diagnostics"

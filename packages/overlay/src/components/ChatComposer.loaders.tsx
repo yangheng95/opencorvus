@@ -34,7 +34,12 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
 
   async function takeDraft(draft: ComposerDraftRevision) {
     const target = props.draftTarget
-    if (target && await takeLauncherDraft(draft, target)) return
+    try {
+      if (target && await takeLauncherDraft(draft, target)) return
+    } catch (cause) {
+      showComposerMessage("draft-storage", t("chat.draft_storage_failed"), { kind: "warning", details: formatErrorDetails(cause) })
+      return
+    }
     showComposerMessage("draft-changed", t("chat.draft_move_changed"), { kind: "warning" })
   }
 

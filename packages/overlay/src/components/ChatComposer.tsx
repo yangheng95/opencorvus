@@ -1,3 +1,4 @@
+import { draftPersistenceError, reportDraftFailure, retryDraftPersistence } from "../services/composer-draft"
 import { batch, For, Show } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Popover } from "./ui/Popover"
@@ -189,6 +190,15 @@ export function ChatComposer(props: ChatComposerProps) {
                 !refs.textareaRef.closest('[inert], [hidden], [aria-hidden="true"]')) refs.textareaRef.focus({ preventScroll: true })
             }}
           />
+        )}
+      </Show>
+      <Show when={draftPersistenceError()}>
+        {failure => (
+          <Feedback tone="warning" details={formatErrorDetails(failure().cause)}
+            actions={<Button variant="outline" size="sm" tone="neutral"
+              onClick={() => void retryDraftPersistence().catch(reportDraftFailure)}>{t("common.retry")}</Button>}>
+            {t("chat.draft_storage_failed")}
+          </Feedback>
         )}
       </Show>
       <Show when={submissionError()}>

@@ -22,7 +22,6 @@ import {
   ChartNoAxesColumn,
   Check,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Circle,

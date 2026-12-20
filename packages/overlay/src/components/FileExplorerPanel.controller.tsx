@@ -1,3 +1,4 @@
+import { replacedDirectories } from "../services/file-workbench"
 import {
   batch, createComputed, createDeferred, createEffect, createMemo, createResource, createSignal, on, onCleanup,
   untrack, type Accessor,
@@ -326,6 +327,8 @@ export function createFileExplorerPanelController(props: FileExplorerPanelProps)
       const normalizedNodes = nodes.map((node) => ({ ...node, path: normalizeExplorerPath(node.path) }))
       const children = new Map(normalizedNodes.map((node) => [node.path, node]))
       const previous = childrenByPath().get(normalizedPath)
+      const replaced = replacedDirectories(previous, children)
+      const reload = [...replaced].filter(path => expandedPaths().has(path) && children.get(path)?.directoryTarget)
       const membershipChanged = previous !== undefined && (previous.length !== children.size || previous.some((node) => {
         const current = children.get(node.path)
         return current?.entryIdentity !== node.entryIdentity || current.entryKind !== node.entryKind ||
@@ -341,9 +344,11 @@ export function createFileExplorerPanelController(props: FileExplorerPanelProps)
           })
         }
         setChildrenByPath((prev) => new Map(prev).set(normalizedPath, normalizedNodes))
-        reconcileDirectoryBranches(normalizedPath, children)
-        reconcileDirectorySelection(normalizedPath, children)
+        reconcileDirectoryBranches(normalizedPath, children, replaced)
+        reconcileDirectorySelection(normalizedPath, children, replaced)
+        if (reload.length) setExpandedPaths(prev => new Set([...prev, ...reload]))
       })
+      for (const path of reload) void loadDirectory(path, { scope })
       return { status: "loaded", membershipChanged }
     } catch (error) {
       if (!ownsExplorerOperation(scope)) return { status: "retired", reason: "scope", observedFailure: { error } }
@@ -907,22 +912,23 @@ export function createFileExplorerPanelController(props: FileExplorerPanelProps)
     return joinExplorerPath(parent, name)
   }
 
-  function reconcileDirectoryBranches(parent: string, children: ReadonlyMap<string, FileListingNode>): void {
+  function reconcileDirectoryBranches(parent: string, children: ReadonlyMap<string, FileListingNode>, replaced: Set<string>): void {
     const retired = (path: string) => {
       const child = directChildPath(parent, path)
-      return child !== undefined && children.get(child)?.directoryTarget !== true
+      return child !== undefined && (replaced.has(child) || children.get(child)?.directoryTarget !== true)
     }
     const reveal = fileExplorerFolderRequest()
     const revealPath = reveal && ownsFolderReveal(reveal) ? reveal.path : undefined
     const windows = isWindowsPath(directory())
     const isRequiredRevealRead = (path: string) => {
+      if (replaced.has(directChildPath(parent, path) ?? "")) return false
       if (revealPath === undefined || !requiredDirectoryLoadTokens.has(path)) return false
       const requested = windows ? revealPath.toLowerCase() : revealPath
       const current = windows ? path.toLowerCase() : path
       return requested === current || isPathOrDescendant(requested, current)
     }
     // An explicit reference can still be retried when the tree has no branch for it.
-    const retiredFailure = (path: string) => retired(path) && !directoryErrors().get(path)?.reveal
+    const retiredFailure = (path: string) => retired(path) && (replaced.has(directChildPath(parent, path) ?? "") || !directoryErrors().get(path)?.reveal)
     returnFocusFromDirectoryFailure(retiredFailure)
     setExpandedPaths((prev) => new Set([...prev].filter((path) => !retired(path))))
     setChildrenByPath((prev) => new Map([...prev].filter(([path]) => !retired(path))))
@@ -934,9 +940,12 @@ export function createFileExplorerPanelController(props: FileExplorerPanelProps)
     }
   }
 
-  function reconcileDirectorySelection(parent: string, children: ReadonlyMap<string, FileListingNode>): void {
+  function reconcileDirectorySelection(parent: string, children: ReadonlyMap<string, FileListingNode>, replaced: Set<string>): void {
     const covered = (path: string) => directChildPath(parent, path) !== undefined
-    const listedChild = (path: string) => children.get(directChildPath(parent, path) ?? "")
+    const listedChild = (path: string) => {
+      const root = directChildPath(parent, path)
+      return root && !replaced.has(root) ? children.get(root) : undefined
+    }
     const currentItem = (item: ExplorerSelection): ExplorerSelection | undefined => {
       if (!covered(item.path)) return item
       const child = listedChild(item.path)

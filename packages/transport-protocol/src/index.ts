@@ -621,6 +621,7 @@ const WorkLedgerHeartbeatEvent = z
 export const WorkLedgerChangedEvent = z
   .object({
     type: z.literal("work-ledger.changed"),
+    source: z.string().optional(),
     sourceType: z.string(),
     automationID: z.string().min(1).optional(),
     projectID: z.string().optional(),

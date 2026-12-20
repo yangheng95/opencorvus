@@ -82,7 +82,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     },
     actions: {
       rebindDraft, reloading, error, loadFailure, leaveDialogOpen, leaveSaving, leavePrompt, unsavedDialogID,
-      saveStatus, fileErrorDetails, readFailureKind, saveDraftCopyAction, fileFeedbackAction, fileFeedbackMessage,
+      formatWarning, saveStatus, fileErrorDetails, readFailureKind, saveDraftCopyAction, fileFeedbackAction, fileFeedbackMessage,
       save, finishLeaveDecision, reload, closeCurrentFile, revertDraft, saveAndLeave,
     },
     refs,
@@ -867,6 +867,9 @@ export function FileEditorPane(props: FileEditorPaneProps) {
           </Show>
         </div>
         <DocumentSelectionActions controller={selection} />
+        <Show when={formatWarning()}>
+          {warning => <Feedback tone="warning" details={warning().diagnostic}>{t(warning().key)}</Feedback>}
+        </Show>
         <Show when={previewableFile() === "markdown" && stats()}>
           <div class="markdown-stats" data-ui="markdown-reading-stats" title={t("markdown.estimate")}>{stats()}</div>
         </Show>

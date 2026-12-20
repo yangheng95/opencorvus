@@ -162,7 +162,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                 if (!url) return
                 const title = pageTitle()
                 const formatted = formatBrowserUrlForChat({ url, title })
-                if (formatted && !sendContextToChat(formatted)) setBrowserMenuError(t("browser_preview.live.chat_unavailable"))
+                if (formatted && !sendContextToChat(formatted)) setBrowserMenuError({ key: "browser_preview.live.chat_unavailable" })
               }}
             >
               <Icon name="quotation" size="compact" />
@@ -778,33 +778,31 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           </Match>
           <Match when={stageKind() === "native-preview"}>
             <Show when={nativePreviewScope()}>
-              {(scope) => (
-                <section
-                  class="browser-preview-live"
-                  data-ui="browser-preview-live"
-                  data-status={nativePreviewSyncing() ? "loading" : "ready"}
-                  data-target-id={currentTarget()?.id}
-                >
-                  <div class="browser-preview-native-frame">
-                    <div
-                      ref={bindNativePreviewElement}
-                      class="browser-preview-native-surface"
-                      data-ui="browser-preview-native-surface"
-                      data-selecting={nodeSelectionEnabled() ? "true" : undefined}
-                      role="application"
-                      aria-label={t("browser_preview.title")}
-                    >
-                      <Show when={nativePreviewSyncing()}>
-                        <span class="card__spinner" aria-hidden="true" />
-                      </Show>
-                    </div>
-                    {/* The selection highlight box and comment panel are injected
-                        as DOM overlays INSIDE the native child webview (see main.rs
-                        guest runtime), so the live preview stays visible while the
-                        user comments. The host no longer renders its own popover. */}
+              <section
+                class="browser-preview-live"
+                data-ui="browser-preview-live"
+                data-status={nativePreviewSyncing() ? "loading" : "ready"}
+                data-target-id={currentTarget()?.id}
+              >
+                <div class="browser-preview-native-frame">
+                  <div
+                    ref={bindNativePreviewElement}
+                    class="browser-preview-native-surface"
+                    data-ui="browser-preview-native-surface"
+                    data-selecting={nodeSelectionEnabled() ? "true" : undefined}
+                    role="application"
+                    aria-label={t("browser_preview.title")}
+                  >
+                    <Show when={nativePreviewSyncing()}>
+                      <span class="card__spinner" aria-hidden="true" />
+                    </Show>
                   </div>
-                </section>
-              )}
+                  {/* The selection highlight box and comment panel are injected
+                      as DOM overlays INSIDE the native child webview (see main.rs
+                      guest runtime), so the live preview stays visible while the
+                      user comments. The host no longer renders its own popover. */}
+                </div>
+              </section>
             </Show>
           </Match>
         </Switch>

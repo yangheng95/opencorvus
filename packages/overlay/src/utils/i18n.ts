@@ -96,12 +96,24 @@ function runtimeLocaleValue(key: string, expected: string): any {
   return value
 }
 
+export interface LocalizedFeedback {
+  key: string
+  vars?: Record<string, string | number>
+  diagnostic?: string
+}
+
+export function feedbackText(value: LocalizedFeedback | string | undefined): string {
+  if (typeof value === "string") return value
+  if (!value) return ""
+  return t(value.key, value.vars) + (value.diagnostic ? " · " + value.diagnostic : "")
+}
+
 export function fillTemplate(text: string, vars: Record<string, any> = {}): string {
   return String(text).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key: string) => {
     const value = key
       .split(".")
       .reduce((acc: any, part: string) => (record(acc) ? (acc as Record<string, any>)[part] : undefined), vars)
-    return value == null ? "" : String(value)
+    return value == null ? "" : typeof value === "number" ? formatNumber(value) : String(value)
   })
 }
 
@@ -122,13 +134,13 @@ export function t(key: string, vars?: Record<string, any>): string {
 
 export function tc(key: string, count: number, vars?: Record<string, any>): string {
   const value = runtimeLocaleValue(key, "plural object")
-  if (value === undefined) return fillTemplate(key, { count: formatNumber(count), ...vars })
+  if (value === undefined) return fillTemplate(key, { ...vars, count })
   if (record(value)) {
     const text = (value as Record<string, any>)[count === 1 ? "one" : "other"]
-    if (typeof text === "string") return fillTemplate(text, { count: formatNumber(count), ...vars })
+    if (typeof text === "string") return fillTemplate(text, { ...vars, count })
   }
   reportMissingI18nKey(key, "plural object")
-  return fillTemplate(key, { count: formatNumber(count), ...vars })
+  return fillTemplate(key, { ...vars, count })
 }
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions, locale = localeTag()): string {

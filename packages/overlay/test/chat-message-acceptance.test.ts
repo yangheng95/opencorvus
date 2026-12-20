@@ -1,16 +1,18 @@
+import { useDraftRecord } from "./fixtures/draft-record"
 import { retireChatRequestProjection } from "../src/store/messages"
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { reconcile } from "solid-js/store"
 import { WorkLedgerMissionRow } from "@opencorvus-ai/transport-protocol"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import { panelMessage, promptSessionMessage, stopChatRequest } from "../src/services/chat"
-import { captureComposerDraftRevision, clearComposerDraftRevision, composerDraftStore, composerSubmission, setComposerDraftStore } from "../src/services/composer-draft"
+import { captureComposerDraftRevision, clearComposerDraftRevision, composerDraftStore, composerSubmission } from "../src/services/composer-draft"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { wakeMission } from "../src/services/mission"
 import { retireWorkLedgerProjection, setWorkLedgerRuntimeRows } from "../src/services/work-ledger"
 import { setBoardStore } from "../src/store/board"
 import { acknowledgeChatRequestMessage, messageStore, setChatRequest } from "../src/store/messages"
+
+const seedDrafts = useDraftRecord()
 
 const directory = "D:/owned/acceptance"
 const model = { providerID: "openai", modelID: "gpt-6.1-sol" }
@@ -33,12 +35,11 @@ beforeEach(() => {
   setBoardStore({ selectedSource: null, board: null, taskSwitching: false })
   retireWorkLedgerProjection()
   retireChatRequestProjection()
-  setComposerDraftStore("drafts", reconcile({ current: { text: "author input", updated: 100 } }))
+  seedDrafts({ current: { text: "author input", updated: 100 } })
 })
 afterEach(() => {
   retireChatRequestProjection()
   retireWorkLedgerProjection()
-  setComposerDraftStore("drafts", reconcile({}))
   __setHostTransportForTest(undefined)
   configure({ serverUrl: "http://127.0.0.1:7878", directory: "" })
 })
@@ -162,7 +163,7 @@ test.each(["next_turn", "next_step"] as const)("unconfirmed %s retains its queue
   expect(receipt).toMatchObject({ accepted: true, deduplicated: true, position: -1 })
   expect(sent[2]).toEqual(sent[0])
   expect(await clearComposerDraftRevision(source)).toBe(true)
-  setComposerDraftStore("drafts", "current", { text: input.text, updated: 200 })
+  seedDrafts({ current: { text: input.text, updated: 200 } })
   await promptSessionMessage({ ...input, queueLane })
   expect(new Set(sent.map((entry) => entry.payload.requestID)).size).toBe(2)
 })

@@ -1,7 +1,6 @@
 import { Tooltip } from "./ui/Tooltip"
 import { Virtualizer } from "virtua/solid"
 import { Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
-import { cardTreeStore } from "../store/card-tree"
 import { boardStore } from "../store/board"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { setCardExpanded } from "../store/conversation-ui"
@@ -154,7 +153,6 @@ async function locateRecord(record: AgentActivityRecord, owner: AgentRailLocateO
     })
     return
   }
-  const targetMessageID = String(targetRecord.targetMessageID || "")
   setCardExpanded(targetRecord.renderedCardID, true)
   for (const parentID of parentIDsForCard(targetRecord.renderedCardID)) {
     setCardExpanded(parentID, true)

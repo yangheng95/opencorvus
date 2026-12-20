@@ -411,10 +411,6 @@ export function MemoryPanel(props: MemoryPanelProps) {
     })
   })
 
-  const badge = createMemo(() => {
-    const n = files().length
-    return n > 0 ? String(n) : ""
-  })
 
   const filesSourceActive = createMemo(() => {
     const source = filesSource()

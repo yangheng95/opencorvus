@@ -10,7 +10,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { isMissionCallerReceiptParticipant } from "@/mission/caller-participant"
-import { Message } from "@/session/message"
+import { HabitGuardReviewSchema, Message } from "@/session/message"
 import type { Todo } from "@/session/todo"
 import type { TodoStore } from "@/session/todo-store"
 
@@ -293,7 +293,14 @@ export function conversationPartHasDisplay(part: any): boolean {
 }
 
 export function conversationMessageHasDisplay(message: any): boolean {
-  if (String(message?.info?.role || "") === "assistant" && (message?.info?.error || message?.info?.structured !== undefined)) return true
+  const info = message?.info
+  if (info?.role === "assistant") {
+    if (info.error || info.structured !== undefined) return true
+    const verdict = info.habitGuard && HabitGuardReviewSchema.safeParse(info.habitGuard).data?.verdict
+    if (verdict === "advisory" || verdict === "exhausted") return true
+  }
+  if (info?.role === "user" && info.author === "hook" &&
+      HabitGuardReviewSchema.safeParse(info.extra?.habit_guard).data?.verdict === "intercepted") return true
   return Array.isArray(message?.parts) && message.parts.some(conversationPartHasDisplay)
 }
 

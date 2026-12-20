@@ -27,7 +27,7 @@ export function handleTaskChanged(event: any): void {
   rebuildBoardDerivedCards()
 }
 
-export function handleInteraction(event: any): void {
+export function handleInteraction(): void {
   // Interactions are sourced from boardStore.board.interactions, not the event
   // payload — the board routes handle the write, we reproject.
   rebuildBoardDerivedCards()

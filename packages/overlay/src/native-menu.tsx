@@ -7,7 +7,7 @@ import { render } from "solid-js/web"
 import { CommandMenuSurface } from "./components/CommandMenuSurface"
 import {
   NATIVE_MENU_SURFACE_ACTION_EVENT, NATIVE_MENU_SURFACE_DISMISS_EVENT,
-  NATIVE_MENU_SURFACE_FAILED_EVENT, NATIVE_MENU_SURFACE_LABEL,
+  NATIVE_MENU_SURFACE_FAILED_EVENT,
   NATIVE_MENU_SURFACE_MEASURED_EVENT, NATIVE_MENU_SURFACE_MODEL_EVENT,
   NATIVE_MENU_SURFACE_READY_EVENT, type NativeMenuSurfaceModel,
 } from "./services/native-menu-surface-contract"

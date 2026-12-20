@@ -5002,12 +5002,12 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card {
-  --preview-chrome: #f6f6f7;
-  --preview-canvas: #ffffff;
-  --preview-surface: #ffffff;
-  --preview-border: rgba(0, 0, 0, 0.09);
-  --preview-ink: rgba(17, 17, 19, 0.22);
-  --preview-accent: #18181b;
+  --preview-chrome: var(--palette-light-chrome);
+  --preview-canvas: var(--palette-light-canvas);
+  --preview-surface: var(--palette-light-canvas);
+  --preview-border: var(--palette-light-outline);
+  --preview-ink: color-mix(in srgb, var(--palette-light-ink) 22%, transparent);
+  --preview-accent: var(--palette-light-accent);
 
   position: relative;
   display: flex;
@@ -5059,30 +5059,25 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card[data-theme-preview="dark"] {
-  --preview-chrome: #0c0c0d;
-  --preview-canvas: #131315;
-  --preview-surface: #19191c;
-  --preview-border: rgba(255, 255, 255, 0.1);
-  --preview-ink: rgba(244, 244, 245, 0.24);
-  --preview-accent: #f4f4f5;
+  --preview-chrome: var(--palette-dark-chrome);
+  --preview-canvas: var(--palette-dark-canvas);
+  --preview-surface: var(--palette-dark-surface);
+  --preview-border: var(--palette-dark-outline);
+  --preview-ink: color-mix(in srgb, var(--palette-dark-accent) 24%, transparent);
+  --preview-accent: var(--palette-dark-accent);
 }
 
 .appearance-theme-card[data-theme-preview="system"] {
-  --preview-chrome: linear-gradient(90deg, #0c0c0d 0%, #0c0c0d 34%, #f6f6f7 34%, #f6f6f7 100%);
-  --preview-canvas: #ffffff;
-  --preview-surface: #ffffff;
-  --preview-border: var(--border-strong);
-  --preview-ink: rgba(17, 17, 19, 0.24);
-  --preview-accent: #18181b;
+  --preview-chrome: linear-gradient(90deg, var(--palette-dark-chrome) 34%, var(--palette-light-chrome) 34%);
 }
 
 .appearance-theme-card[data-theme-preview="system"] .appearance-theme-card__rail-pill {
-  background: #27272c;
-  border-color: rgba(255, 255, 255, 0.12);
+  background: var(--palette-dark-hover);
+  border-color: var(--palette-dark-outline);
 }
 
 .appearance-theme-card[data-theme-preview="system"] .appearance-theme-card__rail-line {
-  background: rgba(244, 244, 245, 0.28);
+  background: color-mix(in srgb, var(--palette-dark-accent) 28%, transparent);
 }
 
 .appearance-theme-card__stage {
@@ -6454,18 +6449,21 @@ button.release-notes-row:focus-visible {
 
 .rsi-evolution-bubble-stack {
   position: fixed;
-  right: calc(var(--ui-gap-xl) + var(--rsi-dock-active-offset));
+  --stack-right: min(calc(100vw - var(--ui-gap-xl) * 2), calc(var(--ui-gap-xl) + var(--rsi-dock-active-offset)));
+  right: var(--stack-right);
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
   bottom: var(--ui-gap-xl);
   z-index: var(--ui-z-toast);
   display: grid;
   grid-auto-rows: max-content;
   gap: var(--ui-gap-sm);
-  width: min(calc(420px * var(--ui-scale)), calc(100vw - var(--ui-gap-xl) * 2));
+  width: min(calc(420px * var(--ui-scale)), max(0px, calc(100vw - var(--stack-right) - var(--ui-gap-xl))));
   max-height: calc(74vh);
   overflow-y: auto;
   padding: var(--ui-gap-3xs);
   pointer-events: none;
-  transition: right var(--ui-duration-slow) var(--ui-timing-spring);
+  transition: right var(--ui-duration-slow) var(--ui-timing-spring), width var(--ui-duration-slow) var(--ui-timing-spring);
 }
 
 .rsi-evolution-bubble-stack[data-expanded="true"] > :not(.rsi-proactive-bubble) {
@@ -6485,6 +6483,10 @@ button.release-notes-row:focus-visible {
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
   animation: rsi-bubble-enter var(--ui-duration-bubble-enter) var(--ui-timing-spring) both;
   transform-origin: bottom right;
+}
+
+.rsi-evolution-bubble .rsi-genome-stat-meta {
+  color: var(--text-soft);
 }
 
 .rsi-evolution-bubble[data-exiting="true"] {
@@ -6848,6 +6850,7 @@ button.release-notes-row:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .rsi-evolution-bubble-stack,
   .rsi-evolution-bubble,
   .rsi-evolution-bubble[data-exiting="true"],
   .rsi-bubble-sheen,

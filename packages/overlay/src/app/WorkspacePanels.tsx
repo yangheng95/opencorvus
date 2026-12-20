@@ -98,7 +98,7 @@ import { FileChangesPanel } from "../components/FileChangesPanel"
 import { BrowserPreviewPanel } from "../components/BrowserPreviewPanel"
 import { ScreenshotBrowserPanel } from "../components/ScreenshotBrowserPanel"
 import { SideChatPanel } from "../components/SideChatPanel"
-import { clearComposerDraftRevision } from "../services/composer-draft"
+import { clearComposerDraftRevision, reportDraftFailure } from "../services/composer-draft"
 import { SubagentConversationPanel } from "../components/SubagentConversationPanel"
 import { RequirementsBoardPanel, GoalsBoardPanel } from "../components/Board"
 import { FileEditorPane } from "../components/FileEditorPane"
@@ -558,7 +558,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
           source={sideChatSource()}
           request={sideChatRequest()}
           consumeRequest={(request) => {
-            if (request.sourceDraft) void clearComposerDraftRevision(request.sourceDraft)
+            if (request.sourceDraft) void clearComposerDraftRevision(request.sourceDraft).catch(reportDraftFailure)
             setSideChatRequest((current) => (current === request ? undefined : current))
           }}
           onQuoteInMain={quoteInMain}

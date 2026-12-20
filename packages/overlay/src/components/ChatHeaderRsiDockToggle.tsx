@@ -12,13 +12,18 @@ export function ChatHeaderRsiDockToggle() {
   const indicatorTone = createMemo<"warn" | "good" | "accent" | undefined>(() => {
     if (open()) return undefined
     const status = rsiDockLiveStatus()
+    if (status.freshness === "failed") return "warn"
     if (status.hasStagedApproval) return "warn"
     if (status.hasRunningOperation) return "accent"
     if (status.activeOpportunityCount > 0 || status.reason === "ready") return "good"
     return undefined
   })
   const baseLabel = () => t(open() ? "rsi.dock.close" : "rsi.dock.open")
-  const titleLabel = () => `${baseLabel()} (Ctrl+Alt+E)`
+  const titleLabel = () => {
+    const status = rsiDockLiveStatus()
+    const issue = status.freshness === "failed" ? t(status.stale ? "rsi.overview_stale" : "rsi.load_failed") : ""
+    return [`${baseLabel()} (Ctrl+Alt+E)`, issue].filter(Boolean).join(" · ")
+  }
 
   return (
     <Button

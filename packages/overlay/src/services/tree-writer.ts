@@ -84,7 +84,7 @@ export function applyEvent(event: any): void | false {
   }
   if (type === "interaction.requested" || type === "interaction.resolved") {
     flushBufferedPartDeltas()
-    return handleInteraction(event)
+    return handleInteraction()
   }
   if (
     type === "question.asked" ||

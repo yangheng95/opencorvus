@@ -178,7 +178,6 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   const [openMenu, setOpenMenu] = createSignal<MenuID | null>(null)
   const [autoFocusMenu, setAutoFocusMenu] = createSignal(false)
   const [zoomOpen, setZoomOpen] = createSignal(false)
-  let rootRef: HTMLDivElement | undefined
   let pointerDriftInProgress = false
   let explicitActivationInProgress = false
   let explicitActivationTimer: ReturnType<typeof setTimeout> | undefined
@@ -541,7 +540,6 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       onValueChange={handleMenuValueChange}
       autoFocusMenu={autoFocusMenu()}
       onAutoFocusMenuChange={setAutoFocusMenu}
-      ref={(el) => (rootRef = el)}
     >
       <For each={menus()}>
         {(menu) => (

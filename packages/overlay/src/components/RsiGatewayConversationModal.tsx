@@ -6,7 +6,7 @@ import { rsiRevision, wakeInbox } from "../services/rsi-event-inbox"
 import {
   applyRsiConversationStreamEvent,
   closeRsiGatewayConversation,
-  connectRsiConversationStream,
+  connectRsiConversationStream, rsiConversationSettled,
   parseRsiAssistantDisplay,
   rsiGatewayConversationOpen,
   rsiGatewayConversationTarget,
@@ -32,7 +32,7 @@ import {
 } from "../services/rsi-genome"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { localeTag, t, tc } from "../utils/i18n"
-import { formatTimestamp, outcomeTitle, reasonLabel } from "./settings/rsi-control"
+import { formatTimestamp, reasonLabel } from "./settings/rsi-control"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -468,14 +468,14 @@ function createConversationReader() {
         if (!current()) return
         if (!matches(data)) return setLoadError(true)
         setSnapshot(applyRsiConversationStreamEvent(null, { type: "conversation.connected", snapshot: data }))
-        if (data.status !== "running" && data.status !== "staged") return
+        if (rsiConversationSettled(data.status)) return
         dispose = connectRsiConversationStream(id, authority, {
           onConnection: (connected) => setReconnecting(!connected),
           onError: () => setReconnecting(true),
           onEvent(event) {
-            if ("snapshot" in event && !matches(event.snapshot)) return
+            if (!current() || ("snapshot" in event && !matches(event.snapshot))) return
             setReconnecting(false)
-            setSnapshot((prior) => applyRsiConversationStreamEvent(prior, event))
+            return setSnapshot((prior) => applyRsiConversationStreamEvent(prior, event))
           },
         })
       },
@@ -498,7 +498,7 @@ type Action = "start" | "approve" | "reject" | "cancel" | "rollback"
 export function RsiGatewayConversationModal() {
   const { snapshot, conversations, historyError, empty, loadError, reconnecting, retry } = createConversationReader()
   const [busy, setBusy] = createSignal(false)
-  const [notice, setNotice] = createSignal<{ tone: "info" | "error"; message: string }>()
+  const [notice, setNotice] = createSignal<{ tone: "info" | "error"; key: string; reason?: string; diagnostic?: string }>()
   const [note, setNote] = createSignal("")
   const [diff, setDiff] = createSignal<{ loading: boolean; content?: string; error?: boolean }>()
   let diffRequest: AbortController | undefined
@@ -594,7 +594,7 @@ export function RsiGatewayConversationModal() {
         if (!current()) return
         const pointer = target.scope === "global" ? overview.global : overview.project
         if (!pointer || pointer.projectID !== target.projectID) {
-          setNotice({ tone: "error", message: t("rsi.operation.refresh") })
+          setNotice({ tone: "error", key: "rsi.operation.refresh" })
           return
         }
         const input = { ...base, expected: pointer.deployment }
@@ -610,18 +610,18 @@ export function RsiGatewayConversationModal() {
       wakeInbox()
       if (action === "start") {
         selectRsiGatewayConversation(operation.correlationID)
-        if (data) setNotice({ tone: "info", message: t("rsi.chat.submitted") })
+        if (data) setNotice({ tone: "info", key: "rsi.chat.submitted" })
         return
       }
       setNotice({
         tone: ["failed", "conflict", "rejected"].includes(operation.state) ? "error" : "info",
-        message: reasonLabel(operation.reasonCode) ?? outcomeTitle(operation.state),
+        key: `rsi.operation.${operation.state}`, reason: operation.reasonCode,
       })
       if (action === "rollback") retry()
     } catch (error) {
       if (!current()) return
       const conflict = error instanceof ApiError && error.status === 409
-      setNotice({ tone: "error", message: t(conflict ? "rsi.operation.refresh" : "rsi.action_failed") })
+      setNotice({ tone: "error", key: conflict ? "rsi.operation.refresh" : "rsi.action_failed", diagnostic: String(error) })
       if (conflict) retry()
     } finally {
       if (current()) setBusy(false)
@@ -633,7 +633,7 @@ export function RsiGatewayConversationModal() {
   const failed = () => loadError() || (!rsiGatewayConversationTarget()?.correlationID && historyError())
   const settled = () => {
     const status = snapshot()?.status
-    return status && status !== "running" && status !== "staged"
+    return status && rsiConversationSettled(status)
   }
   const canCompare = () => !!(snapshot()?.stagedOperation || (settled() && snapshot()?.commitSha))
   const money = createMemo(
@@ -728,7 +728,7 @@ export function RsiGatewayConversationModal() {
         <Show when={snapshot() || notice()}>
           <div class="rsi-gw-footer" data-ui="rsi-gw-footer">
             <Show when={notice()}>
-              {(feedback) => <Feedback tone={feedback().tone}>{feedback().message}</Feedback>}
+              {(feedback) => <Feedback tone={feedback().tone} details={feedback().diagnostic}>{reasonLabel(feedback().reason ?? "") ?? t(feedback().key)}</Feedback>}
             </Show>
             <Show when={reconnecting() && (!snapshot() || snapshot()?.status === "running")}>
               <Feedback tone="warning">{t("rsi.chat.reconnecting")}</Feedback>

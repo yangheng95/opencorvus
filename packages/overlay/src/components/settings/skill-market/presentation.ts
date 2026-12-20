@@ -20,6 +20,14 @@ export function mcpConnectionAction(
   }
 }
 
+type ConnectionAction = NonNullable<ReturnType<typeof mcpConnectionAction>>
+
+export const mcpActionLabels = {
+  "mcp.connect": "mcp.connect_server",
+  "mcp.disconnect": "mcp.disconnect_server",
+  "mcp.authorize": "mcp.authorize_server",
+} as const satisfies { [K in ConnectionAction]: `${K}_server` }
+
 export function skillSourceBadge(item: SkillItem): { label: string; tone: "muted" | "neutral" | "accent" } {
   if (item.builtin) return { label: t("skill.builtin"), tone: "muted" }
   const eco = (item as SkillItem & { external_ecosystem?: string }).external_ecosystem

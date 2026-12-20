@@ -36,10 +36,6 @@ import { reportError, formatErrorDetails } from "../services/diagnostics"
 import { createRoot, createEffect } from "solid-js"
 import { createClipboardCopy } from "../components/ui/clipboard-copy"
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
-}
-
 async function openRenderedLink(
   element: HTMLElement,
   open: (source?: string) => void | Promise<void>,

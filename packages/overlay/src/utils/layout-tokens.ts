@@ -1,3 +1,5 @@
+import { RSI_DOCK_MIN_WIDTH, RSI_DOCK_MAX_WIDTH } from "../store/rsi-dock"
+
 let layoutTokenProbe: HTMLElement | null = null
 const layoutTokenCache = new Map<string, { signature: string; value: number }>()
 
@@ -90,5 +92,21 @@ export function createLayoutTokenResolver(): LayoutTokenResolver {
     tokenPx(name: string): number {
       return resolveProbeWidth(signature, `px:${name}`, `var(${name})`)
     },
+  }
+}
+
+export function browserDevToolsHeight(token = layoutTokenPx) {
+  const min = token("--devtools-min")
+  const max = token("--devtools-max")
+  return { min, max, clamp: (value: number) => Math.min(max, Math.max(min, value)) }
+}
+
+export function rsiDockGeometry(width: number, scale: number, displaced: boolean) {
+  const rendered = Math.max(0, Math.round(width))
+  return {
+    now: rendered,
+    min: Math.min(rendered, Math.round(RSI_DOCK_MIN_WIDTH * scale)),
+    max: Math.max(rendered, Math.round(RSI_DOCK_MAX_WIDTH * scale)),
+    offset: displaced ? rendered + Math.round(16 * scale) : 0,
   }
 }

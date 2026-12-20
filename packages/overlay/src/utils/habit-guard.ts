@@ -21,6 +21,19 @@ export function normalizeHabitGuardConfig(raw?: Partial<HabitGuardConfig> | null
   }
 }
 
+export function habitGuardReadiness(input: {
+  mode: HabitGuardMode
+  memory?: { enabled?: boolean; auto_inject?: boolean; global_enabled?: boolean }
+  global: boolean
+  project: boolean
+  workspace: boolean
+}) {
+  if (input.mode === "off") return "off"
+  if (input.memory?.enabled === false || input.memory?.auto_inject === false) return "disabled"
+  if (input.project || input.workspace || (input.global && input.memory?.global_enabled !== false)) return "active"
+  return input.global ? "disabled" : "empty"
+}
+
 function isCategory(value: unknown): value is Category {
   return value === "habit_violation" || value === "unverified_completion" ||
     value === "incomplete_request" || value === "scope_violation"

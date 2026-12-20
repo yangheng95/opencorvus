@@ -8,22 +8,22 @@
    ───────────────────────────────────────────────────────────── */
 
 :root[data-theme="light"] {
-  --workspace-glass-bg: #f6f6f7;
+  --workspace-glass-bg: var(--palette-light-chrome);
   color-scheme: light;
-  --text-on-accent: #ffffff;
-  --text-on-strong: #ffffff;
-  --text-on-danger: #ffffff;
-  --bg: #f6f6f7;
-  --surface: #ffffff;
+  --text-on-accent: var(--palette-light-canvas);
+  --text-on-strong: var(--palette-light-canvas);
+  --text-on-danger: var(--palette-light-canvas);
+  --bg: var(--palette-light-chrome);
+  --surface: var(--palette-light-canvas);
   --surface-hover: #e9e9ec;
   --surface-inset: #f1f1f3;
-  --surface-strong: #ffffff;
+  --surface-strong: var(--palette-light-canvas);
   --surface-satin: var(--surface);
   --surface-pill-active: color-mix(in srgb, var(--text-strong) 6.5%, transparent);
-  --rail-surface: #f6f6f7;
-  --chat-canvas: #ffffff;
+  --rail-surface: var(--palette-light-chrome);
+  --chat-canvas: var(--palette-light-canvas);
   --body-bg: var(--bg);
-  --chrome: #f6f6f7;
+  --chrome: var(--palette-light-chrome);
   --border: rgb(0 0 0 / 0.065);
   --border-hover: rgb(0 0 0 / 0.18);
   --border-strong: rgb(0 0 0 / 0.12);
@@ -31,14 +31,14 @@
   --ui-focused-popup-shadow: var(--shadow-lg);
   --ui-focused-popup-scrim: rgb(0 0 0 / 0.22);
   --text: #27272a;
-  --text-strong: #111113;
+  --text-strong: var(--palette-light-ink);
   --text-soft: #52525b;
   --text-muted: #71717a;
-  --accent: #18181b;
+  --accent: var(--palette-light-accent);
   --accent-dim: rgb(24 24 27 / 0.07);
   --accent-hover: #2e2e33;
-  --accent-start: #18181b;
-  --accent-end: #18181b;
+  --accent-start: var(--palette-light-accent);
+  --accent-end: var(--palette-light-accent);
   --accent-ring: rgb(24 24 27 / 0.18);
   --info: #2563eb;
   --info-dim: rgb(37 99 235 / 0.09);
@@ -82,12 +82,12 @@
   --oc-syntax-deletion-text: #82071e;
   --oc-syntax-deletion-bg: color-mix(in srgb, #cf222e 10%, transparent);
 
-  --dialog-bg: #ffffff;
+  --dialog-bg: var(--palette-light-canvas);
   --ui-scrim: rgb(0 0 0 / 0.22);
   --ui-highlight-tone: rgb(255 255 255 / 0);
-  --ui-glass-tint: #f6f6f7;
+  --ui-glass-tint: var(--palette-light-chrome);
   --task-bar-bg: var(--ui-glass-tint);
-  --menu-panel-bg: #ffffff;
+  --menu-panel-bg: var(--palette-light-canvas);
   --divider-soft: rgb(0 0 0 / 0.055);
 
   /* HUD Context Composition palette — chromatic active categories vs neutral grey unused capacity. */
