@@ -1553,7 +1553,8 @@ function batchSummarizeChildSessionUsage(
             return { summary, agent, providerID, modelID, completed, finish, tokens }
           }),
           errorType: sql<string | null>`json_type(${MessageTable.data}, '$.error')`,
-          marker: sql<number>`exists (select 1 from ${PartTable} where ${PartTable.message_id} = ${MessageTable.id}
+          // Single-table projections strip column qualifiers. The inner part also has an id.
+          marker: sql<number>`exists (select 1 from ${PartTable} where ${PartTable.message_id} = ${MessageTable}.id
             and json_extract(${PartTable.data}, '$.type') = 'compaction')`,
           structuredType: sql<string | null>`json_type(${MessageTable.data}, '$.structured')`,
         })

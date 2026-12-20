@@ -629,6 +629,14 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
         parts: [
           { id: "p_sum_start", sessionID: "ses_multi", messageID: "msg_summary", type: "step-start" },
           {
+            id: "p_sum_marker",
+            sessionID: "ses_multi",
+            messageID: "msg_summary",
+            type: "compaction",
+            auto: true,
+            anchor_id: "msg_u",
+          },
+          {
             id: "p_sum_text",
             sessionID: "ses_multi",
             messageID: "msg_summary",

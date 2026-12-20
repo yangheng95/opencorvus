@@ -1,5 +1,9 @@
 import { KernelLimits, replayDeadline } from "../../src/rsi/kernel-limits"
 import { SystemPrompt } from "../../src/session/system"
+import { SessionEventLog } from "../../src/session/event-log"
+import { Config } from "../../src/config/config"
+import { ProjectReplayContext } from "../../src/project/instance-context"
+import { initialMemoryRef } from "../../src/rsi/replay-memory"
 import { memoryDirectory, memorySession } from "../../src/memory/global-source"
 import { GlobalUserMemory } from "../../src/memory/global-user-memory"
 import { recordReplayPrefixes, rsiProject } from "./project"
@@ -48,6 +52,7 @@ async function seal(
   proven = false,
   familyID: string = crypto.randomUUID(),
   scope: ScopeRef = { scope: "global", projectID: null },
+  initialSessionMemory?: ReturnType<typeof initialMemoryRef>,
 ) {
   const { deployment, scopeKey } = await GenomeRepository.ensureInitialized(scope)
   return Database.immediateTransaction((db) => {
@@ -66,6 +71,7 @@ async function seal(
       bucket: "hot",
       sourceOccurrenceIDs: ["case-" + familyID],
       sourceEvidenceRefs: ["failure", "success"],
+      initialSessionMemory,
       agentID: "coding",
       modelFamily: "openai",
       turns: [{ text: "Fix " + familyID }],
@@ -128,6 +134,55 @@ test("both arms read one frozen revision and workspace across three repetitions"
   Database.immediateTransaction((db) => EvalBank.calibrate(db, plan.capsuleRevisionIDs[0]!))
   expect(Database.use((db) => EvalBank.read(db, plan.capsuleRevisionIDs[0]!).state)).toBe("eligible")
 })
+test("both replay roots read the authorized first memory window after the source has changed", async () => {
+  await using original = await rsiProject("frozen input")
+  const config = Config.Info.parse({})
+  const ref = await Instance.provide({
+    directory: original.path,
+    fn: async () => {
+      const { id: sessionID, projectID } = await Session.create({ kind: "assistant" })
+      const { key } = SystemPrompt.projectMemoryWindow({ sessionID, projectID, config })!
+      const input = crypto.randomUUID()
+      const start = SessionEventLog.append({ sessionID, kind: "user_input", refID: input, payload: {} }).seq
+      const record = (text: string) => SystemPrompt.recordActivePrefix(sessionID, {
+        providerID: "p", modelID: "m", tools: {}, system0: "instructions\n" + text + "\nworkspace",
+      }, { key, text })
+      record("值班规则 🌙")
+      const end = SessionEventLog.append({
+        sessionID, kind: "session_control", refID: "prefix", payload: { control_kind: "rsi_prefix" },
+      }).seq
+      record("New decision after delivery")
+      const receipt = { session: sessionID, input, start, end }
+      const memory = Database.use(db => initialMemoryRef(db, receipt, projectID))
+      expect(() => Database.use(db => initialMemoryRef(db, receipt, "another-project"))).toThrow("workspace_unreproducible")
+      return { memory, projectID }
+    },
+  })
+  const scope = { scope: "project", projectID: ref.projectID } as const
+  await expect(seal(true, crypto.randomUUID(), scope, { ...ref.memory, modelID: "other" }))
+    .rejects.toThrow("workspace_unreproducible")
+  const plan = await seal(true, crypto.randomUUID(), scope, ref.memory)
+  const rows = Database.use(db => EvaluationPlan.results(db, plan.id))
+  for (const run of rows.filter(row => row.rep === 1)) {
+    await using isolated = await rsiProject("memory " + run.arm)
+    const { id: sessionID, projectID } = await Instance.provide({
+      directory: isolated.path, fn: () => Session.create({ kind: "assistant" }),
+    })
+    Database.immediateTransaction(db => {
+      db.run(sql`UPDATE project SET replay_run_id=${run.id} WHERE id=${projectID}`)
+      db.run(sql`UPDATE rsi_capsule_run SET state='running',session_id=${sessionID} WHERE id=${run.id}`)
+    })
+    ProjectReplayContext.provide(isolated.path, run.id, () => {
+      expect(SystemPrompt.projectMemoryWindow({ sessionID, projectID, config })!.read()).toBe("值班规则 🌙")
+      const reduced = Config.Info.parse({ experimental: { memory: { global_enabled: false } } })
+      expect(() => SystemPrompt.projectMemoryWindow({ sessionID, projectID, config: reduced })!.read())
+        .toThrow("workspace_unreproducible")
+      const disabled = Config.Info.parse({ experimental: { memory: { auto_inject: false } } })
+      expect(() => SystemPrompt.projectMemoryWindow({ sessionID, projectID, config: disabled }))
+        .toThrow("workspace_unreproducible")
+    })
+  }
+}, 30000)
 test("a delayed qualification preserves the newer eligible family revision after reopening", async () => {
   const familyID = crypto.randomUUID()
   const earlier = await seal(false, familyID)

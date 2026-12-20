@@ -7323,6 +7323,10 @@ export class Rsi extends HeyApiClient {
         bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
         domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
         familyID: string
+        /**
+         * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+         */
+        includeInitialSessionMemory?: true
         sourceOccurrenceIDs: Array<string>
         verifier:
           | {
@@ -9436,6 +9440,10 @@ export class Rsi2 extends HeyApiClient {
         bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
         domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
         familyID: string
+        /**
+         * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+         */
+        includeInitialSessionMemory?: true
         sourceOccurrenceIDs: Array<string>
         verifier:
           | {

@@ -105,6 +105,15 @@ export namespace EvaluationPlan {
     )
     for (const capsule of capsules) {
       const frozen = EvalBank.read(db, capsule.id)
+      const memory = frozen.initialSessionMemory
+      if (
+        memory &&
+        (memory.providerID !== plan.modelProviderID ||
+          memory.modelID !== plan.modelID ||
+          frozen.scopeKey !== "project:" + frozen.workspace.projectID ||
+          frozen.execution ||
+          frozen.verifier.kind !== "workspace")
+      ) throw new RsiDomainError("workspace_unreproducible")
       if (
         frozen.scopeKey !== plan.basis.deploymentBase.scopeKey ||
         frozen.modelFamily !== plan.basis.modelFamily ||

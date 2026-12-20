@@ -57348,6 +57348,11 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "includeInitialSessionMemory": {
+                        "const": true,
+                        "description": "Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.",
+                        "type": "boolean"
+                      },
                       "sourceOccurrenceIDs": {
                         "items": {
                           "minLength": 1,
@@ -68483,6 +68488,11 @@
                       "familyID": {
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "includeInitialSessionMemory": {
+                        "const": true,
+                        "description": "Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.",
+                        "type": "boolean"
                       },
                       "sourceOccurrenceIDs": {
                         "items": {

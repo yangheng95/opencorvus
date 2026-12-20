@@ -17,6 +17,8 @@ import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { resolveCoreHeader } from "@/config/prompt-resolution"
 import { RsiBudgetLedger } from "@/rsi/budget-ledger"
+import { replayMemorySource } from "@/rsi/replay-memory"
+import { RsiDomainError } from "@/rsi/types"
 import { ensureSessionGenomePin } from "@/rsi/session-pin"
 import type { ResolvedSkillSurface } from "@/skill/surface"
 
@@ -90,12 +92,18 @@ export namespace SystemPrompt {
   export function projectMemoryWindow(input: { sessionID: string; projectID: string; config: Config.Info }) {
     const { sessionID, projectID, config } = input
     const policy = config.experimental?.memory
-    if (policy?.enabled === false || policy?.auto_inject === false) return
+    const owner = ProjectReplayContext.current()
+    if (policy?.enabled === false || policy?.auto_inject === false) {
+      if (owner && replayMemorySource(owner.runID, sessionID, projectID))
+        throw new RsiDomainError("workspace_unreproducible")
+      return
+    }
     const checkpoint = SessionEventLog.latestSeq(sessionID, "compaction_checkpoint")
-    const key = JSON.stringify([
-      sessionID, projectID, checkpoint, policy?.token_budget ?? null,
+    const windowKey = (session: string, project: string, seq: number) => JSON.stringify([
+      session, project, seq, policy?.token_budget ?? null,
       MemoryInjection.globalInjectionBudget(config),
     ])
+    const key = windowKey(sessionID, projectID, checkpoint)
     const contextOnlyKey = `context-only:${key}`
     return {
       key,
@@ -104,11 +112,16 @@ export namespace SystemPrompt {
         return recordedKey === key || recordedKey === contextOnlyKey
       },
       read() {
-        const prefix = latestPrefixPayload(sessionID, ["tools"])
+        const source = owner && replayMemorySource(owner.runID, sessionID, projectID)
+        const prefix = source ? source.prefix : latestPrefixPayload(sessionID, ["tools"])
+        const expected = source ? windowKey(source.sessionID, source.projectID, 0) : key
         const range = memoryRange.safeParse(prefix?.project_memory_range).data
-        if (!range || range.key !== key || typeof prefix?.system0 !== "string") return
+        if (!range || range.key !== expected || typeof prefix?.system0 !== "string" ||
+            range.start + range.length > prefix.system0.length) {
+          if (source) throw new RsiDomainError("workspace_unreproducible")
+          return
+        }
         const end = range.start + range.length
-        if (end > prefix.system0.length) return
         return range.length ? prefix.system0.slice(range.start, end) : null
       },
     }

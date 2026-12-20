@@ -2,6 +2,7 @@ import { releaseRequirements } from "./operator-policy"
 import { validWorkspaceEffect, verifyWorkspace, workspaceArtifacts } from "./verifiers/workspace"
 import { Database, sql } from "@/storage/db"
 import type { FrozenWorkspace } from "@/snapshot/materialize"
+import { initialMemoryRef } from "./replay-memory"
 import { RsiDomainError, rsiScopeKey, type RsiEvalBucket, type RsiScope } from "./types"
 
 import type z from "zod"
@@ -16,6 +17,7 @@ export interface CapsuleRevision {
   bucket: RsiEvalBucket
   sourceOccurrenceIDs: string[]
   sourceEvidenceRefs: string[]
+  initialSessionMemory?: ReturnType<typeof initialMemoryRef>
   workspace: FrozenWorkspace
   transition?: ArtifactTransition
   modelFamily: string
@@ -135,6 +137,7 @@ export namespace EvalBank {
       modelFamily: string | undefined,
       sessionID: string | undefined
     let previous = 0
+    let initialSessionMemory: CapsuleRevision["initialSessionMemory"]
     let execution: CapsuleRevision["execution"]
     for (const id of request.sourceOccurrenceIDs) {
       const receipt = db.get<{
@@ -201,7 +204,17 @@ export namespace EvalBank {
       previous = receipt.end
       if (!workspace) {
         if (!receipt.workspace) throw new RsiDomainError("workspace_unreproducible")
-        workspace = { ...JSON.parse(receipt.workspace), sourceOccurrenceID: id }
+        const captured: FrozenWorkspace = JSON.parse(receipt.workspace)
+        workspace = { ...captured, sourceOccurrenceID: id }
+        if (request.includeInitialSessionMemory) {
+          if (
+            spec.kind !== "workspace" ||
+            receipt.kind !== "session" ||
+            !request.authorized ||
+            key !== "project:" + workspace.projectID
+          ) throw new RsiDomainError("invalid_request")
+          initialSessionMemory = initialMemoryRef(db, receipt, workspace.projectID)
+        }
       }
       const parts = db.all<{ id: string; text: string }>(
         sql`SELECT id,json_extract(data,'$.text') text FROM part WHERE message_id=${receipt.input} AND json_extract(data,'$.type')='text' AND coalesce(json_extract(data,'$.synthetic'),0)=0 ORDER BY time_created,id`,
@@ -263,6 +276,7 @@ export namespace EvalBank {
       transition,
       long: !!execution,
       sourceEvidenceRefs,
+      initialSessionMemory,
       sourceOccurrenceIDs: request.sourceOccurrenceIDs,
       familyID: request.familyID,
       domain: request.domain,

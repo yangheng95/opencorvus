@@ -1037,6 +1037,9 @@ export const RsiQualificationSchema = z.strictObject({
   domain: RsiDomainSchema.optional(),
   sourceOccurrenceIDs: z.array(evidenceRef).nonempty(),
   authorized: z.literal(true),
+  includeInitialSessionMemory: z.literal(true).optional().describe(
+    "Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.",
+  ),
   familyID: evidenceRef,
   bucket: RsiEvalBucketSchema,
   verifier: VerifierSpecSchema,
