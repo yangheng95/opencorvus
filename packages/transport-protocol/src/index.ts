@@ -1323,8 +1323,10 @@ function conversationSourceIdentityText(value: unknown): string {
  * control markers) intentionally return null. */
 export function projectConversationAgentActivityPart(value: unknown): ConversationAgentActivityItem | null {
   const item = activityPreview(value)
-  // Source locators and Part identities are indivisible. Oversize facts remain
-  // readable in the owning transcript, never as a broken URL or path.
+  // Source locators are indivisible. A full citation can use the available
+  // window, including its array delimiters. Text and tools keep the item cap.
+  if (item && (item.type === "source-url" || item.type === "source-file" || item.type === "source-document"))
+    return activityBytes([item]) <= ACTIVITY_WINDOW_BYTES ? item : null
   return item && activityBytes(item) <= CONVERSATION_ACTIVITY_ITEM_BYTES ? item : null
 }
 

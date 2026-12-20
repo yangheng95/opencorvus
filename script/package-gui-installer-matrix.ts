@@ -101,13 +101,6 @@ export function supportedGuiInstallerRows(
   return GUI_INSTALLER_MATRIX.filter((row) => row.hostPlatform === platform && row.hostArch === arch)
 }
 
-export function skippedGuiInstallerRows(
-  options: Pick<PackageGuiInstallerMatrixOptions, "platform" | "arch"> = {},
-): GuiInstallerMatrixRow[] {
-  const supported = new Set(supportedGuiInstallerRows(options).map((row) => row.id))
-  return GUI_INSTALLER_MATRIX.filter((row) => !supported.has(row.id))
-}
-
 function walkFiles(root: string): string[] {
   const result: string[] = []
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {

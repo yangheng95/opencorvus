@@ -41,9 +41,15 @@ export async function references(target: Target, text: string): Promise<FilePart
   )
 }
 
-export async function attachments(target: Target, files: string[], images: string[]): Promise<FilePartInput[]> {
+export async function attachments(
+  target: Target,
+  files: string[],
+  images: string[],
+  signal: AbortSignal,
+): Promise<FilePartInput[]> {
   const parts: FilePartInput[] = []
   for (const name of [...files, ...images]) {
+    signal.throwIfAborted()
     const source = path.resolve(target.remote ? process.cwd() : target.directory, name)
     const entry = await stat(source).catch(() => undefined)
     if (!entry) throw new Error(t("noFile", { path: name }))
@@ -55,12 +61,13 @@ export async function attachments(target: Target, files: string[], images: strin
       continue
     }
     if (!entry.isFile()) throw new Error(t("uploadFile", { path: name }))
-    const body = new Blob([new Uint8Array(await readFile(source))], { type: mime })
+    const body = new Blob([new Uint8Array(await readFile(source, { signal }))], { type: mime })
     const stored = await runRequest(
       "attachment.create",
       target.sdk.attachment.create(
         { filename, body },
         {
+          signal,
           headers: { "Content-Type": mime },
         },
       ),

@@ -62,7 +62,7 @@ export interface ChannelRuntimeOptions {
 
 export type ChannelRuntimeStartReceipt = {
   readonly channels: readonly string[]
-  readonly failedChannels: readonly string[]
+  readonly failedChannels: readonly { readonly channel: string; readonly detail: string }[]
 }
 
 export class ChannelRuntime {
@@ -252,7 +252,7 @@ export class ChannelRuntime {
           owner.settled = true
           owner.buffer.length = 0
           publishActiveAdapters()
-          console.error(`[ChannelRuntime] ${adapter.platform} adapter start failed:`, error)
+          console.error(`[ChannelRuntime] ${adapter.platform} adapter start failed:`, error instanceof Error ? error.name : "Error")
           try {
             await adapter.stop()
           } catch (cleanupError) {
@@ -280,7 +280,11 @@ export class ChannelRuntime {
     // Overlay is managed by OpenCorvus's overlay-client.ts (spawned on first tool use)
     return Object.freeze({
       channels: Object.freeze(this.adapters.map((adapter) => adapter.platform)),
-      failedChannels: Object.freeze(rejected.map((item) => item.adapter.platform)),
+      failedChannels: Object.freeze(
+        rejected.map(({ adapter, error }) =>
+          Object.freeze({ channel: adapter.platform, detail: error instanceof Error ? error.message : String(error) }),
+        ),
+      ),
     })
   }
 

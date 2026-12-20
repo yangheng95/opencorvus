@@ -23,45 +23,30 @@ export namespace ChannelRegistry {
 
   export async function list() {
     const config = await Config.get()
-    const supervisor = await ChannelSupervisor.initialize(config)
+    await ChannelSupervisor.initialize(config)
     return Info.array().parse(
-      ChannelCatalog.map((item) => {
-        const state = channelState(item.id, config.channel?.[item.id] as Record<string, unknown> | undefined, {})
-        const runtime = channelRuntime(supervisor, item)
-        return {
-          id: item.id,
-          name: item.name,
-          docs_url: item.docsUrl,
-          status: state.status,
-          runtime_status: runtime.status,
-          runtime_detail: runtime.detail,
-          fields: item.fields.map((field) => ({
-            key: field.key,
-            labelKey: field.labelKey,
-            type: field.type,
-            ...(field.placeholder ? { placeholder: field.placeholder } : {}),
-          })),
-        }
-      }),
+      await Promise.all(
+        ChannelCatalog.map(async (item) => {
+          const state = channelState(item.id, config.channel?.[item.id] as Record<string, unknown> | undefined, {})
+          const runtime =
+            item.implementation.kind === "planned"
+              ? { runtime_status: "unavailable", runtime_detail: item.implementation.reason }
+              : await ChannelSupervisor.channelStatus(item.id)
+          return {
+            id: item.id,
+            name: item.name,
+            docs_url: item.docsUrl,
+            status: state.status,
+            ...runtime,
+            fields: item.fields.map((field) => ({
+              key: field.key,
+              labelKey: field.labelKey,
+              type: field.type,
+              ...(field.placeholder ? { placeholder: field.placeholder } : {}),
+            })),
+          }
+        }),
+      ),
     )
   }
-}
-
-function channelRuntime(
-  supervisor: Awaited<ReturnType<typeof ChannelSupervisor.status>>,
-  channel: (typeof ChannelCatalog)[number],
-) {
-  if (channel.implementation.kind === "planned") {
-    return { status: "unavailable", detail: channel.implementation.reason } as const
-  }
-  if (supervisor.channels.includes(channel.id)) {
-    return {
-      status: supervisor.status,
-      detail: supervisor.detail,
-    } as const
-  }
-  return {
-    status: supervisor.status === "unavailable" ? "unavailable" : "disabled",
-    detail: supervisor.detail,
-  } as const
 }

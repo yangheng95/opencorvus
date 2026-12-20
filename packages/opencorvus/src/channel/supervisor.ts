@@ -1,6 +1,8 @@
+import type { ChannelRuntime } from "@opencorvus-ai/channel-runtime"
 import { Instance } from "@/project/instance"
 import { Flag } from "@/flag/flag"
 import { Installation } from "@/installation"
+import { sanitizeMessage } from "@/util/log-safety"
 import { Log } from "@/util/log"
 import { requireServerUrl } from "@/server/runtime-url"
 import { ChannelCatalog, channelEnv } from "./catalog"
@@ -11,12 +13,14 @@ const log = Log.create({ service: "channel.supervisor" })
 
 type RuntimeStatus = "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
 
-type InProcessRuntime = { channels: readonly string[]; stop(): Promise<void> }
+type InProcessRuntime = Awaited<ReturnType<ChannelRuntime["start"]>> & {
+  stop(): Promise<void>
+}
 type RuntimePlan = ReturnType<typeof desired>
 
 type State = {
   runtime?: InProcessRuntime
-  cleanupPending: Set<InProcessRuntime>
+  cleanupPending: Set<Pick<InProcessRuntime, "stop">>
   lifecycleTail: Promise<void>
   status: RuntimeStatus
   detail: string
@@ -97,7 +101,10 @@ export namespace ChannelSupervisor {
 
   export async function channelStatus(id: string) {
     const current = await state()
-    if (!current.channels.includes(id)) {
+    const failure = current.runtime?.failedChannels.find((item) => item.channel === id)
+    if (failure) return { runtime_status: "error", runtime_detail: failureDetail(failure.detail, current.plan?.env) }
+    const pending = (current.status === "error" || current.status === "starting") && current.plan?.channels.includes(id)
+    if (!current.channels.includes(id) && !pending) {
       return {
         runtime_status: current.status === "unavailable" ? "unavailable" : "disabled",
         runtime_detail: current.detail,
@@ -112,6 +119,17 @@ export namespace ChannelSupervisor {
   export async function handles(id: string) {
     return (await state()).channels.includes(id)
   }
+}
+
+function failureDetail(message: string, env?: Record<string, string>) {
+  // Adapter errors can include the upstream response or request URL.
+  for (const item of ChannelCatalog) {
+    for (const field of item.fields) {
+      const secret = field.type === "secret" && field.env && env?.[field.env]
+      if (secret) message = message.replaceAll(secret, "[redacted]")
+    }
+  }
+  return sanitizeMessage(message)
 }
 
 function withLifecycleOwner<T>(current: State, operation: () => Promise<T>): Promise<T> {
@@ -211,10 +229,11 @@ async function syncRuntime(current: State, next: RuntimePlan, force = false) {
     current.status = "running"
     current.detail = `Managed runtime active for ${current.channels.join(", ")}.`
   } catch (error) {
-    const detail = `Channel runtime failed: ${String(error)}`
+    const causes = error instanceof AggregateError ? error.errors.map(String).join("; ") : String(error)
+    const detail = "Channel runtime failed: " + failureDetail(causes, next.env)
     current.status = "error"
     current.detail = detail
-    log.error("channel runtime failed", { error: String(error) })
+    log.error("channel runtime failed", { detail })
     throw new ChannelSupervisor.RuntimeStartError(
       {
         message: detail,
@@ -258,7 +277,7 @@ async function startInProcess(
     appendLog(current, `Registered: ${name}`)
   }
 
-  const owner: { channels: readonly string[]; stop(): Promise<void> } = { channels: [], stop: () => runtime.stop() }
+  const owner = { stop: () => runtime.stop() }
   let receipt: Awaited<ReturnType<typeof runtime.start>>
   try {
     receipt = await runtime.start()
@@ -274,11 +293,13 @@ async function startInProcess(
     }
     throw startupError
   }
-  owner.channels = [...receipt.channels]
-  log.info("channel runtime started", { channels: receipt.channels, failedChannels: receipt.failedChannels })
+  log.info("channel runtime started", {
+    channels: receipt.channels,
+    failedChannels: receipt.failedChannels.map((item) => item.channel),
+  })
   appendLog(current, `Channel runtime active: ${receipt.channels.join(", ")}`)
 
-  return owner
+  return { ...receipt, ...owner }
 }
 
 function appendLog(current: State, text: string) {

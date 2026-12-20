@@ -30,7 +30,7 @@ export async function withTarget<T>(
 ) {
   const directory = attachDirectory(args.dir)
   const url = args.attach ?? args.url
-  if (url) return execute(bind(directory, true, (dir) => attach({ url, dir }).client))
+  if (url !== undefined) return execute(bind(directory, true, (dir) => attach({ url, dir }).client))
   if (!(await stat(directory).catch(() => undefined))?.isDirectory())
     throw new Error(t("invalidDir", { path: directory }))
   const { bootstrap } = await import("../bootstrap")

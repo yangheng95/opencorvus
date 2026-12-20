@@ -1,3 +1,4 @@
+import { t } from "../interactive/i18n"
 import type { Options } from "../execution/run"
 
 type Input = Omit<Options, "words"> & {
@@ -6,6 +7,17 @@ type Input = Omit<Options, "words"> & {
   "--"?: string[]
   print?: boolean
   json?: boolean
+}
+
+export function validateInteractiveOutput(args: Input) {
+  const flag = args.quiet
+    ? "--quiet"
+    : args.stream === false
+      ? "--no-stream"
+      : args.showUsage
+        ? "--show-usage"
+        : undefined
+  if (flag) throw new TypeError(t("printOnly", { flag }))
 }
 
 export async function interactive(args: Input, continuation = false) {
@@ -24,6 +36,7 @@ export async function interactive(args: Input, continuation = false) {
       pick: continuation && !session && !args.last && !!process.stdin.isTTY && !!process.stderr.isTTY,
     })
   }
+  validateInteractiveOutput(args)
   const { start } = await import("../interactive/app")
   await start({ ...options, pick: continuation && !session && !args.last })
 }

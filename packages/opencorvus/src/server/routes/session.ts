@@ -1911,6 +1911,7 @@ export const SessionRoutes = lazy(() =>
           400: SessionCopyBadRequest,
           ...errors(404),
           409: SessionForkConflict,
+          412: namedErrorResponse("Worktrees require a Git project", "WorktreeNotGitError"),
         },
       }),
       validator(
@@ -2386,7 +2387,8 @@ export const SessionRoutes = lazy(() =>
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Session execution is busy, or the message identity is already bound to another public Session prompt",
+            "Mission session requires mission.wake, execution is busy, or the message identity conflicts",
+            "MissionSessionAuthorityError",
             "PublicSessionExecutionBusyError",
             "PublicSessionPromptIdentityConflictError",
             "AttachmentMediaTypeConflictError",

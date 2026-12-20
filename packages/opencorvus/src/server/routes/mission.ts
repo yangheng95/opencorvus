@@ -251,6 +251,7 @@ export function MissionRoutes() {
             description: "Mission records",
             content: { "application/json": { schema: resolver(MissionRecord.array()) } },
           },
+          ...errors(400),
         },
       }),
       validator("query", HttpSessionListQuery),

@@ -8,7 +8,7 @@ import { LedgerCommand } from "../../src/cli/cmd/ledger"
 import { UI } from "../../src/cli/ui"
 import { Server } from "../../src/server/server"
 import { Instance } from "../../src/project/instance"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -25,7 +25,18 @@ function cli() {
 
 const mutations = [
   {
-    args: ["mission", "create", "--pillar", "code", "--title", "Draft", "--request", "Inspect"],
+    args: [
+      "mission",
+      "create",
+      "--pillar",
+      "code",
+      "--title",
+      "Draft",
+      "--request",
+      "Inspect",
+      "--request-id",
+      "draft-once",
+    ],
     result: { missionID: "m1", productPillar: "code" },
   },
   { args: ["mission", "dispatch", "m1"], result: { missionID: "m1", sessionID: "s1" } },
@@ -74,6 +85,9 @@ for (const item of mutations) {
       await cli().parseAsync([...item.args, "--url", server.url.origin, "--dir", "/a/project", "--format", "json"])
       expect(output.map((value) => JSON.parse(value))).toEqual([item.result])
       expect(directories).toEqual(["/a/project"])
+      if (item.args[0] === "mission" && item.args[1] === "create") {
+        expect(bodies).toEqual([{ productPillar: "code", title: "Draft", request: "Inspect", requestID: "draft-once" }])
+      }
       if (item.args[0] === "task" && item.args[1] === "create") {
         expect(bodies).toEqual([{ productPillar: "code", promptProfile: "base", request: "Inspect" }])
       }
@@ -143,7 +157,7 @@ for (const action of ["list", "archive"]) {
 }
 
 test("Mission CLI creates and reads a draft through the real isolated server", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -154,7 +168,7 @@ test("Mission CLI creates and reads a draft through the real isolated server", a
       })
       try {
         const common = ["--url", server.url.origin, "--dir", project.path, "--format", "json"]
-        await cli().parseAsync([
+        const create = [
           "mission",
           "create",
           "--pillar",
@@ -163,11 +177,16 @@ test("Mission CLI creates and reads a draft through the real isolated server", a
           "CLI draft",
           "--request",
           "Inspect only",
+          "--request-id",
+          "cli-draft-retry",
           ...common,
-        ])
+        ]
+        await cli().parseAsync(create)
+        await cli().parseAsync(create)
         const created = JSON.parse(output[0]!)
         expect(typeof created.missionID).toBe("string")
         expect(created.productPillar).toBe("code")
+        expect(JSON.parse(output[1]!).missionID).toBe(created.missionID)
         output.length = 0
         await cli().parseAsync(["mission", "list", ...common])
         expect(JSON.parse(output[0]!).map((entry: { missionID: string }) => entry.missionID)).toContain(
@@ -180,3 +199,49 @@ test("Mission CLI creates and reads a draft through the real isolated server", a
     },
   })
 }, 60_000)
+
+test("Mission list forwards the explicit project and compound cursor", async () => {
+  const queries: Record<string, string>[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      queries.push(Object.fromEntries(new URL(request.url).searchParams))
+      return Response.json([])
+    },
+  })
+  const capture = spyOn(console, "log").mockImplementation(() => {})
+  try {
+    await cli().parseAsync([
+      "mission",
+      "list",
+      "--url",
+      server.url.origin,
+      "--format=json",
+      "--dir",
+      "/project scope",
+      "--cursor-updated",
+      "123",
+      "--cursor-session-id",
+      "ses_cursor",
+      "--archived",
+      "--limit",
+      "7",
+      "--search",
+      "notes",
+    ])
+    expect(queries).toEqual([
+      {
+        directory: "/project scope",
+        cursorUpdated: "123",
+        cursorSessionID: "ses_cursor",
+        archived: "true",
+        limit: "7",
+        search: "notes",
+      },
+    ])
+  } finally {
+    capture.mockRestore()
+    await server.stop(true)
+  }
+})

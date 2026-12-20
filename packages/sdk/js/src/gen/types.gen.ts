@@ -350,6 +350,14 @@ export type ChannelConfig = {
   zalouser?: ZaloPersonalChannelConfig
 }
 
+export type ChannelRuntimeSnapshot = {
+  channels: Array<string>
+  detail: string
+  logs: Array<string>
+  running: boolean
+  status: "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
+}
+
 export type ChatCapabilitySettings = {
   agent_id: "chat"
   mcp: {
@@ -957,10 +965,7 @@ export type Config = {
      */
     server_url: string
   }
-  /**
-   * Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.
-   */
-  permission_mode?: "full_access" | "workspace_auto" | "ask"
+  permission_mode?: PermissionMode
   /**
    * Declarative tool and command permission rules evaluated with deny > ask > allow precedence.
    */
@@ -5111,6 +5116,9 @@ export type PermissionDecision = "allow_once" | "allow_task" | "allow_project" |
 
 export type PermissionIdentity = string
 
+/**
+ * Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.
+ */
 export type PermissionMode = "full_access" | "workspace_auto" | "ask"
 
 export type PermissionObjectConfig = {
@@ -10278,13 +10286,7 @@ export type ChannelRuntimeResponses = {
   /**
    * Channel runtime status
    */
-  200: {
-    channels: Array<string>
-    detail: string
-    logs: Array<string>
-    running: "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
-    status: "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
-  }
+  200: ChannelRuntimeSnapshot
 }
 
 export type ChannelRuntimeResponse = ChannelRuntimeResponses[keyof ChannelRuntimeResponses]
@@ -10305,13 +10307,7 @@ export type ChannelRuntimeRestartResponses = {
   /**
    * Restarted channel runtime
    */
-  200: {
-    channels: Array<string>
-    detail: string
-    logs: Array<string>
-    running: "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
-    status: "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
-  }
+  200: ChannelRuntimeSnapshot
 }
 
 export type ChannelRuntimeRestartResponse = ChannelRuntimeRestartResponses[keyof ChannelRuntimeRestartResponses]
@@ -17988,6 +17984,7 @@ export type GatewayRsiLogsData = {
     operationID?: string
     correlationID?: string
     action?:
+      | "cancel"
       | "evolution_cycle"
       | "skill_crystallize"
       | "ablation_prune"
@@ -18052,6 +18049,7 @@ export type GatewayRsiLogsResponses = {
   200: {
     logs: Array<{
       action:
+        | "cancel"
         | "evolution_cycle"
         | "skill_crystallize"
         | "ablation_prune"
@@ -18447,6 +18445,7 @@ export type GatewayRsiOverviewResponses = {
     }>
     recentLogs: Array<{
       action:
+        | "cancel"
         | "evolution_cycle"
         | "skill_crystallize"
         | "ablation_prune"
@@ -21682,6 +21681,7 @@ export type GlobalRsiLogsData = {
     operationID?: string
     correlationID?: string
     action?:
+      | "cancel"
       | "evolution_cycle"
       | "skill_crystallize"
       | "ablation_prune"
@@ -21746,6 +21746,7 @@ export type GlobalRsiLogsResponses = {
   200: {
     logs: Array<{
       action:
+        | "cancel"
         | "evolution_cycle"
         | "skill_crystallize"
         | "ablation_prune"
@@ -22141,6 +22142,7 @@ export type GlobalRsiOverviewResponses = {
     }>
     recentLogs: Array<{
       action:
+        | "cancel"
         | "evolution_cycle"
         | "skill_crystallize"
         | "ablation_prune"
@@ -25262,6 +25264,15 @@ export type MissionListData = {
   }
   url: "/mission"
 }
+
+export type MissionListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type MissionListError = MissionListErrors[keyof MissionListErrors]
 
 export type MissionListResponses = {
   /**
@@ -29881,7 +29892,7 @@ export type SessionConfigUpdateData = {
       } | null
     } | null
     model?: string | null
-    permission_mode?: "full_access" | "workspace_auto" | "ask" | null
+    permission_mode?: PermissionMode | null
     prompt?: {
       [key: string]: string | null
     } | null
@@ -31405,6 +31416,15 @@ export type SessionForkErrors = {
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
   409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
+  /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
 }
 
 export type SessionForkError = SessionForkErrors[keyof SessionForkErrors]
@@ -32171,9 +32191,15 @@ export type SessionPromptErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session execution is busy, or the message identity is already bound to another public Session prompt
+   * Mission session requires mission.wake, execution is busy, or the message identity conflicts
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -40229,53 +40255,6 @@ export type TaskEventsResponses = {
 
 export type TaskEventsResponse = TaskEventsResponses[keyof TaskEventsResponses]
 
-export type TaskInjectData = {
-  body: {
-    message: string
-  }
-  path: {
-    taskID: string
-  }
-  query?: {
-    /**
-     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
-     */
-    directory?: string
-  }
-  url: "/task/{taskID}/inject"
-}
-
-export type TaskInjectErrors = {
-  /**
-   * Bad request
-   */
-  400: BadRequestError
-  /**
-   * Not found
-   */
-  404: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NotFoundError"
-  }
-}
-
-export type TaskInjectError = TaskInjectErrors[keyof TaskInjectErrors]
-
-export type TaskInjectResponses = {
-  /**
-   * Message injected
-   */
-  200: {
-    appended: boolean
-    orchestratorWoken: boolean
-    status: string
-  }
-}
-
-export type TaskInjectResponse = TaskInjectResponses[keyof TaskInjectResponses]
-
 export type TaskInteractionsData = {
   body?: never
   path: {
@@ -40369,9 +40348,16 @@ export type TaskMessageData = {
 
 export type TaskMessageErrors = {
   /**
-   * Bad request
+   * Invalid or empty task message
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskEmptyMessageError"
+      }
   /**
    * Not found
    */
@@ -40418,7 +40404,7 @@ export type TaskMessageResponses = {
       info: TaskMessageUserInfo
       parts: Array<TaskMessageUserPart>
     }
-    wake_status: "accepted" | "not_woken"
+    wake_status: "accepted"
   }
 }
 

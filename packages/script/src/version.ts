@@ -1,3 +1,16 @@
+import { normalizeReleaseVersion } from "../../../script/release-version"
+
+// Only the reserved 0.0.0-<channel> namespace permits development builds.
+export function isPreviewVersion(version: string) {
+  return version !== "0.0.0-beta" && /^0\.0\.0-[a-zA-Z][0-9a-zA-Z-]*(?:\.[0-9A-Za-z-]+)*$/.test(version)
+}
+
+export function normalizeScriptVersion(input?: string) {
+  const version = input?.trim().replace(/^v(?=\d)/, "")
+  if (version && isPreviewVersion(version)) return version
+  return normalizeReleaseVersion(version)
+}
+
 // ── Release-version bump ──
 //
 // audit-2026-04-29 W2-V20. Lifted out of script/src/index.ts so the
@@ -20,7 +33,7 @@
  * release.
  */
 export function computeNextVersion(latestVersion: string, bump?: string): string {
-  const semverMatch = latestVersion.match(/^(\d+)\.(\d+)\.(\d+)$/)
+  const semverMatch = latestVersion.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
   if (!semverMatch) {
     throw new Error(
       `npm latest version "${latestVersion}" is not a clean X.Y.Z release; ` +

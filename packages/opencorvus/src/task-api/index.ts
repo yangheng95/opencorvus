@@ -1133,12 +1133,12 @@ async function appendAndWakeTaskOperatorMessage(input: {
   attachments?: AttachmentStore.Reference[]
   source: string
   metadata?: Record<string, unknown>
-  identity?: TaskOperatorMessageIdentity
+  identity: TaskOperatorMessageIdentity
   explicitModel?: NonNullable<Message.User["model"]>
   /** Caller-prepared durable facts that belong to this message's acceptance —
    *  model overlay and attachment references — committed in the
    *  same transaction as the Message and its ingress. */
-  acceptanceEffects?: (db: Database.TxOrDb) => void
+  acceptanceEffects: (db: Database.TxOrDb) => void
 }) {
   const task = requireTaskInCurrentProject(input.taskID)
   assertTaskOperatorMessageAccepted(task, input.text, input.attachments ?? [])
@@ -1160,12 +1160,12 @@ async function appendAndWakeTaskOperatorMessage(input: {
     if (current.session_id !== task.session_id || current.project_id !== task.project_id) {
       throw new Error(`Task ${task.id} changed its root Session or Project before operator acceptance.`)
     }
-    const replay = input.identity && readAcceptedTaskOperatorMessage(db, current, input.identity)
+    const replay = readAcceptedTaskOperatorMessage(db, current, input.identity)
     if (replay) return replay
     let ingressID: string | undefined
     Session.persistMessageWithCommitInTransaction(bundle, () => {
       const now = bundle.info.time.created
-      input.acceptanceEffects?.(db)
+      input.acceptanceEffects(db)
       appendTaskRewindClearedInTransaction(task.id, now, "service.message")
       EngineProtocol.emitInTransaction(
         Event.TaskMessageRecorded,
@@ -1208,14 +1208,7 @@ async function buildTaskSessionMessageBundle(
   identity?: { messageID: string; textPartID?: string; controlID?: string; request?: TaskOperatorMessageRequest },
   explicitModel?: NonNullable<Message.User["model"]>,
 ) {
-  // Rule 7: no silent fallback. A task without a session_id or whose
-  // session has lost its agent/model context cannot accept a message —
-  // the previous `return undefined` branch let `injectMessage` think the
-  // append succeeded, dispatchTaskLoop fired, and the operator's text
-  // was never visible to the orchestrator (memory:
-  // feedback_task_terminal_state_revivable.md, second wedge variant).
-  // Throw so the caller surfaces the real failure instead of pretending
-  // the message landed.
+  // A Task requires a root Session with an execution context to accept operator messages.
   if (!task.session_id) {
     throw new Error(
       `Task ${task.id} has no root session — cannot append operator message; recreate the task or repair task.session_id`,
@@ -4249,21 +4242,6 @@ export namespace EngineService {
       sessionID: task.session_id,
       agent: ctx.agent,
       model: ctx.model,
-    }
-  }
-
-  /**
-   * 向 task 注入用户消息。
-   *
-   * Task-level input has a single owner: the root Session wake path. Targeted operator steer must use
-   * /task/:id/session/:sessionID/operator-steer.
-   */
-  export async function injectMessage(taskID: string, message: string) {
-    const wake = await appendAndWakeTaskOperatorMessage({ taskID, text: message, source: "api_inject" })
-    return {
-      appended: true,
-      orchestratorWoken: wake.wakeStatus === "accepted",
-      status: requireTaskInCurrentProject(taskID).activity_status,
     }
   }
 }

@@ -1,3 +1,4 @@
+import type { Readable } from "node:stream"
 import { text as readText } from "node:stream/consumers"
 import { Identifier } from "../../id/id"
 import { resolveRunAgent } from "./agent"
@@ -30,6 +31,17 @@ export type Options = Selection &
     continuation?: boolean
   }
 
+export async function readInput(stream: Readable, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const cancel = () => stream.destroy(new Error("Interrupted", { cause: signal.reason }))
+  signal.addEventListener("abort", cancel, { once: true })
+  try {
+    return await readText(stream)
+  } finally {
+    signal.removeEventListener("abort", cancel)
+  }
+}
+
 export async function run(args: Options) {
   let sessionID: string | undefined
   const controller = new AbortController()
@@ -45,11 +57,12 @@ export async function run(args: Options) {
       args.command && !args.review
         ? (await import("../../command")).Command.formatArguments(args.words)
         : args.words.join(" ")
-    const piped = process.stdin.isTTY ? "" : await readText(process.stdin)
+    const piped = process.stdin.isTTY ? "" : await readInput(process.stdin, controller.signal)
     const text = [args.review, prompt, piped].filter(Boolean).join("\n")
     if (!args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command)
       throw new Error("You must provide a message, a file, or a command")
-    await withTarget(args, async (initial) => {
+    controller.signal.throwIfAborted()
+    const pending = await withTarget(args, async (initial) => {
       let title = args.title
       if (title === "") {
         const { deriveTitle, deriveFileTitle } = await import("../../title/derive")
@@ -61,14 +74,15 @@ export async function run(args: Options) {
       const { target, session } = await selectSession(initial, { ...args, title }, signal)
       sessionID = session.id
       if (args.continuation && !text.trim()) {
-        process.stdout.write(
-          (args.format === "json"
-            ? JSON.stringify({ sessionID, directory: target.directory, title: session.title })
-            : sessionID) + "\n",
-        )
-        return
+        return {
+          kind: "session" as const,
+          value:
+            args.format === "json"
+              ? JSON.stringify({ sessionID, directory: target.directory, title: session.title })
+              : sessionID,
+        }
       }
-      const files = await attachments(target, args.file ?? [], args.image ?? [])
+      const files = await attachments(target, args.file ?? [], args.image ?? [], controller.signal)
       const display = progress(sessionID, args)
       try {
         const reply = await turn(
@@ -89,19 +103,27 @@ export async function run(args: Options) {
           controller.signal,
         )
         const result = finalResult(reply, schema)
-        const serialized = schema ? JSON.stringify(result) : String(result)
-        if (args.outputLastMessage) await saveResult(args.outputLastMessage, serialized)
-        display.finish(reply.info)
-        if (args.format === "json") display.emit({ type: "result", messageID: reply.info.id, result })
-        else {
-          const terminal = capabilities(process.stdout, args.color)
-          const output = !schema && terminal.tty ? renderMarkdown(serialized, terminal) : serialized
-          process.stdout.write(output + (output.endsWith("\n") ? "" : "\n"))
-        }
+        return { kind: "reply" as const, result, display, info: reply.info }
       } finally {
         display.clear()
       }
     })
+    // Local targets settle their runtime and release ownership before publication.
+    controller.signal.throwIfAborted()
+    if (pending.kind === "session") {
+      process.stdout.write(pending.value + "\n")
+      return
+    }
+    const { result, display, info } = pending
+    const serialized = schema ? JSON.stringify(result) : String(result)
+    if (args.outputLastMessage) await saveResult(args.outputLastMessage, serialized)
+    display.finish(info)
+    if (args.format === "json") display.emit({ type: "result", messageID: info.id, result })
+    else {
+      const terminal = capabilities(process.stdout, args.color)
+      const output = !schema && terminal.tty ? renderMarkdown(serialized, terminal) : serialized
+      process.stdout.write(output + (output.endsWith("\n") ? "" : "\n"))
+    }
   } catch (cause) {
     const error = runErrorObject(controller.signal.reason ?? cause)
     if (error.data.abortError)

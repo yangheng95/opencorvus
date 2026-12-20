@@ -3,11 +3,6 @@ import path from "node:path"
 import { createRequire } from "node:module"
 
 const PACKAGE_NAME = "opencorvus"
-const CLI_BINARY_PACKAGE = /^opencorvus-(linux|darwin|windows)-(x64|arm64)(-baseline)?(-musl)?$/
-
-export function isPublishedCliBinaryPackageName(name) {
-  return CLI_BINARY_PACKAGE.test(name)
-}
 
 export function publishedPackagePlatform(platform = os.platform()) {
   switch (platform) {

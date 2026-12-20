@@ -102,8 +102,8 @@ test("a cold protected catalog publishes the existing managed runtime after one 
     const refused = {
       id: "matrix",
       status: "configured",
-      runtime_status: "disabled",
-      runtime_detail: expect.stringContaining("Channel runtime failed:"),
+      runtime_status: "error",
+      runtime_detail: expect.stringContaining("Matrix whoami failed: 503"),
     }
     expect([failed, repeatedFailure].map((catalog) => catalog.find((entry) => entry.id === "matrix"))).toMatchObject([
       refused, refused,
@@ -166,3 +166,14 @@ test("managed restart reopens the selected project's accepted adapter without ch
     await peer.stop()
   }
 }, 60_000)
+
+test("runtime status and restart publish the same boolean running contract", async () => {
+  const spec = await Server.openapi()
+  const response = { content: { "application/json": { schema: { $ref: "#/components/schemas/ChannelRuntimeSnapshot" } } } }
+  expect(spec.paths?.["/channel/runtime"]?.get?.responses?.[200]).toMatchObject(response)
+  expect(spec.paths?.["/channel/runtime/restart"]?.post?.responses?.[200]).toMatchObject(response)
+  expect(spec.components?.schemas?.ChannelRuntimeSnapshot).toMatchObject({
+    properties: { running: { type: "boolean" } },
+    required: expect.arrayContaining(["running"]),
+  })
+})

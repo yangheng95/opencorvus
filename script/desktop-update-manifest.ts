@@ -25,6 +25,12 @@ export class DesktopUpdateManifestValidationError extends Error {
   }
 }
 
+export function desktopUpdateNotes(notes: string): string {
+  if (!notes?.trim())
+    throw new DesktopUpdateManifestValidationError("Desktop update manifest requires non-empty release notes")
+  return notes.trim()
+}
+
 export function canonicalDesktopUpdateManifestVersion(value: string): string {
   let version: string
   try {
@@ -160,7 +166,7 @@ export function parseDesktopUpdateManifest(text: string, input: { repository: st
   }
   return {
     version,
-    notes: value.notes,
+    notes: desktopUpdateNotes(value.notes),
     pub_date: canonicalDesktopUpdatePublicationDate(value.pub_date),
     platforms,
   }

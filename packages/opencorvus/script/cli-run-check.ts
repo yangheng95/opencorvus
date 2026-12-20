@@ -186,19 +186,34 @@ async function run(label: string, args: string[], expected: number, extraEnv = {
   assert.equal(killed, false, `${label}: process exceeded 45s; evidence ${root}`)
   assert.equal(code, expected, `${label}: ${stderr}; evidence ${root}`)
   if (expected === 0) {
-    assert.equal(events.find((event) => event.type === "text")?.part.text, "CLI_RUN_OK")
-    assert.equal(events.at(-1)?.type, "step_finish")
-    assert.equal(new Set(events.map((event) => event.sessionID)).size, 1)
+    const result = events.at(-1)
+    assert.equal(result?.type, "result")
+    assert.equal(result.result, "CLI_RUN_OK")
+    assert.match(result.sessionID, /^ses_/)
+    assert.deepEqual([...new Set(events.map((event) => event.sessionID))], [result.sessionID])
+    const steps = events.filter((event) => event.type !== "text_delta")
+    assert.deepEqual(steps.map((event) => event.type), ["step_start", "text", "step_finish", "result"])
+    assert.equal(steps[1].part.text, result.result)
+    assert.equal(steps[1].part.messageID, result.messageID)
   } else {
-    assert.equal(events.filter((event) => event.type === "error").length, 1)
-    assert.equal(typeof events.find((event) => event.type === "error")?.error.name, "string")
+    const terminal = events.filter((event) => event.type === "result" || event.type === "error")
+    assert.deepEqual(terminal.map((event) => event.type), ["error"])
+    assert.equal(events.at(-1)?.type, "error")
+    assert.equal(typeof events.at(-1)?.error.name, "string")
   }
   return events
 }
 try {
   console.log(`Evidence: ${root}`)
-  const first = await run("local-chat", ["--agent", "chat", "Say CLI_RUN_OK"], 0)
-  await run("local-continue", ["--agent", "chat", "--session", first[0].sessionID, "Say CLI_RUN_OK again"], 0)
+  const output = path.join(root, "last-message.txt")
+  const first = await run("local-chat", ["--agent", "chat", "-o", output, "Say CLI_RUN_OK"], 0)
+  assert.equal(await fs.readFile(output, "utf8"), first.at(-1).result)
+  const continued = await run(
+    "local-continue",
+    ["--agent", "chat", "--session", first[0].sessionID, "Say CLI_RUN_OK again"],
+    0,
+  )
+  assert.equal(continued.at(-1).sessionID, first.at(-1).sessionID)
   await run("input-error", ["--fork", "hello"], 1)
   await run("missing-model", ["--model", "missing/model", "hello"], 1)
   await run("bad-config", ["hello"], 1, { OPENCORVUS_CONFIG_CONTENT: "{" })

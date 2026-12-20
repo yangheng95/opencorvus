@@ -119,14 +119,6 @@ const PORTABLE_TEMPLATE_AGENTS = [
   },
 ] as const satisfies readonly PortableTemplateAgentDefinition[]
 
-export function portableTemplateAgentDefinitions(): readonly PortableTemplateAgentDefinition[] {
-  return PORTABLE_TEMPLATE_AGENTS
-}
-
-export function portableTemplateAgentIDs(): string[] {
-  return PORTABLE_TEMPLATE_AGENTS.map((agent) => agent.agentID)
-}
-
 export function resolvePortableExpertSquadTemplateRoot(repoRoot: string): string {
   return path.join(repoRoot, "templates", "portable-expert-squad-template")
 }

@@ -638,6 +638,7 @@ async function requirePanelInvocation(
     | "read_task_artifact"
     | "read_task_dispatch_evidence"
     | "read_task_message"
+    | "send_task_message"
     | "resume_task"
     | "extend_task_acceptance"
     | "wake_mission"
@@ -1828,7 +1829,11 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
       case "send_task_message": {
         const panelUIRequest = panelUIRequestContext(ctx)
         const persistedAttachments = panelUIRequest ? [] : await callerUserAttachmentRefs(ctx)
+        const requestID = panelUIRequest
+          ? panelUIRequest.requestID
+          : (await requirePanelInvocation(ctx, "send_task_message")).toolIdentity.toolPartID
         const result = await EngineService.handleTaskMessage(params.taskID, {
+          requestID,
           text: params.text,
           source: panelUIRequest
             ? params.source

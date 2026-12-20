@@ -1323,6 +1323,47 @@
         },
         "type": "object"
       },
+      "ChannelRuntimeSnapshot": {
+        "properties": {
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "logs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "disabled",
+              "unavailable",
+              "starting",
+              "running",
+              "stopped",
+              "error"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "detail",
+          "channels",
+          "logs",
+          "running"
+        ],
+        "type": "object"
+      },
       "ChatCapabilitySettings": {
         "additionalProperties": false,
         "properties": {
@@ -3109,14 +3150,7 @@
             "type": "object"
           },
           "permission_mode": {
-            "default": "full_access",
-            "description": "Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.",
-            "enum": [
-              "full_access",
-              "workspace_auto",
-              "ask"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PermissionMode"
           },
           "permission_rules": {
             "additionalProperties": false,
@@ -18223,6 +18257,8 @@
         "type": "string"
       },
       "PermissionMode": {
+        "default": "full_access",
+        "description": "Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.",
         "enum": [
           "full_access",
           "workspace_auto",
@@ -25201,7 +25237,6 @@
                   ],
                   "type": "object"
                 },
-                "maxItems": 0,
                 "type": "array"
               },
               "sessionHistoryRetained": {
@@ -35323,53 +35358,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "channels": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "logs": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "running": {
-                      "enum": [
-                        "disabled",
-                        "unavailable",
-                        "starting",
-                        "running",
-                        "stopped",
-                        "error"
-                      ],
-                      "type": "string"
-                    },
-                    "status": {
-                      "enum": [
-                        "disabled",
-                        "unavailable",
-                        "starting",
-                        "running",
-                        "stopped",
-                        "error"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "detail",
-                    "channels",
-                    "logs",
-                    "running"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChannelRuntimeSnapshot"
                 }
               }
             },
@@ -35405,53 +35394,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "channels": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "logs": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "running": {
-                      "enum": [
-                        "disabled",
-                        "unavailable",
-                        "starting",
-                        "running",
-                        "stopped",
-                        "error"
-                      ],
-                      "type": "string"
-                    },
-                    "status": {
-                      "enum": [
-                        "disabled",
-                        "unavailable",
-                        "starting",
-                        "running",
-                        "stopped",
-                        "error"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "detail",
-                    "channels",
-                    "logs",
-                    "running"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChannelRuntimeSnapshot"
                 }
               }
             },
@@ -57858,6 +57801,7 @@
             "name": "action",
             "schema": {
               "enum": [
+                "cancel",
                 "evolution_cycle",
                 "skill_crystallize",
                 "ablation_prune",
@@ -57897,6 +57841,7 @@
                         "properties": {
                           "action": {
                             "enum": [
+                              "cancel",
                               "evolution_cycle",
                               "skill_crystallize",
                               "ablation_prune",
@@ -59427,6 +59372,7 @@
                         "properties": {
                           "action": {
                             "enum": [
+                              "cancel",
                               "evolution_cycle",
                               "skill_crystallize",
                               "ablation_prune",
@@ -68991,6 +68937,7 @@
             "name": "action",
             "schema": {
               "enum": [
+                "cancel",
                 "evolution_cycle",
                 "skill_crystallize",
                 "ablation_prune",
@@ -69030,6 +68977,7 @@
                         "properties": {
                           "action": {
                             "enum": [
+                              "cancel",
                               "evolution_cycle",
                               "skill_crystallize",
                               "ablation_prune",
@@ -70560,6 +70508,7 @@
                         "properties": {
                           "action": {
                             "enum": [
+                              "cancel",
                               "evolution_cycle",
                               "skill_crystallize",
                               "ablation_prune",
@@ -80007,6 +79956,16 @@
               }
             },
             "description": "Mission records"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "List Missions",
@@ -92467,12 +92426,7 @@
                   "permission_mode": {
                     "anyOf": [
                       {
-                        "enum": [
-                          "full_access",
-                          "workspace_auto",
-                          "ask"
-                        ],
-                        "type": "string"
+                        "$ref": "#/components/schemas/PermissionMode"
                       },
                       {
                         "type": "null"
@@ -98953,6 +98907,33 @@
               }
             },
             "description": "The target reply is unfinished or the source is owned by a Task or Mission"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
           }
         },
         "summary": "Fork session",
@@ -101208,6 +101189,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "PublicSessionExecutionBusyError",
                           "type": "string"
                         }
@@ -101262,7 +101263,7 @@
                 }
               }
             },
-            "description": "Session execution is busy, or the message identity is already bound to another public Session prompt"
+            "description": "Mission session requires mission.wake, execution is busy, or the message identity conflicts"
           },
           "503": {
             "content": {
@@ -129102,122 +129103,6 @@
         ]
       }
     },
-    "/task/{taskID}/inject": {
-      "post": {
-        "operationId": "task.inject",
-        "parameters": [
-          {
-            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "taskID",
-            "required": true,
-            "schema": {
-              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "message": {
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "message"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "appended": {
-                      "type": "boolean"
-                    },
-                    "orchestratorWoken": {
-                      "type": "boolean"
-                    },
-                    "status": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "appended",
-                    "orchestratorWoken",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Message injected"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
-                }
-              }
-            },
-            "description": "Bad request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "name": {
-                      "const": "NotFoundError",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Not found"
-          }
-        },
-        "summary": "Inject message into running task",
-        "x-codeSamples": [
-          {
-            "lang": "js",
-            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.task.inject({\n  ...\n})"
-          }
-        ]
-      }
-    },
     "/task/{taskID}/interactions": {
       "get": {
         "operationId": "task.interactions",
@@ -129535,10 +129420,7 @@
                       "type": "object"
                     },
                     "wake_status": {
-                      "enum": [
-                        "accepted",
-                        "not_woken"
-                      ],
+                      "const": "accepted",
                       "type": "string"
                     }
                   },
@@ -129556,11 +129438,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskEmptyMessageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid or empty task message"
           },
           "404": {
             "content": {

@@ -1,3 +1,4 @@
+import { serverAddress } from "./attach-options"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
@@ -6,7 +7,7 @@ import { Identifier } from "../../id/id"
 export { resolveRunAgent } from "../execution/agent"
 
 export const targetOptions = {
-  attach: { alias: "url", type: "string", describe: "connect to a running server" },
+  attach: { alias: "url", coerce: serverAddress, type: "string", describe: "connect to a running server" },
   dir: { alias: ["C", "cd"], type: "string", describe: "workspace directory on the target" },
 } as const
 
@@ -76,7 +77,6 @@ export function executionOptions(yargs: Argv) {
     })
     .check((args) => {
       for (const name of [
-        "attach",
         "dir",
         "model",
         "agent",

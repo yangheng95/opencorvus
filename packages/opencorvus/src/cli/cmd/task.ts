@@ -212,9 +212,6 @@ const TaskMessageCommand = cmd({
         model: args.model,
       }),
     )
-    // `not_woken` is a normal outcome, not a transport failure — the Task was
-    // already awake, or declined to reopen. Reporting it as success would
-    // misrepresent what happened.
     printAttachedResult(
       args.format,
       result,

@@ -411,10 +411,6 @@ export const TaskMessageInput = z
   })
   .strict()
 
-export const InjectMessageInput = z.object({
-  message: z.string().min(1),
-})
-
 const TaskMessageUserInfo = z.lazy(() =>
   Message.User.extend({
     orderKey: z.string().min(1),
@@ -440,7 +436,7 @@ const MessageVisibleWithPartsArray = z.lazy(() => Message.VisibleWithParts.array
 
 export const TaskMessageResult = z.object({
   message: z.string(),
-  wake_status: z.enum(["accepted", "not_woken"]),
+  wake_status: z.literal("accepted"),
   ingress_id: Identifier.schema("artifact").optional(),
   /** The persisted user `Message` row + parts the server just wrote.
    *  Returned so the overlay can insert the real message into its store

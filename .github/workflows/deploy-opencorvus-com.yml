@@ -15,6 +15,7 @@ on:
       - "package.json"
       - "CHANGELOG.md"
       - "packages/util/src/changelog.ts"
+      - "script/check-release-notes.ts"
   schedule:
     - cron: "17 3 1 * *"
   workflow_dispatch:
@@ -643,7 +644,7 @@ jobs:
           }
           trap cleanup_deploy_credentials EXIT
           probe_public_release() {
-            local expected_pointer=${1:-} probe pointer name path digest bytes output
+            local expected_pointer=${1:-} probe pointer name path digest bytes output release_version
             probe=$(mktemp -d)
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 "https://opencorvus.com/" > "$probe/index.html" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 \
@@ -661,6 +662,12 @@ jobs:
           if any(not isinstance(asset, dict) or not isinstance(asset.get("bytes"), int) or asset["bytes"] <= 0 or tag not in str(asset.get("url", "")) for asset in assets):
               raise SystemExit("invalid public download manifest asset")
           PY
+            release_version="$(jq -er '.version' "$probe/downloads.json")" || { rm -rf -- "$probe"; return 1; }
+            curl --fail --silent --show-error --connect-timeout 10 --max-time 45 \
+              "https://opencorvus.com/changelog/$release_version/" > "$probe/en-US.html" || { rm -rf -- "$probe"; return 1; }
+            curl --fail --silent --show-error --connect-timeout 10 --max-time 45 \
+              "https://opencorvus.com/zh-cn/changelog/$release_version/" > "$probe/zh-CN.html" || { rm -rf -- "$probe"; return 1; }
+            bun script/check-release-notes.ts "$release_version" --verify-pages "$probe" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 \
               "https://opencorvus.com/expert-squads/catalog.json" > "$probe/pointer.json" || { rm -rf -- "$probe"; return 1; }
             pointer="$probe/pointer.json"

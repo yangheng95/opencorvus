@@ -51,19 +51,23 @@ function operationalSource(file: string): boolean {
 }
 
 export function readReleaseMutationTree(treeish?: string): { tree: string; sources: Map<string, string> } {
-  const tree = treeish
-    ? gitOutput(["rev-parse", "--verify", `${treeish}^{tree}`]).trim()
-    : gitOutput(["write-tree"]).trim()
+  // Freeze all object IDs in one read. Checking the staged snapshot must also
+  // work with a read-only repository or while another owner holds index.lock.
+  const tree = treeish ? gitOutput(["rev-parse", "--verify", treeish + "^{tree}"]).trim() : "index"
+  const listing = treeish ? ["ls-tree", "-r", "-z", tree] : ["ls-files", "--stage", "-z"]
   const indexedFiles = new Map<string, string>()
-  for (const entry of gitOutput(["ls-tree", "-r", "-z", tree]).split("\0").filter(Boolean)) {
+  for (const entry of gitOutput(listing).split("\0").filter(Boolean)) {
     const separator = entry.indexOf("\t")
-    const metadata = entry.slice(0, separator).split(" ")
-    if (separator < 0 || metadata[1] !== "blob" || !metadata[2]) continue
-    indexedFiles.set(entry.slice(separator + 1), metadata[2])
+    const [mode, second, third] = entry.slice(0, separator).split(" ")
+    if (separator < 0 || !second || !third) throw new Error("Invalid Git object listing")
+    const file = entry.slice(separator + 1)
+    if (!treeish && third !== "0") throw new Error("Unmerged release source: " + file)
+    if (treeish ? second !== "blob" : mode === "160000") continue
+    indexedFiles.set(file, treeish ? third : second)
   }
   // The topology must not depend on a keyword prefilter: a wrapper invocation such as
   // `git_cmd tag ...` can be a writer even when the file never contains the words `git tag`
-  // or `release`. Read every operational blob from this one frozen tree instead.
+  // or `release`. Read every operational blob from this frozen object listing.
   const files = [...indexedFiles.keys()].filter(operationalSource)
   const sources = new Map<string, string>()
   const objects = files.map((file) => indexedFiles.get(file)!)

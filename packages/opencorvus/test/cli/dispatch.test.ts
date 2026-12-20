@@ -37,7 +37,6 @@ test("exit status distinguishes runtime, interaction, output and process outcome
     FAILURE: 1,
     INTERACTION_REQUIRED: 3,
     STRUCTURED_OUTPUT_FAILED: 4,
-    TIMEOUT: 124,
     INTERRUPTED: 130,
   })
 })
@@ -51,8 +50,10 @@ test("run error output follows the root operation, option values and end-of-opti
     [["draft", "--format=json"], "json"],
     [["resume", "--last", "--json"], "json"],
     [["--profile", "run", "models", "--format=json"], "text"],
-    [["--log-level", "exec", "--format=json"], "text"],
-    [["--model", "run", "--format=json"], "text"],
+    [["--log-level", "exec", "--format=json"], "json"],
+    [["--model", "run", "--format=json"], "json"],
+    [["--format=json", "--session", "bad"], "json"],
+    [["--format", "json", "--session", "bad", "-p"], "json"],
     [["github", "run", "--format=json"], "text"],
     [["session", "list", "--format=json", "-p"], "text"],
     [["run", "--", "--format=json"], "text"],

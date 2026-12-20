@@ -538,6 +538,7 @@ import type {
   MissionDispatchResponses,
   MissionEditDraftErrors,
   MissionEditDraftResponses,
+  MissionListErrors,
   MissionListResponses,
   MissionProjectArchiveErrors,
   MissionProjectArchiveResponses,
@@ -581,6 +582,7 @@ import type {
   PermissionHistoryResponses,
   PermissionIdentity,
   PermissionListResponses,
+  PermissionMode,
   PermissionReplyErrors,
   PermissionReplyResponses,
   PermissionRevokeErrors,
@@ -808,8 +810,6 @@ import type {
   TaskGlobalCreateErrors,
   TaskGlobalCreateResponses,
   TaskGlobalListResponses,
-  TaskInjectErrors,
-  TaskInjectResponses,
   TaskInteractionsErrors,
   TaskInteractionsResponses,
   TaskListResponses,
@@ -7453,6 +7453,7 @@ export class Rsi extends HeyApiClient {
       operationID?: string
       correlationID?: string
       action?:
+        | "cancel"
         | "evolution_cycle"
         | "skill_crystallize"
         | "ablation_prune"
@@ -9565,6 +9566,7 @@ export class Rsi2 extends HeyApiClient {
       operationID?: string
       correlationID?: string
       action?:
+        | "cancel"
         | "evolution_cycle"
         | "skill_crystallize"
         | "ablation_prune"
@@ -11774,41 +11776,6 @@ export class Task extends HeyApiClient {
   }
 
   /**
-   * Inject message into running task
-   */
-  public inject<ThrowOnError extends boolean = false>(
-    parameters: {
-      taskID: string
-      directory?: string
-      message: string
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "path", key: "taskID" },
-            { in: "query", key: "directory" },
-            { in: "body", key: "message" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).post<TaskInjectResponses, TaskInjectErrors, ThrowOnError>({
-      url: "/task/{taskID}/inject",
-      ...options,
-      ...params,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-        ...params.headers,
-      },
-    })
-  }
-
-  /**
    * List task interactions
    */
   public interactions<ThrowOnError extends boolean = false>(
@@ -13306,7 +13273,7 @@ export class Mission extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<MissionListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<MissionListResponses, MissionListErrors, ThrowOnError>({
       url: "/mission",
       ...options,
       ...params,
@@ -15797,7 +15764,7 @@ export class Config3 extends HeyApiClient {
         } | null
       } | null
       model?: string | null
-      permission_mode?: "full_access" | "workspace_auto" | "ask" | null
+      permission_mode?: PermissionMode | null
       prompt?: {
         [key: string]: string | null
       } | null

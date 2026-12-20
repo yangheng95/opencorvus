@@ -188,7 +188,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | PATCH | `/mailbox/read-all` | Mark all active mailbox items as read | `mailbox.readAll` |
 | DELETE | `/mailbox/{messageID}` | Delete a mailbox item 错误: `BadRequestError`, `NotFoundError`. | `mailbox.delete` |
 | PATCH | `/mailbox/{messageID}` | Update a mailbox item 请求体: `action`; 错误: `BadRequestError`, `NotFoundError`. | `mailbox.acknowledge` |
-| GET | `/mission` | List Missions | `mission.list` |
+| GET | `/mission` | List Missions 错误: `BadRequestError`. | `mission.list` |
 | POST | `/mission/draft` | Create a Mission draft 请求体: `expertSquadIDs`, `productPillar`, `request`, `requestID`, `title`; 错误: `BadRequestError`, `MissionDraftCreationConflictError`, `MissionDraftCreationUnavailableError`. | `mission.createDraft` |
 | POST | `/mission/wake` | Wake the Mission agent 请求体: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
 | DELETE | `/mission/{missionID}` | Delete a Mission 请求体: `reason`, `surface`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
@@ -225,9 +225,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript 错误: `NotFoundError`. | `task.conversation.session` |
 | GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection 错误: `NotFoundError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | Subscribe to task events | `task.events` |
-| POST | `/task/{taskID}/inject` | Inject message into running task 请求体: `message`; 错误: `BadRequestError`, `NotFoundError`. | `task.inject` |
 | GET | `/task/{taskID}/interactions` | List task interactions 错误: `NotFoundError`. | `task.interactions` |
-| POST | `/task/{taskID}/message` | Handle task message 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
+| POST | `/task/{taskID}/message` | Handle task message 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskEmptyMessageError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | Get task operator model context 错误: `BadRequestError`, `NotFoundError`. | `task.operatorModelContext` |
 | GET | `/task/{taskID}/progress` | Get task progress 错误: `NotFoundError`. | `task.progress` |
 | GET | `/task/{taskID}/project-archive` | Download task project archive 错误: `NotFoundError`. | `task.projectArchive` |
@@ -271,7 +270,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript 错误: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | Get message diff 错误: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
-| POST | `/session/{sessionID}/fork` | Fork session 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| POST | `/session/{sessionID}/fork` | Fork session 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | List session forks 错误: `BadRequestError`, `NotFoundError`. | `session.forks` |
 | GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events 错误: `BadRequestError`, `NotFoundError`. | `session.harnessStream` |
 | DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox 错误: `BadRequestError`, `NotFoundError`. | `session.inbox.clear` |
@@ -285,7 +284,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes 错误: `BadRequestError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |
 | POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request 错误: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
 | GET | `/session/{sessionID}/message` | Get session messages 错误: `BadRequestError`, `NotFoundError`. | `session.messages` |
-| POST | `/session/{sessionID}/message` | Send message 请求体: `agent`, `format`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`. | `session.prompt` |
+| POST | `/session/{sessionID}/message` | Send message 请求体: `agent`, `format`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`. | `session.prompt` |
 | DELETE | `/session/{sessionID}/message/{messageID}` | Delete message 错误: `BadRequestError`, `NotFoundError`. | `session.deleteMessage` |
 | GET | `/session/{sessionID}/message/{messageID}` | Get message 错误: `BadRequestError`, `NotFoundError`. | `session.message` |
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `NotFoundError`. | `part.delete` |

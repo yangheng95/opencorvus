@@ -35,7 +35,6 @@ import {
   CreateTaskInput,
   GlobalTaskBoard,
   GoalMutationResult,
-  InjectMessageInput,
   Interaction,
   Progress,
   ProjectBoard,
@@ -1394,7 +1393,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404),
+          400: badRequestOrNamedErrorResponse("Invalid or empty task message", "TaskEmptyMessageError"),
+          ...errors(404),
           409: namedErrorResponse(
             "Request identity, immutable expert-squad profile or attachment conflict",
             "TaskOperatorMessageRequestConflictError",
@@ -1407,35 +1407,6 @@ export const EngineRoutes = lazy(() =>
       validator("json", TaskMessageInput),
       async (c) => {
         return c.json(await EngineService.handleTaskMessage(c.req.valid("param").taskID, c.req.valid("json")), 202)
-      },
-    )
-    .post(
-      "/task/:taskID/inject",
-      describeRoute({
-        summary: "Inject message into running task",
-        operationId: "task.inject",
-        responses: {
-          200: {
-            description: "Message injected",
-            content: {
-              "application/json": {
-                schema: resolver(
-                  z.object({
-                    appended: z.boolean(),
-                    orchestratorWoken: z.boolean(),
-                    status: z.string(),
-                  }),
-                ),
-              },
-            },
-          },
-          ...errors(400, 404),
-        },
-      }),
-      validator("param", z.object({ taskID: Task.shape.id })),
-      validator("json", InjectMessageInput),
-      async (c) => {
-        return c.json(await EngineService.injectMessage(c.req.valid("param").taskID, c.req.valid("json").message))
       },
     )
     .post(

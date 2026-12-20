@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **基线提交**：`66f75b3e5`（第一轮 Wave 1–5 与第二轮 Wave 6–10 均已合入 `origin/main`：`a6d42d710` / `cc047c114` / `e63e7916b` / `adef5d3ac` / `4099956a5` / `25c3234b9` / `0103deb01` / `826a81530` / `e879ce0ef` / `d781826f4` / `66f75b3e5`）
-- **状态**：实施中（Wave 11–15 逐波次实施、独立复核验收与精准提交推送）
+- **状态**：已完成（Wave 11–15 全部完成实施、独立复核验收与精准提交）
 
 ---
 
@@ -186,7 +186,7 @@
   - `bun run --cwd packages/overlay typecheck`、`bun run --cwd packages/overlay build`（含 `check:renderer-surface`）及 8 组受影响非 UI 单测：**60 passed, 0 failed**（222 断言）。
   - **交付边界说明**：macOS 原生菜单已完成代码、双语动作/快捷键与 Rust 单测契约验收，当前验收宿主机为 Windows，尚未在 macOS 实机目检。
 
-### Wave 12 验收记录（2026-12-20）
+### Wave 12 验收记录（2026-12-20，提交 `12abf0813`）
 
 - **交付范围（60 个 `packages/opencorvus` 文件：新增 4 个 `src/config/prompt-resolution.ts`、`test/wave12-{rsi,artifacts-cleanup,stage-metrics}.test.ts`，修改 55 个，删除 1 个死文件 `src/engine/internal-git-commit-subject.ts` + 本方案；零数据库 schema 变更）**：
   - **RSI 主事务与项目生命周期加固（`R3E-P1-01`, `R3E-P1-02`, `R3E-P1-10`, `R3E-P1-11`, `R3E-P2-01`～`03`）**：`rsi/occurrence.ts` 安全解析异常工具参数与 `files` 元数据、复用 `completedToolOutcomeOutputs` 批量恢复权限回执型工具输出；`project/delete.ts` 与 `rsi/{operation-store,recovery}.ts` 在项目删除事务结算未完成 RSI 操作并过滤全局自动演化容量、回收失去指针的孤立操作；新增 `config/prompt-resolution.ts` 统一 `prompt-catalog.ts`/`session/system.ts` 基因组覆盖解析并保留显式 `core_header: ""`；`rsi/skill-crystallizer.ts` 精炼保留既有嵌套 `auto_detect`、`rsi/skill-attribution.ts` 要求全部必要工具验证通过、新增 `cancel` 审计动作类型。
@@ -196,3 +196,14 @@
 - **主代理独立复核与验证证据**：
   - `bun run --cwd packages/opencorvus typecheck`：退出码 0，零诊断。
   - `test/wave12-rsi.test.ts`（7/7）、`test/wave12-artifacts-cleanup.test.ts`（3/3）、`test/wave12-stage-metrics.test.ts`（6/6）、全量未过滤 `test/metrics-evidence-runtime.test.ts`（10/10）及 `test/work-artifact/qualification.test.ts` 的 `canonical validation receipt authorizes a fresh delivery revalidation`（1/1）：全部通过，零失败。
+
+### Wave 13 验收记录（2026-12-20）
+
+- **交付范围（72 个代码/生成物/工作流/测试文件：修改 68 个、新增 3 个 `cli/cmd/server-client.ts`、`test/cli/execution-contract.test.ts`、`test/server/operation-errors.test.ts`、删除 1 个死脚本 `packages/opencorvus/script/evolution-diagnostic-initialization.ts` + 本方案）**：
+  - **SOTA 交互式 CLI 与子命令体系收敛（`R3H-P1-01`～`07`, `R3H-P2-01`～`05`, `R3H-P2-26`）**：`cli/interactive/{app,onboarding,slash}.ts` 分离显式 `modelOverride` 与会话默认模型、切会话仅保留助手/思考偏好；`cli/cmd/{attach-options,attach,run}.ts` 与 `cli/execution/target.ts` 统一拦截空白 `--attach`/`--url`；新增 `cli/cmd/server-client.ts` 统一 `acp`/`attach` 服务端 Basic Auth；`cli/cmd/mission.ts` 透传 `--dir`、复合游标、`--archived` 与 `--request-id`；`cli/execution/run.ts` 结算完成后唯一落盘与输出终态，根取消信号覆盖标准输入与附件上传，外部中断退出 130；修复 `script/cli-run-check.ts`、统一 JSON 分派与错误输出、明确交互参数边界、收敛可选助手集、移除 `opncd.ai/s/` 失效分享导入与死 `ExitCode.TIMEOUT`。
+  - **服务端/渠道契约统一与 SDK/API 文档同步（`R3H-P1-08`～`10`, `R3H-P2-06`～`07`, `R3H-P2-15`～`16`）**：`server/routes/channel.ts` 使用共享 `ChannelRuntimeSnapshot`（`running: z.boolean()`）；`channel-runtime/src/core.ts` 与 `channel/{supervisor,registry}.ts` 保留逐渠道 `failedChannels`（含 `channel`/`detail`）并投射真实 `error` 态；`channel-config/src/index.ts` 删除 72 处无消费计划渠道元数据；`channel-runtime/src/registry.ts` 显式校验非法 Webhook 端口；退役无生产调用的 `task.inject` 与死枚举 `not_woken`、`tool/panel.ts` 透传稳定 `requestID`、补齐 4 处具名错误声明与 `server/server.ts` CORS 分页响应头；官方脚本重生成 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/*` 与中英文 `reference/api.mdx`（465 ops / 28 groups）。
+  - **发布清单双语正文、官网回读、CI 契约测试与 6 组死脚本清理（`R3H-P1-11`～`12`, `R3H-P2-17`～`18`, `R3H-P2-20`～`25` + 联动修复）**：`.github/workflows/build.yml` 与 `script/{check-release-notes,desktop-update-manifest,generate-desktop-update-manifest}.ts` 从根 `CHANGELOG.md` 提取对应版本非空正文并写入更新清单；`.github/workflows/deploy-opencorvus-com.yml` 补齐同版中英文更新日志页面回读校验；`packages/script/src/{version,index}.ts` 对齐 `release-version.ts` 校验规则；`.github/workflows/test.yml` 纳入 `transport-protocol`、`sdk/js`、清单/版本与 Rust 双特性测试；清理 6 组零引用死脚本并删除 `evolution-diagnostic-initialization.ts`；联动修复 `script/check-release-mutation-topology.ts` 只读索引枚举（免受 `index.lock` 阻断）、`channel-runtime` `--isolate` 测试隔离、`transport-protocol` 完整来源链接 8 KiB 窗口预算及 `sdk/js` 模板版本契约。
+- **主代理独立复核与验证证据**：
+  - 5 项全仓契约检查器（`api:routes-check`、`docs:check` 465 ops/28 groups、`check:sdk-imports`、`check:package-topology`、`check:release-mutation-topology`）：**5/5 通过**。
+  - 5 包联合 `typecheck`（`channel-config`、`channel-runtime`、`sdk/js`、`opencorvus`、`overlay`）：**5/5 退出码 0，零诊断**。
+  - 跨包独立单测：`packages/transport-protocol` **99/99**、根发布/工作流/版本套件 **67/67**、`packages/sdk/js` **236/236**、`packages/opencorvus` 10 组 CLI/服务端/渠道/任务单测 **59/59**（259 断言）；Astra 另独立验证 `packages/channel-runtime` **190/190** 与真实 `script/cli-run-check.ts` **18/18**、本地中英双语发布页回读（0.2.4 / 0.2.3-beta / 0.0.36-beta）全部通过。

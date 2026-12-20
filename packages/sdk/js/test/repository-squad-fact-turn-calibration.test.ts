@@ -120,7 +120,8 @@ describe("repository Expert Squad fact and Turn calibration", () => {
     const definition = await readPackage("templates/portable-expert-squad-template/package")
 
     expect(validateExpertSquadPackageDefinition(definition)).toBe(definition)
-    expect(definition.manifest.version).toBe("2026.08.21.3")
+    expect(definition.manifest.version).toMatch(CANONICAL_VERSION)
+    expect(definition.manifest.id).toBe("portable-template")
     const reconciliationPolicyTool = definition.files["tools/reconciliation-policy.ts"]
     if (reconciliationPolicyTool === undefined) throw new Error("portable reconciliation policy tool is missing")
     expect(

@@ -50,5 +50,8 @@ test("run errors preserve the server named error contract", () => {
 test("explicit chat resolves its public ID outside a project Instance", async () => {
   expect(await resolveRunAgent("chat")).toBe("chat")
   expect(await resolveRunAgent("coding")).toBe("coding")
-  await expect(resolveRunAgent("unknown-agent")).rejects.toThrow('agent "unknown-agent" is not a primary assistant')
+  expect(await resolveRunAgent("work")).toBe("work")
+  for (const id of ["unknown-agent", "control", "mission"]) {
+    await expect(resolveRunAgent(id)).rejects.toThrow('agent "' + id + '" is not selectable for a standalone session')
+  }
 })

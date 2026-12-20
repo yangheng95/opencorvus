@@ -91,13 +91,18 @@ const MissionListCommand = cmd({
     withAttachOptions(yargs)
       .option("search", { type: "string", describe: "filter Missions by title" })
       .option("limit", { type: "number", describe: "maximum Missions to return" })
-      .option("archived", { type: "boolean", describe: "list archived Missions instead of active ones" }),
+      .option("cursor-updated", { type: "number", requiresArg: true, describe: "cursor update time in milliseconds" })
+      .option("cursor-session-id", { type: "string", requiresArg: true, describe: "cursor session ID" })
+      .option("archived", { type: "boolean", describe: "include archived Missions" }),
   handler: async (args) => {
     const { attach } = await import("./attach")
     const server = attach(args)
     const missions = await server.result(
       "mission list",
       server.client.mission.list({
+        directory: args.dir === undefined ? undefined : server.directory,
+        cursorUpdated: args.cursorUpdated,
+        cursorSessionID: args.cursorSessionId,
         search: args.search,
         limit: args.limit,
         archived: args.archived === undefined ? undefined : args.archived ? "true" : "false",
@@ -130,6 +135,7 @@ const MissionCreateCommand = cmd({
         demandOption: true,
       })
       .option("title", { type: "string", describe: "Mission title", demandOption: true })
+      .option("request-id", { type: "string", requiresArg: true, describe: "stable ID for retries of this draft" })
       .option("request", {
         type: "string",
         describe: "operator request held as the pending prompt",
@@ -146,6 +152,7 @@ const MissionCreateCommand = cmd({
     const mission = await server.result(
       "mission create",
       server.client.mission.createDraft({
+        requestID: args.requestId,
         productPillar: args.pillar,
         title: args.title,
         request: args.request,

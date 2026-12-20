@@ -3,13 +3,19 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { desktopUpdateChannel, desktopUpdateChannelTag, desktopUpdateEndpoint } from "./desktop-update-channel"
+import { parseDesktopUpdateManifest, DesktopUpdateManifestValidationError } from "./desktop-update-manifest"
+import { releaseNotesFor } from "./check-release-notes"
+import { renderReleaseNotes } from "../packages/util/src/changelog"
 import { generateDesktopUpdateManifest } from "./generate-desktop-update-manifest"
 
 describe("desktop update publication contract", () => {
   test("checked-in desktop client uses the published trust root and synchronized release-channel endpoint", async () => {
     const tauriConfig = JSON.parse(
       await fs.readFile(path.resolve("packages/overlay/src-tauri/tauri.conf.json"), "utf8"),
-    ) as { version: string; plugins: { updater: { pubkey: string; endpoints: string[]; windows: { installMode: string } } } }
+    ) as {
+      version: string
+      plugins: { updater: { pubkey: string; endpoints: string[]; windows: { installMode: string } } }
+    }
 
     expect(tauriConfig.plugins.updater).toEqual({
       pubkey:
@@ -45,6 +51,15 @@ describe("desktop update publication contract", () => {
     })
   })
 
+  test("selects a dated historical release and renders the bilingual manifest body", () => {
+    const entry = releaseNotesFor("0.0.36-beta")
+    expect(entry).toMatchObject({ version: "0.0.36-beta", displayVersion: "0.0.36beta", date: "2026-08-08" })
+    const body = renderReleaseNotes(entry)
+    expect(body).toContain("## 0.0.36beta - 2026-08-08")
+    expect(body).toContain("正确渲染 Vega 交互图表")
+    expect(body).toContain("Vega interactive charts render correctly")
+  })
+
   test("builds a complete five-platform manifest from exact signed release assets", async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-desktop-update-"))
     const bundles = [
@@ -69,6 +84,20 @@ describe("desktop update publication contract", () => {
         publicationDate: "2026-08-08T12:00:00.000Z",
         notes: "Signed desktop update",
       })
+      const repository = "yangheng95/opencorvus"
+      expect(parseDesktopUpdateManifest(JSON.stringify(manifest), { repository })).toEqual(manifest)
+      expect(() => parseDesktopUpdateManifest(JSON.stringify({ ...manifest, notes: "  \n" }), { repository })).toThrow(
+        DesktopUpdateManifestValidationError,
+      )
+      await expect(
+        generateDesktopUpdateManifest({
+          directory,
+          repository,
+          version: manifest.version,
+          publicationDate: manifest.pub_date,
+          notes: " ",
+        }),
+      ).rejects.toMatchObject({ code: "desktop_update_manifest_invalid" })
       expect(manifest).toEqual({
         version: "0.0.36-beta",
         notes: "Signed desktop update",
@@ -128,6 +157,7 @@ describe("desktop update publication contract", () => {
         version: "0.0.36-beta",
         repository: "yangheng95/opencorvus",
         publicationDate: "2026-08-08T12:00:00.000Z",
+        notes: "Signed desktop update",
       })
       expect(Object.keys(manifest.platforms).sort()).toEqual(["darwin-x86_64", "linux-aarch64", "windows-x86_64"])
     } finally {
@@ -144,6 +174,7 @@ describe("desktop update publication contract", () => {
           version: "0.0.36-beta",
           repository: "yangheng95/opencorvus",
           publicationDate: "2026-08-08T12:00:00.000Z",
+          notes: "Signed desktop update",
         }),
       ).rejects.toThrow(/found no overlay bundle/)
     } finally {

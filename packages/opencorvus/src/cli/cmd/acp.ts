@@ -36,6 +36,7 @@ export const AcpCommand = cmd({
     const { Log } = await import("@/util/log")
     const { AgentSideConnection, ndJsonStream } = await import("@agentclientprotocol/sdk")
     const { ACP } = await import("@/acp/agent")
+    const { serverClientOptions } = await import("./server-client")
     const { createOpenCorvusClient } = await import("@opencorvus-ai/sdk")
     const { Instance } = await import("@/project/instance")
     const { InstanceBootstrap } = await import("@/project/bootstrap")
@@ -49,9 +50,7 @@ export const AcpCommand = cmd({
         directory: cwd,
         init: InstanceBootstrap,
         fn: async () => {
-          const sdk = createOpenCorvusClient({
-            baseUrl: server.url.origin,
-          })
+          const sdk = createOpenCorvusClient(serverClientOptions(server.url.origin))
 
           const input = new WritableStream<Uint8Array>({
             write(chunk) {

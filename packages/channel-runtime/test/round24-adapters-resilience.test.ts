@@ -614,22 +614,14 @@ line two]]></Content>
           }) as unknown as ChannelAdapter,
       })
 
-      for (const badPort of ["   ", "-1", "80.5", "70000", "abc"]) {
-        const app = makeRuntime()
-        const result = registerAdapters(
-          app,
-          { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_WEBHOOK_PORT: badPort },
-          makeFactory(),
-        )
-        expect(result.names).toEqual(["feishu"])
-        expect(app.list[0]?.options).toEqual({
-          appId: "cli_1",
-          appSecret: "sec_1",
-          host: undefined,
-          port: undefined,
-          path: undefined,
-          verificationToken: undefined,
-        })
+      for (const badPort of ["", "   ", "-1", "80.5", "65536", "abc"]) {
+        expect(() =>
+          registerAdapters(
+            makeRuntime(),
+            { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_WEBHOOK_PORT: badPort },
+            makeFactory(),
+          ),
+        ).toThrow(new RangeError("Channel feishu webhookPort must be an integer from 0 to 65535."))
       }
 
       const zeroApp = makeRuntime()

@@ -24,7 +24,7 @@
   "scripts": {
     "dev": "bun run src/main.ts",
     "typecheck": "tsgo --noEmit",
-    "test": "bun ../opencorvus/script/run-with-inactivity.ts --inactivity-ms 120000 -- bun test --timeout=0"
+    "test": "bun ../opencorvus/script/run-with-inactivity.ts --inactivity-ms 120000 -- bun test --isolate --timeout=0"
   },
   "optionalDependencies": {
     "node-bin-darwin-arm64": "22.23.1",

@@ -1,6 +1,6 @@
 import { $, semver } from "bun"
 import path from "path"
-import { computeNextVersion } from "./version"
+import { computeNextVersion, isPreviewVersion, normalizeScriptVersion } from "./version"
 
 const rootPkgPath = path.resolve(import.meta.dir, "../../../package.json")
 const rootPkg = await Bun.file(rootPkgPath).json()
@@ -16,33 +16,21 @@ if (!semver.satisfies(process.versions.bun, expectedBunVersionRange)) {
   throw new Error(`This script requires bun@${expectedBunVersionRange}, but you are using bun@${process.versions.bun}`)
 }
 
-const pattern = /^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$/
-
-function normalize(input?: string) {
-  const value = input?.trim()
-  if (!value) return undefined
-  const version = value.replace(/^v(?=\d)/, "")
-  if (!pattern.test(version)) {
-    throw new Error(`Invalid OPENCORVUS_VERSION: ${value}`)
-  }
-  return version
-}
-
 const env = {
   CHANNEL: process.env["OPENCORVUS_CHANNEL"],
   BUMP: process.env["OPENCORVUS_BUMP"],
-  VERSION: normalize(process.env["OPENCORVUS_VERSION"]),
+  VERSION: normalizeScriptVersion(process.env["OPENCORVUS_VERSION"]),
   RELEASE: process.env["OPENCORVUS_RELEASE"],
 }
 
 const channel = await (async () => {
   if (env.CHANNEL) return env.CHANNEL
   if (env.BUMP) return "latest"
-  if (env.VERSION && !env.VERSION.startsWith("0.0.0-")) return "latest"
+  if (env.VERSION && !isPreviewVersion(env.VERSION)) return "latest"
   return await $`git branch --show-current`.text().then((x) => x.trim())
 })()
 
-const preview = channel !== "latest"
+const preview = channel !== "latest" || (!!env.VERSION && isPreviewVersion(env.VERSION))
 
 const version = await (async () => {
   if (env.VERSION) return env.VERSION

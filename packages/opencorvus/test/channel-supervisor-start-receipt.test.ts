@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test"
 import { ChannelSupervisor } from "../src/channel/supervisor"
 import { Instance } from "../src/project/instance"
 import { setServerUrl } from "../src/server/runtime-url"
-import { memoryProject } from "./fixture/memory"
+import { memoryDirectory } from "./fixture/memory"
 
 describe("ChannelSupervisor physical runtime receipt", () => {
   test("publishes only channels admitted by the runtime start receipt", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const originalFetch = globalThis.fetch
     let settleMatrixSync: ((response: Response) => void) | undefined
     const matrixSync = new Promise<Response>((resolve) => {
@@ -63,8 +63,8 @@ describe("ChannelSupervisor physical runtime receipt", () => {
               runtime_detail: "Managed runtime active for matrix.",
             },
             signal: {
-              runtime_status: "disabled",
-              runtime_detail: "Managed runtime active for matrix.",
+              runtime_status: "error",
+              runtime_detail: "Signal receive failed: 503 signal unavailable",
             },
             handlesMatrix: true,
             handlesSignal: false,

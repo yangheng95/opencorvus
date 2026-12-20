@@ -35,11 +35,9 @@ export const PrCommand = cmd({
           process.exit(ExitCode.FAILURE)
         }
 
-        // Fetch PR info for fork handling and session link detection
+        // Fetch PR info for fork handling
         const prInfoResult =
-          await $`gh pr view ${prNumber} --json headRepository,headRepositoryOwner,isCrossRepository,headRefName,body`.nothrow()
-
-        let sessionId: string | undefined
+          await $`gh pr view ${prNumber} --json headRepository,headRepositoryOwner,isCrossRepository,headRefName`.nothrow()
 
         if (prInfoResult.exitCode === 0) {
           const prInfoText = prInfoResult.text()
@@ -63,32 +61,10 @@ export const PrCommand = cmd({
               const headRefName = prInfo.headRefName
               await $`git branch --set-upstream-to=${remoteName}/${headRefName} ${localBranchName}`.nothrow()
             }
-
-            // Check for opencorvus session link in PR body
-            if (prInfo && prInfo.body) {
-              const sessionMatch = prInfo.body.match(/https:\/\/opncd\.ai\/s\/([a-zA-Z0-9_-]+)/)
-              if (sessionMatch) {
-                const sessionUrl = sessionMatch[0]
-                UI.println(`Found opencorvus session: ${sessionUrl}`)
-                UI.println(`Importing session...`)
-
-                const importResult = await $`opencorvus import ${sessionUrl}`.nothrow()
-                if (importResult.exitCode === 0) {
-                  const importOutput = importResult.text().trim()
-                  // Extract session ID from the output (format: "Imported session: <session-id>")
-                  const sessionIdMatch = importOutput.match(/Imported session: ([a-zA-Z0-9_-]+)/)
-                  if (sessionIdMatch) {
-                    sessionId = sessionIdMatch[1]
-                    UI.println(`Session imported: ${sessionId}`)
-                  }
-                }
-              }
-            }
           }
         }
 
         UI.println(`Successfully checked out PR #${prNumber} as branch '${localBranchName}'`)
-        if (sessionId) UI.println(`Imported session ID: ${sessionId}`)
       },
     })
   },

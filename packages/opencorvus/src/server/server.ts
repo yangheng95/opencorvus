@@ -918,7 +918,14 @@ export namespace Server {
               return isAllowedCorsOrigin(input) ? input : undefined
             },
             // ETag means Entity Tag, the immutable digest validator for the returned Artifact bytes.
-            exposeHeaders: ["Content-Disposition", "Content-Range", "ETag", "x-opencorvus-request-id"],
+            exposeHeaders: [
+              "Content-Disposition",
+              "Content-Range",
+              "ETag",
+              "x-opencorvus-request-id",
+              "x-next-cursor-updated",
+              "x-next-cursor-session-id",
+            ],
           }),
         )
         .route("/global/transport", StreamTransportRoutes())

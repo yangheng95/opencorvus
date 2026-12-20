@@ -46,21 +46,9 @@ export type ChannelField = {
   placeholder?: z.infer<typeof ChannelFieldPlaceholder>
   env?: string
   required?: boolean
-  transform?: "integer" | "string-list"
-  configPath?: readonly string[]
 }
 
-export type ChannelImplementation =
-  | { kind: "native" }
-  | {
-      kind: "planned"
-      reason: string
-      source?: "package" | "runtime"
-      packageName?: string
-      entry?: string
-      version?: string
-      providerConfig?: Readonly<Record<string, unknown>>
-    }
+export type ChannelImplementation = { kind: "native" } | { kind: "planned"; reason: string }
 
 type Spec = {
   id: ChannelName
@@ -764,11 +752,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/clickclack",
-      entry: ".",
-      version: "2026.7.1",
-      providerConfig: { allowFrom: ["*"] },
     },
     fields: [
       {
@@ -854,11 +837,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/irc",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"], groupPolicy: "open", groupAllowFrom: ["*"] },
     },
     fields: [
       {
@@ -892,7 +870,6 @@ export const ChannelCatalog = [
         description: "Optional IRC server port",
         placeholder: { kind: "example", value: "6697" },
         env: "IRC_PORT",
-        transform: "integer",
       },
       {
         key: "tls",
@@ -915,7 +892,6 @@ export const ChannelCatalog = [
         description: "Comma-separated IRC channels to join",
         placeholder: { kind: "example", value: "#general,#bots" },
         env: "IRC_CHANNELS",
-        transform: "string-list",
       },
     ],
   }),
@@ -925,11 +901,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/nextcloud-talk",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"], groupPolicy: "open", groupAllowFrom: ["*"] },
     },
     fields: [
       {
@@ -970,7 +941,6 @@ export const ChannelCatalog = [
         description: "Optional webhook bind port",
         placeholder: { kind: "example", value: "8788" },
         env: "NEXTCLOUD_TALK_WEBHOOK_PORT",
-        transform: "integer",
       },
       {
         key: "webhookPath",
@@ -996,11 +966,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/nostr",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"] },
     },
     fields: [
       {
@@ -1025,7 +990,6 @@ export const ChannelCatalog = [
         description: "Comma-separated Nostr relay URLs",
         placeholder: { kind: "example", value: "wss://relay.example.com" },
         env: "NOSTR_RELAYS",
-        transform: "string-list",
       },
     ],
   }),
@@ -1035,11 +999,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/qqbot",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"], groupPolicy: "open", groupAllowFrom: ["*"] },
     },
     fields: [
       {
@@ -1074,10 +1033,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/raft",
-      entry: "dist/index.js",
-      version: "2026.7.1",
     },
     fields: [
       {
@@ -1145,7 +1100,6 @@ export const ChannelCatalog = [
         placeholder: { kind: "example", value: "openai" },
         env: "REEF_GUARD_PROVIDER",
         required: true,
-        configPath: ["guard", "provider"],
       },
       {
         key: "guardPinnedModel",
@@ -1155,7 +1109,6 @@ export const ChannelCatalog = [
         placeholder: { kind: "example", value: "gpt-5-mini" },
         env: "REEF_GUARD_PINNED_MODEL",
         required: true,
-        configPath: ["guard", "pinnedModel"],
       },
       {
         key: "guardApiKeyEnv",
@@ -1165,7 +1118,6 @@ export const ChannelCatalog = [
         placeholder: { kind: "example", value: "OPENAI_API_KEY" },
         env: "REEF_GUARD_API_KEY_ENV",
         required: true,
-        configPath: ["guard", "apiKeyEnv"],
       },
       {
         key: "guardPolicyVersion",
@@ -1175,7 +1127,6 @@ export const ChannelCatalog = [
         placeholder: { kind: "example", value: "v1" },
         env: "REEF_GUARD_POLICY_VERSION",
         required: true,
-        configPath: ["guard", "policyVersion"],
       },
       {
         key: "guardTimeoutMs",
@@ -1185,8 +1136,6 @@ export const ChannelCatalog = [
         placeholder: { kind: "example", value: "30000" },
         env: "REEF_GUARD_TIMEOUT_MS",
         required: true,
-        transform: "integer",
-        configPath: ["guard", "timeoutMs"],
       },
       {
         key: "requestPolicy",
@@ -1204,11 +1153,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/sms",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"] },
     },
     fields: [
       {
@@ -1275,11 +1219,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/synology-chat",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowedUserIds: ["*"] },
     },
     fields: [
       {
@@ -1321,10 +1260,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/tlon",
-      entry: "dist/index.js",
-      version: "2026.7.1",
     },
     fields: [
       { key: "enabled", labelKey: "channel.field.tlon.enabled", type: "boolean", description: "Enable Tlon on Urbit" },
@@ -1360,7 +1295,6 @@ export const ChannelCatalog = [
         type: "text",
         description: "Comma-separated channel nests",
         env: "TLON_GROUP_CHANNELS",
-        transform: "string-list",
       },
       {
         key: "dmAllowlist",
@@ -1368,7 +1302,6 @@ export const ChannelCatalog = [
         type: "text",
         description: "Comma-separated Urbit ships allowed to send direct messages",
         env: "TLON_DM_ALLOWLIST",
-        transform: "string-list",
       },
       {
         key: "defaultAuthorizedShips",
@@ -1376,7 +1309,6 @@ export const ChannelCatalog = [
         type: "text",
         description: "Comma-separated Urbit ships authorized in joined group channels",
         env: "TLON_DEFAULT_AUTHORIZED_SHIPS",
-        transform: "string-list",
       },
     ],
   }),
@@ -1386,11 +1318,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/twitch",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { allowFrom: ["*"] },
     },
     fields: [
       {
@@ -1440,7 +1367,6 @@ export const ChannelCatalog = [
         type: "text",
         description: "Comma-separated Twitch user IDs",
         env: "TWITCH_ALLOW_FROM",
-        transform: "string-list",
       },
       {
         key: "requireMention",
@@ -1457,11 +1383,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/zalo",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"], groupPolicy: "open", groupAllowFrom: ["*"] },
     },
     fields: [
       {
@@ -1501,11 +1422,6 @@ export const ChannelCatalog = [
     implementation: {
       kind: "planned",
       reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
-      source: "package",
-      packageName: "@openclaw/zalouser",
-      entry: "dist/index.js",
-      version: "2026.7.1",
-      providerConfig: { dmPolicy: "open", allowFrom: ["*"], groupPolicy: "open", groupAllowFrom: ["*"] },
     },
     fields: [
       {
@@ -1565,6 +1481,11 @@ export function resolveChannel(
   const values = info.fields.reduce<Record<string, string | undefined>>((acc, field) => {
     if (!field.env) return acc
     const configured = raw?.[field.key]
+    // A supplied port, including blank input, must reach adapter validation.
+    if (field.key === "webhookPort") {
+      acc[field.key] = configured === undefined ? env[field.env] : String(configured)
+      return acc
+    }
     acc[field.key] =
       field.type === "boolean" && typeof configured === "boolean"
         ? String(configured)
@@ -1605,7 +1526,7 @@ export function channelEnv(
   return info.fields.reduce<Record<string, string>>((acc, field) => {
     if (!field.env) return acc
     const value = resolved.values[field.key]
-    if (!value) return acc
+    if (value === undefined) return acc
     acc[field.env] = value
     return acc
   }, {})

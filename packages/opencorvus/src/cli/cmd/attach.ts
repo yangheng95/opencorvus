@@ -1,10 +1,10 @@
-import type { AttachOptions } from "./attach-options"
+import { serverAddress, type AttachOptions } from "./attach-options"
 import path from "path"
 import z from "zod"
 import { createOpenCorvusClient, type OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { DEFAULT_SERVER_URL } from "../../server/defaults"
-import { Flag } from "../../flag/flag"
+import { serverClientOptions } from "./server-client"
 import { UI } from "../ui"
 
 export { type AttachOptions, withAttachOptions } from "./attach-options"
@@ -25,12 +25,9 @@ export const AttachError = NamedError.create(
 )
 
 export function attachBaseUrl(explicit?: string): string {
-  const candidate = explicit?.trim() || process.env["OPENCORVUS_URL"]?.trim()
-  if (!candidate) return DEFAULT_SERVER_URL
-  // A bare `host:port` is a common operator shorthand; the fetch client needs a
-  // scheme, and silently defaulting to https would break the localhost default.
-  if (!/^https?:\/\//i.test(candidate)) return `http://${candidate}`
-  return candidate.replace(/\/+$/, "")
+  if (explicit !== undefined) return serverAddress(explicit)
+  const configured = process.env.OPENCORVUS_URL?.trim()
+  return configured ? serverAddress(configured) : DEFAULT_SERVER_URL
 }
 
 export function attachDirectory(explicit?: string): string {
@@ -68,12 +65,7 @@ type SdkResult<T> = { data?: T; error?: unknown; response?: Response }
 export function attach(args: Partial<AttachOptions>): AttachSession {
   const baseUrl = attachBaseUrl(args.url)
   const directory = attachDirectory(args.dir)
-  const client = createOpenCorvusClient({
-    baseUrl,
-    directory,
-    username: Flag.OPENCORVUS_SERVER_USERNAME,
-    password: Flag.OPENCORVUS_SERVER_PASSWORD,
-  })
+  const client = createOpenCorvusClient({ ...serverClientOptions(baseUrl), directory })
   return {
     client,
     baseUrl,

@@ -1,9 +1,10 @@
 import type { AssistantMessage, FilePartInput, Session, SessionStatus } from "@opencorvus-ai/sdk"
+import { ExitCode } from "../exit"
 import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
-import { configure, enqueue, interrupt } from "../execution/actions"
+import { enqueue, interrupt } from "../execution/actions"
 import { resolveRunAgent } from "../execution/agent"
 import { attachments, references } from "../execution/attachments"
 import { sessionOf, subscribe } from "../execution/events"
@@ -25,7 +26,7 @@ import { Dialogs, menu } from "./dialogs"
 import { editDraft } from "./editor"
 import { History } from "./history"
 import { slashHelp, t } from "./i18n"
-import { onboard } from "./onboarding"
+import { sessionSettings } from "./onboarding"
 import { contextStats, cost, identity, nextMode, slash, type Workspace } from "./slash"
 import { Transcript } from "./transcript"
 
@@ -35,57 +36,66 @@ function errorText(cause: unknown) {
 }
 
 export async function start(options: Options) {
+  const root = new AbortController()
+  const interrupt = () => {
+    process.exitCode = ExitCode.INTERRUPTED
+    root.abort()
+  }
+  process.on("SIGINT", interrupt)
+  process.on("SIGTERM", interrupt)
   try {
     await withTarget(options, async (initial) => {
-      let selected = await selectSession(initial, options)
+      let selected = await selectSession(initial, options, root.signal)
       let args = options
       for (;;) {
         const { target, session } = selected
-        const next = await runSession(target, session, args)
+        root.signal.throwIfAborted()
+        const next = await runSession(target, session, args, root.signal)
         if (!next) return
         selected = next.selected
         args = { words: [], color: args.color, ...next.preferences }
       }
     })
   } catch (error) {
-    if (runErrorObject(error).name === "UICancelledError") return
+    if (root.signal.aborted || runErrorObject(error).name === "UICancelledError") return
     process.stderr.write(sanitize(errorText(error)) + "\n")
-    process.exitCode = 1
+    process.exitCode = ExitCode.FAILURE
+  } finally {
+    process.off("SIGINT", interrupt)
+    process.off("SIGTERM", interrupt)
   }
 }
 
 type Switch = {
   selected: Awaited<ReturnType<typeof selectSession>>
-  preferences: Pick<Workspace, "agent" | "model" | "variant" | "thinking">
+  preferences: Pick<Workspace, "agent" | "thinking">
 }
-async function runSession(target: Target, session: Session, args: Options) {
+async function runSession(target: Target, session: Session, args: Options, root: AbortSignal) {
   const { sdk } = target
   const sessionID = session.id
   const request = { sessionID }
   const lifetime = new AbortController()
-  const { signal } = lifetime
+  const signal = AbortSignal.any([root, lifetime.signal])
   const completeSession = Promise.withResolvers<Switch | undefined>()
-  const project = await runRequest("config.get", sdk.config.get())
-  const model = await onboard(target, args.model ?? project.model)
-  const updated = await configure(sdk, sessionID, args, signal)
-  const [{ config }, inbox, vcs, history, catalog, files, schema] = await Promise.all([
-    updated ?? runRequest("session.config.get", sdk.session.config.get(request)),
-    runRequest("session.inbox.get", sdk.session.inbox.get(request)),
-    runRequest("vcs.get", sdk.vcs.get()),
+  const { config, modelOverride } = await sessionSettings(target, sessionID, args, signal)
+  const [inbox, vcs, history, catalog, files, schema] = await Promise.all([
+    runRequest("session.inbox.get", sdk.session.inbox.get(request, { signal })),
+    runRequest("vcs.get", sdk.vcs.get({}, { signal })),
     History.open(session.projectID),
     commands(sdk, slashHelp()),
-    attachments(target, args.file ?? [], args.image ?? []),
+    attachments(target, args.file ?? [], args.image ?? [], signal),
     args.outputSchema ? outputSchema(args.outputSchema) : undefined,
   ])
+  signal.throwIfAborted()
   const w: Workspace = {
     target,
     session,
     config,
     inbox,
     branch: vcs.branch,
-    model,
+    modelOverride,
     variant: args.variant,
-    agent: (await resolveRunAgent(args.agent)) ?? config.default_agent ?? "coding",
+    agent: (await resolveRunAgent(args.agent ?? config.default_agent)) ?? "coding",
     thinking: !!args.thinking,
     catalog,
     last: "",
@@ -133,8 +143,8 @@ async function runSession(target: Target, session: Session, args: Options) {
   async function open(selection: Selection) {
     if (busy()) throw new Error(t("wait"))
     const selected = await selectSession(target, selection, signal)
-    const { model, agent, variant, thinking } = w
-    exit({ selected, preferences: { model, agent, variant, thinking } })
+    const { agent, thinking } = w
+    exit({ selected, preferences: { agent, thinking } })
   }
   function predict(trigger: "live" | "catch_up") {
     if (
@@ -261,7 +271,7 @@ async function runSession(target: Target, session: Session, args: Options) {
         sessionID,
         lane,
         agent: w.agent,
-        model: parseModelReference(w.model),
+        model: w.modelOverride ? parseModelReference(w.modelOverride) : undefined,
         variant: w.variant,
         parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
       },
@@ -279,7 +289,7 @@ async function runSession(target: Target, session: Session, args: Options) {
     if (busy()) throw new Error(t("wait"))
     const controller = (active = new AbortController())
     const messageID = Identifier.ascending("message")
-    const { agent, model, variant } = w
+    const { agent, modelOverride: model, variant } = w
     lastReply = undefined
     dismiss()
     try {
@@ -302,7 +312,7 @@ async function runSession(target: Target, session: Session, args: Options) {
               sessionID,
               messageID,
               agent,
-              model: parseModelReference(model),
+              model: model ? parseModelReference(model) : undefined,
               command: text,
             }),
           )
@@ -450,6 +460,7 @@ async function runSession(target: Target, session: Session, args: Options) {
     if (!editing) input.feed(chunk)
   }
   const end = () => exit()
+  signal.throwIfAborted()
   const terminal = lifecycle(end)
   let timer: ReturnType<typeof setInterval> | undefined
   let stream: Promise<void> | undefined

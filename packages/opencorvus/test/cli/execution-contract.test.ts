@@ -1,0 +1,277 @@
+import { expect, test } from "bun:test"
+import { PassThrough } from "node:stream"
+import path from "node:path"
+import fs from "node:fs/promises"
+import yargs from "yargs"
+import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
+import { memoryDirectory } from "../fixture/memory"
+import { withTarget } from "../../src/cli/execution/target"
+import { sessionSettings } from "../../src/cli/interactive/onboarding"
+import { submit } from "../../src/cli/execution/actions"
+import { attachments } from "../../src/cli/execution/attachments"
+import { readInput } from "../../src/cli/execution/run"
+import { validateInteractiveOutput } from "../../src/cli/cmd/interactive"
+import { attachBaseUrl } from "../../src/cli/cmd/attach"
+import { RunCommand } from "../../src/cli/cmd/run"
+import { ResumeCommand } from "../../src/cli/cmd/resume"
+import { ForkCommand } from "../../src/cli/cmd/fork"
+import { ReviewCommand } from "../../src/cli/cmd/review"
+import { StatusCommand } from "../../src/cli/cmd/status"
+import { DoctorCommand } from "../../src/cli/cmd/doctor"
+
+const root = path.resolve(import.meta.dir, "../..")
+
+test("every execution command rejects empty and malformed remote addresses before dispatch", () => {
+  for (const command of [RunCommand, ResumeCommand, ForkCommand, ReviewCommand, StatusCommand, DoctorCommand]) {
+    for (const [flag, value] of [
+      ["--attach", ""],
+      ["--url", "  "],
+      ["--attach", "ftp://host"],
+      ["--url", "localhost:70000"],
+    ] as const) {
+      const parse = () =>
+        yargs()
+          .exitProcess(false)
+          .strict()
+          .command({ ...command, handler() {} })
+          .fail((message, cause) => {
+            throw cause ?? new Error(message)
+          })
+          .parseSync([command.command.split(" ")[0]!, flag, value])
+      expect(parse).toThrow(value.trim() ? "valid HTTP(S)" : "one non-empty value")
+    }
+  }
+  for (const value of [
+    "",
+    " ",
+    "http://",
+    "https://a:b@host",
+    "bad host",
+    "not-a-url",
+    "http:///host",
+    "localhost:bad",
+  ]) {
+    expect(() => attachBaseUrl(value)).toThrow(TypeError)
+  }
+  expect(attachBaseUrl(" [::1]:8181/ ")).toBe("http://[::1]:8181")
+})
+
+test("the implicit root reports invalid session input as one JSON event", () => {
+  const result = Bun.spawnSync([process.execPath, "src/index.ts", "--format=json", "--session", "bad"], {
+    cwd: root,
+    env: currentTestChildEnvironment(),
+    stdin: "ignore",
+  })
+  expect(result.exitCode).toBe(1)
+  expect(JSON.parse(result.stdout.toString())).toMatchObject({
+    type: "error",
+    error: { data: { message: "--session requires a valid session ID" } },
+  })
+})
+
+test("interactive output options report their print-mode boundary", () => {
+  for (const args of [{ quiet: true }, { stream: false }, { showUsage: true }])
+    expect(() => validateInteractiveOutput(args)).toThrow("--print")
+})
+
+test("ACP and attached clients authenticate against the same protected endpoint", async () => {
+  const password = crypto.randomUUID()
+  const authorization = "Basic " + btoa("contract:" + password)
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (request.headers.get("authorization") !== authorization) return new Response(null, { status: 401 })
+      return Response.json({ healthy: true })
+    },
+  })
+  try {
+    const code = [
+      'import { createOpenCorvusClient } from "@opencorvus-ai/sdk"',
+      'import { serverClientOptions } from "./src/cli/cmd/server-client"',
+      'import { attach } from "./src/cli/cmd/attach"',
+      "const url = process.env.OPENCORVUS_URL",
+      "const clients = [createOpenCorvusClient(serverClientOptions(url)), attach({ url }).client]",
+      "for (const client of clients) console.log((await client.global.health()).response.status)",
+    ].join("\n")
+    const child = Bun.spawn([process.execPath, "-e", code], {
+      cwd: root,
+      env: currentTestChildEnvironment({
+        OPENCORVUS_URL: server.url.origin,
+        OPENCORVUS_SERVER_USERNAME: "contract",
+        OPENCORVUS_SERVER_PASSWORD: password,
+      }),
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(await child.exited, await new Response(child.stderr).text()).toBe(0)
+    expect((await new Response(child.stdout).text()).trim().split(/\s+/)).toEqual(["200", "200"])
+  } finally {
+    await server.stop(true)
+  }
+})
+
+test("session defaults stay server-owned while an explicit model travels with its turn", async () => {
+  const bodies: unknown[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const route = new URL(request.url).pathname
+      if (route === "/provider")
+        return Response.json({
+          connected: ["p"],
+          all: [{ id: "p", name: "P", models: { project: {}, chosen: {}, session: {} } }],
+        })
+      if (route.endsWith("/config"))
+        return Response.json({
+          config: { model: route === "/session/second/config" ? "p/session" : "p/project" },
+        })
+      bodies.push(await request.json())
+      return Response.json({ info: { role: "assistant" }, parts: [] })
+    },
+  })
+  try {
+    await withTarget({ attach: server.url.origin }, async (target) => {
+      const signal = new AbortController().signal
+      for (const [sessionID, options] of [
+        ["first", {}],
+        ["first", { model: "p/chosen" }],
+        ["second", {}],
+      ] as const) {
+        const { config, modelOverride } = await sessionSettings(target, sessionID, options, signal)
+        expect(config.model).toBe(sessionID === "first" ? "p/project" : "p/session")
+        await submit(
+          target.sdk,
+          { sessionID, messageID: "message", files: [], model: modelOverride, text: "hello" },
+          signal,
+        )
+      }
+    })
+    const input = { messageID: "message", parts: [{ type: "text", text: "hello" }] }
+    expect(bodies).toEqual([input, { ...input, model: { providerID: "p", modelID: "chosen" } }, input])
+  } finally {
+    await server.stop(true)
+  }
+})
+
+test("cancellation interrupts an open input pipe and a pending attachment upload", async () => {
+  const stdin = new PassThrough()
+  const input = new AbortController()
+  const reading = readInput(stdin, input.signal)
+  stdin.write("partial input")
+  input.abort()
+  await expect(reading).rejects.toThrow("Interrupted")
+
+  const received = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<Response>()
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      await request.arrayBuffer()
+      received.resolve()
+      return release.promise
+    },
+  })
+  try {
+    const controller = new AbortController()
+    const sending = withTarget({ attach: server.url.origin }, (target) =>
+      attachments(target, [import.meta.path], [], controller.signal),
+    )
+    await received.promise
+    controller.abort()
+    await expect(sending).rejects.toMatchObject({ name: "AbortError" })
+  } finally {
+    release.resolve(new Response())
+    await server.stop(true)
+  }
+})
+
+test("a failed local handoff publishes one error and preserves the previous result file", async () => {
+  await using project = await memoryDirectory()
+  const file = path.join(project.path, "result.txt")
+  await fs.writeFile(file, "previous")
+  // Keep the fault and module replacements in a private process. The real
+  // withTarget callback must return before bootstrap can fail settlement.
+  const code = [
+    'import { mock } from "bun:test"',
+    'mock.module("./src/cli/bootstrap", () => ({ bootstrap: async (_, execute) => {',
+    "  await execute()",
+    '  throw new Error("handoff failed")',
+    "} }))",
+    'mock.module("./src/cli/execution/session", () => ({ selectSession: async target => ({ target, session: { id: "ses_case" } }) }))',
+    'mock.module("./src/cli/execution/turn", () => ({ stallTimeout: () => 0, turn: async (_, input, policy, emit) => {',
+    '  const part = { type: "text", text: "complete", messageID: "msg_case" }',
+    '  emit({ type: "text", part })',
+    "  return { info: { id: part.messageID }, parts: [part] }",
+    "} }))",
+    'const { run } = await import("./src/cli/execution/run")',
+    'await run({ words: ["hello"], format: "json", dir: process.env.CASE_DIR, outputLastMessage: process.env.CASE_RESULT })',
+  ].join("\n")
+  const child = Bun.spawnSync([process.execPath, "-e", code], {
+    cwd: root,
+    stdin: "ignore",
+    timeout: 15000,
+    env: currentTestChildEnvironment({ CASE_DIR: project.path, CASE_RESULT: file }),
+  })
+  expect(child.exitCode, child.stderr.toString()).toBe(1)
+  const events = child.stdout
+    .toString()
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line))
+  expect(events.map((event) => event.type)).toEqual(["text", "error"])
+  expect(events.at(-1)).toMatchObject({ sessionID: "ses_case", error: { data: { message: "handoff failed" } } })
+  expect(await fs.readFile(file, "utf8")).toBe("previous")
+})
+
+test.each(["SIGINT", "SIGTERM"])("%s during interactive session admission exits as interrupted", async (signal) => {
+  // Stop on the first HTTP request, while session selection owns the process
+  // and before a terminal or any rendering machinery has been opened.
+  const code = [
+    'import { start } from "./src/cli/interactive/app"',
+    'const peer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() {',
+    "  process.emit(process.env.TEST_SIGNAL)",
+    "  return new Response(null, { status: 503 })",
+    "} })",
+    "try { await start({ attach: peer.url.origin, words: [] }) } finally { await peer.stop(true) }",
+  ].join("\n")
+  const child = Bun.spawn([process.execPath, "-e", code], {
+    cwd: root,
+    env: currentTestChildEnvironment({ TEST_SIGNAL: signal }),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  expect(await child.exited, await new Response(child.stderr).text()).toBe(130)
+})
+
+test("a termination signal while reading the CLI pipe yields the interrupted terminal event", async () => {
+  const code = [
+    'import { run } from "./src/cli/execution/run"',
+    'const pending = run({ words: [], format: "json" })',
+    'setTimeout(() => process.emit("SIGTERM"), 80)',
+    "await pending",
+  ].join("\n")
+  const child = Bun.spawn([process.execPath, "-e", code], {
+    cwd: root,
+    env: currentTestChildEnvironment(),
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const deadline = setTimeout(() => child.kill(), 10000)
+  try {
+    child.stdin.write("unclosed")
+    await child.stdin.flush()
+    expect(await child.exited, await new Response(child.stderr).text()).toBe(130)
+    expect(JSON.parse(await new Response(child.stdout).text())).toMatchObject({
+      type: "error",
+      error: { name: "Interrupted" },
+    })
+  } finally {
+    clearTimeout(deadline)
+    child.stdin.end()
+  }
+})

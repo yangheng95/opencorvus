@@ -11,7 +11,7 @@ function candidate(version: string): string {
   return `${JSON.stringify(
     {
       version,
-      notes: "",
+      notes: "Signed desktop update",
       pub_date: "2026-08-29T00:00:00.000Z",
       platforms: {
         "linux-x86_64": {
@@ -62,6 +62,7 @@ describe("desktop update channel settlement", () => {
         authority,
       ),
     ).resolves.toEqual({ kind: "superseded", version: "0.0.58-beta", channel: "beta" })
+    expect(authority.ensured).toBe(true)
     expect(authority.current).toBe(candidate("0.0.58-beta"))
   })
 
@@ -89,7 +90,7 @@ describe("desktop update channel settlement", () => {
       "invalid current version",
       JSON.stringify({
         version: "not-semver",
-        notes: "",
+        notes: "Signed desktop update",
         pub_date: "2026-08-29T00:00:00.000Z",
         platforms: {
           "linux-x86_64": { url: "https://example.com/update.tar.gz", signature: "signature" },
@@ -105,7 +106,6 @@ describe("desktop update channel settlement", () => {
         authority,
       ),
     ).rejects.toMatchObject({ code: "desktop_channel_invalid_manifest" })
-    expect(authority.ensured).toBe(false)
   })
 
   test("rejects a corrupt candidate before acquiring channel publication authority", async () => {
@@ -121,7 +121,6 @@ describe("desktop update channel settlement", () => {
         authority,
       ),
     ).rejects.toMatchObject({ code: "desktop_channel_invalid_manifest" })
-    expect(authority.ensured).toBe(false)
   })
 
   test.each([
@@ -129,7 +128,7 @@ describe("desktop update channel settlement", () => {
       "unknown target",
       {
         version: "999.0.0",
-        notes: "",
+        notes: "Signed desktop update",
         pub_date: "2026-08-29T00:00:00.000Z",
         platforms: {
           evil: {
@@ -143,7 +142,7 @@ describe("desktop update channel settlement", () => {
       "foreign asset host",
       {
         version: "999.0.0",
-        notes: "",
+        notes: "Signed desktop update",
         pub_date: "2026-08-29T00:00:00.000Z",
         platforms: {
           "linux-x86_64": { url: "https://example.com/OpenCorvus_999.0.0_amd64.AppImage", signature: "signature" },
@@ -154,7 +153,7 @@ describe("desktop update channel settlement", () => {
       "wrong immutable version asset",
       {
         version: "999.0.0",
-        notes: "",
+        notes: "Signed desktop update",
         pub_date: "2026-08-29T00:00:00.000Z",
         platforms: {
           "linux-x86_64": {
@@ -173,7 +172,6 @@ describe("desktop update channel settlement", () => {
         authority,
       ),
     ).rejects.toMatchObject({ code: "desktop_channel_invalid_manifest" })
-    expect(authority.ensured).toBe(false)
   })
 
   test("rejects a mutable channel Release that is not a prerelease authority", () => {

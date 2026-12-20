@@ -188,7 +188,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | PATCH | `/mailbox/read-all` | Mark all active mailbox items as read | `mailbox.readAll` |
 | DELETE | `/mailbox/{messageID}` | Delete a mailbox item Errors: `BadRequestError`, `NotFoundError`. | `mailbox.delete` |
 | PATCH | `/mailbox/{messageID}` | Update a mailbox item Body: `action`; Errors: `BadRequestError`, `NotFoundError`. | `mailbox.acknowledge` |
-| GET | `/mission` | List Missions | `mission.list` |
+| GET | `/mission` | List Missions Errors: `BadRequestError`. | `mission.list` |
 | POST | `/mission/draft` | Create a Mission draft Body: `expertSquadIDs`, `productPillar`, `request`, `requestID`, `title`; Errors: `BadRequestError`, `MissionDraftCreationConflictError`, `MissionDraftCreationUnavailableError`. | `mission.createDraft` |
 | POST | `/mission/wake` | Wake the Mission agent Body: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
 | DELETE | `/mission/{missionID}` | Delete a Mission Body: `reason`, `surface`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
@@ -225,9 +225,8 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript Errors: `NotFoundError`. | `task.conversation.session` |
 | GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection Errors: `NotFoundError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | Subscribe to task events | `task.events` |
-| POST | `/task/{taskID}/inject` | Inject message into running task Body: `message`; Errors: `BadRequestError`, `NotFoundError`. | `task.inject` |
 | GET | `/task/{taskID}/interactions` | List task interactions Errors: `NotFoundError`. | `task.interactions` |
-| POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
+| POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `NotFoundError`, `TaskEmptyMessageError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | Get task operator model context Errors: `BadRequestError`, `NotFoundError`. | `task.operatorModelContext` |
 | GET | `/task/{taskID}/progress` | Get task progress Errors: `NotFoundError`. | `task.progress` |
 | GET | `/task/{taskID}/project-archive` | Download task project archive Errors: `NotFoundError`. | `task.projectArchive` |
@@ -271,7 +270,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript Errors: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
 | GET | `/session/{sessionID}/diff` | Get message diff Errors: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
-| POST | `/session/{sessionID}/fork` | Fork session Body: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| POST | `/session/{sessionID}/fork` | Fork session Body: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | List session forks Errors: `BadRequestError`, `NotFoundError`. | `session.forks` |
 | GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `NotFoundError`. | `session.harnessStream` |
 | DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox Errors: `BadRequestError`, `NotFoundError`. | `session.inbox.clear` |
@@ -285,7 +284,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |
 | POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request Errors: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
 | GET | `/session/{sessionID}/message` | Get session messages Errors: `BadRequestError`, `NotFoundError`. | `session.messages` |
-| POST | `/session/{sessionID}/message` | Send message Body: `agent`, `format`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`. | `session.prompt` |
+| POST | `/session/{sessionID}/message` | Send message Body: `agent`, `format`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RuntimeExecutionAdmissionClosedError`. | `session.prompt` |
 | DELETE | `/session/{sessionID}/message/{messageID}` | Delete message Errors: `BadRequestError`, `NotFoundError`. | `session.deleteMessage` |
 | GET | `/session/{sessionID}/message/{messageID}` | Get message Errors: `BadRequestError`, `NotFoundError`. | `session.message` |
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.delete` |

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { computeNextVersion } from "../src/version"
+import { computeNextVersion, isPreviewVersion, normalizeScriptVersion } from "../src/version"
 
 /**
  * audit-2026-04-29 W2-V20. Lock the strict-semver guard so a future
@@ -74,4 +74,14 @@ describe("computeNextVersion (audit W2-V20)", () => {
     }
     throw new Error("expected throw, got resolve")
   })
+})
+
+test("script versions share the product release contract and reserve development versions", () => {
+  expect(["v0.2.4", "0.2.4-beta", "0.2.4beta", "0.0.0-main-202612200930"].map(normalizeScriptVersion))
+    .toEqual(["0.2.4", "0.2.4-beta", "0.2.4-beta", "0.0.0-main-202612200930"])
+  expect(["0.2.4-beta", "0.0.0-beta", "0.0.0-dev"].map(isPreviewVersion)).toEqual([false, false, true])
+  for (const invalid of ["0.2.4.1", "01.2.3", "0.2.4-rc.1", "0.0.0-dev..1"]) {
+    expect(() => normalizeScriptVersion(invalid)).toThrow("Invalid version: " + invalid)
+  }
+  expect(() => computeNextVersion("01.2.3")).toThrow(/clean X\.Y\.Z/)
 })

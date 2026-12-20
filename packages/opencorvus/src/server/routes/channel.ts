@@ -18,6 +18,14 @@ import { errors } from "../error"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
 
+const ChannelRuntimeSnapshot = z.object({
+  status: ChannelRegistry.Info.shape.runtime_status,
+  detail: z.string(),
+  channels: z.array(z.string()),
+  logs: z.array(z.string()),
+  running: z.boolean(),
+}).meta({ ref: "ChannelRuntimeSnapshot" })
+
 export const ChannelRoutes = lazy(() =>
   new Hono()
     .get(
@@ -172,17 +180,7 @@ export const ChannelRoutes = lazy(() =>
             description: "Channel runtime status",
             content: {
               "application/json": {
-                schema: resolver(
-                  ChannelRegistry.Info.pick({ id: true })
-                    .omit({ id: true })
-                    .extend({
-                      status: ChannelRegistry.Info.shape.runtime_status,
-                      detail: ChannelRegistry.Info.shape.runtime_detail,
-                      channels: ChannelRegistry.Info.shape.id.array(),
-                      logs: ChannelRegistry.Info.shape.runtime_detail.array(),
-                      running: ChannelRegistry.Info.shape.runtime_status.transform((item) => item === "running"),
-                    }),
-                ),
+                schema: resolver(ChannelRuntimeSnapshot),
               },
             },
           },
@@ -204,17 +202,7 @@ export const ChannelRoutes = lazy(() =>
             description: "Restarted channel runtime",
             content: {
               "application/json": {
-                schema: resolver(
-                  ChannelRegistry.Info.pick({ id: true })
-                    .omit({ id: true })
-                    .extend({
-                      status: ChannelRegistry.Info.shape.runtime_status,
-                      detail: ChannelRegistry.Info.shape.runtime_detail,
-                      channels: ChannelRegistry.Info.shape.id.array(),
-                      logs: ChannelRegistry.Info.shape.runtime_detail.array(),
-                      running: ChannelRegistry.Info.shape.runtime_status.transform((item) => item === "running"),
-                    }),
-                ),
+                schema: resolver(ChannelRuntimeSnapshot),
               },
             },
           },

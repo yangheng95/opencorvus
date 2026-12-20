@@ -182,10 +182,6 @@ export function artifactRuntimeNodeModules(target: ArtifactNodeRuntimeTarget): A
   return modules
 }
 
-export function artifactRuntimeNodeModuleNames(target: ArtifactNodeRuntimeTarget): string[] {
-  return artifactRuntimeNodeModules(target).flatMap((item) => [item.name, ...(item.runtimeDependencies ?? [])])
-}
-
 export function artifactPinnedNodeRuntimeExecutable(
   packageRoot: string,
   target: Pick<ArtifactNodeRuntimeTarget, "os" | "arch">,

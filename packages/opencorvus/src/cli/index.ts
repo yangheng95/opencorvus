@@ -50,34 +50,9 @@ export async function runCli(args = process.argv.slice(2)) {
     if (args[0] === "--version" || args[0] === "-" + version.alias) return console.log(VERSION)
     if (args[0] === "--help" || args[0] === "-" + help.alias) return console.log(rootHelp())
   }
-  // Only a root print flag selects headless execution. Preserve subcommand
-  // options (including resume -p) and literal values following --.
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index]!
-    if (arg === "--" || !arg.startsWith("-")) break
-    if (arg === "-p" || arg === "--print") {
-      args = ["run", ...args.slice(0, index), ...args.slice(index + 1)]
-      break
-    }
-    if (
-      [
-        "--profile",
-        "--log-level",
-        "--format",
-        "--model",
-        "-m",
-        "-C",
-        "--dir",
-        "--cd",
-        "--attach",
-        "--url",
-        "--color",
-        "--agent",
-        "--variant",
-      ].includes(arg)
-    )
-      index++
-  }
+  const { executionInvocation, writeRunError } = await import("./run-error")
+  const invocation = executionInvocation(args)
+  args = invocation.args
   const { default: yargs } = await import("yargs")
   let reportFailure: ((error: unknown) => Promise<string>) | undefined
   const cli = yargs(args)
@@ -111,8 +86,7 @@ export async function runCli(args = process.argv.slice(2)) {
   } catch (error) {
     process.exitCode = ExitCode.FAILURE
     const log = await reportFailure?.(error)
-    const { isJsonRun, writeRunError } = await import("./run-error")
-    if (isJsonRun(args)) return writeRunError(error)
+    if (invocation.json) return writeRunError(error)
     const formatted = FormatError(error)
     if (!log) {
       const message = formatted ?? (error instanceof Error ? error.message : String(error))

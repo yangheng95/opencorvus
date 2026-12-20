@@ -2,6 +2,7 @@ import type { Config, Session, SessionContextResponse, SessionInboxView, UsageSu
 import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
 import { configure, type Policy } from "../execution/actions"
+import { isRunAgent } from "../execution/agent"
 import { candidates, type Selection } from "../execution/session"
 import type { Target } from "../execution/target"
 import { renderDiff, unifiedDiff } from "../terminal/diff"
@@ -17,7 +18,8 @@ export type Workspace = {
   session: Session
   config: Config
   agent: string
-  model: string
+  /** Explicit override for this session only. The effective default lives in config. */
+  modelOverride?: string
   variant?: string
   thinking: boolean
   branch?: string
@@ -46,7 +48,7 @@ export function policy(config: Config) {
   )
 }
 export function identity(w: Workspace) {
-  return [w.agent, w.model + (w.variant ? " (" + w.variant + ")" : ""), policy(w.config)].join(" · ")
+  return [w.agent, (w.modelOverride ?? w.config.model ?? "—") + (w.variant ? " (" + w.variant + ")" : ""), policy(w.config)].join(" · ")
 }
 export function contextStats(report?: SessionContextResponse) {
   const composition = report?.composition
@@ -213,12 +215,12 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
           : (words[1] ?? "")
       if (variant === undefined) return
       if (variant && !choice.variants.includes(variant)) unknown(variant)
-      w.model = value
+      w.modelOverride = value
       w.variant = variant || undefined
       return print(identity(w))
     }
     case "agent": {
-      const agents = (await runRequest("app.agents", sdk.app.agents())).filter((agent) => !agent.hidden)
+      const agents = (await runRequest("app.agents", sdk.app.agents())).filter((agent) => !agent.hidden && isRunAgent(agent.name))
       const selected =
         id ||
         (await pick(
@@ -247,13 +249,16 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
       if (updated) w.config = updated.config
       return print(t("policy") + " · " + policy(w.config))
     }
-    case "compact":
+    case "compact": {
       idle()
+      const model = w.modelOverride ?? w.config.model
+      if (!model) throw new Error(t("missing", { id: "—" }))
       await runRequest(
         "session.summarize",
-        sdk.session.summarize({ ...input, ...parseModelReference(w.model), focus: args || undefined }),
+        sdk.session.summarize({ ...input, ...parseModelReference(model), focus: args || undefined }),
       )
       return print(t("compressed"))
+    }
     case "new":
       idle()
       return a.open({})

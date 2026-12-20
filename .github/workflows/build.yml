@@ -76,11 +76,7 @@ jobs:
           else
             RAW_VERSION="${{ inputs.version }}"
           fi
-          # Everything downstream reads this as OPENCORVUS_VERSION, and packages/script rejects
-          # anything that is not canonical SemVer. A `v0.0.48-beta` tag happened to be canonical
-          # once the `v` came off, so only the dispatch path ever carried a compact `0.0.48beta`
-          # through — and it failed in all ten packaging legs rather than in prepare. Normalize
-          # here, where both paths meet, so the input forms this workflow documents all resolve.
+          # Resolve the canonical release version once for all packaging jobs.
           VERSION="$(bun -e 'import { normalizeReleaseVersion } from "./script/sync-version.ts"; console.log(normalizeReleaseVersion(Bun.argv.at(-1)))' "$RAW_VERSION")"
           PRERELEASE="$(bun -e 'import { releaseVersionMetadata } from "./script/sync-version.ts"; console.log(releaseVersionMetadata(Bun.argv.at(-1)).prerelease)' "$VERSION")"
           UPDATE_CHANNEL="$(bun -e 'import { desktopUpdateChannel } from "./script/desktop-update-channel.ts"; console.log(desktopUpdateChannel(Bun.argv.at(-1)))' "$VERSION")"
@@ -416,7 +412,10 @@ jobs:
           bun ./script/stage-release-upload-assets.ts --source /tmp/release-assets --out "$UPLOAD_DIR" --version "$VERSION"
           cp LICENSE THIRD_PARTY_NOTICES.md "$UPLOAD_DIR/"
           PUBLISHED_AT="$(date -u -d "$(git show -s --format=%cI HEAD)" +%Y-%m-%dT%H:%M:%S.000Z)"
+          NOTES_FILE="$(mktemp)"
+          bun ./script/check-release-notes.ts "$VERSION" --out "$NOTES_FILE"
           bun ./script/generate-desktop-update-manifest.ts \
+            --notes-file "$NOTES_FILE" \
             --dir "$UPLOAD_DIR" \
             --out "$UPLOAD_DIR/latest.json" \
             --version "$VERSION" \

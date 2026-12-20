@@ -20,7 +20,11 @@ const labels = {
   lines: ["{{count}} lines", "{{count}} 行"],
   writable: ["writable", "可写"],
   shellExit: ["exit {{code}}", "退出码 {{code}}"],
-  invalidAgent: ['agent "{{id}}" is not a primary assistant', "“{{id}}”不是主助手"],
+  printOnly: [
+    "{{flag}} requires --print, --format=json or piped input/output",
+    "{{flag}} 仅适用于 --print、--format=json 或管道输入输出",
+  ],
+  invalidAgent: ['agent "{{id}}" is not selectable for a standalone session', "“{{id}}”不能用于独立会话"],
   noEditor: ["Invalid editor command", "编辑器命令无效"],
   noFile: ["File not found: {{path}}", "找不到文件 {{path}}"],
   expectedImage: ["Expected an image: {{path}}", "请选择图片 {{path}}"],

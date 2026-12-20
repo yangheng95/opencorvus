@@ -31,7 +31,7 @@ describe("Server cross-origin response contract", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     )
     expect(response.headers.get("access-control-expose-headers")).toBe(
-      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id,x-next-cursor-updated,x-next-cursor-session-id",
     )
   })
 
@@ -54,7 +54,7 @@ describe("Server cross-origin response contract", () => {
     expect(requestID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
     expect(response.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:17889")
     expect(response.headers.get("access-control-expose-headers")).toBe(
-      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id",
+      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id,x-next-cursor-updated,x-next-cursor-session-id",
     )
     expect(await response.json()).toEqual({ name: "UnknownError", data: { message: publicUnknownErrorMessage() } })
     await Log.flush()
@@ -80,6 +80,8 @@ describe("Server cross-origin response contract", () => {
       "Content-Range",
       "ETag",
       "x-opencorvus-request-id",
+      "x-next-cursor-updated",
+      "x-next-cursor-session-id",
     ])
   })
 })

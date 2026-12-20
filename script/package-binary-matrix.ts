@@ -92,13 +92,6 @@ export function supportedMatrixRows(
   return BINARY_PACKAGE_MATRIX.filter((row) => row.hostPlatform === platform && row.hostArch === arch)
 }
 
-export function skippedMatrixRows(
-  opts: Pick<BinaryPackageMatrixOptions, "platform" | "arch"> = {},
-): BinaryPackageMatrixRow[] {
-  const supported = new Set(supportedMatrixRows(opts).map((row) => row.id))
-  return BINARY_PACKAGE_MATRIX.filter((row) => !supported.has(row.id))
-}
-
 export async function packageBinaryMatrix(
   repoRoot: string,
   opts: BinaryPackageMatrixOptions = {},

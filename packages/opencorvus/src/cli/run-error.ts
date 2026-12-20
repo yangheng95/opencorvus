@@ -1,13 +1,42 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { commands } from "./command-info"
 
-const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map(c => c.command.split(" ")[0])])
+const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
+const rootValues = new Set([
+  "--profile",
+  "--log-level",
+  "--model",
+  "-m",
+  "-C",
+  "--dir",
+  "--cd",
+  "--attach",
+  "--url",
+  "--color",
+  "--agent",
+  "--variant",
+  "--session",
+  "-s",
+  "--command",
+  "--title",
+  "--preset",
+  "--permission-mode",
+  "--sandbox",
+  "--output-schema",
+  "--output-last-message",
+  "-o",
+  "--file",
+  "-f",
+  "--image",
+  "-i",
+])
 
-/** Also covers failures raised before the command handler (argument parsing/startup). */
-export function isJsonRun(args: string[]): boolean {
+/** Resolve root print dispatch and its error protocol before yargs can reject input. */
+export function executionInvocation(args: string[]) {
   let command: string | undefined
-  let print = false
+  let print = -1
   let format: string | undefined
+  let json = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
@@ -16,44 +45,42 @@ export function isJsonRun(args: string[]): boolean {
       format = args[++i]
     } else if (arg.startsWith("--format=")) {
       format = arg.slice("--format=".length)
-    } else if (arg === "--json" && (command === "fork" || command === "resume")) {
-      return true
-    } else if (arg === "-p" || arg === "--print") {
-      if (!command) print = true
-    } else if (arg.startsWith("-")) {
-      if (command || print) continue
-      // Before a command, an unrecognised option may own the next word.
-      // A value such as "--profile run" must never select the run protocol.
-      if (
-        !arg.includes("=") &&
-        ![
-          "--print-logs",
-          "--no-print-logs",
-          "--help",
-          "-h",
-          "--version",
-          "-v",
-          "--thinking",
-          "--continue",
-          "-c",
-          "--fork",
-        ].includes(arg)
-      ) {
-        if (args[i + 1] && !args[i + 1]!.startsWith("-")) i++
-      }
-    } else {
-      command ??= arg
+    } else if (arg === "--json" || arg === "--json=true") {
+      json = true
+    } else if (command === undefined && print < 0) {
+      if (arg === "-p" || arg === "--print") print = i
+      else if (rootValues.has(arg) && !args[i + 1]?.startsWith("-")) i++
+      else if (!arg.startsWith("-")) command = arg
     }
   }
-  return format === "json" && (print || ["run","exec","fork","resume","review"].includes(command ?? "") ||
-    (!!command && !explicit.has(command)))
+  const run =
+    print >= 0 ||
+    command === undefined ||
+    !explicit.has(command) ||
+    ["run", "exec", "fork", "resume", "review"].includes(command)
+  return {
+    args: print < 0 ? args : ["run", ...args.slice(0, print), ...args.slice(print + 1)],
+    json: (run && format === "json") || (json && (command === "fork" || command === "resume")),
+  }
+}
+
+export function isJsonRun(args: string[]) {
+  return executionInvocation(args).json
 }
 
 export function runErrorObject(cause: unknown): { name: string; data: Record<string, unknown> } {
   if (cause instanceof NamedError) return cause.toObject()
-  if (cause && typeof cause === "object" && "success" in cause && cause.success === false &&
-      "data" in cause && cause.data && typeof cause.data === "object" && "message" in cause.data) {
-    return {name:"BadRequestError",data:{message:cause.data.message}}
+  if (
+    cause &&
+    typeof cause === "object" &&
+    "success" in cause &&
+    cause.success === false &&
+    "data" in cause &&
+    cause.data &&
+    typeof cause.data === "object" &&
+    "message" in cause.data
+  ) {
+    return { name: "BadRequestError", data: { message: cause.data.message } }
   }
   if (
     cause &&

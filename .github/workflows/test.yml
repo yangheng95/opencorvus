@@ -283,7 +283,7 @@ jobs:
     needs: verify
     if: needs.verify.outputs.scope == 'code'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     concurrency:
       group: ci-services-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
       cancel-in-progress: true
@@ -298,12 +298,41 @@ jobs:
         with:
           prepare_sdk: "true"
 
+      - name: Run transport protocol contracts
+        working-directory: packages/transport-protocol
+        run: bun test ./test
+
+      - name: Run SDK contracts
+        run: bun run --cwd packages/sdk/js test
+
+      - name: Run desktop update and version contracts
+        run: bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts
+
       - name: Run channel runtime tests
         run: bun run --cwd packages/channel-runtime test
 
       - name: Run overlay unit tests
         working-directory: packages/overlay
         run: bun run test
+
+      - uses: ./.github/actions/setup-overlay-runtime
+        timeout-minutes: 15
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/overlay/src-tauri -> target
+
+      - name: Build embedded runtime for native tests
+        run: |
+          bun run --cwd packages/overlay build:vite
+          bun run --cwd packages/opencorvus build --overlay-server --single --skip-install
+
+      - name: Test native runtime with and without devtools
+        env:
+          OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
+        run: |
+          cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml
+          cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features
 
   dependency-review:
     name: dependency review

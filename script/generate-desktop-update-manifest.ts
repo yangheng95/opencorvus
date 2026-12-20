@@ -6,6 +6,7 @@ import {
   canonicalDesktopUpdateManifestVersion,
   canonicalDesktopUpdatePublicationDate,
   DESKTOP_UPDATE_PLATFORMS,
+  desktopUpdateNotes,
   type DesktopUpdateManifest,
 } from "./desktop-update-manifest"
 import { overlayUpdaterContract, updaterSignatureName } from "./release-asset-contract"
@@ -17,7 +18,7 @@ export interface DesktopUpdateManifestInput {
   version: string
   repository: string
   publicationDate: string
-  notes?: string
+  notes: string
 }
 
 /**
@@ -63,7 +64,7 @@ export async function generateDesktopUpdateManifest(input: DesktopUpdateManifest
 
   return {
     version,
-    notes: input.notes?.trim() ?? "",
+    notes: desktopUpdateNotes(input.notes),
     pub_date: pubDate,
     platforms,
   }
@@ -79,11 +80,7 @@ function requiredArg(name: string): string {
 if (import.meta.main) {
   const directory = path.resolve(requiredArg("--dir"))
   const output = path.resolve(requiredArg("--out"))
-  const notesFileIndex = process.argv.indexOf("--notes-file")
-  const notes =
-    notesFileIndex >= 0 && process.argv[notesFileIndex + 1]
-      ? await fs.readFile(path.resolve(process.argv[notesFileIndex + 1]!), "utf8")
-      : ""
+  const notes = await fs.readFile(path.resolve(requiredArg("--notes-file")), "utf8")
   const manifest = await generateDesktopUpdateManifest({
     directory,
     version: requiredArg("--version"),

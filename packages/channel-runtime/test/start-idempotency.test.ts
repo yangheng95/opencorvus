@@ -231,7 +231,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
 
     const receipt = await runtime.start()
     expect({ receipt, adapterCount: runtime.adapterCount, rejected: rejected.counts(), channelInputs }).toEqual({
-      receipt: { channels: ["slack"], failedChannels: ["telegram"] },
+      receipt: { channels: ["slack"], failedChannels: [{ channel: "telegram", detail: "invalid token" }] },
       adapterCount: 1,
       rejected: { startCount: 1, stopCount: 1 },
       channelInputs: [

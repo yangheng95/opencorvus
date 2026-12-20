@@ -466,8 +466,13 @@ describe("GitHub Actions workflow contract", () => {
       prepare_sdk: "true",
     })
     expect(ci.jobs?.services?.steps?.map(({ run }) => run).filter(Boolean)).toEqual([
+      "bun test ./test",
+      "bun run --cwd packages/sdk/js test",
+      "bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts",
       "bun run --cwd packages/channel-runtime test",
       "bun run test",
+      "bun run --cwd packages/overlay build:vite\nbun run --cwd packages/opencorvus build --overlay-server --single --skip-install\n",
+      "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml\ncargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --no-default-features\n",
     ])
     const codeql = await readWorkflow("codeql.yml")
     expect(codeql.on).toEqual({
@@ -1052,10 +1057,12 @@ describe("GitHub Actions workflow contract", () => {
       TAURI_SIGNING_PRIVATE_KEY: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}",
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}",
     })
-    expect(
-      jobs["publish-release-assets"]?.steps?.find(({ name }) => name === "Upload release assets to GitHub Release")
-        ?.run,
-    ).toContain("generate-desktop-update-manifest.ts")
+    const upload = jobs["publish-release-assets"]?.steps?.find(
+      ({ name }) => name === "Upload release assets to GitHub Release",
+    )?.run
+    expect(upload).toContain('check-release-notes.ts "$VERSION" --out "$NOTES_FILE"')
+    expect(upload).toContain("generate-desktop-update-manifest.ts")
+    expect(upload).toContain('--notes-file "$NOTES_FILE"')
     expect(jobs["publish-release"]?.concurrency).toEqual({
       group: "opencorvus-desktop-update-${{ needs.prepare.outputs.update-channel }}",
       queue: "max",
@@ -1163,6 +1170,12 @@ describe("GitHub Actions workflow contract", () => {
     })
     expect(manifestStep?.run).toContain('gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100"')
     expect(manifestStep?.run).toContain("generate-website-download-manifest.ts")
+    const deploy = jobs["sign-and-deploy"]?.steps?.find(
+      ({ name }) => name === "Deploy immutable release and atomically switch current",
+    )?.run
+    expect(deploy).toContain("https://opencorvus.com/changelog/$release_version/")
+    expect(deploy).toContain("https://opencorvus.com/zh-cn/changelog/$release_version/")
+    expect(deploy).toContain('check-release-notes.ts "$release_version" --verify-pages "$probe"')
     expect(buildSteps.indexOf(manifestStep!)).toBeLessThan(buildSteps.findIndex(({ name }) => name === "Check website"))
   })
 

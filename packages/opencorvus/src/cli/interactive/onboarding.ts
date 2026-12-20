@@ -1,13 +1,14 @@
 import * as prompts from "@clack/prompts"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { runRequest } from "../cmd/run-client"
+import { configure, type Policy } from "../execution/actions"
 import type { Target } from "../execution/target"
 import { sanitize } from "../terminal/markdown"
 import { t } from "./i18n"
 import { UI } from "../ui"
 
-export async function models(sdk: OpenCorvusClient) {
-  const catalog = await runRequest("provider.list", sdk.provider.list())
+export async function models(sdk: OpenCorvusClient, signal?: AbortSignal) {
+  const catalog = await runRequest("provider.list", sdk.provider.list({}, { signal }))
   return catalog.all
     .filter((p) => catalog.connected.includes(p.id))
     .sort((a, b) => a.id.localeCompare(b.id))
@@ -20,12 +21,32 @@ export async function models(sdk: OpenCorvusClient) {
     )
 }
 
-export async function onboard(target: Target, requested?: string) {
+export async function sessionSettings(
+  target: Target,
+  sessionID: string,
+  options: Policy & { model?: string },
+  signal: AbortSignal,
+) {
   const { sdk } = target
-  let choices = await models(sdk)
+  const load = () => runRequest("session.config.get", sdk.session.config.get({ sessionID }, { signal }))
+  const { config } = (await configure(sdk, sessionID, options, signal)) ?? (await load())
+  const requested = options.model ?? config.model
+  const selected = await onboard(target, requested, signal)
+  // Onboarding can change a project default. Only the effective session read
+  // can tell whether that also changed this session's default.
+  const effective = selected === requested ? config : (await load()).config
+  return { config: effective, modelOverride: options.model === undefined ? undefined : selected }
+}
+
+async function onboard(target: Target, requested: string | undefined, signal: AbortSignal) {
+  const { sdk } = target
+  let choices = await models(sdk, signal)
   if (requested && choices.some((m) => m.value === requested)) return requested
   if (!choices.length) {
-    const report = await runRequest("provider.discovery.scan", sdk.provider.discovery.scan({ refresh: "true" }))
+    const report = await runRequest(
+      "provider.discovery.scan",
+      sdk.provider.discovery.scan({ refresh: "true" }, { signal }),
+    )
     const options = report.items.filter((item) => !item.dismissed && item.action.kind === "activate")
     if (target.remote && !options.length) throw new Error(t("loginRemote"))
     const id = await prompts.select({
@@ -49,7 +70,7 @@ export async function onboard(target: Target, requested?: string) {
       if (ok !== true) throw new UI.CancelledError()
       const result = await runRequest(
         "provider.discovery.activate",
-        sdk.provider.discovery.activate({ targetID: selected.action.targetID }),
+        sdk.provider.discovery.activate({ targetID: selected.action.targetID }, { signal }),
       )
       if (!result.connected || !result.modelCount) throw new Error(t("missing", { id: selected.providerID }))
     } else {
@@ -66,7 +87,7 @@ export async function onboard(target: Target, requested?: string) {
       const issues = await settleCanonicalProviderCatalogInvalidation()
       if (issues.length) throw new Error(issues.map((issue) => issue.message).join("\n"))
     }
-    choices = await models(sdk)
+    choices = await models(sdk, signal)
     if (!choices.length) throw new Error(t("missing", { id: requested ?? selected?.providerID ?? "—" }))
   }
   if (requested && !choices.some((m) => m.value === requested))
@@ -77,9 +98,9 @@ export async function onboard(target: Target, requested?: string) {
     maxItems: 8,
   })
   if (prompts.isCancel(model)) throw new UI.CancelledError()
-  await runRequest("config.update", sdk.config.update({ body: { model } }))
-  const effective = await runRequest("config.get", sdk.config.get())
-  if (effective.model !== model || !(await models(sdk)).some((m) => m.value === model))
+  await runRequest("config.update", sdk.config.update({ body: { model } }, { signal }))
+  const effective = await runRequest("config.get", sdk.config.get({}, { signal }))
+  if (effective.model !== model || !(await models(sdk, signal)).some((m) => m.value === model))
     throw new Error(t("missing", { id: model }))
   return model
 }
