@@ -12,8 +12,8 @@ for (const scenario of [
   { cut: "catalog-published", policy: "mixed", expected: "mixed", disposition: "superseded" },
 ] as const) {
   test(`Skill recovery preserves current config scope at ${scenario.cut} with ${scenario.policy ?? "unrelated"} edits`, async () => {
-    const root = await fs.mkdtemp(path.join(Global.Path.temporary, "skill-config-scope-"))
-    const env = { ...process.env, OPENCORVUS_HOME: root }
+    const root = await Global.createTemporaryDirectory("skill-config-scope-")
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: root }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     async function run(args: string[]) {

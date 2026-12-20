@@ -6,7 +6,7 @@ import { resolveDeliverySliceRevisionIdentity } from "@/engine/delivery-slice"
 import { resolveGoalGraphMembershipBeforeCatalogRevision } from "@/engine/delivery-slice-membership-facts"
 import { findDispatchLineageByDispatchIDInTransaction } from "@/engine/dispatch-lineage-facts"
 import { EngineArtifactTable, EngineGoalTable } from "@/engine/engine.sql"
-import { Message } from "@/session/message"
+import { Assistant } from "@/session/assistant-contract"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { taskSessionTreeSql } from "./task-session-tree"
 import type { Database } from "@/storage/db"
@@ -110,7 +110,7 @@ export function validateGoalWorkloadArtifactRelationalIntegrity(input: {
       ),
     )
     .get()
-  const producer = Message.Assistant.safeParse(
+  const producer = Assistant.safeParse(
     producerRow
       ? { ...producerRow.data, id: payload.producer.final_message_id, sessionID: payload.producer.session_id }
       : undefined,

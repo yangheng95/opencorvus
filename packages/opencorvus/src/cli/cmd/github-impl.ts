@@ -34,6 +34,7 @@ import { SessionPrompt } from "@/session/prompt"
 import { $ } from "bun"
 import { stageGitSourceEntries } from "@/util/git-source-stage"
 import { gitSourceStatus } from "@/util/git-source-links"
+import { parseGitHubRemote, formatPromptTooLargeError, summarizeGitHubActionResponse } from "./github-format"
 
 type GitHubAuthor = {
   login: string
@@ -162,19 +163,6 @@ type PromptRequiredEvent = (typeof PROMPT_REQUIRED_EVENTS)[number]
 type UserEvent = (typeof USER_EVENTS)[number]
 type RepoEvent = (typeof REPO_EVENTS)[number]
 
-// Parses GitHub remote URLs in various formats:
-// - https://github.com/owner/repo.git
-// - https://github.com/owner/repo
-// - git@github.com:owner/repo.git
-// - git@github.com:owner/repo
-// - ssh://git@github.com/owner/repo.git
-// - ssh://git@github.com/owner/repo
-function parseGitHubRemote(url: string): { owner: string; repo: string } | null {
-  const match = url.match(/^(?:(?:https?|ssh):\/\/)?(?:git@)?github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/)
-  if (!match) return null
-  return { owner: match[1], repo: match[2] }
-}
-
 /**
  * Extracts displayable text from assistant response parts.
  * Returns null for non-text responses (signals summary needed).
@@ -188,29 +176,6 @@ export function extractResponseText(parts: Message.Part[]): string | null {
   if (parts.length > 0) return null
 
   throw new Error(local("Failed to parse response: no parts returned", "响应中没有可解析的部件"))
-}
-
-/**
- * Formats a PROMPT_TOO_LARGE error message with details about files in the prompt.
- * Content is base64 encoded, so we calculate original size by multiplying by 0.75.
- */
-function formatPromptTooLargeError(files: { filename: string; content: string }[]): string {
-  const fileDetails =
-    files.length > 0
-      ? `\n\n${local("Files in prompt", "提示词中的文件")}\n${files.map((f) => `  - ${f.filename} (${((f.content.length * 0.75) / 1024).toFixed(0)} KB)`).join("\n")}`
-      : ""
-  return (
-    "PROMPT_TOO_LARGE · " +
-    local("The prompt exceeds the model's context limit.", "提示词超出模型的上下文上限。") +
-    fileDetails
-  )
-}
-
-async function summarizeGitHubActionResponse(
-  response: string,
-  chat: (message: string, files: [], author: "github-action") => Promise<string>,
-) {
-  return await chat(`Summarize the following in less than 40 characters:\n\n${response}`, [], "github-action")
 }
 
 export async function installGithubAgent() {

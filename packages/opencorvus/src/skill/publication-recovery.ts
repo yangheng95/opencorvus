@@ -1,0 +1,421 @@
+import { lstat, readFile, rename, rm, stat } from "fs/promises"
+import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
+import path from "path"
+import type z from "zod"
+import { Config } from "@/config/config"
+import { ConfigMarkdown } from "@/config/markdown"
+import { ConfigPaths } from "@/config/paths"
+import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
+import { Global } from "@/global"
+import { Filesystem } from "@/util/filesystem"
+import { Glob } from "@/util/glob"
+import { gitProcessArgs } from "@/util/git"
+import { Process } from "@/util/process"
+import { Skill } from "./skill"
+import { which } from "@/util/which"
+import { type SkillCatalogConfigurationEffect, SkillReplacementPublication } from "./replacement-publication"
+import type { SkillManager } from "./manager"
+import { managedRoot, refreshDiscoveryState } from "./installed-inventory"
+
+export type SkillReplacementCut =
+  | "intent-published"
+  | "target-backed-up"
+  | "target-installed"
+  | "catalog-published"
+  | "configuration-published"
+
+let replacementCutHook: ((cut: SkillReplacementCut, targetIndex?: number) => void | Promise<void>) | undefined
+
+export function setReplacementCutHook(hook: typeof replacementCutHook) {
+  replacementCutHook = hook
+}
+
+export async function replacementCut(cut: SkillReplacementCut, targetIndex?: number) {
+  await replacementCutHook?.(cut, targetIndex)
+}
+
+export class SkillDirectoryError extends Error {
+  constructor(
+    readonly path: string,
+    readonly reason: z.infer<typeof SkillManager.LocalSourceError.Schema>["data"]["reason"],
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export function resolveGlobalConfiguredPath(configured: string) {
+  const expanded = Filesystem.expandHomePrefix(configured, Global.Path.home)
+  return path.isAbsolute(expanded) ? path.normalize(expanded) : undefined
+}
+
+export function dedupe(list: string[]) {
+  return [...new Set(list.filter(Boolean))]
+}
+
+export function normalizeGit(value: string) {
+  const trimmed = value.trim()
+  const scp = /^git@([^:/]+):(.+)$/.exec(trimmed)
+  const source = scp
+    ? "ssh://git@" + scp[1] + "/" + scp[2]
+    : /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?$/.test(trimmed)
+      ? "https://github.com/" + trimmed
+      : trimmed
+  if (path.isAbsolute(source)) return path.resolve(source)
+  const url = new URL(source)
+  if (
+    !["https:", "http:", "ssh:", "git:", "file:"].includes(url.protocol) ||
+    url.password ||
+    (url.username && url.protocol !== "ssh:") ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("Invalid Git skill repository URL")
+  }
+  url.pathname = url.pathname.replace(/\/+$/, "")
+  if (url.hostname === "github.com") url.pathname = url.pathname.replace(/\.git$/i, "").toLowerCase() + ".git"
+  return url.href
+}
+
+export function slug(value: string) {
+  return value
+    .replace(/^[a-z]+:\/\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/[^\w.-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase()
+}
+
+export function managedGitTarget(source: string) {
+  const root = managedRoot()
+  const digest = createHash("sha256").update(source).digest("hex")
+  const name = slug(source).slice(0, 60) + "-" + digest
+  if (
+    !name ||
+    name === "." ||
+    name === ".." ||
+    path.basename(name) !== name ||
+    path.isAbsolute(name) ||
+    path.win32.isAbsolute(name)
+  ) {
+    throw new Error(`Invalid git skill source slug: ${source}`)
+  }
+  const target = path.resolve(root, name)
+  if (target === path.resolve(root) || !Filesystem.contains(root, target)) {
+    throw new Error(`Invalid git skill source slug: ${source}`)
+  }
+  return target
+}
+
+export async function verifyGitRemote(directory: string, source: string) {
+  const git = which("git")
+  if (!git) throw new Error("git is required to install skills from repositories")
+  const metadata = await lstat(path.join(directory, ".git"))
+  if (!metadata.isDirectory() || metadata.isSymbolicLink())
+    throw new Error("Managed Skill checkout metadata is invalid")
+  const result = await Process.runHost(
+    gitProcessArgs(["-C", directory, "config", "--local", "--get-all", "remote.origin.url"], git),
+  )
+  const remote = result.stdout.toString().trim()
+  if (remote.includes("\n") || normalizeGit(remote) !== source)
+    throw new Error("Managed Skill repository origin differs from the requested repository")
+}
+
+export async function validateSkillDirectory(dir: string): Promise<Skill.Definition[]> {
+  const info = await stat(dir).catch((error: unknown) => {
+    if (error && typeof error === "object" && "code" in error) {
+      if (error.code === "ENOENT") {
+        throw new SkillDirectoryError(dir, "missing_directory", `Skill directory not found: ${dir}`)
+      }
+      if (error.code === "ENOTDIR") {
+        throw new SkillDirectoryError(dir, "not_directory", `Skill source is not a directory: ${dir}`)
+      }
+    }
+    throw error
+  })
+  if (!info.isDirectory()) {
+    throw new SkillDirectoryError(dir, "not_directory", `Skill source is not a directory: ${dir}`)
+  }
+  const matches = await Glob.scan("**/SKILL.md", {
+    cwd: dir,
+    absolute: true,
+    include: "file",
+    dot: true,
+    symlink: true,
+  })
+  if (matches.length === 0) {
+    throw new SkillDirectoryError(dir, "empty_directory", `No SKILL.md files found in ${dir}`)
+  }
+  const definitions: Skill.Definition[] = []
+  for (const file of matches.sort()) {
+    const parsed = ConfigMarkdown.parseText(await Filesystem.readText(file), file)
+    definitions.push(Skill.parseDefinition(parsed.data, file))
+  }
+  return definitions
+}
+
+export async function patchGlobal(mutator: (next: Pick<Config.Source, "skills" | "skill_policy">) => void) {
+  await updateGlobalConfigPatchAtomic((_effective, currentWritable) => {
+    const next = structuredClone(currentWritable)
+    mutator(next)
+    return {
+      skills: next.skills,
+      skill_policy: next.skill_policy,
+    }
+  })
+}
+
+export function applyPolicyToConfig(
+  next: Pick<Config.Source, "skill_policy">,
+  names: string[],
+  policy: z.infer<typeof SkillManager.Policy>,
+) {
+  const table: Record<string, Config.PermissionAction> = { ...(next.skill_policy ?? {}) }
+  for (const name of new Set(names)) {
+    table[name] = policy
+  }
+  next.skill_policy = table
+}
+
+type SkillTreeState = { kind: "absent" } | { kind: "directory"; digest: string }
+
+export async function skillTreeState(target: string): Promise<SkillTreeState> {
+  let stat
+  try {
+    stat = await lstat(target)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "absent" }
+    throw error
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error(`Skill replacement path is not a regular directory: ${target}`)
+  }
+  return { kind: "directory", digest: await SkillReplacementPublication.digest(target) }
+}
+
+export function stateHasDigest(state: SkillTreeState, digest: string | null): boolean {
+  return digest === null ? state.kind === "absent" : state.kind === "directory" && state.digest === digest
+}
+
+export function replacementStaging(target: string, operationID: string, index: number) {
+  return path.join(path.dirname(target), `.skill-update-${operationID}-${index}`)
+}
+
+export function replacementBackup(target: string, operationID: string, index: number) {
+  return path.join(path.dirname(target), `.skill-replace-${operationID}-${index}`)
+}
+
+function assertReplacementEntryPaths(entry: SkillReplacementPublication.Entry) {
+  const targets = new Set<string>()
+  entry.targets.forEach((item, index) => {
+    const target = path.resolve(item.target)
+    if (target !== item.target || targets.has(Filesystem.normalizePath(target))) {
+      throw new Error(`Skill replacement ${entry.operationID} has a non-canonical or duplicate target`)
+    }
+    targets.add(Filesystem.normalizePath(target))
+    if (
+      item.staging !== replacementStaging(target, entry.operationID, index) ||
+      item.backup !== replacementBackup(target, entry.operationID, index)
+    ) {
+      throw new Error(`Skill replacement ${entry.operationID} scratch paths do not match their occurrence identity`)
+    }
+    for (const owned of [item.staging, item.backup]) {
+      if (!Filesystem.contains(path.dirname(target), owned) || Filesystem.overlaps(target, owned)) {
+        throw new Error(`Skill replacement ${entry.operationID} contains an unsafe scratch path`)
+      }
+    }
+  })
+  for (let left = 0; left < entry.targets.length; left++) {
+    for (let right = left + 1; right < entry.targets.length; right++) {
+      if (Filesystem.overlaps(entry.targets[left]!.target, entry.targets[right]!.target)) {
+        throw new Error(`Skill replacement ${entry.operationID} contains overlapping catalog targets`)
+      }
+    }
+  }
+}
+
+export async function globalConfigRevision() {
+  const file = path.join(Global.Path.config, ConfigPaths.CANONICAL_FILE_NAME)
+  try {
+    return createHash("sha256")
+      .update(await readFile(file))
+      .digest("hex")
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent"
+    throw error
+  }
+}
+
+function configurationEffectSatisfied(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
+  if (effect.kind === "none") return true
+  if (effect.kind === "market_install" || effect.kind === "git_install") {
+    const configured = (config.skills?.paths ?? []).some(
+      (candidate) => resolveGlobalConfiguredPath(candidate) === path.normalize(effect.target),
+    )
+    if (!configured) return false
+  }
+  return effect.policy === undefined || effect.names.every((name) => config.skill_policy?.[name] === effect.policy)
+}
+
+function configurationEffectScope(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
+  if (effect.kind === "none") return null
+  return {
+    policies: effect.policy
+      ? Object.fromEntries(effect.names.map((name) => [name, config.skill_policy?.[name] ?? null]))
+      : {},
+    ...(effect.kind === "market_install" || effect.kind === "git_install"
+      ? {
+          targetConfigured: (config.skills?.paths ?? []).some(
+            (candidate) => resolveGlobalConfiguredPath(candidate) === path.normalize(effect.target),
+          ),
+        }
+      : {}),
+  }
+}
+
+export async function readConfigurationEffect(effect: SkillCatalogConfigurationEffect) {
+  Config.global.reset()
+  await Config.state.resetAll()
+  const config = await Config.getGlobal()
+  return {
+    revision: await globalConfigRevision(),
+    satisfied: configurationEffectSatisfied(effect, config),
+    scope: configurationEffectScope(effect, config),
+  }
+}
+
+async function applyConfigurationEffect(effect: SkillCatalogConfigurationEffect) {
+  if (effect.kind === "none") return
+  await patchGlobal((next) => {
+    next.skills = next.skills || {}
+    if (effect.kind === "market_install" || effect.kind === "git_install") {
+      next.skills.paths = dedupe([...(next.skills.paths ?? []), effect.target])
+    }
+    if (effect.policy) applyPolicyToConfig(next, effect.names, effect.policy)
+  })
+  await refreshDiscoveryState()
+}
+
+async function validatePublishedReplacement(entry: SkillReplacementPublication.Entry) {
+  for (const target of entry.targets) {
+    const definitions = await validateSkillDirectory(target.target)
+    if (entry.configuration.kind === "git_install") {
+      const { source, names } = entry.configuration
+      if (
+        managedGitTarget(source) !== target.target ||
+        entry.configuration.target !== target.target ||
+        !isDeepStrictEqual(
+          definitions.map((definition) => definition.name),
+          names,
+        )
+      ) {
+        throw new Error("Published Git Skill identities differ from the prepared repository")
+      }
+      await verifyGitRemote(target.target, source)
+      continue
+    }
+    if (definitions.length !== 1 || definitions[0]!.name !== target.name) {
+      throw new Error(`Skill replacement target identity changed: ${target.name}`)
+    }
+  }
+}
+
+export async function convergeSkillReplacement(entry: SkillReplacementPublication.Entry): Promise<"forward" | "backward"> {
+  assertReplacementEntryPaths(entry)
+  const states = await Promise.all(
+    entry.targets.map(async (target) => ({
+      target: await skillTreeState(target.target),
+      staging: await skillTreeState(target.staging),
+      backup: await skillTreeState(target.backup),
+    })),
+  )
+  const allAfter = states.every((state, index) => stateHasDigest(state.target, entry.targets[index]!.afterDigest))
+  if (entry.published && !allAfter) {
+    throw new Error(`Published Skill replacement ${entry.operationID} no longer has its complete target set`)
+  }
+  if (allAfter) {
+    await validatePublishedReplacement(entry)
+    if (!entry.published) {
+      await SkillReplacementPublication.markPublished(entry.operationID, entry.targets.length)
+      await replacementCut("catalog-published")
+    }
+    let configuration = await readConfigurationEffect(entry.configuration)
+    let disposition: "applied" | "superseded" | "unknown_preserved" = "applied"
+    if (entry.configuredRevision) {
+      // The original phase proves its past effect. A later operator edit is
+      // current configuration, never permission to reapply the old request.
+      if (!configuration.satisfied) disposition = "superseded"
+    } else {
+      if (!configuration.satisfied) {
+        const originalScopeKnown = entry.configurationBefore !== undefined
+        const unchanged = originalScopeKnown
+          ? isDeepStrictEqual(configuration.scope, entry.configurationBefore)
+          : configuration.revision === entry.globalConfigBeforeRevision
+        if (unchanged) {
+          await applyConfigurationEffect(entry.configuration)
+          configuration = await readConfigurationEffect(entry.configuration)
+        } else {
+          disposition = originalScopeKnown ? "superseded" : "unknown_preserved"
+        }
+      }
+      if (disposition === "applied" && !configuration.satisfied) {
+        throw new Error(`Skill replacement ${entry.operationID} configuration effect did not commit`)
+      }
+      if (disposition === "applied") {
+        await SkillReplacementPublication.markConfigured(entry.operationID, configuration.revision)
+        await replacementCut("configuration-published")
+      }
+    }
+    for (const [index, target] of entry.targets.entries()) {
+      const staging = await skillTreeState(target.staging)
+      if (!stateHasDigest(staging, null) && !stateHasDigest(staging, target.afterDigest)) {
+        throw new Error(`Skill replacement ${entry.operationID} staging content changed`)
+      }
+      if (staging.kind === "directory") await rm(target.staging, { recursive: true, force: false })
+      const backup = await skillTreeState(target.backup)
+      if (!stateHasDigest(backup, null) && !stateHasDigest(backup, target.beforeDigest)) {
+        throw new Error(`Skill replacement ${entry.operationID} backup content changed at target ${index}`)
+      }
+      if (backup.kind === "directory") await rm(target.backup, { recursive: true, force: false })
+    }
+    await SkillReplacementPublication.settle(entry.operationID, "committed", disposition)
+    await refreshDiscoveryState()
+    return "forward"
+  }
+
+  for (let index = entry.targets.length - 1; index >= 0; index--) {
+    const target = entry.targets[index]!
+    const currentTarget = await skillTreeState(target.target)
+    const currentBackup = await skillTreeState(target.backup)
+    if (target.beforeDigest === null) {
+      if (!stateHasDigest(currentBackup, null)) {
+        throw new Error(`New Skill replacement ${entry.operationID} unexpectedly owns a backup`)
+      }
+      if (stateHasDigest(currentTarget, target.afterDigest)) {
+        await rm(target.target, { recursive: true, force: false })
+      } else if (!stateHasDigest(currentTarget, null)) {
+        throw new Error(`New Skill replacement ${entry.operationID} target content changed`)
+      }
+    } else if (stateHasDigest(currentTarget, target.beforeDigest) && stateHasDigest(currentBackup, null)) {
+      // This target had not moved yet, or was already restored by an earlier recovery.
+    } else if (
+      (stateHasDigest(currentTarget, null) || stateHasDigest(currentTarget, target.afterDigest)) &&
+      stateHasDigest(currentBackup, target.beforeDigest)
+    ) {
+      if (currentTarget.kind === "directory") await rm(target.target, { recursive: true, force: false })
+      await rename(target.backup, target.target)
+    } else {
+      throw new Error(`Skill replacement ${entry.operationID} cannot prove rollback ownership for ${target.target}`)
+    }
+    const staging = await skillTreeState(target.staging)
+    if (stateHasDigest(staging, target.afterDigest)) {
+      await rm(target.staging, { recursive: true, force: false })
+    } else if (!stateHasDigest(staging, null)) {
+      throw new Error(`Skill replacement ${entry.operationID} staging content changed`)
+    }
+  }
+  await SkillReplacementPublication.settle(entry.operationID, "rolled_back")
+  await refreshDiscoveryState()
+  return "backward"
+}

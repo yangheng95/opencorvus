@@ -4,7 +4,7 @@ import { assertSessionNotDeleted, sessionNotDeletedSql } from "@/session/retenti
 import { sessionAncestorIDsSql } from "@/session/tree-sql"
 import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
-import { resolveTaskProcessExecution } from "./task-execution-capsule-binding"
+import { resolveTaskProcessExecution } from "./task-process-execution"
 
 function readSessionRow(sessionID: string) {
   return Database.use((db) =>

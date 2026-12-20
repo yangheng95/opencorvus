@@ -396,13 +396,14 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
       subscribeExternalWake: () => () => closed.push("external"),
     }, { signal: abort.signal, types: ["text_delta"] })
     const first = stream.next()
-    for (const delta of ["a", "b"]) {
+    // Unsent deltas for one part coalesce. Keep a second part queued at abort.
+    for (const [partID, delta] of [["prt_first", "a"], ["prt_queued", "b"]] as const) {
       publish({
         version: 1, type: "text_delta", sessionID: "ses_stream", messageID: "msg_live",
-        partID: "prt_live", delta, value: delta, timestamp: Date.now(),
+        partID, delta, value: delta, timestamp: Date.now(),
       })
     }
-    expect(await first).toMatchObject({ done: false, value: { type: "text_delta", delta: "a" } })
+    expect(await first).toMatchObject({ done: false, value: { type: "text_delta", partID: "prt_first", delta: "a" } })
     abort.abort()
     expect(closed.sort()).toEqual(["external", "live", "wake"])
     expect(await stream.next()).toEqual({ done: true, value: undefined })

@@ -1,3 +1,4 @@
+import { withCatalogProjection } from "./publication-owner"
 import z from "zod"
 import path from "path"
 import { createHash } from "node:crypto"
@@ -857,11 +858,6 @@ export namespace Skill {
     }
   }
 
-  async function withPublicationProjection<T>(project: (revision: string) => Promise<T>) {
-    const { SkillManager } = await import("./manager")
-    return SkillManager.withCatalogProjection(project)
-  }
-
   // The instance initializer must load the same inputs that admitted this read.
   const catalogInput = Context.create<{ revision: string; sources: ReturnType<typeof catalogSources> }>("skill-catalog-input")
 
@@ -880,7 +876,7 @@ export namespace Skill {
   )
 
   export async function withCatalogState<T>(read: (catalog: Awaited<ReturnType<typeof state>>) => T) {
-    return withPublicationProjection(async (revision) => {
+    return withCatalogProjection(async (revision) => {
       const { config, discovery } = await SkillReadDiagnostics.phase("skill.config", () => Config.state())
       const sources = catalogSources(config, discovery)
       const current = await state.peek(Instance.directory)
@@ -908,13 +904,13 @@ export namespace Skill {
   /** Resolve a candidate with the same discovery rules, without publishing it
    * into the current runtime catalog or retaining another configuration state. */
   export async function snapshotForConfig(config: Config.Info) {
-    return withPublicationProjection(() =>
+    return withCatalogProjection(() =>
       loadCatalogState(catalogSources(config), { directory: Instance.directory, worktree: Instance.worktree }),
     )
   }
 
   export async function globalSummaries(): Promise<{ skills: Summary[]; issues: Warning[] }> {
-    return withPublicationProjection(async () => {
+    return withCatalogProjection(async () => {
       const snapshot = await loadCatalogState(
         catalogSources(await SkillReadDiagnostics.phase("skill.config", () => Config.getGlobal())),
       )

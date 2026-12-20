@@ -8,13 +8,16 @@ import {
   type ProcessTerminalReceipt,
 } from "@opencorvus-ai/util/process"
 import { nodeProcessByteSink, nodeProcessByteSource, spawnNodeProcess } from "@opencorvus-ai/util/process-node"
-import type { ProcessSupervisor as ProcessSupervisorContract } from "@/shell/process-supervisor"
+import type { Handle, CommandSpawnOptions } from "@/shell/process-supervisor/contracts"
+import { combineFailures } from "@/shell/process-supervisor/errors"
+import { disposeAndWaitForExit } from "@/shell/process-supervisor/settlement"
+import { spawnHostCommand } from "@/shell/process-supervisor/spawn"
 import { PhysicalOperationScope } from "./physical-operation-scope"
 
 function terminalReceipt(
   occurrenceID: string,
   pid: number,
-  handle: Pick<ProcessSupervisorContract.Handle, "terminalFact" | "exited">,
+  handle: Pick<Handle, "terminalFact" | "exited">,
 ): Promise<ProcessTerminalReceipt> {
   // ProcessFacade starts a bounded output-drain grace period at terminal.
   // Keep descendants under the command deadline until their own settlement.
@@ -32,7 +35,7 @@ type SupervisedTaskIdentity = Readonly<{ taskID: string; cwd: string }>
 
 function supervisedProcessFacade(input: {
   owner: string
-  task?: SupervisedTaskIdentity
+  task?: (command: Omit<CommandSpawnOptions, "cwd">) => Promise<Handle>
   terminateChildrenOnRootExit: boolean
 }): ProcessFacade {
   const spawner: ProcessSpawner = async (request): Promise<ProcessSpawnedHandle> => {
@@ -54,14 +57,6 @@ function supervisedProcessFacade(input: {
       if (physical) throw new Error("Invocation-owned Host work cannot detach from physical settlement")
       return spawnNodeProcess(request)
     }
-    // Plugin initialization participates in Config/Provider discovery. Loading
-    // the concrete supervisor at module evaluation would create an application
-    // cycle through that discovery graph. The injected capability stays an
-    // abstraction until the first physical spawn, where the host adapter is
-    // actually needed.
-    const { ProcessSupervisor } = (await import("@/shell/process-supervisor")) as {
-      ProcessSupervisor: typeof ProcessSupervisorContract
-    }
     request.controlSignal.throwIfAborted()
     const command = {
       executable: request.command.executable,
@@ -74,14 +69,14 @@ function supervisedProcessFacade(input: {
       terminateChildrenOnRootExit: request.terminateChildrenOnRootExit ?? input.terminateChildrenOnRootExit,
     }
     const handle = input.task
-      ? await ProcessSupervisor.spawnTaskCommand(input.task, command)
-      : await ProcessSupervisor.spawnHostCommand({ ...command, cwd: request.cwd })
-    physical?.own(handle.settled, () => ProcessSupervisor.disposeAndWaitForExit(handle, "Host RPC process"))
+      ? await input.task(command)
+      : await spawnHostCommand({ ...command, cwd: request.cwd })
+    physical?.own(handle.settled, () => disposeAndWaitForExit(handle, "Host RPC process"))
     const terminal = terminalReceipt(request.occurrenceID, handle.pid, handle)
     const outputSettled = handle.outputSettled
     const settled = Promise.allSettled([terminal, outputSettled, handle.settled]).then((outcomes) => {
       const failures = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []))
-      if (failures.length) throw ProcessSupervisor.combineFailures("Process facade settlement failed", failures)
+      if (failures.length) throw combineFailures("Process facade settlement failed", failures)
       const receipt = outcomes[0]
       if (receipt.status !== "fulfilled") throw receipt.reason
       return receipt.value
@@ -122,11 +117,11 @@ function supervisedProcessFacade(input: {
       outputSettled,
       settled,
       async terminate(reason = "terminated") {
-        await ProcessSupervisor.disposeAndWaitForExit(handle, "Process facade termination")
+        await disposeAndWaitForExit(handle, "Process facade termination")
         return { ...(await settled), reason }
       },
       async dispose() {
-        await ProcessSupervisor.disposeAndWaitForExit(handle, "Process facade disposal")
+        await disposeAndWaitForExit(handle, "Process facade disposal")
         return await settled
       },
       unref: () => handle.unref(),
@@ -140,5 +135,13 @@ export function supervisedHostProcessFacade(owner: string, terminateChildrenOnRo
 }
 
 export function supervisedTaskProcessFacade(identity: SupervisedTaskIdentity, owner: string): ProcessFacade {
-  return supervisedProcessFacade({ owner, task: identity, terminateChildrenOnRootExit: false })
+  return supervisedProcessFacade({
+    owner,
+    terminateChildrenOnRootExit: false,
+    async task(command) {
+      const { spawnTaskCommand } = await import("@/shell/process-supervisor/task-spawn")
+      command.signal?.throwIfAborted()
+      return spawnTaskCommand(identity, command)
+    },
+  })
 }

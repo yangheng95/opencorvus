@@ -19,10 +19,10 @@ import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
-import { GlobalUserMemory } from "./global-user-memory"
+import * as GlobalUserMemory from "./global-user-memory-facts"
 import { MemoryRolloutSummaryTable, WelcomeSuggestionCacheTable } from "./memory.sql"
 import { ProjectMemory } from "./project-memory"
-import { SessionRolloutMemory } from "./rollout-summary"
+import * as SessionRolloutMemory from "./rollout-summary-facts"
 import { sanitizeMemoryText } from "./sanitize-text"
 
 const log = Log.create({ service: "memory.welcome-suggestions" })

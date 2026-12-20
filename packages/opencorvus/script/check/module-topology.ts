@@ -8,7 +8,6 @@ import ts from "typescript"
 
 const repositoryRoot = path.resolve(import.meta.dir, "..", "..", "..", "..")
 const sourcePrefix = "packages/opencorvus/src/"
-const retainedComponentBudgets = [] as const
 const cleanImportEntrypoints = [
   "packages/opencorvus/src/project/implicit-project.ts",
   "packages/opencorvus/src/browser-use/extension.ts",
@@ -148,7 +147,7 @@ function productionModulesFromListing(listed: string): string[] {
     .split(/\r?\n/)
     .filter(
       (file) =>
-        (file.endsWith(".ts") || file.endsWith(".tsx")) && !file.endsWith(".d.ts") && !file.includes("/skill/builtin/"),
+        /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file) && !/\.d\.[cm]?ts$/.test(file) && !file.includes("/skill/builtin/"),
     )
     .sort()
 }
@@ -318,8 +317,12 @@ function resolveProductionModule(from: string, specifier: string, modules: Reado
   const bases = [unresolved]
   if (/\.(?:c|m)?jsx?$/.test(unresolved)) bases.push(unresolved.replace(/\.(?:c|m)?jsx?$/, ""))
   for (const base of bases) {
-    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) {
-      if (modules.has(candidate)) return candidate
+    if (modules.has(base)) return base
+    for (const stem of [base, base + "/index"]) {
+      for (const extension of [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"]) {
+        const candidate = stem + extension
+        if (modules.has(candidate)) return candidate
+      }
     }
   }
   return undefined
@@ -364,54 +367,61 @@ async function checkForbiddenDependencies(
   return failures
 }
 
-async function runtimeGraph(
+export async function runtimeGraph(
   snapshotRoot: string,
   files: readonly string[],
-): Promise<{ graph: Graph; withLazyImports: Graph; edgeCount: number }> {
+): Promise<{ graph: Graph; literalImports: Graph; withLazyImports: Graph; edgeCount: number }> {
   const modules = new Set(files)
   const graph = new Map<string, Set<string>>(files.map((file) => [file, new Set()]))
+  const literalImports = new Map<string, Set<string>>()
   const withLazyImports = new Map<string, Set<string>>()
   for (const file of files) {
     const source = await readFile(path.join(snapshotRoot, file), "utf8")
-    const sourceFile = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    )
+    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
     for (const statement of sourceFile.statements) {
       const specifier = runtimeModuleSpecifier(statement)
       if (!specifier) continue
       const target = resolveProductionModule(file, specifier, modules)
       if (target) graph.get(file)!.add(target)
     }
-    const allTargets = new Set(graph.get(file))
+    const dynamic = new Set<string>()
     function visit(node: ts.Node) {
       if (
         ts.isCallExpression(node) &&
         (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
           (ts.isIdentifier(node.expression) && node.expression.text === "require"))
       ) {
-        const argument = node.arguments[0]
+        let argument = node.arguments[0]
+        while (
+          argument &&
+          (ts.isAsExpression(argument) ||
+            ts.isTypeAssertionExpression(argument) ||
+            ts.isParenthesizedExpression(argument) ||
+            ts.isNonNullExpression(argument) ||
+            ts.isSatisfiesExpression(argument))
+        ) {
+          argument = argument.expression
+        }
         if (argument && ts.isStringLiteralLike(argument)) {
           const target = resolveProductionModule(file, argument.text, modules)
-          if (target) allTargets.add(target)
+          if (target) dynamic.add(target)
         }
       }
       ts.forEachChild(node, visit)
     }
     visit(sourceFile)
-    withLazyImports.set(file, allTargets)
+    literalImports.set(file, dynamic)
+    withLazyImports.set(file, new Set([...graph.get(file)!, ...dynamic]))
   }
   return {
     graph,
+    literalImports,
     withLazyImports,
     edgeCount: [...graph.values()].reduce((total, targets) => total + targets.size, 0),
   }
 }
 
-function stronglyConnectedComponents(graph: Graph): string[][] {
+export function stronglyConnectedComponents(graph: Graph): string[][] {
   let nextIndex = 0
   const indices = new Map<string, number>()
   const lowLinks = new Map<string, number>()
@@ -450,6 +460,26 @@ function stronglyConnectedComponents(graph: Graph): string[][] {
     if (!indices.has(node)) visit(node)
   }
   return components
+}
+
+export function cyclicComponents(graph: Graph): string[][] {
+  return stronglyConnectedComponents(graph)
+    .filter((component) => component.length > 1 || graph.get(component[0]!)?.has(component[0]!))
+    .sort((a, b) => b.length - a.length)
+}
+
+export function literalCycleMetrics(components: readonly string[][]) {
+  const counts = new Map<string, number>()
+  let largest = 0
+  for (const component of components) {
+    largest = Math.max(largest, component.length)
+    for (const file of component) {
+      const [subsystem] = file.slice(sourcePrefix.length).split("/")
+      counts.set(subsystem, (counts.get(subsystem) ?? 0) + 1)
+    }
+  }
+  const top = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 10)
+  return { count: components.length, largest, top }
 }
 
 function componentDiagnostic(component: readonly string[], graph: Graph): string {
@@ -504,8 +534,8 @@ async function checkCleanImports(snapshotRoot: string): Promise<string[]> {
 export function cleanImportFailureDetail(input: {
   stderr: string
   exitCode: number | null
-  signalCode: NodeJS.Signals | null
-  exitedDueToTimeout: boolean
+  signalCode: string | null | undefined
+  exitedDueToTimeout: boolean | undefined
 }): string {
   if (input.stderr) return input.stderr
   if (input.exitedDueToTimeout) {
@@ -515,12 +545,16 @@ export function cleanImportFailureDetail(input: {
   return `exit ${input.exitCode}`
 }
 
+export async function workingTreeModules() {
+  const entries = await readdir(path.join(repositoryRoot, sourcePrefix), { recursive: true, encoding: "utf8" })
+  const listing = entries.map(entry => sourcePrefix + entry.split(path.sep).join("/")).join("\n")
+  return productionModulesFromListing(listing)
+}
+
 async function main() {
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--working-tree") {
-    const entries = await readdir(path.join(repositoryRoot, sourcePrefix), { recursive: true, encoding: "utf8" })
-    const listing = entries.map(entry => sourcePrefix + entry.split(path.sep).join("/")).join("\n")
-    return checkSnapshot({ root: repositoryRoot, label: "working-tree", productionModules: productionModulesFromListing(listing) })
+    return checkSnapshot({ root: repositoryRoot, label: "working-tree", productionModules: await workingTreeModules() })
   }
   const snapshot = await materializeSnapshot(snapshotRequest(args))
   try {
@@ -532,65 +566,45 @@ async function main() {
 
 async function checkSnapshot(snapshot: MaterializedSnapshot) {
   const files = snapshot.productionModules
-  const { graph, withLazyImports, edgeCount } = await runtimeGraph(snapshot.root, files)
-  const allComponents = stronglyConnectedComponents(graph)
-  const multiModuleComponents = allComponents
-    .filter((component) => component.length > 1)
-    .sort((a, b) => b.length - a.length)
-  const selfReferences = allComponents
-    .filter((component) => component.length === 1 && graph.get(component[0]!)?.has(component[0]!))
-    .map((component) => component[0]!)
-    .sort()
+  const { graph, literalImports, withLazyImports, edgeCount } = await runtimeGraph(snapshot.root, files)
+  const staticCycles = cyclicComponents(graph)
   const failures: string[] = []
 
   // The deferred project router and its document provider must never pull
   // the server back in, even through intermediate lazy modules.
   const server = sourcePrefix + "server/server.ts"
-  const lazyComponents = stronglyConnectedComponents(withLazyImports).filter(
-    (component) => component.length > 1 || withLazyImports.get(component[0]!)?.has(component[0]!),
+  const lazyComponents = cyclicComponents(withLazyImports)
+  const metrics = literalCycleMetrics(lazyComponents)
+  const dynamicOnly = literalCycleMetrics(cyclicComponents(literalImports))
+  const combinedEdges = [...withLazyImports.values()].reduce((total, targets) => total + targets.size, 0)
+  console.log(
+    `module-topology (${snapshot.label}) full runtime graph including literal dynamic imports — ` +
+    `${combinedEdges} edges, cyclic SCC count ${metrics.count}, largest SCC ${metrics.largest} modules, ` +
+    `top participating subsystems ${metrics.top.map(([name, count]) => name + "=" + count).join(", ") || "none"}` +
+    ` (dynamic-only graph: ${dynamicOnly.count} cyclic components, largest ${dynamicOnly.largest})`,
   )
   const serverCycles = lazyComponents.filter((component) => component.includes(server))
   for (const component of serverCycles) {
     failures.push("server import cycle including literal imports\n" + componentDiagnostic(component, withLazyImports))
   }
 
-  const componentSizes = multiModuleComponents.map((component) => component.length)
-  for (const component of multiModuleComponents) {
-    const budget = retainedComponentBudgets.find((candidate) =>
-      component.every((member) => candidate.members.has(member)),
-    )
-    if (!budget) {
-      failures.push(
-        `multi-module component contains an unknown or cross-boundary cycle (${component.length} modules)`,
-      )
-      continue
-    }
-    if (component.length > budget.maximumSize) {
-      failures.push(
-        `${budget.name} component exceeds its retained ceiling ${budget.maximumSize}: received ${component.length}`,
-      )
-    }
-  }
-  if (selfReferences.length > 0) {
-    failures.push(`self-references: ${selfReferences.join(", ")}`)
+  for (const component of staticCycles) {
+    failures.push("static import cycle\n" + componentDiagnostic(component, graph))
   }
   failures.push(...(await checkForbiddenDependencies(snapshot.root, files)))
   failures.push(...(await checkCleanImports(snapshot.root)))
 
   if (failures.length > 0) {
     for (const failure of failures) console.error(`module-topology: ${failure}`)
-    for (const component of multiModuleComponents) console.error(componentDiagnostic(component, graph))
-    for (const selfReference of selfReferences) console.error(`  self-reference: ${selfReference}`)
     console.error(`module-topology FAILED (${failures.length} problem${failures.length === 1 ? "" : "s"})`)
     process.exitCode = 1
     return
   }
 
   console.log(
-    `module-topology ok (${snapshot.label}) — ${files.length} modules, ${edgeCount} runtime edges, retained SCC sizes ${[
-      ...componentSizes,
-      ...selfReferences.map(() => 1),
-    ].join(", ") || "none"}; server cycles including literal imports ${serverCycles.length}; ${cleanImportEntrypoints.length} clean imports passed`,
+    `module-topology ok (${snapshot.label}) — ${files.length} modules, ${edgeCount} static edges, ` +
+    `static cycles ${staticCycles.length}; server cycles including literal imports ${serverCycles.length}; ` +
+    `${cleanImportEntrypoints.length} clean imports passed`,
   )
 }
 

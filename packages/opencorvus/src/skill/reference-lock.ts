@@ -1,3 +1,4 @@
+import { withCatalogMutationOwner } from "./publication-owner"
 import { Lock, withKeyedLock } from "@/util/lock"
 import { Context } from "@/util/context"
 import { Filesystem } from "@/util/filesystem"
@@ -21,24 +22,19 @@ export function runOutsideSkillCatalogReferences<T>(run: () => T): T {
   return skillCatalogMutationContext.without(() => skillCatalogReadContext.without(run))
 }
 
-// Recovery under the durable catalog owner may itself write Config. Acquire
-// that owner before either reference lock so recovery and ordinary writers
-// use the same order, including when a reader discovers an unfinished journal.
-async function withCatalogOwner<T>(run: () => Promise<T>): Promise<T> {
-  const { SkillManager } = await import("./manager")
-  return SkillManager.withCatalogMutationOwner(run)
-}
-
 export function withSkillSourceMutation<T>(source: string, run: () => Promise<T>): Promise<T> {
   return withKeyedLock(skillSourceLocks, normalizeSkillSourceKey(source), run)
 }
 
+// Recovery under the durable catalog owner may itself write Config. Acquire
+// that owner before either reference lock so recovery and ordinary writers
+// use the same order, including when a reader discovers an unfinished journal.
 export function withSkillCatalogMutation<T>(run: () => Promise<T>): Promise<T> {
   if (skillCatalogMutationContext.tryUse()) return run()
   if (skillCatalogReadContext.tryUse()) {
     throw new Error("Cannot mutate the Skill catalog while holding a catalog reference read.")
   }
-  return withCatalogOwner(async () => {
+  return withCatalogMutationOwner(async () => {
     using _lock = await Lock.write(SKILL_CATALOG_REFERENCE_LOCK)
     return await skillCatalogMutationContext.provide(true, run)
   })
@@ -46,7 +42,7 @@ export function withSkillCatalogMutation<T>(run: () => Promise<T>): Promise<T> {
 
 export function withSkillCatalogReferenceRead<T>(run: () => Promise<T>): Promise<T> {
   if (skillCatalogMutationContext.tryUse() || skillCatalogReadContext.tryUse()) return run()
-  return withCatalogOwner(async () => {
+  return withCatalogMutationOwner(async () => {
     using _lock = await Lock.read(SKILL_CATALOG_REFERENCE_LOCK)
     return await skillCatalogReadContext.provide(true, run)
   })

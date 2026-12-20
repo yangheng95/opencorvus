@@ -1,25 +1,12 @@
 import { createHash } from "node:crypto"
 import type { Tool as AITool } from "ai"
-import z from "zod"
 import type { AgentDispatchAdapterID } from "./dispatch-adapter-contract"
-
-const StageToolMaterializerInput = z.record(z.string(), z.json())
-
-export const StageToolMaterializerBindingSchema = z
-  .object({
-    id: z.enum([
-      "requirements.register-decision",
-      "build.merge-back",
-      "integrity.run-command",
-      "visual-qa.problem-dom-region",
-      "frontend-design.capture-visual-evidence",
-    ]),
-    revision: z.literal(1),
-    input: StageToolMaterializerInput,
-    inputSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  })
-  .strict()
-export type StageToolMaterializerBinding = z.infer<typeof StageToolMaterializerBindingSchema>
+import {
+  StageToolMaterializerInput,
+  StageToolMaterializerBindingSchema,
+  type StageToolMaterializerBinding,
+} from "./stage-tool-materializer-binding"
+export { StageToolMaterializerBindingSchema, type StageToolMaterializerBinding } from "./stage-tool-materializer-binding"
 type StageToolMaterializerBindingInput = {
   id: StageToolMaterializerBinding["id"]
   input: Record<string, unknown>

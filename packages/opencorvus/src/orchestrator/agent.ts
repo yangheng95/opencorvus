@@ -50,7 +50,6 @@ import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
-import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -60,7 +59,7 @@ import { HostAgentRegistry } from "@/agent/host-agent-registry"
 import { appendSchedulerProjectSourceBoundary } from "@/prompt/scoped-project-source-boundary"
 import { recordToolExecuteErrorsForFinalMessage } from "@/agent/runner"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "@/runtime/run-error"
-import { Session } from "@/session"
+import type { Session } from "@/session"
 import { SessionContext } from "@/session/context"
 import { SessionPrompt } from "@/session/prompt"
 import { defer } from "@/util/defer"
@@ -68,17 +67,15 @@ import { SessionRuntimeContractBusyError, SessionRuntimeContractStore, type Sess
 import { SessionPromptLoopFinishedError, SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { publishSessionStatus, publishSettledSessionTerminalStatus } from "@/session/status-publication"
-import { Message } from "@/session/message"
+import type { Message } from "@/session/message"
 import { SessionEventLog } from "@/session/event-log"
 import { MessageStore } from "@/session/message-store"
 import { createAcceptanceEpochCheckpoint } from "@/mission/acceptance-checkpoint"
 import { currentTaskAcceptanceRepair } from "@/mission/acceptance-ledger"
 import { renderAcceptanceRepairEvidenceGuidance } from "@/mission/acceptance-gap"
-import { Bus } from "@/bus"
 import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import { Identifier } from "@/id/id"
-import { Log } from "@/util/log"
 import { cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -89,11 +86,6 @@ import { renderUserRequestSection } from "@/intent/request-prompt"
 import { requireTask, type TaskRow } from "@/engine/store"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { MessageTable, PartTable } from "@/session/session.sql"
-import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
-import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
-import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
-import { settleIdleTaskInTransaction } from "@/engine/task-idle-settlement"
-import { taskRootIngressSourceKind, type TaskRootIngressSourceKind } from "@/engine/task-root-ingress-source"
 import {
   describeProcessRecoveryFact,
   describeTask,
@@ -114,65 +106,22 @@ import { isDeepStrictEqual } from "node:util"
 import { createHash } from "node:crypto"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { missionAcceptanceRepairForEvent, type OrchestratorEvent } from "@/engine/orchestrator-event"
-import type { OrchestratorTaskErrorEnvelope } from "./error-envelope"
 import { assertTaskRootSessionLineage, taskOrchestratorSession } from "./task-session"
 import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
-
-const log = Log.create({ service: "orchestrator" })
-
-/** Name carried by `TaskRootIngressIntegrityError` envelopes. Compared as a
- * string so this module keeps no engine-internal import. */
-const TASK_ROOT_INTEGRITY_ERROR_NAME = "TaskRootIngressIntegrityError"
+import {
+  log,
+  serializeOrchestratorTaskError,
+  recordOrchestratorSessionHardError,
+  recordOrchestratorSessionErrorEnvelope,
+  settleOrchestratorStartupFailure,
+  settleOrchestratorExecutionFailure,
+} from "./invocation-failure"
 
 export const OrchestratorControlIdentityConflictError = NamedError.create(
   "OrchestratorControlIdentityConflictError",
   z.object({ message: z.string().min(1), wakeID: z.string().min(1) }),
 )
-// The scheduler step budget lives on HostAgentRegistry's orchestrator record;
-// SessionLoop consumes that exact host runtime through the composed native surface.
-
-function serializeOrchestratorTaskError(error: unknown): {
-  envelope: OrchestratorTaskErrorEnvelope
-  message: string
-  taskError: string
-} {
-  const envelope = error instanceof AgentRunError ? hardErrorEnvelope(error) : orchestratorErrorEnvelope(error)
-  const message = envelope.message
-  return {
-    envelope,
-    message,
-    // Human- and model-readable only. The JSON envelope that used to be
-    // appended here had no reader anywhere in the repository, so it only ever
-    // added noise to a visible error string.
-    taskError: `Orchestrator error: ${message}`,
-  }
-}
-
-function orchestratorErrorEnvelope(error: unknown): OrchestratorTaskErrorEnvelope {
-  const candidate = error as { name?: unknown; message?: unknown; data?: unknown; constructor?: { name?: string } }
-  const data = candidate && typeof candidate === "object" ? candidate.data : undefined
-  const dataMessage =
-    data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string"
-      ? (data as { message: string }).message
-      : undefined
-  const message = dataMessage ?? (typeof candidate?.message === "string" ? candidate.message : String(error))
-  const errorName =
-    typeof candidate?.name === "string" && candidate.name.length > 0
-      ? candidate.name
-      : error instanceof Error && error.constructor.name
-        ? error.constructor.name
-        : "UnknownError"
-  return {
-    errorName,
-    message,
-    ...(error instanceof NamedError ? { data: (error as NamedError & { data: unknown }).data } : {}),
-  }
-}
-
-function hardErrorEnvelope(error: AgentRunError): OrchestratorTaskErrorEnvelope {
-  return error.cause === undefined ? orchestratorErrorEnvelope(error) : orchestratorErrorEnvelope(error.cause)
-}
 
 export function recordOrchestratorTurnTraceForSession(
   session: Session.Info,
@@ -198,159 +147,6 @@ export function recordOrchestratorTurnTraceBestEffort(
       error: error instanceof Error ? error.message : String(error),
     })
   }
-}
-
-async function recordOrchestratorSessionHardError(input: { taskID: string; sessionID: string; error: AgentRunError }) {
-  return recordOrchestratorSessionErrorEnvelope({
-    taskID: input.taskID,
-    sessionID: input.sessionID,
-    envelope: hardErrorEnvelope(input.error),
-    summaryPrefix: "Orchestrator session hard error",
-  })
-}
-
-async function recordOrchestratorSessionErrorEnvelope(input: {
-  taskID: string
-  sessionID: string
-  envelope: OrchestratorTaskErrorEnvelope
-  summaryPrefix: string
-}): Promise<void> {
-  const now = Date.now()
-  const reason = `${input.envelope.errorName}: ${input.envelope.message}`
-  const { recordOrchestratorStreamError } = await import("@/engine/persist")
-  recordOrchestratorStreamError({
-    taskID: input.taskID,
-    reason,
-    errorName: input.envelope.errorName,
-    sessionID: input.sessionID,
-    now,
-  })
-}
-
-function exhaustFailedIngressIfPresent(input: {
-  taskID: string
-  wakeID?: string
-  reason: string
-  errorName: string
-  sessionID?: string
-  now: number
-}): void {
-  if (!input.wakeID) return
-  Database.immediateTransaction((db) => {
-    const ingress = db
-      .select({ id: EngineTaskRootIngressTable.id, executionEpoch: EngineTaskRootIngressTable.execution_epoch })
-      .from(EngineTaskRootIngressTable)
-      .where(eq(EngineTaskRootIngressTable.id, input.wakeID!))
-      .get()
-    if (!ingress) return
-    const gateID = Identifier.deterministic("artifact", `task-control-operator-gate-v2\0${ingress.id}\0exhausted\0runtime`)
-    recordTaskInfrastructureErrorInTransaction(db, {
-      id: gateID,
-      taskID: input.taskID,
-      component: "orchestrator-runtime",
-      operation: "surface-operator-gated-ingress",
-      reason: input.reason,
-      errorName: input.errorName,
-      sessionID: input.sessionID,
-      context: { ingressID: ingress.id, state: "exhausted", gateReason: "runtime_error" },
-      now: input.now,
-    })
-    const disposition = recordTaskRootIngressDispositionInTransaction(db, {
-      taskID: input.taskID,
-      ingressID: ingress.id,
-      executionEpoch: ingress.executionEpoch,
-      disposition: "exhausted",
-      evidenceIDs: [gateID],
-      now: input.now,
-    })
-    if (disposition.created) {
-      settleIdleTaskInTransaction(db, {
-        taskID: input.taskID,
-        ingressID: ingress.id,
-        dispositionID: disposition.id,
-        now: input.now,
-      })
-    }
-  })
-}
-
-async function settleOrchestratorStartupFailure(input: {
-  taskID: string
-  wakeID?: string
-  session?: Session.Info
-  envelope: OrchestratorTaskErrorEnvelope
-  taskError: string
-}): Promise<void> {
-  const now = Date.now()
-  const reason = `${input.envelope.errorName}: ${input.envelope.message}`
-  recordTaskInfrastructureError({
-    taskID: input.taskID,
-    component: "orchestrator-runtime",
-    operation: "prepare-first-message",
-    reason,
-    errorName: input.envelope.errorName,
-    sessionID: input.session?.id,
-    now,
-  })
-  if (input.envelope.errorName === TASK_ROOT_INTEGRITY_ERROR_NAME) {
-    log.error("Task-root integrity fault ended Orchestrator startup; the Task stays open", {
-      taskID: input.taskID,
-      sessionID: input.session?.id,
-      reason,
-    })
-    return
-  }
-  exhaustFailedIngressIfPresent({
-    taskID: input.taskID,
-    wakeID: input.wakeID,
-    reason,
-    errorName: input.envelope.errorName,
-    sessionID: input.session?.id,
-    now,
-  })
-}
-
-async function settleOrchestratorExecutionFailure(input: {
-  taskID: string
-  wakeID?: string
-  session?: Session.Info
-  inputMessageID?: string
-  envelope: OrchestratorTaskErrorEnvelope
-  taskError: string
-}): Promise<void> {
-  const now = Date.now()
-  const reason = `${input.envelope.errorName}: ${input.envelope.message}`
-  if (input.session) {
-    if (!input.inputMessageID) {
-      throw new Error(`Orchestrator execution failure for ${input.session.id} has no input message identity`)
-    }
-    await publishSettledSessionTerminalStatus({
-      session: input.session,
-      taskID: input.taskID,
-      inputMessageID: input.inputMessageID,
-      status: {
-        type: "terminal",
-        reason: "error",
-        error: reason,
-      },
-    })
-  }
-  if (input.envelope.errorName === TASK_ROOT_INTEGRITY_ERROR_NAME) {
-    log.error("Task-root integrity fault ended an Orchestrator Turn; the Task stays open", {
-      taskID: input.taskID,
-      sessionID: input.session?.id,
-      reason,
-    })
-    return
-  }
-  exhaustFailedIngressIfPresent({
-    taskID: input.taskID,
-    wakeID: input.wakeID,
-    reason,
-    errorName: input.envelope.errorName,
-    sessionID: input.session?.id,
-    now,
-  })
 }
 
 type TaskAttachmentInventoryRef = {

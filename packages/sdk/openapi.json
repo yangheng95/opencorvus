@@ -61171,6 +61171,7 @@
                             "enum": [
                               "verified_error_recovery",
                               "verifier_rejection_recovery",
+                              "unresolved_quality",
                               "repeat_execution",
                               "user_rewind",
                               "post_edit_correction",
@@ -72404,6 +72405,7 @@
                             "enum": [
                               "verified_error_recovery",
                               "verifier_rejection_recovery",
+                              "unresolved_quality",
                               "repeat_execution",
                               "user_rewind",
                               "post_edit_correction",
@@ -141993,6 +141995,9 @@
                           "type": "boolean"
                         },
                         "sessionID": {
+                          "type": "string"
+                        },
+                        "source": {
                           "type": "string"
                         },
                         "sourceType": {

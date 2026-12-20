@@ -125,7 +125,7 @@
   - **7 组隔离回归套件沙箱外全绿**：绑定调试版 `opencorvus-process-supervisor.exe` 运行 `bun test --isolate` 覆盖 `wave42-instance-habitguard-runtime`（12）、`session/habit-guard`（7）、`permission-continuation-recovery`（8）、`engine-git-fact-reconciliation`（3）、`worktree-readiness`（4）、`wave36-platform-infrastructure`（13）、`wave38-cli-execution-events-recovery`（20），合计 **67/67 通过、0 失败、275 断言**。
   - **诚实未覆盖说明**：Copilot 认证/流式请求验证基于受控本地流式响应，未执行需要外部真实凭据的线上联调。
 
-### Wave 44 验收记录（2026-12-21）
+### Wave 44 验收记录（2026-12-21，提交 `6bcba1a9d`）
 
 - **交付范围（88 文件：修改 83 个、新增 `packages/overlay/test/wave44-overlay-coherence.test.ts`、`packages/overlay/test/fixtures/draft-record.ts`、`packages/opencorvus/test/wave44-overlay-contracts.test.ts`、`packages/transport-protocol/test/wave44-work-ledger.test.ts` 4 个、删除 0 个 + 同步本方案）**：
   - **彻底删除违规 UI 文案断言测试（`R8AB-P2-13`）**：删除 `packages/overlay/test/habit-guard-presentation.test.ts:107-122` 钉死中英文产品文案的用例，保留 5 项纯非 UI 契约测试并切换至统一服务端/前端展示判别契约。
@@ -133,4 +133,14 @@
 - **主代理沙箱外独立复核与验证证据**：
   - **类型、双语、样式与构建全绿**：`packages/overlay typecheck`（0 诊断）、`check:i18n`（双语 5,362 键一致）、`check:css-tokens`（14,130 引用 / 285 全局 Token 0 环）、`check:renderer-surface`、Vite 生产构建、`packages/transport-protocol typecheck`、Overlay 内部模块图（720 模块 / 4,589 边 / **0 环**）全部通过。
   - **非 UI 契约回归全绿**：`packages/transport-protocol` **101/101**、`packages/overlay --conditions=browser` 11 套件 **135/135**（422 断言，含 `wave44-overlay-coherence` 18/18 与 `habit-guard-presentation` 5/5）、`packages/opencorvus --isolate` `wave44-overlay-contracts` **5/5**，合计 **241/241 通过、0 失败**。
-  - **诚实待接续说明**：`packages/sdk/openapi.json` 与生成客户端的 3 处增量模式同步（Wave 44 `/work-ledger/events` `source` 与 Wave 42 `/global/rsi/overview`、`/gateway/rsi/overview` `unresolved_quality`）待并行 Wave 43 完成后统一重新生成并通过 `api:routes-check`/`docs:check`；Overlay 变更页面的有头可见 Chromium 双语浅/深色实页视觉复核于 Wave 45 控制器拆解完成后一并全覆盖验收。
+  - **接续闭环说明**：`packages/sdk/openapi.json` 与 `packages/sdk/js/src/gen/types.gen.ts` 的 3 处增量模式同步已于 Wave 43 一并完成并全量验绿；Overlay 变更页面的有头可见 Chromium 双语浅/深色实页视觉复核于 Wave 45 控制器拆解完成后全覆盖验收。
+
+### Wave 43 验收记录（2026-12-21）
+
+- **交付范围（76 文件：Wave 43 后端 73 文件 + 精确同步 `packages/sdk/openapi.json` 与 `packages/sdk/js/src/gen/types.gen.ts` 2 文件 + 同步本方案）**：
+  - **全部 14 座后端核心巨石 0 静态环拆解（`AA-S02`～`AA-S15`）**：抽离 `session/{turn-completion,repeated-tool-call,tool-result-projection,context-composition,rollout-hydration}.ts`、`agent/worker-settlement.ts`、`engine/{coordination-projection,goal-graph-integrity,repository-tree}.ts`、`bus/outbox-facts.ts`、`expert-squad/package-archive-input.ts`、`orchestrator/invocation-failure.ts`、`provider/transform-schema.ts`、`cli/cmd/github-format.ts`，原封保留公开导出与 Wave 42 全部行为修复。
+  - **6 组核心动态导入环反馈边架构解耦（Families A–F）与全仓动态 SCC 可观测统计**：解耦进程底层生成与任务执行胶囊、配置与只读会话归属、专家团目录与包日志结算、技能发布归属与管理器、纯记忆事实与流式整理运行时、消息表示与耐久任务谱系；在 `packages/opencorvus/script/check/module-topology.ts` 增设全仓含字面动态导入的强连通分量统计——全仓最大字面动态 SCC 由 `744`（拆解后 `754`）降至 **`662` 模块（净缩减 82 / 92 个节点，降幅 11.0%）**，同时保持 **0 静态环 / 0 服务端字面导入环 / 0 Slice U 组合环（199 模块 / 577 边）**。
+  - **OpenAPI / SDK 精确同步**：仅新增 3 处本轮合法模式增量（Wave 42 `/global/rsi/overview` 与 `/gateway/rsi/overview` 的 `unresolved_quality`、Wave 44 `/work-ledger/events` 的可选 `source`），0 杂散模式变更。
+- **主代理沙箱外独立复核与验证证据**：
+  - **拓扑、路由、文档与类型全绿**：`packages/opencorvus` 工作区 `check:module-topology`（**1,719 模块 / 9,732 静态边 / 10,208 组合边 / 0 静态环 / 0 服务端环 / 最大动态 SCC 662**）、`check:control-lease-owners`（21 所有者 / 23 站点）、`check:package-topology`（10 包）、`opencorvus typecheck`（0 诊断）、`api:routes-check`（58 文件 / 14 流）、`docs:check`（471 操作 / 28 分组）、`check:sdk-imports`、`packages/sdk/js typecheck`（0 诊断）全部通过。
+  - **后端与 SDK 回归全绿**：`packages/opencorvus --isolate` 9 组套件（`wave43-splits-and-topology` 8、`session-event-log`、`skill-replacement-config-scope`、`wave42-instance-habitguard-runtime` 12、`session/habit-guard` 7、`engine-git-fact-reconciliation` 3、`wave36-platform-infrastructure` 13、`wave38-cli-execution-events-recovery` 20、`wave44-overlay-contracts` 5）合计 **95/95 通过、494 断言**；`packages/sdk/js` 全量 **239/239 通过、1,121 断言**。

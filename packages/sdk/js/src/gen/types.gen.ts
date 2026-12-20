@@ -19006,6 +19006,7 @@ export type GatewayRsiOverviewResponses = {
       kind:
         | "verified_error_recovery"
         | "verifier_rejection_recovery"
+        | "unresolved_quality"
         | "repeat_execution"
         | "user_rewind"
         | "post_edit_correction"
@@ -22742,6 +22743,7 @@ export type GlobalRsiOverviewResponses = {
       kind:
         | "verified_error_recovery"
         | "verifier_rejection_recovery"
+        | "unresolved_quality"
         | "repeat_execution"
         | "user_rewind"
         | "post_edit_correction"
@@ -44405,6 +44407,7 @@ export type WorkLedgerEventsResponses = {
         sequence: number
         sessionArchived?: true
         sessionID?: string
+        source?: string
         sourceType: string
         taskID?: string | null
         titleChanged?: true

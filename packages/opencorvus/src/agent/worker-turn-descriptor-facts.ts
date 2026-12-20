@@ -6,7 +6,7 @@ import { and, eq, sql } from "drizzle-orm"
 import z from "zod"
 import { ProjectedAgentWorkScopeSchema } from "./projected-agent-work-scope"
 import { ProjectedWorkerIdentitySchema } from "./projected-worker-identity"
-import { StageToolMaterializerBindingSchema } from "./stage-tool-materializer"
+import { StageToolMaterializerBindingSchema } from "./stage-tool-materializer-binding"
 
 export class PersistedWorkerTurnDescriptorIncompatibleError extends Error {
   override readonly name = "PersistedWorkerTurnDescriptorIncompatibleError"

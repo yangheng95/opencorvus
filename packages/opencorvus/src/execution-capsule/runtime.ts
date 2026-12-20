@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { Filesystem } from "@/util/filesystem"
-import { executionCapsuleTreeDigest } from "./tree-digest"
+import { executionCapsuleTreeDigest } from "./filesystem-tree"
 import { createOciTaskExec, disposeOciTaskContainer } from "./oci-task-container"
 
 // PID means Process Identifier. IPC means Inter-Process Communication.

@@ -10,7 +10,7 @@ import {
 import { Identifier } from "@/id/id"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { MessageTable, ToolPartRequestTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
-import { and, asc, desc, eq, sql, Database } from "@/storage/db"
+import { and, asc, eq, sql, Database } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
 import {
   SelectedWorkflowBindingSchema,
@@ -46,6 +46,7 @@ import {
   parseDispatchLineagePayload,
   type DispatchLineageRow,
 } from "./dispatch-lineage-facts"
+export { findDispatchLineageBySession } from "./dispatch-lineage-reader"
 
 let dispatchAdmissionLeaseMilliseconds = 120_000
 let dispatchAdmissionRenewalMilliseconds = 40_000
@@ -529,27 +530,6 @@ export function recordDispatchLineage(input: {
     payload,
     timeCreated: now,
   }
-}
-
-export function findDispatchLineageBySession(input: {
-  taskID: string
-  sessionID: string
-}): DispatchLineageRow | undefined {
-  return Database.use((db) => {
-    const row = db
-      .select()
-      .from(EngineArtifactTable)
-      .where(
-        and(
-          eq(EngineArtifactTable.task_id, input.taskID),
-          eq(EngineArtifactTable.kind, "dispatch_lineage"),
-          sql`json_extract(${EngineArtifactTable.payload}, '$.child_session_id') = ${input.sessionID}`,
-        ),
-      )
-      .orderBy(desc(EngineArtifactTable.time_created), desc(EngineArtifactTable.id))
-      .get()
-    return row ? dispatchLineageRow(row) : undefined
-  })
 }
 
 export function findDispatchLineageByDispatchID(input: {

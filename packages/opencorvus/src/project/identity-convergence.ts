@@ -23,7 +23,7 @@ import {
   MemoryRolloutSummaryTable,
   WelcomeSuggestionCacheTable,
 } from "@/memory/memory.sql"
-import { SessionRolloutMemory } from "@/memory/rollout-summary"
+import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { PermissionLedgerTable, PermissionPolicyTable } from "@/permission/permission.sql"
 import { QuickNoteTable } from "@/quicknote/quicknote.sql"
 import {

@@ -1,3 +1,4 @@
+import * as SessionOwnership from "@/session/ownership-reader"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import type { Session } from "@/session"
@@ -120,7 +121,6 @@ export namespace EffectiveConfig {
   }
 
   async function rootSession(opts?: Scope, requireOverlay = false): Promise<Session.Info | undefined> {
-    const { Session } = await import("@/session")
     if (opts?.taskID) {
       const { requireTask } = await import("@/engine/store")
       const taskRoot = requireTask(opts.taskID).session_id
@@ -132,7 +132,7 @@ export namespace EffectiveConfig {
             `cannot resolve session config overlay. Repair task.session_id — the resolver must not silently fall back to the project base.`,
         })
       }
-      if (!requireOverlay || !opts.sessionID) return Session.get(taskRoot)
+      if (!requireOverlay || !opts.sessionID) return SessionOwnership.get(taskRoot)
       const root = await rootSession({ sessionID: opts.sessionID })
       if (root?.id !== taskRoot) {
         throw new MissingModelConfigError({
@@ -145,7 +145,7 @@ export namespace EffectiveConfig {
     }
     const id = opts?.sessionID ?? SessionContext.tryUse()?.id
     if (!id) return undefined
-    return Session.getRoot(id)
+    return SessionOwnership.getRoot(id)
   }
 
   function parseOverlay(raw: unknown): Config.Overlay | undefined {

@@ -1,27 +1,19 @@
+import { projectCompactionAnchor } from "./compaction-context"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
-import { createHash } from "node:crypto"
-import { AsyncLruCache } from "@/util/lru-cache"
-import { cancellableBatch } from "@/util/queue"
-import {
-  type AdmitInput, createImageProjection, projectInputs, REPLAY_ATTACHMENT_WINDOW, verifiedOriginal, type VerifiedOriginal,
-} from "./model-image-projection"
+import { createImageProjection, REPLAY_ATTACHMENT_WINDOW } from "./model-image-projection"
 import z from "zod"
 import {
-  ATTACHMENT_WRITE_URL_PATTERN,
   attachmentNameFromUrl,
   conversationAttachmentWriteChange,
   toolTextEvidence,
   type ConversationToolFileChange,
   LOCAL_DIRECTORY_REFERENCE_MIME,
-  MCP_TOOL_RESULT_METADATA_FIELD,
   mcpToolResultMetadata,
 } from "@opencorvus-ai/transport-protocol"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { APICallError, convertToModelMessages, LoadAPIKeyError, type ModelMessage, type UIMessage } from "ai"
 import { RangeSchema } from "./range"
-import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
-import { fn } from "@opencorvus-ai/util/fn"
 import { activityFailureCause, activityTimeout } from "@/llm/activity"
 import { ProviderError } from "@/provider/error"
 import {
@@ -34,31 +26,28 @@ import {
 import { safeStringify } from "@/util/log-safety"
 import { transportErrorFacts } from "@/util/stream-activity"
 import type { Provider } from "@/provider/provider"
-import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts, isTextAttachment, projectCheckpointLocators, toolImageBindings, typedFileNote } from "./attachment-index"
-import { projectAttachmentReceipt, regionReceipt } from "./read-receipt"
-import { MessageCopyEvidence } from "./copy-evidence"
-import { isHostRuntimeContextPart } from "./runtime-context-part"
+import { indexedUserParts, isTextAttachment, projectCheckpointLocators, typedFileNote } from "./attachment-index"
+import { projectAttachmentReceipt } from "./read-receipt"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
-import {
-  FailureOccurrenceAnchor,
-  ProcessorObservationFailure,
-  ToolFailureCause,
-  ToolPersistenceConvergenceFailure,
-  toolFailureModelText,
-  sameFailureOccurrence,
-} from "./tool-failure-cause"
+import { ToolFailureCause, toolFailureModelText } from "./tool-failure-cause"
 import { normalizeToolInput } from "./tool-input-norm"
-import { ModelImageInputTooLargeError, ModelImagePreparationError, prepareModelImageInput, prepareModelToolImage } from "./model-image-input"
+import { ModelImagePreparationError, prepareModelImageInput } from "./model-image-input"
 import { VISIBLE_PART_TYPE } from "./part-types"
-import { ExecutionCancellationError, ExecutionCancellationOrigin } from "./prompt/cancellation"
-import { ProcessExecutionInterruptedError as TypedProcessExecutionInterruptedError } from "./process-execution-interrupted-error"
+import { ExecutionCancellationError } from "./prompt/cancellation"
 import { ToolContextPruning } from "./tool-context-pruning"
 import type { ToolResultPart } from "@ai-sdk/provider-utils"
 import { HostProcessingFaultError } from "@/llm/host-fault"
+import { toolText, projectToolResult } from "./tool-result-projection"
+import * as AssistantContract from "./assistant-contract"
+export {
+  HabitGuardCategorySchema,
+  HabitGuardSourceSchema,
+  HabitGuardReviewSchema,
+  type HabitGuardReview,
+} from "./assistant-contract"
 
 function replayToolInput(raw: unknown): Record<string, unknown> {
   const normalized = normalizeToolInput(raw)
@@ -69,146 +58,21 @@ function replayToolInput(raw: unknown): Record<string, unknown> {
   return {}
 }
 
-export const HabitGuardCategorySchema = z.enum([
-  "habit_violation",
-  "unverified_completion",
-  "incomplete_request",
-  "scope_violation",
-])
-export const HabitGuardSourceSchema = z.enum(["global_memory", "global_note", "project_memory", "workspace_memory"])
-export const HabitGuardReviewSchema = z.object({
-  verdict: z.enum(["intercepted", "advisory", "exhausted"]),
-  category: HabitGuardCategorySchema,
-  violatedHabit: z.string().min(1).max(400),
-  summary: z.string().min(1).max(600),
-  evidence: z.string().min(1).max(1200),
-  actionableFix: z.string().min(1).max(800),
-  habitSources: z.array(HabitGuardSourceSchema).min(1),
-  attempt: z.number().int().min(1),
-  maxAttempts: z.number().int().min(1),
-  modelID: z.string().optional(),
-  providerID: z.string().optional(),
-  reviewedAt: z.number().int().nonnegative(),
-}).meta({ ref: "HabitGuardReview" })
-export type HabitGuardReview = z.infer<typeof HabitGuardReviewSchema>
-
 export namespace Message {
-  export const OutputLengthError = NamedError.create(
-    "MessageOutputLengthError",
-    z.object({
-      message: z.string().optional(),
-      effectiveOutputLimit: z.number().int().positive().optional(),
-    }),
-  )
-  export const AbortedError = NamedError.create(
-    "MessageAbortedError",
-    z.object({
-      message: z.string(),
-      cancellation: ExecutionCancellationOrigin.optional(),
-    }),
-  )
-  export const ProcessExecutionInterruptedError = TypedProcessExecutionInterruptedError
-  export const StructuredOutputPayloadError = NamedError.create(
-    "StructuredOutputPayloadError",
-    z.object({
-      message: z.string(),
-      reason: z.string(),
-    }),
-  )
-  export const AuthError = NamedError.create(
-    "ProviderAuthError",
-    z.object({
-      providerID: z.string(),
-      message: z.string(),
-    }),
-  )
-  export const APIError = NamedError.create(
-    "APIError",
-    z.object({
-      message: z.string(),
-      statusCode: z.number().optional(),
-      isRetryable: z.boolean(),
-      responseHeaders: z.record(z.string(), z.string()).optional(),
-      responseBody: z.string().optional(),
-      metadata: z.record(z.string(), z.string()).optional(),
-    }),
-  )
-  export const CatalogOccurrenceStaleError = z
-    .object({
-      name: z.literal("StaleCatalogOccurrenceError"),
-      data: z
-        .object({
-          message: z.string(),
-          mismatches: z.array(z.string()),
-        })
-        .strict(),
-    })
-    .strict()
-  export type APIError = z.infer<typeof APIError.Schema>
-  export const ContextOverflowError = NamedError.create(
-    "ContextOverflowError",
-    z.object({ message: z.string(), responseBody: z.string().optional() }),
-  )
-  export const CompactionTaskAuthorityError = NamedError.create(
-    "CompactionTaskAuthorityError",
-    z.object({ message: z.string(), sessionID: z.string(), anchorMessageID: z.string() }),
-  )
-  export const CompactionContinuationMissingError = NamedError.create(
-    "CompactionContinuationMissingError",
-    z.object({ message: z.string(), sessionID: z.string(), assistantMessageID: z.string() }),
-  )
-  export const CompactionSummaryInvalidError = NamedError.create(
-    "CompactionSummaryInvalidError",
-    z.object({
-      message: z.string(),
-      sessionID: z.string(),
-      assistantMessageID: z.string(),
-      reason: z.enum(["incomplete", "not_smaller"]),
-      finish: z.string().optional(),
-      sourceTokens: z.number().optional(),
-      summaryTokens: z.number().optional(),
-    }),
-  )
-  /**
-   * Predictive-compaction fired but compaction cannot rescue this turn â€”
-   * either there is no message history to summarise (`assistantMsgCount=0`
-   * and the user message itself fits) or the non-compressible prompt
-   * (system prompt + tool schemas) is already at/over budget. Carries the
-   * full breakdown so the operator can identify whether to drop tools, raise
-   * the budget, or change the agent design (rule 26: surface the actual
-   * cause, do not loop a useless action).
-   * See structured-output systemic fix record Â§C.
-   */
-  export const PromptBudgetOverflowError = NamedError.create(
-    "PromptBudgetOverflowError",
-    z.object({
-      message: z.string(),
-      systemTokensEst: z.number(),
-      messagePayloadChars: z.number(),
-      toolSchemaChars: z.number(),
-      compressibleMessageChars: z.number(),
-      nonCompressiblePromptChars: z.number(),
-      usableBudget: z.number(),
-      limit: z.number(),
-      toolNames: z.string(),
-    }),
-  )
-  /**
-   * Tool schemas alone overrun a configurable share of the model's input
-   * budget. Compaction never touches tool definitions, so this is a
-   * structural problem with the agent's tool surface (often Zod-rich
-   * register/submit tools); fail-fast and refuse to retry.
-   */
-  export const ToolSchemaBudgetError = NamedError.create(
-    "ToolSchemaBudgetError",
-    z.object({
-      message: z.string(),
-      toolSchemaChars: z.number(),
-      usableBudget: z.number(),
-      ratio: z.number(),
-      toolNames: z.string(),
-    }),
-  )
+  export const OutputLengthError = AssistantContract.OutputLengthError
+  export const AbortedError = AssistantContract.AbortedError
+  export const ProcessExecutionInterruptedError = AssistantContract.ProcessExecutionInterruptedError
+  export const StructuredOutputPayloadError = AssistantContract.StructuredOutputPayloadError
+  export const AuthError = AssistantContract.AuthError
+  export const APIError = AssistantContract.APIError
+  export const CatalogOccurrenceStaleError = AssistantContract.CatalogOccurrenceStaleError
+  export type APIError = AssistantContract.APIError
+  export const ContextOverflowError = AssistantContract.ContextOverflowError
+  export const CompactionTaskAuthorityError = AssistantContract.CompactionTaskAuthorityError
+  export const CompactionContinuationMissingError = AssistantContract.CompactionContinuationMissingError
+  export const CompactionSummaryInvalidError = AssistantContract.CompactionSummaryInvalidError
+  export const PromptBudgetOverflowError = AssistantContract.PromptBudgetOverflowError
+  export const ToolSchemaBudgetError = AssistantContract.ToolSchemaBudgetError
 
   export const OutputFormatText = z
     .object({
@@ -496,32 +360,10 @@ export namespace Message {
     ref: "StepStartPart",
   })
   export type StepStartPart = z.infer<typeof StepStartPart>
-
-  export const TokenUsage = z
-    .object({
-      total: z.number(),
-      input: z.number(),
-      output: z.number(),
-      reasoning: z.number(),
-      cache: z.object({
-        read: z.number(),
-        write: z.number(),
-      }),
-    })
-    .meta({
-      ref: "TokenUsage",
-    })
-  export type TokenUsage = z.infer<typeof TokenUsage>
-
-  export const BillingCoverage = z
-    .object({
-      status: z.enum(["priced", "unpriced"]),
-    })
-    .strict()
-    .meta({
-      ref: "BillingCoverage",
-    })
-  export type BillingCoverage = z.infer<typeof BillingCoverage>
+  export const TokenUsage = AssistantContract.TokenUsage
+  export type TokenUsage = AssistantContract.TokenUsage
+  export const BillingCoverage = AssistantContract.BillingCoverage
+  export type BillingCoverage = AssistantContract.BillingCoverage
 
   export const StepTiming = z
     .object({
@@ -717,15 +559,7 @@ export namespace Message {
     return changes
   }
 
-  const Base = z.object({
-    id: z.string(),
-    sessionID: z.string(),
-    orderKey: z.string().optional(),
-    author: z.string().min(1),
-    copySources: MessageCopyEvidence.Schema.optional(),
-  })
-
-  export const User = Base.extend({
+  export const User = AssistantContract.Base.extend({
     role: z.literal("user"),
     time: z.object({
       created: z.number(),
@@ -807,113 +641,8 @@ export namespace Message {
       ref: "VisibleMessagePart",
     })
   export type VisiblePart = z.infer<typeof VisiblePart>
-
-  export const Assistant = Base.extend({
-    role: z.literal("assistant"),
-    time: z.object({
-      created: z.number(),
-      completed: z.number().optional(),
-    }),
-    error: z
-      .discriminatedUnion("name", [
-        AuthError.Schema,
-        NamedError.Unknown.Schema,
-        OutputLengthError.Schema,
-        AbortedError.Schema,
-        ProcessExecutionInterruptedError.Schema,
-        StructuredOutputPayloadError.Schema,
-        SnapshotIntegrityError.Schema,
-        SnapshotEmptyTreeError.Schema,
-        ContextOverflowError.Schema,
-        CompactionContinuationMissingError.Schema,
-        CompactionSummaryInvalidError.Schema,
-        CompactionCoverage.IntegrityError.Schema,
-        PromptBudgetOverflowError.Schema,
-        ToolSchemaBudgetError.Schema,
-        ModelImageInputTooLargeError.Schema,
-        APIError.Schema,
-        CatalogOccurrenceStaleError,
-      ])
-      .optional(),
-    failureOccurrence: FailureOccurrenceAnchor.optional(),
-    convergenceFailure: ToolPersistenceConvergenceFailure.optional(),
-    observationFailures: z.array(ProcessorObservationFailure).optional(),
-    parentID: z.string(),
-    /** Ordered user Messages accepted by this physical reply Turn. The tail
-     *  remains `parentID`; older Messages are co-consumed inputs from the same
-     *  delivery batch and resolve to this one canonical assistant reply. */
-    acceptedInputMessageIDs: z.array(z.string().min(1)).min(1).optional(),
-    modelID: z.string(),
-    providerID: z.string(),
-    agent: z.string(),
-    path: z.object({
-      cwd: z.string(),
-      root: z.string(),
-    }),
-    summary: z.boolean().optional(),
-    cost: z.number(),
-    tokens: TokenUsage,
-    billing: BillingCoverage.optional(),
-    structured: z.any().optional(),
-    habitGuard: HabitGuardReviewSchema.optional(),
-    variant: z.string().optional(),
-    finish: z.string().optional(),
-    /** Physical fencing token only. Business ingress identity is derived from
-     * the exact parent control/participant Message chain. */
-    activationID: z.string().min(1).optional(),
-  })
-    .superRefine((value, ctx) => {
-      if (value.acceptedInputMessageIDs) {
-        if (new Set(value.acceptedInputMessageIDs).size !== value.acceptedInputMessageIDs.length) {
-          ctx.addIssue({
-            code: "custom",
-            message: "Assistant accepted input Message identities must be unique",
-            path: ["acceptedInputMessageIDs"],
-          })
-        }
-        if (value.acceptedInputMessageIDs.at(-1) !== value.parentID) {
-          ctx.addIssue({
-            code: "custom",
-            message: "Assistant parent must be the tail accepted input Message",
-            path: ["acceptedInputMessageIDs"],
-          })
-        }
-      }
-      const occurrence = value.failureOccurrence
-      if (!occurrence) {
-        if (value.convergenceFailure || value.observationFailures?.length) {
-          ctx.addIssue({
-            code: "custom",
-            message: "Processor failure evidence requires a failure occurrence",
-            path: ["failureOccurrence"],
-          })
-        }
-        return
-      }
-      if (
-        !value.error ||
-        occurrence.session_id !== value.sessionID ||
-        occurrence.assistant_message_id !== value.id ||
-        occurrence.error_name !== value.error.name
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Assistant failure occurrence must match its Session, message, and canonical error",
-          path: ["failureOccurrence"],
-        })
-      }
-      if (value.convergenceFailure && !sameFailureOccurrence(value.convergenceFailure.failure_occurrence, occurrence)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Tool convergence evidence must reference the assistant failure occurrence",
-          path: ["convergenceFailure", "failure_occurrence"],
-        })
-      }
-    })
-    .meta({
-      ref: "AssistantMessage",
-    })
-  export type Assistant = z.infer<typeof Assistant>
+  export const Assistant = AssistantContract.Assistant
+  export type Assistant = AssistantContract.Assistant
 
   /**
    * One durable reply-acceptance authority. Historical assistant Messages
@@ -1062,136 +791,10 @@ export namespace Message {
     })
   export type VisibleWithParts = z.infer<typeof VisibleWithParts>
 
-
   export interface ToModelMessagesOptions {
     signal?: AbortSignal
     stripMedia?: boolean
     omitAssistantReasoning?: boolean
-  }
-
-  type ToolResultAttachment = Pick<FilePart, "mime" | "url" | "filename" | "presentation">
-
-  type ResolvedToolResultAttachment = {
-    mime: string
-    bytes: Buffer
-    sha256: string
-    byteLength: number
-    safeReference: string
-    filename?: string
-  }
-
-  type ToolResultAttachmentContentPart =
-    | {
-        type: "image-data"
-        mediaType: string
-        data: string
-      }
-    | {
-        type: "file-data"
-        mediaType: string
-        data: string
-        filename?: string
-      }
-
-  const attachmentDigest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
-
-  const inlineAttachmentMime = (url: string, attachment: ToolResultAttachment): string => {
-    const match = /^data:([^;,]+(?:;[^;,]+)*);base64,/i.exec(url)
-    if (!match) {
-      throw new Error(
-        `Tool-result attachment ${attachment.filename ?? attachment.mime} must use a valid base64 data URL or canonical AttachmentStore URL`,
-      )
-    }
-    return match[1]
-  }
-
-  const resolveToolResultAttachment = async (
-    attachment: ToolResultAttachment,
-    readOriginal: (file: ToolResultAttachment, admit?: AdmitInput) => Promise<VerifiedOriginal>,
-    signal: AbortSignal,
-    admit?: AdmitInput,
-  ): Promise<ResolvedToolResultAttachment> => {
-    signal.throwIfAborted()
-    if (!attachment.mime.trim()) {
-      throw new Error(`Tool-result attachment ${attachment.filename ?? "unnamed"} has an empty MIME type`)
-    }
-
-    if (attachment.url.startsWith("data:")) {
-      const encodedMime = inlineAttachmentMime(attachment.url, attachment)
-      if (encodedMime.toLowerCase() !== attachment.mime.toLowerCase()) {
-        throw new Error(
-          `Tool-result attachment ${attachment.filename ?? "inline attachment"} declares MIME ${attachment.mime} but its data URL declares ${encodedMime}`,
-        )
-      }
-      await admit?.acquire()
-      const bytes = decodeDataUrlBase64Bytes(
-        attachment.url,
-        `Message.toModelOutput tool-result attachment ${attachment.filename ?? attachment.mime}`,
-      )
-      return {
-        mime: attachment.mime,
-        bytes,
-        sha256: attachmentDigest(bytes),
-        byteLength: bytes.byteLength,
-        safeReference: attachment.filename
-          ? `inline attachment ${attachment.filename}`
-          : `inline attachment (${attachment.mime})`,
-        ...(attachment.filename ? { filename: attachment.filename } : {}),
-      }
-    }
-
-    if (!attachmentNameFromUrl(attachment.url)) {
-      throw new Error(
-        `Tool-result attachment ${attachment.filename ?? attachment.mime} must use a valid base64 data URL or canonical AttachmentStore URL`,
-      )
-    }
-
-    try {
-      const { reference, bytes } = await readOriginal(attachment, admit)
-      return {
-        mime: reference.mime,
-        bytes,
-        sha256: reference.sha,
-        byteLength: bytes.byteLength,
-        safeReference: reference.url,
-        ...((attachment.filename ?? reference.filename) ? { filename: attachment.filename ?? reference.filename } : {}),
-      }
-    } catch (error) {
-      if (signal.aborted && Object.is(error, signal.reason)) throw error
-      throw new Error(
-        `Failed to validate tool-result attachment ${attachment.url}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        { cause: error },
-      )
-    }
-  }
-
-  type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
-
-  async function prepareToolImage(
-    attachment: ResolvedToolResultAttachment,
-    preserveFrame: boolean,
-    signal: AbortSignal,
-    needsImage?: (url: string) => boolean,
-  ): Promise<PreparedImages> {
-    // resolveToolResultAttachment verifies the original on every replay before
-    // reaching this point. The canonical URL includes both project and digest.
-    return prepareModelToolImage({
-      preserveFrame,
-      needsImage,
-      mime: attachment.mime,
-      bytes: attachment.bytes,
-      source: attachment.filename ?? attachment.safeReference,
-      verifiedURL: attachmentNameFromUrl(attachment.safeReference) ? attachment.safeReference : undefined,
-    }, signal)
-  }
-
-  function unwrapToolModelOutputArgs(args: unknown): unknown {
-    if (!args || typeof args !== "object" || Array.isArray(args)) return args
-    const record = args as Record<string, unknown>
-    if ("toolCallId" in record && "output" in record) return record.output
-    return args
   }
 
   /**
@@ -1200,205 +803,6 @@ export namespace Message {
    */
   export async function toolResultToModelOutput(args: unknown, model: Provider.Model, tool?: string) {
     return projectToolResult(args, model, tool)
-  }
-
-  const toolText = (value: string) => ({ type: "text" as const, value })
-
-  async function projectToolResult(
-    args: unknown,
-    model: Provider.Model,
-    tool: string | undefined,
-    replay?: ReturnType<typeof createImageProjection>,
-    partID?: string,
-  ) {
-    const output = unwrapToolModelOutputArgs(args)
-    if (typeof output === "string") return toolText(output)
-    if (!output || typeof output !== "object" || Array.isArray(output)) {
-      return { type: "json" as const, value: output as never }
-    }
-
-    const outputObject = output as {
-      output?: string
-      text?: string
-      attachments?: ToolResultAttachment[]
-      metadata?: unknown
-    }
-    // Keep the producer's protocol fact outside the prunable text payload.
-    // ProviderTransform consumes it when encoding the final tool result.
-    const mcpResult = mcpToolResultMetadata(outputObject.metadata)
-    const protocolOptions = mcpResult
-      ? { providerOptions: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } }
-      : {}
-    const rawAttachments = outputObject.attachments ?? []
-    // All occurrences register their read before the first physical load.
-    // Only repeat images spanning a replay need to outlive that read.
-    const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(0) : undefined
-    const batchLoad = originals?.load.bind(originals)
-    const batch = replay?.batch ?? cancellableBatch()
-    const readOriginal = (file: ToolResultAttachment, admit?: AdmitInput) => replay
-      ? replay.readOriginal(file, admit, batchLoad)
-      : verifiedOriginal(file, batchLoad, batch.signal, admit)
-    const { ProviderTransform } = await import("@/provider/transform")
-    const bindings = tool && rawAttachments.length ? toolImageBindings(tool, rawAttachments, outputObject.metadata, partID) : undefined
-    const frameURLs = new Set<string>()
-    for (const index of bindings?.fullFrames.keys() ?? []) frameURLs.add(rawAttachments[index]!.url)
-
-    // Measured facts belong to the occurrence, independent of whether this
-    // model and adapter can receive the pixels or share them with another slot.
-    function describeImage(index: number, filename: string | undefined, delivery: string) {
-      const name = filename ? ` ${JSON.stringify(filename)}` : ""
-      const location = bindings?.locations[index]
-      const occurrence = location ? `; read/write: ${location.locator}` : ""
-      // Direct reads include the receipt in their output. Scripts can return arbitrary text.
-      const selection = tool === "run_script" ? bindings?.fullFrames.get(index) : undefined
-      const receipt = selection ? `; ${regionReceipt(selection.region, selection.source).preview}` : ""
-      const source = partID ? location?.originalLocator : selection?.source
-      const original = source ? `; original: ${source}` : ""
-      return `Tool attachment ${index + 1}${name} -> ${delivery}${occurrence}${original}${receipt}`
-    }
-
-    type EncodedImage = {
-      parts: ToolResultAttachmentContentPart[]
-      geometry?: string
-      failure?: ModelImagePreparationError
-    }
-    const images = new Map<string, { frame: boolean; output: Promise<EncodedImage> }>()
-    async function encodeImage(attachment: ResolvedToolResultAttachment, frame: boolean): Promise<EncodedImage> {
-      try {
-        const prepared = await prepareToolImage(attachment, frame, batch.signal, replay?.needsImage)
-        batch.signal.throwIfAborted()
-        return {
-          parts: prepared.map(image => ({
-            type: "image-data",
-            mediaType: image.mime,
-            data: replay ? replay.encode(image.bytes) : image.bytes.toString("base64"),
-          })),
-          geometry: prepared[0]?.note,
-        }
-      } catch (error) {
-        if (!(error instanceof ModelImagePreparationError)) throw error
-        return { parts: [], failure: error }
-      }
-    }
-
-    // Finish each input while it owns the byte budget. Keep only the final
-    // payload and its position, never the batch of verified original buffers.
-    const verified = await projectInputs(batch, rawAttachments, async (value, index, admit) => {
-      const attachment = await resolveToolResultAttachment(value, readOriginal, batch.signal, admit)
-      batch.signal.throwIfAborted()
-      const { mime, filename, safeReference, sha256, byteLength, bytes } = attachment
-      const indexText = attachmentIndexText({ ...value, type: "file" })
-      if (indexText) return { indexText, safeReference }
-      if (isTextAttachment(attachment)) {
-        return { text: [
-          `[Tool-result text attachment: ${filename ?? safeReference}; mime=${mime}; ref=${safeReference}; sha256=${sha256}; bytes=${byteLength}]`,
-          decodeTextBytes(bytes, mime),
-        ].join("\n") }
-      }
-      const transport = ProviderTransform.toolResultAttachmentTransport(model, mime)
-      if (transport.contentType === "unsupported") {
-        const image = mediaInputModality(mime) === "image"
-        const digestInRef = image && ATTACHMENT_WRITE_URL_PATTERN.exec(safeReference)?.[1] === sha256
-        const identity = digestInRef ? safeReference : `${safeReference}; sha256=${sha256}`
-        const evidence = `${mime}; ref=${identity}; bytes=${byteLength}; reason=${transport.reason}`
-        const description = image
-          ? describeImage(index, filename, `reference only; ${evidence}`)
-          : evidence
-        return { unsupported: `- ${description}` }
-      }
-      if (transport.contentType === "file-data") {
-        return { file: {
-          type: "file-data" as const,
-          mediaType: baseMediaType(mime),
-          data: bytes.toString("base64"),
-          ...(filename ? { filename } : {}),
-        } }
-      }
-
-      // Distinct addresses (including inline data) can verify as the same
-      // original. A diagnostic always supplies its full canvas, even if an
-      // ordinary read at another address was prepared first.
-      const key = JSON.stringify([mime, sha256])
-      const frame = frameURLs.has(value.url)
-      let job = images.get(key)
-      if (!job || (frame && !job.frame)) {
-        job = { frame, output: encodeImage(attachment, frame) }
-        images.set(key, job)
-      }
-      await job.output
-      return { image: { key, mime, filename, safeReference, index } }
-    })
-    batch.signal.throwIfAborted()
-    const decodedAttachmentText = verified.flatMap(item => item.text ? [item.text] : []).join("\n\n")
-    const unsupportedTextRows = verified.flatMap(item => item.unsupported ? [item.unsupported] : [])
-    const unsupportedText =
-      unsupportedTextRows.length > 0
-        ? [
-            "Attachments remain tool-owned evidence because this provider transport cannot send them as typed tool results:",
-            ...unsupportedTextRows,
-          ].join("\n")
-        : ""
-
-    // Only input order assigns transport positions. A failed image contributes
-    // zero pixels and a long one can contribute several panels.
-    const attachmentParts: ToolResultAttachmentContentPart[] = []
-    const imageNotes: string[] = []
-    const ranges = new Map<string, string>()
-    let nextImage = 1
-    for (const item of verified) {
-      if (item.file) attachmentParts.push(item.file)
-      const attachment = item.image
-      if (!attachment) continue
-      const image = await images.get(attachment.key)!.output
-      let range = ranges.get(attachment.key)
-      if (!range) {
-        const count = image.parts.length
-        range = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
-        nextImage += count
-        ranges.set(attachment.key, range)
-        attachmentParts.push(...image.parts)
-      }
-      // A single image in a mixed file read still needs its verified
-      // locator when a subsequent tool embeds the original.
-      const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
-      if (rawAttachments.length > 1 || ref || image.geometry) {
-        const geometry = image.geometry ? `; ${image.geometry}` : ""
-        const description = describeImage(attachment.index, attachment.filename, range + ref + geometry)
-        imageNotes.push(`[model-image-input] ${description}`)
-      }
-      if (image.failure) {
-        const source = attachment.filename ?? attachment.safeReference
-        imageNotes.push(new ModelImagePreparationError(source, attachment.mime, image.failure.cause).message)
-      }
-    }
-    const baseText =
-      typeof outputObject.text === "string"
-        ? outputObject.text
-        : typeof outputObject.output === "string"
-          ? outputObject.output
-          : ""
-    // The stored transcript is historical. Only add a file locator when the
-    // current project reference is not already visible (e.g. after import).
-    const indexes = verified.flatMap(({ indexText, safeReference }) =>
-      indexText && !baseText.includes(safeReference) ? [indexText] : [],
-    )
-    const text = [baseText, ...indexes, decodedAttachmentText, unsupportedText, ...imageNotes]
-      .filter((item) => item.length > 0)
-      .join("\n\n")
-
-    if (attachmentParts.length === 0) {
-      if (text.length > 0 || mcpResult) {
-        return { type: mcpResult?.is_error ? "error-text" as const : "text" as const, value: text, ...protocolOptions }
-      }
-      return { type: "json" as const, value: outputObject as never }
-    }
-    return {
-      type: "content" as const,
-      value: [
-        ...(text.length > 0 ? [{ type: "text" as const, text }] : []),
-        ...attachmentParts.map((part, index) => index === 0 && mcpResult ? { ...part, ...protocolOptions } : part),
-      ],
-    }
   }
 
   export async function toModelMessages(
@@ -1979,80 +1383,7 @@ export namespace Message {
       const anchorID = part?.anchor_id
       const projectedAnchorIndex = anchorID ? result.findIndex((message) => message.info.id === anchorID) : -1
       if (projectedAnchorIndex >= 0) {
-        const anchor = result[projectedAnchorIndex]!
-        const rawDescriptorRef = anchor.info.role === "user" ? anchor.info.extra?.workerTurnDescriptor : undefined
-        const descriptorRef =
-          rawDescriptorRef &&
-          typeof rawDescriptorRef === "object" &&
-          !Array.isArray(rawDescriptorRef) &&
-          typeof (rawDescriptorRef as { id?: unknown }).id === "string" &&
-          typeof (rawDescriptorRef as { hash?: unknown }).hash === "string"
-            ? (rawDescriptorRef as { id: string; hash: string })
-            : undefined
-        const { WorkerTurnDescriptor } = await import("@/agent/worker-turn-descriptor")
-        const latestDescriptor = WorkerTurnDescriptor.latestForSession(anchor.info.sessionID)
-        const [{ taskIDForSession }, { findDispatchLineageBySession }] = await Promise.all([
-          import("@/engine/task-session-lineage"),
-          import("@/engine/dispatch-lineage"),
-        ])
-        const taskID = taskIDForSession(anchor.info.sessionID)
-        const dispatchLineage = taskID
-          ? findDispatchLineageBySession({ taskID, sessionID: anchor.info.sessionID })
-          : undefined
-        let inheritedReference = false
-        if (descriptorRef && anchor.info.copySources && !taskID && !latestDescriptor) {
-          // A copied anchor remains historical through further forks of a side chat.
-          const { Session } = await import(".")
-          inheritedReference = (await Session.get(anchor.info.sessionID)).kind === "assistant"
-        }
-        const failAuthority = (message: string): never => {
-          throw new Message.CompactionTaskAuthorityError({
-            message,
-            sessionID: anchor.info.sessionID,
-            anchorMessageID: anchor.info.id,
-          })
-        }
-        if (!inheritedReference && (descriptorRef || latestDescriptor || dispatchLineage)) {
-          const currentDescriptor =
-            latestDescriptor ?? failAuthority("projected worker compaction Session has no current descriptor")
-          const exactDescriptorRef =
-            descriptorRef ?? failAuthority("projected worker compaction anchor has no descriptor reference")
-          const descriptor =
-            WorkerTurnDescriptor.get({ id: exactDescriptorRef.id, sessionID: anchor.info.sessionID }) ??
-            failAuthority("projected worker compaction anchor descriptor does not exist")
-          if (descriptor.hash !== exactDescriptorRef.hash) {
-            failAuthority("projected worker compaction anchor descriptor hash does not match")
-          }
-          const authority =
-            descriptor.payload.dispatchTurn?.task_authority ??
-            failAuthority("projected worker compaction anchor descriptor has no Task authority")
-          if (authority.initial_user_message_id !== anchor.info.id) {
-            failAuthority("projected worker compaction anchor does not match persisted Task authority")
-          }
-          const currentAuthority = currentDescriptor.payload.dispatchTurn?.task_authority
-          if (!currentAuthority || JSON.stringify(currentAuthority) !== JSON.stringify(authority)) {
-            failAuthority("projected worker compaction anchor Task authority does not match the latest Turn descriptor")
-          }
-          const controlParts = new Map(authority.initial_control_text_parts.map((item) => [item.part_id, item]))
-          const actualControlTextParts = anchor.parts.filter(
-            (item): item is Message.TextPart =>
-              item.type === "text" && (controlParts.has(item.id) || !isHostRuntimeContextPart(item)),
-          )
-          if (actualControlTextParts.length !== controlParts.size) {
-            failAuthority("projected worker compaction text-Part set does not match persisted authority")
-          }
-          const projectedParts = anchor.parts.filter((item) => {
-            if (item.type !== "text") return false
-            if (!controlParts.has(item.id) && isHostRuntimeContextPart(item)) return true
-            const expected = controlParts.get(item.id)
-            return expected?.text_sha256 === createHash("sha256").update(item.text).digest("hex")
-          })
-          const matchedControlCount = projectedParts.filter((item) => controlParts.has(item.id)).length
-          if (matchedControlCount !== controlParts.size) {
-            failAuthority("projected worker compaction control-text content does not match persisted authority")
-          }
-          result[projectedAnchorIndex] = { ...anchor, parts: projectedParts }
-        }
+        result[projectedAnchorIndex] = await projectCompactionAnchor(result[projectedAnchorIndex]!)
       }
     }
     // The input stream is newest first. A checkpoint may move or cover its first row.

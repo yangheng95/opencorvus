@@ -70,7 +70,7 @@ import { iife } from "@/util/iife"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { IncompleteSessionForkError, TaskBoundSessionForkError } from "./fork-errors"
 import { Context } from "@/util/context"
-import { SessionRolloutMemory } from "@/memory/rollout-summary"
+import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { requireTimelineEntityOrderKey, timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
 import { withKeyedLock } from "@/util/lock"
@@ -117,7 +117,7 @@ import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-read"
-import { sessionAncestorIDsSql, sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
+import { sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
 import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
@@ -139,6 +139,7 @@ import { selectSettledHistory, historyThrough } from "./session-history-selectio
 import * as model from "./session-model"
 import * as relocation from "./session-relocation"
 import * as queries from "./session-queries"
+import * as SessionOwnership from "./ownership-reader"
 
 export namespace Session {
   const log = Log.create({ service: "session" })
@@ -920,18 +921,12 @@ export namespace Session {
     return preparedNextInfo(input)
   }
 
-  const MAX_PARENT_HOPS = 64
-
-  function assertParentHops(sessionID: string, hops: number) {
-    if (hops > MAX_PARENT_HOPS) throw new Error(`Session parent chain for ${sessionID} exceeds ${MAX_PARENT_HOPS} hops`)
-  }
-
   export async function prepareNext(input: PrepareNextInput) {
     const prepared = preparedNextInfo(input)
     if (input.parentID) {
       const sessionID = input.parentID
       const lineage = Database.use(db => lineageInProjectInTransaction(db, { sessionID, projectID: Instance.project.id }))
-      assertParentHops(prepared.id, lineage.length)
+      SessionOwnership.assertParentHops(prepared.id, lineage.length)
       const { SessionPromptState } = await import("./prompt/state")
       SessionPromptState.assertSessionCreationAllowed(lineage.map((session) => session.id))
     }
@@ -992,61 +987,12 @@ export namespace Session {
     }).catch(() => undefined)
     return created
   }
-
-  const SessionProjectInput = z.object({
-    sessionID: Identifier.schema("session"),
-    projectID: z.string().min(1),
-  })
-
-  function liveLineage(db: Database.TxOrDb, sessionID: string, projectID?: string): Info[] {
-    const rows = db.select().from(SessionTable).where(and(
-      sql`${SessionTable.id} IN (${sessionAncestorIDsSql(sessionID, MAX_PARENT_HOPS + 1)})`,
-      sessionNotDeletedSql(SessionTable.id),
-    )).all()
-    const byID = new Map(rows.map(row => [row.id, row]))
-    const owner = projectID ?? byID.get(sessionID)?.project_id
-    const lineage: Info[] = []
-    let current = sessionID
-    for (;;) {
-      assertParentHops(sessionID, lineage.length)
-      const row = byID.get(current)
-      if (!row || row.project_id !== owner) throw new NotFoundError({ message: `Session not found: ${current}` })
-      lineage.push(fromRow(row))
-      if (!row.parent_id) return lineage
-      current = row.parent_id
-    }
-  }
-
-  export function lineageInProjectInTransaction(db: Database.TxOrDb, input: z.output<typeof SessionProjectInput>) {
-    return liveLineage(db, input.sessionID, input.projectID)
-  }
-
-  export const getRoot = fn(Identifier.schema("session"), async (sessionID) =>
-    Database.use(db => liveLineage(db, sessionID).at(-1)!),
-  )
-
-  export function readLiveInTransaction(db: Database.TxOrDb, input: { sessionID: string; projectID?: string }): Info {
-    const { sessionID, projectID } = input
-    const row = db.select().from(SessionTable).where(and(
-      eq(SessionTable.id, sessionID),
-      projectID === undefined ? undefined : eq(SessionTable.project_id, projectID),
-      sessionNotDeletedSql(SessionTable.id),
-    )).get()
-    if (!row) throw new NotFoundError({ message: `Session not found: ${sessionID}` })
-    return fromRow(row)
-  }
-
-  export const getInProject = fn(SessionProjectInput, async (input) =>
-    Database.use((db) => readLiveInTransaction(db, input)),
-  )
-
-  export const assertLineageInProject = fn(SessionProjectInput, async (input) =>
-    Database.use(db => lineageInProjectInTransaction(db, input)[0]!),
-  )
-
-  export const get = fn(Identifier.schema("session"), async (sessionID) =>
-    Database.use((db) => readLiveInTransaction(db, { sessionID })),
-  )
+  export const lineageInProjectInTransaction = SessionOwnership.lineageInProjectInTransaction
+  export const getRoot = SessionOwnership.getRoot
+  export const readLiveInTransaction = SessionOwnership.readLiveInTransaction
+  export const getInProject = SessionOwnership.getInProject
+  export const assertLineageInProject = SessionOwnership.assertLineageInProject
+  export const get = SessionOwnership.get
 
   export function setTitleInTransaction(input: { sessionID: string; title: string; expectedTitle?: string }) {
     Database.requireActiveTransaction("Session.setTitleInTransaction")
@@ -1577,7 +1523,7 @@ export namespace Session {
     return ids
   }
 
-  export const treeInProject = fn(SessionProjectInput, async ({ sessionID, projectID }) => {
+  export const treeInProject = fn(SessionOwnership.SessionProjectInput, async ({ sessionID, projectID }) => {
     return Database.use((db) => treeInProjectInTransaction(db, { sessionID, projectID }))
   })
 
@@ -1599,7 +1545,7 @@ export namespace Session {
     return promptSessions
   }
 
-  export const promptTreeInProject = fn(SessionProjectInput, input => Database.transaction(db => {
+  export const promptTreeInProject = fn(SessionOwnership.SessionProjectInput, input => Database.transaction(db => {
     const sessionIDs = treeInProjectInTransaction(db, input)
     return { sessionIDs, promptSessions: promptSessionsInTransaction(db, sessionIDs) }
   }))

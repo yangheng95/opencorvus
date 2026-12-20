@@ -1,4 +1,4 @@
-import z from "zod"
+import { reconcilePendingGlobalPackageMutations, reconcilePendingPackageMutations } from "../package-journal"
 import { Filesystem } from "@/util/filesystem"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { ExpertSquadVersionSchema } from "@/expert-squad/version"
@@ -33,6 +33,8 @@ import {
   packageDigest,
 } from "./tree"
 import { readPackageDeclaration } from "./embedded"
+import { availableInventories, stableInventory, clearInventoryProjections } from "./inventory-cache"
+export { catalogInventoryGeneration, stableInventory, invalidateAvailable } from "./inventory-cache"
 
 let genomeProvider: GenomeExpertSquadProvider | undefined
 
@@ -369,9 +371,8 @@ export async function discoverAvailableIdentities(
   projectDirectory: string,
   options: { view?: "effective" | "installations"; reconcileEvolutionMutations?: boolean } = {},
 ): Promise<DiscoveryResult<InstalledPackageIdentity>> {
-  const { ExpertSquadPackageManager } = await import("../manager")
   if (options.reconcileEvolutionMutations !== false)
-    await ExpertSquadPackageManager.reconcilePendingPackageMutations(projectDirectory)
+    await reconcilePendingPackageMutations(projectDirectory)
   const result = await discoverEffectiveIdentities(projectDirectory)
   return options.view === "installations"
     ? { items: result.installations, issues: result.effective.issues }
@@ -379,8 +380,7 @@ export async function discoverAvailableIdentities(
 }
 
 export async function discoverGlobalAvailableIdentities(): Promise<DiscoveryResult<InstalledPackageIdentity>> {
-  const { ExpertSquadPackageManager } = await import("../manager")
-  await ExpertSquadPackageManager.reconcilePendingGlobalPackageMutations()
+  await reconcilePendingGlobalPackageMutations()
   const diskGlobal = await discoverAvailableIdentitiesFromLocation(ExpertSquadPackageLocations.global())
   const genomeGlobal = await materializeGenomeIdentities({ scope: "global", excludeIDs: reservedIDs(diskGlobal) })
   return uniqueAvailableIdentitiesInScope({
@@ -475,45 +475,12 @@ async function discoverAvailableUncached(
   }
 }
 
-const availableInventories = new Map<
-  string,
-  Promise<EffectiveDiscoveryResult<CatalogDeclaration> | DiscoveryResult<CatalogDeclaration>>
->()
-
-let availableInventoryGeneration = 0
-
-function installationRevisionPath() {
-  return path.join(ExpertSquadPackageLocations.global().configRoot, "expert-squad-installation-revision.json")
-}
-
-export async function catalogInventoryGeneration(): Promise<string> {
-  const file = installationRevisionPath()
-  try {
-    const marker = z
-      .strictObject({ version: z.literal(1), revision: z.string().uuid() })
-      .parse(await Filesystem.readJson(file))
-    return `${file}:${marker.revision}:${availableInventoryGeneration}`
-  } catch (error) {
-    if (!Filesystem.isEnoent(error)) throw error
-    return `${file}:initial:${availableInventoryGeneration}`
-  }
-}
-
-export async function stableInventory<T>(read: (generation: string) => Promise<T>): Promise<T> {
-  for (;;) {
-    const generation = await catalogInventoryGeneration()
-    const result = await read(generation)
-    if (generation === (await catalogInventoryGeneration())) return result
-  }
-}
-
 export async function discoverAvailable(
   projectDirectory: string,
   options: { reconcileEvolutionMutations?: boolean } = {},
 ): Promise<EffectiveDiscoveryResult<CatalogDeclaration>> {
   if (options.reconcileEvolutionMutations !== false) {
-    const { ExpertSquadPackageManager } = await import("../manager")
-    await ExpertSquadPackageManager.reconcilePendingPackageMutations(projectDirectory)
+    await reconcilePendingPackageMutations(projectDirectory)
   }
   return stableInventory(async (generation) => {
     const key = `${generation}:${Filesystem.normalizePath(projectDirectory)}:${genomeCacheIdentity(projectDirectory)}`
@@ -530,22 +497,6 @@ export async function discoverAvailable(
       throw error
     }
   })
-}
-
-export async function invalidateAvailable() {
-  await Filesystem.writeAtomic(
-    installationRevisionPath(),
-    JSON.stringify({ version: 1, revision: crypto.randomUUID() }),
-    0o600,
-  )
-  await clearInventoryProjections()
-}
-
-async function clearInventoryProjections() {
-  availableInventoryGeneration++
-  availableInventories.clear()
-  const { CapabilityCatalogCache } = await import("@/capability/catalog")
-  await CapabilityCatalogCache.invalidate("expert-squad-registry")
 }
 
 export async function discoverGlobalAvailable(): Promise<DiscoveryResult<CatalogDeclaration>> {
@@ -572,8 +523,7 @@ export async function discoverInstalledPackageIdentities(
   options: { reconcileEvolutionMutations?: boolean } = {},
 ): Promise<InstalledPackageIdentity[]> {
   if (options.reconcileEvolutionMutations !== false) {
-    const { ExpertSquadPackageManager } = await import("../manager")
-    await ExpertSquadPackageManager.reconcilePendingPackageMutations(projectDirectory)
+    await reconcilePendingPackageMutations(projectDirectory)
   }
   const packages: InstalledPackageIdentity[] = []
   for (const location of ExpertSquadPackageLocations.discover(projectDirectory)) {

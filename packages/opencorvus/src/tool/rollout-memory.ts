@@ -1,6 +1,6 @@
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
-import { SessionRolloutMemory } from "@/memory/rollout-summary"
+import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 
 export const RolloutSearchInput = z.object({
   action: z.literal("rollout_search"),

@@ -1,0 +1,409 @@
+import { GlobalMemoryTokenLimit } from "@/config/schema"
+import z from "zod"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { Identifier } from "@/id/id"
+import { memorySession } from "./global-source"
+import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { SessionTable } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
+import { canonicalDigestSource } from "@/util/canonical-digest"
+import { Token } from "@/util/token"
+import {
+  GlobalUserMemoryNoteTable,
+  GlobalUserMemoryTable,
+  MemoryRolloutSummaryTable,
+} from "./memory.sql"
+import { sanitizeMemoryText } from "./sanitize-text"
+
+export const GLOBAL_ROW_ID = "global" as const
+
+const DEFAULT_GLOBAL_TOKEN_LIMIT = GlobalMemoryTokenLimit.parse(undefined)
+
+const ConsolidatedSourceSchema = z.object({
+  sourceKey: z.string().min(1),
+  label: z.string().min(1),
+  digest: z.string().min(1),
+})
+
+export const GlobalUserMemoryStatusSchema = z.enum([
+  "idle",
+  "organizing",
+  "capacity_reached",
+  "unavailable",
+  "retry_wait",
+])
+
+const GlobalEnvelopeSchema = z.object({
+  version: z.literal(1),
+  revision: z.number().int().nonnegative(),
+  markdown: z.string(),
+  tokenCount: z.number().int().nonnegative(),
+  status: GlobalUserMemoryStatusSchema,
+  consolidatedSources: z.array(ConsolidatedSourceSchema).default([]),
+  manualBaselineSources: z.array(ConsolidatedSourceSchema).default([]),
+  organizerLease: z
+    .object({
+      id: z.string().min(1),
+      revision: z.number().int().nonnegative(),
+      expiresAt: z.number().int().nonnegative(),
+    })
+    .optional(),
+  timeCreated: z.number().int().nonnegative(),
+  timeUpdated: z.number().int().nonnegative(),
+})
+
+export type GlobalEnvelope = z.infer<typeof GlobalEnvelopeSchema>
+
+export function initialGlobalEnvelope(now = Date.now()): GlobalEnvelope {
+  return GlobalEnvelopeSchema.parse({
+    version: 1,
+    revision: 0,
+    markdown: "",
+    tokenCount: 0,
+    status: "idle",
+    consolidatedSources: [],
+    timeCreated: now,
+    timeUpdated: now,
+  })
+}
+
+export function readStoredEnvelope(db: Database.TxOrDb): GlobalEnvelope | undefined {
+  const row = db.select().from(GlobalUserMemoryTable).where(eq(GlobalUserMemoryTable.id, GLOBAL_ROW_ID)).get()
+  if (!row) return undefined
+  return GlobalEnvelopeSchema.parse(JSON.parse(row.content))
+}
+
+export function ensureEnvelopeInTransaction(db: Database.TxOrDb): GlobalEnvelope {
+  const existing = readStoredEnvelope(db)
+  if (existing) return existing
+  const envelope = initialGlobalEnvelope()
+  db.insert(GlobalUserMemoryTable)
+    .values({
+      id: GLOBAL_ROW_ID,
+      content: JSON.stringify(envelope),
+      token_count: 0,
+      time_created: envelope.timeCreated,
+      time_updated: envelope.timeUpdated,
+    })
+    .onConflictDoNothing()
+    .run()
+  return readStoredEnvelope(db) ?? envelope
+}
+
+export function writeGlobalEnvelope(db: Database.TxOrDb, envelope: GlobalEnvelope): void {
+  const parsed = GlobalEnvelopeSchema.parse(envelope)
+  db.update(GlobalUserMemoryTable)
+    .set({
+      content: JSON.stringify(parsed),
+      token_count: parsed.tokenCount,
+      time_updated: parsed.timeUpdated,
+    })
+    .where(eq(GlobalUserMemoryTable.id, GLOBAL_ROW_ID))
+    .run()
+}
+
+interface ActiveGlobalSource {
+  sourceKey: string
+  label: string
+  signals: string[]
+  digest: string
+  sessionID?: string
+}
+
+export function collectActiveGlobalSources(db: Database.TxOrDb) {
+  const allSources: ActiveGlobalSource[] = []
+
+  const notes = db
+    .select()
+    .from(GlobalUserMemoryNoteTable)
+    .where(sql`${GlobalUserMemoryNoteTable.source_project_id} IS NULL OR ${belongsToRegisteredProject(GlobalUserMemoryNoteTable.source_project_id)}`)
+    .orderBy(asc(GlobalUserMemoryNoteTable.time_created), asc(GlobalUserMemoryNoteTable.id))
+    .all()
+  for (const note of notes) {
+    const cleaned = sanitizeMemoryText(note.content).trim()
+    if (!cleaned) continue
+    const sourceKey = `note:${note.id}`
+    const signals = [cleaned]
+    allSources.push({
+      sourceKey,
+      label: `Explicit user global note (${note.id})`,
+      signals,
+      digest: canonicalDigestSource("global-user-memory-source", { sourceKey, signals }).sha256,
+      sessionID: note.source_session_id ?? undefined,
+    })
+  }
+
+  // Rank only live preference sources. A deletion receipt precedes physical
+  // cleanup, and project-only handoffs do not consume the global source limit.
+  const evidenceLimit = allSources.length + 96
+  const summary = MemoryRolloutSummaryTable
+  const rollouts = db
+    .select({ session_id: summary.session_id, slug: summary.slug, global_preference_signals: summary.global_preference_signals })
+    .from(summary)
+    .innerJoin(SessionTable, and(eq(SessionTable.id, summary.session_id), eq(SessionTable.project_id, summary.project_id)))
+    .where(and(
+      belongsToRegisteredProject(summary.project_id),
+      inArray(summary.extraction_status, ["ready", "noop"]),
+      sql`json_array_length(${summary.global_preference_signals}) > 0`,
+      sessionNotDeletedSql(summary.session_id),
+    ))
+    .orderBy(desc(summary.usage_count), desc(summary.time_updated), asc(summary.session_id))
+    .all()
+
+  for (const row of rollouts) {
+    const rawSignals = Array.isArray(row.global_preference_signals) ? row.global_preference_signals : []
+    const signals = rawSignals.map((item) => sanitizeMemoryText(item).trim()).filter(Boolean)
+    if (signals.length === 0) continue
+    const sourceKey = `rollout:${row.session_id}`
+    allSources.push({
+      sourceKey,
+      label: `Session rollout (${row.slug || row.session_id})`,
+      signals,
+      digest: canonicalDigestSource("global-user-memory-source", { sourceKey, signals }).sha256,
+      sessionID: row.session_id,
+    })
+  }
+
+  // Ranking controls the evidence budget only. Manual edits absorb every live
+  // source, including those outside the current rollout window.
+  return {
+    notes,
+    sources: allSources.slice(0, evidenceLimit),
+    live: new Map(allSources.map(({ sourceKey, label, digest }) => [sourceKey, { sourceKey, label, digest }])),
+  }
+}
+
+export function diffGlobalSources(
+  previous: readonly z.infer<typeof ConsolidatedSourceSchema>[],
+  { sources: current, live }: ReturnType<typeof collectActiveGlobalSources>,
+) {
+  const prevMap = new Map(previous.map((item) => [item.sourceKey, item]))
+  const added: ActiveGlobalSource[] = []
+  const updated: ActiveGlobalSource[] = []
+  const removed: z.infer<typeof ConsolidatedSourceSchema>[] = []
+
+  for (const item of current) {
+    const old = prevMap.get(item.sourceKey)
+    if (!old) added.push(item)
+    else if (old.digest !== item.digest) updated.push(item)
+  }
+  for (const old of previous) {
+    if (!live.has(old.sourceKey)) removed.push(old)
+  }
+
+  return {
+    added,
+    updated,
+    removed,
+    hasChanges: added.length > 0 || updated.length > 0 || removed.length > 0,
+  }
+}
+
+export function resolveFallbackOwnerSessionID(): { sessionID: string; taskID?: string } | undefined {
+  return Database.use((db) => {
+    const latestSession = memorySession(db)
+    if (!latestSession) return undefined
+    const task = db
+      .select({ id: EngineTaskTable.id })
+      .from(EngineTaskTable)
+      .where(eq(EngineTaskTable.session_id, latestSession.id))
+      .get()
+    return { sessionID: latestSession.id, ...(task ? { taskID: task.id } : {}) }
+  })
+}
+
+export const filename = "USER_MEMORY.MD" as const
+
+export const scope = "global" as const
+
+export const defaultTokenLimit = DEFAULT_GLOBAL_TOKEN_LIMIT
+
+export class UpdateConflictError extends Error {
+  override readonly name = "GlobalUserMemoryUpdateConflictError"
+  constructor(
+    public readonly expectedRevision: number,
+    public readonly actualRevision: number,
+  ) {
+    super(`Personal preferences were updated concurrently (expected revision ${expectedRevision}, actual ${actualRevision})`)
+  }
+}
+
+export class CapacityExceededError extends Error {
+  override readonly name = "GlobalUserMemoryCapacityExceededError"
+  constructor(
+    public readonly tokenCount: number,
+    public readonly tokenLimit: number,
+  ) {
+    super(`Personal preferences exceed token budget (${tokenCount} > ${tokenLimit} estimated tokens)`)
+  }
+}
+
+export interface GlobalNoteRecord {
+  id: string
+  content: string
+  sourceProjectID: string | null
+  sourceSessionID: string | null
+  timeCreated: number
+  timeUpdated: number
+}
+
+export function readForPrompt(): { content: string; revision: number; tokenCount: number } {
+  return Database.use((db) => {
+    const envelope = readStoredEnvelope(db)
+    if (!envelope) return { content: "", revision: 0, tokenCount: 0 }
+    return {
+      content: envelope.markdown,
+      revision: envelope.revision,
+      tokenCount: envelope.tokenCount,
+    }
+  })
+}
+
+export function read(options?: { tokenLimit?: number }) {
+  const limit = GlobalMemoryTokenLimit.parse(options?.tokenLimit)
+  return Database.transaction((db) => {
+    const envelope = readStoredEnvelope(db) ?? initialGlobalEnvelope(0)
+    const active = collectActiveGlobalSources(db)
+    const diff = diffGlobalSources(envelope.consolidatedSources, active)
+    const notes = active.notes.slice(-100).reverse()
+      .map(
+        (row): GlobalNoteRecord => ({
+          id: row.id,
+          content: row.content,
+          sourceProjectID: row.source_project_id ?? null,
+          sourceSessionID: row.source_session_id ?? null,
+          timeCreated: row.time_created,
+          timeUpdated: row.time_updated,
+        }),
+      )
+    return {
+      filename,
+      scope,
+      content: envelope.markdown,
+      revision: envelope.revision,
+      tokenCount: envelope.tokenCount,
+      tokenLimit: limit,
+      status: envelope.status,
+      pendingChanges: diff.added.length + diff.updated.length + diff.removed.length,
+      notes,
+      timeCreated: envelope.timeCreated,
+      timeUpdated: envelope.timeUpdated,
+    }
+  })
+}
+
+export function updateContent(input: {
+  content: string
+  expectedRevision: number
+  tokenLimit?: number
+}) {
+  const limit = GlobalMemoryTokenLimit.parse(input.tokenLimit)
+  const cleaned = sanitizeMemoryText(input.content).replace(/\r\n/g, "\n").trim()
+  const nextMarkdown = cleaned ? `${cleaned}\n` : ""
+  const nextTokens = nextMarkdown ? Token.estimate(nextMarkdown) : 0
+  if (nextTokens > limit) {
+    throw new CapacityExceededError(nextTokens, limit)
+  }
+
+  return Database.immediateTransaction((db) => {
+    const current = ensureEnvelopeInTransaction(db)
+    if (current.revision !== input.expectedRevision) {
+      throw new UpdateConflictError(input.expectedRevision, current.revision)
+    }
+    const now = Date.now()
+    const { live, notes: entries } = collectActiveGlobalSources(db)
+    const baseline = [...live.values()]
+    const nextRevision = current.revision + 1
+    writeGlobalEnvelope(db, {
+      ...current,
+      revision: nextRevision,
+      markdown: nextMarkdown,
+      tokenCount: nextTokens,
+      status: "idle",
+      organizerLease: undefined,
+      consolidatedSources: baseline,
+      manualBaselineSources: baseline,
+      timeUpdated: now,
+    })
+    const notes = entries
+      .slice(-100)
+      .reverse()
+      .map(
+        (row): GlobalNoteRecord => ({
+          id: row.id,
+          content: row.content,
+          sourceProjectID: row.source_project_id ?? null,
+          sourceSessionID: row.source_session_id ?? null,
+          timeCreated: row.time_created,
+          timeUpdated: row.time_updated,
+        }),
+      )
+    return {
+      filename,
+      scope,
+      content: nextMarkdown,
+      revision: nextRevision,
+      tokenCount: nextTokens,
+      tokenLimit: limit,
+      status: "idle" as const,
+      pendingChanges: 0,
+      notes,
+      timeCreated: current.timeCreated,
+      timeUpdated: now,
+    }
+  })
+}
+
+export function addNote(input: {
+  content: string
+  sourceProjectID?: string
+  sourceSessionID?: string
+}): GlobalNoteRecord {
+  const cleaned = sanitizeMemoryText(input.content).trim()
+  if (!cleaned) {
+    throw new Error("Global user memory note content must not be empty")
+  }
+  const id = Identifier.ascending("memory")
+  const now = Date.now()
+  Database.immediateTransaction((db) => {
+    const owner = input.sourceSessionID ? memorySession(db, input.sourceSessionID) : undefined
+    if (input.sourceSessionID && (!owner || (input.sourceProjectID && owner.projectID !== input.sourceProjectID)))
+      throw new Error("Global memory requires a live session in its registered project")
+    if (input.sourceProjectID && !owner && !db.select({ id: ProjectTable.id }).from(ProjectTable)
+      .where(and(eq(ProjectTable.id, input.sourceProjectID), registeredProject)).get())
+      throw new Error("Global memory requires a registered project")
+    ensureEnvelopeInTransaction(db)
+    db.insert(GlobalUserMemoryNoteTable)
+      .values({
+        id,
+        content: cleaned,
+        source_project_id: input.sourceProjectID ?? null,
+        source_session_id: input.sourceSessionID ?? null,
+        time_created: now,
+        time_updated: now,
+      })
+      .run()
+  })
+  return {
+    id,
+    content: cleaned,
+    sourceProjectID: input.sourceProjectID ?? null,
+    sourceSessionID: input.sourceSessionID ?? null,
+    timeCreated: now,
+    timeUpdated: now,
+  }
+}
+
+export function removeNote(noteID: string): boolean {
+  return Database.immediateTransaction((db) => {
+    const existing = db
+      .select({ id: GlobalUserMemoryNoteTable.id })
+      .from(GlobalUserMemoryNoteTable)
+      .where(eq(GlobalUserMemoryNoteTable.id, noteID))
+      .get()
+    if (!existing) return false
+    db.delete(GlobalUserMemoryNoteTable).where(eq(GlobalUserMemoryNoteTable.id, noteID)).run()
+    return true
+  })
+}
