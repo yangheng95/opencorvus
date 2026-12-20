@@ -175,7 +175,7 @@
   - 8 组聚焦非 UI 单测（含新增 `wave20-stream-authority.test.ts` 14/14）：**81 pass, 0 fail**（251 断言；Astra 另跑全套 39 个非 UI 单测文件共 **313 pass, 0 fail**）。
   - **真实页面有头视觉验收**（Node.js Playwright `headless: false`，1480×920@2x，隔离服务 `/ui/`，覆盖 `en-US` Light 与 `zh-CN` Dark 首页、Explorer、Search、RSI Evolution Dock 动态 `aria-pressed`/`aria-label` 与 Settings）：8 张截图全部由主代理 `read_file` 人工视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。
 
-### Wave 17 验收记录（2026-12-20）
+### Wave 17 验收记录（2026-12-20，提交 `7a6e5017f`）
 
 - **交付范围（37 个 `packages/opencorvus` 文件：新增 `test/wave17-control-plane-recovery.test.ts`、`test/fixture/schedule-request.ts`，修改 35 个 + 本方案）**：
   - **自动化防单名额死锁、按 Fire 精确重试预算与全局模式校验（`R4I-P0-03`, `R4I-P0-04`, `R4I-P1-08`, `R4I-P2-01`, `R4I-P2-02`）**：解耦 `schedule(run)` 持久 Fire 受理与物理执行池名额彻底消除单名额嵌套死锁；统一三套自动化投影归约并令 `failure_count` 严格绑定当前 `pendingFire.id`（避免较晚成功手动 Fire 重置过期计划 Fire 预算导致无限重试）；工具恢复校验 Fire frontier `available_at`；服务、工具与路由统一拒绝全局 `worktree` 模式；删除重复 `deterministicRunSessionID` 与 `automation-service.ts` 局部死代码。
@@ -184,3 +184,15 @@
 - **主代理独立复核与验证证据**：
   - `bun run --cwd packages/opencorvus typecheck`、`bun run api:routes-check`、`bun run docs:check`：全部退出码 0，零诊断。
   - 9 组核心控制面单测套件（`wave17-control-plane-recovery` 13/13、`dispatch-agents-tool`、`scheduler-tool-recovery`、`scheduler-automation-remediation`、`task-control-abandoned-dispatch`、`task-control-infra-budget`、`task-execution-activity`、`continuous-goal`、`orchestrator-streamed-dispatch-settlement`）：**140 pass, 0 fail**（1,191 断言；Astra 另跑全套 28 个文件共 220/220 通过）。
+
+### Wave 18 验收记录（2026-12-20）
+
+- **交付范围（63 个核心/契约/锁文件：新增 `src/util/bounded-zip.ts`、`test/fixture/disabled-mcp-squad.ts`、`test/wave18-platform-security-config-provider.test.ts`，删除 `packages/opencorvus/bin/opencorvus`、`script/postinstall.mjs`、`script/published-package-bin.mjs`，修改 57 个含 `packages/sdk/**` 与中文 `reference/api.mdx`、`bun.lock` + 本方案，共 64 文件）**：
+  - **P0 Panel 截图窗口身份收窄（`R4J-P0-01`）**：`gui/screenshot.ts`、`panel/capability.ts` 与 `tool/panel.ts` 严格限制截图对象为受管 OpenCorvus 宿主进程与产品窗口，`match` 仅用于受管产品窗口内部消歧；无受管窗口时返回 `PANEL_MANAGED_WINDOW_UNAVAILABLE` 且不再回显其他应用窗口标题。
+  - **受限 ZIP 流原语统一与 `qualification.test.ts:485` 根治（`R4J-P1-01`, `R4J-P1-11`）**：新增 `src/util/bounded-zip.ts` 并在 `entry.getData` 显式传入 `{ preventClose: true, useWebWorkers: false }`，仅在成功读取后关闭流、失败完整保留原始超限错误；统一接入 `work-artifact/presentation.ts`、`skill/manager.ts` 与 `expert-squad/manager.ts`。
+  - **配置/Hooks/专家团/Mission Skill/Visual QA/Provider/用量/多模态栈收敛（`R4J-P1-02`～`10`, `R4J-P2-01`～`07`, `R4J-P2-10`）**：统一禁用 MCP（Model Context Protocol，模型上下文协议）服务检测与完整矩阵投影；配置迁移直接操作原始 JSONC 语法树保留 `{env:...}`/`{file:...}` 引用并无损退役 `autoupdate`/`experimental.disable_paste_summary`/`experimental.primary_tools`；Hooks 复用 `hooks/matcher.ts` Schema 并按事件隔离校验错误；共享 `mission-skill` 资格求值；`visual-qa` 提示词绑定最终可执行工具；`ModelsDev` 缓存绑定文件路径与 stat 修订并在诊断中区分目录不可读/模型未投影/凭据缺失；组织认证改经独立求值上下文传入；保留 `cost.context_over_200k` 显式长上下文定价与真实认证来源；`browser-use` 改按真实依赖图构建开发包并统一浏览器启动/信号策略；`computer-use` 不再吞配置异常；解耦 Claude/Codex 特性开关并按单代理隔离 `coding-cli` 故障。
+  - **`bin/opencorvus` 完整退役、7 处死导出清理与中文 API 参考补全（`R4J-P2-08`, `R4J-P2-09`, `R4L-P2-05`）**：删除旧私有包启动链、`package.json` `bin` 与 `knip.config.js` 伪入口并同步 `bun.lock`；移除 7 处实证零引用导出；`render-api-md.ts` 补齐中文“认证”标题、28 个操作组与 465 个操作摘要并重生成 SDK 与中文 `reference/api.mdx`。
+- **主代理独立复核与验证证据**：
+  - `bun run api:routes-check`（41 文件、14 流）、`bun run docs:check`（465 ops, 28 groups）、`bun run check:sdk-imports`、`bun run check:package-topology`（10 包、锁一致）：全部通过。
+  - 三包类型检查（`packages/opencorvus`、`packages/sdk/js`、`packages/overlay`）：全部退出码 0，零诊断。
+  - 6 组核心测试套件（**`work-artifact/qualification.test.ts` 22/22 含第 485 行通过**、`wave18-platform-security-config-provider.test.ts` 17/17、`expert-squad/discovery-diagnostic`、`config-jsonc-diagnostics`、`declarative-hooks`、`gui/screenshot-cua`）：**104 pass, 0 fail**（321 断言；Astra 另跑全套 29 文件共 **334/334** 通过）。

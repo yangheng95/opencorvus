@@ -303,6 +303,7 @@ async function resolveSkillTool(input: {
   availableToolNames: Iterable<string>
   explicitSkillNames?: Iterable<string>
   activeSkillNames: readonly string[]
+  missionSurface?: Extract<ResolvedSkillSurface, { family: "mission" }>
 }) {
   const skillRuntime = input.agent
   let surface: ResolvedSkillSurface
@@ -328,15 +329,12 @@ async function resolveSkillTool(input: {
       activeSkillNames: input.activeSkillNames,
     })
   } else if (input.agentID === "mission") {
-    const { MissionSkillRuntime } = await import("@/mission-skill/runtime")
-    surface = await MissionSkillRuntime.resolve({
-      agentID: input.agentID,
-      sessionKind: input.sessionKind,
-      runtime: skillRuntime,
-      scope: "session",
-      availableToolNames: input.availableToolNames,
-      activeSkillNames: input.activeSkillNames,
-    })
+    if (!input.missionSurface) throw new Error("Mission Skill catalog is missing its runtime eligibility snapshot.")
+    const active = new Set(input.activeSkillNames)
+    surface = {
+      ...input.missionSurface,
+      skills: input.missionSurface.skills.filter((row) => active.has(row.name)),
+    }
   } else if (ConversationCapability.isAgentID(input.agentID)) {
     surface = await ConversationCapability.resolveSkillSurface({
       agentID: input.agentID,
@@ -583,6 +581,36 @@ export type ResolveToolSurfaceInput = {
   surfaceCache?: TurnToolSurfaceCache
 }
 
+export async function projectExecutionToolIDs(input: {
+  agent: SessionAgentRuntime
+  model: Provider.Model
+  config: Config.Info
+  grants: HarnessGrantSet
+  permission: CapabilityRules.Ruleset
+  switches?: Record<string, boolean>
+}) {
+  const registryIDs: string[] = []
+  const externalIDs: string[] = []
+  for (const ref of harnessGrantedRefs(input.grants, "execute")) {
+    if (ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry")) {
+      externalIDs.push(ref.local_ref)
+    } else if (ref.kind === "tool") {
+      registryIDs.push(ref.local_ref)
+    }
+  }
+  const projectable = await ToolRegistry.projectableRuntimeToolIDs(
+    { modelID: input.model.api.id, providerID: input.model.providerID },
+    input.agent,
+    input.config,
+    registryIDs,
+  )
+  return visibleExecutionToolIDs({
+    toolIDs: [...new Set([...projectable, ...externalIDs])],
+    permission: input.permission,
+    switches: input.switches,
+  })
+}
+
 export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promise<Record<string, AITool>> {
   using _ = log.time("resolveToolSurface")
   const tools: Record<string, AITool> = {}
@@ -615,24 +643,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const computeLiveCatalog = async (
     grants: HarnessGrantSet,
     liveConfig: Config.Info,
-  ): Promise<{ catalog: LiveCapabilityCatalog; harness: HarnessProjection; visibleToolIDs: string[] }> => {
-    const registryIDs: string[] = []
-    const externalIDs: string[] = []
-    for (const ref of harnessGrantedRefs(grants, "execute")) {
-      if (ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry")) {
-        externalIDs.push(ref.local_ref)
-      } else if (ref.kind === "tool") {
-        registryIDs.push(ref.local_ref)
-      }
-    }
-    const projectable = await ToolRegistry.projectableRuntimeToolIDs(
-      { modelID: input.model.api.id, providerID: input.model.providerID },
-      input.agent,
-      liveConfig,
-      registryIDs,
-    )
-    const visibleToolIDs = visibleExecutionToolIDs({
-      toolIDs: [...new Set([...projectable, ...externalIDs])],
+  ) => {
+    const visibleToolIDs = await projectExecutionToolIDs({
+      agent: input.agent,
+      config: liveConfig,
+      grants,
+      model: input.model,
       permission: executionPermission,
       switches: input.tools,
     })
@@ -641,17 +657,18 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       sessionID: input.session.id,
       agentID: input.agentID,
       executionToolIDs: visibleToolIDs,
+      missionAgent: input.agent,
       harnessGrants: grants,
       permission: executionPermission,
       toolSwitches: input.tools,
     })
-    const harness = bindHarnessProjection(grants, { catalogRevision: catalog.snapshot.catalog_revision })
+    const harness = bindHarnessProjection(catalog.missionGrants ?? grants, { catalogRevision: catalog.snapshot.catalog_revision })
     return { catalog, harness, visibleToolIDs }
   }
 
   const initialLive = await computeLiveCatalog(input.harnessGrants, input.config)
 
-  let currentCatalog = initialLive.catalog
+  let currentCatalog: LiveCapabilityCatalog & Pick<typeof initialLive.catalog, "missionSurface"> = initialLive.catalog
   const executionHarnessProjection = initialLive.harness
   const visibleOccurrenceToolIDs = initialLive.visibleToolIDs
 
@@ -1357,6 +1374,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         ? input.surfaceCache.skillSurface
         : await resolveSkillTool({
             agent: skillRuntime,
+            missionSurface: currentCatalog.missionSurface,
             agentID: input.agentID,
             sessionKind: input.session.kind,
             config: input.config,

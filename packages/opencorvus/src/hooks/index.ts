@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises"
 import net from "node:net"
 import path from "node:path"
-import { ALL_DECLARATIVE_HOOK_EVENTS, MAX_TIMEOUT_MS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
+import { readHookEntries, ALL_DECLARATIVE_HOOK_EVENTS, MAX_TIMEOUT_MS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
 import { Flag } from "@/flag/flag"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
@@ -44,7 +44,12 @@ class DeclarativeHookBlockedError extends Error {
 
 async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig | undefined> {
   try {
-    return DeclarativeHooksFileSchema.parse(await Filesystem.readJson<unknown>(filePath))
+    const file = await Filesystem.readJson<unknown>(filePath)
+    if (file && typeof file === "object" && Object.keys(file).length === 1 && "hooks" in file &&
+        file.hooks && typeof file.hooks === "object" && !Array.isArray(file.hooks)) {
+      return parseInlineHooks(file.hooks as Record<string, unknown>, filePath)
+    }
+    return DeclarativeHooksFileSchema.parse(file)
   } catch (error) {
     if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return
     log.warn("failed to parse declarative hooks file", {
@@ -55,14 +60,13 @@ async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig |
   }
 }
 
-function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined): DeclarativeHooksConfig | undefined {
+function parseInlineHooks(inlineHooks: Record<string, unknown> | undefined, source = "config.hooks"): DeclarativeHooksConfig | undefined {
   if (!inlineHooks) return undefined
-  const parsed = DeclarativeHooksFileSchema.safeParse({ hooks: inlineHooks })
-  if (!parsed.success) {
-    log.warn("failed to parse inline config hooks", { error: parsed.error.message })
-    return undefined
+  return {
+    hooks: readHookEntries(inlineHooks, (event, index) => {
+      log.warn("invalid declarative hook entry", { source, event, index })
+    }),
   }
-  return parsed.data
 }
 
 function canonicalProjectKey(directory: string): string {

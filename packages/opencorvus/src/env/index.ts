@@ -18,12 +18,21 @@ export namespace Env {
     return state()
   }
 
-  export function set(key: string, value: string) {
+  function validateKey(key: string) {
     if (!key || FORBIDDEN_ENV_KEYS.has(key)) {
       throw new Error(`Invalid environment variable key: ${JSON.stringify(key)}`)
     }
-    const env = state()
-    env[key] = value
+  }
+
+  /** This binding belongs to a single organization manifest evaluation. */
+  export function configurationBinding(key: string, value: string): ReadonlyMap<string, string> {
+    validateKey(key)
+    return new Map([[key, value]])
+  }
+
+  export function set(key: string, value: string) {
+    validateKey(key)
+    state()[key] = value
   }
 
   export function remove(key: string) {

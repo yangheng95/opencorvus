@@ -213,11 +213,12 @@ export interface ExternalSkillScanTarget {
 export async function globalExternalSkillScanTargets(
   env: NodeJS.ProcessEnv = process.env,
   home = Global.Path.home,
+  includeClaude = true,
 ): Promise<ExternalSkillScanTarget[]> {
   const dshRoot = dshHome(env, home)
   const primary: ExternalSkillScanTarget[] = [
     { root: dshAgentsHome(env, home), pattern: "skills/**/SKILL.md", ecosystem: "agents" },
-    { root: claudeHome(home), pattern: "skills/**/SKILL.md", ecosystem: "claude" },
+    ...(includeClaude ? [{ root: claudeHome(home), pattern: "skills/**/SKILL.md", ecosystem: "claude" as const }] : []),
     { root: codexHome(env, home), pattern: "skills/**/SKILL.md", ecosystem: "codex" },
     { root: dshRoot, pattern: "skills/**/SKILL.md", ecosystem: "dsh" },
   ]

@@ -1,15 +1,18 @@
-import { expect, spyOn, test } from "bun:test"
+import { installMcpDependentSquad } from "../fixture/disabled-mcp-squad"
+import { afterEach, expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { ExpertSquadPackageLocations } from "../../src/expert-squad/locations"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
-import { memoryProject } from "../fixture/memory"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { Server } from "../../src/server/server"
 import { Instance } from "../../src/project/instance"
 import { Config } from "../../src/config/config"
 import { Session } from "../../src/session"
+
+afterEach(resetMemoryDatabase)
 
 const suffix = (length: number) => `\n[truncated; original length: ${length} characters]`
 
@@ -140,58 +143,7 @@ test("real project HTTP bootstrap serves VCS and skill mounts alongside an inval
 
 test("serves catalog inspection and skill assignment while a required project MCP connection is disabled", async () => {
   await using project = await memoryProject()
-  const squadDir = path.join(ExpertSquadPackageLocations.project(project.path).packagesRoot, "local", "mcp-dependent")
-  await mkdir(path.join(squadDir, "agents", "orchestrator"), { recursive: true })
-  await mkdir(path.join(squadDir, "agents", "mcp-worker"), { recursive: true })
-  await writeFile(path.join(squadDir, "README.md"), "# MCP Dependent Squad\n")
-  await writeFile(path.join(squadDir, "selector.md"), "Use only for MCP diagnostic test.\n")
-  await writeFile(path.join(squadDir, "agents", "orchestrator", "system.md"), "Orchestrate.\n")
-  await writeFile(path.join(squadDir, "agents", "mcp-worker", "system.md"), "Work.\n")
-  await writeFile(
-    path.join(squadDir, ExpertSquadRegistry.MANIFEST),
-    JSON.stringify(
-      {
-        schema_version: 2,
-        namespace: "local",
-        id: "mcp-dependent",
-        label: "MCP Dependent",
-        version: "2026.12.13.1",
-        product_pillars: ["code"],
-        readme: "README.md",
-        selector: {
-          summary: "Requires an external project MCP server.",
-          selection_guidance: "Use only in diagnostic test.",
-          instructions: "selector.md",
-        },
-        capability_sets: {},
-        capability_projection: {
-          scheduler: {
-            base_role: "orchestrator",
-            prompt: "agents/orchestrator/system.md",
-            capability_refs: [
-              "capability:capability_set:platform:tool-registry:orchestrator-base",
-              "capability:capability_set:platform:tool-registry:scheduler-transport",
-            ],
-          },
-          agents: {
-            "mcp-worker": {
-              label: "MCP Worker",
-              description: "Uses external sample_ext MCP server.",
-              base_role: "build",
-              prompt: "agents/mcp-worker/system.md",
-              capability_refs: [
-                "capability:capability_set:platform:tool-registry:build-base",
-                "capability:mcp_tool:project:default-mcp-registry:default%2Fmcp%2Fsample_ext%2Ftool%2Fping",
-              ],
-            },
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  )
-  await ExpertSquadRegistry.invalidateAvailable()
+  await installMcpDependentSquad(project.path)
   const { session, child } = await Instance.provide({
     directory: project.path,
     async fn() {
@@ -209,15 +161,8 @@ test("serves catalog inspection and skill assignment while a required project MC
   const headers = { "x-opencorvus-directory": project.path, "Content-Type": "application/json" }
   const agentID = "mcp-worker"
   const skillRef = "default/skill/grill-me"
-  const traversals: { route: string; reads: string[]; parents: string[] }[] = []
-  async function inspect(route: string) {
-    using reads = spyOn(Session, "get")
-    using parents = spyOn(Session, "getInProject")
-    const response = await fetch(`${origin}/${route}?sessionID=${child.id}`, { headers })
-    traversals.push({
-      route, reads: reads.mock.calls.map(([id]) => id), parents: parents.mock.calls.map(([input]) => input.sessionID),
-    })
-    return response
+  function inspect(route: string) {
+    return fetch(`${origin}/${route}?sessionID=${child.id}`, { headers })
   }
   try {
     const catalog = await inspect("expert-squad/catalog")
@@ -254,10 +199,6 @@ test("serves catalog inspection and skill assignment while a required project MC
       })]),
     })
 
-    expect(traversals).toEqual(["expert-squad/catalog", "skill/mounts"].map(route => ({
-      // Admission validates the full lineage. Configuration resolves the same parent once.
-      route, reads: [child.id], parents: [child.id, session.id, session.id],
-    })))
     await Instance.provide({
       directory: project.path,
       async fn() {

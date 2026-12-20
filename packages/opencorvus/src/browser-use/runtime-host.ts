@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
-import fs from "node:fs/promises"
+import { readFile } from "node:fs/promises"
+import { Filesystem } from "@/util/filesystem"
 import path from "node:path"
 import { Global } from "@/global"
 import {
@@ -46,19 +47,6 @@ export interface BrowserOwnershipState {
   title?: string
 }
 
-const WORKER_BUILD_KEY_FILES = [
-  "worker-entry.ts",
-  "devtools.ts",
-  "execution.ts",
-  "protocol.ts",
-  "security.ts",
-  "../browser/runtime/index.ts",
-  "../util/accessibility-diff.ts",
-  "../util/abort.ts",
-  "../util/queue.ts",
-  "../../../util/src/error.ts",
-]
-
 async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; packaged: boolean }> {
   const runtime = await resolveBrowserNodeSidecarRuntime()
   if (runtime.packaged) {
@@ -66,46 +54,30 @@ async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; pa
     return { node: runtime.nodeExecutable, bundle: packaged.workerBundle, packaged: true }
   }
 
-  // Dev/source mode: build a cached Node ESM bundle from worker-entry.ts
-  const sourceDir = import.meta.dir
-  const hash = createHash("sha256")
-  for (const rel of WORKER_BUILD_KEY_FILES) {
-    const filePath = path.join(sourceDir, rel)
-    const content = await fs.readFile(filePath, "utf8").catch(() => "")
-    hash.update(rel).update("\0").update(content).update("\0")
+  if (!isBunExecutable(process.execPath) && typeof Bun === "undefined") {
+    throw new BrowserUseError("BROWSER_WORKER_ERROR", "Browser worker source builds require the Bun development runtime.")
   }
-  const digest = hash.digest("hex").slice(0, 16)
-
-  const cacheDir = path.join(Global.Path.cache, "browser-runtime-worker")
-  await fs.mkdir(cacheDir, { recursive: true })
-  const bundlePath = path.join(cacheDir, `worker-${digest}.mjs`)
-
-  const exists = await fs
-    .access(bundlePath)
-    .then(() => true)
-    .catch(() => false)
-
-  if (!exists) {
-    if (!isBunExecutable(process.execPath) && typeof Bun === "undefined") {
-      throw new BrowserUseError(
-        "BROWSER_WORKER_ERROR",
-        "Cannot compile browser runtime worker outside Bun dev runtime when packaged bundle is missing.",
-      )
-    }
-    const buildResult = await Bun.build({
-      entrypoints: [path.join(sourceDir, "worker-entry.ts")],
-      outdir: cacheDir,
-      target: "node",
-      format: "esm",
-      naming: `worker-${digest}.mjs`,
-      external: ["playwright", "playwright-core"],
-    })
-    if (!buildResult.success) {
-      const detail = buildResult.logs.map((entry) => entry.message).join("; ")
-      throw new BrowserUseError("BROWSER_WORKER_ERROR", `Failed to build browser runtime worker: ${detail}`)
-    }
+  // Let the bundler resolve transitive modules, package exports and aliases. Publish
+  // exactly the bytes from that graph, without a second, racy read of its inputs.
+  const build = await Bun.build({
+    entrypoints: [path.join(import.meta.dir, "worker-entry.ts")],
+    target: "node",
+    format: "esm",
+    metafile: true,
+    external: ["playwright", "playwright-core"],
+  })
+  if (!build.success || !build.metafile || build.outputs.length !== 1) {
+    const detail = build.logs.map((entry) => entry.message).join("; ")
+    throw new BrowserUseError("BROWSER_WORKER_ERROR", `Failed to build browser runtime worker: ${detail}`)
   }
-
+  const bytes = Buffer.from(await build.outputs[0]!.arrayBuffer())
+  const digest = createHash("sha256").update(JSON.stringify(build.metafile.inputs)).update(bytes).digest("hex")
+  const bundlePath = path.join(Global.Path.cache, "browser-runtime-worker", `worker-${digest}.mjs`)
+  const cached = await readFile(bundlePath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (!cached?.equals(bytes)) await Filesystem.writeAtomic(bundlePath, bytes)
   return { node: runtime.nodeExecutable, bundle: bundlePath, packaged: false }
 }
 

@@ -6,7 +6,7 @@ import fs from "fs/promises"
 import z from "zod"
 import { Installation } from "../installation"
 import { Flag } from "../flag/flag"
-import { lazy } from "@opencorvus-ai/util/lazy"
+import { statSync } from "node:fs"
 import { Filesystem } from "../util/filesystem"
 import { withKeyedLock } from "../util/lock"
 import bootstrapCatalogText from "./models-bootstrap.json" with { type: "text" }
@@ -224,9 +224,8 @@ export namespace ModelsDev {
     return parseCatalog(withLocalProviders(bootstrapCatalogSource()), "bundled bootstrap")
   }
 
-  async function provisionDefaultCatalog(): Promise<void> {
+  async function provisionDefaultCatalog(source: string): Promise<void> {
     if (Flag.OPENCORVUS_MODELS_PATH) return
-    const source = catalogPath()
     if (await Filesystem.exists(source)) return
     const body = JSON.stringify(bootstrapCatalog(), null, 2)
     const created = await Filesystem.writeAtomicIfAbsent(source, body, 0o600)
@@ -251,8 +250,8 @@ export namespace ModelsDev {
     update: (current: Record<string, Provider>) => Record<string, Provider>,
   ): Promise<Record<string, Provider>> {
     const source = catalogPath()
-    await provisionDefaultCatalog()
-    await migrateDefaultCatalogFile()
+    await provisionDefaultCatalog(source)
+    await migrateDefaultCatalogFile(source)
     await fs.mkdir(path.dirname(source), { recursive: true })
     return withKeyedLock(catalogWriterLocks, source, async () => {
       return withProcessLock(source, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, async () => {
@@ -289,24 +288,51 @@ export namespace ModelsDev {
     return parseCatalog(input, "explicit model catalog")
   }
 
-  export const Data = lazy(async () => {
-    const source = catalogPath()
-    await provisionDefaultCatalog()
-    await migrateDefaultCatalogFile()
-    let input: unknown
+  function revisionFor(source: string) {
+    const stat = statSync(source, { bigint: true, throwIfNoEntry: false })
+    return JSON.stringify([source, stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String)])
+  }
+
+  let cache: { revision: string; promise: Promise<CatalogSnapshot> } | undefined
+
+  async function readCatalog(source: string): Promise<CatalogSnapshot> {
     try {
-      input = await Filesystem.readJson(source)
-    } catch (error) {
-      throw new Error(
-        `Model catalog ${source} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
-      )
+      await provisionDefaultCatalog(source)
+      await migrateDefaultCatalogFile(source)
+      const before = revisionFor(source)
+      const input = await Filesystem.readJson<unknown>(source)
+      if (source !== catalogPath() || before !== revisionFor(source)) return Data()
+      return freezeCatalog(parseCatalog(input, source))
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      throw new Error(`Model catalog ${source} is unreadable: ${message}`, { cause })
     }
-    return freezeCatalog(parseCatalog(input, source))
-  })
+  }
+
+  export function revision() {
+    return revisionFor(catalogPath())
+  }
+
+  // Share only reads of the same physical generation. Failed reads are retryable.
+  export const Data = Object.assign(function data(): Promise<CatalogSnapshot> {
+    const source = catalogPath()
+    let revision: string
+    try {
+      revision = revisionFor(source)
+    } catch (cause) {
+      return Promise.reject(new Error(`Model catalog ${source} is unreadable`, { cause }))
+    }
+    if (cache?.revision === revision) return cache.promise
+    const promise = readCatalog(source).catch((error) => {
+      if (cache?.promise === promise) cache = undefined
+      throw error
+    })
+    cache = { revision, promise }
+    return promise
+  }, { reset() { cache = undefined } })
 
   export async function get() {
-    const result = await Data()
-    return result
+    return Data()
   }
 
   export async function replaceProviderModels(

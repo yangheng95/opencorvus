@@ -148,9 +148,9 @@ export interface ComputerToolResult {
 let snapshotSeq = 0
 
 async function resolveComputerConfig(override?: Config.Info): Promise<ComputerUseConfig> {
-  const cfg = override ?? (await Config.get().catch(() => ({}) as Config.Info))
-  const raw = (cfg as { computer?: unknown }).computer
-  if (!raw || typeof raw !== "object") return { ...DEFAULT_COMPUTER_USE_CONFIG }
+  const cfg = override ?? (await Config.get())
+  const raw = cfg.computer
+  if (raw === undefined) return { ...DEFAULT_COMPUTER_USE_CONFIG }
   return ComputerUseConfigSchema.parse(raw)
 }
 

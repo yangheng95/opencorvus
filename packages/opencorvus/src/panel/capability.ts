@@ -530,7 +530,7 @@ const PanelCapabilityRegistry = list(
     kind: "query",
     surfaces: nonGatewaySharedSurfaces,
     params: {
-      match: z.string().optional().describe("Optional window title or process match hint for the screenshot."),
+      match: z.string().optional().describe("Optional title hint within the managed OpenCorvus desktop process only."),
     },
   }),
   item({

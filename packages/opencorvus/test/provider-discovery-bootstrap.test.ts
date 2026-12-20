@@ -242,7 +242,7 @@ describe.serial("Provider discovery before model availability", () => {
       )
     }))
 
-  test("excluded providers and undeclared addresses return the existing bound-address error", async () =>
+  test("excluded providers and undeclared addresses have distinct discovery diagnostics", async () =>
     qualify(async (scope) => {
       expect(
         await discover("/global/providers/discover-models", { api: scope.endpoint("other"), providerID: "owned-read" }),
@@ -254,7 +254,10 @@ describe.serial("Provider discovery before model availability", () => {
           api: scope.endpoint("global"),
           providerID: "owned-read",
         }),
-      ).toEqual(boundAddressError)
+      ).toEqual({
+        status: 400,
+        body: { ok: false, models: [], count: 0, error: "Provider owned-read is disabled by configuration." },
+      })
     }))
 
   test("live refresh restores a zero-model catalog with the configured API key selected ahead of saved Auth", async () =>

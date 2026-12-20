@@ -109,7 +109,6 @@ describe.serial("effective global configuration defaults", () => {
     )
     expect((await Config.getGlobal()).experimental).toEqual({
       auto_question: false,
-      disable_paste_summary: true,
       mcp_timeout: 1200,
     })
   })

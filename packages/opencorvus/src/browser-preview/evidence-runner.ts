@@ -313,9 +313,7 @@ export async function runBrowserPreviewEvidenceJob(
     script: BROWSER_PREVIEW_BATCH_SCRIPT,
     payload: {
       url: target.url,
-      executablePath,
-      launchArgs: BrowserRuntime.defaultLaunchArgs(),
-      launchTimeoutMs,
+      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: launchTimeoutMs }),
       navigationTimeoutMs,
       settleMs,
       minDomDescendants: RUNTIME_CAPTURE_DEFAULTS.min_dom_descendants,
@@ -414,9 +412,7 @@ export async function runBrowserPreviewRegionComparisonCapture(
     payload: {
       url: target.url,
       outDir,
-      executablePath,
-      launchArgs: BrowserRuntime.defaultLaunchArgs(),
-      launchTimeoutMs,
+      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: launchTimeoutMs }),
       navigationTimeoutMs: RUNTIME_CAPTURE_DEFAULTS.wait_timeout_ms,
       settleMs: RUNTIME_CAPTURE_DEFAULTS.settle_ms,
       viewportIDs,
@@ -1068,12 +1064,7 @@ async function main() {
   const input = JSON.parse(Buffer.from(process.argv[2], "base64").toString("utf8"));
   let browser;
   try {
-    browser = await chromium.launch({
-      executablePath: input.executablePath,
-      headless: true,
-      timeout: input.launchTimeoutMs,
-      args: input.launchArgs,
-    });
+    browser = await chromium.launch(input.launchOptions);
     const captures = [];
     for (const viewport of input.viewports) {
       captures.push(await captureViewport(browser, input, viewport));
@@ -1254,12 +1245,7 @@ async function main() {
   const input = JSON.parse(Buffer.from(process.argv[2], "base64").toString("utf8"));
   let browser;
   try {
-    browser = await chromium.launch({
-      executablePath: input.executablePath,
-      headless: true,
-      timeout: input.launchTimeoutMs,
-      args: input.launchArgs,
-    });
+    browser = await chromium.launch(input.launchOptions);
     const regions = [];
     for (const viewportID of input.viewportIDs) {
       const firstBinding = input.bindings.find((binding) => binding.viewportID === viewportID);

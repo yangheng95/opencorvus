@@ -1796,13 +1796,6 @@ export namespace ExpertSquadRegistry {
     return (await Filesystem.readText(selectorPath)).trim()
   }
 
-  export async function readSelectorInstructions(
-    pkg: Pick<PackageCatalogEntry, "root" | "id" | "selector">,
-  ): Promise<string> {
-    const selectorPath = await assertNonBlankFile(pkg.root, "selector.md", "selector.instructions")
-    return (await Filesystem.readText(selectorPath)).trim()
-  }
-
   function selectorMetadata(manifest: Manifest): SelectorMetadata {
     return {
       ref: `selector/${manifest.id}`,
@@ -2730,18 +2723,5 @@ export namespace ExpertSquadRegistry {
       }
     }
     return packages
-  }
-
-  export async function findInstalledPackageIdentitiesForProjects(
-    projectDirectories: readonly string[],
-    id: string,
-  ): Promise<InstalledPackageIdentity[]> {
-    const matches: InstalledPackageIdentity[] = []
-    for (const location of ExpertSquadPackageLocations.discoverProjects(projectDirectories)) {
-      for (const identity of await discoverIdentityLocation(location)) {
-        if (identity.id === id) matches.push(identity)
-      }
-    }
-    return matches
   }
 }

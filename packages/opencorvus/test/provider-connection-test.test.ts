@@ -239,10 +239,10 @@ describe.each(scopes)("%s Provider connection Test", (scope) => {
         body: {
           ok: false,
           status: "error",
-          code: "provider_unavailable",
+          code: id === disabledID ? "provider_disabled" : "provider_unavailable",
           providerID: id,
           modelID: defaultModelID,
-          message: "Provider is unavailable in the current configuration.",
+          message: id === disabledID ? `Provider ${id} is disabled by configuration.` : "Provider is unavailable in the current configuration.",
           output: "",
         },
       })
@@ -251,14 +251,14 @@ describe.each(scopes)("%s Provider connection Test", (scope) => {
 
   test("an explicit unavailable model preserves its requested identity and model error", async () => {
     expect(await requestTest(scope, providerID, { modelID: "zzzzzz" })).toEqual({
-      status: 200,
+      status: 400,
       body: {
         ok: false,
         status: "error",
-        code: "request_failed",
+        code: "model_not_projected",
         providerID,
         modelID: "zzzzzz",
-        message: `ProviderModelNotFoundError: {"providerID":"${providerID}","modelID":"zzzzzz","suggestions":[]}`,
+        message: `Model ${providerID}/zzzzzz is not projected in the current configuration.`,
         output: "",
       },
     })

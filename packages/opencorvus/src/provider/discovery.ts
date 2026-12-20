@@ -78,6 +78,9 @@ export namespace ProviderDiscovery {
     .enum([
       "process_env",
       "saved_auth",
+      "provider_config",
+      "provider_loader",
+      "embedded",
       "shell_env",
       "windows_registry_env",
       "external_cli",
@@ -1159,7 +1162,7 @@ export namespace ProviderDiscovery {
     })
 
     // Ensure malformed auth.json surfaces 503 AuthReadError consistently with other provider routes.
-    const savedAuth = await Auth.all()
+    await Auth.all()
 
     const disabled = new Set(config.disabled_providers ?? [])
     const enabled = config.enabled_providers ? new Set(config.enabled_providers) : undefined
@@ -1190,22 +1193,11 @@ export namespace ProviderDiscovery {
       const firstModel = sortedModels[0]
       if (!firstModel) continue
 
-      const matchedEnvVar =
-        providerID === "alibaba-cn"
-          ? isPlausibleSecretValue(processEnv.DASHSCOPE_API_KEY)
-            ? "DASHSCOPE_API_KEY"
-            : undefined
-          : [
-              ...provider.env,
-              ...(Object.values(provider.models).some((m) => m.api?.url?.includes("dashscope"))
-                ? ["DASHSCOPE_API_KEY"]
-                : []),
-            ].find((envName) => isPlausibleSecretValue(processEnv[envName]))
-
-      const isFromProcessEnv =
-        Boolean(matchedEnvVar) && savedAuth[providerID] === undefined && provider.source === "env"
-      const sourceKind: SourceKind = isFromProcessEnv ? "process_env" : "saved_auth"
-      const sourceName = isFromProcessEnv ? matchedEnvVar! : provider.name
+      const credential = loaded.credentialSources[providerID]!
+      const sourceKind = credential.kind
+      const isFromProcessEnv = credential.kind === "process_env"
+      const matchedEnvVar = isFromProcessEnv ? credential.envVar : undefined
+      const sourceName = matchedEnvVar ?? provider.name
       const sampleModels = sortedModels.slice(0, 3).map((m) => m.id)
 
       candidates.push({

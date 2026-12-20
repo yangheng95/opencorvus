@@ -75,13 +75,38 @@ export const DeclarativeHookEntrySchema = z
 
 export type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>
 
+const hookList = z.array(DeclarativeHookEntrySchema.meta({ ref: "DeclarativeHookEntry" })).optional()
+export const DeclarativeHookMapSchema = z.strictObject(
+  Object.fromEntries(DeclarativeHookEventSchema.options.map((event) => [event, hookList])) as
+    Record<DeclarativeHookEvent, typeof hookList>,
+)
+
 export const DeclarativeHooksFileSchema = z
   .object({
-    hooks: z.partialRecord(DeclarativeHookEventSchema, z.array(DeclarativeHookEntrySchema)).default({}),
+    hooks: DeclarativeHookMapSchema.default({}),
   })
   .strict()
 
 export type DeclarativeHooksConfig = z.infer<typeof DeclarativeHooksFileSchema>
+
+/** Stored sources can have independent errors. Keep each valid entry, including fail-closed hooks. */
+export function readHookEntries(value: Record<string, unknown>, report: (event: string, index?: number) => void) {
+  const hooks: DeclarativeHooksConfig["hooks"] = {}
+  for (const [name, entries] of Object.entries(value)) {
+    const event = DeclarativeHookEventSchema.safeParse(name)
+    if (!event.success || !Array.isArray(entries)) {
+      report(name)
+      continue
+    }
+    hooks[event.data] = entries.flatMap((entry, index) => {
+      const parsed = DeclarativeHookEntrySchema.safeParse(entry)
+      if (parsed.success) return [parsed.data]
+      report(name, index)
+      return []
+    })
+  }
+  return hooks
+}
 
 function matchGlobPattern(pattern: string, value: string): boolean {
   let p = 0

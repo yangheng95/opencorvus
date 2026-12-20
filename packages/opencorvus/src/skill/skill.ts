@@ -422,7 +422,7 @@ export namespace Skill {
       externalHomes: external
         ? {
             agents: dshAgentsHome(),
-            claude: claudeHome(),
+            claude: Flag.OPENCORVUS_DISABLE_CLAUDE_CODE_SKILLS ? undefined : claudeHome(),
             codex: codexHome(),
             dsh: dshHome(),
           }
@@ -776,6 +776,7 @@ export namespace Skill {
           stop: projectScope.worktree,
         })) {
           const ecosystem = ecosystemForDirectoryName(path.basename(root)) ?? "agents"
+          if (ecosystem === "claude" && !config.externalHomes?.claude) continue
           await SkillReadDiagnostics.phase("skill.external-project", () =>
             collectExternalRootCandidates(root, EXTERNAL_SKILL_PATTERN, ecosystem, "project", projectCandidates),
           )
@@ -783,7 +784,7 @@ export namespace Skill {
       }
 
       const globalCandidates: ExternalSkillCandidate[] = []
-      const globalTargets = await globalExternalSkillScanTargets()
+      const globalTargets = await globalExternalSkillScanTargets(process.env, Global.Path.home, config.externalHomes?.claude !== undefined)
       for (const target of globalTargets) {
         if (!(await Filesystem.isDir(target.root))) continue
         await SkillReadDiagnostics.phase("skill.external-global", () =>

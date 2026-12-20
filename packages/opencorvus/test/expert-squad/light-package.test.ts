@@ -212,7 +212,9 @@ describe("Light Expert Squad package", () => {
             local_ref,
           })),
         )
-        expect(skillProjection.projectedAgentIDs).toEqual(Object.keys(agentRoles).sort())
+        const matrixMembers = [skillProjection.projectedScheduler, ...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents]
+        expect(skillProjection.projectedAgentIDs).toEqual(matrixMembers.map((member) => member.identity.agentID).sort())
+        expect(skillProjection.projectedToolIDs).toEqual([...new Set(matrixMembers.flatMap((member) => member.projectedToolIDs))].sort())
         expect(scheduler.promptOverlay).toContain("call `read_agent_message` directly to inspect the reports and answer the operator")
         expect(scheduler.promptOverlay).toContain("submit the ordered list in one `read_agent_message` call")
         expect(scheduler.promptOverlay).toContain(

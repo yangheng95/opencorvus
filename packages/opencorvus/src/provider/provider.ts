@@ -16,7 +16,7 @@ import { entries } from "@/util/object"
 import { ProviderInfoSchema, ProviderModelSchema, type ProviderInfo, type ProviderModel } from "./model-schema"
 
 import { ProviderTransform } from "./transform"
-import { CUSTOM_LOADERS, resolveGoogleVertex, type CustomModelLoader } from "./vendor"
+import { CUSTOM_LOADERS, resolveGoogleVertex, type CredentialSource, type CustomModelLoader } from "./vendor"
 import { installProvider, loadProviderModule } from "./install"
 import { InvalidModelReferenceError as ProviderInvalidModelReferenceError, parseModelReference } from "./model-ref"
 import { ProviderError } from "./error"
@@ -171,8 +171,9 @@ export namespace Provider {
 
   export function mergeModelCost(
     existing: Model["cost"] | undefined,
-    configured: { input?: number; output?: number; cache_read?: number; cache_write?: number } | undefined,
+    configured: Partial<NonNullable<ModelsDev.ModelSnapshot["cost"]>> | undefined,
   ): Model["cost"] {
+    const tier = configured?.context_over_200k
     return {
       available: configured !== undefined || existing?.available === true,
       input: configured?.input ?? existing?.input ?? 0,
@@ -181,7 +182,11 @@ export namespace Provider {
         read: configured?.cache_read ?? existing?.cache.read ?? 0,
         write: configured?.cache_write ?? existing?.cache.write ?? 0,
       },
-      experimentalOver200K: existing?.experimentalOver200K,
+      experimentalOver200K: tier ? {
+        input: tier.input,
+        output: tier.output,
+        cache: { read: tier.cache_read ?? 0, write: tier.cache_write ?? 0 },
+      } : existing?.experimentalOver200K,
     }
   }
 
@@ -199,25 +204,7 @@ export namespace Provider {
       status: sourceModelStatus(provider, model),
       headers: { ...model.headers },
       options: structuredClone(model.options ?? {}),
-      cost: {
-        available: model.cost !== undefined,
-        input: model.cost?.input ?? 0,
-        output: model.cost?.output ?? 0,
-        cache: {
-          read: model.cost?.cache_read ?? 0,
-          write: model.cost?.cache_write ?? 0,
-        },
-        experimentalOver200K: model.cost?.context_over_200k
-          ? {
-              cache: {
-                read: model.cost.context_over_200k.cache_read ?? 0,
-                write: model.cost.context_over_200k.cache_write ?? 0,
-              },
-              input: model.cost.context_over_200k.input,
-              output: model.cost.context_over_200k.output,
-            }
-          : undefined,
-      },
+      cost: mergeModelCost(undefined, model.cost),
       limit: {
         context: model.limit.context,
         input: model.limit.input,
@@ -296,6 +283,7 @@ export namespace Provider {
   }
 
   type ProviderState = {
+    credentialSources: Record<string, CredentialSource>
     config: Config.Info
     models: Map<string, LanguageModel>
     providers: { [providerID: string]: Info }
@@ -518,6 +506,7 @@ export namespace Provider {
       }
     }
 
+    const credentialSources: Record<string, CredentialSource> = Object.create(null)
     // load env
     const env = options.environment ?? Env.all()
     // DashScope providers share keys: try provider-specific env vars first,
@@ -527,13 +516,16 @@ export namespace Provider {
       if (disabled.has(providerID)) continue
       // alibaba-cn has special embedded-key logic below
       if (providerID === "alibaba-cn" || providerID === "alibaba") continue
-      const declaredKey = provider.env.map((item) => env[item]?.trim()).find(Boolean)
-      const apiKey = declaredKey ?? dashscopeCommonKeys.map((item) => env[item]?.trim()).find(Boolean)
+      const declaredKey = provider.env.find((name) => env[name]?.trim())
+      const envVar = declaredKey ?? dashscopeCommonKeys.find((name) => env[name]?.trim())
+      if (!envVar) continue
+      const apiKey = env[envVar]?.trim()
       if (!apiKey) continue
       // A single declared key wins for both ordinary and DashScope providers.
       // Inspect projected models only when DashScope classification changes key selection.
       const requiresDashScope = !declaredKey || provider.env.length > 1
       if (requiresDashScope && !Object.values(provider.models).some((m) => m.api?.url?.includes("dashscope"))) continue
+      credentialSources[providerID] = { kind: "process_env", envVar }
       provider.apiKeyConfigured = true
       mergeProvider(providerID, {
         source: "env",
@@ -551,6 +543,9 @@ export namespace Provider {
         const key = await dashscopeKey(env)
         if (key) {
           if (database["alibaba-cn"]) database["alibaba-cn"].apiKeyConfigured = true
+          credentialSources["alibaba-cn"] = env.DASHSCOPE_API_KEY?.trim()
+            ? { kind: "process_env", envVar: "DASHSCOPE_API_KEY" }
+            : { kind: "embedded" }
           mergeProvider("alibaba-cn", {
             source: "env",
             key,
@@ -567,6 +562,7 @@ export namespace Provider {
     for (const [providerID, provider] of Object.entries(savedAuth)) {
       if (disabled.has(providerID)) continue
       if (provider.type === "api") {
+        credentialSources[providerID] = { kind: "saved_auth" }
         mergeProvider(providerID, {
           source: "api",
           key: provider.key,
@@ -589,6 +585,7 @@ export namespace Provider {
           database[plugin.auth.provider],
         )
         const opts = pluginOptions ?? {}
+        if (typeof opts.apiKey === "string" || !credentialSources[providerID]) credentialSources[providerID] = { kind: "saved_auth" }
         const patch: Partial<Info> = providers[providerID] ? { options: opts } : { source: "custom", options: opts }
         mergeProvider(providerID, patch)
       } catch (error) {
@@ -612,6 +609,7 @@ export namespace Provider {
           if (result && (result.autoload || providers[providerID])) {
             if (result.getModel) modelLoaders[providerID] = result.getModel
             const opts = result.options ?? {}
+            if (result.credentialSource) credentialSources[providerID] = result.credentialSource
             const patch: Partial<Info> = providers[providerID] ? { options: opts } : { source: "custom", options: opts }
             mergeProvider(providerID, patch)
           }
@@ -633,6 +631,9 @@ export namespace Provider {
       if (provider.env) partial.env = provider.env
       if (provider.name) partial.name = provider.name
       if (provider.options) partial.options = provider.options
+      if (typeof provider.options?.apiKey === "string" || !credentialSources[providerID]) {
+        credentialSources[providerID] = { kind: "provider_config" }
+      }
       mergeProvider(providerID, partial)
     }
 
@@ -642,6 +643,7 @@ export namespace Provider {
         continue
       }
 
+      credentialSources[providerID] ??= { kind: "provider_loader" }
       const configProvider = config.provider?.[providerID]
 
       for (const [modelID, model] of Object.entries(provider.models)) {
@@ -710,6 +712,7 @@ export namespace Provider {
     return {
       config,
       models: languages,
+      credentialSources,
       providers,
       database,
       issues: dedupeLoadIssues(issues),
@@ -748,10 +751,20 @@ export namespace Provider {
       return undefined
     })
     if (!auth) return init()
-    const source = canonicalDigestSource("opencorvus.provider.config-state.v3", { config: snapshot, configAvailable, auth })
+    let catalog: string
+    try {
+      catalog = ModelsDev.revision()
+    } catch {
+      // Preserve the normal catalog.read issue on a stat failure.
+      return init()
+    }
+    const source = canonicalDigestSource("opencorvus.provider.config-state.v4", { config: snapshot, configAvailable, auth, catalog })
     const existing = states.get(source)
     if (existing) return existing
-    const next = init().catch((error) => {
+    const next = init().then((state) => {
+      if (state.issues.some((issue) => issue.phase === "catalog.read")) states.delete(source, next)
+      return state
+    }).catch((error) => {
       states.delete(source, next)
       throw error
     })
@@ -829,14 +842,17 @@ export namespace Provider {
   /** Refresh configured live model identities without refreshing the provider registry declaration. */
   export async function refreshModels(config?: Config.Info): Promise<RefreshModelsResult> {
     try {
-      await Auth.all()
-      const snapshot = Config.Info.parse(config ?? (await Config.get()))
-      const provider = await getConfiguredProvider("opencorvus", { config: snapshot, global: config !== undefined })
-      const apiKey = provider ? selectedAPIKey(provider.options, provider.key) : undefined
-      if (!apiKey) throw new Error("OpenCorvus Provider credentials are not configured")
       const catalog = await ModelsDev.get()
       const declaration = catalog.opencorvus
       if (!declaration) throw new Error("Model catalog is missing provider opencorvus")
+      await Auth.all()
+      const snapshot = Config.Info.parse(config ?? (await Config.get()))
+      const target = snapshot.model?.startsWith("opencorvus/") ? snapshot.model.slice("opencorvus/".length) : undefined
+      const result = await operationProjection("opencorvus", { config: snapshot, global: config !== undefined }, target)
+      if (result.code !== undefined) throw new Error(result.message)
+      const provider = result.provider
+      const apiKey = selectedAPIKey(provider.options, provider.key)
+      if (!apiKey?.trim()) throw new Error("OpenCorvus Provider credentials are not configured")
       const endpoint = discoveryEndpoint("opencorvus", snapshot, declaration)
       if (!endpoint) throw new Error("OpenCorvus Provider is missing its live models endpoint")
       const request = async (pathname: "/models" | "/model/info") => {
@@ -903,6 +919,40 @@ export namespace Provider {
     return typeof options["apiKey"] === "string" ? options["apiKey"] : typeof key === "string" ? key : undefined
   }
 
+  export async function operationProjection(
+    providerID: string,
+    scope: { config: Config.Info; global: boolean; discovery?: boolean },
+    modelID?: string,
+  ) {
+    const state = await (scope.global ? globalStateFor(scope.config) : stateFor(scope.config))
+    const catalogIssue = state.issues.find((issue) => issue.phase === "catalog.read")
+    // Generic discovery can rely solely on an explicitly configured endpoint.
+    const settings = scope.config.provider?.[providerID]
+    if (catalogIssue && !(scope.discovery && settings?.api)) {
+      return { code: "catalog_unreadable", message: catalogIssue.message } as const
+    }
+    const { disabled_providers, enabled_providers } = scope.config
+    if (disabled_providers?.includes(providerID) || (state.database[providerID] && enabled_providers && !enabled_providers.includes(providerID))) {
+      return { code: "provider_disabled", message: `Provider ${providerID} is disabled by configuration.` } as const
+    }
+    const provider = state.providers[providerID]
+    const declaration = state.database[providerID]
+    if (!provider && !declaration) {
+      return { code: "provider_unavailable", message: "Provider is unavailable in the current configuration." } as const
+    }
+    if (modelID && (!Object.hasOwn((provider ?? declaration).models, modelID) ||
+        settings?.blacklist?.includes(modelID) || (settings?.whitelist && !settings.whitelist.includes(modelID)))) {
+      return { code: "model_not_projected", message: `Model ${providerID}/${modelID} is not projected in the current configuration.` } as const
+    }
+    if (!provider) {
+      const issue = state.issues.find((issue) => issue.providerID === providerID || issue.phase === "auth.read")
+      if (issue) return { code: "provider_unavailable", message: issue.message } as const
+      const name = providerID === "opencorvus" ? "OpenCorvus" : providerID
+      return { code: "credentials_missing", message: `${name} Provider credentials are not configured` } as const
+    }
+    return { provider } as const
+  }
+
   /** Explicit discovery reads the same configured facts before model availability is established. */
   export async function getConfiguredProvider(providerID: string, scope: { config: Config.Info; global: boolean }) {
     const state = await (scope.global ? globalStateFor(scope.config) : stateFor(scope.config))
@@ -926,6 +976,7 @@ export namespace Provider {
     return {
       database: state.database,
       providers: runnableProviders(state),
+      credentialSources: state.credentialSources,
       issues: state.issues,
     }
   }

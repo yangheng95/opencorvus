@@ -3,12 +3,28 @@ import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { skillDisabledReason, skillLoaderAvailable } from "@/skill/eligibility"
 import type { ResolvedSkillSurface } from "@/skill/surface"
 import { MissionSkillCatalog } from "./catalog"
-import { createHarnessGrantSet, harnessLeafAccess } from "@/capability/harness-projection"
-import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
+import {
+  createHarnessGrantSet,
+  harnessGrantedRefs,
+  harnessLeafAccess,
+  type HarnessGrantSet,
+} from "@/capability/harness-projection"
+import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import type { Config } from "@/config/config"
 
 export namespace MissionSkillRuntime {
+  export type Surface = Extract<ResolvedSkillSurface, { family: "mission" }>
+
+  export function skillRef(skill: Surface["skills"][number]["skill"]) {
+    return capabilityRef({
+      kind: "mission_skill",
+      source: skill.builtin ? "platform" : "project",
+      owner_ref: "mission-skill-registry",
+      local_ref: skill.name,
+    })
+  }
+
   export async function resolve(input: {
     agentID: string
     sessionKind: string
@@ -16,7 +32,9 @@ export namespace MissionSkillRuntime {
     scope: "project" | "session"
     availableToolNames?: Iterable<string>
     activeSkillNames?: Iterable<string>
-  }): Promise<Extract<ResolvedSkillSurface, { family: "mission" }>> {
+    grants?: HarnessGrantSet
+    catalog?: Awaited<ReturnType<typeof MissionSkillCatalog.catalogSnapshot>>
+  }): Promise<Surface> {
     if (input.agentID !== "mission") {
       throw new Error(`Mission Skill surface requires agent "mission", received ${JSON.stringify(input.agentID)}.`)
     }
@@ -37,24 +55,36 @@ export namespace MissionSkillRuntime {
       availableToolNames,
     })
     const activeSkillNames = input.activeSkillNames ? new Set(input.activeSkillNames) : undefined
-    const skills = (await MissionSkillCatalog.all({ refresh: true }))
+    const catalog = input.catalog ?? (await MissionSkillCatalog.catalogSnapshot({ refresh: true }))
+    const executable =
+      input.grants &&
+      new Set(
+        harnessGrantedRefs(input.grants, "execute")
+          .filter((ref) => ref.kind === "mission_skill")
+          .map((ref) => CapabilityRefCodec.encode(ref)),
+      )
+    const skills = catalog.skills
       .filter((skill) => !activeSkillNames || activeSkillNames.has(skill.name))
       .map((skill) => {
-      const reason = skillDisabledReason({
-        skill,
-        runtime: input.runtime,
-        allowedToolIDs,
-        toolAvailable,
-        availableToolNames,
-      })
-      return {
-        name: skill.name,
-        description: skill.description,
-        location: skill.location,
-        enabled: reason === undefined,
-        ...(reason ? { reason } : {}),
-        skill,
-      }
+        const reason =
+          skillDisabledReason({
+            skill,
+            runtime: input.runtime,
+            allowedToolIDs,
+            toolAvailable,
+            availableToolNames,
+          }) ??
+          (executable && !executable.has(CapabilityRefCodec.encode(skillRef(skill)))
+            ? "execution_not_granted"
+            : undefined)
+        return {
+          name: skill.name,
+          description: skill.description,
+          location: skill.location,
+          enabled: reason === undefined,
+          ...(reason ? { reason } : {}),
+          skill,
+        }
       })
     return {
       family: "mission",
@@ -68,6 +98,20 @@ export namespace MissionSkillRuntime {
     }
   }
 
+  export function bindEligibility(grants: HarnessGrantSet, surface: Surface): HarnessGrantSet {
+    const enabled = new Set(
+      surface.skills.filter((row) => row.enabled).map((row) => CapabilityRefCodec.encode(skillRef(row.skill))),
+    )
+    return createHarnessGrantSet({
+      ...grants,
+      grants: grants.grants.map((grant) =>
+        grant.ref.kind === "mission_skill" && !enabled.has(CapabilityRefCodec.encode(grant.ref))
+          ? { ...grant, access: "discover" as const }
+          : grant,
+      ),
+    })
+  }
+
   export async function harnessGrants(input: {
     agentID: string
     sessionKind: string
@@ -77,15 +121,19 @@ export namespace MissionSkillRuntime {
     availableToolNames?: Iterable<string>
     executionToolIDs?: Iterable<string>
   }) {
-    const surface = await resolve({ ...input, scope: "session" })
     const toolIDs = [...(input.executionToolIDs ?? AgentToolPool.visibleToolIDs(input.runtime.tools))]
+    const surface = await resolve({
+      ...input,
+      scope: "session",
+      availableToolNames: input.availableToolNames ?? toolIDs,
+    })
     const mcpServerRefs = input.includeMcpTools === false ? [] : Object.keys(input.config.mcp ?? {}).sort()
     return createHarnessGrantSet({
       context: { kind: "mission" },
       owner_revision: canonicalDigestSource("mission-harness-grants-v2", {
         tool_ids: [...toolIDs].sort(),
         mcp_server_refs: mcpServerRefs,
-        skills: surface.skills.map((skill) => [skill.name, skill.description, skill.enabled]),
+        skills: surface.skills.map((skill) => [skill.name, skill.description, skill.enabled, skill.reason ?? null]),
       }).sha256,
       grants: [
         ...toolIDs.map((toolID) => {
@@ -93,13 +141,8 @@ export namespace MissionSkillRuntime {
           return { ref, access: harnessLeafAccess(ref) }
         }),
         ...surface.skills.map((skill) => ({
-          ref: capabilityRef({
-            kind: "mission_skill",
-            source: skill.skill.builtin ? "platform" : "project",
-            owner_ref: "mission-skill-registry",
-            local_ref: skill.name,
-          }),
-          access: "discover_execute" as const,
+          ref: skillRef(skill.skill),
+          access: skill.enabled ? ("discover_execute" as const) : ("discover" as const),
         })),
         ...mcpServerRefs.map((serverID) => ({
           ref: capabilityRef({

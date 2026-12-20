@@ -3,6 +3,9 @@ import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
+import { AgentToolPool } from "@/agent/tool-pool-contract"
+import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
+import { MissionSkillRuntime } from "@/mission-skill/runtime"
 import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { MCP } from "@/mcp"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
@@ -364,6 +367,7 @@ type RuntimeInput = {
   sessionID: string
   agentID: string
   executionToolIDs: readonly string[]
+  missionAgent?: SessionAgentRuntime
   harnessGrants?: HarnessGrantSet
   permission: CapabilityRules.Ruleset
   toolSwitches?: Readonly<Record<string, boolean>>
@@ -371,9 +375,12 @@ type RuntimeInput = {
 
 async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
   caller: CapabilityCaller
+  missionSurface?: MissionSkillRuntime.Surface
+  missionGrants?: HarnessGrantSet
   snapshot: CapabilityCatalogSnapshot
   mcpToolParentBindings: McpToolParentBindingV2[]
 }> {
+  let missionSurface: MissionSkillRuntime.Surface | undefined
   const contract = SessionRuntimeContractStore.get(input.sessionID)
   const session = await Session.get(input.sessionID)
   const caller = resolveCapabilityCaller({
@@ -381,7 +388,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
     agentID: input.agentID,
     runtimeIdentityKind: contract?.identity.identityKind,
   })
-  const harnessGrants = input.harnessGrants ?? contract?.harnessGrants
+  let harnessGrants = input.harnessGrants ?? contract?.harnessGrants
   const discoverableGrantRefs = harnessGrants ? harnessGrantedRefs(harnessGrants, "discover") : []
   const publications = new Map<string, PublicationDraft>()
   const mcpToolParentBindings: McpToolParentBindingV2[] = []
@@ -582,14 +589,27 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
         }),
       ),
     ])
-    const missionSkillDescriptors = missionSkills.skills.map((skill) =>
+    const surface = await MissionSkillRuntime.resolve({
+      agentID: input.agentID,
+      sessionKind: session.kind,
+      runtime: {
+        ...(input.missionAgent ?? { options: {}, tools: AgentToolPool.assignment("mission") }),
+        permission: input.permission,
+      },
+      scope: "session",
+      catalog: missionSkills,
+      grants: harnessGrants,
+      availableToolNames: visibleExecutionToolIDs({
+        toolIDs: input.executionToolIDs,
+        permission: input.permission,
+        switches: input.toolSwitches,
+      }),
+    })
+    missionSurface = surface
+    if (harnessGrants) harnessGrants = MissionSkillRuntime.bindEligibility(harnessGrants, surface)
+    const missionSkillDescriptors = surface.skills.map(({ skill }) =>
       descriptor({
-        ref: capabilityRef({
-          kind: "mission_skill",
-          source: skill.builtin ? "platform" : "project",
-          owner_ref: "mission-skill-registry",
-          local_ref: skill.name,
-        }),
+        ref: MissionSkillRuntime.skillRef(skill),
         name: skill.name,
         description: skill.description,
         aliases: skill.aliases,
@@ -605,7 +625,15 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
       ownerRef: "mission-skill-registry",
       ownerRevision: missionSkills.revision,
       descriptors: missionSkillDescriptors,
-      views: missionSkillDescriptors.map((entry) => view({ descriptor: entry, caller, availability: "visible" })),
+      views: missionSkillDescriptors.map((entry, index) => {
+        const { reason } = surface.skills[index]!
+        return view({
+          descriptor: entry,
+          caller,
+          availability: !reason ? "visible" : reason === "permission_denied" ? "denied" : "unavailable",
+          nextOwner: reason ? { kind: "unavailable", reason } : undefined,
+        })
+      }),
     })
     publishExpertSquads({
       publications,
@@ -931,6 +959,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
   })
   return {
     caller,
+    ...(missionSurface && { missionSurface, missionGrants: harnessGrants }),
     snapshot,
     mcpToolParentBindings: mcpToolParentBindings.sort((left, right) =>
       compareCanonicalStrings(CapabilityRefCodec.encode(left.tool_ref), CapabilityRefCodec.encode(right.tool_ref)),
@@ -939,11 +968,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
 }
 
 export namespace RuntimeCapabilityCatalog {
-  export async function snapshot(input: RuntimeInput): Promise<{
-    caller: CapabilityCaller
-    snapshot: CapabilityCatalogSnapshot
-    mcpToolParentBindings: McpToolParentBindingV2[]
-  }> {
+  export async function snapshot(input: RuntimeInput) {
     return buildRuntimeSnapshot(input)
   }
 }

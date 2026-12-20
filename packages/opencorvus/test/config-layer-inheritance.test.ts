@@ -398,7 +398,7 @@ describe.serial("declared configuration layers and effective defaults", () => {
     })
     const error = await invalid(Config.snapshotForProject(project.path))
     expect(error.issues).toMatchObject([{
-      code: "custom", path: ["primary_assistant_capabilities", "work", "mcp_servers", "enabled", 0],
+      code: "custom", path: ["primary_assistant_capabilities", "work", "mcp_server_refs", 0],
       message: "An MCP assignment requires a connection name without leading or trailing whitespace.",
     }])
   })

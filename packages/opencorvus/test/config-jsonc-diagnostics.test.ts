@@ -9,7 +9,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Server } from "@/server/server"
 import { Log } from "@/util/log"
-import { memoryProject } from "./fixture/memory"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 type Scope = "global" | "project"
 const scopes: Scope[] = ["global", "project"]
@@ -121,6 +121,7 @@ afterAll(async () => {
   } finally {
     await rm(path.join(Global.Path.config, valueFilename), { force: true })
     await project[Symbol.asyncDispose]()
+    await resetMemoryDatabase()
   }
 })
 
@@ -240,25 +241,25 @@ describe.serial("Config JSONC diagnostic projection", () => {
       const username = `{env:${envName}}`
       const instructions = [`{file:${valueFilename}}`]
       await writeFile(configFile(scope), JSON.stringify({ username, instructions }))
-      const written = await writeConfig(scope, { autoupdate: false })
+      const written = await writeConfig(scope, { snapshot: false })
       const persisted = JSON.parse(await readFile(configFile(scope), "utf8"))
       const effective = await readConfig(scope)
       expect({
         persisted: {
           username: persisted.username,
           instructions: persisted.instructions,
-          autoupdate: persisted.autoupdate,
+          snapshot: persisted.snapshot,
         },
-        written: { username: written.username, instructions: written.instructions, autoupdate: written.autoupdate },
+        written: { username: written.username, instructions: written.instructions, snapshot: written.snapshot },
         effective: {
           username: effective.username,
           instructions: effective.instructions,
-          autoupdate: effective.autoupdate,
+          snapshot: effective.snapshot,
         },
       }).toEqual({
-        persisted: { username, instructions, autoupdate: false },
-        written: { username: sampleValue, instructions: [sampleValue], autoupdate: false },
-        effective: { username: sampleValue, instructions: [sampleValue], autoupdate: false },
+        persisted: { username, instructions, snapshot: false },
+        written: { username: sampleValue, instructions: [sampleValue], snapshot: false },
+        effective: { username: sampleValue, instructions: [sampleValue], snapshot: false },
       })
     })
   }

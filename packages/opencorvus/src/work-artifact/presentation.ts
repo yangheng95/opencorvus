@@ -1,3 +1,4 @@
+import { readZipEntryBounded } from "@/util/bounded-zip"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
@@ -1642,36 +1643,6 @@ function isSupportedCreatedWorkbookPart(name: string): boolean {
     worksheetPart.test(name) ||
     /^xl\/worksheets\/_rels\/sheet[1-9][0-9]*\.xml\.rels$/.test(name)
   )
-}
-
-type ReadableZipEntry = {
-  filename: string
-  encrypted?: boolean
-  uncompressedSize: number
-  getData?: (writer: { writable: WritableStream<Uint8Array> }) => Promise<unknown>
-}
-
-async function readZipEntryBounded(input: {
-  entry: ReadableZipEntry
-  name: string
-  entryLimit: number
-  addExpandedBytes: (bytes: number) => void
-}): Promise<Buffer> {
-  if (!input.entry.getData) throw new Error(`ZIP entry cannot be read: ${input.name}`)
-  const chunks: Buffer[] = []
-  let entryBytes = 0
-  await input.entry.getData({
-    writable: new WritableStream<Uint8Array>({
-      write(chunk) {
-        entryBytes += chunk.byteLength
-        if (entryBytes > input.entryLimit)
-          throw new Error(`part ${input.name} exceeds ${input.entryLimit} actual bytes`)
-        input.addExpandedBytes(chunk.byteLength)
-        chunks.push(Buffer.from(chunk))
-      },
-    }),
-  })
-  return Buffer.concat(chunks, entryBytes)
 }
 
 function officePackageReader(bytes: Buffer) {

@@ -49,7 +49,7 @@ export namespace Flag {
   export declare const OPENCORVUS_EXPERIMENTAL_OXFMT: boolean
   export const OPENCORVUS_DISABLE_FILETIME_CHECK = truthy("OPENCORVUS_DISABLE_FILETIME_CHECK")
   export const OPENCORVUS_MODELS_URL = process.env["OPENCORVUS_MODELS_URL"]
-  export const OPENCORVUS_MODELS_PATH = process.env["OPENCORVUS_MODELS_PATH"]
+  export declare const OPENCORVUS_MODELS_PATH: string | undefined
 }
 
 const DEFAULT_PROJECT_RUNTIME_CACHE_LIMIT = 4
@@ -103,7 +103,7 @@ Object.defineProperty(Flag, "OPENCORVUS_DISABLE_PROJECT_CONFIG", {
 })
 
 // Hosts can replace either configuration source after startup.
-for (const name of ["OPENCORVUS_CONFIG_DIR", "OPENCORVUS_CONFIG_CONTENT"]) {
+for (const name of ["OPENCORVUS_CONFIG_DIR", "OPENCORVUS_CONFIG_CONTENT", "OPENCORVUS_MODELS_PATH"]) {
   Object.defineProperty(Flag, name, {
     get: () => process.env[name],
     enumerable: true,
@@ -151,7 +151,7 @@ Object.defineProperty(Flag, "OPENCORVUS_DISABLE_CLAUDE_CODE_SKILLS", {
 
 Object.defineProperty(Flag, "OPENCORVUS_DISABLE_EXTERNAL_SKILLS", {
   get() {
-    return Flag.OPENCORVUS_DISABLE_CLAUDE_CODE_SKILLS || truthy("OPENCORVUS_DISABLE_EXTERNAL_SKILLS")
+    return truthy("OPENCORVUS_DISABLE_EXTERNAL_SKILLS")
   },
   enumerable: true,
   configurable: false,

@@ -6820,7 +6820,7 @@ export class Control extends HeyApiClient {
         | {
             action: "capture_overlay_screenshot"
             /**
-             * Optional window title or process match hint for the screenshot.
+             * Optional title hint within the managed OpenCorvus desktop process only.
              */
             match?: string
           }

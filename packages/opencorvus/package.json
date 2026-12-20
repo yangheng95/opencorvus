@@ -25,9 +25,6 @@
     "dev": "bun ./src/index.ts",
     "check:control-lease-owners": "bun run script/check/control-lease-owners.ts"
   },
-  "bin": {
-    "opencorvus": "./bin/opencorvus"
-  },
   "devDependencies": {
     "@babel/core": "7.29.7",
     "@octokit/webhooks-types": "7.6.1",

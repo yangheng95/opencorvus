@@ -74,9 +74,6 @@
     "packages/opencorvus": {
       "name": "opencorvus",
       "version": "0.2.4",
-      "bin": {
-        "opencorvus": "./bin/opencorvus",
-      },
       "dependencies": {
         "@actions/core": "1.11.1",
         "@actions/github": "6.0.1",

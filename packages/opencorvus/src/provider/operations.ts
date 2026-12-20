@@ -29,7 +29,7 @@ export const ProviderConnectionTestResult = z
   .object({
     ok: z.boolean(),
     status: z.enum(["connected", "error"]),
-    code: z.enum(["connected", "provider_unavailable", "no_models", "request_failed"]),
+    code: z.enum(["connected", "provider_unavailable", "catalog_unreadable", "provider_disabled", "model_not_projected", "credentials_missing", "no_models", "request_failed"]),
     providerID: z.string(),
     modelID: z.string(),
     message: z.string(),
@@ -95,9 +95,13 @@ export async function discoverProviderModels(
   }
   if (!explicitKey && savedKey) {
     const config = await scope.config()
-    const provider = input.providerID
-      ? await Provider.getConfiguredProvider(input.providerID, { config, global: scope.global })
+    const projection = input.providerID
+      ? await Provider.operationProjection(input.providerID, { config, global: scope.global, discovery: true })
       : undefined
+    if (projection?.code) {
+      return { status: 400, body: { ok: false, models: [], count: 0, error: projection.message } }
+    }
+    const provider = projection?.provider
     const declaration =
       provider && input.providerID && config.provider?.[input.providerID]?.api === undefined
         ? (await ModelsDev.get())[input.providerID]
@@ -211,21 +215,22 @@ export async function testProviderConnection(
   scope: ProviderOperationScope,
 ): Promise<ProviderOperationResult<ProviderConnectionTestResult>> {
   const config = await scope.config()
-  const provider = await Provider.getConfiguredProvider(providerID, { config, global: scope.global })
-  if (!provider) {
+  const result = await Provider.operationProjection(providerID, { config, global: scope.global }, modelID)
+  if (result.code !== undefined) {
     return {
       status: 400,
       body: {
         ok: false,
         status: "error",
-        code: "provider_unavailable",
+        code: result.code,
         providerID,
         modelID: modelID ?? "",
-        message: "Provider is unavailable in the current configuration.",
+        message: result.message,
         output: "",
       },
     }
   }
+  const provider = result.provider
   const selectedModelID = modelID ?? Provider.sort(Object.values(provider.models))[0]?.id
   if (!selectedModelID) {
     return {

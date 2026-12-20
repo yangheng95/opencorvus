@@ -1032,7 +1032,7 @@ export namespace PromptProfileResolver {
         disabled.add(serverName)
         continue
       }
-      if (!("type" in server)) {
+      if (server.enabled === false || !("type" in server)) {
         throw new Error(
           `Active expert squad projects default MCP server default/mcp/${serverName}, which configuration has disabled.`,
         )
@@ -1128,10 +1128,6 @@ export namespace PromptProfileResolver {
       ),
       ...capability.defaultTools.map((entry) => entry.providerName),
     ]
-  }
-
-  export function workerRuntimeToolIDs(capability: ResolvedWorkerCapability): string[] {
-    return capability.defaultTools.map((entry) => entry.providerName)
   }
 
   function assertProjectableBuiltInToolIDs(
@@ -2399,9 +2395,6 @@ export namespace PromptProfileResolver {
     capabilitySet?: ResolvedPackageCapabilitySet
   }): Promise<ResolvedSkillProjection> {
     const active = input.context.active
-    const agentProjectionEntries = ExpertSquadRegistry.agentProjectionEntries(active.pkg.manifest).sort((left, right) =>
-      compareCanonicalStrings(left.agentID, right.agentID),
-    )
     const capabilitySet =
       input.capabilitySet ??
       (await SkillReadDiagnostics.phase("projection.capabilities", () =>
@@ -2430,10 +2423,6 @@ export namespace PromptProfileResolver {
       [...new Set(productionSkills.map((grant) => grant.skill.name))],
       `active expert squad ${active.pkg.id}.productionSkillNames`,
     )
-    const projectedAgentIDs = canonicalStringSet(
-      agentProjectionEntries.map((entry) => entry.agentID),
-      `active expert squad ${active.pkg.id}.agentIDs`,
-    )
     const projectAgent = (workerCapability: ResolvedWorkerCapability): ResolvedProjectedAgent => {
       const projectedToolIDs = canonicalStringSet(
         [
@@ -2461,12 +2450,6 @@ export namespace PromptProfileResolver {
     }
     const projectedAgents = workerCapabilities.map(projectAgent)
     const schedulerOnlyAgents = schedulerOnlyWorkerCapabilities.map(projectAgent)
-    const projectedToolIDs = [
-      ...new Set([
-        ...activeProjectedSchedulerToolIDs(schedulerCapability),
-        ...projectedAgents.flatMap((agent) => agent.projectedToolIDs),
-      ]),
-    ].sort(compareCanonicalStrings)
     const projectedScheduler: ResolvedProjectedScheduler = {
       identity: schedulerCapability.identity,
       label: active.pkg.promptProfile.label,
@@ -2478,6 +2461,14 @@ export namespace PromptProfileResolver {
         schedulerCapability.packageTools.map((entry) => [entry.providerName, entry.prepared.definition.description]),
       ),
     }
+    // Both summaries cover the same rows as SkillMounts.matrix, including scheduler-only workers.
+    const matrixMembers = [projectedScheduler, ...schedulerOnlyAgents, ...projectedAgents]
+    const projectedAgentIDs = canonicalStringSet(
+      matrixMembers.map((member) => member.identity.agentID),
+      `active expert squad ${active.pkg.id}.agentIDs`,
+    )
+    const projectedToolIDs = [...new Set(matrixMembers.flatMap((member) => member.projectedToolIDs))]
+      .sort(compareCanonicalStrings)
     return freezeResolvedProjection<ResolvedSkillProjection>({
       expertSquadID: schedulerCapability.expertSquadID,
       builtIn: schedulerCapability.builtIn,

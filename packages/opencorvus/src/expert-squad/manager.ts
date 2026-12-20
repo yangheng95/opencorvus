@@ -1,4 +1,5 @@
-import { Uint8ArrayReader, Writer, ZipReader } from "@zip.js/zip.js"
+import { archiveBudget } from "@/util/bounded-zip"
+import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { createHash, randomUUID } from "node:crypto"
 import { cp, lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from "fs/promises"
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
@@ -957,38 +958,6 @@ export namespace ExpertSquadPackageManager {
     if (value > limit) throw new Error(`${label} exceeds expert squad archive limit: ${value} bytes > ${limit} bytes`)
   }
 
-  class LimitedUint8ArrayWriter extends Writer<Uint8Array> {
-    private chunks: Uint8Array[] = []
-    private byteCount = 0
-
-    constructor(private limits: { label: string; limit: number }[]) {
-      super()
-    }
-
-    override async init(size?: number) {
-      await super.init?.(size)
-      if (typeof size !== "number") return
-      for (const limit of this.limits) assertArchiveByteLimit(limit.label, size, limit.limit)
-    }
-
-    override async writeUint8Array(array: Uint8Array) {
-      const nextByteCount = this.byteCount + array.byteLength
-      for (const limit of this.limits) assertArchiveByteLimit(limit.label, nextByteCount, limit.limit)
-      this.chunks.push(Uint8Array.from(array))
-      this.byteCount = nextByteCount
-    }
-
-    override async getData() {
-      const result = new Uint8Array(this.byteCount)
-      let offset = 0
-      for (const chunk of this.chunks) {
-        result.set(chunk, offset)
-        offset += chunk.byteLength
-      }
-      return result
-    }
-  }
-
   async function readArchiveFiles(input: ImportArchiveInput): Promise<NormalizedArchiveFile[]> {
     if (input.archiveBase64.length > archiveImportLimits.base64Characters) {
       throw new Error(
@@ -1007,8 +976,7 @@ export namespace ExpertSquadPackageManager {
       }
       const files: NormalizedArchiveFile[] = []
       const seen = new Set<string>()
-      let declaredUnpackedBytes = 0
-      let actualUnpackedBytes = 0
+      const readEntry = archiveBudget("Expert squad archive", archiveImportLimits)
       for (const entry of entries) {
         if (entry.directory) continue
         const relativePath = normalizeArchivePath(entry.filename)
@@ -1016,38 +984,7 @@ export namespace ExpertSquadPackageManager {
         if (seen.has(collisionKey))
           throw new Error(`Duplicate expert squad archive path after normalization: ${relativePath}`)
         seen.add(collisionKey)
-        assertArchiveByteLimit(
-          `Expert squad archive file ${relativePath}`,
-          entry.uncompressedSize,
-          archiveImportLimits.fileBytes,
-        )
-        declaredUnpackedBytes += entry.uncompressedSize
-        assertArchiveByteLimit(
-          "Expert squad archive declared unpacked content",
-          declaredUnpackedBytes,
-          archiveImportLimits.totalUnpackedBytes,
-        )
-        const data = await entry.getData?.(
-          new LimitedUint8ArrayWriter([
-            { label: `Expert squad archive file ${relativePath}`, limit: archiveImportLimits.fileBytes },
-            {
-              label: "Expert squad archive unpacked content",
-              limit: archiveImportLimits.totalUnpackedBytes - actualUnpackedBytes,
-            },
-          ]),
-        )
-        if (!data) continue
-        assertArchiveByteLimit(
-          `Expert squad archive file ${relativePath}`,
-          data.byteLength,
-          archiveImportLimits.fileBytes,
-        )
-        actualUnpackedBytes += data.byteLength
-        assertArchiveByteLimit(
-          "Expert squad archive unpacked content",
-          actualUnpackedBytes,
-          archiveImportLimits.totalUnpackedBytes,
-        )
+        const data = await readEntry(entry, relativePath)
         files.push({
           path: relativePath,
           bytes: data,
@@ -2018,31 +1955,6 @@ export namespace ExpertSquadPackageManager {
       }
     }
     return { repaired, failures }
-  }
-
-  export async function restorePackageRevisionWithReceipt(input: {
-    projectDirectory: string
-    id: string
-    installationScope: ExpertSquadPackageLocations.InstallationScope
-    expectedCurrentPackageDigest: string
-    restorePackageDigest: string
-    durableReceipt: DurableMutationReceipt
-  }): Promise<PackageMutationReceipt> {
-    const id = ExpertSquadRegistry.parseID(input.id, "expert squad restoration id")
-    const restore = await ExpertSquadRegistry.loadPackageRevisionSnapshot(input.restorePackageDigest)
-    if (restore.id !== id) {
-      throw new Error(`Expert squad restoration identity mismatch: expected ${id}, snapshot contains ${restore.id}`)
-    }
-    assertNoBuiltInCollision(restore.id)
-    return publishLoadedSourceDirectory({
-      projectDirectory: input.projectDirectory,
-      sourceDirectory: restore.root,
-      loaded: restore,
-      expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
-      replacementOperation: "restored",
-      durableReceipt: input.durableReceipt,
-      targetLocation: ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory),
-    })
   }
 
   export async function promotePackageRevision(input: {

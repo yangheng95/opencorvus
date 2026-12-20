@@ -1,7 +1,6 @@
 import { Config } from "../config/config"
 import { Auth } from "../auth"
 import { Env } from "../env"
-import { iife } from "@/util/iife"
 import { Installation } from "../installation"
 import os from "os"
 import { GoogleAuth } from "google-auth-library"
@@ -13,11 +12,23 @@ import type { ProviderInfo } from "./model-schema"
 // packages/opencode/src/provider/provider.ts @ 8e2d422ffe56f3b2eb52e3f7195a2f9722a9fc46.
 
 export type CustomModelLoader = (sdk: any, modelID: string, options?: Record<string, any>) => Promise<any>
+export type CredentialSource =
+  | { kind: "process_env"; envVar: string }
+  | { kind: "saved_auth" | "provider_config" | "provider_loader" | "embedded" }
+
+function environmentCredential(...names: string[]) {
+  for (const envVar of names) {
+    const value = Env.get(envVar)
+    if (value) return { value, source: { kind: "process_env" as const, envVar } }
+  }
+}
+
 export type CustomLoader = (
   provider: ProviderInfo,
   context?: { config: Config.Info },
 ) => Promise<{
   autoload: boolean
+  credentialSource?: CredentialSource
   getModel?: CustomModelLoader
   options?: Record<string, any>
 }>
@@ -81,6 +92,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     }
     return {
       autoload: Boolean(fallbackEnvKey),
+      credentialSource: fallbackEnvKey ? { kind: "process_env", envVar: "AZURE_COGNITIVE_SERVICES_API_KEY" } : undefined,
       async getModel(sdk: any, modelID: string, options?: Record<string, any>) {
         if (options?.["useCompletionUrls"]) {
           return sdk.chat(modelID)
@@ -128,12 +140,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
 
     const awsAccessKeyId = Env.get("AWS_ACCESS_KEY_ID")
 
-    const awsBearerToken = iife(() => {
-      const envToken = process.env.AWS_BEARER_TOKEN_BEDROCK
-      if (envToken) return envToken
-      if (auth?.type === "api") return auth.key
-      return undefined
-    })
+    const envToken = process.env.AWS_BEARER_TOKEN_BEDROCK
+    const awsBearerToken = envToken || (auth?.type === "api" ? auth.key : undefined)
 
     const awsWebIdentityTokenFile = Env.get("AWS_WEB_IDENTITY_TOKEN_FILE")
 
@@ -164,6 +172,10 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
 
     return {
       autoload: true,
+      credentialSource: envToken
+        ? { kind: "process_env", envVar: "AWS_BEARER_TOKEN_BEDROCK" }
+        : awsBearerToken || (!configProfile && authProfile) ? { kind: "saved_auth" }
+        : configProfile ? { kind: "provider_config" } : { kind: "provider_loader" },
       options: providerOptions,
       async getModel(sdk: any, modelID: string, options?: Record<string, any>) {
         const crossRegionPrefixes = ["global.", "us.", "eu.", "jp.", "apac.", "au."]
@@ -302,6 +314,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     if (expressApiKey) {
       return {
         autoload: true,
+        credentialSource: auth?.type === "api" ? { kind: "saved_auth" } : { kind: "process_env", envVar: "GOOGLE_VERTEX_API_KEY" },
         options: {
           apiKey: expressApiKey,
           ...(project ? { project } : {}),
@@ -359,17 +372,14 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
   },
   "sap-ai-core": async () => {
     const auth = await Auth.get("sap-ai-core")
-    const envServiceKey = iife(() => {
-      const envAICoreServiceKey = process.env.AICORE_SERVICE_KEY
-      if (envAICoreServiceKey) return envAICoreServiceKey
-      if (auth?.type === "api") return auth.key
-      return undefined
-    })
+    const envKey = process.env.AICORE_SERVICE_KEY
+    const envServiceKey = envKey || (auth?.type === "api" ? auth.key : undefined)
     const deploymentId = process.env.AICORE_DEPLOYMENT_ID
     const resourceGroup = process.env.AICORE_RESOURCE_GROUP
 
     return {
       autoload: !!envServiceKey,
+      credentialSource: envKey ? { kind: "process_env", envVar: "AICORE_SERVICE_KEY" } : envServiceKey ? { kind: "saved_auth" } : undefined,
       options: envServiceKey ? { apiKey: envServiceKey, deploymentId, resourceGroup } : {},
       async getModel(sdk: any, modelID: string) {
         return sdk(modelID)
@@ -393,11 +403,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       (auth?.type === "oauth" ? auth.enterpriseUrl : auth?.type === "api" ? auth.metadata?.instanceUrl : undefined) ||
       Env.get("GITLAB_INSTANCE_URL") ||
       "https://gitlab.com"
-    const apiKey = await (async () => {
-      if (auth?.type === "oauth") return auth.access
-      if (auth?.type === "api") return auth.key
-      return Env.get("GITLAB_TOKEN")
-    })()
+    const savedKey = auth?.type === "oauth" ? auth.access : auth?.type === "api" ? auth.key : undefined
+    const apiKey = savedKey ?? Env.get("GITLAB_TOKEN")
 
     const config = context?.config ?? (await Config.get())
     const providerConfig = config.provider?.["gitlab"]
@@ -409,6 +416,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
 
     return {
       autoload: !!apiKey,
+      credentialSource: savedKey !== undefined ? { kind: "saved_auth" } : apiKey ? { kind: "process_env", envVar: "GITLAB_TOKEN" } : undefined,
       options: {
         instanceUrl,
         apiKey,
@@ -447,16 +455,11 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       }
     }
 
-    const apiKey = iife(() => {
-      const envToken =
-        Env.get("CLOUDFLARE_API_KEY") || Env.get("CLOUDFLARE_WORKERS_AI_TOKEN") || Env.get("CLOUDFLARE_API_TOKEN")
-      if (envToken) return envToken
-      if (auth?.type === "api") return auth.key
-      return undefined
-    })
-
+    const environment = environmentCredential("CLOUDFLARE_API_KEY", "CLOUDFLARE_WORKERS_AI_TOKEN", "CLOUDFLARE_API_TOKEN")
+    const apiKey = environment?.value ?? (auth?.type === "api" ? auth.key : undefined)
     return {
       autoload: !!apiKey,
+      credentialSource: environment?.source ?? (apiKey ? { kind: "saved_auth" } : undefined),
       options: {
         apiKey,
         headers: {
@@ -487,13 +490,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       }
     }
 
-    const apiToken = await (async () => {
-      const envToken = Env.get("CLOUDFLARE_API_TOKEN") || Env.get("CF_AIG_TOKEN")
-      if (envToken) return envToken
-      if (auth?.type === "api") return auth.key
-      return undefined
-    })()
-
+    const environment = environmentCredential("CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN")
+    const apiToken = environment?.value ?? (auth?.type === "api" ? auth.key : undefined)
     if (!apiToken) {
       throw new Error(
         "CLOUDFLARE_API_TOKEN (or CF_AIG_TOKEN) is required for Cloudflare AI Gateway. " +
@@ -525,6 +523,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
 
     return {
       autoload: true,
+      credentialSource: environment?.source ?? { kind: "saved_auth" },
       async getModel(_sdk: any, modelID: string, _options?: Record<string, any>) {
         return aigateway(unified(modelID))
       },
@@ -538,7 +537,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       (auth?.type === "api" ? auth.metadata?.account : undefined) ??
       (auth?.type === "oauth" ? auth.accountId : undefined) ??
       input.options?.account
-    const environmentToken = Env.get("SNOWFLAKE_CORTEX_TOKEN") ?? Env.get("SNOWFLAKE_CORTEX_PAT")
+    const environment = environmentCredential("SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT")
+    const environmentToken = environment?.value
     const apiKeyToken = auth?.type === "api" ? auth.key : undefined
     const oauthToken = auth?.type === "oauth" ? auth.access : undefined
     const configToken = input.options?.token ?? input.options?.apiKey
@@ -609,6 +609,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const config = context?.config ?? (await Config.get())
     return {
       autoload: Boolean(config.provider?.["snowflake-cortex"]),
+      credentialSource: environment?.source ?? (apiKeyToken !== undefined || oauthToken !== undefined
+        ? { kind: "saved_auth" } : { kind: "provider_config" }),
       options,
     }
   },

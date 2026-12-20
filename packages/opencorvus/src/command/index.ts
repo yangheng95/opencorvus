@@ -174,10 +174,10 @@ export namespace Command {
   }
 
   async function loadExternalCommands(target: Record<string, Definition>, requested?: string) {
-    if (Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS) return
-    const roots = [path.join(codexHome(), "prompts"), path.join(claudeHome(), "commands")]
+    const roots = [path.join(codexHome(), "prompts")]
+    if (!Flag.OPENCORVUS_DISABLE_CLAUDE_CODE) roots.push(path.join(claudeHome(), "commands"))
     const current = Instance.current()
-    if (current && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
+    if (current && !Flag.OPENCORVUS_DISABLE_CLAUDE_CODE && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
       const projectClaudeRoots = await Array.fromAsync(
         Filesystem.up({
           targets: [".claude"],

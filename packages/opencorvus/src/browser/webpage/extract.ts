@@ -722,11 +722,9 @@ type NodeExtractInput = {
   waitMs: number
   noScreenshots: boolean
   captureHtml: boolean
-  executablePath: string
+  launchOptions: ReturnType<typeof BrowserRuntime.launchOptions>
   nodeExecutable: string
   playwrightRequirePath: string
-  launchArgs: string[]
-  launchTimeoutMs: number
   navigationTimeoutMs: number
   browserProxy?: BrowserRuntime.BrowserProxyConfig
   browserExtractSource: string
@@ -802,18 +800,18 @@ export async function extractPage(input: ExtractPageInput): Promise<ExtractedPag
       waitMs,
       noScreenshots,
       captureHtml: Boolean(captureHtmlPath),
-      executablePath: chromePath,
       nodeExecutable: sidecarRuntime.nodeExecutable,
       playwrightRequirePath: sidecarRuntime.playwrightRequirePath,
-      launchArgs: BrowserRuntime.defaultLaunchArgs({
+      launchOptions: BrowserRuntime.launchOptions({
+        executablePath: chromePath,
+        headless: true,
         proxyServer: browserProxy?.server,
-        extraArgs: [
+        args: [
           "--disable-extensions",
           "--disable-background-networking",
           `--window-size=${viewport.width},${viewport.height}`,
         ],
       }),
-      launchTimeoutMs: BrowserRuntime.resolveBrowserLaunchTimeoutMs(),
       navigationTimeoutMs: 60_000,
       browserProxy,
       browserExtractSource: browserExtract.toString(),
@@ -938,7 +936,7 @@ async function extractPageViaNode(
   input: NodeExtractInput,
   signal?: AbortSignal,
 ): Promise<NodeExtractResult> {
-  const inactivityTimeoutMs = input.launchTimeoutMs + input.navigationTimeoutMs + input.waitMs + 30_000
+  const inactivityTimeoutMs = input.launchOptions.timeout + input.navigationTimeoutMs + input.waitMs + 30_000
   try {
     const run = await runTaskBrowserNodeSidecar<NodeExtractResult>(processIdentity, {
       runtime: {
@@ -1133,12 +1131,7 @@ async function main() {
   let browser;
   let phase = "launch";
   try {
-    browser = await chromium.launch({
-      executablePath: input.executablePath,
-      headless: true,
-      timeout: input.launchTimeoutMs,
-      args: input.launchArgs,
-    });
+    browser = await chromium.launch(input.launchOptions);
     const context = await browser.newContext({
       viewport: input.viewport,
       ...(input.browserProxy ? { proxy: input.browserProxy } : {}),

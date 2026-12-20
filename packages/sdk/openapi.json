@@ -1936,6 +1936,25 @@
       },
       "CodingCliProfileList": {
         "properties": {
+          "issues": {
+            "items": {
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "profiles": {
             "items": {
               "$ref": "#/components/schemas/CodingCliProfile"
@@ -1944,7 +1963,8 @@
           }
         },
         "required": [
-          "profiles"
+          "profiles",
+          "issues"
         ],
         "type": "object"
       },
@@ -2412,18 +2432,6 @@
             "description": "Automatically run matching formatters after agent file-write tools (edit, write, apply_patch). Defaults to true when 'formatter' is explicitly configured with active entries, and false when unconfigured.",
             "type": "boolean"
           },
-          "autoupdate": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "const": "notify",
-                "type": "string"
-              }
-            ],
-            "description": "Automatically update to the latest version. Set to true to auto-update, false to disable, or 'notify' to show update notifications"
-          },
           "browser": {
             "additionalProperties": false,
             "description": "Built-in native Browser Use configuration",
@@ -2650,9 +2658,6 @@
                 "description": "Expire unanswered question interactions at the five-minute automatic deadline without attributing an operator decision. Independent fine-grained switch. When false, questions wait indefinitely for an operator reply.",
                 "type": "boolean"
               },
-              "disable_paste_summary": {
-                "type": "boolean"
-              },
               "mcp_timeout": {
                 "description": "Timeout in milliseconds for model context protocol (MCP) requests. Defaults to 30000 (30 seconds).",
                 "exclusiveMinimum": 0,
@@ -2746,13 +2751,6 @@
               "openTelemetry": {
                 "description": "Enable OpenTelemetry spans for AI SDK calls (using the 'telemetry' flag)",
                 "type": "boolean"
-              },
-              "primary_tools": {
-                "description": "Tools that should only be available to primary agents.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
               }
             },
             "type": "object"
@@ -2882,111 +2880,67 @@
             "properties": {
               "Notification": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "PermissionRequest": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "PostToolUse": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "PostToolUseFailure": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "PreCompact": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "PreToolUse": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "SessionEnd": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "SessionStart": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "Stop": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "SubagentStop": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               },
               "UserPromptSubmit": {
                 "items": {
-                  "additionalProperties": {},
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeclarativeHookEntry"
                 },
                 "type": "array"
               }
@@ -3548,7 +3502,7 @@
             "type": "object"
           },
           "small_model": {
-            "description": "Small model to use for tasks like title generation in the format of provider/model",
+            "description": "Historical provider/model setting retained for compatibility. It does not select a runtime model.",
             "type": "string"
           },
           "snapshot": {
@@ -3786,6 +3740,81 @@
           "code",
           "data"
         ],
+        "type": "object"
+      },
+      "DeclarativeHookEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_private_network": {
+            "description": "When true, permit HTTP hooks targeting loopback or private network addresses (default false to prevent SSRF).",
+            "type": "boolean"
+          },
+          "async": {
+            "description": "When true, execute asynchronously without blocking the triggering turn or tool execution.",
+            "type": "boolean"
+          },
+          "command": {
+            "description": "Shell command to execute; receives redacted event JSON on stdin.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "cwd": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "fail_closed": {
+            "description": "When true, unexpected non-zero exit codes, HTTP failures, or timeouts also block execution.",
+            "type": "boolean"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "matcher": {
+            "description": "Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeout_ms": {
+            "maximum": 120000,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "command",
+              "http"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "DingTalkChannelConfig": {
@@ -19570,6 +19599,10 @@
             "enum": [
               "connected",
               "provider_unavailable",
+              "catalog_unreadable",
+              "provider_disabled",
+              "model_not_projected",
+              "credentials_missing",
               "no_models",
               "request_failed"
             ],
@@ -19931,6 +19964,9 @@
         "enum": [
           "process_env",
           "saved_auth",
+          "provider_config",
+          "provider_loader",
+          "embedded",
           "shell_env",
           "windows_registry_env",
           "external_cli",
@@ -54821,7 +54857,7 @@
                         "type": "string"
                       },
                       "match": {
-                        "description": "Optional window title or process match hint for the screenshot.",
+                        "description": "Optional title hint within the managed OpenCorvus desktop process only.",
                         "type": "string"
                       }
                     },

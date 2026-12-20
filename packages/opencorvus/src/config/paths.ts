@@ -79,10 +79,6 @@ export namespace ConfigPaths {
     return [Global.Path.config, ...projectDirectories.toReversed(), ...(sources.extra ? [sources.extra] : [])]
   }
 
-  export function fileInDirectory(dir: string, name: string) {
-    return [path.join(dir, `${name}.jsonc`)]
-  }
-
   export const JsonError = NamedError.create(
     "ConfigJsonError",
     z.object({
@@ -120,7 +116,7 @@ export namespace ConfigPaths {
     })
   }
 
-  export type ParseSource = string | { source: string; dir: string }
+  export type ParseSource = string | { source: string; dir: string; bindings?: ReadonlyMap<string, string> }
 
   export function source(input: ParseSource) {
     return typeof input === "string" ? input : input.source
@@ -147,7 +143,7 @@ export namespace ConfigPaths {
     let referenced = false
     text = text.replace(/\{env:([^}]+)\}/g, (_, varName: string) => {
       referenced = true
-      const value = process.env[varName]
+      const value = (typeof input === "string" ? undefined : input.bindings?.get(varName)) ?? process.env[varName]
       if (value !== undefined) return value
       if (missing === "error") {
         throw new Error(`Config substitution failed: env var ${varName} is unset (referenced from ${sourceLabel})`)

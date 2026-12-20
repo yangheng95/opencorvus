@@ -520,6 +520,10 @@ export type CodingCliProfile = {
 }
 
 export type CodingCliProfileList = {
+  issues: Array<{
+    id: string
+    message: string
+  }>
   profiles: Array<CodingCliProfile>
 }
 
@@ -673,10 +677,6 @@ export type Config = {
    */
   auto_format_on_write?: boolean
   /**
-   * Automatically update to the latest version. Set to true to auto-update, false to disable, or 'notify' to show update notifications
-   */
-  autoupdate?: boolean | "notify"
-  /**
    * Built-in native Browser Use configuration
    */
   browser?: {
@@ -760,7 +760,6 @@ export type Config = {
      * Expire unanswered question interactions at the five-minute automatic deadline without attributing an operator decision. Independent fine-grained switch. When false, questions wait indefinitely for an operator reply.
      */
     auto_question?: boolean
-    disable_paste_summary?: boolean
     /**
      * Timeout in milliseconds for model context protocol (MCP) requests. Defaults to 30000 (30 seconds).
      */
@@ -826,10 +825,6 @@ export type Config = {
      * Enable OpenTelemetry spans for AI SDK calls (using the 'telemetry' flag)
      */
     openTelemetry?: boolean
-    /**
-     * Tools that should only be available to primary agents.
-     */
-    primary_tools?: Array<string>
   }
   /**
    * Execution overrides keyed by exact expert-squad and projected dynamic-agent identity.
@@ -873,39 +868,17 @@ export type Config = {
    * Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events.
    */
   hooks?: {
-    Notification?: Array<{
-      [key: string]: unknown
-    }>
-    PermissionRequest?: Array<{
-      [key: string]: unknown
-    }>
-    PostToolUse?: Array<{
-      [key: string]: unknown
-    }>
-    PostToolUseFailure?: Array<{
-      [key: string]: unknown
-    }>
-    PreCompact?: Array<{
-      [key: string]: unknown
-    }>
-    PreToolUse?: Array<{
-      [key: string]: unknown
-    }>
-    SessionEnd?: Array<{
-      [key: string]: unknown
-    }>
-    SessionStart?: Array<{
-      [key: string]: unknown
-    }>
-    Stop?: Array<{
-      [key: string]: unknown
-    }>
-    SubagentStop?: Array<{
-      [key: string]: unknown
-    }>
-    UserPromptSubmit?: Array<{
-      [key: string]: unknown
-    }>
+    Notification?: Array<DeclarativeHookEntry>
+    PermissionRequest?: Array<DeclarativeHookEntry>
+    PostToolUse?: Array<DeclarativeHookEntry>
+    PostToolUseFailure?: Array<DeclarativeHookEntry>
+    PreCompact?: Array<DeclarativeHookEntry>
+    PreToolUse?: Array<DeclarativeHookEntry>
+    SessionEnd?: Array<DeclarativeHookEntry>
+    SessionStart?: Array<DeclarativeHookEntry>
+    Stop?: Array<DeclarativeHookEntry>
+    SubagentStop?: Array<DeclarativeHookEntry>
+    UserPromptSubmit?: Array<DeclarativeHookEntry>
   }
   /**
    * Additional instruction files or patterns to include
@@ -1107,7 +1080,7 @@ export type Config = {
     urls?: Array<string>
   }
   /**
-   * Small model to use for tasks like title generation in the format of provider/model
+   * Historical provider/model setting retained for compatibility. It does not select a runtime model.
    */
   small_model?: string
   /**
@@ -1180,6 +1153,44 @@ export type CreateQuickNoteResponse = {
     note_id: string
     summary: string
   }
+}
+
+export type DeclarativeHookEntry = {
+  /**
+   * When true, permit HTTP hooks targeting loopback or private network addresses (default false to prevent SSRF).
+   */
+  allow_private_network?: boolean
+  /**
+   * When true, execute asynchronously without blocking the triggering turn or tool execution.
+   */
+  async?: boolean
+  /**
+   * Shell command to execute; receives redacted event JSON on stdin.
+   */
+  command?: string
+  cwd?: string
+  enabled?: boolean
+  env?: {
+    [key: string]: string
+  }
+  /**
+   * When true, unexpected non-zero exit codes, HTTP failures, or timeouts also block execution.
+   */
+  fail_closed?: boolean
+  headers?: {
+    [key: string]: string
+  }
+  /**
+   * Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/.
+   */
+  matcher?: string
+  name?: string
+  timeout_ms?: number
+  type?: "command" | "http"
+  /**
+   * HTTP webhook endpoint for type='http' hooks; receives redacted event JSON POST.
+   */
+  url?: string
 }
 
 export type DingTalkChannelConfig = {
@@ -5497,7 +5508,15 @@ export type ProviderConfig = {
 }
 
 export type ProviderConnectionTestResult = {
-  code: "connected" | "provider_unavailable" | "no_models" | "request_failed"
+  code:
+    | "connected"
+    | "provider_unavailable"
+    | "catalog_unreadable"
+    | "provider_disabled"
+    | "model_not_projected"
+    | "credentials_missing"
+    | "no_models"
+    | "request_failed"
   message: string
   modelID: string
   ok: boolean
@@ -5588,6 +5607,9 @@ export type ProviderDiscoveryScope = "project" | "global"
 export type ProviderDiscoverySourceKind =
   | "process_env"
   | "saved_auth"
+  | "provider_config"
+  | "provider_loader"
+  | "embedded"
   | "shell_env"
   | "windows_registry_env"
   | "external_cli"
@@ -17041,7 +17063,7 @@ export type GatewayControlActionData = {
     | {
         action: "capture_overlay_screenshot"
         /**
-         * Optional window title or process match hint for the screenshot.
+         * Optional title hint within the managed OpenCorvus desktop process only.
          */
         match?: string
       }

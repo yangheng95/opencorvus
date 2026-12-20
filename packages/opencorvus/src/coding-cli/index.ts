@@ -29,6 +29,7 @@ export namespace CodingCli {
   export const ListResponse = z
     .object({
       profiles: z.array(PublicInfo),
+      issues: z.array(z.object({ id: z.string().min(1), message: z.string() })),
     })
     .meta({ ref: "CodingCliProfileList" })
   export type ListResponse = z.infer<typeof ListResponse>
@@ -163,27 +164,24 @@ export namespace CodingCli {
     }
   }
 
-  function profiles(): Record<string, Resolved> {
-    const result: Record<string, Resolved> = {}
-    for (const definition of DEFINITIONS) {
-      const resolved = resolveDefinition(definition)
-      if (resolved) result[resolved.id] = resolved
-    }
-    return result
-  }
-
   export async function list(): Promise<ListResponse> {
-    return {
-      profiles: Object.values(profiles()).map((profile) => ({
-        id: profile.id,
-        label: profile.label,
-        icon: profile.icon,
-      })),
+    const profiles: PublicInfo[] = []
+    const issues: ListResponse["issues"] = []
+    for (const definition of DEFINITIONS) {
+      try {
+        const profile = resolveDefinition(definition)
+        if (profile) profiles.push(PublicInfo.parse(profile))
+      } catch (error) {
+        if (!(error instanceof ConfigError)) throw error
+        issues.push({ id: definition.id, message: error.data.message })
+      }
     }
+    return { profiles, issues }
   }
 
-  function resolve(cliID: string): Resolved {
-    const profile = profiles()[cliID]
+  export function resolve(cliID: string): Resolved {
+    const definition = DEFINITIONS.find((entry) => entry.id === cliID)
+    const profile = definition && resolveDefinition(definition)
     if (!profile) {
       throw new ConfigError({ message: `Unknown or unavailable coding CLI: ${cliID}` })
     }

@@ -41,7 +41,6 @@ export default {
     "packages/opencorvus": {
       entry: [
         "src/index.ts!",
-        "bin/opencorvus!",
         "src/launcher.ts!",
         "src/overlay-launcher.ts!",
         // Node.js Playwright sidecar worker bundled dynamically by BrowserRuntimeHost and build scripts.

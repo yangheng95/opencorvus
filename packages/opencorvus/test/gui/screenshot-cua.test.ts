@@ -54,19 +54,19 @@ describe("GUI screenshot window selection (@trycua/cua-driver)", () => {
   ]
 
   test("prefers exact OpenCorvus title by default and skips minimized windows", () => {
-    const selected = selectScreenshotWindow(sampleWindows)
+    const selected = selectScreenshotWindow(sampleWindows, 1000)
     expect(selected?.windowId).toBe(101)
   })
 
   test("selects the foremost equally matched window and reports unresolved order", () => {
     const back = { ...sampleWindows[0]!, zIndex: 3 }
     const front = { ...back, windowId: 105, zIndex: 15 }
-    expect(selectScreenshotWindow([back, front])?.windowId).toBe(105)
-    expect(() => selectScreenshotWindow([front, { ...back, zIndex: null }])).toThrow("stacking order is unknown")
+    expect(selectScreenshotWindow([back, front], 1000)?.windowId).toBe(105)
+    expect(() => selectScreenshotWindow([front, { ...back, zIndex: null }], 1000)).toThrow("stacking order is unknown")
   })
 
-  test("matches explicit query by exact title or app name with focused preference", () => {
-    expect(selectScreenshotWindow(sampleWindows, "Notes")?.windowId).toBe(104)
-    expect(selectScreenshotWindow(sampleWindows, "Settings")?.windowId).toBe(102)
+  test("uses title hints only within the managed process", () => {
+    expect(() => selectScreenshotWindow(sampleWindows, 1000, "Notes")).toThrow("managed OpenCorvus")
+    expect(selectScreenshotWindow(sampleWindows, 1001, "Settings")?.windowId).toBe(102)
   })
 })

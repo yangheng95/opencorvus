@@ -152,6 +152,7 @@ import { runProjectedWorkerTurnExclusive } from "./projected-worker-turn-owner"
 import { attachmentPromptSection } from "./prompt-projection"
 import { createAcceptanceEpochCheckpoint } from "@/mission/acceptance-checkpoint"
 import { readTaskAcceptanceLedgerArtifact } from "@/mission/acceptance-ledger"
+import { projectExecutionToolIDs } from "@/tool/surface-resolver"
 import { harnessGrantedRefs } from "@/capability/harness-projection"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 
@@ -1068,9 +1069,16 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     }),
     ...(input.toolSwitches ?? {}),
   }
-  const userText = continuationText ?? (await input.buildUserPrompt(
-    new Set(occurrenceToolIDs.filter((toolID) => enableMap[toolID])),
-  ))
+  const userText = continuationText ?? await input.buildUserPrompt(
+    new Set(await projectExecutionToolIDs({
+      agent: executionRuntime,
+      config: effectiveConfig,
+      grants: occurrenceHarnessGrants,
+      model,
+      permission: executionRuntime.permission ?? [],
+      switches: enableMap,
+    })),
+  )
   let parts: SessionPromptInput["parts"]
   if (continuationText) {
     parts = [{ type: "text", text: continuationText }]

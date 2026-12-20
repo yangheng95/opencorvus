@@ -22,7 +22,8 @@ import { claudeHome, codexHome, dshHome } from "@/util/external-homes"
 
 const log = Log.create({ service: "instruction" })
 
-const FILES = ["AGENTS.md", "AGENT.md", "CLAUDE.md"]
+const AGENT_FILES = ["AGENTS.md", "AGENT.md"]
+const FILES = [...AGENT_FILES, "CLAUDE.md"]
 
 function ignoreMissingPath(error: unknown): undefined {
   if (error && typeof error === "object" && "code" in error &&
@@ -30,7 +31,7 @@ function ignoreMissingPath(error: unknown): undefined {
   throw error
 }
 
-async function findNamedFile(dir: string, filenames: readonly string[] = FILES) {
+async function findNamedFile(dir: string, filenames: readonly string[] = Flag.OPENCORVUS_DISABLE_CLAUDE_CODE_PROMPT ? AGENT_FILES : FILES) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(ignoreMissingPath)
   if (!entries) return
   for (const filename of filenames) {
@@ -79,11 +80,9 @@ async function firstGlobalInstructionFile(): Promise<string | undefined> {
   roots.push({ dir: Global.Path.config })
   if (!Flag.OPENCORVUS_DISABLE_CLAUDE_CODE_PROMPT) {
     roots.push({ dir: claudeHome(), files: ["CLAUDE.md"] })
-    if (!Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS) {
-      roots.push({ dir: codexHome(), files: ["AGENTS.md", "AGENT.md"] })
-      roots.push({ dir: dshHome(), files: ["AGENTS.md", "AGENT.md"] })
-    }
   }
+  roots.push({ dir: codexHome(), files: AGENT_FILES })
+  roots.push({ dir: dshHome(), files: AGENT_FILES })
   for (const root of roots) {
     const match = await findNamedFile(root.dir, root.files)
     if (match) return match

@@ -245,7 +245,6 @@ async function ensureIsolatedBrowser(headlessOverride?: boolean): Promise<Playwr
   if (slot.launch) return slot.launch
   slot.launch = BrowserRuntime.launchPlaywrightBrowserInNodeProcess({
     headless,
-    args: BrowserRuntime.defaultLaunchArgs(),
   }).then((browser) => {
     browser.on("disconnected", () => {
       if (slot.browser === browser) slot.browser = undefined

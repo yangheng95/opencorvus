@@ -1,3 +1,5 @@
+import { currentProcessPhysicalEvidence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
+import { ManagedServerLifecycle } from "@/server/managed-server-lifecycle"
 import { Buffer } from "node:buffer"
 import type { CuaDriverLike } from "@trycua/cua-driver"
 import { createNativeDriver, disposeNativeDriver, requireScreenCapture } from "../computer-use/backend"
@@ -26,23 +28,32 @@ function visible(win: GuiScreenshotWindow): boolean {
   return !win.minimized && win.onScreen && win.width > 0 && win.height > 0
 }
 
-function score(win: GuiScreenshotWindow, match?: string): number {
-  const title = text(win.title)
-  const app = text(win.appName)
-  if (!title && !app) return -1
-
-  const query = text(match)
-  if (query) {
-    const lower = query.toLowerCase()
-    if ([title, app].some((item) => item.toLowerCase() === lower)) return 400 + (win.focused ? 10 : 0)
-    return [title, app].some((item) => item.toLowerCase().includes(lower)) ? 320 + (win.focused ? 10 : 0) : -1
+export class ManagedWindowUnavailable extends Error {
+  readonly code = "PANEL_MANAGED_WINDOW_UNAVAILABLE"
+  constructor(cause?: unknown) {
+    super("No matching managed OpenCorvus desktop window is available.", { cause })
   }
+}
 
-  if (title === "OpenCorvus") return 300 + (win.focused ? 10 : 0)
-  if (title.toLowerCase().startsWith("opencorvus")) return 260 + (win.focused ? 10 : 0)
-  if (title.toLowerCase().includes("opencorvus")) return 220 + (win.focused ? 10 : 0)
-  if (app.toLowerCase().includes("opencorvus")) return 180 + (win.focused ? 10 : 0)
-  return -1
+function managedOverlayPid() {
+  const index = process.argv.indexOf("--parent-process-instance-id")
+  const pid = process.argv.indexOf("--parent-pid")
+  if (index < 0 || pid < 0 || Number(process.argv[pid + 1]) !== process.ppid) throw new ManagedWindowUnavailable()
+  try {
+    const managed = ManagedServerLifecycle.parentInput({
+      pid: process.ppid,
+      processInstanceID: process.argv[index + 1],
+    })
+    if (
+      managed &&
+      currentProcessPhysicalEvidence().kind === "managed_process_occurrence" &&
+      observeRuntimeProcessOccurrence(managed.parent) === "exact_live"
+    )
+      return managed.parent.pid
+  } catch (cause) {
+    throw new ManagedWindowUnavailable(cause)
+  }
+  throw new ManagedWindowUnavailable()
 }
 
 function safeFilename(value: string): string {
@@ -56,27 +67,39 @@ function safeFilename(value: string): string {
 
 export function selectScreenshotWindow(
   windows: readonly GuiScreenshotWindow[],
+  managedPid: number,
   match?: string,
-): GuiScreenshotWindow | undefined {
+): GuiScreenshotWindow {
+  if (!Number.isSafeInteger(managedPid) || managedPid <= 0) throw new ManagedWindowUnavailable()
+  const query = text(match).toLowerCase()
   const matches = windows
-    .filter(visible)
-    .map((win) => ({ win, score: score(win, match) }))
-    .filter((item) => item.score >= 0)
+    .filter(
+      (win) =>
+        visible(win) &&
+        win.pid === managedPid &&
+        Number.isSafeInteger(win.windowId) &&
+        win.windowId > 0 &&
+        /^opencorvus(?:-overlay)?(?:\.exe)?$/i.test(win.appName),
+    )
+    .filter((win) => win.title.toLowerCase().includes(query))
+    .map((win) => ({ win, score: (win.title.toLowerCase() === (query || "opencorvus") ? 2 : 0) + Number(win.focused) }))
+  if (!matches.length) throw new ManagedWindowUnavailable()
   const best = Math.max(...matches.map((item) => item.score))
-  const candidates = frontmostCandidates(matches.filter((item) => item.score === best), (item) => item.win.zIndex)
+  const candidates = frontmostCandidates(
+    matches.filter((item) => item.score === best),
+    (item) => item.win.zIndex,
+  )
   if (candidates.length > 1) {
     throw new Error("Multiple windows match and their stacking order is unknown. Specify a unique window title.")
   }
-  return candidates[0]?.win
+  return candidates[0]!.win
 }
 
 function parseStructured(structuredJson?: string): Record<string, unknown> {
   if (!structuredJson) return {}
   try {
     const parsed = JSON.parse(structuredJson)
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {}
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
   } catch {
     return {}
   }
@@ -86,10 +109,7 @@ function normalizeWindows(rawList: unknown[]): GuiScreenshotWindow[] {
   return rawList
     .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
     .map((entry) => {
-      const bounds =
-        entry.bounds && typeof entry.bounds === "object"
-          ? (entry.bounds as Record<string, unknown>)
-          : {}
+      const bounds = entry.bounds && typeof entry.bounds === "object" ? (entry.bounds as Record<string, unknown>) : {}
       return {
         windowId: Number(entry.window_id ?? entry.id ?? 0),
         pid: Number(entry.pid ?? 0),
@@ -106,6 +126,7 @@ function normalizeWindows(rawList: unknown[]): GuiScreenshotWindow[] {
 }
 
 export async function captureWindowScreenshot(match?: string) {
+  managedOverlayPid()
   let driver: CuaDriverLike
   try {
     driver = (await createNativeDriver()).driver
@@ -128,29 +149,14 @@ async function captureWithDriver(driver: CuaDriverLike, match?: string) {
       throw new Error(listResult.text || "list_windows failed")
     }
     const parsed = parseStructured(listResult.structuredJson)
-    const rawList = Array.isArray(parsed.windows)
-      ? parsed.windows
-      : Array.isArray(parsed)
-        ? parsed
-        : []
+    const rawList = Array.isArray(parsed.windows) ? parsed.windows : Array.isArray(parsed) ? parsed : []
     wins = normalizeWindows(rawList).filter(visible)
   } catch (error) {
     throw new Error(`Desktop screenshot capture unavailable: ${error instanceof Error ? error.message : String(error)}`)
   }
 
-  const target = selectScreenshotWindow(wins, match)
-  if (!target) {
-    const query = text(match)
-    const seen = wins
-      .map((win) => win.title || win.appName)
-      .filter(Boolean)
-      .slice(0, 5)
-    const scope = query ? ` matching "${query}"` : ""
-    const tail = seen.length > 0 ? ` Available windows: ${seen.join(", ")}` : ""
-    throw new Error(`No OpenCorvus GUI window found${scope}.${tail}`)
-  }
-
   await requireScreenCapture(driver, "get_window_state")
+  const target = selectScreenshotWindow(wins, managedOverlayPid(), match)
   const stateResult = await driver.callTool(
     "get_window_state",
     JSON.stringify({

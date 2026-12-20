@@ -1,3 +1,4 @@
+import { BROWSER_USE_SCREENSHOT_TOOL_IDS } from "@/browser-use/protocol"
 import { agentCoordinationHandoffResult, runAgentSession, type AgentCoordinationHandoffResult } from "@/agent/runner"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { Log } from "@/util/log"
@@ -135,6 +136,26 @@ export namespace VisualQaAgent {
   }
 }
 
+export function visualQaBrowserGuidance(enabledToolIDs: ReadonlySet<string>): string[] {
+  const instructions: string[] = []
+  if (enabledToolIDs.has("browser_preview")) {
+    instructions.push("Establish a ready persisted browser_preview_target with `browser_preview`. Supply the exact reachable URL if the service does not print one.")
+  }
+  if (enabledToolIDs.has("browser_preview_capture")) {
+    instructions.push("Call `browser_preview_capture` for every required persisted viewport.")
+  }
+  const sources = BROWSER_USE_SCREENSHOT_TOOL_IDS.filter((id) => enabledToolIDs.has(id))
+  if (sources.length) {
+    instructions.push(`Use ${sources.map((id) => "`" + id + "`").join(" or ")} for direct page observations. These screenshots alone are immediate observations.`)
+  }
+  if (sources.length && enabledToolIDs.has("browser_preview_capture_interaction_state")) {
+    instructions.push("For a named state pass browser_screenshot_source.sourceToolPartID, the persisted viewport and a state ID to `browser_preview_capture_interaction_state`. Read its exact locator and capture resource before registering evidence.")
+  } else {
+    instructions.push("Record missing named interaction evidence as a review limitation.")
+  }
+  return instructions
+}
+
 function buildVisualQaUserPrompt(
   input: VisualQaAgent.AnalyzeInput,
   enabledToolIDs: ReadonlySet<string>,
@@ -143,7 +164,7 @@ function buildVisualQaUserPrompt(
   const sections = [
     `# Delegation\n\nProjected agent "${input.agentID}" is asked through the visual_qa adapter to run the frontend visual GUI and functional product review selected by the active expert-package contract.`,
     "GUI means Graphical User Interface: the visible application screen and controls. This adapter owns focused frontend visual and product-design review evidence; other projected reviewers may own different evidence dimensions when the active package declares them. Consume only the task-scoped context supplied below as upstream evidence, test the real rendered product, and register each observed fact. Visual QA is review-only: do not edit files, run shell repair commands, or claim code repair. Register each concrete review check before registering evidence, and cite only evidence that you actually inspected. Every coverage row, finding, blocker, Document Object Model problem region, unresolved module problem, and parity reference must cite registered check IDs and registered evidence refs. Review component truth and visible functionality first, layout and composition second, then spacing, typography, color, and state polish. When a visual blocker maps to a rendered node, include its locator, bounded markup, layout box, computed styles, attributes, and code-search terms. Reference fidelity is in scope only when the current task or active package explicitly requires it. When the active package projects visual-comparison tools, pass exact immutable source artifact refs and explicit source and implementation geometry; never infer a source path or treat a mutable file name as evidence identity. Read each comparison result's own guidance, status, and artifacts before citing it. The active package owns source selection, viewport scope, comparison coverage, and the distinction between formal and supporting evidence. Do not judge a whole product from one screenshot or one external score.",
-    "Browser Preview evidence discipline: first establish one ready persisted `browser_preview_target`. When a service command does not print a URL, pass its exact reachable HTTP(S) URL explicitly to `browser_preview`; do not guess or continue from a missing target. Call `browser_preview_capture` for every required persisted viewport. Use the granted native Browser Use tools to interact with the page. To register a named state, capture it directly with `browser_observe` or `browser_act` and pass `browser_screenshot_source.sourceToolPartID`, the persisted viewport and a state ID to `browser_preview_capture_interaction_state`. Its image attachments are the exact PNG bytes for direct inspection, while each returned `locator` is the durable identity that must be searched, completely read with its capture resource, selected, and registered against concrete checks. Browser screenshots that are not explicitly promoted through this strict state capture producer remain immediate observations only and never become acceptance evidence by themselves.",
+    ...visualQaBrowserGuidance(enabledToolIDs),
     "Interaction observation discipline: open the required menu, dialog, or drawer and confirm that it is visible in the actual screenshot before operating its controls. A DOM entry can lie outside the viewport or inside a closed surface; use current visible geometry and inspect the resulting screenshot after each state change. A timeout or an out-of-viewport click is an unverified operation, not proof of an application defect. Resolve that observation gap before judging the control.",
     "Tool result acceptance discipline: `state.status=completed`, returned attachments, job IDs, or registered evidence rows are not acceptance proof. Discover the resulting Browser Preview Artifact in the current Task catalog and cite its exact `artifact_read` locator. Read that exact locator and its resource locators before registration; failed visual_diff results and diagnostic-only layout-geometry must become blockers or supporting diagnostics, not pass evidence. Never cite a job ID, display namespace, filename, AttachmentStore URL, or side-by-side path as evidence identity. `update_visual_qa_judgment` records the current facts; if its result reports completeness findings, continue acquiring or registering real evidence, or revise to an honest non-pass judgment instead of narrating acceptance.",
     ...(enabledToolIDs.has("browser_preview_layout_geometry") ? [

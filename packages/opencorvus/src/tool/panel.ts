@@ -15,7 +15,7 @@ import { MessageStore } from "@/session/message-store"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { isProjectedWorkerRuntimeContract } from "@/session/runtime-contract"
 import { Question } from "@/question"
-import { captureWindowScreenshot } from "@/gui/screenshot"
+import { captureWindowScreenshot, ManagedWindowUnavailable } from "@/gui/screenshot"
 import {
   derivePanelActor,
   panelActionKind,
@@ -1991,6 +1991,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             title: "Screenshot unavailable",
             output: JSON.stringify({
               kind: "panel_response",
+              code: error instanceof ManagedWindowUnavailable ? error.code : "PANEL_SCREENSHOT_FAILED",
               message: `Failed to capture OpenCorvus GUI: ${error instanceof Error ? error.message : String(error)}`,
             }),
             metadata: {},

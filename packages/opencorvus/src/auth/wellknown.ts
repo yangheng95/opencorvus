@@ -8,15 +8,9 @@ export const WellKnownAuthManifest = z.object({
   env: z.string().min(1),
 })
 
-export const WellKnownRemoteConfig = z.object({
-  url: z.string().url(),
-  headers: z.record(z.string(), z.string()).optional(),
-})
-
 export const WellKnownManifest = z.object({
   auth: WellKnownAuthManifest.optional(),
   config: z.record(z.string(), z.unknown()).nullable().optional(),
-  remote_config: WellKnownRemoteConfig.optional(),
 })
 
 export type WellKnownManifest = z.infer<typeof WellKnownManifest>

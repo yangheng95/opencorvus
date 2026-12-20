@@ -20,7 +20,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { Flag } from "../flag/flag"
 import { Auth } from "../auth"
 import { parseEnvJson } from "./parse-env-json"
-import { type ParseError as JsoncParseError, applyEdits, modify, parse as parseJsonc } from "jsonc-parser"
+import { type ParseError as JsoncParseError, applyEdits, createScanner, findNodeAtLocation, modify, parseTree, parse as parseJsonc } from "jsonc-parser"
 import { createHash } from "node:crypto"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
@@ -36,6 +36,9 @@ import { BusEvent } from "@/bus/bus-event"
 import { Glob } from "../util/glob"
 import { PackageRegistry } from "@/bun/registry"
 import { proxied } from "@/util/proxied"
+import { Env } from "@/env"
+import { fetchWellKnownManifest } from "@/auth/wellknown"
+import { DeclarativeHookMapSchema, readHookEntries } from "@/hooks/matcher"
 import { ConfigPaths } from "./paths"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { Filesystem } from "@/util/filesystem"
@@ -108,63 +111,6 @@ export namespace Config {
   }
 
   const CONFIG_SCHEMA_URL = "https://opencorvus.ai/config.json"
-
-  export type LegacyConversationCapabilitiesMigration = {
-    agents: ("chat" | "work")[]
-  }
-
-  /** One-time cutover transform for legacy `{ skill_refs, mcp_server_refs }` arrays. */
-  export function migrateLegacyConversationCapabilitiesConfig(input: unknown): {
-    config: unknown
-    migration?: LegacyConversationCapabilitiesMigration
-  } {
-    if (!input || typeof input !== "object" || Array.isArray(input)) return { config: input }
-    const source = input as Record<string, unknown>
-    const rawCaps = source.primary_assistant_capabilities
-    if (!rawCaps || typeof rawCaps !== "object" || Array.isArray(rawCaps)) return { config: input }
-    const caps = rawCaps as Record<string, unknown>
-    const migratedAgents: ("chat" | "work")[] = []
-    const nextCaps: Record<string, unknown> = { ...caps }
-    for (const agentID of conversationAgents) {
-      const entry = caps[agentID]
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
-      const record = entry as Record<string, unknown>
-      const hasLegacySkills = Object.hasOwn(record, "skill_refs")
-      const hasLegacyMcp = Object.hasOwn(record, "mcp_server_refs")
-      if (!hasLegacySkills && !hasLegacyMcp) continue
-      migratedAgents.push(agentID)
-      const nextEntry: Record<string, unknown> = { ...record }
-      if (hasLegacySkills) {
-        const refs = Array.isArray(record.skill_refs) ? record.skill_refs : []
-        if (!Object.hasOwn(nextEntry, "skills")) {
-          nextEntry.skills = {
-            policy: "explicit",
-            ...(refs.length > 0 ? { enabled: refs } : {}),
-          }
-        }
-        delete nextEntry.skill_refs
-      }
-      if (hasLegacyMcp) {
-        const refs = Array.isArray(record.mcp_server_refs) ? record.mcp_server_refs : []
-        if (!Object.hasOwn(nextEntry, "mcp_servers")) {
-          nextEntry.mcp_servers = {
-            policy: "explicit",
-            ...(refs.length > 0 ? { enabled: refs } : {}),
-          }
-        }
-        delete nextEntry.mcp_server_refs
-      }
-      nextCaps[agentID] = nextEntry
-    }
-    if (migratedAgents.length === 0) return { config: input }
-    return {
-      config: {
-        ...source,
-        primary_assistant_capabilities: nextCaps,
-      },
-      migration: { agents: migratedAgents },
-    }
-  }
 
   const NonProjectOwnedConfigBoundary = z
     .object({
@@ -357,9 +303,11 @@ export namespace Config {
   async function loadSourceSnapshot({ text, revision }: SourceSnapshot, options?: ConfigLoadOptions) {
     const { origin } = revision
     if (!text || (typeof origin === "string" && !text.trim())) return { config: {}, revision }
-    const expanded = await ConfigPaths.substitute(text, origin)
-    const data = ConfigPaths.parseExpanded(expanded.text, ConfigPaths.source(origin))
-    const config = await loadParsed(data, origin, options)
+    const { expanded, source, changed } = await migrateCanonicalConfigText(text, origin)
+    const config = loadParsed(source, origin, options)
+    if (changed && typeof origin === "string" && options?.persistMigrations !== false) {
+      await ensureCanonicalConfigMigration(origin)
+    }
     return {
       config,
       revision: expanded.referenced ? { ...revision, expandedDigest: sourceDigest(expanded.text) } : revision,
@@ -372,7 +320,7 @@ export namespace Config {
       if (revision.digest !== expected.digest) return false
       if (expected.expandedDigest === undefined) return true
       if (text === undefined) return false
-      const expanded = await ConfigPaths.substitute(text, expected.origin)
+      const { expanded } = await migrateCanonicalConfigText(text, expected.origin)
       return sourceDigest(expanded.text) === expected.expandedDigest
     }))
     return current.every(Boolean)
@@ -430,24 +378,16 @@ export namespace Config {
     let projectSource: Source = {}
     for (const [key, value] of Object.entries(auth)) {
       if (value.type === "wellknown") {
-        process.env[value.key] = value.token
-        log.debug("fetching remote config", { url: `${key}/.well-known/opencorvus` })
-        const response = await fetch(`${key}/.well-known/opencorvus`, {
-          signal: AbortSignal.timeout(10_000),
-        })
-        if (!response.ok) {
-          await response.body?.cancel?.().catch(() => undefined)
-          throw new Error(`failed to fetch remote config from ${key}: ${response.status}`)
-        }
-        const wellknown = (await response.json()) as any
-        const remoteConfig = wellknown.config ?? {}
+        const { manifest, url } = await fetchWellKnownManifest(key, AbortSignal.timeout(10_000))
+        const remoteConfig = manifest.config ?? {}
         result = mergeConfigConcatArrays(
           result,
           await load(
             JSON.stringify(remoteConfig),
             {
-              dir: path.dirname(`${key}/.well-known/opencorvus`),
-              source: `${key}/.well-known/opencorvus`,
+              dir: path.dirname(url),
+              source: url,
+              bindings: Env.configurationBinding(value.key, value.token),
             },
             { ...loadOptions, base: result },
           ),
@@ -1425,12 +1365,6 @@ export namespace Config {
         .describe(
           "Control sharing behavior:'manual' allows manual sharing via commands, 'auto' enables automatic sharing, 'disabled' disables all sharing",
         ),
-      autoupdate: z
-        .union([z.boolean(), z.literal("notify")])
-        .optional()
-        .describe(
-          "Automatically update to the latest version. Set to true to auto-update, false to disable, or 'notify' to show update notifications",
-        ),
       disabled_providers: z.array(z.string()).optional().describe("Disable providers that are loaded automatically"),
       enabled_providers: z
         .array(z.string())
@@ -1441,7 +1375,7 @@ export namespace Config {
         enabled: z.boolean().describe("Suggest an editable next message using the current conversation model after a reply. Off by default."),
       }).strict().optional(),
       small_model: ModelId.describe(
-        "Small model to use for tasks like title generation in the format of provider/model",
+        "Historical provider/model setting retained for compatibility. It does not select a runtime model.",
       ).optional(),
       default_agent: PrimaryAssistantID.optional().describe(
         "Default agent to use when none is specified. Must be a primary agent. When omitted, the built-in default is 'coding'; an invalid configured agent is an error.",
@@ -1592,22 +1526,7 @@ export namespace Config {
         .strict()
         .optional()
         .describe("OS sandbox isolation policy for shell and file-write tools."),
-      hooks: z
-        .object({
-          SessionStart: z.array(z.record(z.string(), z.unknown())).optional(),
-          SessionEnd: z.array(z.record(z.string(), z.unknown())).optional(),
-          UserPromptSubmit: z.array(z.record(z.string(), z.unknown())).optional(),
-          PreToolUse: z.array(z.record(z.string(), z.unknown())).optional(),
-          PostToolUse: z.array(z.record(z.string(), z.unknown())).optional(),
-          PostToolUseFailure: z.array(z.record(z.string(), z.unknown())).optional(),
-          PermissionRequest: z.array(z.record(z.string(), z.unknown())).optional(),
-          PreCompact: z.array(z.record(z.string(), z.unknown())).optional(),
-          Stop: z.array(z.record(z.string(), z.unknown())).optional(),
-          SubagentStop: z.array(z.record(z.string(), z.unknown())).optional(),
-          Notification: z.array(z.record(z.string(), z.unknown())).optional(),
-        })
-        .strict()
-        .optional()
+      hooks: DeclarativeHookMapSchema.optional()
         .describe("Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events."),
       trusted_hook_projects: z
         .array(z.string().min(1))
@@ -1722,15 +1641,10 @@ export namespace Config {
         .describe("Shared assistant runtime activity and parallelism configuration"),
       experimental: z
         .object({
-          disable_paste_summary: z.boolean().optional(),
           openTelemetry: z
             .boolean()
             .optional()
             .describe("Enable OpenTelemetry spans for AI SDK calls (using the 'telemetry' flag)"),
-          primary_tools: z
-            .array(z.string())
-            .optional()
-            .describe("Tools that should only be available to primary agents."),
           auto_question: z
             .boolean()
             .optional()
@@ -1941,6 +1855,10 @@ export namespace Config {
 
   // A candidate must validate its own references. Only existing documents can refer to retired defaults.
   function parseStoredLayer(value: unknown, source: string, base?: Info) {
+    if (isRecord(value) && isRecord(value.hooks)) {
+      const hooks = readHookEntries(value.hooks, (event, index) => log.warn("invalid declarative hook entry", { source, event, index }))
+      value = { ...value, hooks }
+    }
     const declared = parseSourceLayer(value, source, base)
     migrateBuiltinAssignments(declared, base)
     return declared
@@ -1991,27 +1909,22 @@ export namespace Config {
 
   export const { readFile } = ConfigPaths
 
-  async function load(text: string, options: { dir: string; source: string }, loadOptions?: ConfigLoadOptions) {
-    return loadParsed(await ConfigPaths.parseText(text, options), options, loadOptions)
+  async function load(text: string, options: ConfigPaths.ParseSource, loadOptions?: ConfigLoadOptions) {
+    const { source } = await migrateCanonicalConfigText(text, options)
+    return loadParsed(source, options, loadOptions)
   }
 
-  async function loadParsed(
+  function loadParsed(
     data: unknown,
     origin: ConfigPaths.ParseSource,
     loadOptions?: ConfigLoadOptions,
   ) {
     const source = ConfigPaths.source(origin)
 
-    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(data)
-    assertProjectOwnedConfigSource(legacyCaps.config, source, loadOptions)
-    if (legacyCaps.migration && typeof origin === "string" && loadOptions?.persistMigrations !== false) {
-      await ensureCanonicalConfigMigration(origin)
-    }
-
-    // Parse this exact snapshot, even if its migration just changed the file.
-    // The enclosing source-revision check reloads any changed generation.
-    return parseStoredLayer(legacyCaps.config, source, loadOptions?.base)
+    assertProjectOwnedConfigSource(data, source, loadOptions)
+    return parseStoredLayer(data, source, loadOptions?.base)
   }
+
   export const { JsonError, InvalidError } = ConfigPaths
 
   export const ConfigDirectoryTypoError = NamedError.create(
@@ -2659,10 +2572,6 @@ export namespace Config {
     return data
   }
 
-  function parseConfig(text: string, filepath: string): Source {
-    return migrateLegacyConversationCapabilitiesConfig(parseConfigData(text, filepath)).config as Source
-  }
-
   // Apply only the moves made by the layer projection, preserving unrelated authored text.
   function canonicalBuiltinText(text: string, source: Source, projected: Source): string {
     for (const kind of legacyBuiltinKinds) {
@@ -2689,22 +2598,72 @@ export namespace Config {
     return text
   }
 
-  async function migrateCanonicalConfigText(text: string, filepath: string) {
-    const parsed = await ConfigPaths.parseText(text, filepath)
-    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(parsed)
-    if (!legacyCaps.migration) return { text, source: legacyCaps.config }
-    const canonical = legacyCaps.config as Record<string, unknown>
-    const updated = applyEdits(
-      text,
-      modify(text, ["primary_assistant_capabilities"], canonical.primary_assistant_capabilities, {
-        formattingOptions: { insertSpaces: true, tabSize: 2 },
-      }),
-    )
-    return {
-      text: updated,
-      source: legacyCaps.config,
-      capabilityMigration: legacyCaps.migration,
+  const legacyFields = [
+    { path: ["autoupdate"], schema: z.union([z.boolean(), z.literal("notify")]) },
+    { path: ["experimental", "disable_paste_summary"], schema: z.boolean() },
+    { path: ["experimental", "primary_tools"], schema: z.array(z.string()) },
+    ...conversationAgents.flatMap((agent) => [
+      { path: ["primary_assistant_capabilities", agent, "skill_refs"], target: "skills", schema: z.array(z.string().trim().min(1)) },
+      { path: ["primary_assistant_capabilities", agent, "mcp_server_refs"], target: "mcp_servers", schema: z.array(ConversationMcpRef) },
+    ]),
+  ]
+
+  async function migrateCanonicalConfigText(original: string, origin: ConfigPaths.ParseSource) {
+    const filepath = ConfigPaths.source(origin)
+    let text = original
+    // A reference can itself stand for an unquoted JSON value. Preserve every
+    // UTF-16 offset so edits below always copy the exact authored tokens.
+    const treeSource = () => text.replace(/\{(?:env|file):[^}]+\}/g, (token) => "1".repeat(token.length))
+    let literal = treeSource()
+    const syntaxErrors: JsoncParseError[] = []
+    let tree = parseTree(literal, syntaxErrors, { allowTrailingComma: true })
+    // Malformed sources retain the canonical reader's expanded diagnostic coordinates.
+    for (const field of syntaxErrors.length ? [] : legacyFields) {
+      const node = tree && findNodeAtLocation(tree, field.path)
+      const property = node?.parent
+      const key = property?.children?.[0]
+      if (!node || !property || !key) continue
+      const raw = text.slice(node.offset, node.offset + node.length)
+      const checked = field.schema.safeParse(await ConfigPaths.parseText(raw, origin))
+      if (!checked.success) {
+        throw new InvalidError({
+          path: filepath,
+          message: `Invalid historical setting at ${field.path.join(".")}`,
+          issues: checked.error.issues.map((issue) => ({ ...issue, path: [...field.path, ...issue.path] })),
+        })
+      }
+      if ("target" in field && tree && !findNodeAtLocation(tree, [...field.path.slice(0, -1), field.target])) {
+        const replacement = node.type === "array" && !node.children?.length
+          ? '{ "policy": "explicit" }'
+          : `{ "policy": "explicit", "enabled": ${raw} }`
+        text = applyEdits(text, [
+          { offset: key.offset, length: key.length, content: JSON.stringify(field.target) },
+          { offset: node.offset, length: node.length, content: replacement },
+        ])
+      } else {
+        // Remove only this property and its separator. Comments belonging to
+        // neighboring settings must survive, including between two properties.
+        const scanner = createScanner(literal, true)
+        const edits = [{ offset: property.offset, length: property.length, content: "" }]
+        const removeSeparatorAfter = (item: { offset: number; length: number }) => {
+          scanner.setPosition(item.offset + item.length)
+          scanner.scan()
+          const offset = scanner.getTokenOffset()
+          if (literal[offset] !== ",") return false
+          edits.push({ offset, length: 1, content: "" })
+          return true
+        }
+        const siblings = property.parent?.children ?? []
+        const previous = siblings[siblings.indexOf(property) - 1]
+        if (!removeSeparatorAfter(property) && previous) removeSeparatorAfter(previous)
+        text = applyEdits(text, edits)
+      }
+      literal = treeSource()
+      tree = parseTree(literal, [], { allowTrailingComma: true })
     }
+    const expanded = await ConfigPaths.substitute(text, origin)
+    const source = ConfigPaths.parseExpanded(expanded.text, filepath)
+    return { text, source, expanded, changed: text !== original }
   }
 
   // RFC 7396-compatible deep merge: null values in the source delete the
@@ -2849,12 +2808,9 @@ export namespace Config {
               // expanded syntax contract, including unquoted env values.
               if (sourceSyntax === "literal") parseConfigData(current, filepath)
               const migrated = await migrateCanonicalConfigText(current, filepath)
-              if (migrated.capabilityMigration) {
+              if (migrated.changed) {
                 await Filesystem.writeAtomic(filepath, migrated.text)
-                log.info("legacy conversation capabilities configuration migrated", {
-                  source: filepath,
-                  agents: migrated.capabilityMigration.agents,
-                })
+                log.info("stored configuration migrated", { source: filepath })
               }
             }
             return await run()
@@ -2886,7 +2842,7 @@ export namespace Config {
         throw new JsonError({ path: filepath }, { cause: err })
       })
 
-      const authored = parseConfig(before, filepath)
+      const authored = parseConfigData(before, filepath) as Source
       const existing = parseStoredLayer(authored, filepath, await hooks.resolve(authored))
       // A null patch must clear the migrated switch, including on the first edit.
       const canonical = canonicalBuiltinText(before, authored, existing)

@@ -117,10 +117,4 @@ export namespace CapabilityRules {
     }
     return result
   }
-
-  export class DeniedError extends Error {
-    constructor(public readonly ruleset: Ruleset) {
-      super(`Capability projection prevents this Tool call: ${JSON.stringify(ruleset)}`)
-    }
-  }
 }

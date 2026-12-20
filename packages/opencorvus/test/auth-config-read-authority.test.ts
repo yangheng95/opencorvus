@@ -186,6 +186,7 @@ describe.serial("saved Auth and Config read authority", () => {
       const address = server.address()
       if (!address || typeof address === "string") throw new Error("Well-known fixture did not bind a TCP port")
       const origin = `http://127.0.0.1:${address.port}`
+      process.env.CS035_WELLKNOWN_TOKEN = "host-value"
       await Auth.set(origin, { type: "wellknown", key: "CS035_WELLKNOWN_TOKEN", token: "remote-token" })
       await resetReaders()
 
@@ -201,7 +202,7 @@ describe.serial("saved Auth and Config read authority", () => {
         routeDisabledProviders: (await response.json() as Config.Info).disabled_providers,
       }).toEqual({
         disabledProviders: ["cs035-remote-provider"],
-        token: "remote-token",
+        token: "host-value",
         requests: ["/.well-known/opencorvus"],
         status: 200,
         routeDisabledProviders: ["cs035-remote-provider"],

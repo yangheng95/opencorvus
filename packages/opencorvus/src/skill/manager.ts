@@ -1,3 +1,5 @@
+import { archiveBudget } from "@/util/bounded-zip"
+import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import { lstat, mkdir, readFile, rename, rm, stat } from "fs/promises"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash, randomUUID } from "node:crypto"
@@ -20,7 +22,7 @@ import { SkillNameSchema } from "./name"
 import { Skill } from "./skill"
 import { isExternalSkillLocation } from "@/util/external-homes"
 import { which } from "@/util/which"
-import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
+import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { PackageUpdateClient } from "@/package-update/client"
 import { withSkillCatalogMutation, withSkillSourceMutation, withSkillSourceMutations } from "./reference-lock"
 import { Log } from "@/util/log"
@@ -492,15 +494,6 @@ export namespace SkillManager {
       }
       throw error
     })
-  }
-
-  export async function previewImportFile(raw: z.input<typeof ImportFileInput>) {
-    const input = ImportFileInput.parse(raw)
-    const skillRoots = await readImportSkillRoots(input)
-    return {
-      names: skillRoots.map((root) => root.info.name),
-      skills: skillRoots.map((root) => root.info),
-    }
   }
 
   export async function importFile(raw: z.input<typeof ImportFileInput>) {
@@ -1456,18 +1449,22 @@ async function readImportSkillRoots(input: z.infer<typeof SkillManager.ImportFil
 }
 
 async function readZipSkillFiles(filename: string, archiveBase64: string): Promise<SkillImportFileInput[]> {
+  const limits = EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS
+  if (archiveBase64.length > limits.base64Characters) throw new Error("Skill archive base64 payload exceeds limit")
   const archive = Uint8Array.from(Buffer.from(archiveBase64, "base64"))
+  if (archive.byteLength > limits.archiveBytes) throw new Error("Skill archive exceeds compressed byte limit")
+  const readEntry = archiveBudget("Skill archive", limits)
   const reader = new ZipReader(new Uint8ArrayReader(archive))
   try {
     const entries = await reader.getEntries()
+    if (entries.length > limits.entries) throw new Error("Skill archive entry count exceeds limit")
     const files: SkillImportFileInput[] = []
     for (const entry of entries) {
       if (entry.directory) continue
-      const data = await entry.getData?.(new Uint8ArrayWriter())
-      if (!data) continue
+      const data = await readEntry(entry, entry.filename)
       files.push({
         path: entry.filename,
-        contentBase64: Buffer.from(data).toString("base64"),
+        contentBase64: data.toString("base64"),
       })
     }
     if (files.length === 0) throw new Error(`No files found in ${filename}`)

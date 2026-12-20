@@ -277,6 +277,25 @@ export namespace BrowserRuntime {
     })
   }
 
+  /** The sidecar supervisor owns signals and terminal cleanup for all Playwright launches. */
+  export function launchOptions(input: {
+    executablePath: string
+    headless: boolean
+    args?: string[]
+    proxyServer?: string
+    timeoutMs?: number
+  }) {
+    return {
+      executablePath: input.executablePath,
+      headless: input.headless,
+      args: defaultLaunchArgs({ proxyServer: input.proxyServer, extraArgs: input.args }),
+      timeout: resolveBrowserLaunchTimeoutMs(input.timeoutMs),
+      handleSIGHUP: false as const,
+      handleSIGINT: false as const,
+      handleSIGTERM: false as const,
+    }
+  }
+
   export async function launchPlaywrightBrowserInNodeProcess(input: {
     headless: boolean
     executablePath?: string
@@ -295,18 +314,7 @@ export namespace BrowserRuntime {
     const executablePath = await findBrowserExecutable(input.executablePath)
     try {
       const { chromium } = await loadPlaywright()
-      return await chromium.launch({
-        executablePath,
-        headless: input.headless,
-        args: input.args ?? defaultLaunchArgs({ proxyServer: input.proxyServer }),
-        timeout: resolveBrowserLaunchTimeoutMs(input.timeoutMs),
-        // The HTTP/stdio composition root owns the process signal and its one
-        // terminal cleanup receipt. Playwright's default handlers would be a
-        // second owner racing Browser Session settlement and process exit.
-        handleSIGHUP: false,
-        handleSIGINT: false,
-        handleSIGTERM: false,
-      })
+      return await chromium.launch(launchOptions({ ...input, executablePath }))
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       throw new RuntimeError(

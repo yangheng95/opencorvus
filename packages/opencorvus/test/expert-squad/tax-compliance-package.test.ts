@@ -309,7 +309,9 @@ describe("Tax Compliance Expert Squad", () => {
             ]),
           ),
         )
-        expect(projection.projectedAgentIDs).toEqual(Object.keys(roles).sort())
+        const matrixMembers = [projection.projectedScheduler, ...projection.schedulerOnlyAgents, ...projection.projectedAgents]
+        expect(projection.projectedAgentIDs).toEqual(matrixMembers.map((member) => member.identity.agentID).sort())
+        expect(projection.projectedToolIDs).toEqual([...new Set(matrixMembers.flatMap((member) => member.projectedToolIDs))].sort())
         for (const [agentID, baseRole] of Object.entries(roles)) {
           const worker = await PromptProfileResolver.resolveWorkerCapability({
             projectDirectory: project.path,

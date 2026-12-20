@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { AgentToolPool } from "../src/agent/tool-pool-contract"
-import { BROWSER_USE_TOOL_IDS, COMPUTER_USE_TOOL_IDS, WORK_ARTIFACT_TOOL_IDS } from "../src/tool/tool-id-catalog"
+import { BROWSER_USE_TOOL_IDS, COMPUTER_USE_TOOL_IDS, VISION_TOOLKIT_TOOL_IDS, WORK_ARTIFACT_TOOL_IDS } from "../src/tool/tool-id-catalog"
 import { permissionDescriptor } from "../src/permission/invocation"
 import { Instance } from "../src/project/instance"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -49,7 +49,7 @@ const continuousGoalTools = ["create_continuous_goal", "get_continuous_goal", "u
 
 const primaryTools = [
   "delegate_agent", "skill_market", ...continuousGoalTools,
-  ...BROWSER_USE_TOOL_IDS, ...COMPUTER_USE_TOOL_IDS, ...conversationEffects,
+  ...BROWSER_USE_TOOL_IDS, ...COMPUTER_USE_TOOL_IDS, ...VISION_TOOLKIT_TOOL_IDS, ...conversationEffects,
 ]
 
 describe("execution authority Tool surfaces", () => {
