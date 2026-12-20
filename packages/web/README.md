@@ -49,8 +49,8 @@ they do not read the dynamic Registry or require a content-management service.
 so articles do not depend on the homepage reveal observer. `brand:assets` copies the canonical
 `assets/agent-teams-workflow.png` to the website media directory for the migrated harness article.
 
-`src/lib/execution-graph.ts` owns the role nodes, directed handoff edges and correction loops shared
-by the homepage and `script/coordination-artwork.ts`, with labels in `execution-copy.ts`.
+`src/lib/execution-graph.ts` owns the role nodes, directed handoff edges and correction loops used
+by `script/coordination-artwork.ts`, with labels in `execution-copy.ts`.
 The latter renders bilingual workflow SVGs through `brand:assets`. The social preview retains
 the original logo and gradient design. The graphs are illustrations, not product
 screenshots. The case's game screenshot is retained original evidence. See
@@ -60,4 +60,8 @@ The development entry runs Astro under Bun, because the on-demand Registry and v
 import `bun:sqlite`. Node can build the static site but cannot serve those development routes.
 `tmp/` is excluded from Astro typechecking; tracked source/scripts and tests remain in scope.
 
-The homepage case gallery replaces the video and standalone case graph. `src/content/case-gallery.ts` supplies localized task inputs, models and artifact links; `src/lib/case-gallery-graph.ts` renders requirement dependencies and reuses the tank collaboration graph. Historical video files are archival assets.
+The homepage leads with a video-first hero (`OcLanding.astro`, embedding the YouTube product film via
+a click-to-play `youtube-nocookie.com` facade with local poster `/media/showcase/home-rsi-video-poster.png`
+and chapter jump pills) followed by `OcCaseGallery.astro` (`src/content/case-gallery.ts`) showcasing
+interactive live deliverables without heavy architecture prose. Detailed technical stories and
+benchmarks live under `/blog/` and `/docs/`.

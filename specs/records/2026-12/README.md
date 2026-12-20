@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [官网主页「首屏视频 + 真实成品案例」聚焦改版方案](2026-12-20-homepage-video-hero-and-cases-redesign.md)
 - [OpenCorvus 第七轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 34–39）](2026-12-20-round7-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus `0.3.0beta` 发布前全链路算法与前端深度审计及根因修复方案](2026-12-20-v0-3-0-beta-pre-release-audit-and-fixes.md)
 - [后重构二轮稳定性双臂对照实验（Post-Wave-28 / M4-3）：专家团（Expert Squad）vs 单智能体（Single Agent）执行 `TraceForge` 分布式追踪分析工程任务](2026-12-20-post-wave28-traceforge-two-arm-experiment.md)

@@ -1,7 +1,6 @@
 ---
 import OcLayout from "./OcLayout.astro"
 import OcHeroBackdrop from "./OcHeroBackdrop.astro"
-import OcEmbeddedWorkbench from "./OcEmbeddedWorkbench.astro"
 import OcCaseGallery from "./OcCaseGallery.astro"
 import { landingCopy } from "../content/landing-copy"
 import { releaseHistory } from "../lib/changelog"
@@ -17,6 +16,7 @@ const { locale } = Astro.props
 const zh = locale === "zh-cn"
 const copy = landingCopy[locale]
 const languageHref = zh ? publicPath("root") : publicPath("zh-cn")
+const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 
 /** Copy holds bare hrefs; anything site-local has to be run through the locale-aware base. */
 const resolve = (href: string) => (href.startsWith("/") ? publicPath(locale, href) : href)
@@ -27,7 +27,7 @@ const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downlo
   import: "default",
 })
 const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHistory[0]!.version)
-
+const video = copy.hero.video
 ---
 
 <OcLayout
@@ -37,31 +37,29 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
   description={copy.meta.description}
   {languageHref}
 >
-  {/* ------------------------------------------------------------ 1 · hero */}
+  {/* --------------------------------------------------- 1 · video-first hero */}
   <section class="oc-hero" id="download">
     <OcHeroBackdrop />
 
-    <div class="oc-container oc-hero-inner">
-      <div class="oc-hero-copy">
-        <p class="oc-eyebrow oc-enter" style="--oc-enter-y: 12px">{copy.hero.eyebrow}</p>
-        <h1 class="oc-text-hero oc-cjk-spacing oc-hero-title">
-          {
-            copy.hero.titleLines.map((line, index) => (
-              <span class="oc-enter" style={`--oc-enter-y: 22px; --oc-enter-blur: 6px; animation-delay: ${80 + index * 90}ms`}>
-                {line}
-              </span>
-            ))
-          }
+    <div class="oc-container oc-hero-shell">
+      <div class="oc-hero-head">
+        <p class="oc-hero-pill oc-enter" style="--oc-enter-y: 10px">
+          <span class="oc-hero-pill-dot" aria-hidden="true"></span>
+          <span>{copy.hero.eyebrow}</span>
+        </p>
+
+        <h1 class="oc-hero-title oc-cjk-spacing oc-enter" style="--oc-enter-y: 18px; --oc-enter-blur: 5px; animation-delay: 70ms">
+          {copy.hero.title}
         </h1>
-        <p class="oc-text-body oc-text-secondary oc-hero-lede oc-enter" style="--oc-enter-y: 18px; animation-delay: 280ms">
+
+        <p class="oc-hero-lede oc-enter" style="--oc-enter-y: 14px; animation-delay: 140ms">
           {copy.hero.description}
         </p>
-        <div class="oc-btn-group oc-enter" style="--oc-enter-y: 16px; animation-delay: 360ms">
+
+        <div class="oc-btn-group oc-hero-actions oc-enter" style="--oc-enter-y: 14px; animation-delay: 200ms">
           {/*
-            The download is the first thing on the page and the menu is rendered server-side, so
-            every installer is a real link before any script runs. Detection only swaps the default
-            target; with JavaScript off the reader still gets the full list rather than a button
-            that does nothing.
+            The download is server-rendered with every real installer link before any script runs.
+            Platform detection only updates the default button target.
           */}
           <div
             class="oc-download"
@@ -145,288 +143,467 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
         </div>
       </div>
 
-      <div class="oc-hero-terminal oc-enter" style="--oc-enter-y: 24px; animation-delay: 440ms">
-        <div class="oc-terminal oc-stage-card" data-oc-terminal>
-          <div class="oc-terminal-tabs" role="tablist" aria-label={copy.hero.terminalLabel}>
-            <button
-              type="button"
-              role="tab"
-              class="oc-terminal-tab"
-              data-oc-terminal-tab="stage"
-              data-active="true"
-              aria-selected="true"
-            >
-              {copy.hero.stage.tabLabel}
-            </button>
+      {/* Cinema 16:9 YouTube Product Film Stage */}
+      <div
+        class="oc-video-wrap oc-anchor oc-enter"
+        id="video"
+        style="--oc-enter-y: 22px; animation-delay: 260ms"
+        data-oc-video
+        data-youtube-id={video.youtubeId}
+        data-iframe-title={video.iframeTitle}
+      >
+        <div class="oc-video-frame" data-oc-video-stage>
+          <button
+            type="button"
+            class="oc-video-facade"
+            data-oc-video-trigger
+            aria-label={video.playAriaLabel}
+          >
+            <img
+              class="oc-video-poster"
+              src={`${base}${video.poster}`}
+              alt={video.posterAlt}
+              width="1920"
+              height="1080"
+              loading="eager"
+              decoding="async"
+              fetchpriority="high"
+            />
+            <span class="oc-video-scrim" aria-hidden="true"></span>
+            <span class="oc-video-play-btn">
+              <span class="oc-video-play-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5.14v14l11-7-11-7Z"></path>
+                </svg>
+              </span>
+              <span class="oc-video-play-text">{video.playLabel}</span>
+              <span class="oc-video-play-dur">{video.duration}</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="oc-video-bar">
+          <div class="oc-video-chapters" role="group" aria-label={video.chaptersAriaLabel}>
             {
-              copy.hero.terminals.map((terminal) => (
+              video.chapters.map((chapter) => (
                 <button
                   type="button"
-                  role="tab"
-                  class="oc-terminal-tab"
-                  data-oc-terminal-tab={terminal.id}
-                  aria-selected="false"
+                  class="oc-chapter-pill"
+                  data-oc-video-chapter
+                  data-seconds={String(chapter.seconds)}
                 >
-                  {terminal.label}
+                  <span class="oc-chapter-time">{chapter.time}</span>
+                  <span>{chapter.label}</span>
                 </button>
               ))
             }
           </div>
 
-          <div class="oc-terminal-body">
-            <div
-              class="oc-terminal-pane oc-stage-pane"
-              data-oc-terminal-pane="stage"
-              data-active="true"
-              role="tabpanel"
+          <div class="oc-video-bar-meta">
+            {video.localeNote && <span class="oc-video-locale-note">{video.localeNote}</span>}
+            <a
+              class="oc-video-yt-link"
+              href={video.youtubeUrl}
+              target="_blank"
+              rel="noopener"
             >
-              <div class="oc-stage-header">
-                <div class="oc-stage-meta">
-                  <span class="oc-stage-dot" aria-hidden="true"></span>
-                  <span class="oc-stage-brief">{copy.hero.stage.briefBadge}</span>
-                </div>
-                <span class="oc-stage-seal">{copy.hero.stage.statusBadge}</span>
-              </div>
-              <p class="oc-stage-title">{copy.hero.stage.missionTitle}</p>
-
-              <ul class="oc-stage-steps">
-                {
-                  copy.hero.stage.steps.map((step) => (
-                    <li class="oc-stage-step" data-tone={step.tone ?? "done"}>
-                      <div class="oc-stage-step-top">
-                        <span class="oc-stage-squad">{step.squad}</span>
-                        <span class="oc-stage-status">{step.status}</span>
-                      </div>
-                      <p class="oc-stage-summary">{step.summary}</p>
-                    </li>
-                  ))
-                }
-              </ul>
-
-              <div class="oc-stage-deliverables">
-                <span class="oc-stage-subhead">{copy.hero.stage.deliverablesLabel}</span>
-                <div class="oc-stage-chips">
-                  {copy.hero.stage.deliverables.map((item) => <span class="oc-stage-chip">{item}</span>)}
-                </div>
-              </div>
-
-              <div class="oc-stage-telemetry">
-                {copy.hero.stage.telemetry.map((fact) => <span>{fact}</span>)}
-              </div>
-            </div>
-
-            {
-              copy.hero.terminals.map((terminal) => (
-                <div
-                  class="oc-terminal-pane"
-                  data-oc-terminal-pane={terminal.id}
-                  role="tabpanel"
-                >
-                  {/*
-                    Two stacked <pre> blocks. The hidden one carries the full text so the box is
-                    already its final height before typing starts; without it every character
-                    reflows the section below and the whole page twitches.
-                  */}
-                  <pre class="oc-terminal-text" data-oc-terminal-out aria-hidden="true"></pre>
-                  <pre class="oc-terminal-text oc-terminal-ghost" data-oc-terminal-source>{terminal.lines.join("\n")}</pre>
-                </div>
-              ))
-            }
+              {video.watchOnYoutube} ↗
+            </a>
           </div>
         </div>
       </div>
     </div>
-
-    <div class="oc-container oc-hero-metrics-wrap oc-enter" style="--oc-enter-y: 18px; animation-delay: 520ms">
-      <ul class="oc-metrics-bar" aria-label={copy.hero.metricsLabel}>
-        {
-          copy.hero.metrics.map((metric) => (
-            <li class="oc-metric-cell">
-              <span class="oc-metric-value">{metric.value}</span>
-              <span class="oc-metric-label">{metric.label}</span>
-              <span class="oc-metric-detail">{metric.detail}</span>
-            </li>
-          ))
-        }
-      </ul>
-    </div>
   </section>
 
-  {/* --------------------------------------------- 2 · embedded v0.2 webui */}
-  <OcEmbeddedWorkbench {locale} />
-
-  {/* -------------------------------------------------- 3 · pain diagnosis */}
-  <section class="oc-section oc-anchor" id="horizon">
-    <div class="oc-container">
-      <p class="oc-eyebrow oc-reveal">{copy.horizon.eyebrow}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing oc-section-title oc-reveal">{copy.horizon.title}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead oc-reveal">{copy.horizon.lead}</p>
-
-      <ul class="oc-pillar-grid">
-        {
-          copy.horizon.breaks.map((entry, index) => (
-            <li class="oc-card-raised oc-pillar oc-reveal" style={`transition-delay: ${index * 70}ms`}>
-              {entry.painTag && <span class="oc-pain-tag">{entry.painTag}</span>}
-              <h3 class="oc-text-subtitle oc-cjk-spacing">{entry.title}</h3>
-              <p class="oc-text-body oc-text-description">{entry.body}</p>
-              <p class="oc-pillar-evidence">
-                <span class="oc-text-xs oc-text-description">{entry.evidenceLabel}</span>
-                <span class="oc-break-evidence-value">{entry.evidenceValue}</span>
-              </p>
-            </li>
-          ))
-        }
-      </ul>
-    </div>
-  </section>
-
-  {/* --------------------------------------------- 4 · live verified cases */}
+  {/* --------------------------------------------- 2 · live verifiable cases */}
   <OcCaseGallery {locale} />
 
-  {/* --------------------------------------------- 5 · market landscape */}
-  <section class="oc-section oc-anchor" id="why-opencorvus">
+  {/* --------------------------------------------- 3 · minimal closing CTA */}
+  <section class="oc-section oc-anchor oc-closing" id="start">
     <div class="oc-container">
-      <p class="oc-eyebrow oc-reveal">{copy.positioning.eyebrow}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing oc-section-title oc-reveal">{copy.positioning.title}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead oc-reveal">{copy.positioning.lead}</p>
+      <div class="oc-closing-card oc-reveal">
+        <p class="oc-eyebrow">{copy.closing.eyebrow}</p>
+        <h2 class="oc-text-h1 oc-cjk-spacing oc-closing-title">{copy.closing.title}</h2>
+        <p class="oc-text-body oc-text-description oc-closing-lead">{copy.closing.lead}</p>
 
-      <div class="oc-positioning-grid">
-        {
-          copy.positioning.columns.map((col, index) => (
-            <article
-              class="oc-positioning-card oc-reveal"
-              data-highlighted={col.highlighted ? "true" : undefined}
-              style={`transition-delay: ${index * 70}ms`}
-            >
-              <div class="oc-positioning-head">
-                <span class="oc-positioning-badge">{col.badge}</span>
-                <h3 class="oc-text-subtitle oc-cjk-spacing">{col.title}</h3>
-                <p class="oc-text-xs oc-text-description">{col.subtitle}</p>
-              </div>
-              <dl class="oc-positioning-list">
-                {col.rows.map((row) => (
-                  <div class="oc-positioning-row">
-                    <dt>{row.dimension}</dt>
-                    <dd>{row.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </article>
-          ))
-        }
+        <div class="oc-btn-group oc-closing-actions">
+          <a class="oc-btn oc-btn-primary oc-btn-m" href={resolve(copy.closing.primaryCta.href)}>
+            {copy.closing.primaryCta.label}
+          </a>
+          {
+            copy.closing.secondaryCtas.map((cta) => (
+              <a class={`oc-btn oc-btn-${cta.variant} oc-btn-m`} href={resolve(cta.href)}>
+                {cta.label}
+              </a>
+            ))
+          }
+        </div>
       </div>
-    </div>
-  </section>
 
-  <section class="oc-section oc-anchor" id="start">
-    <div class="oc-container">
-      <p class="oc-eyebrow">{zh ? "立即在本地开始" : "Get started locally"}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "打开本地工作区，选择模型" : "Open a local workspace and choose a model"}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "选择代码仓库或文档目录。用本机 Ollama 或 LM Studio 离线推理，模型输入会留在本机。" : "Choose a repository or document folder. Run Ollama or LM Studio offline on your computer to keep model inputs on-device."}</p>
-      <div class="oc-btn-group oc-reading-links">
-        <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/start/quickstart/")}>{zh ? "3 分钟快速开始" : "3-Minute Quickstart"}</a>
-        <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/market/")}>{zh ? "浏览即用型专家团" : "Browse Expert Squads"}</a>
-      </div>
-      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "工作区文件和会话记录保存在本机。选用云端模型时，请求中的提示词和相关上下文会发往你配置的服务商。" : "Workspace files and session history are stored locally. When you select a cloud model, OpenCorvus sends prompts and relevant context to the provider you configure."}</p>
-    </div>
-  </section>
-  <section class="oc-section-tight" id="reading">
-    <div class="oc-container">
-      <p class="oc-eyebrow">{zh ? "深入阅读" : "Further reading"}</p>
-      <h2 class="oc-text-subtitle">{zh ? "案例与机制，放在博客里慢慢展开。" : "Explore the cases and mechanisms in the blog."}</h2>
-      <div class="oc-btn-group oc-reading-links">
-        <a class="oc-link" href={publicPath(locale, "/blog/meridian-quant/")}>{zh ? "Meridian 机构量化一键落地与 94.8% KV Cache 实录" : "Meridian Quant landing & 94.8% KV cache story"} ↗</a>
-        <a class="oc-link" href={publicPath(locale, "/blog/obsidian-bastion/")}>{zh ? "《黑曜防线》一次运行交付故事" : "Obsidian Bastion one-run story"} ↗</a>
-        <a class="oc-link" href={publicPath(locale, "/blog/self-authored-paper/")}>{zh ? "交互式自述论文故事" : "Interactive self-authored paper story"} ↗</a>
-        <a class="oc-link" href={publicPath(locale, "/blog/research/")}>{zh ? "交互式系统论文（HTML / PDF）" : "Interactive systems paper (HTML / PDF)"} ↗</a>
-        <a class="oc-link" href={publicPath(locale, "/blog/squad-composition/")}>{zh ? "多专家团协作" : "Squad coordination"} ↗</a>
-        <a class="oc-link" href={publicPath(locale, "/blog/automationbench/")}>AutomationBench ↗</a>
-        <a class="oc-link" href={publicPath(locale, "/blog/")}>{zh ? "全部文章" : "All articles"} ↗</a>
+      <div class="oc-reading-strip" id="reading">
+        <span class="oc-text-xs oc-text-description">{copy.closing.morePrompt}</span>
+        <div class="oc-reading-strip-links">
+          {
+            copy.closing.moreLinks.map((item) => (
+              <a
+                class="oc-link oc-text-xs"
+                href={resolve(item.href)}
+                target={item.external ? "_blank" : undefined}
+                rel={item.external ? "noopener" : undefined}
+              >
+                {item.label} ↗
+              </a>
+            ))
+          }
+        </div>
       </div>
     </div>
   </section>
 </OcLayout>
 
 <style>
-  /* -------------------------------------------------------------- hero */
+  /* --------------------------------------------------- video-first hero */
 
   .oc-hero {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: var(--oc-space-8);
-    min-height: min(100svh, 940px);
-    padding-top: var(--oc-space-10);
-    padding-bottom: var(--oc-space-8);
-    /* Deliberately not `overflow: hidden`. It used to be, for the backdrop — but the backdrop
-       clips itself, and the hero's copy cut 304px off the bottom of the download menu, hiding the
-       Linux builds entirely. A section that contains a popover cannot also clip. */
+    padding-top: calc(var(--oc-space-8) + 28px);
+    padding-bottom: var(--oc-space-7);
+    /* Not overflow: hidden so the download popover never clips. */
   }
 
   @media (min-width: 768px) {
     .oc-hero {
-      padding-top: calc(var(--oc-space-10) + var(--oc-space-3));
-      padding-bottom: var(--oc-space-9);
+      padding-top: calc(var(--oc-space-8) + 34px);
+      padding-bottom: var(--oc-space-8);
     }
   }
 
-  .oc-hero-inner {
+  .oc-hero-shell {
     position: relative;
     z-index: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--oc-space-8);
-    align-items: center;
-  }
-
-  @media (min-width: 1024px) {
-    .oc-hero-inner {
-      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-      gap: var(--oc-space-9);
-    }
-  }
-
-  .oc-hero-copy {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--oc-space-5);
   }
 
-  .oc-hero-title {
+  .oc-hero-head {
     display: flex;
     flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--oc-space-3);
+    max-width: 880px;
+  }
+
+  .oc-hero-pill {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px;
+    border-radius: var(--oc-radius-pill);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    -webkit-backdrop-filter: blur(var(--oc-blur-glass));
+    backdrop-filter: blur(var(--oc-blur-glass));
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--oc-color-text-secondary);
+  }
+
+  .oc-hero-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+  }
+
+  .oc-hero-title {
+    margin: 0;
+    font-family: var(--oc-font-display);
+    font-size: clamp(32px, 3.6vw, 48px);
+    font-weight: 680;
+    line-height: 1.15;
+    letter-spacing: -0.026em;
+    color: var(--oc-color-text-primary);
+    text-wrap: balance;
   }
 
   :global(:lang(zh)) .oc-hero-title {
-    font-size: clamp(34px, 3.1vw, 44px);
-    letter-spacing: 0.02em;
-    line-height: 1.26;
+    font-size: clamp(34px, 3.8vw, 48px);
+    letter-spacing: 0.01em;
+    line-height: 1.2;
   }
 
   .oc-hero-lede {
-    max-width: 52ch;
+    margin: 0;
+    max-width: 64ch;
+    font-size: clamp(15px, 1.22vw, 17px);
+    line-height: 1.58;
+    color: var(--oc-color-text-secondary);
+    text-wrap: balance;
+  }
+
+  .oc-hero-actions {
+    margin-top: var(--oc-space-1);
+    justify-content: center;
+  }
+
+  /* ------------------------------------------------ cinema video stage */
+
+  .oc-video-wrap {
+    width: 100%;
+    max-width: 940px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-3);
+  }
+
+  @media (min-width: 1024px) {
+    /* Fit headline + CTAs + full 16:9 cinema video + chapter pills cleanly inside the first viewport */
+    .oc-video-wrap {
+      max-width: clamp(720px, calc((100svh - 360px) * 1.7778), 960px);
+    }
+  }
+
+  .oc-video-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid var(--oc-color-border-default);
+    background: #0d1014;
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.06),
+      0 20px 56px rgba(15, 23, 42, 0.14);
+  }
+
+  :global(:root[data-theme="dark"]) .oc-video-frame {
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+
+  .oc-video-facade {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .oc-video-poster {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .oc-video-facade:hover .oc-video-poster,
+  .oc-video-facade:focus-visible .oc-video-poster {
+    transform: scale(1.015);
+  }
+
+  .oc-video-scrim {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, rgba(10, 14, 20, 0.42) 0%, rgba(10, 14, 20, 0.12) 55%, rgba(10, 14, 20, 0.24) 100%);
+    transition: opacity 0.25s ease;
+  }
+
+  .oc-video-facade:hover .oc-video-scrim {
+    opacity: 0.82;
+  }
+
+  .oc-video-play-btn {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 22px 12px 14px;
+    border-radius: var(--oc-radius-pill);
+    background: rgba(17, 19, 23, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: #ffffff;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+    transition:
+      transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.2s ease,
+      box-shadow 0.25s ease;
+  }
+
+  .oc-video-facade:hover .oc-video-play-btn,
+  .oc-video-facade:focus-visible .oc-video-play-btn {
+    transform: translate(-50%, -50%) scale(1.04);
+    background: rgba(17, 19, 23, 0.96);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
+  }
+
+  .oc-video-play-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #10b981;
+    color: #ffffff;
+    padding-left: 2px;
+  }
+
+  .oc-video-play-text {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .oc-video-play-dur {
+    font-family: var(--oc-font-mono);
+    font-size: 12.5px;
+    padding: 2px 8px;
+    border-radius: var(--oc-radius-pill);
+    background: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.9);
+  }
+
+  .oc-video-frame :global(iframe) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .oc-video-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-3);
+  }
+
+  .oc-video-chapters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .oc-chapter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: var(--oc-radius-pill);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    color: var(--oc-color-text-secondary);
+    font-family: var(--oc-font-body);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color 0.16s ease,
+      color 0.16s ease,
+      background-color 0.16s ease;
+  }
+
+  .oc-chapter-pill:hover,
+  .oc-chapter-pill[data-active="true"] {
+    border-color: var(--oc-color-text-primary);
+    color: var(--oc-color-text-primary);
+    background: var(--oc-color-bg-overlay);
+  }
+
+  .oc-chapter-time {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    color: #059669;
+    font-weight: 600;
+  }
+
+  :global(:root[data-theme="dark"]) .oc-chapter-time {
+    color: #34d399;
+  }
+
+  .oc-video-bar-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .oc-video-locale-note {
+    font-size: 12.5px;
+    color: var(--oc-color-text-description);
+  }
+
+  .oc-video-yt-link {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--oc-color-text-description);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.15s ease;
+  }
+
+  .oc-video-yt-link:hover {
+    color: var(--oc-color-text-primary);
+  }
+
+  @media (max-width: 640px) {
+    .oc-video-frame {
+      border-radius: 14px;
+    }
+
+    .oc-video-play-btn {
+      padding: 9px 16px 9px 10px;
+      gap: 9px;
+    }
+
+    .oc-video-play-icon {
+      width: 32px;
+      height: 32px;
+    }
+
+    .oc-video-play-text {
+      font-size: 13.5px;
+    }
+
+    .oc-video-bar {
+      justify-content: center;
+    }
   }
 
   /* ------------------------------------------------------- download */
 
-  /* A split control: the link carries the detected build, the disclosure carries every build. They
-     read as one pill, so the seam between them is a hairline rather than a gap. */
   .oc-download {
     position: relative;
     display: inline-flex;
     align-items: stretch;
   }
 
-  .oc-download-primary {
+  .oc-download:has(.oc-download-menu) .oc-download-primary {
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
     padding-right: var(--oc-space-4);
   }
 
-  /* Flush against the primary, with the divider drawn inside the pill. The previous 1px margin let
-     the page background through and read as a crack across the button rather than a seam between
-     two halves of one control. */
   .oc-download-toggle {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
@@ -443,9 +620,6 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
     transition: transform 0.2s ease;
   }
 
-  /* The <details> is the flex item that stretches, but the <summary> inside it does not inherit
-     that height — which left the caret half 5px shorter than the button it is joined to. Making
-     the disclosure a flex container passes the stretch through to its summary. */
   .oc-download-menu {
     display: flex;
     align-items: stretch;
@@ -457,16 +631,15 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
 
   .oc-download-panel {
     position: absolute;
-    z-index: 20;
+    z-index: 30;
     top: calc(100% + var(--oc-space-2));
     left: 0;
     width: max(100%, 390px);
-    /* Bounded twice: never taller than the viewport allows, and never so tall that it dominates
-       the hero on a big screen. Anything beyond that scrolls inside the panel. */
     max-height: min(60vh, 420px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--oc-space-4);
+    text-align: left;
   }
 
   .oc-download-panel-title {
@@ -513,8 +686,6 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
     background: var(--oc-color-bg-hover);
   }
 
-  /* The detected build is marked in the list too, so opening the menu confirms rather than
-     contradicts what the button already says. */
   .oc-download-group a[data-detected="true"] {
     color: var(--oc-color-text-primary);
     background: var(--oc-color-bg-surface-5);
@@ -549,8 +720,6 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
   }
 
   @media (max-width: 448px) {
-    /* The CTA group goes full-width single-column here; the split control has to follow or the
-       disclosure ends up on its own row. */
     .oc-download {
       width: 100%;
     }
@@ -564,488 +733,62 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
     }
   }
 
-  /* ---------------------------------------------------------- terminal */
+  /* --------------------------------------------------- closing CTA */
 
-  .oc-terminal {
+  .oc-closing {
+    padding-top: var(--oc-space-6);
+    padding-bottom: var(--oc-space-9);
+  }
+
+  .oc-closing-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--oc-space-4);
+    padding: clamp(36px, 5vw, 64px) var(--oc-space-6);
     border-radius: var(--oc-radius-card);
     border: 1px solid var(--oc-color-border-default);
     background: var(--oc-color-bg-surface-raised);
-    -webkit-backdrop-filter: blur(var(--oc-blur-glass));
-    backdrop-filter: blur(var(--oc-blur-glass));
-    box-shadow: var(--oc-shadow-panel);
-    overflow: hidden;
+    box-shadow: var(--oc-shadow-card);
   }
 
-  .oc-terminal-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--oc-space-1);
-    padding: var(--oc-space-2) var(--oc-space-3);
-    background: var(--oc-color-bg-surface-3);
+  .oc-closing-title {
+    margin: 0;
   }
 
-  .oc-terminal-tab {
-    padding: 6px var(--oc-space-3);
-    border: 1px solid transparent;
-    border-radius: var(--oc-radius-pill);
-    background: transparent;
-    font-family: var(--oc-font-body);
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--oc-color-text-description);
-    cursor: pointer;
-    transition:
-      color 0.18s ease,
-      background-color 0.18s ease,
-      border-color 0.18s ease;
+  .oc-closing-lead {
+    margin: 0;
+    max-width: 62ch;
+    text-wrap: balance;
   }
 
-  .oc-terminal-tab:hover {
-    color: var(--oc-color-text-primary);
+  .oc-closing-actions {
+    margin-top: var(--oc-space-2);
+    justify-content: center;
   }
 
-  .oc-terminal-tab[data-active="true"] {
-    background: var(--oc-color-bg-overlay);
-    border-color: var(--oc-color-border-default);
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-terminal-body {
-    padding: var(--oc-space-5);
+  .oc-reading-strip {
+    margin-top: var(--oc-space-6);
+    padding-top: var(--oc-space-5);
     border-top: 1px solid var(--oc-color-border-subtle);
-  }
-
-  /* ------------------------------------------------ mission stage */
-
-  .oc-stage-pane[data-active="true"] {
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-4);
-  }
-
-  .oc-stage-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--oc-space-2);
+    gap: var(--oc-space-3);
   }
 
-  .oc-stage-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--oc-space-2);
-  }
-
-  .oc-stage-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #10b981;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
-  }
-
-  .oc-stage-brief {
-    font-family: var(--oc-font-mono);
-    font-size: 11.5px;
-    color: var(--oc-color-text-description);
-  }
-
-  .oc-stage-seal {
-    padding: 3px 10px;
-    border-radius: var(--oc-radius-pill);
-    background: rgba(16, 185, 129, 0.12);
-    color: #059669;
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-
-  :global(:root[data-theme="dark"]) .oc-stage-seal {
-    background: rgba(16, 185, 129, 0.16);
-    color: #34d399;
-  }
-
-  .oc-stage-title {
-    margin: 0;
-    font-size: 16.5px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-stage-steps {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-2);
-  }
-
-  .oc-stage-step {
-    padding: var(--oc-space-3);
-    border-radius: var(--oc-radius-input);
-    border: 1px solid var(--oc-color-border-subtle);
-    background: var(--oc-color-bg-surface-3);
-  }
-
-  .oc-stage-step[data-tone="audit"] {
-    border-color: rgba(37, 84, 232, 0.28);
-    background: rgba(37, 84, 232, 0.055);
-  }
-
-  :global(:root[data-theme="dark"]) .oc-stage-step[data-tone="audit"] {
-    border-color: rgba(116, 148, 255, 0.3);
-    background: rgba(116, 148, 255, 0.08);
-  }
-
-  .oc-stage-step-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--oc-space-2);
-    margin-bottom: 4px;
-  }
-
-  .oc-stage-squad {
-    font-family: var(--oc-font-mono);
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-stage-status {
-    font-family: var(--oc-font-mono);
-    font-size: 11px;
-    padding: 2px 8px;
-    border-radius: var(--oc-radius-pill);
-    background: var(--oc-color-bg-surface-5);
-    color: var(--oc-color-text-secondary);
-  }
-
-  .oc-stage-step[data-tone="audit"] .oc-stage-status {
-    background: var(--oc-color-brand);
-    color: #ffffff;
-  }
-
-  :global(:root[data-theme="dark"]) .oc-stage-step[data-tone="audit"] .oc-stage-status {
-    color: #09090b;
-  }
-
-  .oc-stage-summary {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.48;
-    color: var(--oc-color-text-secondary);
-  }
-
-  .oc-stage-deliverables {
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-2);
-    padding-top: var(--oc-space-2);
-    border-top: 1px solid var(--oc-color-border-subtle);
-  }
-
-  .oc-stage-subhead {
-    font-family: var(--oc-font-mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--oc-color-text-description);
-  }
-
-  .oc-stage-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .oc-stage-chip {
-    padding: 4px 10px;
-    border-radius: var(--oc-radius-sm);
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-overlay);
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-stage-telemetry {
+  .oc-reading-strip-links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--oc-space-2);
-    padding-top: var(--oc-space-2);
-    border-top: 1px solid var(--oc-color-border-subtle);
-    font-family: var(--oc-font-mono);
-    font-size: 11.5px;
-    color: var(--oc-color-text-description);
-  }
-
-  /* -------------------------------------------------- metrics bar */
-
-  .oc-hero-metrics-wrap {
-    position: relative;
-    z-index: 1;
-  }
-
-  .oc-metrics-bar {
-    list-style: none;
-    margin: 0;
-    padding: var(--oc-space-5) var(--oc-space-6);
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--oc-space-5);
-    border-radius: var(--oc-radius-card);
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-raised);
-    -webkit-backdrop-filter: blur(var(--oc-blur-glass));
-    backdrop-filter: blur(var(--oc-blur-glass));
-    box-shadow: var(--oc-shadow-card);
   }
-
-  @media (max-width: 960px) {
-    .oc-metrics-bar {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 540px) {
-    .oc-metrics-bar {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .oc-metric-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  @media (min-width: 961px) {
-    .oc-metric-cell + .oc-metric-cell {
-      padding-left: var(--oc-space-5);
-      border-left: 1px solid var(--oc-color-border-subtle);
-    }
-  }
-
-  .oc-metric-value {
-    font-family: var(--oc-font-display);
-    font-size: clamp(20px, 2vw, 24px);
-    font-weight: 650;
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-    color: var(--oc-color-text-primary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .oc-metric-label {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-metric-detail {
-    font-size: 12.5px;
-    line-height: 1.45;
-    color: var(--oc-color-text-description);
-  }
-
-  /* -------------------------------------------------- positioning */
-
-  .oc-positioning-grid {
-    margin-top: var(--oc-space-7);
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--oc-space-4);
-  }
-
-  @media (max-width: 1120px) {
-    .oc-positioning-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 680px) {
-    .oc-positioning-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .oc-positioning-card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-4);
-    padding: var(--oc-space-5);
-    border-radius: var(--oc-radius-card);
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-raised);
-    box-shadow: var(--oc-shadow-card);
-  }
-
-  .oc-positioning-card[data-highlighted="true"] {
-    border-color: var(--oc-color-text-primary);
-    box-shadow:
-      inset 0 0 0 1px var(--oc-color-text-primary),
-      var(--oc-shadow-panel);
-  }
-
-  .oc-positioning-head {
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-2);
-  }
-
-  .oc-positioning-badge {
-    align-self: flex-start;
-    padding: 3px 10px;
-    border-radius: var(--oc-radius-pill);
-    background: var(--oc-color-bg-surface-5);
-    font-family: var(--oc-font-mono);
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--oc-color-text-secondary);
-  }
-
-  .oc-positioning-card[data-highlighted="true"] .oc-positioning-badge {
-    background: var(--oc-btn-primary-bg);
-    color: var(--oc-btn-primary-text);
-  }
-
-  .oc-positioning-list {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-3);
-  }
-
-  .oc-positioning-row {
-    padding-top: var(--oc-space-3);
-    border-top: 1px solid var(--oc-color-border-subtle);
-  }
-
-  .oc-positioning-row dt {
-    font-family: var(--oc-font-mono);
-    font-size: 11.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--oc-color-text-description);
-    margin-bottom: 4px;
-  }
-
-  .oc-positioning-row dd {
-    margin: 0;
-    font-size: 14.5px;
-    line-height: 1.5;
-    color: var(--oc-color-text-secondary);
-  }
-
-  .oc-positioning-card[data-highlighted="true"] .oc-positioning-row dd {
-    color: var(--oc-color-text-primary);
-    font-weight: 500;
-  }
-
-  .oc-terminal-pane {
-    display: none;
-    /* Both <pre> blocks occupy the same cell; the ghost sets the height, the live one paints. */
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .oc-terminal-pane[data-active="true"] {
-    display: grid;
-  }
-
-  .oc-terminal-text {
-    grid-area: 1 / 1;
-    margin: 0;
-    font-family: var(--oc-font-mono);
-    font-size: 13.5px;
-    line-height: 1.75;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-terminal-ghost {
-    visibility: hidden;
-    pointer-events: none;
-  }
-
-  /* ------------------------------------------------------------ shared */
-
-  .oc-section-title {
-    margin-top: var(--oc-space-3);
-    max-width: 28ch;
-  }
-
-  .oc-section-lead {
-    margin-top: var(--oc-space-4);
-    max-width: 60ch;
-  }
-
-  /* -------------------------------------------------------------- why */
-
-  .oc-pain-tag {
-    align-self: flex-start;
-    padding: 3px 9px;
-    border-radius: 999px;
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-5);
-    font-family: var(--oc-font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--oc-color-text-secondary);
-  }
-
-  .oc-pillar-grid {
-    list-style: none;
-    margin: var(--oc-space-8) 0 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-    gap: var(--oc-space-4);
-  }
-
-  .oc-pillar {
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-3);
-  }
-
-  .oc-pillar-evidence {
-    margin: auto 0 0;
-    padding-top: var(--oc-space-4);
-    border-top: 1px solid var(--oc-color-border-subtle);
-    display: flex;
-    align-items: baseline;
-    gap: var(--oc-space-2);
-  }
-
-  .oc-pillar-evidence > span:first-child {
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-
-  .oc-break-evidence-value {
-    font-family: var(--oc-font-display);
-    font-size: 17px;
-    font-weight: 500;
-    letter-spacing: -0.01em;
-    line-height: 1.2;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-reading-links { margin-top: var(--oc-space-5); }
 </style>
 
 <script>
-  /* ------------------------------------------------- scroll reveal (shared) */
-
-  // One observer for every revealed element. Building one per element is the usual way this ends up
-  // costing more than the animation it drives.
+  /* --------------------------------------------------------- scroll reveals */
   const revealTargets = document.querySelectorAll<HTMLElement>(".oc-reveal")
   if (revealTargets.length) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -1059,141 +802,63 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
             observer.unobserve(entry.target)
           }
         },
-        { rootMargin: "0px 0px -12% 0px", threshold: 0.05 },
+        { rootMargin: "0px 0px -10% 0px", threshold: 0.05 },
       )
       revealTargets.forEach((element) => observer.observe(element))
     }
   }
 
-  /* ------------------------------------------------------------- tab groups */
+  /* ------------------------------------------------- click-to-play YouTube */
+  const videoRoot = document.querySelector<HTMLElement>("[data-oc-video]")
+  if (videoRoot) {
+    const youtubeId = videoRoot.dataset.youtubeId ?? ""
+    const iframeTitle = videoRoot.dataset.iframeTitle ?? "OpenCorvus Product Film"
+    const stage = videoRoot.querySelector<HTMLElement>("[data-oc-video-stage]")
+    const trigger = videoRoot.querySelector<HTMLButtonElement>("[data-oc-video-trigger]")
+    const chapters = [...videoRoot.querySelectorAll<HTMLButtonElement>("[data-oc-video-chapter]")]
 
-  /** Both tab strips behave identically, so they share one activator. */
-  function wireTabs(root: Element, tabAttribute: string, paneAttribute: string) {
-    const tabs = [...root.querySelectorAll<HTMLElement>(`[${tabAttribute}]`)]
-    const panes = [...root.querySelectorAll<HTMLElement>(`[${paneAttribute}]`)]
-
-    const activate = (id: string) => {
-      for (const tab of tabs) {
-        const active = tab.getAttribute(tabAttribute) === id
-        tab.dataset.active = active ? "true" : ""
-        tab.setAttribute("aria-selected", active ? "true" : "false")
-        if (!active) delete tab.dataset.active
-      }
-      for (const pane of panes) {
-        const active = pane.getAttribute(paneAttribute) === id
-        if (active) pane.dataset.active = "true"
-        else delete pane.dataset.active
-      }
-      return panes.find((pane) => pane.getAttribute(paneAttribute) === id)
-    }
-
-    tabs.forEach((tab, index) => {
-      tab.addEventListener("click", () => {
-        const pane = activate(tab.getAttribute(tabAttribute) ?? "")
-        root.dispatchEvent(new CustomEvent("oc:tab", { detail: { pane } }))
+    const mountPlayer = (startSeconds: number) => {
+      if (!stage || !youtubeId) return
+      const params = new URLSearchParams({
+        autoplay: "1",
+        rel: "0",
+        modestbranding: "1",
+        playsinline: "1",
       })
-      // Roving arrow keys, which is what the tablist role promises a keyboard user.
-      tab.addEventListener("keydown", (event) => {
-        const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
-        if (!step) return
-        event.preventDefault()
-        const next = tabs[(index + step + tabs.length) % tabs.length]
-        next.focus()
-        next.click()
-      })
-    })
+      if (startSeconds > 0) params.set("start", String(startSeconds))
+      const src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?${params.toString()}`
 
-    return { activate }
-  }
-
-  /* -------------------------------------------------------------- terminal */
-
-  const terminal = document.querySelector("[data-oc-terminal]")
-  if (terminal) {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    let timer = 0
-    // Each recording plays itself out and hands over to the next one. Reading the runs is the
-    // point; making someone click a tab to discover there are more is not.
-    const HOLD_AFTER_RUN_MS = 2600
-    const tabs = [...terminal.querySelectorAll<HTMLElement>("[data-oc-terminal-tab]")]
-    let advance = 0
-    let handOver = true
-
-    const stopAdvance = () => {
-      window.clearTimeout(advance)
-      advance = 0
-    }
-
-    function queueNext(pane: HTMLElement) {
-      stopAdvance()
-      if (!handOver || reduced || document.hidden || tabs.length < 2) return
-      const id = pane.getAttribute("data-oc-terminal-pane")
-      const position = tabs.findIndex((tab) => tab.getAttribute("data-oc-terminal-tab") === id)
-      if (position === -1) return
-      advance = window.setTimeout(() => tabs[(position + 1) % tabs.length]!.click(), HOLD_AFTER_RUN_MS)
-    }
-
-    function type(pane: HTMLElement) {
-      const source = pane.querySelector<HTMLElement>("[data-oc-terminal-source]")
-      const out = pane.querySelector<HTMLElement>("[data-oc-terminal-out]")
-      if (!source || !out) return
-      const text = source.textContent ?? ""
-      window.clearInterval(timer)
-      stopAdvance()
-
-      if (reduced) {
-        out.textContent = text
-        return
+      const existing = stage.querySelector<HTMLIFrameElement>("iframe")
+      if (existing) {
+        existing.src = src
+      } else {
+        const iframe = document.createElement("iframe")
+        iframe.src = src
+        iframe.title = iframeTitle
+        iframe.allow =
+          "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        iframe.referrerPolicy = "strict-origin-when-cross-origin"
+        iframe.allowFullscreen = true
+        stage.replaceChildren(iframe)
       }
 
-      let index = 0
-      out.textContent = ""
-      timer = window.setInterval(() => {
-        index += 1
-        out.textContent = text.slice(0, index)
-        if (index >= text.length) {
-          window.clearInterval(timer)
-          queueNext(pane)
-        }
-      }, 26)
+      for (const btn of chapters) {
+        const active = Number(btn.dataset.seconds ?? "0") === startSeconds
+        if (active) btn.dataset.active = "true"
+        else delete btn.dataset.active
+      }
     }
 
-    wireTabs(terminal, "data-oc-terminal-tab", "data-oc-terminal-pane")
-    terminal.addEventListener("oc:tab", (event) => {
-      const pane = (event as CustomEvent<{ pane?: HTMLElement }>).detail.pane
-      if (pane) type(pane)
-    })
-
-    // A reader who takes the wheel keeps it: once a tab is picked by hand, or the pointer is
-    // resting on the recording, nothing moves on its own again.
-    tabs.forEach((tab) => tab.addEventListener("pointerdown", () => { handOver = false; stopAdvance() }))
-    terminal.addEventListener("pointerenter", stopAdvance)
-    terminal.addEventListener("focusin", stopAdvance)
-    document.addEventListener("visibilitychange", () => { if (document.hidden) stopAdvance() })
-
-    // Hold the typing until the hero is actually on screen, so a deep link into #start does not
-    // burn a timer nobody is watching.
-    const first = terminal.querySelector<HTMLElement>('[data-oc-terminal-pane][data-active="true"]')
-    if (first) {
-      const observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue
-          type(first)
-          observer.disconnect()
-        }
+    trigger?.addEventListener("click", () => mountPlayer(0))
+    for (const btn of chapters) {
+      btn.addEventListener("click", () => {
+        const sec = Math.max(0, Number(btn.dataset.seconds ?? "0") || 0)
+        mountPlayer(sec)
       })
-      observer.observe(terminal)
     }
   }
 
   /* --------------------------------------------------- platform detect */
-
-  /*
-   * Detection only picks a default. Every installer is already a version-bound link in the
-   * server-rendered menu, so an ambiguous platform opens that menu instead of presenting the
-   * Release page as though it were a direct download. When the browser withholds architecture,
-   * the rendered manifest may still prove a safe choice if that platform publishes only one.
-   */
   const downloadRoot = document.querySelector<HTMLElement>("[data-oc-download]")
   if (downloadRoot) {
     const primary = downloadRoot.querySelector<HTMLAnchorElement>("[data-oc-download-primary]")
@@ -1259,8 +924,6 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
       const architecture = target.architecture ?? (architectures.size === 1 ? [...architectures][0] : undefined)
       if (!architecture) return
 
-      // The manifest orders the normal installer before alternatives, so the first match is the
-      // platform's preferred current asset (EXE before MSI on Windows).
       const match = platformAssets.find((asset) => asset.dataset.ocDownloadArchitecture === architecture)
       if (!match) return
 
@@ -1276,7 +939,6 @@ const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHi
       match.dataset.detected = "true"
     })()
 
-    // A disclosure stays open until it is clicked again, which is wrong for a menu.
     if (menu) {
       const panel = menu.querySelector<HTMLElement>(".oc-download-panel")
       const placeMenu = () => {
