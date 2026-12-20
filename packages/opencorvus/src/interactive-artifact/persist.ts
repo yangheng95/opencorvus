@@ -1,47 +1,32 @@
 import { isDeepStrictEqual } from "node:util"
 import { Identifier } from "@/id/id"
-import { BusEvent } from "@/bus/bus-event"
-import { GlobalBus } from "@/bus/global"
-import { Instance } from "@/project/instance"
-import {
-  InteractiveArtifactTable,
-  MessageTable,
-  SessionTable,
-  PartTable,
-  ToolPartOutcomeTable,
-  ToolPartRequestTable,
-} from "@/session/session.sql"
-import type { Message } from "@/session/message"
-import { projectToolPartInTransaction } from "@/session/tool-part-facts"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { InteractiveArtifactTable, MessageTable, SessionTable } from "@/session/session.sql"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database, and, eq } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
 import { createHash } from "node:crypto"
 import z from "zod"
+import { InteractiveArtifactPayload, type InteractiveArtifactRecord } from "./schema"
 import {
-  InteractiveArtifactPayload,
-  McpAppResultFields,
-  McpAppToolLifecycle,
-  type InteractiveArtifactRecord,
-} from "./schema"
+  InteractiveArtifactConflictError,
+  InteractiveArtifactCorruptionError,
+  McpAppLifecycleChanged,
+  boundedMcpAppMessage,
+  findInteractiveArtifact,
+  settleMcpAppsInTransaction,
+  updateMcpAppToolLifecycle,
+} from "./mcp-app-settlement"
 
-export const McpAppLifecycleChanged = BusEvent.define(
-  "interactive-artifact.mcp-app.lifecycle.changed",
-  z.object({
-    sessionID: z.string(),
-    artifactID: z.string(),
-  }),
-)
-
-export const InteractiveArtifactCorruptionError = NamedError.create(
-  "InteractiveArtifactCorruptionError",
-  z.object({
-    message: z.string(),
-    artifactID: z.string(),
-  }),
-)
+export {
+  InteractiveArtifactConflictError,
+  InteractiveArtifactCorruptionError,
+  McpAppLifecycleChanged,
+  boundedMcpAppMessage,
+  findInteractiveArtifact,
+  settleMcpAppsInTransaction,
+  updateMcpAppToolLifecycle,
+}
 
 export const InteractiveArtifactCandlestickTimeConflictError = NamedError.create(
   "InteractiveArtifactCandlestickTimeConflictError",
@@ -169,11 +154,6 @@ export function interactivePublicationID(requestPartID: string, ordinal: number)
   return Identifier.deterministic("artifact", `interactive-artifact\0${requestPartID}\0${ordinal}`)
 }
 
-export const InteractiveArtifactConflictError = NamedError.create(
-  "InteractiveArtifactConflictError",
-  z.object({ artifactID: z.string(), message: z.string() }),
-)
-
 export async function prepareInteractiveArtifactRecord(input: {
   id: string
   sessionID: string
@@ -265,97 +245,6 @@ export async function publishInteractiveArtifact(input: { sessionID: string; mes
   return Database.immediateTransaction((db) => insertInteractiveArtifactInTransaction(db, record))
 }
 
-export function findInteractiveArtifact(input: {
-  sessionID: string
-  artifactID: string
-  projectID: string
-}): InteractiveArtifactRecord | undefined {
-  const row = Database.use((db) =>
-    db
-      .select({
-        artifact: InteractiveArtifactTable,
-        sessionID: MessageTable.session_id,
-      })
-      .from(InteractiveArtifactTable)
-      .innerJoin(MessageTable, eq(InteractiveArtifactTable.message_id, MessageTable.id))
-      .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
-      .where(
-        and(
-          eq(InteractiveArtifactTable.id, input.artifactID),
-          eq(MessageTable.session_id, input.sessionID),
-          eq(SessionTable.project_id, input.projectID),
-        ),
-      )
-      .get(),
-  )
-  if (!row) return undefined
-  const parsed = InteractiveArtifactPayload.safeParse(row.artifact.payload)
-  if (!parsed.success) {
-    throw new InteractiveArtifactCorruptionError({
-      message: `Interactive artifact payload is corrupt: ${parsed.error.message}`,
-      artifactID: row.artifact.id,
-    })
-  }
-  if (
-    parsed.data.renderer === "mcp-app@1" &&
-    createHash("sha256").update(parsed.data.resource.html).digest("hex") !== parsed.data.resource.sha
-  ) {
-    throw new InteractiveArtifactCorruptionError({
-      message: "MCP App resource snapshot digest does not match the stored HTML",
-      artifactID: row.artifact.id,
-    })
-  }
-  const completed = Database.use((db) =>
-    db
-      .select({ data: ToolPartOutcomeTable.data })
-      .from(PartTable)
-      .innerJoin(
-        ToolPartOutcomeTable,
-        eq(ToolPartOutcomeTable.request_part_id, sql<string>`json_extract(${PartTable.data}, '$.toolPartID')`),
-      )
-      .where(
-        and(
-          eq(PartTable.message_id, row.artifact.message_id),
-          sql`json_extract(${PartTable.data}, '$.type') = 'interactive-artifact'`,
-          sql`json_extract(${PartTable.data}, '$.artifactID') = ${row.artifact.id}`,
-        ),
-      )
-      .all(),
-  )
-  const downloads = new Map<string, NonNullable<InteractiveArtifactRecord["downloads"]>[number]>()
-  for (const { data } of completed) {
-    if (data.outcome !== "completed" || data.metadata.sourceSha === undefined) continue
-    const sha = data.metadata.sourceSha
-    const attachment =
-      typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha)
-        ? data.attachments?.find((file) => {
-            const located = attachmentNameFromUrl(file.url)
-            return located?.projectID === input.projectID && located.name.startsWith(`${sha}.`)
-          })
-        : undefined
-    if (!attachment)
-      throw new InteractiveArtifactCorruptionError({
-        message: "Interactive artifact producing Tool has no attachment matching its declared source identity",
-        artifactID: row.artifact.id,
-      })
-    downloads.set(attachment.url, {
-      url: attachment.url,
-      mime: attachment.mime,
-      ...(attachment.filename ? { filename: attachment.filename } : {}),
-    })
-  }
-  return {
-    id: row.artifact.id,
-    sessionID: row.sessionID,
-    messageID: row.artifact.message_id,
-    ...(row.artifact.mcp_tool_call_id !== null && { mcpToolCallID: row.artifact.mcp_tool_call_id }),
-    payload: parsed.data,
-    ...(downloads.size ? { downloads: [...downloads.values()] } : {}),
-    timeCreated: row.artifact.time_created,
-    timeUpdated: row.artifact.time_updated,
-  }
-}
-
 /** Commit copied snapshots with their new Messages in the caller's atomic fork. */
 export function copyMessageInteractiveArtifactsInTransaction(
   db: Database.TxOrDb,
@@ -392,129 +281,4 @@ export function copyMessageInteractiveArtifactsInTransaction(
       reason: "Copied history has no live MCP App tool execution",
     })
   }
-}
-
-export function updateMcpAppToolLifecycle(input: {
-  sessionID: string
-  artifactID: string
-  mcpToolCallID?: string
-  projectID: string
-  lifecycle: z.input<typeof McpAppToolLifecycle>
-}): InteractiveArtifactRecord {
-  return Database.immediateTransaction(db => {
-    const current = findInteractiveArtifact(input)
-    if (!current || current.mcpToolCallID !== input.mcpToolCallID) {
-      throw new InteractiveArtifactConflictError({ artifactID: input.artifactID, message: "MCP App call owner changed" })
-    }
-    return writeLifecycle(db, current, input.lifecycle)
-  })
-}
-
-function writeLifecycle(
-  db: Database.TxOrDb,
-  current: InteractiveArtifactRecord,
-  lifecycle: z.input<typeof McpAppToolLifecycle>,
-): InteractiveArtifactRecord {
-  Database.requireActiveTransaction("writeLifecycle")
-  if (current.payload.renderer !== "mcp-app@1") {
-    throw new InteractiveArtifactCorruptionError({ artifactID: current.id, message: "Expected an MCP App artifact" })
-  }
-  const previous = current.payload.tool.lifecycle
-  if (previous.status !== "input-streaming" && previous.status !== "running") return current
-  if (previous.status === "running" && lifecycle.status === "input-streaming") return current
-  if (isDeepStrictEqual(previous, lifecycle)) return current
-  const payload = InteractiveArtifactPayload.parse({
-    ...current.payload,
-    tool: { ...current.payload.tool, lifecycle },
-  })
-  const timeUpdated = Math.max(Date.now(), current.timeUpdated + 1)
-  db.update(InteractiveArtifactTable)
-    .set({ payload, time_updated: timeUpdated })
-    .where(eq(InteractiveArtifactTable.id, current.id))
-    .run()
-  const directory = Instance.directory
-  Database.effect(() => {
-    GlobalBus.emit("event", {
-      directory,
-      payload: {
-        type: McpAppLifecycleChanged.type,
-        properties: { sessionID: current.sessionID, artifactID: current.id },
-      },
-    })
-  })
-  return { ...current, payload, timeUpdated }
-}
-
-/** The permission receipt can survive a restart before the Tool outcome write.
- * Project only protocol fields, never Session titles, notices or attachments. */
-function completedAppResult(value: unknown, output: string) {
-  if (value && typeof value === "object" && "content" in value && Array.isArray(value.content)) {
-    return McpAppResultFields.parse(value)
-  }
-  return { content: [{ type: "text", text: output }] }
-}
-
-/** The caller has already checked the immutable Message and Tool request owners.
- * A streaming draft can precede the durable request or be abandoned without one. */
-export function settleMcpAppsInTransaction(
-  db: Database.TxOrDb,
-  owner: { sessionID: string; messageID: string },
-  settlement: { tool: Message.ToolPart; result?: unknown } | { reason: string; interrupted?: boolean },
-) {
-  Database.requireActiveTransaction("settleMcpAppsInTransaction")
-  const table = InteractiveArtifactTable
-  const exact = "tool" in settlement ? settlement.tool : undefined
-  const pending = db.select({ id: table.id, mcp_tool_call_id: table.mcp_tool_call_id }).from(table).where(and(
-    eq(table.message_id, owner.messageID),
-    // A pre-v23 abandoned App has no trustworthy call identifier. Cancel
-    // that snapshot only on actual interruption, never infer it from a name.
-    exact ? eq(table.mcp_tool_call_id, exact.callID)
-      : "interrupted" in settlement && settlement.interrupted
-        ? sql`json_extract(${table.payload}, '$.renderer') = 'mcp-app@1'`
-        : sql`${table.mcp_tool_call_id} IS NOT NULL`,
-    sql`json_extract(${table.payload}, '$.tool.lifecycle.status') IN ('input-streaming','running')`,
-  )).all()
-  for (const row of pending) {
-    const current = findInteractiveArtifact({
-      sessionID: owner.sessionID, projectID: Instance.project.id, artifactID: row.id,
-    })
-    if (!current || current.payload.renderer !== "mcp-app@1") {
-      throw new InteractiveArtifactCorruptionError({ artifactID: row.id, message: "Invalid MCP App call owner" })
-    }
-    const previous = current.payload.tool.lifecycle
-    const originalInput = "input" in previous ? previous.input : previous.partialInput
-    let tool = exact
-    if (!tool && row.mcp_tool_call_id !== null) {
-      const request = db.select().from(ToolPartRequestTable).where(and(
-        eq(ToolPartRequestTable.message_id, owner.messageID),
-        sql`json_extract(${ToolPartRequestTable.data}, '$.callID') = ${row.mcp_tool_call_id}`,
-      )).get()
-      if (request) tool = projectToolPartInTransaction(db, request, owner.sessionID)
-    }
-    const state = tool?.state
-    const input = state?.input && typeof state.input === "object" && !Array.isArray(state.input)
-      ? state.input as Record<string, unknown> : originalInput
-    if (state?.status === "completed") {
-      writeLifecycle(db, current, {
-        status: "completed", input,
-        result: completedAppResult("result" in settlement ? settlement.result : undefined, state.output),
-      })
-    } else if (state?.status === "error") {
-      const message = boundedMcpAppMessage(state.failure.message)
-      const cancelled = state.failure.name === "AbortError" || state.failure.name === "ExecutionCancellationError"
-      writeLifecycle(db, current, cancelled
-        ? { status: "cancelled", input, reason: message }
-        : { status: "error", input, message })
-    } else if ("reason" in settlement) {
-      writeLifecycle(db, current, {
-        status: "cancelled", input, reason: boundedMcpAppMessage(settlement.reason),
-      })
-    }
-  }
-}
-
-export function boundedMcpAppMessage(value: string) {
-  const text = value.trim() || "MCP App tool execution failed"
-  const last = text.charCodeAt(1_999)
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? 1_999 : 2_000)
 }

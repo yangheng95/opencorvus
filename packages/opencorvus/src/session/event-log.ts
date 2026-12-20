@@ -19,7 +19,7 @@ import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { completedToolOutcomeOutputs, copiedToolResultBindings, toolOutcomePartIdentity } from "./tool-outcome-facts"
 import { fileSource } from "@/tool/source"
 import { copiedMcpAppMetadata, prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
-import { settleMcpAppsInTransaction } from "@/interactive-artifact/persist"
+import { settleMcpAppsInTransaction } from "@/interactive-artifact/mcp-app-settlement"
 import {
   invalidRollout,
   prepareRolloutResources,

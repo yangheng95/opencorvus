@@ -197,7 +197,7 @@
   - 三包类型检查（`packages/opencorvus`、`packages/sdk/js`、`packages/overlay`）：全部退出码 0，零诊断。
   - 6 组核心测试套件（**`work-artifact/qualification.test.ts` 22/22 含第 485 行通过**、`wave18-platform-security-config-provider.test.ts` 17/17、`expert-squad/discovery-diagnostic`、`config-jsonc-diagnostics`、`declarative-hooks`、`gui/screenshot-cua`）：**104 pass, 0 fail**（321 断言；Astra 另跑全套 29 文件共 **334/334** 通过）。
 
-### Wave 19 验收记录（2026-12-20）
+### Wave 19 验收记录（2026-12-20，提交 `dc30959a0`）
 
 - **交付范围（34 个核心/测试/架构/SDK 文件：新增 `src/storage/ocv2-v1-tables.ts`、`src/storage/migrations/mcp-app-call-binding-and-retire-memory-embedding-v23.ts`、`test/wave19-database-v23-mcp-app.test.ts`、`test/fixture/{mcp-app.ts,ocv2-v1.sqlite.gz,ocv2-v22.sqlite.gz}`，修改 28 个含 `specs/current/architecture/02-data.md` 与 `packages/sdk/**` + 本方案，共 35 文件；v1–v22 历史迁移脚本零改写）**：
   - **固化已交付 v1 历史基线 DDL 与真实历史快照校验（`R4J-P1-13`）**：将 v1 历史表注册表解耦冻结为 `ocv2-v1-tables.ts`，`ddl.ts` 仅在对应迁移版本引入列之后才输出增量索引；新增真实冻结的 `ocv2-v1.sqlite.gz`（557 对象匹配）与 `ocv2-v22.sqlite.gz`（629 对象匹配）升级测试，覆盖备份、重开验证、数据完整性校验失败时完整回滚至 v22（原表与原向量字节完整保留）及保留既有 `memory_chunk` 与全文检索索引。
@@ -208,3 +208,9 @@
   - `bun run check:architecture-index`、`bun run api:routes-check`、`bun run docs:check`、`bun run check:sdk-imports`：全部通过。
   - 三包类型检查（`packages/opencorvus`、`packages/sdk/js`、`packages/overlay`）：全部退出码 0，零诊断。
   - 7 组核心测试套件（`wave19-database-v23-mcp-app`、`mcp-app-lifecycle-owner`、`storage/bus-retention-migration`、`capability/native-mcp-search-execution`、`session/fork-interactive-artifact`、`session/tool-result-process-recovery`、`session/tool-result-recovery-scopes`）：**37 pass, 0 fail**（264 断言；Astra 另覆盖全 15 组共 **94 pass, 0 fail**、1,003 断言）。
+
+### Pre-Push 门禁拓扑与租约契约对齐（2026-12-20）
+
+- 完整 `.husky/pre-push` 门禁检出两项跨波次契约同步点并已根因修复：
+  1. `script/check/control-lease-owners.ts`：Wave 17 统一自动化 Fire 领取路径后 `scheduler/automation-service.ts` 实际控制租约获取点由 4 降至 2，已同步声明并验证 `control lease owner check passed (18 owners, 23 acquire sites, all declared)`。
+  2. 模块无环拓扑收拢：抽离只读分派恢复分类叶模块 `src/engine/dispatch-recovery-candidates.ts`（解除 `engine/task-observation.ts → engine/dispatch-delivery-disposition.ts` 跨边界环）及纯数据库 MCP App 终态结算叶模块 `src/interactive-artifact/mcp-app-settlement.ts`（解除 `session/event-log.ts → interactive-artifact/persist.ts → storage/attachment-store.ts` 环）；主代理独立复核 `module-topology ok`（**1,387 模块、7,690 运行时边、0 跨边界强连通环、11 clean imports 全部通过**）及 `wave17-control-plane-recovery` + `wave19-database-v23-mcp-app` + `mcp-app-lifecycle-owner` **25 pass, 0 fail**（161 断言）。
