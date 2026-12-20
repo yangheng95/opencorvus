@@ -10,6 +10,8 @@ type View = { live: string[]; card?: string[]; before: string; after: string; fo
 
 /** Only the current frame is addressable. A committed line leaves the frame forever. */
 export class Screen {
+  private readonly leader = "› "
+  readonly leaderWidth = displayWidth(this.leader)
   private previous: string[] = []
   private cursor = 0
   private columns = 0
@@ -40,14 +42,14 @@ export class Screen {
     let cursor = 0,
       column = 0
     if (view) {
-      const leader = "› "
-      const before = leader + sanitize(view.before).replaceAll("\t", "    ")
+      const before = this.leader + sanitize(view.before).replaceAll("\t", "    ")
       const prefix = physical(before)
       const after = view.after.replaceAll("\t", "    ")
       const draft = physical(before + after)
       let line = prefix.length - 1
       column = displayWidth(prefix[line]!)
-      if (column === width && draft[line + 1] !== undefined && !after.startsWith("\n")) {
+      // A wide grapheme can wrap with one cell still available.
+      if (draft[line + 1] !== undefined && !after.startsWith("\n") && column === displayWidth(draft[line]!)) {
         line++
         column = 0
       }
@@ -61,7 +63,7 @@ export class Screen {
       const start = Math.max(0, line - cap + 1)
       const visible = draft.slice(start, start + cap)
       const live = view.live.flatMap(physical).concat(card)
-      cardVisible = card.length > 0 && card.length <= space - visible.length && width > displayWidth(leader)
+      cardVisible = card.length > 0 && card.length <= space - visible.length && width > this.leaderWidth
       rows.push(...live.slice(Math.max(0, live.length - space + visible.length)))
       cursor = rows.length + line - start
       rows.push(...visible, ...footer)

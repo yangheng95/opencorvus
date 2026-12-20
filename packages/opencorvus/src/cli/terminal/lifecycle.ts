@@ -1,3 +1,4 @@
+import { capabilities } from "./capabilities"
 import { writeSync } from "node:fs"
 import type { EventEmitter } from "node:events"
 
@@ -14,7 +15,7 @@ export function lifecycle(
 ) {
   const raw = !!input.isRaw
   const flowing = input.readableFlowing === true
-  const keyboard = !!env.KITTY_WINDOW_ID || /kitty|foot|ghostty|WezTerm/i.test([env.TERM, env.TERM_PROGRAM].join(" "))
+  const { keyboardProtocol: keyboard } = capabilities({ isTTY: true }, "auto", env)
   let active = false
   let closed = false
 

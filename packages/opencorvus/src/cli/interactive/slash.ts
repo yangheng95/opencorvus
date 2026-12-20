@@ -110,7 +110,7 @@ type Actions = {
   diff: (block: string) => void
   clear: () => void
   exit: () => void
-  edit: () => Promise<void>
+  edit: (action: "editor" | "paste" | "expand", args: string) => Promise<void>
   open: (selection: Selection) => Promise<void>
   steer: (text: string) => Promise<void>
   command: () => Promise<void>
@@ -145,7 +145,9 @@ export async function slash(w: Workspace, name: string, args: string, a: Actions
         ].join("\n"),
       )
     case "editor":
-      return a.edit()
+    case "paste":
+    case "expand":
+      return a.edit(name, args)
     case "copy":
       if (!w.last) return print(t("empty"))
       await copy(w.last)

@@ -1,4 +1,5 @@
-import type { AssistantMessage, FilePartInput, Session } from "@opencorvus-ai/sdk"
+import { setTimeout as delay } from "node:timers/promises"
+import type { AssistantMessage, FilePartInput, Session, Todo } from "@opencorvus-ai/sdk"
 import { ExitCode } from "../exit"
 import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
@@ -6,7 +7,7 @@ import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
 import { enqueue, interrupt } from "../execution/actions"
 import { resolveRunAgent } from "../execution/agent"
-import { attachments, references } from "../execution/attachments"
+import { attachments, droppedFile, references, uploadBufferAttachments } from "../execution/attachments"
 import { randomUUID } from "node:crypto"
 import { inboxLines, inboxSequence, laneName } from "../execution/inbox"
 import { Activity, reconcile, sessionOf, subscribe } from "../execution/events"
@@ -23,9 +24,9 @@ import { sanitize } from "../terminal/markdown"
 import { Screen } from "../terminal/screen"
 import { truncateCells } from "../terminal/width"
 import { Composer, instruction } from "./composer"
-import { commands, complete, token, type Choice } from "./completion"
+import { acceptCompletion, commands, complete, token, type Popup } from "./completion"
 import { Dialogs, menu } from "./dialogs"
-import { editDraft } from "./editor"
+import { editDraft, readClipboardImage } from "./editor"
 import { History } from "./history"
 import { slashHelp, t } from "./i18n"
 import { ensureProviderModel, sessionSettings } from "./onboarding"
@@ -135,7 +136,14 @@ async function runSession(target: Target, session: Session, args: Options, root:
     initialized = false
   let dirty = true,
     exiting = false
-  let popup: { items: Choice[]; index: number; start: number; kind: string } | undefined
+  let importing: Promise<void> | undefined
+  let popup: Popup | undefined
+  let searching = false
+  let shortcuts = false
+  let lastEscape = 0
+  let catalogVersion = 0
+  let todos: Todo[] | undefined
+  let showTodos = false
   let completion: AbortController | undefined
   let lastInterrupt = 0
   let lastReply: AssistantMessage | undefined
@@ -178,7 +186,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
       queued() ||
       !lastReply ||
       dialogs.current ||
-      draft.text ||
+      !draft.empty ||
       !w.config.composer_predictions?.enabled
     )
       return
@@ -240,6 +248,15 @@ async function runSession(target: Target, session: Session, args: Options, root:
         live.push(transcript.style("2", truncateCells(sanitize(line), width)))
     }
     live.push(transcript.style("2", "─".repeat(Math.min(width, 96))))
+    if (!card && showTodos && todos) {
+      live.push(transcript.style("2", t("todosTitle")))
+      if (!todos.length) live.push(t("empty"))
+      for (const todo of todos) {
+        const mark = { completed: "✓", cancelled: "×", in_progress: "›", pending: "○" }[todo.status]
+        live.push(truncateCells(mark + " " + sanitize(todo.content).replace(/\s+/g, " "), width))
+      }
+    }
+    if (!card && searching) live.push(transcript.style("2", t("searching")))
     if (!card && popup)
       live.push(
         ...menu(
@@ -251,56 +268,108 @@ async function runSession(target: Target, session: Session, args: Options, root:
         ),
       )
     const input = dialogs.input(draft)
-    const before = (dialogs.prompt ? dialogs.prompt + "  " : "") + input.before
+    const display = input.display
+    if (!card) for (const chip of display.chips) live.push(transcript.style("36", truncateCells(sanitize(chip), width)))
+    const before = (dialogs.prompt ? dialogs.prompt + "  " : "") + display.before
     const ghost = !card && draft.ghost ? transcript.style("2", sanitize(draft.ghost)) : ""
     const visible = screen.draw({
       live,
-      card: card?.lines(width, Math.max(4, height - 8)),
+      card: card?.lines(width, Math.max(4, height - 8)) ?? (shortcuts ? t("shortcuts").split("\n") : undefined),
       before,
-      after: sanitize(input.after) + ghost,
+      after: sanitize(display.after) + ghost,
       footer,
     })
     if (card?.id) dialogs.markRendered(visible ? card.id : undefined)
   }
   function dismiss() {
     completion?.abort()
+    searching = false
     popup = undefined
     draft.cancel()
   }
   function changed() {
     dismiss()
-    const current = token(draft.before)
+    const current = token(draft.text, draft.cursor)
     if (!current) return
     const c = (completion = new AbortController())
-    void complete(sdk, current, w.catalog, c.signal)
-      .then((items) => {
-        if (c.signal.aborted || !items.length) return
-        popup = { items, index: 0, start: current.start, kind: current.kind! }
-        draw()
-      })
+    searching = current.kind === "@"
+    const lookup = async () => {
+      if (current.kind === "@" && target.remote) await delay(70, undefined, { signal: c.signal })
+      const items = await complete(sdk, current, w.catalog, c.signal)
+      if (!c.signal.aborted && items.length) popup = { ...current, items, index: 0, navigated: false }
+    }
+    void lookup()
       .catch((error) => {
         if (!c.signal.aborted) fail(error)
       })
+      .finally(() => {
+        if (!c.signal.aborted) {
+          searching = false
+          draw()
+        }
+      })
   }
-  async function edit() {
+  async function refreshCatalog() {
+    const version = ++catalogVersion
+    const items = await commands(sdk, slashHelp(), signal)
+    if (version !== catalogVersion || signal.aborted) return
+    w.catalog = items
+    if (popup?.kind === "/") changed()
+    draw()
+  }
+  // Serialize only asynchronous document imports. In particular, never hold
+  // an input lock while waiting for a picker or a server response.
+  function importDraft(work: Promise<void>) {
+    const done = () => {
+      importing = undefined
+    }
+    importing = work.then(done, done)
+    return work
+  }
+  async function edit(action: "editor" | "expand" | "paste" = "editor", args?: string) {
     if (editing) return
-    editing = true
     dismiss()
+    if (args !== undefined) {
+      if (draft.empty && args) draft.set(args)
+      else draft.prepareEdit()
+    }
+    if (action === "expand") return draft.expandPaste()
+    if (action === "paste") {
+      return importDraft(
+        readClipboardImage().then((image) => {
+          if (image) draft.attach({ kind: "image", ...image })
+          else transcript.print(t("noImage"))
+        }),
+      )
+    }
+    editing = true
     input.close()
     screen.draw()
     try {
-      const text = await editDraft(draft.text, terminal)
-      draft.set(normalize(text))
+      const text = await editDraft(draft.materialize(), terminal)
+      draft.replace(0, draft.text.length, normalize(text))
     } finally {
       editing = false
       draw()
     }
   }
-  function queue(text: string, lane: "next_step" | "next_turn", extra: FilePartInput[] = []) {
+  type Delivery = { files: typeof draft.attachments; accepted: () => void }
+  async function parts(text: string, extra: FilePartInput[], delivery: Delivery | undefined, signal: AbortSignal) {
+    const result = [...extra, ...(await references(target, text))]
+    for (const file of delivery?.files ?? []) {
+      const added =
+        file.kind === "image"
+          ? await uploadBufferAttachments(target, [file], signal)
+          : await attachments(target, [file.path], [], signal)
+      result.push(...added)
+    }
+    return result
+  }
+  function queue(text: string, lane: "next_step" | "next_turn", extra: FilePartInput[] = [], delivery?: Delivery) {
     const requestID = randomUUID()
     const { agent, modelOverride, variant } = w
     return sequence(async () => {
-      const files = [...extra, ...(await references(target, text))]
+      const files = await parts(text, extra, delivery, signal)
       const result = await enqueue(
         sdk,
         {
@@ -314,6 +383,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         },
         signal,
       )
+      delivery?.accepted()
       if (result.view.revision >= w.inbox.revision) w.inbox = result.view
       transcript.print(
         t("receipt", {
@@ -327,7 +397,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
       draw()
     })
   }
-  async function send(text: string, command?: string, extra: FilePartInput[] = [], shell = false) {
+  async function send(text: string, command?: string, extra: FilePartInput[] = [], shell = false, delivery?: Delivery) {
     if (busy()) throw new Error(t("wait"))
     const controller = (active = new AbortController())
     const messageID = Identifier.ascending("message")
@@ -335,7 +405,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     lastReply = undefined
     dismiss()
     try {
-      const files = shell ? [] : [...extra, ...(await references(target, text))]
+      const files = shell ? [] : await parts(text, extra, delivery, controller.signal)
       controller.signal.throwIfAborted()
       transcript.user(
         messageID,
@@ -362,6 +432,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
               { signal: controller.signal },
             ),
           )
+          delivery?.accepted()
           transcript.snapshot(result)
           if (result.info.error) throw result.info.error
         } finally {
@@ -379,6 +450,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
           transcript.emit,
           controller.signal,
           pending,
+          delivery?.accepted,
         )
         lastReply = reply.info
         const result = finalResult(reply, schema)
@@ -389,6 +461,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     } catch (error) {
       if (!controller.signal.aborted) throw error
       if (!shell) transcript.print(t("stopped"))
+      if (delivery && !exiting) throw error
     } finally {
       active = undefined
       draw()
@@ -397,7 +470,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         .catch(fail)
     }
   }
-  async function control(name: string, args: string, files?: FilePartInput[]) {
+  async function control(name: string, args: string, files?: FilePartInput[], delivery?: Delivery) {
     await slash(w, name, args, {
       pick: dialogs.pick,
       terminal: screen.terminal,
@@ -409,33 +482,65 @@ async function runSession(target: Target, session: Session, args: Options, root:
       edit,
       open,
       signal,
-      steer: (msg) => queue(msg, "next_step"),
-      command: () => send(args, name, files),
+      steer: (msg) => queue(msg, "next_step", [], delivery),
+      command: () => send(args, name, files, false, delivery),
     })
     draw()
   }
-  async function submit(text: string, tab = false, initial?: FilePartInput[]) {
+  async function submit(text: string, tab = false, initial?: FilePartInput[], delivery?: Delivery) {
     dismiss()
     const action = instruction(text)
-    if (action.kind !== "shell" && action.kind !== "slash") void history.add(text).catch(fail)
+    if (delivery?.files.length) {
+      if (action.kind === "shell") throw new Error(t("attachmentPrompt"))
+      if (
+        action.kind === "slash" &&
+        !["review", "init", "steer"].includes(action.name) &&
+        slashHelp().some((c) => c.value === action.name)
+      )
+        throw new Error(t("attachmentPrompt"))
+    }
     if (initial && args.command) return send(text, args.command, initial)
     if (action.kind === "slash") {
-      const run = () => control(action.name, action.args, initial)
+      const run = () => control(action.name, action.args, initial, delivery)
       return action.name === "queue" ? sequence(run) : run()
     }
-    if (action.kind === "shell") return send(action.command, undefined, [], true)
-    if (busy()) return queue(text, tab ? "next_turn" : "next_step", initial)
-    return send(text, undefined, initial)
+    if (action.kind === "shell") return send(action.command, undefined, [], true, delivery)
+    if (busy()) return queue(text, tab ? "next_turn" : "next_step", initial, delivery)
+    return send(text, undefined, initial, false, delivery)
   }
-  function launch(text: string, tab = false, initial?: FilePartInput[]) {
-    own(submit(text, tab, initial))
+  function launch(tab: boolean) {
+    dismiss()
+    history.reset()
+    const action = instruction(draft.text)
+    if (action.kind === "slash" && ["editor", "paste", "expand"].includes(action.name))
+      return control(action.name, action.args)
+    return draft
+      .submit((text, files, accept) => {
+        const accepted = () => {
+          accept()
+          if (action.kind === "prompt") void history.add(text).catch(fail)
+        }
+        return submit(text, tab, undefined, { files, accepted })
+      })
+      .catch((error) => {
+        // Restoring a failed draft can move the token being completed.
+        dismiss()
+        throw error
+      })
   }
   async function key(key: Key) {
     if (editing || exiting) return
+    const help = key.name === "text" && key.text === "?"
+    const priorEscape = lastEscape
+    lastEscape = 0
+    if (shortcuts && !dialogs.current) {
+      if (help || key.name === "escape" || key.name === "enter" || key.name === "interrupt") shortcuts = false
+      return
+    }
     if (key.name === "clear") return screen.clear()
     if (key.name === "interrupt" || key.name === "escape") {
       if (key.name === "escape" && dialogs.current) return dialogs.key(key)
-      if (key.name === "escape" && (popup || draft.ghost)) return dismiss()
+      if (key.name === "escape" && (popup || searching || (busy() && draft.ghost))) return dismiss()
       if (busy()) {
         if (active) active.abort()
         else if (activity.inputMessageID) {
@@ -445,9 +550,15 @@ async function runSession(target: Target, session: Session, args: Options, root:
         return
       }
       if (dialogs.current) return dialogs.key({ name: "escape" })
-      if (key.name === "escape") return dismiss()
+      if (key.name === "escape") {
+        if (initialized && draft.empty) {
+          if (Date.now() - priorEscape <= 600) return control("rewind", "")
+          lastEscape = Date.now()
+        }
+        return dismiss()
+      }
       dismiss()
-      if (draft.text) {
+      if (!draft.empty) {
         draft.set("")
         lastInterrupt = 0
         return
@@ -457,9 +568,23 @@ async function runSession(target: Target, session: Session, args: Options, root:
       return transcript.print(t("exitHint"))
     }
     if (dialogs.current) return dialogs.key(key)
-    if (key.name === "eof" && !draft.text) return exit()
+    if (key.name === "eof" && draft.empty) return exit()
     if (!initialized) return
+    if (help && draft.empty && !popup && !busy()) {
+      dismiss()
+      shortcuts = true
+      return
+    }
+    if (key.name === "toggleTodos") {
+      showTodos = !showTodos
+      if (showTodos && !todos) {
+        const latest = await runRequest("session.todo", sdk.session.todo(request, { signal }))
+        todos ??= latest
+      }
+      return
+    }
     if (key.name === "editor") return edit()
+    if (key.name === "pasteImage") return edit("paste")
     if (key.name === "backtab") return control("mode", nextMode(w))
     if (key.name === "search") {
       dismiss()
@@ -470,41 +595,60 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (popup) {
       const n = popup.items.length
       if (key.name === "up" || key.name === "down") {
+        popup.navigated = true
         popup.index = (popup.index + (key.name === "up" ? -1 : 1) + n) % n
         return
       }
-      if (key.name === "tab") {
-        const value = popup.items[popup.index]!.value
-        const insert = popup.kind === "/" ? "/" + value + " " : "@" + (/\s/.test(value) ? '"' + value + '"' : value)
-        draft.insert(insert, popup.start)
-        return dismiss()
+      if (key.name === "tab" || key.name === "enter") {
+        const result = acceptCompletion(draft, popup, w.catalog, key.name)
+        dismiss()
+        if (result === "accept") return
       }
     }
+    if (searching && (key.name === "enter" || key.name === "tab")) return
     if (key.name === "tab" && draft.ghost) return draft.edit(key)
     if (key.name === "enter" && draft.before.endsWith("\\")) {
       draft.edit(key)
       return changed()
     }
     if (key.name === "enter" || key.name === "tab") {
-      if (!draft.text.trim() || (key.name === "tab" && !busy())) return
-      const text = draft.text
-      history.reset()
-      draft.set("")
-      launch(text, key.name === "tab")
-      return
+      if ((!draft.text.trim() && !draft.attachments.length) || (key.name === "tab" && !busy())) return
+      return launch(key.name === "tab")
     }
-    if ((key.name === "up" && draft.firstLine) || (key.name === "down" && draft.lastLine)) {
-      draft.set(history.recall(key.name === "up" ? 1 : -1, draft.text))
+    if (key.name === "up" || key.name === "down" || key.name === "historyPrev" || key.name === "historyNext") {
+      const up = key.name === "up" || key.name === "historyPrev"
+      if (
+        (key.name === "up" || key.name === "down") &&
+        draft.moveVertical(up ? -1 : 1, screen.terminal.width, screen.leaderWidth)
+      )
+        return dismiss()
+      const entry = history.recall(up ? 1 : -1, draft.snapshot())
+      if (typeof entry === "string") draft.set(entry)
+      else draft.restore(entry)
       return dismiss()
     }
     history.reset()
-    draft.edit(key)
+    if (key.name === "paste") {
+      dismiss()
+      return importDraft(
+        droppedFile(key.text).then((file) => {
+          if (file) draft.attach(file)
+          else {
+            draft.edit(key)
+            changed()
+          }
+        }),
+      )
+    }
+    draft.edit(key.name === "eof" ? { name: "delete" } : key)
     changed()
   }
 
-  const input = new Input((k) => {
+  function dispatch(k: Key): void {
+    if (importing) return own(importing.then(() => dispatch(k)))
     own(key(k))
-  })
+  }
+  const input = new Input(dispatch)
   const data = (chunk: Buffer) => {
     if (!editing) input.feed(chunk)
   }
@@ -526,6 +670,13 @@ async function runSession(target: Target, session: Session, args: Options, root:
       sdk,
       signal,
       async (event) => {
+        if (
+          event.type === "mcp.tools.changed" ||
+          event.type === "config.changed" ||
+          event.type === "project.config.changed" ||
+          (event.type === "server.connected" && initialized)
+        )
+          void refreshCatalog().catch(fail)
         if (event.type === "server.connected") {
           const { messages, status, inbox, events } = await reconcile(sdk, sessionID, signal, pending)
           if (inbox.revision >= w.inbox.revision) w.inbox = inbox
@@ -541,6 +692,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
         }
         await pending.observe(event)
         if (sessionOf(event) !== sessionID) return
+        if (event.type === "todo.updated") todos = event.properties.todos
         transcript.observe(event)
         if (event.type === "message.updated" && event.properties.info.role === "assistant") {
           lastReply = event.properties.info
@@ -572,8 +724,10 @@ async function runSession(target: Target, session: Session, args: Options, root:
       const text = args.command
         ? (await import("../../command")).Command.formatArguments(args.words)
         : args.words.join(" ")
-      if (text || files.length || args.command) launch(text, false, files)
-      else
+      if (text || files.length || args.command) {
+        if (!args.command && instruction(text).kind === "prompt") void history.add(text).catch(fail)
+        own(submit(text, false, files))
+      } else
         void refresh()
           .then(() => predict("catch_up"))
           .catch(fail)
@@ -586,7 +740,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
     input.close()
     dismiss()
     dialogs.close()
-    await Promise.allSettled([...owned, history.flush()])
+    await Promise.allSettled([...owned])
+    await history.flush().catch(fail)
     lifetime.abort()
     try {
       if (terminal.active) screen.draw()

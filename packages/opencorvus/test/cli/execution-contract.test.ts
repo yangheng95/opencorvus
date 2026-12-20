@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test"
 import { PassThrough } from "node:stream"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import path from "node:path"
 import fs from "node:fs/promises"
 import yargs from "yargs"
@@ -163,28 +165,37 @@ test("cancellation interrupts an open input pipe and a pending attachment upload
   input.abort()
   await expect(reading).rejects.toThrow("Interrupted")
 
-  const received = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<Response>()
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      await request.arrayBuffer()
-      received.resolve()
-      return release.promise
-    },
-  })
+  // Keep the peer in another process so aborting the fetch never tears
+  // down both sides of a pending upload in the same Windows event loop.
+  const peer = spawn(
+    "node",
+    [
+      "-e",
+      [
+        'const server = require("node:http").createServer((req, res) => {',
+        '  req.on("end", () => console.log("received"))',
+        "  req.resume()",
+        '  res.on("close", () => server.close())',
+        "})",
+        'server.listen(0, "127.0.0.1", () => console.log(server.address().port))',
+      ].join("\n"),
+    ],
+    { windowsHide: true, env: currentTestChildEnvironment() },
+  )
+  const exited = once(peer, "exit")
   try {
+    const [port] = await once(peer.stdout, "data")
+    const received = once(peer.stdout, "data")
     const controller = new AbortController()
-    const sending = withTarget({ attach: server.url.origin }, (target) =>
+    const sending = withTarget({ attach: "http://127.0.0.1:" + String(port).trim() }, (target) =>
       attachments(target, [import.meta.path], [], controller.signal),
     )
-    await received.promise
+    expect(String((await received)[0]).trim()).toBe("received")
     controller.abort()
     await expect(sending).rejects.toMatchObject({ name: "AbortError" })
   } finally {
-    release.resolve(new Response())
-    await server.stop(true)
+    if (peer.exitCode === null) peer.kill()
+    await exited
   }
 })
 

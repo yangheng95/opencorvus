@@ -13,7 +13,9 @@ import { formatShellOutput } from "../../src/cli/interactive/transcript"
 import { language, slashHelp, t } from "../../src/cli/interactive/i18n"
 import { turn } from "../../src/cli/execution/turn"
 import { enqueue } from "../../src/cli/execution/actions"
-import { references } from "../../src/cli/execution/attachments"
+import { createInProcessFetch } from "../../src/server/in-process-client"
+import { inProcessRunClientOptions } from "../../src/cli/cmd/run-client"
+import { references, uploadBufferAttachments } from "../../src/cli/execution/attachments"
 import { models } from "../../src/cli/interactive/onboarding"
 import { interactions } from "../../src/cli/execution/interactions"
 import { inboxSequence, manageInbox } from "../../src/cli/execution/inbox"
@@ -66,7 +68,7 @@ test("composer moves and removes grapheme clusters and edits individual lines", 
   expect(draft.text).toBe("前\nnext line\n")
   draft.edit({ name: "up" })
   draft.edit({ name: "end" })
-  draft.edit({ name: "killWord" })
+  draft.edit({ name: "killWordLeft" })
   expect(draft.before).toBe("前\nnext ")
 })
 
@@ -80,7 +82,7 @@ test("explicit control syntax preserves natural prose and source spans", () => {
   expect(instruction("/review branch foo")).toEqual({ kind: "slash", name: "review", args: "branch foo" })
   expect(instruction("!echo hello")).toEqual({ kind: "shell", command: "echo hello" })
   expect(instruction("Please /review !echo")).toEqual({ kind: "prompt", text: "Please /review !echo" })
-  expect(token("see @src/例")).toEqual({ start: 4, kind: "@", query: "src/例" })
+  expect(token("see @src/例")).toEqual({ start: 4, end: 10, kind: "@", query: "src/例", quoted: false })
 })
 
 test("project history persists unique recent prompts and recalls the scratch draft", async () => {
@@ -666,4 +668,65 @@ test("serialized inbox commands preserve request identities, literal edits, neig
       }
     },
   })
+}, 60000)
+
+test("directory completion, references and clipboard bytes use the real local and attached server contracts", async () => {
+  await using h = await host()
+  const directory = h.project.path
+  const folder = path.join(directory, "my dir")
+  await fs.mkdir(folder)
+  await fs.writeFile(path.join(folder, "alpha.ts"), "export const n = 1\n")
+  const choices = await complete(h.sdk, token("@my")!, [], h.signal)
+  expect(choices.map((c) => c.value)).toContain("my dir/")
+  const nested = await complete(h.sdk, token('@"my dir/a')!, [], h.signal)
+  expect(nested.map((c) => c.value)).toContain("my dir/alpha.ts")
+  const root = await complete(h.sdk, token("@")!, [], h.signal)
+  expect(root.map((c) => c.value)).toEqual(expect.arrayContaining(["my dir/", "my dir/alpha.ts"]))
+  const bytes = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  )
+  Server.installInProcessClient()
+  const local = createOpenCorvusClient(inProcessRunClientOptions(directory, createInProcessFetch()))
+  for (const sdk of [h.sdk, local]) {
+    const target = {
+      directory,
+      sdk,
+      remote: sdk === h.sdk,
+      at() {
+        return this
+      },
+    }
+    if (!target.remote) {
+      const draft = new Composer()
+      draft.insert("read @missing.ts ")
+      draft.paste("a\nb\nc\nd\ne\nf")
+      const before = draft.snapshot()
+      await expect(
+        draft.submit(async (text) => {
+          await references(target, text)
+        }),
+      ).rejects.toThrow(t("noFile", { path: "missing.ts" }))
+      expect(draft.snapshot()).toEqual(before)
+    }
+    const refs = await references(target, 'See (@"my dir/").')
+    expect(refs[0]).toMatchObject({
+      mime: "application/x-directory",
+      filename: "my dir",
+      source: { path: folder, text: { value: '@"my dir/"' } },
+    })
+    const [part] = await uploadBufferAttachments(
+      target,
+      [{ filename: "clipboard.png", mime: "image/png", bytes }],
+      h.signal,
+    )
+    expect(part).toMatchObject({ type: "file", filename: "clipboard.png", mime: "image/png" })
+    const response = await fetch(new URL(part!.url, h.url), {
+      headers: { "x-opencorvus-directory": encodeURIComponent(directory) },
+    })
+    expect(response.status).toBe(200)
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes)
+  }
 }, 60000)

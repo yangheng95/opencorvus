@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import yargs from "yargs"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isJsonRun, runErrorObject } from "../../src/cli/run-error"
+import { t } from "../../src/cli/interactive/i18n"
 import { resolveRunAgent, RunCommand } from "../../src/cli/cmd/run"
 
 function parseRun(...args: string[]) {
@@ -52,6 +53,6 @@ test("explicit chat resolves its public ID outside a project Instance", async ()
   expect(await resolveRunAgent("coding")).toBe("coding")
   expect(await resolveRunAgent("work")).toBe("work")
   for (const id of ["unknown-agent", "control", "mission"]) {
-    await expect(resolveRunAgent(id)).rejects.toThrow('agent "' + id + '" is not selectable for a standalone session')
+    await expect(resolveRunAgent(id)).rejects.toThrow(t("invalidAgent", { id }))
   }
 })

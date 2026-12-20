@@ -30,6 +30,13 @@ export function capabilities(stream: Stream, policy: ColorPolicy = "auto", env: 
     color,
     depth,
     ...dimensions(stream),
+    keyboardProtocol:
+      interactive &&
+      Boolean(
+        env.WT_SESSION ||
+          env.KITTY_WINDOW_ID ||
+          /kitty|foot|ghostty|WezTerm|iTerm|Windows_Terminal/i.test([env.TERM, name].join(" ")),
+      ),
     synchronized: interactive && (modern || /kitty|foot|alacritty/.test(env.TERM ?? "")),
     hyperlinks: rich && (modern || Number(env.VTE_VERSION) >= 5000),
     progress: rich && Boolean(env.WT_SESSION || env.ConEmuANSI === "ON" || name === "WezTerm"),

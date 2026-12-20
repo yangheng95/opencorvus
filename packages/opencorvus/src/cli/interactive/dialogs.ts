@@ -121,7 +121,7 @@ const hotkeys = { allow_once: "o", allow_task: "t", allow_project: "p", deny: "d
 class Card {
   index = 0
   page = 0
-  input = new Composer()
+  input = new Composer(false)
   editing = false
   answers: string[][] = []
   selected = new Set<string>()

@@ -95,4 +95,17 @@
   - 独立复跑 6 组核心 CLI 与后端会话回归套件（`m4-reliability.test.ts`、`interactive-contracts.test.ts`、`run-transport.test.ts`、`startup.test.ts`、`prompt-cancellation-occurrence.test.ts`、`sota-session-fork.test.ts`）：**80 pass / 0 fail / 387 assertions**（Astra 并行验证全量 19 个 CLI 测试文件 + 6 组后端套共 233 pass / 0 fail，且 `m4-reliability.test.ts` 10/10 通过中文语言环境）。
   - 全仓门禁通过：`api:routes-check`（50 文件 / 14 流）、`docs:check`（465 操作 / 28 组）、`check:package-topology`（10 包）、`check:architecture-index`（21 文档）、`typecheck`、`check:module-topology -- --index`（零环零违例）；`check:dead-code` 对全部本波次文件 0 违例。
 
-> 后续波次（Wave M4-2 / M4-3 / M4-4）验收记录将依次追加于此。
+### Wave M4-2 实施方案与 Recall（2026-12-20）
+
+- 用户要求在 M4-1 之上完成 P1-01 E1–E7、P1-02A–E、P1-03A–D。交付双语键盘、文档编辑、粘贴与图片、引用与补全、失败恢复和并发历史。只改本波次，保留共享索引及锁文件，不提交或推送。使用从 HEAD 初始化的独立索引检查模块拓扑，协调者负责可见 Windows 伪控制台（ConPTY）复核。
+- 已读 AGENTS.md、本方案、首轮方案、控制架构、M4-1 实现和测试、生成客户端、文件搜索、附件上传与提示部件源码。基线为 `878461e4a` 和 `dd4c3f57d`。全仓检索显示参数拆分由配置、编辑器和 MCP（Model Context Protocol，模型上下文协议）共享，编辑器反向依赖命令实现；键盘解析由交互入口消费，Composer 同时服务对话框和主草稿，不能把占位符交给审批或提问。隔离索引核对目标文件与 HEAD 一致。
+- 输入流先拆裸 Esc 会中止活动轮次，旧粘贴只等闭合标记。先解析完整组合键，按块保护普通多行文本，按空闲计时恢复括号粘贴，能力探测统一。按字素和显示单元映射物理行与首选列，文档事务同时保存原文块、游标和附件。提交、历史与外部编辑使用原文，删除与恢复保持原子性。
+- 旧补全只看光标前缀，Enter 直接提交且目录固定。共享引用范围解析，替换完整区间，区分补全与执行，按服务器事件刷新目录，取消过期查询。核对 find.files 空查询默认只有目录，需同时请求文件；目录保留尾斜杠及本地目录媒体类型。图片与远程文件复用 attachment.create。保留 M4-1 回退预览和审批焦点契约。
+- 旧提交先清空、异步失败无恢复点。按输入消息和入队回执识别接受边界，保留后续输入。历史 JSON（JavaScript Object Notation，数据交换格式）沿用字符串数组，锁内重读、隔离损坏文件并原子发布，处理并发写和陈旧锁。范围限项目命令行本地历史与草稿，不改调度、任务、使命、会话持久化、后端接口或数据库。
+- 验收使用隔离运行目录，新增正向文档及协议契约，真实服务器验证目录与图片字节。运行两种语言的全部 CLI 测试、typecheck、check:package-topology、check:architecture-index、check:module-topology -- --index、check:dead-code 及文档检查。真实跨平台剪贴板、终端按键协议与可见布局需另记实测范围。
+- **主代理独立复核与实测数据（2026-12-20）**：
+  - 逐文件复核 `src/cli/argv.ts`、`src/cli/interactive/composer.ts`、`src/cli/terminal/input.ts`、`test/cli/m4-composer.test.ts` 等全部 25 个波次文件。
+  - 独立复跑 6 组 CLI 测试套件（`m4-composer.test.ts`、`interactive-contracts.test.ts`、`m4-reliability.test.ts`、`dispatch.test.ts`、`terminal-render.test.ts`、`run-error.test.ts`）：**85 pass / 0 fail / 342 assertions**（Astra 并行验证英/中双语全部 CLI 套件各 183/183 通过）。
+  - 全仓门禁通过：`typecheck`（0 错误）、`check:package-topology`、`check:architecture-index`、`api:routes-check`、`docs:check`、`check:module-topology -- --index`（1,440 模块 / 8,140 边 / 0 环）；`check:dead-code` 对全部本波次文件 0 违例。
+
+> 后续波次验收记录将依次追加于此。

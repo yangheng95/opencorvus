@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import path from "node:path"
+import { language } from "../../src/cli/interactive/i18n"
 import { commandHelp } from "../../src/cli/registry"
 import { FormatError } from "../../src/cli/error"
 import { ExitCode } from "../../src/cli/exit"
@@ -15,13 +16,11 @@ test("root command groups give each workflow a stable home", () => {
     .trim()
     .split("\n\n")
     .map((section) => section.split("\n"))
-  expect(groups.map(([name]) => name)).toEqual([
-    "Execution",
-    "Sessions",
-    "Configuration & Diagnostics",
-    "Server & Control Plane",
-    "Maintenance & Debug",
-  ])
+  expect(groups.map(([name]) => name)).toEqual(
+    language() === "zh-CN"
+      ? ["执行", "会话", "配置与诊断", "服务与控制", "维护与调试"]
+      : ["Execution", "Sessions", "Configuration & Diagnostics", "Server & Control Plane", "Maintenance & Debug"],
+  )
   expect(groups.map(([, ...rows]) => rows.map((row) => row.trim().split(" ")[0]))).toEqual([
     ["run", "review", "github", "pr"],
     ["resume", "fork", "session", "export", "import", "stats"],

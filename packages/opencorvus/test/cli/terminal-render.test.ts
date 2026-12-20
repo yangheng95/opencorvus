@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { ToolPart } from "@opencorvus-ai/sdk"
+import { localized, t } from "../../src/cli/interactive/i18n"
 import { capabilities } from "../../src/cli/terminal/capabilities"
 import { displayWidth, padCells, wrapCells, truncateCells, stripAnsi } from "../../src/cli/terminal/width"
 import { MarkdownStream, renderMarkdown } from "../../src/cli/terminal/markdown"
@@ -50,7 +51,8 @@ test("streaming Markdown measures tables, highlights fenced code and consumes un
 const patch = unifiedDiff("file", "a\n", "b\n")
 test("unified diffs report complete counts with bounded colored output", () => {
   expect(renderDiff(patch, { color: true })).toContain("\x1b[32m+b")
-  expect(renderDiff(patch, { limit: 2 })).toMatch(/^\+1 -1[\s\S]*more lines$/)
+  const rows = renderDiff(patch, { limit: 2 }).split("\n")
+  expect([rows[0], rows.at(-1)]).toEqual(["+1 -1", "… " + t("more", { count: 4 })])
 })
 
 function tool(tool: string, input: unknown, metadata: unknown = {}, status = "completed") {
@@ -76,23 +78,23 @@ test("tools present pending, live tail, final patch and failure evidence", () =>
 })
 
 test.each([
-  ["process", { action: "output", process_id: 7 }, "Process output 7"],
-  ["read", { files: ["a", "b"] }, "Read a, b"],
-  ["write", { filePath: "x", content: "line" }, "Write x · 1 lines"],
-  ["list", { path: "src" }, "List src"],
-  ["glob", { patterns: ["*.ts"] }, "Glob *.ts"],
-  ["search_code", { pattern: "xyz" }, "Search xyz"],
-  ["delegate_agent", { instruction: "check" }, "Delegate spawn check"],
-  ["run_script", { description: "generate" }, "Script generate"],
-  ["code_intel", { action: "hover", filePath: "a" }, "Code hover a"],
-  ["memory", { action: "get", fileId: "note" }, "Memory get note"],
-  ["capability_search", { queries: ["files"] }, "Capabilities files"],
-  ["question", { questions: [{ question: "Which?" }] }, "Ask Which?"],
+  ["process", { action: "output", process_id: 7 }, localized("Process") + " output 7"],
+  ["read", { files: ["a", "b"] }, localized("Read") + " a, b"],
+  ["write", { filePath: "x", content: "line" }, localized("Write") + " x · " + t("lines", { count: 1 })],
+  ["list", { path: "src" }, localized("List") + " src"],
+  ["glob", { patterns: ["*.ts"] }, localized("Glob") + " *.ts"],
+  ["search_code", { pattern: "xyz" }, localized("Search") + " xyz"],
+  ["delegate_agent", { instruction: "check" }, localized("Delegate") + " spawn check"],
+  ["run_script", { description: "generate" }, localized("Script") + " generate"],
+  ["code_intel", { action: "hover", filePath: "a" }, localized("Code") + " hover a"],
+  ["memory", { action: "get", fileId: "note" }, localized("Memory") + " get note"],
+  ["capability_search", { queries: ["files"] }, localized("Capabilities") + " files"],
+  ["question", { questions: [{ question: "Which?" }] }, localized("Ask") + " Which?"],
   ["todo", { todos: [{ content: "check", status: "completed" }] }, "[x] check"],
-  ["skill", { name: "math" }, "Skill math"],
-  ["webfetch", { url: "https://example.org" }, "Fetch https://example.org"],
-  ["websearch", { query: "web" }, "Web web"],
-  ["external_code_search", { query: "src" }, "External code src"],
+  ["skill", { name: "math" }, localized("Skill") + " math"],
+  ["webfetch", { url: "https://example.org" }, localized("Fetch") + " https://example.org"],
+  ["websearch", { query: "web" }, localized("Web") + " web"],
+  ["external_code_search", { query: "src" }, localized("External code") + " src"],
   ["mcp__repo__search", { query: "q" }, "MCP mcp__repo__search q"],
   ["browser_open", { url: "site" }, "browser open site"],
   ["computer_press", { key: "Enter" }, "computer press Enter"],

@@ -21,7 +21,26 @@ const keys = {
   "\x05": "end",
   "\x15": "killStart",
   "\x0b": "killEnd",
-  "\x17": "killWord",
+  "\x1bb": "wordLeft",
+  "\x1bB": "wordLeft",
+  "\x1bf": "wordRight",
+  "\x1bF": "wordRight",
+  "\x17": "killWordLeft",
+  "\x1b\x7f": "killWordLeft",
+  "\x1b\b": "killWordLeft",
+  "\x1bd": "killWordRight",
+  "\x1bD": "killWordRight",
+  "\x1b[3;5~": "killWordRight",
+  "\x1b[3;3~": "killWordRight",
+  "\x1a": "undo",
+  "\x1f": "undo",
+  "\x1b[122;6u": "redo",
+  "\x1bZ": "redo",
+  "\x19": "yank",
+  "\x10": "historyPrev",
+  "\x0e": "historyNext",
+  "\x16": "pasteImage",
+  "\x14": "toggleTodos",
   "\x7f": "backspace",
   "\b": "backspace",
   "\x1b[3~": "delete",
@@ -49,9 +68,14 @@ export const normalize = (text: string) => text.replace(/\r\n?/g, "\n")
 
 function decode(sequence: string) {
   sequence = sequence.replace(/^\x1bO/, "\x1b[")
-  // Extended keyboard reports can encode ordinary control chords as CSI u.
-  const chord = /^\x1b\[(\d+);5u$/.exec(sequence)
-  if (chord) sequence = String.fromCharCode(Number(chord[1]) & 31)
+  const arrow = /^\x1b\[(?:1;)?[35]([CD])$/.exec(sequence)
+  if (arrow) return arrow[1] === "D" ? "wordLeft" : "wordRight"
+  const chord = /^\x1b\[(\d+);([35])u$/.exec(sequence)
+  if (chord) {
+    const code = Number(chord[1])
+    if (chord[2] === "3") sequence = "\x1b" + String.fromCodePoint(Math.min(code, 0x10ffff))
+    else if ((code >= 64 && code <= 95) || (code >= 97 && code <= 122)) sequence = String.fromCharCode(code & 31)
+  }
   return keys[sequence as keyof typeof keys]
 }
 
@@ -63,12 +87,24 @@ export class Input {
   constructor(
     private emit: (key: Key) => void,
     private delay = 45,
+    private pasteTimeout = 2000,
   ) {}
 
   feed(data: Uint8Array | string) {
     clearTimeout(this.timeout)
-    this.buffer += typeof data === "string" ? data : this.decoder.decode(data, { stream: true })
-    while (this.buffer) {
+    const chunk = typeof data === "string" ? data : this.decoder.decode(data, { stream: true })
+    if (
+      this.paste === undefined &&
+      !this.buffer &&
+      /[\r\n]/.test(chunk) &&
+      /[^\x00-\x1f\x7f]/.test(chunk) &&
+      !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(chunk)
+    ) {
+      this.emit({ name: "paste", text: normalize(chunk) })
+      return
+    }
+    this.buffer += chunk
+    while (this.buffer || this.paste !== undefined) {
       if (this.paste !== undefined) {
         const index = this.buffer.indexOf(end)
         if (index < 0) {
@@ -76,12 +112,10 @@ export class Input {
           const split = Math.max(0, this.buffer.length - end.length + 1)
           this.paste += this.buffer.slice(0, split)
           this.buffer = this.buffer.slice(split)
+          this.timeout = setTimeout(() => this.finishPaste(this.buffer.length, 0), this.pasteTimeout)
           return
         }
-        const text = normalize(this.paste + this.buffer.slice(0, index))
-        this.paste = undefined
-        this.buffer = this.buffer.slice(index + end.length)
-        this.emit({ name: "paste", text })
+        this.finishPaste(index, end.length)
         continue
       }
       const text = /^[^\x00-\x1f\x7f]+/.exec(this.buffer)?.[0]
@@ -100,7 +134,7 @@ export class Input {
           }, this.delay)
           return
         }
-        sequence = /^\x1b(?:[\[O][0-?]*[ -/]*[@-~]|[\r\n])/.exec(this.buffer)?.[0] ?? sequence
+        sequence = /^\x1b(?:[\[O][0-?]*[ -/]*[@-~]|[bBfFdDZ\x7f\b\r\n])/.exec(this.buffer)?.[0] ?? sequence
       }
       this.buffer = this.buffer.slice(sequence.length)
       if (sequence === begin) this.paste = ""
@@ -109,6 +143,13 @@ export class Input {
         if (name) this.emit({ name })
       }
     }
+  }
+
+  private finishPaste(index: number, delimiter: number) {
+    const text = normalize(this.paste + this.buffer.slice(0, index))
+    this.paste = undefined
+    this.buffer = this.buffer.slice(index + delimiter)
+    this.emit({ name: "paste", text })
   }
 
   close() {

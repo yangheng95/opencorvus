@@ -53,8 +53,8 @@ export const ConfigCommand = cmd({
             const { mkdir } = await import("node:fs/promises")
             const { dirname } = await import("node:path")
             const { spawn } = await import("node:child_process")
-            const { splitMcpCommand } = await import("./mcp")
-            const [exe, ...params] = splitMcpCommand(editor)
+            const { splitCommandArgs } = await import("../argv")
+            const [exe, ...params] = splitCommandArgs(editor)
             await mkdir(dirname(file), { recursive: true })
             await new Promise<void>((done, fail) => {
               const child = spawn(exe!, [...params, file], { stdio: "inherit" })

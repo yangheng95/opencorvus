@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { t } from "../../src/cli/interactive/i18n"
 import path from "node:path"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 
@@ -216,7 +217,7 @@ for (const scenario of [
         if (scenario === "session-stall") expect(errors[0].error.name).toBe("TimeoutError")
         else if (scenario === "permission-stall" || scenario === "attach-stall" || scenario === "reply-stall")
           expect(errors[0].error.name).toBe("event_stream_stalled")
-        else expect(errors[0].error.data.message).toBe("Event stream ended before the run settled")
+        else expect(errors[0].error.data.message).toBe(t("streamClosed"))
       } else if (attaching) {
         expect(exit, JSON.stringify({ order, events, stderr })).toBe(0)
         expect(order).toEqual(scenario === "attach-approved"

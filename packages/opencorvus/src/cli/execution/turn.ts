@@ -19,6 +19,7 @@ export async function turn(
   emit: (event: RunEvent) => void,
   signal: AbortSignal,
   present?: ((request: Pending) => void) | Pick<ReturnType<typeof interactions>, "waiting">,
+  accepted?: () => void,
 ) {
   const { sessionID, messageID } = input
   const events = new AbortController()
@@ -33,6 +34,11 @@ export async function turn(
   let last = Date.now()
   let submitted = false
   let active = false
+  function markAccepted() {
+    if (active) return
+    active = true
+    accepted?.()
+  }
   let connected = false
   let settled = false
   let lifecycleError: Error | undefined
@@ -104,10 +110,11 @@ export async function turn(
         if (
           event.type === "message.updated" &&
           (event.properties.info.id === messageID || output.owns(event.properties.info.id))
-        )
-          active = true
+        ) {
+          markAccepted()
+        }
         if (event.type === "agent.execution.lifecycle" && event.properties.inputMessageID === messageID) {
-          active = true
+          markAccepted()
           const status = event.properties.status
           if (status.type === "terminal" || status.type === "idle") {
             if (status.type === "terminal" && (status.reason === "error" || status.reason === "aborted")) {
@@ -138,9 +145,10 @@ export async function turn(
     request.signal.throwIfAborted()
     submitted = true
     const reply = await submit(sdk, input, request.signal)
+    const correlated = reply.info.parentID === messageID || reply.info.acceptedInputMessageIDs?.includes(messageID)
+    if (correlated) markAccepted()
     if (reply.info.error) throw reply.info.error
-    if (reply.info.parentID !== messageID && !reply.info.acceptedInputMessageIDs?.includes(messageID))
-      throw new Error(t("wrongReply"))
+    if (!correlated) throw new Error(t("wrongReply"))
     // A reconnect can miss the terminal event entirely. The HTTP response
     // above is already correlated with this input and includes its final parts.
     if (present) events.abort()
