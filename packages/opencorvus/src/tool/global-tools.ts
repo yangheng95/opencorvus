@@ -34,7 +34,7 @@ export function builtInToolProviderState(
 
 let builtInGlobalToolLoad: Promise<readonly Tool.Info[]> | undefined
 
-async function loadBuiltInGlobalTools(): Promise<readonly Tool.Info[]> {
+async function loadBuiltInGlobalTools(RunScriptTool: Tool.Info): Promise<readonly Tool.Info[]> {
   const { ContinuousGoalTools } = await import("./continuous-goal")
   const controlPlaneToolLoaders = requireControlPlaneToolLoaders()
   const [
@@ -43,7 +43,6 @@ async function loadBuiltInGlobalTools(): Promise<readonly Tool.Info[]> {
     { BashTool },
     { ProcessTool },
     { CodeIntelTool },
-    { RunScriptTool },
     { BrowserPreviewTool },
     { BrowserPreviewCaptureTool },
     { BrowserPreviewCaptureInteractionStateTool },
@@ -77,7 +76,6 @@ async function loadBuiltInGlobalTools(): Promise<readonly Tool.Info[]> {
     import("./bash"),
     import("./process"),
     import("./code-intel"),
-    import("./run-script"),
     import("./browser-preview"),
     import("./browser-preview-capture"),
     import("./browser-preview-capture-interaction-state"),
@@ -166,7 +164,7 @@ async function loadBuiltInGlobalTools(): Promise<readonly Tool.Info[]> {
   ])
 }
 
-export async function builtInGlobalTools(): Promise<readonly Tool.Info[]> {
-  builtInGlobalToolLoad ??= loadBuiltInGlobalTools()
+export async function builtInGlobalTools(script: Tool.Info): Promise<readonly Tool.Info[]> {
+  builtInGlobalToolLoad ??= loadBuiltInGlobalTools(script)
   return builtInGlobalToolLoad
 }

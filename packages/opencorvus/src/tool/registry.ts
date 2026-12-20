@@ -1,3 +1,4 @@
+import { createRunScriptTool } from "./run-script-execution"
 import { Tool } from "./tool"
 import { Config } from "../config/config"
 import { Plugin } from "../plugin"
@@ -10,7 +11,7 @@ export namespace ToolRegistry {
   const log = Log.create({ service: "tool.registry" })
 
   export async function all(): Promise<readonly Tool.Info[]> {
-    const builtins = await builtInGlobalTools()
+    const builtins = await builtInGlobalTools(RunScriptTool)
     const dynamicTools = await Plugin.extensionTools<Tool.Info>()
     if (dynamicTools.length === 0) return builtins
     const seenBuiltin = new Set(builtins.map((item) => item.id))
@@ -110,3 +111,5 @@ export namespace ToolRegistry {
     })
   }
 }
+
+export const RunScriptTool = createRunScriptTool(ToolRegistry)

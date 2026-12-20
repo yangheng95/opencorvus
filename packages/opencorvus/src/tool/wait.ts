@@ -7,7 +7,6 @@ import { WaitToolDescription, WaitToolParameters } from "./wait-contract"
 import { completedWaitToolResult, sessionWaitPrompt } from "./wait-result"
 import { scheduledToolOccurrenceFromContext } from "@/scheduler/tool-occurrence"
 import { createTaskWait, type TaskWaitToolOccurrence } from "@/engine/task-wait"
-export { WAIT_MAX_MS, WAIT_MIN_MS, WaitToolDescription, WaitToolParameters } from "./wait-contract"
 
 const log = Log.create({ service: "wait-tool" })
 

@@ -11,7 +11,7 @@ import {
 } from "./automation.sql"
 import { Recurrence } from "./recurrence"
 import { deterministicAutomationID } from "./automation-identity"
-import { assertSchedulerMissionReservationInTransaction } from "./mission-reservation"
+import { schedulerMissionReservationReader } from "./mission-reservation"
 
 export function latestAutomationDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
   const row = db
@@ -129,29 +129,29 @@ function memberProgress(run: RunProgress, attempt: AttemptProgress | undefined):
   return run
 }
 
-export function projectAutomationRunInTransaction(
-  db: Database.TxOrDb,
-  row: typeof AutomationRunTable.$inferSelect,
-): AutomationRunRow {
-  const fire = db
-    .select({
-      scheduled_due_at: AutomationFireTable.scheduled_due_at,
-      started_at: AutomationFireAttemptTable.time_created,
-      outcome: AutomationFireAttemptReceiptTable.outcome,
-      time_created: AutomationFireAttemptReceiptTable.time_created,
-      error: AutomationFireAttemptReceiptTable.error,
-      retry_at: AutomationFireAttemptReceiptTable.retry_at,
-    })
+type FireFact = typeof AutomationFireTable.$inferSelect
+type RunFact = typeof AutomationRunTable.$inferSelect
+
+export function projectAutomationRunInTransaction(db: Database.TxOrDb, row: RunFact): AutomationRunRow {
+  return projectAutomationRunsInTransaction(db, [row])[0]!
+}
+
+export function projectAutomationRunsInTransaction(db: Database.TxOrDb, rows: RunFact[]) {
+  if (!rows.length) return []
+  const fires = db
+    .select()
     .from(AutomationFireTable)
-    .leftJoin(AutomationFireAttemptTable, eq(AutomationFireAttemptTable.fire_id, AutomationFireTable.id))
-    .leftJoin(AutomationFireAttemptReceiptTable, eq(AutomationFireAttemptReceiptTable.attempt_id, AutomationFireAttemptTable.id))
-    .where(eq(AutomationFireTable.id, row.fire_id))
-    .orderBy(desc(AutomationFireAttemptTable.ordinal))
-    .limit(1)
-    .get()
-  if (!fire) throw new Error(`Automation run ${row.id} references missing logical fire ${row.fire_id}`)
-  const definition = db
+    .where(inArray(AutomationFireTable.id, [...new Set(rows.map((row) => row.fire_id))]))
+    .all()
+  return automationOccurrenceFacts(db, fires, rows).runs
+}
+
+function automationOccurrenceFacts(db: Database.TxOrDb, fires: FireFact[], rows: RunFact[]) {
+  const fireIDs = fires.map((fire) => fire.id)
+  const byID = new Map(fires.map((fire) => [fire.id, fire]))
+  const definitions = db
     .select({
+      id: AutomationTable.id,
       definitionID: AutomationTable.definition_id,
       kind: AutomationTable.kind,
       scope: AutomationTable.scope,
@@ -159,51 +159,108 @@ export function projectAutomationRunInTransaction(
       sessionID: AutomationTable.session_id,
     })
     .from(AutomationTable)
-    .where(eq(AutomationTable.id, row.automation_revision_id))
-    .get()
-  if (!definition)
-    throw new Error(`Automation run ${row.id} references missing definition revision ${row.automation_revision_id}`)
-  const receipt = db
+    .where(inArray(AutomationTable.id, [...new Set(fires.map((fire) => fire.automation_revision_id))]))
+    .all()
+  const revisions = new Map(definitions.map((row) => [row.id, row]))
+  const leases = currentAutomationLeaseFrontiersInTransaction(db, [
+    ...new Set(definitions.map((row) => row.definitionID)),
+  ])
+  const attempts = db
     .select()
-    .from(AutomationRunReceiptTable)
-    .where(eq(AutomationRunReceiptTable.run_id, row.id))
-    .orderBy(desc(AutomationRunReceiptTable.time_created), desc(AutomationRunReceiptTable.id))
-    .limit(1)
-    .get()
-  const lease = currentControlLeaseInTransaction(db, "automation", definition.definitionID)
-  const targetScope = definition.scope ?? (definition.sessionID ? "session" : "project")
-  const projectID = row.target_project_id ?? definition.projectID
-  const sessionID =
-    definition.sessionID ??
-    (definition.kind === "recurring" && targetScope !== "session" ? deterministicAutomationID("ses", row.id) : null)
-  if (definition.sessionID) {
-    const reservation = assertSchedulerMissionReservationInTransaction(db, definition.sessionID, row)
-    if (
-      reservation.kind === "mission_closed" &&
-      (receipt?.outcome !== "disposition" ||
-        receipt.disposition !== "mission_closed" ||
-        receipt.closure_event_id !== reservation.closureEventID)
-    ) {
-      throw new Error(`Automation run ${row.id} terminal Mission reservation has no exact atomic receipt`)
+    .from(AutomationFireAttemptTable)
+    .where(inArray(AutomationFireAttemptTable.fire_id, fireIDs))
+    .orderBy(asc(AutomationFireAttemptTable.ordinal), asc(AutomationFireAttemptTable.id))
+    .all()
+  const byFire = Map.groupBy(attempts, (attempt) => attempt.fire_id)
+  const receiptByAttempt = new Map(
+    db
+      .select()
+      .from(AutomationFireAttemptReceiptTable)
+      .where(
+        inArray(
+          AutomationFireAttemptReceiptTable.attempt_id,
+          attempts.map((a) => a.id),
+        ),
+      )
+      .all()
+      .map((r) => [r.attempt_id, r]),
+  )
+  const receiptByRun = new Map(
+    db
+      .select()
+      .from(AutomationRunReceiptTable)
+      .where(
+        and(
+          inArray(
+            AutomationRunReceiptTable.run_id,
+            rows.map((row) => row.id),
+          ),
+          sql`${AutomationRunReceiptTable.id} = (select latest.id from automation_run_receipt as latest
+         where latest.run_id = ${AutomationRunReceiptTable.run_id} order by latest.time_created desc, latest.id desc limit 1)`,
+        ),
+      )
+      .all()
+      .map((r) => [r.run_id, r]),
+  )
+  const reservationFor = schedulerMissionReservationReader(
+    db,
+    definitions.flatMap((d) => (d.sessionID ? [d.sessionID] : [])),
+    rows,
+  )
+  const runs = rows.map((row): AutomationRunRow => {
+    const definition = revisions.get(row.automation_revision_id)
+    const fire = byID.get(row.fire_id)
+    if (!definition || !fire || fire.automation_revision_id !== definition.id)
+      throw new Error(`Automation run ${row.id} has inconsistent occurrence facts`)
+    const lease = leases.get(definition.definitionID)
+    const receipt = receiptByRun.get(row.id)
+    const attempt = byFire.get(fire.id)?.at(-1)
+    const fact = attempt && receiptByAttempt.get(attempt.id)
+    const progress = attempt && {
+      started_at: attempt.time_created,
+      outcome: fact?.outcome ?? null,
+      time_created: fact?.time_created ?? null,
+      error: fact?.error ?? null,
+      retry_at: fact?.retry_at ?? null,
     }
-  }
-  return {
-    ...row,
-    scheduled_due_at: fire.scheduled_due_at,
-    automation_id: definition.definitionID,
-    target_scope: targetScope,
-    project_id: projectID,
-    session_id: sessionID,
-    owner: lease?.owner_occurrence_id ?? null,
-    disposition: receipt?.disposition ?? null,
-    closure_event_id: receipt?.closure_event_id ?? null,
-    ...memberProgress({
-      outcome: receipt?.outcome ?? "running",
-      completed_at: receipt?.time_created ?? null,
-      error: receipt?.error ?? null,
-      retry_at: receipt?.retry_at ?? null,
-    }, fire),
-  }
+    const targetScope = definition.scope ?? (definition.sessionID ? "session" : "project")
+    const projectID = row.target_project_id ?? definition.projectID
+    const sessionID =
+      definition.sessionID ??
+      (definition.kind === "recurring" && targetScope !== "session" ? deterministicAutomationID("ses", row.id) : null)
+    if (definition.sessionID) {
+      const reservation = reservationFor(definition.sessionID, row)
+      if (
+        reservation.kind === "mission_closed" &&
+        (receipt?.outcome !== "disposition" ||
+          receipt.disposition !== "mission_closed" ||
+          receipt.closure_event_id !== reservation.closureEventID)
+      ) {
+        throw new Error(`Automation run ${row.id} terminal Mission reservation has no exact atomic receipt`)
+      }
+    }
+    return {
+      ...row,
+      scheduled_due_at: fire.scheduled_due_at,
+      automation_id: definition.definitionID,
+      target_scope: targetScope,
+      project_id: projectID,
+      session_id: sessionID,
+      owner: lease?.owner_occurrence_id ?? null,
+      disposition: receipt?.disposition ?? null,
+      closure_event_id: receipt?.closure_event_id ?? null,
+      ...memberProgress(
+        {
+          outcome: receipt?.outcome ?? "running",
+          completed_at: receipt?.time_created ?? null,
+          error: receipt?.error ?? null,
+          retry_at: receipt?.retry_at ?? null,
+        },
+        progress,
+      ),
+    }
+  })
+  return { revisions, byFire, receiptByAttempt, runs }
 }
 
 export type AutomationFireProjection = {
@@ -344,79 +401,74 @@ export function projectAutomationFireInTransaction(
   db: Database.TxOrDb,
   fire: typeof AutomationFireTable.$inferSelect,
 ): AutomationFireProjection {
-  const definition = db
-    .select({ definitionID: AutomationTable.definition_id })
-    .from(AutomationTable)
-    .where(eq(AutomationTable.id, fire.automation_revision_id))
-    .get()
-  if (!definition)
-    throw new Error(`Automation fire ${fire.id} references missing revision ${fire.automation_revision_id}`)
-  const runs = db
+  return projectAutomationFiresInTransaction(db, [fire])[0]!
+}
+
+export function projectAutomationFiresInTransaction(
+  db: Database.TxOrDb,
+  fires: FireFact[],
+): AutomationFireProjection[] {
+  if (!fires.length) return []
+  const rows = db
     .select()
     .from(AutomationRunTable)
-    .where(eq(AutomationRunTable.fire_id, fire.id))
+    .where(
+      inArray(
+        AutomationRunTable.fire_id,
+        fires.map((fire) => fire.id),
+      ),
+    )
     .orderBy(asc(AutomationRunTable.started_at), asc(AutomationRunTable.id))
     .all()
-    .map((run) => projectAutomationRunInTransaction(db, run))
-  const attempts = db
-    .select()
-    .from(AutomationFireAttemptTable)
-    .where(eq(AutomationFireAttemptTable.fire_id, fire.id))
-    .orderBy(asc(AutomationFireAttemptTable.ordinal), asc(AutomationFireAttemptTable.id))
-    .all()
-  const attemptReceipts =
-    attempts.length === 0
-      ? []
-      : db
-          .select()
-          .from(AutomationFireAttemptReceiptTable)
-          .where(
-            inArray(
-              AutomationFireAttemptReceiptTable.attempt_id,
-              attempts.map((attempt) => attempt.id),
-            ),
-          )
-          .all()
-  const receiptByAttempt = new Map(attemptReceipts.map((receipt) => [receipt.attempt_id, receipt]))
-  const reduced = reduceAutomationFireState({
-    runs: runs.map((run) => ({
-      id: run.id,
-      startedAt: run.started_at,
-      outcome: run.outcome,
-      completedAt: run.completed_at,
-      error: run.error,
-      retryAt: run.retry_at,
-    })),
-    attempts: {
-      count: attempts.length,
-      firstStartedAt: attempts.length > 0 ? Math.min(...attempts.map((attempt) => attempt.time_created)) : null,
-      failureCount: attempts.filter((attempt) => {
-        const receipt = receiptByAttempt.get(attempt.id)
-        return receipt?.outcome === "retry_wait" || receipt?.outcome === "failed"
-      }).length,
-      latest: (() => {
-        const latest = attempts.at(-1)
-        if (!latest) return null
-        const receipt = receiptByAttempt.get(latest.id)
-        return {
-          outcome: receipt?.outcome ?? null,
-          retryAt: receipt?.retry_at ?? null,
-          error: receipt?.error ?? null,
-          completedAt: receipt?.time_created ?? null,
-        }
-      })(),
-    },
+  const facts = automationOccurrenceFacts(db, fires, rows)
+  const grouped = Map.groupBy(facts.runs, (row) => row.fire_id)
+  return fires.map((fire) => {
+    const definition = facts.revisions.get(fire.automation_revision_id)
+    if (!definition)
+      throw new Error(`Automation fire ${fire.id} references missing revision ${fire.automation_revision_id}`)
+    const runs = grouped.get(fire.id) ?? []
+    const attempts = facts.byFire.get(fire.id) ?? []
+    const receiptByAttempt = facts.receiptByAttempt
+    const reduced = reduceAutomationFireState({
+      runs: runs.map((run) => ({
+        id: run.id,
+        startedAt: run.started_at,
+        outcome: run.outcome,
+        completedAt: run.completed_at,
+        error: run.error,
+        retryAt: run.retry_at,
+      })),
+      attempts: {
+        count: attempts.length,
+        firstStartedAt: attempts.length > 0 ? Math.min(...attempts.map((attempt) => attempt.time_created)) : null,
+        failureCount: attempts.filter((attempt) => {
+          const receipt = receiptByAttempt.get(attempt.id)
+          return receipt?.outcome === "retry_wait" || receipt?.outcome === "failed"
+        }).length,
+        latest: (() => {
+          const latest = attempts.at(-1)
+          if (!latest) return null
+          const receipt = receiptByAttempt.get(latest.id)
+          return {
+            outcome: receipt?.outcome ?? null,
+            retryAt: receipt?.retry_at ?? null,
+            error: receipt?.error ?? null,
+            completedAt: receipt?.time_created ?? null,
+          }
+        })(),
+      },
+    })
+    return {
+      id: fire.id,
+      automationRevisionID: fire.automation_revision_id,
+      automationID: definition.definitionID,
+      origin: fire.origin,
+      scheduledDueAt: fire.scheduled_due_at,
+      createdAt: fire.time_created,
+      ...reduced,
+      runs,
+    }
   })
-  return {
-    id: fire.id,
-    automationRevisionID: fire.automation_revision_id,
-    automationID: definition.definitionID,
-    origin: fire.origin,
-    scheduledDueAt: fire.scheduled_due_at,
-    createdAt: fire.time_created,
-    ...reduced,
-    runs,
-  }
 }
 
 export type AutomationRow = typeof AutomationTable.$inferSelect & {
@@ -551,8 +603,7 @@ export function projectAutomationInTransaction(
             asc(AutomationFireTable.id),
           )
           .all()
-  const fires = fireRows
-    .map((fire) => projectAutomationFireInTransaction(db, fire))
+  const fires = projectAutomationFiresInTransaction(db, fireRows)
     .sort(
       (left, right) =>
         left.scheduledDueAt - right.scheduledDueAt ||

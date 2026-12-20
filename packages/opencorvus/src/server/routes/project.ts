@@ -292,7 +292,7 @@ export const ProjectRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        return c.json(await Worktree.listProjectWorktrees(Instance.project.id))
+        return c.json(await Worktree.listProjectWorktrees())
       },
     )
     .get(

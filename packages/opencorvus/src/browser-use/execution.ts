@@ -31,9 +31,14 @@ export async function releaseOwnedBrowserResources(session: {
   ownsBrowser: boolean
   context: { close(): Promise<void> }
   browser: { close(): Promise<void> }
+  disposeTransport?: () => Promise<void>
 }) {
-  if (session.ownsContext) await session.context.close().catch(() => {})
-  if (session.ownsBrowser) await session.browser.close().catch(() => {})
+  try {
+    if (session.ownsContext) await session.context.close()
+  } finally {
+    if (session.disposeTransport) await session.disposeTransport()
+    else if (session.ownsBrowser) await session.browser.close()
+  }
 }
 
 // Capturing the viewport can advance a render frame. Read actionable data

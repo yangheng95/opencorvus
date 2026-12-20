@@ -2,7 +2,6 @@ import { currentControlLeaseInTransaction, currentControlLeasesInTransaction } f
 import { EngineControlActivationLeaseTable } from "@/engine/engine.sql"
 import { Database, and, asc, desc, eq, gt, inArray, sql } from "@/storage/db"
 import {
-  EventJobDefinitionTombstoneTable,
   EventJobFireReceiptTable,
   EventJobFireTable,
   EventJobTable,

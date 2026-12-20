@@ -35,7 +35,7 @@ import {
   evaluateWindowPolicy,
   wrapUntrustedDesktopContent,
 } from "./safety"
-import { NativeCuaComputerBackend, type ComputerBackend, type RawWindowRecord, type RawWindowState } from "./backend"
+import { NativeCuaComputerBackend, NativeSessionCleanupError, type ComputerBackend, type RawWindowRecord, type RawWindowState } from "./backend"
 
 export interface ComputerOwnershipStatus {
   sessionId: string
@@ -170,10 +170,19 @@ async function persistScreenshot(base64: string, signal: AbortSignal) {
 
 // The conversation owns its only published session and the native operations
 // that must settle before that owner or its project can be released.
+function destroyedSession(sessionId: string): ComputerToolResult {
+  return {
+    title: "Computer session destroyed",
+    output: JSON.stringify({ session_id: sessionId, destroyed: true }, null, 2),
+    metadata: { computer: { sessionId: sessionId, destroyed: true } },
+  }
+}
+
 interface ComputerOwner {
   controller: AbortController
   operations: Map<Promise<unknown>, string | undefined>
   session?: ComputerSessionEntry
+  cleanupID?: string
   closing?: Promise<void>
 }
 
@@ -206,18 +215,26 @@ export class ComputerUseService {
       return await operation
     } finally {
       owner.operations.delete(operation)
-      if (!owner.session && !owner.closing && !owner.operations.size) this.owners.delete(ownerID)
+      if (!owner.session && !owner.cleanupID && !owner.closing && !owner.operations.size) this.owners.delete(ownerID)
     }
   }
 
+  private async finishCleanup(owner: ComputerOwner) {
+    const id = owner.cleanupID
+    if (!id) return
+    await this.backend.endSession(id)
+    owner.cleanupID = undefined
+  }
+
   private async end(owner: ComputerOwner, entry: ComputerSessionEntry, reason: string): Promise<void> {
+    owner.cleanupID = entry.sessionId
     owner.session = undefined
     this.revoke(entry, reason)
     // The native driver cannot retract a dispatched call. Let it finish before
     // releasing its session, independently of operations on other desktops.
     const running = [...owner.operations].filter(([, target]) => target === entry.sessionId)
     await Promise.allSettled(running.map(([job]) => job))
-    await this.backend.endSession(entry.sessionId)
+    await this.finishCleanup(owner)
   }
 
   private assertEnabled(config: ComputerUseConfig): void {
@@ -340,6 +357,11 @@ export class ComputerUseService {
           }
         }
 
+        if (owner.cleanupID && (params.action === "attach" || (params.action === "destroy" && (!sessionID || owner.cleanupID === sessionID)))) {
+          const sessionId = owner.cleanupID
+          await this.finishCleanup(owner)
+          if (params.action === "destroy") return destroyedSession(sessionId)
+        }
         if (params.action === "attach") {
           let entry = owner.session
           if (!entry) {
@@ -349,9 +371,13 @@ export class ComputerUseService {
               sessionId,
               captureScope,
               agentCursor: params.agent_cursor ?? config.agent_cursor,
+            }).catch(error => {
+              if (error instanceof NativeSessionCleanupError) owner.cleanupID = error.sessionId
+              throw error
             })
             if (signal.aborted) {
-              await this.backend.endSession(sessionId)
+              owner.cleanupID = sessionId
+              await this.finishCleanup(owner)
               signal.throwIfAborted()
             }
             entry = {
@@ -428,11 +454,7 @@ export class ComputerUseService {
         }
 
         await this.end(owner, entry, "Computer session destroyed.")
-        return {
-          title: "Computer session destroyed",
-          output: JSON.stringify({ session_id: entry.sessionId, destroyed: true }, null, 2),
-          metadata: { computer: { sessionId: entry.sessionId, destroyed: true } },
-        }
+        return destroyedSession(entry.sessionId)
       }, undefined, signal),
     )
   }
@@ -1008,25 +1030,27 @@ export class ComputerUseService {
     if (owner.closing) return owner.closing
     const reason = "Computer conversation disposed."
     const entry = owner.session
+    if (entry) owner.cleanupID = entry.sessionId
     owner.session = undefined
     owner.controller.abort(new ComputerUseError("COMPUTER_RUN_REVOKED", reason))
     if (entry) this.revoke(entry, reason)
     owner.closing = Promise.allSettled(owner.operations.keys()).then(async () => {
-      if (entry) await this.backend.endSession(entry.sessionId)
-    }).finally(() => this.owners.delete(ownerSessionID))
+      await this.finishCleanup(owner)
+      this.owners.delete(ownerSessionID)
+    }).finally(() => { owner.closing = undefined })
     return owner.closing
   }
 
   disposeAll(): Promise<void> {
-    this.shutdown ??= this.releaseDriver()
+    this.shutdown ??= this.releaseDriver().catch(error => { this.shutdown = undefined; throw error })
     return this.shutdown
   }
 
   private async releaseDriver(): Promise<void> {
     const results = await Promise.allSettled([...this.owners.keys()].map((owner) => this.disposeConversation(owner)))
-    await this.backend.dispose()
     const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason)
     if (errors.length) throw new AggregateError(errors, "Failed to end computer sessions")
+    await this.backend.dispose()
   }
 }
 

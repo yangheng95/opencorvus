@@ -2,8 +2,6 @@ import { check, foreignKey, sqliteTable, text, integer, index, primaryKey, uniqu
 import { sql } from "drizzle-orm"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { EngineControlActivationLeaseGrantTable, EngineControlActivationLeaseTable } from "@/engine/engine.sql"
-import { ProjectTable } from "../project/project.sql"
-import { SessionTable } from "../session/session.sql"
 
 export const AutomationTable = sqliteTable(
   "automation",

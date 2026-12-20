@@ -220,7 +220,10 @@ export class BrowserUseService {
         result = await this.host.request(ownerKey, "session", {
           ...params, browser_tab_id: browserTabId, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
           _cdpEndpoint: ticket?.endpoint ?? config.cdp_endpoint, _cdpHeaders: ticket?.headers,
-        }, signal)
+        }, signal, undefined, async (late) => {
+          if (typeof late.session_id !== "string" || this.host.getOwnership(late.session_id)) return
+          await this.host.request(ownerKey, "session", { action: "close", session_id: late.session_id })
+        })
       } finally {
         ticket?.revoke()
       }
@@ -282,7 +285,25 @@ export class BrowserUseService {
       }
     }
 
-    let result = await this.host.request(ownerKey, "session", params, signal)
+    const lifecycle = ["close", "new_tab", "attach_tab", "select"].includes(params.action)
+    let result = await this.host.request(
+      ownerKey,
+      "session",
+      params,
+      signal,
+      undefined,
+      lifecycle
+        ? async (late) => {
+            const id = params.session_id
+            if (!id || late.session_id !== id || this.host.getOwnership(id)?.ownerSessionID !== ownerSessionID) return
+            if (late.closed === true) return this.host.unregisterSessionOwnership(id)
+            this.host.updateSessionMetadata(id, {
+              url: typeof late.url === "string" ? late.url : undefined,
+              title: typeof late.title === "string" ? late.title : undefined,
+            })
+          }
+        : undefined,
+    )
 
     if (params.action === "status" && params.session_id) {
       // Title reads can cross a takeover or a return. Pair the tabs only

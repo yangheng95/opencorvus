@@ -122,7 +122,7 @@
   - 沙箱外 TS 回归套件：`transport-protocol` **99/99**（1,356 断言）、`util` `wave28-windows-receipts` **4/4**、`opencorvus` `wave28-process-supervisor-and-receipts` **5/5** + 既有 `process-supervisor-control-plane` & `publication` **18/18**、`overlay` 桌面宿主 4 套件 **22/22**（86 断言）。
   - **诚实说明**：本地为 Windows 宿主环境（WSL 访问受限），Unix 进程树回收逻辑经由共享控制层单测验证，真实 Linux 进程树运行验证留待 Linux CI 环境。
 
-### Wave 29 验收记录（2026-12-20）
+### Wave 29 验收记录（2026-12-20，提交 `12455d383`）
 
 - **交付范围（80 文件：修改 56 个源码/配置/测试文件 + `script/check/control-lease-owners.ts` + 本方案；新增 21 个含 `channel-runtime/src/{adapter-lifecycle,contracts,delivery,event-consumer,event-subscription,inbound,model-stream,prompt-operations,shared-session,task-bindings}.ts`、`adapters/listener-owner.ts`、`channel/ingress/{bindings,effect-execution,effect-recovery,effect-selection,inspection,schema,settlement}.ts` 与 3 个新测试套件；删除 `channel-runtime/src/format.ts`。注：5 份生成文件 `openapi.json`/`sdk.gen.ts`/`types.gen.ts`/`api.mdx` 因并行任务正修改未提交的 `routes/app.ts` `/vcs/review`，本提交按工作区安全红线暂不混入，将于后续波次统一随干净基线重生成合入）**：
   - **生命周期与 8 个 Webhook 适配器物理关闭（`R6Q-P1-09`, `R6Q-P1-10`, `R6Q-P2-09`, `R6Q-P2-10`）**：为每次 `ChannelRuntime` 启动赋予代次、取消控制器与受管操作集合，`stop()` 完整等待并收敛启动、协议请求、事件流与适配器释放；修正 `adapters/http.ts` `stop(): Promise<void>` 并引入共享 `adapters/listener-owner.ts` 覆盖全部 8 个 Webhook 适配器（失败保留所有者供重试）；按实时存活适配器投影健康度并收窄计划签名至真实生效输入。
@@ -132,3 +132,14 @@
   - 全部仓库契约与拓扑门禁通过：`api:routes-check`（50 文件、14 流）、`docs:check`（467 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`（20 所有者、23 获取点全声明）、`check:package-topology`（10 包）、`check:module-topology`（**1,467 模块、8,277 运行时边、0 环、11 clean imports 全通**；通道运行时 51 模块 0 环、后端通道 13 模块 0 环）。
   - 类型检查：`channel-config`、`channel-runtime`、`sdk/js`、`overlay` 全部 0 诊断；`opencorvus` 全部 Wave 29 文件 0 诊断（仅 2 处并行 CLI M4-4 在途编辑诊断与本波无关）。
   - 聚焦测试：`packages/channel-config` **9/9**（35 断言）、`packages/channel-runtime`（`--isolate`）**204/204**（657 断言，含流式 Vision/Gemini SSE、Webhook 物理关闭与重试、并发会话、v1→v2 迁移）、`packages/opencorvus` 通道 3 套件（`wave29-channel-lifecycle-and-ingress`、`channel-ingress-recovery`、`channel-supervisor-start-receipt`）**23/23**（107 断言）。
+
+### Wave 30 验收记录（2026-12-20）
+
+- **交付范围（120 文件：修改 57 个 `packages/opencorvus/` 源码/契约/测试文件 + 本方案；新增 62 个含 `scheduler/automation/` 22 模块、`tool/panel/` 20 模块、`worktree/` 18 模块、`tool/run-script-execution.ts` 与 `test/wave30-tools-worktree-scheduler-browser-cua.test.ts`）**：
+  - **持久正确性与执行生命周期根治（`R6R-P1-01`～`09`）**：`tool/file-mutations.ts` 全链路写入与逆序回滚补齐精确实体身份/类型/修订校验并遇外部新版本返回冲突回执；区分新建预生效 `RetainedReclamationConflict` 与既有保留部分回收，收敛 `worktree` `removePhysical` 50 小时重试为 15 秒有界期限并透传执行取消信号与 120s / 1 MiB 受监督启动上限；在 `reserveAutomationFireAttemptInTransaction` 补齐第 5 次过期尝试上限并由 `executeDueFire` 透传失败持久化错误（主代理沙箱外复核 `scheduler-automation-remediation` 捕得并当场根治了 `failure.ts` 双写回执 `failure_count=6` 与未持租约误包装 2 处回归）；`tool/panel` 等待 `SessionWake.wakeWithReceipt().activation`；`browser-use` 分离借用浏览器连接传输释放与浏览器进程所有权并引入超时晚到回执对账；`computer-use` 补偿启动中途失败并暴露终止失败。
+  - **工具契约对齐、动态环消除与 26 处死代码清理（`R6R-P2-01`～`12`）**：将 `tool/webfetch.txt` 精简至 441 字符保留完整图像/附件/摘录事实、修正过期 `run_script` 断言使两套第五轮历史失败用例全绿；`run_script` 保留普通文本调用的 `sources`；搜索工具分页独立执行 50 KiB 输出预算；执行胶囊文件代理支持有界分页文本读取；通用附件落盘透传 `AbortSignal`；Mission 列表与自动化历史引入稳定游标分页与批量投影；统一 `worktree` porcelain 解析与自动化作用域/模式校验；通过注入式 `tool/run-script-execution.ts` 消除 `global-tools -> run-script -> registry -> global-tools` 动态循环；清理 26 处死定义/转发/导入。
+  - **三大后端巨石 0 环拆解**：无环拆解 `worktree/index.ts`（3,409 行 → 18 模块）、`scheduler/automation-service.ts`（3,217 行 → 22 模块，同步 `control-lease-owners.ts`）与 `tool/panel.ts`（2,153 行 → 20 模块）。
+- **主代理沙箱外独立复核与验证证据**：
+  - 仓库契约与拓扑全通：`api:routes-check`（50 文件、14 流）、`docs:check`（467 ops、28 groups）、`check:control-lease-owners`（20 所有者、23 获取点）、`check:package-topology`（10 包）、`check:module-topology`（**1,532 模块、8,730 运行时边、0 环、11 clean imports 全通**；Slice R 含动态导入图 207 模块 0 环）。
+  - 类型检查：`opencorvus`（全部 Wave 30 文件 0 诊断）、`sdk/js`、`overlay` 全部通过。
+  - 沙箱外全量回归套件：**113+ 通过、0 失败**——`wave30-tools-worktree-scheduler-browser-cua` **20/20**（66 断言）、`scheduler-automation-remediation` **17/17**、`search-code-bounded-execution` **51/51**、`harness-round10` **14/14**、`sota-harness-unified-shell-ptc-escalation` **6/6**、`worktree-readiness` 与 `browser-use/attached-context` 全绿。

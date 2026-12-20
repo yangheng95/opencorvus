@@ -153,10 +153,10 @@ export const ListTool = Tool.define("list", {
     const ignoreGlobs = [...defaultIgnoreGlobs, ...extraIgnoreGlobs]
 
     const { files, capped } = await collectSearchFiles(ctx, searchPath, ignoreGlobs, MAX_COLLECT_FILES)
-    const truncated = capped || files.length > limit
+    const hasMore = capped || files.length > limit
     const selected = files.map(file => file.replaceAll("\\", "/")).sort().slice(0, limit)
     let output = renderDirectoryTree(searchPath, selected, { maxDepth: params.depth })
-    if (truncated) {
+    if (hasMore) {
       const hint = limit < MAX_LIMIT ? ` or increase limit up to ${MAX_LIMIT}` : ""
       output += `\n(Showing ${selected.length} of ${files.length}${capped ? "+" : ""} files. Narrow the path${hint}.)`
     }
@@ -166,7 +166,7 @@ export const ListTool = Tool.define("list", {
       metadata: {
         count: selected.length,
         totalScanned: files.length,
-        truncated,
+        hasMore,
       },
       output,
     }

@@ -128,6 +128,7 @@ export const EditTool = Tool.define("edit", {
         await mutations.create(filePath, submittedBytes)
         let afterBytes: Uint8Array
         try {
+          await mutations.assertPublished(filePath)
           const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
           if (typeof formatted === "object") formatting = formatted.warning
           if (formatted) {
@@ -155,7 +156,7 @@ export const EditTool = Tool.define("edit", {
       const stats = await files.stat(filePath).catch(() => undefined)
       if (!stats) throw new Error(`File ${filePath} not found`)
       if (stats.isDirectory()) throw new Error(`Path is a directory, not a file: ${filePath}`)
-      const beforeBytes = await files.readFile(filePath)
+      const beforeBytes = await mutations.observe(filePath)
       FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, beforeBytes)
       contentOld = decodeUtf8Text(beforeBytes)
       const ending = detectLineEnding(contentOld)
@@ -182,6 +183,7 @@ export const EditTool = Tool.define("edit", {
       await mutations.update(filePath, beforeBytes, submittedBytes)
       let afterBytes: Uint8Array
       try {
+        await mutations.assertPublished(filePath)
         const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
         if (typeof formatted === "object") formatting = formatted.warning
         if (formatted) {
