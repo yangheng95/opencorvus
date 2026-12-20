@@ -1,3 +1,4 @@
+import { captureApiAuthority, isApiAuthorityCurrent } from "./api-state"
 import { t } from "../utils/i18n"
 import type { HostPermission } from "@opencorvus-ai/transport-protocol"
 import { settingsStore } from "../store/settings"
@@ -95,7 +96,22 @@ interface MailboxNotificationProjectionDependencies {
 }
 
 export class MailboxNotificationProjector {
-  private seen: Set<string> | undefined
+  // Mailbox pages are newest first by (createdAt, id). Commit only a
+  // contiguous prefix in ascending order so a deferred delivery is retryable.
+  private watermark: Pick<MailboxItem, "createdAt" | "id"> | undefined
+  private initialized = false
+
+  needsPage(cursor: NonNullable<MailboxPage["nextCursor"]>) {
+    return this.initialized && this.afterWatermark(cursor)
+  }
+
+  private afterWatermark(item: Pick<MailboxItem, "createdAt" | "id">) {
+    return (
+      !this.watermark ||
+      item.createdAt > this.watermark.createdAt ||
+      (item.createdAt === this.watermark.createdAt && item.id > this.watermark.id)
+    )
+  }
   private projectionTail = Promise.resolve()
 
   constructor(private readonly dependencies: MailboxNotificationProjectionDependencies) {}
@@ -120,28 +136,20 @@ export class MailboxNotificationProjector {
 
   private async projectOwned(items: MailboxItem[], ownsProjection: ProjectionOwnership): Promise<void> {
     if (!ownsProjection()) return
-    const current = items.filter(isMailboxNotification)
-
-    const currentIDs = new Set(current.map((item) => item.id))
-    const seen = this.seen
-    if (!seen) {
-      this.seen = currentIDs
-      return
-    }
-
-    const added = current.filter((item) => !seen.has(item.id))
-    if (!ownsProjection()) return
-    if (added.length === 0) return
-    for (const item of added) {
+    const delta = items
+      .filter((item) => this.afterWatermark(item))
+      .sort((a, b) => a.createdAt - b.createdAt || (a.id === b.id ? 0 : a.id < b.id ? -1 : 1))
+    for (const item of delta) {
       if (!ownsProjection()) return
-      const canSend = await this.dependencies.canSendNotification()
-      if (!ownsProjection() || !canSend) return
-      const delivery = await this.dependencies.sendNotification(item)
-      if (delivery === "deferred") return
-      const delivered = new Set(this.seen ?? seen)
-      delivered.add(item.id)
-      this.seen = delivered
+      if (!this.afterWatermark(item)) continue
+      if (this.initialized && isMailboxNotification(item)) {
+        if (!(await this.dependencies.canSendNotification()) || !ownsProjection()) return
+        const delivery = await this.dependencies.sendNotification(item)
+        if (delivery === "deferred") return
+      }
+      this.watermark = { createdAt: item.createdAt, id: item.id }
     }
+    this.initialized = true
   }
 }
 
@@ -161,9 +169,10 @@ export function createDesktopMailboxNotificationProjector(): MailboxNotification
   })
 }
 
-const projector = createDesktopMailboxNotificationProjector()
+let connection: { revision: number; projector: MailboxNotificationProjector } | undefined
 
-async function loadAllActiveMailboxItems(
+async function loadMailboxDelta(
+  projector: MailboxNotificationProjector,
   initialPage: MailboxPage | undefined,
   initialView: MailboxView,
   signal: AbortSignal,
@@ -174,7 +183,7 @@ async function loadAllActiveMailboxItems(
   }
   const items = [...page.items]
   let cursor = page.nextCursor
-  while (cursor) {
+  while (cursor && projector.needsPage(cursor)) {
     page = await loadMailbox({
       view: "active",
       limit: MAILBOX_NOTIFICATION_PAGE_SIZE,
@@ -192,11 +201,16 @@ export async function projectMailboxNotifications(input: {
   page?: MailboxPage
   signal: AbortSignal
 }): Promise<void> {
+  const authority = captureApiAuthority()
+  if (connection?.revision !== authority.revision) {
+    connection = { revision: authority.revision, projector: createDesktopMailboxNotificationProjector() }
+  }
+  const { projector } = connection
+  const owns = () => !input.signal.aborted && isApiAuthorityCurrent(authority)
   try {
-    const items = await loadAllActiveMailboxItems(input.page, input.view, input.signal)
-    if (input.signal.aborted) return
-    await projector.project(items, () => !input.signal.aborted)
+    const items = await loadMailboxDelta(projector, input.page, input.view, input.signal)
+    await projector.project(items, owns)
   } catch (error) {
-    if (!input.signal.aborted) reportDesktopNotificationFailure(t("settings.notification_mailbox_failed"), error)
+    if (owns()) reportDesktopNotificationFailure(t("settings.notification_mailbox_failed"), error)
   }
 }

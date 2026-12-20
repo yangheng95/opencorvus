@@ -1746,6 +1746,7 @@ export type NativeCommand =
       kind: "browserPreview.sync"
       surfaceID: string
       scopeKey: string
+      mountGeneration: string
       mountUrl: string
       bounds: BrowserPreviewNativeBounds
     }
@@ -1757,7 +1758,7 @@ export type NativeCommand =
     }
   | { kind: "browserPreview.navigateUrl"; surfaceID: string; scopeKey: string; url: string }
   | { kind: "browserPreview.close"; surfaceID: string; scopeKey: string }
-  | { kind: "browserPreview.destroy"; surfaceID: string }
+  | { kind: "browserPreview.destroy"; surfaceID: string; mountGeneration: string }
   | {
       kind: "browserPreview.selection.setEnabled"
       surfaceID: string
@@ -1793,7 +1794,6 @@ export type NativeCommand =
   | { kind: "desktopUpdate.install"; expectedVersion: string }
   | { kind: "window.quit" }
   | { kind: "workspace.pickDir"; start?: string }
-  | { kind: "workspace.pickFiles"; start?: string; multiple?: boolean }
   | { kind: "workspace.openProjectEditor"; editor: ProjectEditorID; path: string; line?: number; column?: number }
   | { kind: "notification.permission" }
   | { kind: "notification.requestPermission" }
@@ -1839,7 +1839,6 @@ export const NATIVE_COMMAND_KINDS = [
   "desktopUpdate.install",
   "window.quit",
   "workspace.pickDir",
-  "workspace.pickFiles",
   "workspace.openProjectEditor",
   "notification.permission",
   "notification.requestPermission",
@@ -2092,6 +2091,7 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
       return (
         isBrowserPreviewSurfaceID(obj["surfaceID"]) &&
         isNonBlankString(obj["scopeKey"]) &&
+        isNonBlankString(obj["mountGeneration"]) &&
         isHttpBrowserPreviewUrl(obj["mountUrl"]) &&
         isBrowserPreviewNativeBounds(obj["bounds"])
       )
@@ -2108,7 +2108,7 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
     case "browserPreview.close":
       return isBrowserPreviewSurfaceID(obj["surfaceID"]) && isNonBlankString(obj["scopeKey"])
     case "browserPreview.destroy":
-      return isBrowserPreviewSurfaceID(obj["surfaceID"])
+      return isBrowserPreviewSurfaceID(obj["surfaceID"]) && isNonBlankString(obj["mountGeneration"])
     case "browserPreview.selection.setEnabled":
       return (
         isBrowserPreviewSurfaceID(obj["surfaceID"]) &&
@@ -2175,11 +2175,6 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
       return isNonBlankString(obj["expectedVersion"])
     case "workspace.pickDir":
       return obj["start"] === undefined || typeof obj["start"] === "string"
-    case "workspace.pickFiles":
-      return (
-        (obj["start"] === undefined || typeof obj["start"] === "string") &&
-        (obj["multiple"] === undefined || typeof obj["multiple"] === "boolean")
-      )
     case "workspace.openProjectEditor":
       return (
         (PROJECT_EDITOR_IDS as readonly string[]).includes(obj["editor"] as string) &&
@@ -2509,7 +2504,6 @@ const nativeResultDecoders = {
   "desktopUpdate.install": booleanResult,
   "window.quit": booleanResult,
   "workspace.pickDir": optionalTextResult,
-  "workspace.pickFiles": z.array(z.string()).parse,
   "workspace.openProjectEditor": booleanResult,
   "notification.permission": permissionResult,
   "notification.requestPermission": permissionResult,

@@ -1,0 +1,205 @@
+use super::arguments::launch_request;
+use super::identity::process_instance_id;
+use super::job::release_transferred_job;
+use super::protocol::{Request, TerminalOutcome};
+use super::receipts::{
+    publish_pre_target_settlement_marker, publish_pre_target_settlement_marker_fields,
+    publish_ready_marker, publish_root_exit, publish_settlement_marker,
+};
+use super::settlement::{
+    cancellation_requested, settle_target_after_failure, terminate_job_once,
+    wait_for_job_active_process_zero,
+};
+use super::spawn::prepare_target;
+use super::transfer::commit_transfer_if_requested;
+use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::System::Threading::{
+    GetExitCodeProcess, ResumeThread, WaitForSingleObject,
+};
+
+fn pre_target_identity(request: &Request) -> (String, String, String) {
+    match request {
+        Request::Shell(request) | Request::GatedShell { request, .. } => (
+            request.launch_failed_file.clone(),
+            request.request_id.clone(),
+            request.runtime_occurrence_id.clone(),
+        ),
+        Request::Command {
+            launch_failed_file,
+            request_id,
+            runtime_occurrence_id,
+            ..
+        } => (
+            launch_failed_file.clone(),
+            request_id.clone(),
+            runtime_occurrence_id.clone(),
+        ),
+    }
+}
+
+pub(super) fn run_request(request: Request) -> Result<u32, String> {
+    let (launch_failed_file, request_id, runtime_occurrence_id) = pre_target_identity(&request);
+    let request = match launch_request(request) {
+        Ok(request) => request,
+        Err(primary) => {
+            if !launch_failed_file.is_empty() && !runtime_occurrence_id.is_empty() {
+                if let Err(marker) = publish_pre_target_settlement_marker_fields(
+                    &launch_failed_file,
+                    &request_id,
+                    &runtime_occurrence_id,
+                ) {
+                    return Err(format!(
+                        "{primary}; publish pre-target active-process-zero marker failed: {marker}"
+                    ));
+                }
+            }
+            return Err(primary);
+        }
+    };
+    if request.runtime_occurrence_id.is_empty() || request.owner_process_instance_id.is_empty() {
+        return Err("runtime owner occurrence identity is missing".into());
+    }
+    let (owner, target, helper_instance_id) = match prepare_target(&request) {
+        Ok(prepared) => prepared,
+        Err(primary) => {
+            if let Err(marker) = publish_pre_target_settlement_marker(&request) {
+                return Err(format!(
+                    "{primary}; publish pre-target active-process-zero marker failed: {marker}"
+                ));
+            }
+            return Err(primary);
+        }
+    };
+
+    let target_instance_id = match process_instance_id(target.process.0) {
+        Ok(value) => value,
+        Err(error) => {
+            return Err(settle_target_after_failure(
+                "identity", error, &request, &target, None, false,
+            ))
+        }
+    };
+
+    if let Err(error) = publish_ready_marker(
+        &request.ready_file,
+        &request.request_id,
+        &request.runtime_occurrence_id,
+        target.pid,
+        &target_instance_id,
+        request.terminate_children_on_root_exit,
+        request.sandbox_profile,
+        request.detached,
+    ) {
+        return Err(settle_target_after_failure(
+            "ready",
+            error,
+            &request,
+            &target,
+            Some(&target_instance_id),
+            false,
+        ));
+    }
+
+    let fail = |operation, error| {
+        settle_target_after_failure(
+            operation,
+            error,
+            &request,
+            &target,
+            Some(&target_instance_id),
+            true,
+        )
+    };
+    if unsafe { ResumeThread(target.thread.0) } == u32::MAX {
+        return Err(fail(
+            "resume",
+            format!("ResumeThread failed: {}", std::io::Error::last_os_error()),
+        ));
+    }
+    let mut transferred = false;
+    let mut cancelled = false;
+    loop {
+        match unsafe { WaitForSingleObject(target.process.0, 20) } {
+            WAIT_OBJECT_0 => break,
+            WAIT_TIMEOUT => (),
+            _ => {
+                let error = format!("Target wait failed: {}", std::io::Error::last_os_error());
+                return Err(if transferred {
+                    error
+                } else {
+                    fail("wait", error)
+                });
+            }
+        }
+        if transferred {
+            continue;
+        }
+        let owner_dead = match unsafe { WaitForSingleObject(owner.0, 0) } {
+            WAIT_OBJECT_0 => true,
+            WAIT_TIMEOUT => false,
+            _ => return Err(fail("owner", "Could not observe runtime owner".into())),
+        };
+        if owner_dead || cancellation_requested(&request.cancel_file) {
+            terminate_job_once(target.job.0, &mut cancelled)
+                .map_err(|error| fail("cancel", error))?;
+            wait_for_job_active_process_zero(target.job.0, "", None, &mut cancelled)
+                .map_err(|error| fail("cancel", error))?;
+        } else if !cancelled
+            && commit_transfer_if_requested(
+                &request,
+                &target,
+                &target_instance_id,
+                &helper_instance_id,
+            )
+            .map_err(|error| fail("transfer", error))?
+        {
+            transferred = true;
+            release_transferred_job(target.job.0)?;
+        }
+    }
+    let mut code = 0;
+    if unsafe { GetExitCodeProcess(target.process.0, &mut code) } == 0 {
+        let error = format!(
+            "GetExitCodeProcess failed: {}",
+            std::io::Error::last_os_error()
+        );
+        return Err(if transferred {
+            error
+        } else {
+            fail("exit_code", error)
+        });
+    }
+    publish_root_exit(&request, target.pid, &target_instance_id, code).map_err(|error| {
+        if transferred {
+            error
+        } else {
+            fail("root_exit", error)
+        }
+    })?;
+    if !transferred && (request.terminate_children_on_root_exit || request.detached) {
+        terminate_job_once(target.job.0, &mut cancelled)
+            .map_err(|error| fail("terminate", error))?;
+    }
+    let (cancel, owner) = if transferred {
+        ("", None)
+    } else {
+        (request.cancel_file.as_str(), Some(owner.0))
+    };
+    wait_for_job_active_process_zero(target.job.0, cancel, owner, &mut cancelled).map_err(
+        |error| {
+            if transferred {
+                error
+            } else {
+                fail("membership", error)
+            }
+        },
+    )?;
+    publish_settlement_marker(
+        &request,
+        target.pid,
+        Some(&target_instance_id),
+        true,
+        TerminalOutcome::TargetExit,
+    )?;
+    Ok(code)
+}

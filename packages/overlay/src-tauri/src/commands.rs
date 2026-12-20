@@ -162,10 +162,19 @@ pub(crate) async fn overlay_browser_preview_sync<R: Runtime>(
     app: AppHandle<R>,
     surface_id: String,
     scope_key: String,
+    mount_generation: String,
     mount_url: String,
     bounds: BrowserPreviewBounds,
 ) -> Result<bool, BrowserPreviewSyncError> {
-    crate::preview::sync(app, surface_id, scope_key, mount_url, bounds).await
+    crate::preview::sync(
+        app,
+        surface_id,
+        scope_key,
+        mount_generation,
+        mount_url,
+        bounds,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -217,11 +226,12 @@ pub(crate) fn overlay_browser_preview_close<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) fn overlay_browser_preview_destroy<R: Runtime>(
+pub(crate) async fn overlay_browser_preview_destroy<R: Runtime>(
     app: AppHandle<R>,
     surface_id: String,
+    mount_generation: String,
 ) -> Result<bool, String> {
-    crate::preview::destroy(app, surface_id)
+    crate::preview::destroy(app, surface_id, mount_generation)
 }
 
 #[tauri::command]
@@ -250,15 +260,6 @@ pub(crate) async fn overlay_pick_dir<R: Runtime>(
     start: Option<String>,
 ) -> Result<Option<String>, String> {
     crate::os::pick_dir(app, start).await
-}
-
-#[tauri::command]
-pub(crate) async fn overlay_pick_files<R: Runtime>(
-    app: AppHandle<R>,
-    start: Option<String>,
-    multiple: Option<bool>,
-) -> Result<Vec<String>, String> {
-    crate::os::pick_files(app, start, multiple).await
 }
 
 #[tauri::command]

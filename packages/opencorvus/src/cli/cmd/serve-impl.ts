@@ -200,6 +200,10 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
   await publishStartupReceipt(args, { outcome: "listening", url: serverUrl, pid: process.pid })
   console.log(`overlay UI available at ${serverUrl}/ui/`)
 
+  const managedBudget = Server.managedShutdownBudgetMilliseconds()
+  let shutdownRequestedAt: number | undefined
+  const publishShutdown = (request: ServerShutdownRequest, phase: "admitted" | "failed" | "settled") =>
+    recordCurrentProcessShutdownRequest({ ...request, phase, requestedAt: shutdownRequestedAt ?? Date.now() })
   let shutdownPromise: Promise<void> | null = null
   let restartAttempt: Promise<void> | undefined
   type RuntimeSettlement = Awaited<ReturnType<typeof settleRecoveringServerRuntime>>
@@ -244,7 +248,7 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
             onListenerQuiesceStarted?.()
             return transfer.quiesced
           },
-          timeoutMilliseconds: SERVE_STOP_TIMEOUT_MILLISECONDS,
+          timeoutMilliseconds: managedBudget ?? SERVE_STOP_TIMEOUT_MILLISECONDS,
           onStopError: (error) => {
             console.error("[serve] listener quiesce failed during shutdown:", error)
           },
@@ -255,9 +259,9 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
             try {
               writeSync(
                 2,
-                `[serve] listener quiesce timeout, escalating: ${SERVE_STOP_TIMEOUT_MILLISECONDS}\n[serve] shutdown failed: ${error.message}\n`,
+                `[serve] listener quiesce timeout, escalating: ${managedBudget ?? SERVE_STOP_TIMEOUT_MILLISECONDS}\n[serve] shutdown failed: ${error.message}\n`,
               )
-              recordCurrentProcessShutdownRequest(request)
+              publishShutdown(request, "failed")
             } finally {
               process.exit(ExitCode.FAILURE)
             }
@@ -295,8 +299,17 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
   }
   const requestShutdown = (request: ServerShutdownRequest) => {
     if (shutdownPromise) return shutdownPromise
+    shutdownRequestedAt = Date.now()
+    const timer = managedBudget === undefined ? undefined : setTimeout(() => {
+      try {
+        publishShutdown(request, "failed")
+        writeSync(2, "[serve] managed shutdown deadline exceeded\n")
+      } finally {
+        process.exit(ExitCode.FAILURE)
+      }
+    }, managedBudget)
     const shutdown = (async () => {
-      recordCurrentProcessShutdownRequest(request)
+      publishShutdown(request, "admitted")
       console.log(`[serve] shutdown requested via ${request.source}: ${request.reason}`)
       let restartFailure: unknown
       if (restartAttempt && request.source !== "internal-restart") {
@@ -311,7 +324,12 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
       await settleAndQuiesce(request)
       await releaseRuntimeState()
       if (restartFailure !== undefined) throw restartFailure
-    })()
+      publishShutdown(request, "settled")
+    })().catch((error) => {
+      try { publishShutdown(request, "failed") }
+      catch (evidence) { throw new AggregateError([error, evidence], "Shutdown and evidence publication failed") }
+      throw error
+    }).finally(() => clearTimeout(timer))
     shutdownPromise = shutdown
     void shutdown.then(
       () => {

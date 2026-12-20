@@ -11,7 +11,7 @@ export type NativeSurfaceOcclusionHooks = {
 const surfaceHooks = new Set<NativeSurfaceOcclusionHooks>()
 const hiddenSurfaces = new Set<NativeSurfaceOcclusionHooks>()
 const activeOwners = new Set<string>()
-let surfaceFailure: { error: unknown; hooks: Set<NativeSurfaceOcclusionHooks> } | undefined
+let restorationOwner: string | undefined
 let transitionTail = Promise.resolve()
 
 function requireOwner(owner: string): string {
@@ -29,98 +29,63 @@ function runTransition<T>(operation: () => Promise<T>): Promise<T> {
   return previous.then(operation).finally(release)
 }
 
-async function hideRegisteredSurfaces(): Promise<void> {
-  if (surfaceFailure !== undefined) throw surfaceFailure.error
-  const hiddenDuringTransition: NativeSurfaceOcclusionHooks[] = []
-  try {
-    for (const hooks of surfaceHooks) {
-      if (hiddenSurfaces.has(hooks)) continue
-      await hooks.hide()
-      hiddenSurfaces.add(hooks)
-      hiddenDuringTransition.push(hooks)
-    }
-  } catch (hideError) {
-    const restoreErrors: Array<{ error: unknown; hooks: NativeSurfaceOcclusionHooks }> = []
-    for (const hooks of hiddenDuringTransition.reverse()) {
-      try {
-        await hooks.restore()
-        hiddenSurfaces.delete(hooks)
-      } catch (restoreError) {
-        restoreErrors.push({ error: restoreError, hooks })
-      }
-    }
-    if (restoreErrors.length > 0) {
-      const error = new AggregateError(
-        [hideError, ...restoreErrors.map((item) => item.error)],
-        "Native surface hide and rollback failed",
-        { cause: hideError },
-      )
-      surfaceFailure = { error, hooks: new Set(restoreErrors.map((item) => item.hooks)) }
-      throw error
-    }
-    throw hideError
-  }
-}
-
-async function restoreRegisteredSurfaces(): Promise<void> {
-  const restoreErrors: Array<{ error: unknown; hooks: NativeSurfaceOcclusionHooks }> = []
+async function restorePending(): Promise<void> {
+  if (!restorationOwner) return
+  const errors: unknown[] = []
   for (const hooks of [...hiddenSurfaces].reverse()) {
+    if (!surfaceHooks.has(hooks)) continue
     try {
       await hooks.restore()
       hiddenSurfaces.delete(hooks)
     } catch (error) {
-      restoreErrors.push({ error, hooks })
+      if (surfaceHooks.has(hooks)) errors.push(error)
     }
   }
-  if (restoreErrors.length > 0) {
-    const error =
-      restoreErrors.length === 1
-        ? restoreErrors[0].error
-        : new AggregateError(
-            restoreErrors.map((item) => item.error),
-            "Native surface restore failed",
-            { cause: restoreErrors[0].error },
-          )
-    surfaceFailure = { error, hooks: new Set(restoreErrors.map((item) => item.hooks)) }
-    throw error
-  }
-  surfaceFailure = undefined
+  if (!hiddenSurfaces.size) restorationOwner = undefined
+  if (errors.length === 1) throw errors[0]
+  if (errors.length) throw new AggregateError(errors, "Native surface restore failed")
+}
+
+export function retryNativeSurfaceRestoration(): Promise<void> {
+  return runTransition(restorePending)
+}
+
+async function hideSurface(hooks: NativeSurfaceOcclusionHooks) {
+  if (hiddenSurfaces.has(hooks) || !surfaceHooks.has(hooks)) return
+  await hooks.hide()
+  if (surfaceHooks.has(hooks)) hiddenSurfaces.add(hooks)
 }
 
 export function registerNativeSurfaceOcclusionHooks(hooks: NativeSurfaceOcclusionHooks): () => void {
   surfaceHooks.add(hooks)
   if (activeOwners.size > 0) {
     void runTransition(async () => {
-      if (activeOwners.size === 0 || hiddenSurfaces.has(hooks)) return
-      try {
-        await hooks.hide()
-        hiddenSurfaces.add(hooks)
-      } catch (error) {
-        surfaceFailure = { error, hooks: new Set([hooks]) }
-        throw error
-      }
-    }).catch(() => undefined)
+      if (activeOwners.size) await hideSurface(hooks)
+    }).catch((error) => console.error("Native surface hide failed", error))
   }
   return () => {
     surfaceHooks.delete(hooks)
     hiddenSurfaces.delete(hooks)
-    surfaceFailure?.hooks.delete(hooks)
-    if (surfaceFailure?.hooks.size === 0) surfaceFailure = undefined
+    if (!hiddenSurfaces.size) restorationOwner = undefined
   }
 }
 
 export function occludeNativeSurfaces(owner: string): Promise<void> {
   const identity = requireOwner(owner)
   return runTransition(async () => {
-    if (surfaceFailure !== undefined) throw surfaceFailure.error
-    if (activeOwners.has(identity)) return
-    const firstOwner = activeOwners.size === 0
-    activeOwners.add(identity)
-    if (!firstOwner) return
+    await restorePending()
     try {
-      await hideRegisteredSurfaces()
+      for (const hooks of surfaceHooks) await hideSurface(hooks)
+      activeOwners.add(identity)
     } catch (error) {
-      activeOwners.delete(identity)
+      if (!activeOwners.size) {
+        restorationOwner = identity
+        try {
+          await restorePending()
+        } catch (rollback) {
+          throw new AggregateError([error, rollback], "Native surface hide and rollback failed")
+        }
+      }
       throw error
     }
   })
@@ -129,13 +94,9 @@ export function occludeNativeSurfaces(owner: string): Promise<void> {
 export function revealNativeSurfaces(owner: string): Promise<void> {
   const identity = requireOwner(owner)
   return runTransition(async () => {
-    if (!activeOwners.has(identity)) return
-    activeOwners.delete(identity)
-    if (activeOwners.size > 0) return
-    try {
-      await restoreRegisteredSurfaces()
-    } catch (error) {
-      throw error
-    }
+    if (restorationOwner === identity) return restorePending()
+    if (!activeOwners.delete(identity) || activeOwners.size) return
+    restorationOwner = identity
+    await restorePending()
   })
 }

@@ -31,6 +31,7 @@ pub(super) struct BrowserPreviewScopeOwner {
 pub(super) struct BrowserPreviewScopeState {
     pub(super) active: Option<BrowserPreviewScopeOwner>,
     pub(super) next_generation: u64,
+    pub(super) mount_generation: Option<String>,
 }
 
 pub(super) static BROWSER_PREVIEW_SCOPES: OnceLock<
@@ -54,6 +55,7 @@ pub(super) fn browser_preview_scope_state(
 pub(super) struct BrowserPreviewCallbackOwner {
     scope: BrowserPreviewScopeOwner,
     request_id: u64,
+    expires_at: std::time::Instant,
 }
 
 pub(super) struct BrowserPreviewCallbackStore<T> {
@@ -72,15 +74,25 @@ impl<T> Default for BrowserPreviewCallbackStore<T> {
     }
 }
 
+const CALLBACK_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl<T> BrowserPreviewCallbackStore<T> {
     pub(super) fn begin(
         &mut self,
         scope: &BrowserPreviewScopeOwner,
     ) -> Result<Option<BrowserPreviewCallbackOwner>, String> {
+        self.begin_at(scope, std::time::Instant::now())
+    }
+
+    fn begin_at(
+        &mut self,
+        scope: &BrowserPreviewScopeOwner,
+        now: std::time::Instant,
+    ) -> Result<Option<BrowserPreviewCallbackOwner>, String> {
         if self
             .pending
             .as_ref()
-            .is_some_and(|owner| owner.scope == *scope)
+            .is_some_and(|owner| owner.scope == *scope && now < owner.expires_at)
         {
             return Ok(None);
         }
@@ -93,6 +105,7 @@ impl<T> BrowserPreviewCallbackStore<T> {
         let owner = BrowserPreviewCallbackOwner {
             scope: scope.clone(),
             request_id: self.next_request_id,
+            expires_at: now + CALLBACK_LIFETIME,
         };
         self.pending = Some(owner.clone());
         Ok(Some(owner))
@@ -107,7 +120,9 @@ impl<T> BrowserPreviewCallbackStore<T> {
             return;
         }
         self.pending = None;
-        self.completion = Some((owner.clone(), completion));
+        if std::time::Instant::now() < owner.expires_at {
+            self.completion = Some((owner.clone(), completion));
+        }
     }
 
     pub(super) fn take(&mut self, scope: &BrowserPreviewScopeOwner) -> Option<Result<T, String>> {
@@ -249,4 +264,27 @@ where
 {
     let state = browser_preview_scope_state(surface_id).map_err(E::from)?;
     with_browser_preview_scope_replacement(&state, scope_key, force_replacement, operation)
+}
+
+#[cfg(test)]
+mod callback_tests {
+    use super::*;
+
+    #[test]
+    fn expired_callback_is_replaced_and_current_completion_is_delivered() {
+        let mut store = BrowserPreviewCallbackStore::default();
+        let scope = BrowserPreviewScopeOwner {
+            scope_key: "scope".into(),
+            generation: 1,
+        };
+        let now = std::time::Instant::now();
+        let old = store.begin_at(&scope, now).unwrap().unwrap();
+        let fresh = store
+            .begin_at(&scope, now + CALLBACK_LIFETIME)
+            .unwrap()
+            .unwrap();
+        store.complete(&old, Ok(10));
+        store.complete(&fresh, Ok(20));
+        assert_eq!(store.take(&scope), Some(Ok(20)));
+    }
 }

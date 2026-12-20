@@ -345,6 +345,7 @@
         </div>
       </main>
     </div>
+    <script type="application/json" id="oc-startup-copy">%OPENCORVUS_STARTUP_COPY%</script>
     <script type="module">
       await (async () => {
         const eventName = "overlay:startup-progress"
@@ -357,10 +358,12 @@
         const actions = document.getElementById("oc-startup-actions")
         const retry = document.getElementById("oc-startup-retry")
         const log = document.getElementById("oc-startup-log")
-        const copyByLocale = %OPENCORVUS_STARTUP_COPY%
+        const copyByLocale = JSON.parse(document.getElementById("oc-startup-copy").textContent)
         let locale = document.documentElement.lang
         let copy = copyByLocale[locale]
         let currentProgress = {}
+        let generation = 0
+        let unlisten
         let applicationReady = false
         let resolveApplicationReady
         const startupThemeQuery = matchMedia("(prefers-color-scheme: light)")
@@ -378,7 +381,7 @@
           if (applicationReady) return
           applicationReady = true
           startupThemeQuery.removeEventListener("change", syncStartupTheme)
-          resolveApplicationReady()
+          resolveApplicationReady(generation)
         }
 
         const renderProgress = () => {
@@ -434,7 +437,9 @@
             document.documentElement.lang = locale
             renderProgress()
           },
-          mounted() {
+          mounted(mountedGeneration) {
+            if (mountedGeneration !== generation) throw new Error("Startup generation changed during mount")
+            unlisten?.()
             window.removeEventListener("error", onError)
             window.removeEventListener("unhandledrejection", onRejection)
           },
@@ -457,9 +462,18 @@
           loadApplication()
           return
         }
-        await tauri.event.listen(eventName, (event) => {
-          if (!frontendFailed) update(event)
-        })
+        const reconcile = (payload) => {
+          if (frontendFailed || applicationReady || !payload || payload.generation <= generation) return
+          generation = payload.generation
+          update({ payload })
+        }
+        try {
+          unlisten = await tauri.event.listen(eventName, ({ payload }) => reconcile(payload))
+          if (applicationReady) unlisten()
+          else reconcile(await invoke("overlay_startup_snapshot"))
+        } catch (error) {
+          if (!applicationReady) failFrontend(error)
+        }
       })()
     </script>
     <script type="module" src="/main.tsx"></script>

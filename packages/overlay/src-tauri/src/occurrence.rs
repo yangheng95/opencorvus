@@ -55,6 +55,14 @@ struct ManagedProcessOccurrenceLocator {
     envelope_path: String,
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum ShutdownPhase {
+    Admitted,
+    Settled,
+    Failed,
+}
+
 #[derive(Deserialize)]
 struct ManagedProcessShutdownRequest {
     schema_version: u8,
@@ -62,6 +70,7 @@ struct ManagedProcessShutdownRequest {
     source: String,
     reason: String,
     requested_at_ms: u128,
+    phase: ShutdownPhase,
 }
 
 fn unix_time_millis() -> Result<u128, String> {
@@ -240,7 +249,7 @@ pub(crate) fn terminalize_managed_process_occurrence(
     shutdown_source: Option<&str>,
     forced_termination: bool,
     exit_status: Option<&std::process::ExitStatus>,
-) -> Result<(), String> {
+) -> Result<&'static str, String> {
     let terminal_at_ms = unix_time_millis().ok();
     #[cfg(unix)]
     let exit_signal = exit_status.and_then(|status| {
@@ -256,7 +265,8 @@ pub(crate) fn terminalize_managed_process_occurrence(
         .unwrap_or((shutdown_source, None));
     let state = managed_process_terminal_state(
         observed_state,
-        shutdown_request.is_some(),
+        shutdown_request.as_ref().map(|request| request.phase),
+        exit_status.is_some_and(|status| status.success()),
         forced_termination,
     );
     write_managed_process_occurrence(
@@ -267,18 +277,22 @@ pub(crate) fn terminalize_managed_process_occurrence(
         observed_reason,
         exit_status.and_then(|status| status.code()),
         exit_signal,
-    )
+    )?;
+    Ok(state)
 }
 
 fn managed_process_terminal_state(
     observed_state: &'static str,
-    shutdown_requested: bool,
+    phase: Option<ShutdownPhase>,
+    successful_exit: bool,
     forced_termination: bool,
 ) -> &'static str {
     if forced_termination {
         "forced_exit"
-    } else if shutdown_requested {
+    } else if phase == Some(ShutdownPhase::Settled) && successful_exit {
         "graceful_exit"
+    } else if phase.is_some() {
+        "shutdown_failed"
     } else {
         observed_state
     }
@@ -500,16 +514,31 @@ mod tests {
 
     #[test]
     fn managed_process_terminal_state_preserves_observed_physical_exit() {
+        for (phase, success) in [
+            (ShutdownPhase::Admitted, true),
+            (ShutdownPhase::Failed, false),
+            (ShutdownPhase::Settled, false),
+        ] {
+            assert_eq!(
+                managed_process_terminal_state("early_exit", Some(phase), success, false),
+                "shutdown_failed"
+            );
+        }
         assert_eq!(
-            managed_process_terminal_state("early_exit", true, false),
+            managed_process_terminal_state("early_exit", Some(ShutdownPhase::Settled), true, false),
             "graceful_exit"
         );
         assert_eq!(
-            managed_process_terminal_state("early_exit", true, true),
+            managed_process_terminal_state(
+                "early_exit",
+                Some(ShutdownPhase::Admitted),
+                false,
+                true
+            ),
             "forced_exit"
         );
         assert_eq!(
-            managed_process_terminal_state("early_exit", false, false),
+            managed_process_terminal_state("early_exit", None, false, false),
             "early_exit"
         );
     }

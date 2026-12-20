@@ -558,6 +558,7 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
       return invokeTauri("overlay_browser_preview_sync", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
+        mountGeneration: command.mountGeneration,
         mountUrl: command.mountUrl,
         bounds: command.bounds,
       })
@@ -579,7 +580,7 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
         scopeKey: command.scopeKey,
       })
     case "browserPreview.destroy":
-      return invokeTauri("overlay_browser_preview_destroy", { surfaceId: command.surfaceID })
+      return invokeTauri("overlay_browser_preview_destroy", { surfaceId: command.surfaceID, mountGeneration: command.mountGeneration })
     case "browserPreview.selection.setEnabled":
       return invokeTauri("overlay_browser_preview_selection_set_enabled", {
         surfaceId: command.surfaceID,
@@ -632,11 +633,6 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
       return invokeTauri("overlay_quit")
     case "workspace.pickDir":
       return invokeTauri("overlay_pick_dir", { start: command.start || undefined })
-    case "workspace.pickFiles":
-      return invokeTauri("overlay_pick_files", {
-        start: command.start || undefined,
-        multiple: command.multiple ?? true,
-      })
     case "workspace.openProjectEditor":
       return invokeTauri("overlay_open_project_editor", {
         editor: command.editor,

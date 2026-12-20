@@ -191,6 +191,7 @@ fn browser_preview_delayed_old_scope_close_cannot_invalidate_replacement() {
     let state = Mutex::new(BrowserPreviewScopeState {
         active: Some(original),
         next_generation: 1,
+        mount_generation: None,
     });
     with_browser_preview_scope_replacement(
         &state,
@@ -230,6 +231,7 @@ fn browser_preview_same_lease_sync_failure_invalidates_owner_before_unlock() {
     let state = Mutex::new(BrowserPreviewScopeState {
         active: Some(lease.clone()),
         next_generation: lease.generation,
+        mount_generation: None,
     });
 
     let error = with_browser_preview_scope_replacement(
@@ -273,6 +275,7 @@ fn browser_preview_sync_preflight_failures_hide_cleanup_and_invalidate_active_ow
         let state = Mutex::new(BrowserPreviewScopeState {
             active: Some(lease.clone()),
             next_generation: lease.generation,
+            mount_generation: None,
         });
         let hide_calls = std::cell::Cell::new(0);
         let page_cleanup_calls = std::cell::Cell::new(0);
@@ -320,6 +323,7 @@ fn browser_preview_sync_preflight_hide_failure_is_exact_and_still_invalidates_ow
     let state = Mutex::new(BrowserPreviewScopeState {
         active: Some(lease.clone()),
         next_generation: lease.generation,
+        mount_generation: None,
     });
 
     let error = with_browser_preview_sync_preflight_cleanup(
@@ -490,4 +494,26 @@ fn browser_preview_page_callback_decodes_guest_error() {
         decode_browser_preview_page_info(failure).expect_err("guest page inspection error"),
         "browser preview guest page inspection failed: document access failed"
     );
+}
+
+#[test]
+fn mount_retirement_resolves_only_the_current_registry_owner() {
+    let surface = "generation-contract";
+    let scope = super::browser_preview_scope_state(surface).unwrap();
+    scope.lock().unwrap().mount_generation = Some("second".into());
+    let matches = ["first", "second"]
+        .into_iter()
+        .filter_map(|generation| {
+            super::matching_mount(surface, generation)
+                .unwrap()
+                .map(|state| (generation, std::sync::Arc::ptr_eq(&scope, &state)))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(matches, vec![("second", true)]);
+    super::BROWSER_PREVIEW_SCOPES
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .remove(surface);
 }

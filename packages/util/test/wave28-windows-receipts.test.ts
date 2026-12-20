@@ -1,0 +1,91 @@
+import { test, expect } from "bun:test"
+import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import {
+  observeWindowsRequest,
+  windowsTargetExitCode,
+  WindowsSupervisorFailure,
+} from "../src/windows-supervisor-receipts"
+
+const identity = { request_id: "request", helper_pid: 27, runtime_occurrence_id: "runtime" }
+const target = { ...identity, target_pid: 28, target_process_instance_id: "win32:28" }
+const ready = { ...target, protocol: 3, detached: false } as const
+const physical = { ...target, protocol: 2, active_processes: 0 } as const
+async function observe(
+  run: (
+    observer: ReturnType<typeof observeWindowsRequest>,
+    put: (name: string, data: unknown) => Promise<void>,
+    directory: string,
+  ) => Promise<void>,
+) {
+  const directory = await mkdtemp(path.join(tmpdir(), "wave28-receipts-"))
+  try {
+    const observer = observeWindowsRequest({
+      directory,
+      requestID: "request",
+      runtimeOccurrenceID: "runtime",
+      helperPID: 27,
+      detached: false,
+    })
+    await run(observer, (name, data) => writeFile(path.join(directory, name), JSON.stringify(data)), directory)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+test("physical pre-ready proof carries the exact failed target and operation", () =>
+  observe(async (observer, put) => {
+    const receipt = {
+      ...physical,
+      stage: "target_created_before_ready",
+      terminal: { kind: "supervisor_failure", operation: "ready", message: "publication failed" },
+    } as const
+    await put("settled.json", receipt)
+    expect(await observer.waitForSettlement()).toEqual(receipt)
+    await expect(observer.admit({ exited: Promise.resolve(125), stopHelper: async () => {} })).rejects.toMatchObject({
+      name: "WindowsSupervisorFailure",
+      receipt,
+    })
+  }))
+
+test("helper exit races a delayed marker, preserving all target exit bits", () =>
+  observe(async (observer, put) => {
+    await put("ready.json", ready)
+    const value = await observer.admit({ exited: Promise.resolve(125), stopHelper: async () => {} })
+    expect(value).toEqual(ready)
+    const observed = observer.waitForSettlement()
+    await Bun.sleep(25)
+    await put("root-exit.json", { ...target, protocol: 2, exit_code: 0xffffffff })
+    expect(await observer.rootTermination(observed)).toBe(0xffffffff)
+    await put("settled.json", {
+      ...physical,
+      stage: "target_ready",
+      terminal: { kind: "target_exit" },
+    })
+    expect(windowsTargetExitCode(await observed)).toBe(0xffffffff)
+    await observer.retire()
+  }))
+
+test("post-ready resume failure and active-zero proof remain distinct", () =>
+  observe(async (observer, put) => {
+    await put("ready.json", ready)
+    const receipt = {
+      ...physical,
+      stage: "target_ready",
+      terminal: { kind: "supervisor_failure", operation: "resume", message: "ResumeThread failed" },
+    } as const
+    await put("settled.json", receipt)
+    const proof = await observer.waitForSettlement()
+    expect(proof).toEqual(receipt)
+    expect(() => windowsTargetExitCode(proof)).toThrow(WindowsSupervisorFailure)
+  }))
+
+test("conflicting launch and target facts retain the original evidence", () =>
+  observe(async (observer, put, directory) => {
+    await put("ready.json", ready)
+    await put("launch-failed.json", { ...identity, stage: "target_not_created", active_processes: 0, protocol: 1 })
+    await expect(observer.waitForSettlement()).rejects.toThrow("conflicts with target process markers")
+    expect(() => observer.retire()).toThrow("evidence remains unresolved")
+    expect(JSON.parse(await readFile(path.join(directory, "ready.json"), "utf8"))).toEqual(ready)
+  }))

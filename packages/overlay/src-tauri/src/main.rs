@@ -61,6 +61,7 @@ fn main() {
 
     let builder = builder
         .manage(Server::default())
+        .manage(lifecycle::StartupSnapshot::default())
         .manage(PendingExpertSquadInstallHandoff::default())
         .manage(DesktopUpdateCoordinator::default())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -91,6 +92,7 @@ fn main() {
         commands::overlay_server_info,
         commands::overlay_server_restart,
         commands::overlay_startup_retry,
+        lifecycle::overlay_startup_snapshot,
         commands::overlay_startup_open_log,
         commands::overlay_open_path,
         commands::overlay_open_url,
@@ -106,7 +108,6 @@ fn main() {
         commands::overlay_browser_preview_selection_take,
         commands::overlay_browser_preview_set_zoom,
         commands::overlay_pick_dir,
-        commands::overlay_pick_files,
         commands::overlay_notification_send,
         #[cfg(feature = "devtools")]
         commands::overlay_toggle_devtools,

@@ -498,61 +498,70 @@ export function cleanImportFailureDetail(input: {
 
 async function main() {
   const args = process.argv.slice(2)
+  if (args.length === 1 && args[0] === "--working-tree") {
+    const entries = await readdir(path.join(repositoryRoot, sourcePrefix), { recursive: true, encoding: "utf8" })
+    const listing = entries.map(entry => sourcePrefix + entry.split(path.sep).join("/")).join("\n")
+    return checkSnapshot({ root: repositoryRoot, label: "working-tree", productionModules: productionModulesFromListing(listing) })
+  }
   const snapshot = await materializeSnapshot(snapshotRequest(args))
   try {
-    const files = snapshot.productionModules
-    const { graph, edgeCount } = await runtimeGraph(snapshot.root, files)
-    const allComponents = stronglyConnectedComponents(graph)
-    const multiModuleComponents = allComponents
-      .filter((component) => component.length > 1)
-      .sort((a, b) => b.length - a.length)
-    const selfReferences = allComponents
-      .filter((component) => component.length === 1 && graph.get(component[0]!)?.has(component[0]!))
-      .map((component) => component[0]!)
-      .sort()
-    const failures: string[] = []
-
-    const componentSizes = multiModuleComponents.map((component) => component.length)
-    for (const component of multiModuleComponents) {
-      const budget = retainedComponentBudgets.find((candidate) =>
-        component.every((member) => candidate.members.has(member)),
-      )
-      if (!budget) {
-        failures.push(
-          `multi-module component contains an unknown or cross-boundary cycle (${component.length} modules)`,
-        )
-        continue
-      }
-      if (component.length > budget.maximumSize) {
-        failures.push(
-          `${budget.name} component exceeds its retained ceiling ${budget.maximumSize}: received ${component.length}`,
-        )
-      }
-    }
-    if (selfReferences.length > 0) {
-      failures.push(`self-references: ${selfReferences.join(", ")}`)
-    }
-    failures.push(...(await checkForbiddenDependencies(snapshot.root, files)))
-    failures.push(...(await checkCleanImports(snapshot.root)))
-
-    if (failures.length > 0) {
-      for (const failure of failures) console.error(`module-topology: ${failure}`)
-      for (const component of multiModuleComponents) console.error(componentDiagnostic(component, graph))
-      for (const selfReference of selfReferences) console.error(`  self-reference: ${selfReference}`)
-      console.error(`module-topology FAILED (${failures.length} problem${failures.length === 1 ? "" : "s"})`)
-      process.exitCode = 1
-      return
-    }
-
-    console.log(
-      `module-topology ok (${snapshot.label}) — ${files.length} modules, ${edgeCount} runtime edges, retained SCC sizes ${[
-        ...componentSizes,
-        ...selfReferences.map(() => 1),
-      ].join(", ")}; ${cleanImportEntrypoints.length} clean imports passed`,
-    )
+    await checkSnapshot(snapshot)
   } finally {
     await removeTemporaryPath(snapshot.root)
   }
+}
+
+async function checkSnapshot(snapshot: MaterializedSnapshot) {
+  const files = snapshot.productionModules
+  const { graph, edgeCount } = await runtimeGraph(snapshot.root, files)
+  const allComponents = stronglyConnectedComponents(graph)
+  const multiModuleComponents = allComponents
+    .filter((component) => component.length > 1)
+    .sort((a, b) => b.length - a.length)
+  const selfReferences = allComponents
+    .filter((component) => component.length === 1 && graph.get(component[0]!)?.has(component[0]!))
+    .map((component) => component[0]!)
+    .sort()
+  const failures: string[] = []
+
+  const componentSizes = multiModuleComponents.map((component) => component.length)
+  for (const component of multiModuleComponents) {
+    const budget = retainedComponentBudgets.find((candidate) =>
+      component.every((member) => candidate.members.has(member)),
+    )
+    if (!budget) {
+      failures.push(
+        `multi-module component contains an unknown or cross-boundary cycle (${component.length} modules)`,
+      )
+      continue
+    }
+    if (component.length > budget.maximumSize) {
+      failures.push(
+        `${budget.name} component exceeds its retained ceiling ${budget.maximumSize}: received ${component.length}`,
+      )
+    }
+  }
+  if (selfReferences.length > 0) {
+    failures.push(`self-references: ${selfReferences.join(", ")}`)
+  }
+  failures.push(...(await checkForbiddenDependencies(snapshot.root, files)))
+  failures.push(...(await checkCleanImports(snapshot.root)))
+
+  if (failures.length > 0) {
+    for (const failure of failures) console.error(`module-topology: ${failure}`)
+    for (const component of multiModuleComponents) console.error(componentDiagnostic(component, graph))
+    for (const selfReference of selfReferences) console.error(`  self-reference: ${selfReference}`)
+    console.error(`module-topology FAILED (${failures.length} problem${failures.length === 1 ? "" : "s"})`)
+    process.exitCode = 1
+    return
+  }
+
+  console.log(
+    `module-topology ok (${snapshot.label}) — ${files.length} modules, ${edgeCount} runtime edges, retained SCC sizes ${[
+      ...componentSizes,
+      ...selfReferences.map(() => 1),
+    ].join(", ")}; ${cleanImportEntrypoints.length} clean imports passed`,
+  )
 }
 
 if (import.meta.main) await main()

@@ -14,9 +14,11 @@ import { PhysicalOperationScope } from "./physical-operation-scope"
 function terminalReceipt(
   occurrenceID: string,
   pid: number,
-  handle: Pick<ProcessSupervisorContract.Handle, "terminalFact">,
+  handle: Pick<ProcessSupervisorContract.Handle, "terminalFact" | "exited">,
 ): Promise<ProcessTerminalReceipt> {
-  const fact = handle.terminalFact
+  // ProcessFacade starts a bounded output-drain grace period at terminal.
+  // Keep descendants under the command deadline until their own settlement.
+  const fact = Promise.all([handle.terminalFact, handle.exited]).then(([root]) => root)
   return fact.then(({ exitCode, signal }) => ({
     occurrenceID,
     pid,

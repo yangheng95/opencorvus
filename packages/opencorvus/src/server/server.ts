@@ -50,6 +50,15 @@ muteAISdkWarnings()
 export namespace Server {
   const log = Log.create({ service: "server" })
   const DEFAULT_RUNTIME_SETTLEMENT_INACTIVITY_TIMEOUT_MILLISECONDS = 60_000
+  /** Reserve time within the parent's stop budget for recording the outcome and reaping. */
+  export function managedShutdownBudgetMilliseconds(): number | undefined {
+    const raw = process.env.OPENCORVUS_MANAGED_SHUTDOWN_TIMEOUT_MS
+    if (raw === undefined) return
+    const milliseconds = Number(raw)
+    if (!Number.isSafeInteger(milliseconds) || milliseconds <= 1000 || milliseconds > 0x7fffffff)
+      throw new Error("Invalid managed shutdown timeout")
+    return milliseconds - 1000
+  }
   let runtimeSettlementInactivityTimeoutMilliseconds = DEFAULT_RUNTIME_SETTLEMENT_INACTIVITY_TIMEOUT_MILLISECONDS
   let runtimeHandoffCommitFailuresForTest = 0
   let runtimeHandoffPostCommitFailuresForTest = 0

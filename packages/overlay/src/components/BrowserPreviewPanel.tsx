@@ -194,6 +194,8 @@ function browserPreviewTabTitle(page: BrowserPreviewNativePage | undefined, url:
 }
 
 export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
+  const mountGeneration = randomUUID()
+  const mountedTabID = props.tabID
   let panelElement: HTMLElement | undefined
   const [appliedTheme, setAppliedTheme] = createSignal(document.documentElement.dataset.theme || "light")
   onCleanup(observeAppliedTheme(setAppliedTheme))
@@ -1293,6 +1295,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         syncBrowserPreviewNativeSurface({
           surfaceID: lease.scope.tabID,
           scopeKey: lease.key,
+          mountGeneration,
           mountUrl: scope.mountUrl,
           bounds,
         }),
@@ -1772,7 +1775,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         })
     void release
       .catch(() => undefined)
-      .then(() => destroyBrowserPreviewNativeSurface(props.tabID))
+      .then(() => destroyBrowserPreviewNativeSurface(mountedTabID, mountGeneration))
       .finally(unregisterNativeSurfaceHooks)
       .catch(() => undefined)
     const current = captureImage()

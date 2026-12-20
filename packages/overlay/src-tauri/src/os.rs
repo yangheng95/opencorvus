@@ -350,50 +350,6 @@ pub(crate) async fn pick_dir<R: Runtime>(
     Ok(result)
 }
 
-pub(crate) async fn pick_files<R: Runtime>(
-    app: AppHandle<R>,
-    start: Option<String>,
-    multiple: Option<bool>,
-) -> Result<Vec<String>, String> {
-    let mut builder = app.dialog().file().add_filter(
-        "Supported Files",
-        &[
-            "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "pdf", "txt", "md", "json",
-            "csv", "xml", "yaml", "yml", "log", "ts", "tsx", "js", "py", "go", "rs", "c", "cpp",
-            "h", "java", "rb", "sh", "bat", "ps1", "html", "css", "sql", "toml",
-        ],
-    );
-
-    if let Some(start) = start
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    {
-        builder = builder.set_directory(start);
-    }
-
-    let paths = if multiple.unwrap_or(true) {
-        match builder.blocking_pick_files() {
-            Some(paths) => paths,
-            None => return Ok(Vec::new()),
-        }
-    } else {
-        match builder.blocking_pick_file() {
-            Some(path) => vec![path],
-            None => return Ok(Vec::new()),
-        }
-    };
-
-    let mut results = Vec::new();
-    for entry in paths {
-        let path = entry
-            .into_path()
-            .map_err(|_| "picked file is not a filesystem path".to_string())?;
-        results.push(path.to_string_lossy().to_string());
-    }
-
-    Ok(results)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

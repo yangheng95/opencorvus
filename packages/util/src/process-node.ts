@@ -1,12 +1,8 @@
-import {
-  parseWindowsReadyMarker,
-  parseWindowsSettlementMarker,
-  parseWindowsPreTargetSettlementMarker,
-  type WindowsReadyMarker,
-} from "./windows-supervisor-receipts.js"
+import { posixProcessTree } from "./posix-process-tree.js"
+import { observeWindowsRequest, windowsTargetExitCode } from "./windows-supervisor-receipts.js"
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -50,32 +46,6 @@ async function terminateRootProcess(child: ChildProcess, gracefulMs: number): Pr
   child.kill("SIGKILL")
   if (!(await waitUntil(() => processIsRunning(pid), DEFAULT_TERMINAL_WAIT_MS)))
     throw new Error(`Process ${pid} did not exit after SIGKILL`)
-}
-async function terminatePosixTree(child: ChildProcess, gracefulMs: number): Promise<void> {
-  const pid = child.pid
-  if (!pid) return
-  const running = () => {
-    try {
-      process.kill(-pid, 0)
-      return true
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "EPERM"
-    }
-  }
-  if (!running()) return
-  try {
-    process.kill(-pid, "SIGTERM")
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
-  }
-  if (await waitUntil(() => running(), gracefulMs)) return
-  try {
-    process.kill(-pid, "SIGKILL")
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
-  }
-  if (!(await waitUntil(() => running(), DEFAULT_TERMINAL_WAIT_MS)))
-    throw new Error(`Process group ${pid} did not exit after SIGKILL`)
 }
 export function nodeProcessByteSource(stream: NodeJS.ReadableStream | null): ProcessByteSource | null {
   if (!stream) return null
@@ -209,71 +179,6 @@ async function resolveWindowsExecutable(
   return resolved
 }
 
-
-async function readIfPresent(file: string): Promise<string | undefined> {
-  try {
-    return await readFile(file, "utf8")
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
-    throw error
-  }
-}
-
-async function waitForWindowsReady(input: {
-  directory: string
-  readyPath: string
-  launchFailedPath: string
-  requestID: string
-  helperPID: number
-  helperTerminal: Promise<ProcessTerminalReceipt>
-  controlSignal: AbortSignal
-  requestCancellation(): Promise<void>
-}): Promise<WindowsReadyMarker> {
-  const watcherController = new AbortController()
-  const events = watch(input.directory, { signal: watcherController.signal })[Symbol.asyncIterator]()
-  let abort!: () => void
-  const controlled = new Promise<never>((_resolve, reject) => {
-    abort = () => {
-      void input.requestCancellation().catch(() => undefined)
-      reject(input.controlSignal.reason ?? new Error("Process admission was cancelled"))
-    }
-    input.controlSignal.addEventListener("abort", abort, { once: true })
-    if (input.controlSignal.aborted) abort()
-  })
-  // A deadline can reject while the marker reads below are pending, before
-  // the loop reaches its race. Own the rejection now; the same promise still
-  // delivers the typed control error through admission and physical cleanup.
-  void controlled.catch(() => undefined)
-  try {
-    // Node's fs.promises.watch is an async generator: the filesystem watch is
-    // not armed until the first next() call. Keep one event read pending before
-    // every marker read so an atomic rename cannot fall into a lost-event gap.
-    let nextEvent = events.next()
-    while (true) {
-      const ready = await readIfPresent(input.readyPath)
-      if (ready) return parseWindowsReadyMarker({ text: ready, requestID: input.requestID, runtimeOccurrenceID: input.requestID, helperPID: input.helperPID, detached: false })
-      if (await readIfPresent(input.launchFailedPath)) {
-        await input.helperTerminal
-        throw new Error("Windows process supervisor failed before creating the target process")
-      }
-      await Promise.race([
-        nextEvent.then((event) => {
-          if (event.done) throw new Error("Windows process supervisor readiness watcher closed")
-        }),
-        input.helperTerminal.then((receipt) => {
-          throw new Error(`Windows process supervisor exited before readiness with code ${receipt.exitCode}`)
-        }),
-        controlled,
-      ])
-      nextEvent = events.next()
-    }
-  } finally {
-    input.controlSignal.removeEventListener("abort", abort)
-    watcherController.abort()
-    await events.return?.()
-  }
-}
-
 async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<ProcessSpawnedHandle> {
   const helper = resolveWindowsProcessSupervisor()
   const directory = await mkdtemp(path.join(tmpdir(), "opencorvus-node-process-"))
@@ -330,25 +235,25 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
     })
   })
   const outputSettled = new Promise<void>((resolve) => child.once("close", () => resolve()))
-  let cancellation: Promise<void> | undefined
-  const requestCancellation = () => (cancellation ??= writeFile(cancelPath, requestID, "utf8"))
-  const validatePhysicalSettlement = async (targetPID?: number) => {
-    const preTarget = await readIfPresent(launchFailedPath)
-    if (preTarget) {
-      parseWindowsPreTargetSettlementMarker({ text: preTarget, requestID, runtimeOccurrenceID: requestID, helperPID: child.pid! })
-      return
+  if (!child.pid) {
+    try {
+      await helperTerminal
+    } finally {
+      await rm(directory, { recursive: true, force: true })
     }
-    const readyText = await readFile(readyPath, "utf8")
-    const ready = parseWindowsReadyMarker({ text: readyText, requestID, runtimeOccurrenceID: requestID, helperPID: child.pid!, detached: false })
-    if (targetPID !== undefined && ready.target_pid !== targetPID) {
-      throw new Error("Windows process supervisor settled a different target occurrence")
-    }
-    parseWindowsSettlementMarker({ text: await readFile(settledPath, "utf8"), requestID, runtimeOccurrenceID: requestID, helperPID: child.pid!, targetPID: ready.target_pid })
+    throw new Error("Windows process supervisor has no pid after spawn")
   }
+  const observation = observeWindowsRequest({
+    directory,
+    requestID,
+    runtimeOccurrenceID: requestID,
+    helperPID: child.pid,
+    detached: false,
+  })
   const cancelAndJoinHelper = async (): Promise<void> => {
     const failures: unknown[] = []
     try {
-      await requestCancellation()
+      await observation.cancel()
     } catch (error) {
       failures.push(error)
     }
@@ -365,84 +270,62 @@ async function spawnWindowsOwnedTree(request: ProcessSpawnerRequest): Promise<Pr
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, "Windows process supervisor cleanup failed")
   }
-  try {
-    await new Promise<void>((resolve, reject) => {
-      child.once("spawn", resolve)
-      child.once("error", reject)
-      if (child.pid) resolve()
-    })
-    if (!child.pid) throw new Error("Windows process supervisor has no pid after spawn")
-    const ready = await waitForWindowsReady({
-      directory,
-      readyPath,
-      launchFailedPath,
-      requestID,
-      helperPID: child.pid,
-      helperTerminal,
-      controlSignal: request.controlSignal,
-      requestCancellation,
-    })
-    const terminal = helperTerminal.then(async (helperReceipt) => {
-      await validatePhysicalSettlement(ready.target_pid)
-      return { ...helperReceipt, pid: ready.target_pid }
-    })
-    const settled = (async () => {
-      const [terminalOutcome, outputOutcome] = await Promise.allSettled([terminal, outputSettled])
-      const [cleanupOutcome] = await Promise.allSettled([rm(directory, { recursive: true, force: true })])
-      const failures = [
-        ...(terminalOutcome.status === "rejected" ? [terminalOutcome.reason] : []),
-        ...(outputOutcome.status === "rejected" ? [outputOutcome.reason] : []),
-        ...(cleanupOutcome.status === "rejected" ? [cleanupOutcome.reason] : []),
-      ]
-      if (failures.length === 1) throw failures[0]
-      if (failures.length > 1) throw new AggregateError(failures, "Windows process settlement failed")
-      if (terminalOutcome.status !== "fulfilled") {
-        throw new Error("Windows process supervisor terminal settlement was unavailable")
-      }
-      return terminalOutcome.value
-    })()
-    void settled.catch(() => undefined)
-    const terminate = (reason: Exclude<ProcessTerminalReason, "exited"> = "terminated") => {
-      if (!termination) {
-        termination = cancelAndJoinHelper().then(async () => ({ ...(await settled), reason }))
-        void termination.catch(() => undefined)
-      }
-      return termination
-    }
-    return {
+  const ready = await observation.admit({
+    exited: helperTerminal,
+    signal: request.controlSignal,
+    stopHelper: () => terminateRootProcess(child, 0),
+    drain: () => {
+      child.stdout?.resume()
+      child.stderr?.resume()
+    },
+  })
+  const physical = helperTerminal.then(() => observation.waitForSettlement())
+  const terminal = physical.then(
+    (receipt): ProcessTerminalReceipt => ({
       occurrenceID: requestID,
       pid: ready.target_pid,
-      stdin: nodeProcessByteSink(child.stdin),
-      stdout: nodeProcessByteSource(child.stdout),
-      stderr: nodeProcessByteSource(child.stderr),
-      terminal,
-      outputSettled,
-      settled,
-      terminate,
-      dispose: () => (helperExited ? settled : terminate("terminated")),
-      unref() {
-        child.unref()
-      },
+      reason: "exited",
+      exitCode: windowsTargetExitCode(receipt),
+      signal: null,
+    }),
+  )
+  const settled = (async () => {
+    const [terminalOutcome, outputOutcome] = await Promise.allSettled([terminal, outputSettled])
+    const [cleanupOutcome] = await Promise.allSettled([physical.then(() => observation.retire())])
+    const failures = [
+      ...(terminalOutcome.status === "rejected" ? [terminalOutcome.reason] : []),
+      ...(outputOutcome.status === "rejected" ? [outputOutcome.reason] : []),
+      ...(cleanupOutcome.status === "rejected" ? [cleanupOutcome.reason] : []),
+    ]
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, "Windows process settlement failed")
+    if (terminalOutcome.status !== "fulfilled") {
+      throw new Error("Windows process supervisor terminal settlement was unavailable")
     }
-  } catch (error) {
-    child.stdout?.resume()
-    child.stderr?.resume()
-    const cleanupFailures: unknown[] = []
-    const [helperCleanup] = await Promise.allSettled([cancelAndJoinHelper()])
-    if (helperCleanup.status === "rejected") cleanupFailures.push(helperCleanup.reason)
-    const [physicalSettlement] = await Promise.allSettled([validatePhysicalSettlement()])
-    if (physicalSettlement.status === "rejected") {
-      cleanupFailures.push(physicalSettlement.reason)
+    return terminalOutcome.value
+  })()
+  void settled.catch(() => undefined)
+  const terminate = (reason: Exclude<ProcessTerminalReason, "exited"> = "terminated") => {
+    if (!termination) {
+      termination = cancelAndJoinHelper().then(async () => ({ ...(await settled), reason }))
+      void termination.catch(() => undefined)
     }
-    try {
-      await rm(directory, { recursive: true, force: true })
-    } catch (cleanupError) {
-      cleanupFailures.push(cleanupError)
-    }
-    if (cleanupFailures.length) {
-      throw new AggregateError([error, ...cleanupFailures], "Windows process admission and cleanup failed")
-    }
-    throw error
+    return termination
+  }
+  return {
+    occurrenceID: requestID,
+    pid: ready.target_pid,
+    stdin: nodeProcessByteSink(child.stdin),
+    stdout: nodeProcessByteSource(child.stdout),
+    stderr: nodeProcessByteSource(child.stderr),
+    terminal,
+    outputSettled,
+    settled,
+    terminate,
+    dispose: () => (helperExited ? settled : terminate("terminated")),
+    unref() {
+      child.unref()
+    },
   }
 }
 export function nodeProcessByteSink(stream: NodeJS.WritableStream | null): ProcessByteSink | null {
@@ -534,24 +417,12 @@ export async function spawnNodeProcess(request: ProcessSpawnerRequest): Promise<
       }
     })
   })
-  const terminal =
-    ownership === "owned_tree"
-      ? baseTerminal.then(async (receipt) => {
-          const pid = child.pid
-          if (pid) {
-            while (true) {
-              try {
-                process.kill(-pid, 0)
-              } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === "ESRCH") break
-                if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error
-              }
-              await new Promise((resolve) => setTimeout(resolve, 25))
-            }
-          }
-          return receipt
-        })
-      : baseTerminal
+  const tree =
+    ownership === "owned_tree" && child.pid ? posixProcessTree(child.pid, "process group " + child.pid) : undefined
+  const terminal = baseTerminal.then(async (receipt) => {
+    if (tree) await tree.waitForEmpty(() => false)
+    return receipt
+  })
   let occurrenceSettled = false
   const baseSettled = Promise.all([terminal, outputSettled]).then(([receipt]) => {
     occurrenceSettled = true
@@ -585,8 +456,8 @@ export async function spawnNodeProcess(request: ProcessSpawnerRequest): Promise<
   const terminate = (reason: Exclude<ProcessTerminalReason, "exited"> = "terminated") => {
     if (!termination) {
       termination = (async () => {
-        if (ownership === "owned_tree") {
-          await terminatePosixTree(child, request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS)
+        if (tree) {
+          await tree.terminate(request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS, child)
         } else if (!physicallyExited) {
           await terminateRootProcess(child, request.gracefulTerminationMs ?? DEFAULT_GRACEFUL_TERMINATION_MS)
         }

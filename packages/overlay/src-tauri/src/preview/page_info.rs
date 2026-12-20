@@ -141,9 +141,12 @@ pub(crate) fn current_page<R: Runtime>(
         };
         if let Some(owner) = request_owner {
             let callback_owner = owner.clone();
-            let callback_store = page_info_store.clone();
+            let callback_store = std::sync::Arc::downgrade(&page_info_store);
             if let Err(error) =
                 webview.eval_with_callback(BROWSER_PREVIEW_PAGE_INFO_SCRIPT, move |raw| {
+                    let Some(callback_store) = callback_store.upgrade() else {
+                        return;
+                    };
                     if let Err(error) =
                         store_browser_preview_page_info(&callback_store, &callback_owner, &raw)
                     {

@@ -10,9 +10,9 @@ export interface StartupCopy {
 }
 
 export interface StartupLifecycle {
-  readonly ready: Promise<void>
+  readonly ready: Promise<number>
   localize(locale: string): void
-  mounted(): void
+  mounted(generation: number): void
 }
 
 export const INITIAL_STARTUP_LOCALE = "en-US"

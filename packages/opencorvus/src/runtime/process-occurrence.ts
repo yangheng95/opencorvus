@@ -28,6 +28,7 @@ const ProcessOccurrenceEnvelope = z
       "ownership_failed",
       "occurrence_publish_failed",
       "graceful_exit",
+      "shutdown_failed",
       "forced_exit",
       "early_exit",
     ]),
@@ -411,10 +412,13 @@ const ProcessShutdownRequest = z
     ]),
     reason: z.string().min(1),
     requested_at_ms: z.number().int().positive(),
+    phase: z.enum(["admitted","settled","failed"]),
   })
   .strict()
 
 export function recordCurrentProcessShutdownRequest(input: {
+  phase: z.infer<typeof ProcessShutdownRequest>["phase"]
+  requestedAt: number
   source: z.infer<typeof ProcessShutdownRequest>["source"]
   reason: string
   processOccurrenceID?: string
@@ -435,7 +439,8 @@ export function recordCurrentProcessShutdownRequest(input: {
     process_occurrence_id: evidence.process_occurrence_id,
     source: input.source,
     reason: input.reason,
-    requested_at_ms: Date.now(),
+    requested_at_ms: input.requestedAt,
+    phase: input.phase,
   })
   const temporary = `${target}.${process.pid}.tmp`
   fs.writeFileSync(temporary, JSON.stringify(request, null, 2))

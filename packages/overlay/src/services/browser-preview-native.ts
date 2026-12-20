@@ -14,6 +14,7 @@ import { getHostTransport } from "./host-transport-runtime"
 export interface BrowserPreviewNativeSyncInput {
   surfaceID: string
   scopeKey: string
+  mountGeneration: string
   mountUrl: string
   bounds: BrowserPreviewNativeBounds
 }
@@ -52,6 +53,7 @@ export async function syncBrowserPreviewNativeSurface(input: BrowserPreviewNativ
       kind: "browserPreview.sync",
       surfaceID: input.surfaceID,
       scopeKey: input.scopeKey,
+      mountGeneration: input.mountGeneration,
       mountUrl: normalizeBrowserPreviewNativeUrl(input.mountUrl),
       bounds: input.bounds,
     })
@@ -134,9 +136,9 @@ export async function closeBrowserPreviewNativeSurface(owner: BrowserPreviewNati
   await invokeBrowserPreviewNativeCommand({ kind: "browserPreview.close", ...owner })
 }
 
-export async function destroyBrowserPreviewNativeSurface(surfaceID: string): Promise<void> {
+export async function destroyBrowserPreviewNativeSurface(surfaceID: string, mountGeneration: string): Promise<void> {
   if (!isBrowserPreviewSurfaceID(surfaceID)) throw new TypeError("browser preview native surface ID is invalid")
-  await invokeBrowserPreviewNativeCommand({ kind: "browserPreview.destroy", surfaceID })
+  await invokeBrowserPreviewNativeCommand({ kind: "browserPreview.destroy", surfaceID, mountGeneration })
 }
 
 export async function setBrowserPreviewNativeZoom(owner: BrowserPreviewNativeOwner, factor: number): Promise<void> {

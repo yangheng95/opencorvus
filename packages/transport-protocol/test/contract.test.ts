@@ -457,6 +457,7 @@ describe("native command validation", () => {
         kind: "browserPreview.sync",
         surfaceID: "browser-tab-1",
         scopeKey: "right-dock-browser",
+        mountGeneration: "mount-1",
         mountUrl: "https://example.com/",
         bounds: { x: 1, y: 2, width: 640, height: 480 },
       },
@@ -512,14 +513,14 @@ describe("native command validation", () => {
 
   test("surface identities and editor locations cover their exact host boundaries", () => {
     const surfaceID = "aZ-_:0".repeat(26) + "a123"
-    expect(isNativeCommand({ kind: "browserPreview.destroy", surfaceID })).toBe(true)
+    expect(isNativeCommand({ kind: "browserPreview.destroy", mountGeneration: "mount-1", surfaceID })).toBe(true)
     const editor = { kind: "workspace.openProjectEditor", editor: "vscode", path: "D:/workspace/a.ts" }
     expect(isNativeCommand({ ...editor, line: 1, column: 4294967295 })).toBe(true)
     expect(isNativeCommand({ ...editor, line: 4294967295, column: 1 })).toBe(true)
     for (const invalid of [
       ...[0, -3, 12.5, "12", 4294967296].map((line) => ({ ...editor, line })),
       { ...editor, column: 7 }, { ...editor, line: 1, column: 4294967296 },
-      ...["", " space", "tab/", "中", surfaceID + "x"].map((surfaceID) => ({ kind: "browserPreview.destroy", surfaceID })),
+      ...["", " space", "tab/", "中", surfaceID + "x"].map((surfaceID) => ({ kind: "browserPreview.destroy", mountGeneration: "mount-1", surfaceID })),
     ]) {
       expect(() => parseNativeCommand(invalid, { notificationReplacementTag: false })).toThrow(new TypeError("Invalid native command payload"))
     }

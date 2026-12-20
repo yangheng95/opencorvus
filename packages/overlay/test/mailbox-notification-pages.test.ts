@@ -10,7 +10,7 @@ afterEach(() => {
   configure({ serverUrl: DEFAULT_SERVER, username: "opencorvus", password: "", directory: "" })
 })
 
-test("notification projection without a supplied page reads the canonical global Mailbox cursor chain", async () => {
+test("notification projection without a supplied page establishes a watermark from the global Mailbox head", async () => {
   const requests: Array<Pick<TransportRequest, "path" | "query">> = []
   const item: MailboxItem = {
     id: "original-global-notice", eventType: "interaction.requested", category: "notification", attention: true,
@@ -18,12 +18,11 @@ test("notification projection without a supplied page reads the canonical global
     sourceAgentID: "agent", taskID: "original-task", taskTitle: "Original task", taskDirectory: "D:/project", orderKey: "1", createdAt: 2,
   }
   const first: MailboxPage = { items: [item], nextCursor: { createdAt: 2, id: item.id }, activeCount: 2, unreadCount: 2, archivedCount: 0 }
-  const second: MailboxPage = { ...first, items: [{ ...item, id: "older-global-notice", createdAt: 1 }], nextCursor: null }
   const transport: HostTransport = {
     kind: "browser", capabilities: HOST_CAPABILITIES.browser,
     async request<T>(request: TransportRequest) {
       requests.push({ path: request.path, query: request.query })
-      return { status: 200, ok: true, headers: {}, body: (requests.length === 1 ? first : second) as T }
+      return { status: 200, ok: true, headers: {}, body: first as T }
     },
     openStream() { return { close() {} } },
     async native() { return false },
@@ -33,6 +32,5 @@ test("notification projection without a supplied page reads the canonical global
   await projectMailboxNotifications({ view: "active", signal: new AbortController().signal })
   expect(requests).toEqual([
     { path: "mailbox", query: { view: "active", limit: "100" } },
-    { path: "mailbox", query: { view: "active", limit: "100", cursorCreatedAt: "2", cursorID: item.id } },
   ])
 })

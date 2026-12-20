@@ -534,9 +534,12 @@ pub(crate) fn selection_take<R: Runtime>(
         };
         if let Some(owner) = request_owner {
             let callback_owner = owner.clone();
-            let callback_state = selection_state.clone();
+            let callback_state = std::sync::Arc::downgrade(&selection_state);
             if let Err(error) =
                 webview.eval_with_callback(BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT, move |raw| {
+                    let Some(callback_state) = callback_state.upgrade() else {
+                        return;
+                    };
                     if let Err(error) =
                         store_guest_selection_payload(&callback_state, &callback_owner, &raw)
                     {

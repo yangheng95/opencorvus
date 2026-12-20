@@ -1,0 +1,132 @@
+use std::ffi::c_void;
+use std::os::windows::ffi::OsStrExt;
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::System::Console::{
+    GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+};
+use windows_sys::Win32::System::Threading::{
+    DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, UpdateProcThreadAttribute,
+    PROC_THREAD_ATTRIBUTE_JOB_LIST,
+};
+
+pub(super) struct Handle(pub(super) HANDLE);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+pub(super) struct ProcessThreadAttributeList {
+    pub(super) _storage: Vec<usize>,
+    pub(super) _jobs: Box<[HANDLE]>,
+    pub(super) pointer: *mut c_void,
+}
+
+impl ProcessThreadAttributeList {
+    pub(super) fn for_job(job: HANDLE) -> Result<Self, String> {
+        let mut byte_count = 0usize;
+        unsafe {
+            InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut byte_count);
+        }
+        if byte_count == 0 {
+            let error = unsafe { GetLastError() };
+            return Err(format!(
+                "InitializeProcThreadAttributeList size query failed (win32={error})"
+            ));
+        }
+
+        let word_count = byte_count.div_ceil(std::mem::size_of::<usize>());
+        let mut storage = vec![0usize; word_count];
+        let pointer = storage.as_mut_ptr() as *mut c_void;
+        let initialized =
+            unsafe { InitializeProcThreadAttributeList(pointer, 1, 0, &mut byte_count) };
+        if initialized == 0 {
+            let error = unsafe { GetLastError() };
+            return Err(format!(
+                "InitializeProcThreadAttributeList failed (win32={error})"
+            ));
+        }
+
+        let jobs: Box<[HANDLE]> = vec![job].into_boxed_slice();
+        let updated = unsafe {
+            UpdateProcThreadAttribute(
+                pointer,
+                0,
+                PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+                jobs.as_ptr() as *const c_void,
+                std::mem::size_of_val(jobs.as_ref()),
+                null_mut(),
+                null(),
+            )
+        };
+        if updated == 0 {
+            let error = unsafe { GetLastError() };
+            unsafe {
+                DeleteProcThreadAttributeList(pointer);
+            }
+            return Err(format!(
+                "UpdateProcThreadAttribute(PROC_THREAD_ATTRIBUTE_JOB_LIST) failed (win32={error})"
+            ));
+        }
+        Ok(Self {
+            _storage: storage,
+            _jobs: jobs,
+            pointer,
+        })
+    }
+}
+
+impl Drop for ProcessThreadAttributeList {
+    fn drop(&mut self) {
+        unsafe {
+            DeleteProcThreadAttributeList(self.pointer);
+        }
+    }
+}
+
+pub(super) struct SuspendedTarget {
+    pub(super) job: Handle,
+    pub(super) process: Handle,
+    pub(super) thread: Handle,
+    pub(super) pid: u32,
+}
+
+pub(super) struct StandardHandles {
+    pub(super) input: HANDLE,
+    pub(super) output: HANDLE,
+    pub(super) error: HANDLE,
+}
+
+pub(super) fn inherited_standard_handles() -> Result<StandardHandles, String> {
+    let handles = StandardHandles {
+        input: unsafe { GetStdHandle(STD_INPUT_HANDLE) },
+        output: unsafe { GetStdHandle(STD_OUTPUT_HANDLE) },
+        error: unsafe { GetStdHandle(STD_ERROR_HANDLE) },
+    };
+    for (label, handle) in [
+        ("stdin", handles.input),
+        ("stdout", handles.output),
+        ("stderr", handles.error),
+    ] {
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            let error = unsafe { GetLastError() };
+            return Err(format!(
+                "Windows supervisor {label} handle is unavailable (win32={error})"
+            ));
+        }
+    }
+    Ok(handles)
+}
+
+pub(super) fn wide_null(value: &str) -> Vec<u16> {
+    std::ffi::OsStr::new(value)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}

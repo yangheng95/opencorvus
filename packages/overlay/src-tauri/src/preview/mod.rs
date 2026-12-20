@@ -202,15 +202,33 @@ fn browser_preview_sync_mutation_failed<R: Runtime>(
     browser_preview_sync_error_with_cleanup(operation_error, cleanup_errors, surface_hidden)
 }
 
+// Serialize the native label lookup, mutation and registry retirement. Both
+// commands run off the main thread and never suspend while holding the lock.
+static MOUNT_MUTATION: Mutex<()> = Mutex::new(());
+
 pub(crate) async fn sync<R: Runtime>(
     app: AppHandle<R>,
     surface_id: String,
     scope_key: String,
+    mount_generation: String,
     mount_url: String,
     bounds: BrowserPreviewBounds,
 ) -> Result<bool, BrowserPreviewSyncError> {
     let webview_label = browser_preview_webview_label(&surface_id)
         .map_err(|message| BrowserPreviewSyncError::from(message))?;
+    let _mutation = MOUNT_MUTATION
+        .lock()
+        .map_err(|err| BrowserPreviewSyncError::from(err.to_string()))?;
+    if mount_generation.trim().is_empty() {
+        return Err(BrowserPreviewSyncError::from(
+            "Missing preview mount generation".to_string(),
+        ));
+    }
+    let state = browser_preview_scope_state(&surface_id).map_err(BrowserPreviewSyncError::from)?;
+    state
+        .lock()
+        .map_err(|err| BrowserPreviewSyncError::from(err.to_string()))?
+        .mount_generation = Some(mount_generation);
     let scope_key = scope_key.trim();
     if scope_key.is_empty() {
         return Err(browser_preview_sync_preflight_failed(
@@ -310,14 +328,46 @@ pub(crate) fn close<R: Runtime>(
     Ok(hidden)
 }
 
-pub(crate) fn destroy<R: Runtime>(app: AppHandle<R>, surface_id: String) -> Result<bool, String> {
+fn matching_mount(
+    surface_id: &str,
+    generation: &str,
+) -> Result<Option<std::sync::Arc<Mutex<BrowserPreviewScopeState>>>, String> {
+    let Some(scope) = BROWSER_PREVIEW_SCOPES
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|err| err.to_string())?
+        .get(surface_id)
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let matches = scope
+        .lock()
+        .map_err(|err| err.to_string())?
+        .mount_generation
+        .as_deref()
+        == Some(generation);
+    Ok(matches.then_some(scope))
+}
+
+pub(crate) fn destroy<R: Runtime>(
+    app: AppHandle<R>,
+    surface_id: String,
+    mount_generation: String,
+) -> Result<bool, String> {
     let webview_label = browser_preview_webview_label(&surface_id)?;
+    let _mutation = MOUNT_MUTATION.lock().map_err(|err| err.to_string())?;
+    let Some(scope) = matching_mount(&surface_id, &mount_generation)? else {
+        return Ok(false);
+    };
+    let mut state = scope.lock().map_err(|err| err.to_string())?;
     let removed = if let Some(webview) = app.get_webview(&webview_label) {
         webview.close().map_err(|err| err.to_string())?;
         true
     } else {
         false
     };
+    state.active = None;
     BROWSER_PREVIEW_SCOPES
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()

@@ -6,6 +6,7 @@
   "license": "MIT",
   "private": true,
   "scripts": {
+    "check:module-topology": "bun run ./script/check/module-topology.ts --working-tree",
     "typecheck": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit",
     "test": "bun script/run-tests.ts",
     "prepare:project-index": "bun script/prepare-project-index.ts",

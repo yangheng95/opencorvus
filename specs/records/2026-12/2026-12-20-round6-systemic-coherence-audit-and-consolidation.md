@@ -98,7 +98,7 @@
 
 ## 3. 实施与验收记录
 
-### Wave 32 验收记录（2026-12-20）
+### Wave 32 验收记录（2026-12-20，提交 `4224aa442`）
 
 - **交付范围（33 文件：修改 20 个 `packages/web/` 文件 + 新增 7 个含 `architecture-explorer/{types,data,lookup,client}.ts`、`enterprise-architecture-explorer.css` 与 2 个非 UI 契约单测 + 删除 3 个零引用文件 `platform-facts.ts`、`logo-ornate-{light,dark}.svg` + 新增本方案与同步 `specs/README.md`、`specs/records/2026-12/README.md`）**：
   - **官网真实性与隐私边界根治（`R6T-P1-10`, `R6T-P1-11`）**：彻底移除 `OcEmbeddedWorkbench.astro` 对任意输入编造验证通过与虚构命令（`opencorvus verify --incremental`、`opencorvus office-verify`）的逻辑，双语明确标识为预录交互场景演示并提供预录追问；在 `landing-copy.ts` 与 `OcLanding.astro` 如实区分本地存储、本机推理（Ollama / LM Studio）与所选云服务商出站请求。
@@ -108,3 +108,16 @@
   - `bun run --cwd packages/web check`：**111 文件，0 errors，0 warnings**；`bun run --cwd packages/web build` 退出码 0；`bun run check:architecture-index` 全绿。
   - 非 UI 契约单测（`architecture-explorer`、`landing-downloads`、`document-language`）：**8 pass, 0 fail**（280 断言；Astra 另验证全套 10/10 通过及双语 `reference/sdk.mdx` 全部 18 个 TypeScript 代码块内存编译 **0 diagnostics**）。
   - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x）双语实页视觉核查**：逐张经 `read_file` 人工审阅 8 张高清截图（EN 首页/演示/指标隐私/架构浏览器、ZH 演示/指标隐私/QQ Bot 文档、EN SDK 文档），确认 `{squads}` 清零（`enHasRawSquadsToken: false`, `zhHasRawSquadsToken: false`）、预录演示与隐私说明准确、0 `pageErrors`。
+
+### Wave 28 验收记录（2026-12-20）
+
+- **交付范围（76 文件：新增 34 个含 `native/process-supervisor/src/windows/` 15 模块、`shell/process-supervisor/` 14 模块、`util/windows-supervisor-build.ts`、`packages/util/src/posix-process-tree.ts` 与 3 个 Wave 28 正向测试；修改 41 个含 `main.rs`、`process-supervisor.ts`、`src-tauri` 15 文件、`packages/overlay` 桌面宿主服务、`packages/transport-protocol`、`packages/util`、`script/check/module-topology.ts`；修改本方案）**：
+  - **Windows 原生监督器协议与恢复（`R6Q-P1-01`～`04`, `R6Q-P2-07`～`08`）**：未发布暂存目录+原子发布消除并发恢复误隔离活重启；新增 `target_created_before_ready` 关联结算变体与 `packages/util/src/windows-supervisor-receipts.ts` 统一消费器；detached 目标 pre-ready 临时原生 Job 所有权；分离目标真实退出码与监督器故障（真实退出码 125 完整保留）；透传 `deadlineAt` 至原生 readiness 并返回关联清理回执。
+  - **跨平台进程树物理结算与 Tauri Sidecar（`R6Q-P1-05`～`08`, `R6Q-P2-01`～`06` + `overlay_pick_files` 移除）**：分离不可变根退出事实与可重试子进程树结算防止释放读租约被毒化；统一有界成员重观察；Tauri Rust 侧窗创建时建立 Windows Job Object 与全终态 Unix 进程组清理，并保留后端真实退出码与协调关闭期限；补齐启动就绪快照握手、原生菜单能力对齐、浏览器预览挂载代次与回调超时回收、`native-surface-occlusion` 重试所有权与有界 `desktop-notifications` 水位；完整删除零引用 `overlay_pick_files` / `workspace.pickFiles` 命令链。
+  - **Rust & TS 双巨石无环拆分**：将 `native/process-supervisor/src/main.rs`（2,114 行）无环拆分为 `windows/` 15 个分层模块（35 边 0 违规），将 `shell/process-supervisor.ts`（2,452 行）无环拆分为 `shell/process-supervisor/` 14 个模块。
+- **主代理沙箱外独立复核与验证证据**：
+  - 原生 Rust `packages/opencorvus/native/process-supervisor` `cargo test`（沙箱外实跑）：**10 passed, 0 failed**（含低完整性内核令牌测试 `low_integrity_sandbox_reads_medium_files_and_denies_writes_in_kernel` 通过）。
+  - Tauri Rust `packages/overlay/src-tauri` `cargo test --quiet`：**94 passed, 0 failed**。
+  - 四包 `typecheck`（`util`、`transport-protocol`、`opencorvus`、`overlay`）：全部 0 诊断；`check:package-topology`（10 包全通）；`check:module-topology`（**1,466 模块、8,271 运行时边、0 环、11 clean imports 全通**）。
+  - 沙箱外 TS 回归套件：`transport-protocol` **99/99**（1,356 断言）、`util` `wave28-windows-receipts` **4/4**、`opencorvus` `wave28-process-supervisor-and-receipts` **5/5** + 既有 `process-supervisor-control-plane` & `publication` **18/18**、`overlay` 桌面宿主 4 套件 **22/22**（86 断言）。
+  - **诚实说明**：本地为 Windows 宿主环境（WSL 访问受限），Unix 进程树回收逻辑经由共享控制层单测验证，真实 Linux 进程树运行验证留待 Linux CI 环境。

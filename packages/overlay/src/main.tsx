@@ -58,7 +58,7 @@ const overlayAppHost = document.getElementById("overlayAppHost")
 
 if (!overlayAppHost) throw new Error("Overlay application host is missing from index.html")
 
-await startup.ready
+const startupGeneration = await startup.ready
 
 const startupSurface = overlayAppHost.firstElementChild
 
@@ -86,7 +86,7 @@ try {
   throw error
 }
 
-startup.mounted()
+startup.mounted(startupGeneration)
 
 await firstPaintedFrame()
 

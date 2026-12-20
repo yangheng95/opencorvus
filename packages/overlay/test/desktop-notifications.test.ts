@@ -7,7 +7,7 @@ function mailboxItem(id: string): MailboxItem {
     attention: true,
     body: `Body for ${id}`,
     category: "notification",
-    createdAt: 1,
+    createdAt: id === "existing" ? 1 : 2,
     eventType: "interaction.requested",
     evidenceLocators: [],
     id,

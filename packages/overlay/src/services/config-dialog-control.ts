@@ -1,7 +1,7 @@
 import { CONFIG_SECTIONS, type ConfigDialogTab, setDialogStore } from "../store/dialog"
 import { clampConfigSidebarWidth, configSidebarResizeBounds } from "../utils/config-sidebar-resizer"
 import { currentUIScale } from "../utils/layout-tokens"
-import { occludeNativeSurfaces, revealNativeSurfaces } from "./native-surface-occlusion"
+import { occludeNativeSurfaces, revealNativeSurfaces, retryNativeSurfaceRestoration } from "./native-surface-occlusion"
 
 const CONFIG_DIALOG_TABS = new Set<ConfigDialogTab>(CONFIG_SECTIONS.map((section) => section.id))
 const CONFIG_SECTION_TARGETS: Record<string, { tab: ConfigDialogTab; elementID?: string }> = {
@@ -62,7 +62,12 @@ export async function closeConfigDialog(): Promise<void> {
   cancelConfigSectionFocusFrame()
   setDialogStore("config", "search", "")
   setDialogStore("config", "open", false)
-  await revealNativeSurfaces("config-dialog")
+  try {
+    await revealNativeSurfaces("config-dialog")
+  } catch (first) {
+    try { await retryNativeSurfaceRestoration() }
+    catch (second) { throw new AggregateError([first, second], "Config dialog surface restoration failed") }
+  }
 }
 
 export function setConfigSidebarWidth(width: number): void {

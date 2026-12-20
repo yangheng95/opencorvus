@@ -265,11 +265,40 @@ pub(crate) fn terminal_progress(
 }
 
 #[derive(Clone, Serialize)]
-struct StartupEvent<'a> {
+pub(crate) struct StartupEvent {
+    generation: u64,
     #[serde(flatten)]
     progress: StartupProgress,
     #[serde(skip_serializing_if = "Option::is_none")]
-    outcome: Option<&'a ManagedServerOutcome>,
+    outcome: Option<ManagedServerOutcome>,
+}
+
+#[derive(Default)]
+pub(crate) struct StartupSnapshot(std::sync::Mutex<Option<StartupEvent>>);
+
+impl StartupSnapshot {
+    fn publish(
+        &self,
+        progress: StartupProgress,
+        outcome: Option<&ManagedServerOutcome>,
+    ) -> StartupEvent {
+        let mut latest = self.0.lock().unwrap();
+        let generation = latest.as_ref().map_or(1, |event| event.generation + 1);
+        let event = StartupEvent {
+            generation,
+            progress,
+            outcome: outcome.cloned(),
+        };
+        *latest = Some(event.clone());
+        event
+    }
+}
+
+#[tauri::command]
+pub(crate) fn overlay_startup_snapshot(
+    state: tauri::State<'_, StartupSnapshot>,
+) -> Option<StartupEvent> {
+    state.0.lock().unwrap().clone()
 }
 
 fn emit_startup_progress<R: Runtime>(
@@ -277,7 +306,8 @@ fn emit_startup_progress<R: Runtime>(
     progress: StartupProgress,
     outcome: Option<&ManagedServerOutcome>,
 ) {
-    if let Err(err) = app.emit(STARTUP_PROGRESS_EVENT, StartupEvent { progress, outcome }) {
+    let event = app.state::<StartupSnapshot>().publish(progress, outcome);
+    if let Err(err) = app.emit(STARTUP_PROGRESS_EVENT, event) {
         eprintln!("overlay: failed to emit startup progress: {err}");
     }
 }
@@ -437,6 +467,25 @@ mod tests {
     }
 
     #[test]
+    fn latest_startup_generation_survives_late_subscription() {
+        let snapshot = StartupSnapshot::default();
+        let first = snapshot.publish(StartupProgress::starting(10, NativeLocale::EnUs), None);
+        let ready = snapshot.publish(
+            StartupProgress::ready(10, "ready"),
+            Some(&ManagedServerOutcome::External),
+        );
+        let stored = snapshot.0.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            (first.generation, ready.generation, stored.generation),
+            (1, 2, 2)
+        );
+        assert_eq!(
+            serde_json::to_value(&stored).unwrap(),
+            serde_json::to_value(&ready).unwrap()
+        );
+    }
+
+    #[test]
     fn health_failure_publishes_one_receipt_to_startup_and_readers() {
         let server = Server::default();
         let event = server.worker.execute(|receipt| {
@@ -455,10 +504,10 @@ mod tests {
                 },
                 |_| Ok("startup.log".into()),
             );
-            serde_json::to_value(StartupEvent {
-                progress: terminal_progress(&outcome, NativeLocale::EnUs, 100, 100),
-                outcome: receipt.as_ref(),
-            })
+            serde_json::to_value(StartupSnapshot::default().publish(
+                terminal_progress(&outcome, NativeLocale::EnUs, 100, 100),
+                receipt.as_ref(),
+            ))
             .unwrap()
         });
         let queried = server.worker.confirmed().unwrap();

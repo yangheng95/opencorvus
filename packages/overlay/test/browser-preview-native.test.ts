@@ -106,6 +106,7 @@ describe("browser preview native service", () => {
     await syncBrowserPreviewNativeSurface({
       surfaceID: SURFACE_ID,
       scopeKey: "task-1:preview-1",
+      mountGeneration: "mount-1",
       mountUrl: "http://127.0.0.1:4173/preview",
       bounds: { x: 11, y: 22, width: 640, height: 480 },
     })
@@ -114,13 +115,14 @@ describe("browser preview native service", () => {
     await navigateBrowserPreviewNativeSurface(OWNER, "forward")
     await navigateBrowserPreviewNativeSurface(OWNER, "reload")
     await closeBrowserPreviewNativeSurface(OWNER)
-    await destroyBrowserPreviewNativeSurface(SURFACE_ID)
+    await destroyBrowserPreviewNativeSurface(SURFACE_ID, "mount-1")
 
     expect(commands).toEqual([
       {
         kind: "browserPreview.sync",
         surfaceID: SURFACE_ID,
         scopeKey: "task-1:preview-1",
+        mountGeneration: "mount-1",
         mountUrl: "http://127.0.0.1:4173/preview",
         bounds: { x: 11, y: 22, width: 640, height: 480 },
       },
@@ -129,7 +131,7 @@ describe("browser preview native service", () => {
       { kind: "browserPreview.navigate", ...OWNER, action: "forward" },
       { kind: "browserPreview.navigate", ...OWNER, action: "reload" },
       { kind: "browserPreview.close", ...OWNER },
-      { kind: "browserPreview.destroy", surfaceID: SURFACE_ID },
+      { kind: "browserPreview.destroy", mountGeneration: "mount-1", surfaceID: SURFACE_ID },
     ])
   })
 
@@ -145,6 +147,7 @@ describe("browser preview native service", () => {
     const outcome = syncBrowserPreviewNativeSurface({
       surfaceID: SURFACE_ID,
       scopeKey: SCOPE_KEY,
+      mountGeneration: "mount-1",
       mountUrl: "https://example.com/",
       bounds: { x: 1, y: 2, width: 300, height: 200 },
     }).catch((error) => error)
@@ -162,6 +165,7 @@ describe("browser preview native service", () => {
           kind: "browserPreview.sync",
           surfaceID: SURFACE_ID,
           scopeKey: SCOPE_KEY,
+          mountGeneration: "mount-1",
           mountUrl: "https://example.com/",
           bounds: { x: 0, y: 0, width: 640, height: 480 },
         },
@@ -169,6 +173,7 @@ describe("browser preview native service", () => {
           syncBrowserPreviewNativeSurface({
             surfaceID: SURFACE_ID,
             scopeKey: SCOPE_KEY,
+            mountGeneration: "mount-1",
             mountUrl: "https://example.com/",
             bounds: { x: 0, y: 0, width: 640, height: 480 },
           }),
@@ -186,8 +191,8 @@ describe("browser preview native service", () => {
         invoke: () => closeBrowserPreviewNativeSurface(OWNER),
       },
       {
-        command: { kind: "browserPreview.destroy", surfaceID: SURFACE_ID },
-        invoke: () => destroyBrowserPreviewNativeSurface(SURFACE_ID),
+        command: { kind: "browserPreview.destroy", mountGeneration: "mount-1", surfaceID: SURFACE_ID },
+        invoke: () => destroyBrowserPreviewNativeSurface(SURFACE_ID, "mount-1"),
       },
       {
         command: {
@@ -464,6 +469,7 @@ describe("browser preview native service", () => {
       syncBrowserPreviewNativeSurface({
         surfaceID: SURFACE_ID,
         scopeKey: "task-1:preview-1",
+        mountGeneration: "mount-1",
         mountUrl: "http://127.0.0.1:4173/preview",
         bounds: { x: 0, y: 0, width: 640, height: 480 },
       }),

@@ -1,7 +1,4 @@
-#[cfg(unix)]
-use crate::platform::kill;
-#[cfg(windows)]
-use crate::platform::{job_object, CREATE_NO_WINDOW};
+use crate::platform::Sidecar;
 use crate::{
     contracts::{
         ManagedServerOutcome, NativeLocale, OverlayServerInfo, StartupProgress,
@@ -22,8 +19,6 @@ use crate::{
         SERVER_HEALTH_ATTEMPT_TIMEOUT,
     },
 };
-#[cfg(windows)]
-use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::{
     fs,
     io::{Read, Seek, SeekFrom, Write},
@@ -38,21 +33,16 @@ use tauri::{AppHandle, Manager, Runtime};
 
 pub(crate) const SERVER_HEALTH_READINESS_TIMEOUT: Duration = Duration::from_secs(30);
 const SERVER_HEALTH_RETRY_INTERVAL: Duration = Duration::from_millis(100);
+const MANAGED_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(65);
 const SIDECAR_STARTUP_FAILURE_TAIL_BYTES: u64 = 16 * 1024;
 
 #[derive(Default)]
 struct ServerState {
-    child: Option<Child>,
+    sidecar: Option<Sidecar>,
     port: Option<u16>,
     sidecar_log_path: Option<PathBuf>,
     payload_lease: Option<EmbeddedPayloadLease>,
     process_occurrence: Option<ManagedProcessOccurrence>,
-    /// Windows: Job Object that auto-kills all job members on drop.
-    #[cfg(windows)]
-    job: Option<job_object::JobObject>,
-    /// Unix: process group ID of the server (== child PID after process_group(0)).
-    #[cfg(unix)]
-    pgid: Option<u32>,
 }
 
 pub(crate) struct Server {
@@ -143,109 +133,62 @@ fn next_server_port() -> Result<u16, String> {
 pub(crate) fn stop_server_state(server: &Server) -> Result<(), String> {
     let mut lock = server.state.lock().unwrap();
     let process_occurrence = lock.process_occurrence.clone();
-    let mut observed_exit_status = None;
 
-    let exited_gracefully = if let (Some(port), Some(child)) = (lock.port, lock.child.as_mut()) {
-        match request_server_shutdown(
-            port,
-            process_occurrence
-                .as_ref()
-                .map(|occurrence| occurrence.id.as_str()),
-        ) {
-            Ok(()) => match wait_for_child_exit(child, Duration::from_secs(5)) {
-                Ok(status) => {
-                    observed_exit_status = status;
-                    observed_exit_status.is_some()
+    let Some(sidecar) = lock.sidecar.as_mut() else {
+        return Ok(());
+    };
+    let running = sidecar
+        .child
+        .try_wait()
+        .map_err(|e| e.to_string())?
+        .is_none();
+    let mut admitted = false;
+    if running {
+        if let Some(port) = lock.port {
+            match request_server_shutdown(
+                port,
+                process_occurrence.as_ref().map(|value| value.id.as_str()),
+            ) {
+                Ok(()) => {
+                    admitted = true;
+                    wait_for_child_exit(
+                        &mut lock.sidecar.as_mut().unwrap().child,
+                        MANAGED_SHUTDOWN_TIMEOUT,
+                    )?;
                 }
-                Err(err) => return Err(format!("failed while observing graceful shutdown: {err}")),
-            },
-            Err(err) => {
-                eprintln!("overlay: graceful shutdown request failed: {err}");
-                if let Some(path) = lock.sidecar_log_path.as_ref() {
-                    if let Err(write_err) =
-                        fs::OpenOptions::new()
-                            .append(true)
-                            .open(path)
-                            .and_then(|mut log| {
-                                writeln!(log, "\noverlay: graceful shutdown request failed: {err}")
-                            })
-                    {
-                        eprintln!("overlay: cannot record shutdown diagnostic: {write_err}");
+                Err(err) => {
+                    eprintln!("overlay: shutdown request failed: {err}");
+                    if let Some(path) = lock.sidecar_log_path.as_ref() {
+                        if let Ok(mut log) = fs::OpenOptions::new().append(true).open(path) {
+                            let _ = writeln!(log, "overlay: shutdown request failed: {err}");
+                        }
                     }
                 }
-                false
-            }
-        }
-    } else {
-        false
-    };
-
-    let process_was_already_terminal = if exited_gracefully {
-        false
-    } else if let Some(child) = lock.child.as_mut() {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                observed_exit_status = Some(status);
-                true
-            }
-            Ok(None) => false,
-            Err(err) => {
-                return Err(format!(
-                    "failed to observe server process before termination: {err}"
-                ))
-            }
-        }
-    } else {
-        true
-    };
-    let forced_termination = !exited_gracefully && !process_was_already_terminal;
-
-    // Windows: drop the Job Object handle 鈫?KILL_ON_JOB_CLOSE terminates every
-    // process in the job (direct child + all grandchildren).
-    #[cfg(windows)]
-    {
-        if forced_termination {
-            lock.job = None;
-        }
-    }
-
-    // Unix: SIGKILL the entire process group — reaches direct child and all
-    // grandchildren that inherited the group (PTY shells, JSON-RPC helpers, etc.).
-    #[cfg(unix)]
-    if let Some(pgid) = lock.pgid.take() {
-        if forced_termination && pgid > 1 {
-            // SAFETY: kill(2) is always safe to call; SIGKILL = 9.
-            unsafe {
-                kill(-(pgid as i32), 9);
             }
         }
     }
-
-    // Reap the direct child (may already be dead from the above).
-    if let Some(child) = lock.child.as_mut() {
-        if forced_termination {
-            let _ = child.kill(); // Ignore error — process may already be gone.
-        }
-        if observed_exit_status.is_none() {
-            observed_exit_status = Some(
-                child
-                    .wait()
-                    .map_err(|err| format!("failed to wait on server process: {err}"))?,
-            );
-        }
-    }
-
-    if let Some(occurrence) = process_occurrence.as_ref() {
+    let sidecar = lock.sidecar.as_mut().unwrap();
+    let status = sidecar.settle()?;
+    let forced = sidecar.forced;
+    let classification = if let Some(occurrence) = process_occurrence.as_ref() {
         terminalize_managed_process_occurrence(
             occurrence,
-            "early_exit",
-            forced_termination.then_some("tauri-supervisor"),
-            forced_termination,
-            observed_exit_status.as_ref(),
-        )?;
-    }
-
+            if admitted {
+                "shutdown_failed"
+            } else {
+                "early_exit"
+            },
+            (admitted || forced).then_some("tauri-supervisor"),
+            forced,
+            Some(&status),
+        )?
+    } else {
+        "early_exit"
+    };
     *lock = ServerState::default();
+    if classification == "shutdown_failed" {
+        return Err(format!("Managed backend shutdown failed: {status}"));
+    }
     Ok(())
 }
 
@@ -334,9 +277,10 @@ fn observe_server_process_with(
     let mut lock = server.state.lock().unwrap();
     let sidecar_log_path = lock.sidecar_log_path.clone();
     let port = lock.port;
-    let Some(child) = lock.child.as_mut() else {
+    let Some(sidecar) = lock.sidecar.as_mut() else {
         return ManagedBackendProcessObservation::Inactive;
     };
+    let child = &mut sidecar.child;
     let Some(port) = port else {
         return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
             message: format!("managed backend {} has no recorded port", child.id()),
@@ -357,16 +301,27 @@ fn observe_server_process_with(
             sidecar_log_path,
         }),
         Ok(Some(status)) => {
+            if let Err(message) = sidecar.settle() {
+                return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
+                    message,
+                    sidecar_log_path,
+                });
+            }
+            let forced = sidecar.forced;
             let mut reason = format!("managed backend exited before becoming healthy: {status}");
             if let Some(occurrence) = lock.process_occurrence.as_ref() {
                 if let Err(err) = terminalize_managed_process_occurrence(
                     occurrence,
                     "early_exit",
                     Some("health-observer"),
-                    false,
+                    forced,
                     Some(&status),
                 ) {
                     reason.push_str(&format!("; supervisor evidence persistence failed: {err}"));
+                    return ManagedBackendProcessObservation::Unknown(ProcessDiagnostic {
+                        message: reason,
+                        sidecar_log_path,
+                    });
                 }
             }
             *lock = ServerState::default();
@@ -620,17 +575,12 @@ pub(crate) fn start_prepared_server<R: Runtime>(
     } else {
         cmd.env_remove("OPENCORVUS_PREDECESSOR_PROCESS_OCCURRENCE_PATH");
     }
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    // Unix: move child into its own process group so kill(-pgid) reaches all
-    // grandchildren (PTY shells, JSON-RPC helpers, etc.).
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
 
-    let spawned_child = cmd.spawn().map_err(|err| {
+    cmd.env(
+        "OPENCORVUS_MANAGED_SHUTDOWN_TIMEOUT_MS",
+        MANAGED_SHUTDOWN_TIMEOUT.as_millis().to_string(),
+    );
+    let sidecar = Sidecar::spawn(&mut cmd).map_err(|err| {
         let evidence_error = terminalize_managed_process_occurrence(
             &process_occurrence,
             "spawn_failed",
@@ -648,89 +598,51 @@ pub(crate) fn start_prepared_server<R: Runtime>(
             sidecar_cwd.to_string_lossy(),
         )
     })?;
-    let mut child = spawned_child;
 
-    // Windows: assign the child to a kill-on-close Job Object so the entire
-    // process tree is terminated automatically when the overlay exits.
-    #[cfg(windows)]
-    let job = {
-        let raw = child.as_raw_handle() as job_object::HANDLE;
-        match job_object::create_and_assign(raw) {
-            Ok(job) => job,
-            Err(job_error) => {
-                let kill_result = match child.kill() {
-                    Ok(()) => "child termination requested".to_string(),
-                    Err(err) => format!("child termination failed: {err}"),
-                };
-                let wait_result = match child.wait() {
-                    Ok(status) => format!("child reaped with status {status}"),
-                    Err(err) => format!("child reap failed: {err}"),
-                };
-                terminalize_managed_process_occurrence(
-                    &process_occurrence,
-                    "ownership_failed",
-                    Some("ownership"),
-                    true,
-                    None,
-                )?;
-                return Err(format!(
-                    "failed to establish Windows sidecar process-tree ownership: {job_error}\n{kill_result}\n{wait_result}\nsidecar log: {}",
-                    sidecar_log_path.to_string_lossy()
-                ));
-            }
-        }
-    };
-
-    // Unix: PGID == child PID because we used process_group(0).
-    #[cfg(unix)]
-    let pgid = child.id();
-
-    let pid = child.id();
+    let pid = sidecar.child.id();
     process_occurrence.pid = Some(pid);
-    if let Err(err) = write_managed_process_occurrence(
-        &process_occurrence,
-        "running",
-        None,
-        None,
-        None,
-        None,
-        None,
-    )
-    .and_then(|_| publish_managed_process_occurrence_locator(&process_occurrence))
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-        let evidence_error = terminalize_managed_process_occurrence(
-            &process_occurrence,
-            "occurrence_publish_failed",
-            Some("supervisor-publish"),
-            true,
-            None,
-        )
-        .err()
-        .map(|failure| format!("; supervisor terminal evidence persistence failed: {failure}"))
-        .unwrap_or_default();
-        return Err(format!("{err}{evidence_error}"));
-    }
     let info = server_info_with_pid_and_log(port, pid, Some(sidecar_log_path.clone()));
     let state = app.state::<Server>();
     let mut lock = state.state.lock().unwrap();
-    lock.child = Some(child);
+    lock.sidecar = Some(sidecar);
     lock.port = Some(port);
     lock.sidecar_log_path = Some(sidecar_log_path);
-    lock.process_occurrence = Some(process_occurrence);
+    lock.process_occurrence = Some(process_occurrence.clone());
     lock.payload_lease = Some(resolved_server.lease);
-    #[cfg(windows)]
-    {
-        lock.job = Some(job);
-    }
-    #[cfg(unix)]
-    {
-        lock.pgid = Some(pgid);
+    let owner = lock.sidecar.as_mut().unwrap();
+    let launch = owner
+        .start()
+        .map_err(|error| ("ownership_failed", error))
+        .and_then(|()| {
+            write_managed_process_occurrence(
+                &process_occurrence,
+                "running",
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .and_then(|_| publish_managed_process_occurrence_locator(&process_occurrence))
+            .map_err(|error| ("occurrence_publish_failed", error))
+        });
+    if let Err((stage, error)) = launch {
+        let status = owner
+            .settle()
+            .map_err(|cleanup| format!("{error}; {cleanup}"))?;
+        terminalize_managed_process_occurrence(
+            &process_occurrence,
+            stage,
+            Some("supervisor-publish"),
+            owner.forced,
+            Some(&status),
+        )
+        .map_err(|e| format!("{error}; {e}"))?;
+        *lock = ServerState::default();
+        return Err(error);
     }
     Ok(info)
 }
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -923,33 +835,19 @@ pub(crate) mod tests {
         let (stdout, stderr) = sidecar_stdio_targets(&occurrence.sidecar_log_path).unwrap();
         // sort waits for end of input, giving the test a real owned process without a timer.
         let mut command = Command::new("sort");
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
-        let child = command
-            .stdin(Stdio::piped())
-            .stdout(stdout)
-            .stderr(stderr)
-            .spawn()
-            .unwrap();
-        let pid = child.id();
+
+        let mut child =
+            Sidecar::spawn(command.stdin(Stdio::piped()).stdout(stdout).stderr(stderr)).unwrap();
+        child.start().unwrap();
+        let pid = child.child.id();
         occurrence.pid = Some(pid);
         write_managed_process_occurrence(&occurrence, "running", None, None, None, None, None)
             .unwrap();
         let server = Server::default();
         let log = occurrence.sidecar_log_path.clone();
+
         *server.state.lock().unwrap() = ServerState {
-            #[cfg(windows)]
-            job: Some(
-                job_object::create_and_assign(child.as_raw_handle() as job_object::HANDLE).unwrap(),
-            ),
-            #[cfg(unix)]
-            pgid: Some(pid),
-            child: Some(child),
+            sidecar: Some(child),
             port: Some(port),
             sidecar_log_path: Some(log.clone()),
             payload_lease: Some(
@@ -963,7 +861,7 @@ pub(crate) mod tests {
             &occurrence,
         );
         let mut state = server.state.lock().unwrap();
-        state.child.as_mut().unwrap().wait().unwrap();
+        state.sidecar.as_mut().unwrap().settle().unwrap();
     }
 
     #[test]
@@ -990,10 +888,11 @@ pub(crate) mod tests {
             let state = server.state.lock().unwrap();
             assert_eq!(state.process_occurrence.as_ref().unwrap().id, occurrence.id);
             assert!(state.payload_lease.is_some());
-            #[cfg(windows)]
-            assert!(state.job.is_some());
-            #[cfg(unix)]
-            assert_eq!(state.pgid, info.pid);
+
+            assert_eq!(
+                state.sidecar.as_ref().unwrap().child.id(),
+                info.pid.unwrap()
+            );
             let evidence: serde_json::Value =
                 serde_json::from_slice(&fs::read(&occurrence.path).unwrap()).unwrap();
             assert_eq!(evidence["state"], "running");
@@ -1042,23 +941,23 @@ pub(crate) mod tests {
         let log_path = root.join("sidecar.log");
         std::fs::write(&log_path, "backend startup failure detail\n")
             .expect("captured startup output should be written");
-        let mut child =
-            Command::new(std::env::current_exe().expect("test executable should resolve"))
+
+        let mut child = Sidecar::spawn(
+            Command::new(std::env::current_exe().unwrap())
                 .arg("--help")
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .expect("terminal observation child should start");
-        let status = child
-            .wait()
-            .expect("terminal observation child should exit");
+                .stderr(Stdio::null()),
+        )
+        .unwrap();
+        child.start().unwrap();
+        let status = child.child.wait().unwrap();
         assert!(status.success());
 
         let server = Server::default();
         {
             let mut state = server.state.lock().expect("server state should lock");
-            state.child = Some(child);
+            state.sidecar = Some(child);
             state.port = Some(7879);
             state.sidecar_log_path = Some(log_path.clone());
         }
