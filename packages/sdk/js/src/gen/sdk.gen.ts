@@ -718,6 +718,7 @@ import type {
   SessionInboxUpdateResponses,
   SessionInitErrors,
   SessionInitResponses,
+  SessionListErrors,
   SessionListGlobalErrors,
   SessionListGlobalResponses,
   SessionListResponses,
@@ -743,6 +744,7 @@ import type {
   SessionSummarizeResponses,
   SessionTodoErrors,
   SessionTodoResponses,
+  SessionTraceErrors,
   SessionTraceResponses,
   SessionTurnArtifactsErrors,
   SessionTurnArtifactsResponses,
@@ -776,6 +778,7 @@ import type {
   SkillSetMountOverrideResponses,
   SkillUpdateErrors,
   SkillUpdateResponses,
+  TaskBindingsErrors,
   TaskBindingsResponses,
   TaskBoardErrors,
   TaskBoardResponses,
@@ -803,15 +806,18 @@ import type {
   TaskDebugTaskRootIngressesResponses,
   TaskDeleteErrors,
   TaskDeleteResponses,
+  TaskEventsErrors,
   TaskEventsResponse,
   TaskEventsResponses,
   TaskGetErrors,
   TaskGetResponses,
   TaskGlobalCreateErrors,
   TaskGlobalCreateResponses,
+  TaskGlobalListErrors,
   TaskGlobalListResponses,
   TaskInteractionsErrors,
   TaskInteractionsResponses,
+  TaskListErrors,
   TaskListResponses,
   TaskMessageErrors,
   TaskMessageResponses,
@@ -2652,10 +2658,10 @@ export class Sessions extends HeyApiClient {
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
-      limit?: number
       cursorUpdated?: number
       cursorSessionID?: string
       search?: string
+      limit?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2665,10 +2671,10 @@ export class Sessions extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
-            { in: "query", key: "limit" },
             { in: "query", key: "cursorUpdated" },
             { in: "query", key: "cursorSessionID" },
             { in: "query", key: "search" },
+            { in: "query", key: "limit" },
           ],
         },
       ],
@@ -3041,10 +3047,10 @@ export class Sessions2 extends HeyApiClient {
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
-      limit?: number
       cursorUpdated?: number
       cursorSessionID?: string
       search?: string
+      limit?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -3054,10 +3060,10 @@ export class Sessions2 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
-            { in: "query", key: "limit" },
             { in: "query", key: "cursorUpdated" },
             { in: "query", key: "cursorSessionID" },
             { in: "query", key: "search" },
+            { in: "query", key: "limit" },
           ],
         },
       ],
@@ -4094,28 +4100,15 @@ export class Tool extends HeyApiClient {
   /**
    * List tools
    *
-   * Get built-in and dynamic registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.
+   * List available built-in and dynamic registry tool definitions for this project. Active package and MCP tools are projected separately at runtime.
    */
   public list<ThrowOnError extends boolean = false>(
-    parameters: {
+    parameters?: {
       directory?: string
-      provider: string
-      model: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "query", key: "directory" },
-            { in: "query", key: "provider" },
-            { in: "query", key: "model" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
     return (options?.client ?? this.client).get<ToolListResponses, ToolListErrors, ThrowOnError>({
       url: "/experimental/tool",
       ...options,
@@ -10642,7 +10635,7 @@ export class Global2 extends HeyApiClient {
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       q?: string
-      status?: string
+      status?: "running" | "inactive"
       limit?: number
       taskID?: string
       directory?: string
@@ -10667,7 +10660,7 @@ export class Global2 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<TaskGlobalListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<TaskGlobalListResponses, TaskGlobalListErrors, ThrowOnError>({
       url: "/global/tasks",
       ...options,
       ...params,
@@ -11002,8 +10995,8 @@ export class Conversation extends HeyApiClient {
       before_order_key?: string
       before_id?: string
       limit?: number
-      after_live_sequence?: string
-      after_live_epoch?: string
+      after_live_sequence?: number
+      after_live_epoch?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11627,7 +11620,7 @@ export class Task extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "taskID" }] }])
-    return (options?.client ?? this.client).get<TaskBindingsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<TaskBindingsResponses, TaskBindingsErrors, ThrowOnError>({
       url: "/task/{taskID}/bindings",
       ...options,
       ...params,
@@ -11829,9 +11822,9 @@ export class Task extends HeyApiClient {
   public events<ThrowOnError extends boolean = false>(
     parameters: {
       taskID: string
-      after?: string
-      after_live?: string
-      after_live_epoch?: string
+      after?: number
+      after_live?: number
+      after_live_epoch?: number
     },
     options?: Options<never, ThrowOnError, TaskEventsResponse>,
   ) {
@@ -11848,7 +11841,7 @@ export class Task extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).sse.get<TaskEventsResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).sse.get<TaskEventsResponses, TaskEventsErrors, ThrowOnError>({
       url: "/task/{taskID}/events",
       ...options,
       ...params,
@@ -12258,7 +12251,7 @@ export class Task extends HeyApiClient {
     parameters?: {
       directory?: string
       q?: string
-      status?: string
+      status?: "running" | "inactive"
       limit?: number
     },
     options?: Options<never, ThrowOnError>,
@@ -12276,7 +12269,7 @@ export class Task extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<TaskListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<TaskListResponses, TaskListErrors, ThrowOnError>({
       url: "/tasks",
       ...options,
       ...params,
@@ -13329,11 +13322,11 @@ export class Mission extends HeyApiClient {
    */
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
-      directory?: string
       cursorUpdated?: number
       cursorSessionID?: string
       search?: string
       limit?: number
+      directory?: string
       archived?: "true" | "false"
     },
     options?: Options<never, ThrowOnError>,
@@ -13343,11 +13336,11 @@ export class Mission extends HeyApiClient {
       [
         {
           args: [
-            { in: "query", key: "directory" },
             { in: "query", key: "cursorUpdated" },
             { in: "query", key: "cursorSessionID" },
             { in: "query", key: "search" },
             { in: "query", key: "limit" },
+            { in: "query", key: "directory" },
             { in: "query", key: "archived" },
           ],
         },
@@ -16227,7 +16220,7 @@ export class Session4 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<SessionListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SessionListResponses, SessionListErrors, ThrowOnError>({
       url: "/session",
       ...options,
       ...params,
@@ -16308,11 +16301,11 @@ export class Session4 extends HeyApiClient {
    */
   public listGlobal<ThrowOnError extends boolean = false>(
     parameters?: {
-      directory?: string
       cursorUpdated?: number
       cursorSessionID?: string
       search?: string
       limit?: number
+      directory?: string
       archived?: "true" | "false"
       roots?: "true" | "false"
       start?: number
@@ -16324,11 +16317,11 @@ export class Session4 extends HeyApiClient {
       [
         {
           args: [
-            { in: "query", key: "directory" },
             { in: "query", key: "cursorUpdated" },
             { in: "query", key: "cursorSessionID" },
             { in: "query", key: "search" },
             { in: "query", key: "limit" },
+            { in: "query", key: "directory" },
             { in: "query", key: "archived" },
             { in: "query", key: "roots" },
             { in: "query", key: "start" },
@@ -17359,7 +17352,7 @@ export class Session4 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<SessionTraceResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SessionTraceResponses, SessionTraceErrors, ThrowOnError>({
       url: "/session/{sessionID}/trace",
       ...options,
       ...params,

@@ -1,0 +1,489 @@
+import { Hono } from "hono"
+import { createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "@/server/sse"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import z from "zod"
+import { Plugin } from "@/plugin"
+import { HarnessLiveEventSchema, HarnessStreamQueryBoundSchema } from "@/runtime/harness-protocol"
+import { SessionInbox } from "@/session/inbox"
+import { SessionWakeHub } from "@/session/wake-hub"
+import { SessionEventLog } from "@/session/event-log"
+import { Instance } from "@/project/instance"
+import { SessionSummary } from "@/session/summary"
+import { errors } from "@/server/error"
+import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
+import { appendConversationLiveEvent } from "@/protocol/conversation-live-buffer"
+import { mirrorSessionBusEvent, standaloneQuestionSnapshot } from "@/protocol/session-mirror"
+import {
+  SessionResolvedQuestion,
+  SessionConnectedEvent,
+  SessionProtocolEvent,
+  SessionProtocolEventType,
+  SessionStreamEvent,
+} from "@/engine/model"
+import { timelineOrderKey } from "@/timeline/order"
+import { assertActiveProjectSession } from "@/server/active-project-session"
+import { Question } from "@/question"
+import { bridgePeerMessage, bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
+import { CONVERSATION_TAIL_MESSAGE_LIMIT } from "@/conversation/history-window"
+import { sessionLineageIdentity } from "@/engine/task-session-lineage"
+import { conversationTransportEventDisposition, projectConversationTransportTranscript } from "@/conversation/transport"
+import { log } from "./shared"
+import { sessionConversationTailProjection, protocolSessionEvent, pendingPermissionsForConversation } from "./projection"
+
+function includeSessionTreeEvent(
+  input: {
+    sessionTreeIDs: Set<string>
+    selectedSessionID: string
+    projectID: string
+  },
+  event: { sessionID?: string },
+): boolean {
+  const eventSessionID = event.sessionID
+  if (!eventSessionID) return false
+  const lineage = sessionLineageIdentity(eventSessionID)
+  if (!lineage || lineage.projectID !== input.projectID) return false
+  const selectedIndex = lineage.sessionIDs.indexOf(input.selectedSessionID)
+  if (selectedIndex < 0) return false
+  for (const sessionID of lineage.sessionIDs.slice(0, selectedIndex + 1)) input.sessionTreeIDs.add(sessionID)
+  return true
+}
+
+export const SessionEventStreamTestHooks: {
+  afterConversationSnapshotRead?: (input: { sessionID: string }) => void | Promise<void>
+} = {}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+export function SessionEventRoutes() {
+  return new Hono()
+    .get(
+      "/:sessionID/native-control-events",
+      describeRoute({
+        summary: "Subscribe to browser and desktop control changes for a session",
+        operationId: "session.nativeControlEvents",
+        responses: {
+          200: {
+            description: "Refresh the indicated ownership records, including on connection",
+            content: { "text/event-stream": { schema: resolver(z.object({ browser: z.boolean(), computer: z.boolean() })) } },
+          },
+        },
+      }),
+      validator("param", z.object({ sessionID: z.string().min(1) })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        await assertActiveProjectSession(sessionID)
+        return streamGlobalSSE(c, async (stream, bind) => {
+          const done = Promise.withResolvers<void>()
+          let closed = false
+          let writing = false
+          // A new subscriber can have a status read in flight. Refresh once
+          // after subscribing, then only for committed ownership changes.
+          let browser = true
+          let computer = true
+          let cursor = SessionEventLog.latestSeq(sessionID)
+          const finish = (error?: unknown) => {
+            closed = true
+            if (error) done.reject(error)
+            else done.resolve()
+          }
+          async function flush() {
+            if (writing) return
+            writing = true
+            while (!closed && (browser || computer)) {
+              const data = JSON.stringify({ browser, computer })
+              browser = computer = false
+              await stream.writeSSE({ data })
+            }
+            writing = false
+          }
+          const check = bind(() => {
+            if (closed) return
+            try {
+              const latest = SessionEventLog.latestSeq(sessionID)
+              if (latest <= cursor) return
+              for (const row of SessionEventLog.list(sessionID, { afterSeq: cursor, kinds: ["session_control"] })) {
+                if (row.payload.control === "browser_ownership_changed") browser = true
+                if (row.payload.control === "computer_ownership_changed") computer = true
+                cursor = Math.max(cursor, row.seq)
+              }
+              cursor = Math.max(cursor, latest)
+              if (browser || computer) void flush().catch(finish)
+            } catch (error) {
+              finish(error)
+            }
+          })
+          const unsubscribe = SessionWakeHub.subscribe({ sessionID, sources: ["event_log", "external_db"], onWake: check })
+          try {
+            stream.onAbort(() => finish())
+            check()
+            void flush().catch(finish)
+            await done.promise
+          } finally {
+            unsubscribe()
+          }
+        })
+      },
+    )
+    .get(
+      "/:sessionID/events",
+      describeRoute({
+        summary: "Subscribe to session events",
+        operationId: "session.events",
+        responses: {
+          200: {
+            description: "Session event stream",
+            content: {
+              "text/event-stream": {
+                schema: resolver(SessionStreamEvent),
+              },
+            },
+          },
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string().meta({ description: "Session ID" }),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const session = await assertActiveProjectSession(sessionID)
+        const directory = Instance.directory
+        const projectGeneration = Instance.projectGeneration
+        const readPendingQuestions = await Question.pendingSnapshotReader()
+        c.header("X-Accel-Buffering", "no")
+        c.header("X-Content-Type-Options", "nosniff")
+        return streamGlobalSSE(c, async (stream, bind) => {
+          let heartbeat: ReturnType<typeof setInterval> | undefined
+          let stopProtocol = () => {}
+          let stopPeer = () => {}
+          let finishStream = () => {}
+          let closed = false
+          const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
+            if (closed) return
+            closed = true
+            if (heartbeat) clearInterval(heartbeat)
+            stopPeer()
+            stopProtocol()
+            if (input?.error) {
+              log.warn("session event stream write failed", {
+                sessionID,
+                error: errorMessage(input.error),
+              })
+            }
+            if (input?.closeStream) stream.close()
+            finishStream()
+          }
+          const finished = new Promise<void>((resolve) => {
+            finishStream = resolve
+          })
+          let bufferingProtocolEvents = true
+          let bufferedProtocolEvents: ProtocolEventView[] = []
+          const seenProtocolEventIDs = new Set<string>()
+          const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
+          const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
+          let bufferedBytes = 0
+          const sessionTreeIDs = new Set([sessionID])
+          const ownsSession = (candidate: string) => includeSessionTreeEvent(
+            { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
+            { sessionID: candidate },
+          )
+          let inboxRevision: number | undefined
+          const receiveProtocolEvent = bind((event: Parameters<typeof protocolSessionEvent>[0]) => {
+            if (closed || !event.sessionID || !ownsSession(event.sessionID)) return
+            if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
+            if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
+              const view = event.payload?.view
+              if (view && typeof view === "object" && "revision" in view && typeof view.revision === "number") {
+                inboxRevision = Math.max(inboxRevision ?? 0, view.revision)
+              }
+            }
+            if (bufferingProtocolEvents) {
+              if (seenProtocolEventIDs.has(event.id)) return
+              seenProtocolEventIDs.add(event.id)
+              bufferedBytes += Buffer.byteLength(JSON.stringify(event))
+              appendConversationLiveEvent(bufferedProtocolEvents, event, (previous) => {
+                bufferedBytes -= Buffer.byteLength(JSON.stringify(previous))
+              })
+              writer.withinCapacity(seenProtocolEventIDs.size, bufferedBytes)
+              return
+            }
+            void writeData(JSON.stringify(protocolSessionEvent(event)))
+          })
+          try {
+            // Local notifications may overtake a peer commit. Advance a single
+            // cursor for both, preserving the original ID and sequence.
+            const readExecution = ProtocolStore.createSessionExecutionReader(ownsSession)
+            const fail = (error: unknown) => cleanup({ closeStream: true, error })
+            const deliverExecution = () => {
+              for (const event of readExecution()) receiveProtocolEvent(event)
+            }
+            const receiveLive = bind((event: ProtocolEventView) => {
+              if (closed) return
+              if (event.sequence === 0 || !ProtocolStore.sessionExecutionEventTypes.has(event.type)) {
+                return receiveProtocolEvent(event)
+              }
+              try {
+                if (event.sessionID && ownsSession(event.sessionID)) deliverExecution()
+              } catch (error) {
+                fail(error)
+              }
+            })
+            const stopSessionProtocol = ProtocolStore.subscribeEvents(receiveLive, {
+              aggregate: "session",
+              types: SessionProtocolEventType.options,
+            })
+            const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveLive, {
+              aggregate: "task",
+              types: [...ProtocolStore.sessionExecutionEventTypes],
+            })
+            stopProtocol = () => {
+              stopSessionProtocol()
+              stopTaskLifecycleProtocol()
+            }
+            const publishSnapshot = async (initial: boolean) => {
+              bufferingProtocolEvents = true
+              // The message and part tables are the canonical Session transcript.
+              // Subscribe first, then read their bounded tail: a message committed
+              // before this subscription is in the snapshot. Later local changes
+              // and peer updates use the same live bridge. Structural changes
+              // invalidate the snapshot.
+              // Stable message/part IDs
+              // are buffered until the snapshot is sent. Complete values supersede
+              // older snapshots and their deltas in that buffer, so replay cannot
+              // take a persisted Part back through its historical empty prefix.
+              const connectionConversation = await sessionConversationTailProjection(
+                session,
+                CONVERSATION_TAIL_MESSAGE_LIMIT,
+              )
+              const changes = await Instance.provideProjectIdentity({
+                directory,
+                fn: () => SessionSummary.diff({ sessionID }),
+              })
+              if (initial) await SessionEventStreamTestHooks.afterConversationSnapshotRead?.({ sessionID })
+              for (const treeSessionID of connectionConversation.sessionIDs) sessionTreeIDs.add(treeSessionID)
+              const pendingPermissions = await pendingPermissionsForConversation(session.projectID, sessionTreeIDs)
+              const questionSnapshot = standaloneQuestionSnapshot(session.projectID, sessionTreeIDs, readPendingQuestions())
+              const { pendingQuestions } = questionSnapshot
+              const resolvedQuestions = questionSnapshot.resolvedQuestions.map((question) =>
+                SessionResolvedQuestion.parse(question),
+              )
+              if (initial) SessionInbox.recoverDeadOwnerClaim(sessionID)
+              const inbox = SessionInbox.view(sessionID)
+              inboxRevision = inbox.revision
+              const conversationSnapshot = {
+                changes,
+                transcript: projectConversationTransportTranscript(connectionConversation.transcript),
+                view: connectionConversation.view,
+                agentView: connectionConversation.agentView,
+                history: connectionConversation.history,
+                pendingPermissions,
+                pendingQuestions,
+                resolvedQuestions,
+                inbox,
+              }
+              await Promise.all([stopSessionProtocol.drain(), stopTaskLifecycleProtocol.drain()])
+              const connectedAt = Date.now()
+              await writeData(
+                JSON.stringify(
+                  SessionConnectedEvent.parse({
+                    event_id: `session-connected-${connectedAt}`,
+                    session_id: sessionID,
+                    orderKey: timelineOrderKey({
+                      domain: "session",
+                      time: session.time.created,
+                      id: sessionID,
+                    }),
+                    type: "session.connected",
+                    emittedAt: connectedAt,
+                    timestamp: connectedAt,
+                    sequence: 0,
+                    summary: "Session event stream connected",
+                    payload: { sessionID, conversationSnapshot },
+                  }),
+                ),
+              )
+              if (initial) {
+                const reconnectEvents = [
+                  ...connectionConversation.executionEvents,
+                  ...[...sessionTreeIDs].flatMap((treeSessionID) => {
+                    const error = ProtocolStore.latestSessionEvent(treeSessionID, "session.error")
+                    return error ? [error] : []
+                  }),
+                ].sort((left, right) => left.time.emitted - right.time.emitted || left.id.localeCompare(right.id))
+                deliverExecution()
+                // Only historical events outside the live prefix belong ahead
+                // of it. A newer live idle must win over a snapshot's retry.
+                const liveEvents = bufferedProtocolEvents
+                bufferedProtocolEvents = []
+                for (const event of reconnectEvents) receiveProtocolEvent(event)
+                bufferedProtocolEvents = bufferedProtocolEvents.concat(liveEvents)
+              }
+              bufferingProtocolEvents = false
+              const releaseWrites = bufferedProtocolEvents
+                .splice(0)
+                .map((event) => writeData(JSON.stringify(protocolSessionEvent(event))))
+              bufferedBytes = 0
+              seenProtocolEventIDs.clear()
+              if (releaseWrites.length > 0) await releaseWrites[releaseWrites.length - 1]
+            }
+            // One writer per connection. A peer commit during a read or
+            // backpressured write requires one more read after it settles.
+            let refreshing = true
+            let dirty = false
+            const refresh = async (initial: boolean) => {
+              refreshing = true
+              try {
+                do {
+                  dirty = false
+                  await publishSnapshot(initial)
+                  initial = false
+                } while (dirty && !closed)
+              } finally {
+                refreshing = false
+              }
+            }
+            stopPeer = SessionWakeHub.subscribePeerConversation({
+              onMessage: bridgePeerMessage,
+              onPart: bridgePeerPart,
+              projectID: session.projectID,
+              projectGeneration,
+              ownsSession,
+              onExternalCommit: bind(() => {
+                if (closed) return
+                deliverExecution()
+                // Pending inputs have no Message/Part receipt. Mirror just the
+                // committed inbox projection through the normal live buffer.
+                if (inboxRevision === undefined) return
+                const properties = SessionInbox.updateAfter(sessionID, inboxRevision)
+                if (!properties) return
+                inboxRevision = properties.view.revision
+                void mirrorSessionBusEvent({ type: SessionInbox.Event.Updated.type, properties }, sessionID).catch(fail)
+              }),
+              onWake: bind(() => {
+                if (closed) return
+                if (refreshing) dirty = true
+                else void refresh(false).catch(fail)
+              }),
+              onError: fail,
+            })
+            // A subscription check can fail synchronously, before stopPeer
+            // is assigned. Also observe aborts during the initial snapshot.
+            if (closed) stopPeer()
+            stream.onAbort(() => cleanup())
+            if (!closed) await refresh(true)
+            if (closed) {
+              await writer.idle()
+              return
+            }
+            heartbeat = setInterval(
+              bind(() => {
+                const now = Date.now()
+                const eventID = `session-heartbeat-${now}`
+                void writeData(
+                  JSON.stringify(
+                    SessionProtocolEvent.parse({
+                      event_id: eventID,
+                      session_id: sessionID,
+                      orderKey: timelineOrderKey({
+                        domain: "session",
+                        time: session.time.created,
+                        id: sessionID,
+                      }),
+                      type: "session.heartbeat",
+                      emittedAt: now,
+                      timestamp: now,
+                      sequence: 0,
+                      summary: "Session event stream heartbeat",
+                      payload: { sessionID },
+                    }),
+                  ),
+                )
+              }),
+              10_000,
+            )
+            heartbeat.unref?.()
+            await finished
+            await writer.idle()
+          } finally {
+            cleanup()
+          }
+        })
+      },
+    )
+    .get(
+      "/:sessionID/harness/stream",
+      describeRoute({
+        summary: "Stream live HarnessPort events",
+        description:
+          "Cursor-resumable SSE stream of unified HarnessPort live frames (durable SessionEventLog events plus transient text_delta, reasoning_delta, tool_progress, permission_asked, status, and error frames).",
+        tags: ["Session"],
+        operationId: "session.harnessStream",
+        responses: {
+          200: {
+            description: "Unified HarnessPort live event stream",
+            content: {
+              "text/event-stream": {
+                schema: resolver(HarnessLiveEventSchema),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string().meta({ description: "Session ID" }),
+        }),
+      ),
+      validator(
+        "query",
+        z.object({
+          afterSeq: HarnessStreamQueryBoundSchema.optional(),
+          follow: z.enum(["true", "false"]).optional(),
+          stopWhenIdle: z.enum(["true", "false"]).optional(),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const query = c.req.valid("query")
+        await assertActiveProjectSession(sessionID)
+        const directory = Instance.directory
+        const port = await Plugin.openHarnessPort(sessionID)
+        const follow = query.follow !== "false"
+        const stopWhenIdle = query.stopWhenIdle === "true"
+        c.header("X-Accel-Buffering", "no")
+        c.header("X-Content-Type-Options", "nosniff")
+        return streamProjectSSE(c, directory, async (stream) => {
+          const signal = streamAbortSignal(stream)
+          try {
+            for await (const frame of port.stream({
+              afterSeq: query.afterSeq ?? 0,
+              follow,
+              stopWhenIdle,
+              signal,
+            })) {
+              if (signal.aborted) break
+              await stream.writeSSE({
+                event: frame.type,
+                data: JSON.stringify(frame),
+              })
+            }
+          } catch (error) {
+            if (!signal.aborted) {
+              log.warn("harness live event stream failed", {
+                sessionID,
+                error: errorMessage(error),
+              })
+            }
+          }
+        })
+      },
+    )
+}

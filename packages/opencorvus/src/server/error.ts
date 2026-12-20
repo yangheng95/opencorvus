@@ -3,6 +3,7 @@ import z from "zod"
 import { RUNTIME_EXECUTION_KINDS } from "../runtime/execution-settlement"
 import { SkillMarket } from "../skill/market"
 import { MissionSessionAuthorityError } from "../mission/public-session-authority"
+import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { IncompleteSessionForkError, TaskBoundSessionForkError } from "../session/fork-errors"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "../expert-squad/catalog-cursor"
 
@@ -193,6 +194,30 @@ export const CancellationIncompleteResponse = namedErrorResponse(
   "TaskCancellationIncompleteError",
 )
 
+export const TaskProjectConflict = {
+  description: "The historical task has no concrete project binding",
+  content: { "application/json": { schema: resolver(TaskGlobalProjectBindingError.Schema) } },
+}
+
+export const TaskCancellationConflict = namedErrorResponse(
+  "Task project binding or cancellation conflict",
+  "TaskGlobalProjectBindingError",
+  "TaskCancellationIncompleteError",
+)
+
+export const WorktreeNotGitResponse = namedErrorResponse("Worktrees require a Git project", "WorktreeNotGitError")
+
+export const TaskCreationBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid project directory, init-git parameter or task creation request",
+  "DirectoryRequiredError",
+  "InvalidInitGitParameterError",
+  "ExternalChildTaskLineageError",
+  "TaskCreatorAuthorityError",
+  "TaskCreatorSessionError",
+  "PromptProfileNotFoundError",
+  "ProviderModelNotFoundError",
+)
+
 export const SessionForkConflict = {
   description: "The target reply is unfinished or the source is owned by a Task or Mission",
   content: {
@@ -227,7 +252,8 @@ const OPERATOR_STEER_400_RESPONSE = badRequestOrNamedErrorResponse(
   "OperatorSteerTargetError",
 )
 const OPERATOR_STEER_409_RESPONSE = namedErrorResponse(
-  "Operator steer request identity conflicts with an accepted occurrence",
+  "Task project binding or operator steer request identity conflict",
+  "TaskGlobalProjectBindingError",
   "OperatorSteerRequestConflictError",
 )
 

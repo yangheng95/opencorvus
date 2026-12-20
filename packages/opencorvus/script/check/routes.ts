@@ -269,6 +269,29 @@ export function compareOpenApiSpecs(
   ]
 }
 
+export function missingSuccessModels(spec: OpenApiSpec) {
+  const entries: string[] = []
+  for (const [url, item] of Object.entries(spec.paths ?? {})) {
+    for (const [method, value] of Object.entries(item)) {
+      if (!OPENAPI_METHODS.has(method)) continue
+      const operation = value as {
+        responses?: Record<string, { content?: Record<string, { schema?: Record<string, unknown> }> }>
+      }
+      const success = operation.responses?.["200"]
+      if (!success) continue
+      const media = Object.entries(success.content ?? {})
+      const route = `${method.toUpperCase()} ${url}`
+      if (!media.length) entries.push(route)
+      for (const [type, { schema }] of media) {
+        if (!schema || !["$ref", "type", "oneOf", "anyOf", "allOf", "enum", "const"].some((key) => Object.hasOwn(schema, key))) {
+          entries.push(`${route} (${type})`)
+        }
+      }
+    }
+  }
+  return entries.sort()
+}
+
 export function collectInventoryViolations(input: {
   runtime: Set<string>
   generated: OpenApiSpec
@@ -280,6 +303,10 @@ export function collectInventoryViolations(input: {
   const trackedOpenapi = openapiRoutes(input.tracked)
 
   return [
+    {
+      rule: "missing-200-response-model",
+      entries: missingSuccessModels(input.generated),
+    },
     {
       rule: "runtime-route-missing-openapi",
       entries: difference(input.runtime, generatedOpenapi),

@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { BAD_REQUEST_SCHEMA } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -204,9 +205,24 @@ export const AttachmentRoutes = lazy(() =>
         summary: "Fetch a task attachment",
         operationId: "attachment.get",
         responses: {
-          200: { description: "Attachment bytes" },
-          400: { description: "Named downloads require the original attachment, without an image variant" },
-          404: { description: "Not found" },
+          200: {
+            description: "Verified attachment bytes. Inline, Office and image representations retain their published media type.",
+            content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+            headers: {
+              "Content-Length": { schema: { type: "integer", minimum: 0 } },
+              "Content-Disposition": { description: "Inline or download filename for original bytes", schema: { type: "string" } },
+              "Cache-Control": { schema: { type: "string" } },
+              "X-Content-Type-Options": { schema: { type: "string", enum: ["nosniff"] } },
+            },
+          },
+          400: {
+            description: "Invalid filename or named download combined with an image variant",
+            content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, z.object({ message: z.string() })])) } },
+          },
+          404: {
+            description: "Unknown attachment or variant",
+            content: { "text/plain": { schema: resolver(z.literal("Not found")) } },
+          },
           500: {
             description: "Image rendition generation or attachment storage failure",
             content: {

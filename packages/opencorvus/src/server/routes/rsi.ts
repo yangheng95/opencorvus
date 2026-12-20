@@ -1,3 +1,4 @@
+import { HttpEventCursor } from "../query-schema"
 import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
@@ -664,7 +665,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       validator(
         "query",
         z.object({
-          after: z.coerce.number().int().nonnegative().optional(),
+          after: HttpEventCursor.optional(),
           scope: RsiScopeSchema.optional(),
           projectID: z.string().min(1).optional(),
           recover: z.stringbool().optional(),

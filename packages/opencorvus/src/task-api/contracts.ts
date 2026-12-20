@@ -1,0 +1,148 @@
+import z from "zod"
+import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
+import { NamedError } from "@opencorvus-ai/util/error"
+import type { ProjectDeletionAdmission } from "@/project/instance"
+import { type TaskCancellationOrigin as TaskCancellationOriginValue } from "@/engine/cancellation-origin"
+import { Identifier } from "@/id/id"
+import { ArtifactReadLocatorSchema } from "@opencorvus-ai/plugin/artifact-catalog"
+
+export const TaskEmptyMessageError = NamedError.create(
+  "TaskEmptyMessageError",
+  z.object({
+    message: z.string(),
+    taskID: z.string(),
+  }),
+)
+
+export const TaskOperatorMessageRequestConflictError = NamedError.create(
+  "TaskOperatorMessageRequestConflictError",
+  z.object({
+    message: z.string(),
+    taskID: Identifier.schema("task"),
+    requestID: z.string().min(1),
+    messageID: Identifier.schema("message"),
+  }),
+)
+
+export const ExternalChildTaskLineageError = NamedError.create(
+  "ExternalChildTaskLineageError",
+  z.object({
+    message: z.string(),
+    source: z.string().optional(),
+  }),
+)
+
+export const TaskArtifactDeletionCommittedError = NamedError.create(
+  "TaskArtifactDeletionCommittedError",
+  z.object({
+    message: z.string(),
+    committed: z.literal(true),
+    taskIDs: z.array(z.string()),
+    residuePaths: z.array(z.string()),
+  }),
+)
+
+const SessionDeletionResidue = z.object({ path: z.string().min(1), message: z.string().min(1) }).strict()
+
+export const SessionDeleteResult = z
+  .discriminatedUnion("status", [
+    z
+      .object({
+        ok: z.literal(true),
+        status: z.literal("tombstoned"),
+        sessionID: z.string().min(1),
+        sessionHistoryRetained: z.literal(true),
+        authorizationAuditRetained: z.literal(true),
+        residue: z.array(SessionDeletionResidue),
+      })
+      .strict(),
+    z
+      .object({
+        ok: z.literal(true),
+        status: z.literal("physically_deleted"),
+        sessionID: z.string().min(1),
+        sessionHistoryRetained: z.literal(false),
+        authorizationAuditRetained: z.literal(true),
+        cleanupOperationID: z.string().min(1),
+        residue: z.array(SessionDeletionResidue).max(0),
+      })
+      .strict(),
+    z
+      .object({
+        ok: z.literal(true),
+        status: z.literal("physically_deleted_with_residue"),
+        sessionID: z.string().min(1),
+        sessionHistoryRetained: z.literal(false),
+        authorizationAuditRetained: z.literal(true),
+        cleanupOperationID: z.string().min(1),
+        residue: z.array(SessionDeletionResidue).min(1),
+      })
+      .strict(),
+  ])
+  .meta({ ref: "SessionDeleteResult" })
+
+export type SessionDeleteResult = z.infer<typeof SessionDeleteResult>
+
+export const SessionDeletionInProgressError = NamedError.create(
+  "SessionDeletionInProgressError",
+  z
+    .object({
+      message: z.string(),
+      sessionID: z.string().min(1),
+      operationID: z.string().min(1),
+      ownerOccurrenceID: z.string().min(1),
+    })
+    .strict(),
+)
+
+export const MissionTaskResumeLifecycleConflictError = NamedError.create(
+  "MissionTaskResumeLifecycleConflictError",
+  z.object({
+    message: z.string(),
+    taskID: z.string(),
+    reviewedTaskObservation: TaskObservationAnchorSchema,
+    currentTaskObservation: TaskObservationAnchorSchema,
+    currentStatus: z.enum(["running", "inactive"]),
+  }),
+)
+
+export const MissionTaskResumeEvidenceError = NamedError.create(
+  "MissionTaskResumeEvidenceError",
+  z.object({
+    message: z.string(),
+    taskID: z.string(),
+    unreadEvidenceLocators: z.array(ArtifactReadLocatorSchema),
+  }),
+)
+
+/**
+ * A Session cannot be physically deleted while a Task still owns it as its
+ * root execution Session. The caller must explicitly delete the bound Task so
+ * the Task row and Session tree settle atomically.
+ */
+export const TaskBoundSessionDeletionError = NamedError.create(
+  "TaskBoundSessionDeletionError",
+  z.object({
+    message: z.string(),
+    sessionID: z.string(),
+    taskIDs: z.array(z.string()),
+  }),
+)
+
+export interface TaskCancellationSettlementOptions {
+  /** Override prompt-settle inactivity (ms). Tests use this to keep zombie checks small. */
+  promptSettleInactivityMs?: number
+  /** Override durable-ingress settlement inactivity (ms). */
+  ingressSettleInactivityMs?: number
+}
+
+export interface CancelTaskOptions extends TaskCancellationSettlementOptions {
+  origin: TaskCancellationOriginValue
+  projectDeletionAdmission?: ProjectDeletionAdmission
+}
+
+export interface DestructiveTaskOptions extends TaskCancellationSettlementOptions {
+  origin?: TaskCancellationOriginValue
+  projectID?: string
+  projectDeletionAdmission?: ProjectDeletionAdmission
+}

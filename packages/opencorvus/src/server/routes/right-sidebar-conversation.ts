@@ -24,26 +24,12 @@ import {
   setRightSidebarConversationSelectedTask,
   type ConversationExperience,
 } from "@/chat/session"
-import { AuthReadUnavailableResponse, CancellationIncompleteResponse, errors, namedErrorResponse } from "../error"
+import { AuthReadUnavailableResponse, CancellationIncompleteResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
+import { HttpQueryLimit, HttpSessionPageQuery } from "../query-schema"
 
-const ConversationSessionQuery = z
-  .object({
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-    cursorUpdated: z.coerce.number().int().positive().optional(),
-    cursorSessionID: z.string().trim().min(1).optional(),
-    search: z.string().optional(),
-  })
-  .superRefine((value, ctx) => {
-    const hasUpdated = value.cursorUpdated !== undefined
-    const hasSessionID = value.cursorSessionID !== undefined
-    if (hasUpdated !== hasSessionID) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: hasUpdated ? ["cursorSessionID"] : ["cursorUpdated"],
-        message: "cursorUpdated and cursorSessionID must be supplied together",
-      })
-    }
-  })
+const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
+  limit: HttpQueryLimit.max(100).default(20),
+})
 
 const ConversationSessionSelectionInput = z.object({
   taskID: z.string().nullable(),
@@ -384,6 +370,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
             },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),

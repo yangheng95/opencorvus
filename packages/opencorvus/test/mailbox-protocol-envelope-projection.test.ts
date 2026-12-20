@@ -13,10 +13,11 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
-import { protocolTaskEvent, taskListProtocolEvent } from "@/server/routes/orchestrator"
+import { protocolTaskEvent } from "@/server/routes/orchestrator"
+import { taskListProtocolEvent } from "@/task-api/list-projection"
 import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -25,7 +26,7 @@ afterEach(async () => {
 
 describe("mailbox protocol envelope projection", () => {
   test("rehydrates one durable mailbox event for replay, scheduler reads, notification and acknowledgement", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

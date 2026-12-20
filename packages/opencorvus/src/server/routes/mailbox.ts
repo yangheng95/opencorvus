@@ -4,6 +4,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import {
+  MailboxCursor,
   MailboxDeleteResult,
   MailboxItemNotFoundError,
   MailboxPage,
@@ -17,19 +18,17 @@ import {
 } from "@/engine/mailbox"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
+import { compoundCursor, decimalCursor } from "../query-schema"
 
 const MailboxListQuery = z
   .object({
     view: MailboxView.optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
     search: z.string().optional(),
-    cursorCreatedAt: z.coerce.number().int().positive().optional(),
-    cursorID: z.string().min(1).optional(),
+    cursorCreatedAt: decimalCursor(MailboxCursor.shape.createdAt).optional(),
+    cursorID: MailboxCursor.shape.id.refine((id) => id.trim().length > 0, "Expected a mailbox ID").optional(),
   })
-  .refine((query) => (query.cursorCreatedAt === undefined) === (query.cursorID === undefined), {
-    message: "cursorCreatedAt and cursorID must be provided together",
-    path: ["cursorCreatedAt"],
-  })
+  .superRefine(compoundCursor("cursorCreatedAt", "cursorID"))
 
 const MailboxActionInput = z.object({ action: MailboxUpdateAction })
 

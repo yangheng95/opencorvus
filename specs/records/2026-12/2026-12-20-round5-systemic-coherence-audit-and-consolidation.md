@@ -127,7 +127,7 @@
   - 三包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`）：全部退出码 0，零诊断。
   - 5 组核心套件（`wave23-session-runtime-bus-memory` 22/22、`bus-durable-outbox`、`runtime/extension-host`、`session/completed-failure-write`、`llm/activity`）：**77 pass, 0 fail**（290 断言；Astra 另覆盖总计 **101/101 通过**）。
 
-### Wave 24 验收记录（2026-12-20）
+### Wave 24 验收记录（2026-12-20，提交 `a5b51b1b6`）
 
 - **交付范围（101 文件：新增 `src/agent/message-worker.ts`、`src/architect/goal-contract.ts`、`src/fact-check/registration.ts`、`src/work-artifact/office-runtime-base.ts`、`test/wave24-domain-agents-and-office.test.ts`；删除 `src/work/harness.ts`、`src/frontend-design/{browser-proxy,types}.ts`、`src/frontend-research/agent.ts`、`src/pipeline/{goal-contract.schema,types}.ts`；修改 89 个领域/Office/产物/Overlay/架构文档与测试文件 + 本方案）**：
   - **`teamCharter` 全角色透传与研究/事实核查/前端设计根治（`R5O-P1-01`～`06`）**：`orchestrator/tools.ts:stageDispatchBinding` 与全部 11 组漏传专业适配器统一透传 `teamCharter`（覆盖 122 专家团、585 角色、13 适配器）；新增 `ResearchWebpagePartialContractSchema` 完整保留前端研究部分网页事实，初始执行与恢复共用显式 `primary_source_url` 解析；抽取 `fact-check/registration.ts` 统一结构化事实核查注册并清除伪空数组；解耦 `capture_frontend_visual_evidence` 与 `update_frontend_visual_evidence` 并将 `analyzeFrontendDesignSnapshot` 改为逐条结构化证据归约（移除英文关键词正则覆盖终态）。
@@ -135,5 +135,16 @@
   - **死领域壳与 20 处零引用符号清理（`R5O-P2-01`～`07`）**：删除 `work/harness.ts`（同步 `17-code-work-agent-platform.md`）与 5 个转发/旧壳文件，合并 `frontend-research` 至 `research/`、`pipeline/` 至 `architect/goal-contract.ts`、共享 `agent/message-worker.ts`；退役 7 个不可达视觉规格工具与旧同步校验/9 个死渲染器，修正 5 处过期提示词，统一编排器精确工具工厂与 `orchestratorDecisionToolAllowsMultiple`，要求 `requirements/output-tools.ts` 具备真实 `taskID`，清理 20 处零引用符号及未使用导入。
 - **主代理独立复核与验证证据**：
   - 6 项仓库契约检查与双包 `typecheck`（`opencorvus`、`overlay`）：全部通过，零诊断。
+  - `module-topology` 验证：**1,416 模块、7,880 运行时边、0 环、11 clean imports 全通**。
   - Overlay 产物测试（`conversation-artifact-{scope,compound-authority}`）：**17 pass, 0 fail**（42 断言）。
   - 核心 6 组套件（`wave24-domain-agents-and-office` 9/9、`office-document-plan`、`qualification` 22/22、`research-runtime-path-contract`、`orchestrator-tool-surface-contract`、`conversation-artifact-read`）：**79 pass, 0 fail**（978 断言；Astra 另覆盖全套 233+ 通过及 Office profile 检查全绿）。
+
+### Wave 25 验收记录（2026-12-20）
+
+- **交付范围（51 文件：新增 `server/routes/session/*` 9 模块、`task-api/*` 13 模块及 `test/wave25-server-contracts-and-task-api.test.ts`；修改 27 个含 `server/routes/session.ts` 3,043 行→24 行、`task-api/index.ts` 4,237 行→126 行、`script/check/routes.ts`、`packages/sdk/**` 与中英文 `reference/api.mdx` + 本方案）**：
+  - **公开接口错误、响应模型与查询参数契约统一（`R5O-P1-09`～`11`, Slice O §5.3 & §6.4）**：为 `task.create` 补齐 `DirectoryRequiredError`/`InvalidInitGitParameterError`/`WorktreeNotGitError` 共享错误声明；补全 `task.{delete,setArchived,updateBudget,updateTitle}`、`computer.health`、`attachment.get` 与 `interactiveArtifact.requestMcpApp` 的明确响应结构彻底消除 SDK `unknown` 退化，并扩展 `script/check/routes.ts` 禁止无结构 `200` 成功响应；`task.list` 复用 `TaskActivityStatus` 并在 `server/query-schema.ts` 统一事件/时间/复合游标校验与 400 错误响应；删除无生产者 `PlannerFailureError` 及零引用符号/导入；`session.update` 标题+归档改用单事务原子提交；统一历史全局任务 409 错误服务并将列表事件投影迁出 `routes/orchestrator.ts`；对齐 `experimental.tool.list` 契约并重生成 SDK 与双语 API 文档。
+  - **两大后端巨石无环拆分**：将 `server/routes/session.ts`（3,043 → 24 行，保留全部 44 个操作）拆为 9 个子模块、将 `task-api/index.ts`（4,237 → 126 行，保留全部 48 个 `EngineService` 方法与唯一取消集合）拆为 13 个子模块，零反向导入。
+- **主代理独立复核与验证证据**：
+  - 5 项仓库契约检查全部通过：`api:routes-check`（50 文件、14 流）、`docs:check`（465 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`、`check:package-topology`。
+  - 4 包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`、`channel-runtime`）：全部退出码 0，零诊断。
+  - 4 组核心套件（`wave25-server-contracts-and-task-api` 10/10、`server/registry-and-gateway-routes`、`mailbox-protocol-envelope-projection`、`server/conversation-artifact-read`）：**27 pass, 0 fail**（312 断言；Astra 另覆盖全套 **88/88 通过**、518 断言）。

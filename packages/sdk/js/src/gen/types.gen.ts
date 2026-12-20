@@ -624,6 +624,27 @@ export type ComposerPrediction = {
   suggestion: string | null
 }
 
+export type ComputerHealthReport = {
+  build: {
+    exe_sha256: string
+    git_sha: string
+    version: string
+    [key: string]: unknown
+  }
+  checks: Array<{
+    data?: unknown
+    message: string
+    name: string
+    status: string
+    [key: string]: unknown
+  }>
+  driver_version: string
+  overall: string
+  platform: string
+  schema_version: string
+  [key: string]: unknown
+}
+
 export type Config = {
   /**
    * JSON schema reference for configuration validation
@@ -7515,6 +7536,15 @@ export type TaskBoundSessionForkError = {
   name: "TaskBoundSessionForkError"
 }
 
+export type TaskGlobalProjectBindingError = {
+  data: {
+    message: string
+    projectID: string
+    taskID?: string
+  }
+  name: "TaskGlobalProjectBindingError"
+}
+
 export type TaskMessageUserInfo = {
   agent: string
   agentID: string
@@ -8798,13 +8828,17 @@ export type AttachmentGetData = {
 
 export type AttachmentGetErrors = {
   /**
-   * Named downloads require the original attachment, without an image variant
+   * Invalid filename or named download combined with an image variant
    */
-  400: unknown
+  400:
+    | BadRequestError
+    | {
+        message: string
+      }
   /**
-   * Not found
+   * Unknown attachment or variant
    */
-  404: unknown
+  404: "Not found"
   /**
    * Image rendition generation or attachment storage failure
    */
@@ -8815,10 +8849,12 @@ export type AttachmentGetError = AttachmentGetErrors[keyof AttachmentGetErrors]
 
 export type AttachmentGetResponses = {
   /**
-   * Attachment bytes
+   * Verified attachment bytes. Inline, Office and image representations retain their published media type.
    */
-  200: unknown
+  200: globalThis.Blob | globalThis.File
 }
+
+export type AttachmentGetResponse = AttachmentGetResponses[keyof AttachmentGetResponses]
 
 export type AttachmentReferenceData = {
   body?: never
@@ -10770,6 +10806,10 @@ export type CodingChatSessionSelectionUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type CodingChatSessionSelectionUpdateError =
@@ -10795,10 +10835,19 @@ export type CodingChatSessionsListData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
-    limit?: number
+    /**
+     * Compound cursor updated timestamp (milliseconds since epoch)
+     */
     cursorUpdated?: number
+    /**
+     * Compound cursor session ID
+     */
     cursorSessionID?: string
+    /**
+     * Case-insensitive text search
+     */
     search?: string
+    limit?: number
   }
   url: "/coding/chat/sessions"
 }
@@ -11213,6 +11262,10 @@ export type CodingWorkSessionSelectionUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type CodingWorkSessionSelectionUpdateError =
@@ -11238,10 +11291,19 @@ export type CodingWorkSessionsListData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
-    limit?: number
+    /**
+     * Compound cursor updated timestamp (milliseconds since epoch)
+     */
     cursorUpdated?: number
+    /**
+     * Compound cursor session ID
+     */
     cursorSessionID?: string
+    /**
+     * Case-insensitive text search
+     */
     search?: string
+    limit?: number
   }
   url: "/coding/work/sessions"
 }
@@ -11358,8 +11420,10 @@ export type ComputerHealthResponses = {
   /**
    * Driver health report
    */
-  200: unknown
+  200: ComputerHealthReport
 }
+
+export type ComputerHealthResponse = ComputerHealthResponses[keyof ComputerHealthResponses]
 
 export type ComputerReturnData = {
   body: {
@@ -12454,13 +12518,11 @@ export type ExperimentalTaskplanListResponse =
 export type ToolListData = {
   body?: never
   path?: never
-  query: {
+  query?: {
     /**
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
-    provider: string
-    model: string
   }
   url: "/experimental/tool"
 }
@@ -22994,7 +23056,7 @@ export type TaskGlobalListData = {
   path?: never
   query?: {
     q?: string
-    status?: string
+    status?: "running" | "inactive"
     limit?: number
     taskID?: string
     directory?: string
@@ -23003,6 +23065,15 @@ export type TaskGlobalListData = {
   }
   url: "/global/tasks"
 }
+
+export type TaskGlobalListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type TaskGlobalListError = TaskGlobalListErrors[keyof TaskGlobalListErrors]
 
 export type TaskGlobalListResponses = {
   /**
@@ -23314,9 +23385,15 @@ export type TaskGlobalCreateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Global Task package revision conflict
+   * Global Task project binding or package revision conflict
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -23972,6 +24049,10 @@ export type GoalDeleteErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type GoalDeleteError = GoalDeleteErrors[keyof GoalDeleteErrors]
@@ -24024,6 +24105,10 @@ export type GoalUpdateTitleErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type GoalUpdateTitleError = GoalUpdateTitleErrors[keyof GoalUpdateTitleErrors]
@@ -24111,6 +24196,10 @@ export type InteractionRejectErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type InteractionRejectError = InteractionRejectErrors[keyof InteractionRejectErrors]
@@ -24178,6 +24267,10 @@ export type InteractionReplyErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type InteractionReplyError = InteractionReplyErrors[keyof InteractionReplyErrors]
@@ -25414,10 +25507,6 @@ export type MissionListData = {
   path?: never
   query?: {
     /**
-     * Filter sessions by project directory
-     */
-    directory?: string
-    /**
      * Compound cursor updated timestamp (milliseconds since epoch)
      */
     cursorUpdated?: number
@@ -25433,6 +25522,10 @@ export type MissionListData = {
      * Maximum number of sessions to return
      */
     limit?: number
+    /**
+     * Filter sessions by project directory
+     */
+    directory?: string
     /**
      * Include archived sessions (default false)
      */
@@ -29254,6 +29347,15 @@ export type SessionListData = {
   url: "/session"
 }
 
+export type SessionListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SessionListError = SessionListErrors[keyof SessionListErrors]
+
 export type SessionListResponses = {
   /**
    * List of sessions
@@ -29337,10 +29439,6 @@ export type SessionListGlobalData = {
   path?: never
   query?: {
     /**
-     * Filter sessions by project directory
-     */
-    directory?: string
-    /**
      * Compound cursor updated timestamp (milliseconds since epoch)
      */
     cursorUpdated?: number
@@ -29356,6 +29454,10 @@ export type SessionListGlobalData = {
      * Maximum number of sessions to return
      */
     limit?: number
+    /**
+     * Filter sessions by project directory
+     */
+    directory?: string
     /**
      * Include archived sessions (default false)
      */
@@ -30385,6 +30487,10 @@ export type SessionConversationData = {
 
 export type SessionConversationErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -30393,6 +30499,10 @@ export type SessionConversationErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type SessionConversationError = SessionConversationErrors[keyof SessionConversationErrors]
@@ -31832,9 +31942,15 @@ export type SessionInboxEnqueueErrors = {
     name: "NotFoundError"
   }
   /**
-   * Request ID conflicts with a different inbox payload or Mission session is not currently open
+   * Inbox request identity, Mission authority or selected task project conflict
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -32278,8 +32394,13 @@ export type InteractiveArtifactRequestMcpAppResponses = {
   /**
    * MCP protocol result
    */
-  200: unknown
+  200: {
+    [key: string]: unknown
+  }
 }
+
+export type InteractiveArtifactRequestMcpAppResponse =
+  InteractiveArtifactRequestMcpAppResponses[keyof InteractiveArtifactRequestMcpAppResponses]
 
 export type SessionMessagesData = {
   body?: never
@@ -32371,9 +32492,15 @@ export type SessionPromptErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission session requires mission.wake, execution is busy, or the message identity conflicts
+   * Mission authority, execution, message identity or selected task project conflict
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -33116,6 +33243,28 @@ export type SessionTraceData = {
   }
   url: "/session/{sessionID}/trace"
 }
+
+export type SessionTraceErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
+}
+
+export type SessionTraceError = SessionTraceErrors[keyof SessionTraceErrors]
 
 export type SessionTraceResponses = {
   /**
@@ -34632,10 +34781,22 @@ export type TaskCreateData = {
 
 export type TaskCreateErrors = {
   /**
-   * Task creation rejected
+   * Invalid project directory, init-git parameter or task creation request
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DirectoryRequiredError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "InvalidInitGitParameterError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -34676,9 +34837,15 @@ export type TaskCreateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task package revision conflict
+   * Task project binding or package revision conflict
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -34723,6 +34890,15 @@ export type TaskCreateErrors = {
       [key: string]: unknown
     }
     name: "TaskCreationAcceptedTargetUnavailableError"
+  }
+  /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
   }
 }
 
@@ -34780,14 +34956,21 @@ export type TaskDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Task project binding or cancellation conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
   /**
    * Task deletion failed or committed with cleanup diagnostics
    */
@@ -34812,8 +34995,10 @@ export type TaskDeleteResponses = {
   /**
    * Task deleted
    */
-  200: unknown
+  200: true
 }
+
+export type TaskDeleteResponse = TaskDeleteResponses[keyof TaskDeleteResponses]
 
 export type TaskGetData = {
   body?: never
@@ -34834,6 +35019,10 @@ export type TaskGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskGetError = TaskGetErrors[keyof TaskGetErrors]
@@ -35061,14 +35250,21 @@ export type TaskSetArchivedErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Task project binding or cancellation conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
 }
 
 export type TaskSetArchivedError = TaskSetArchivedErrors[keyof TaskSetArchivedErrors]
@@ -35077,8 +35273,10 @@ export type TaskSetArchivedResponses = {
   /**
    * Task archive state updated
    */
-  200: unknown
+  200: true
 }
+
+export type TaskSetArchivedResponse = TaskSetArchivedResponses[keyof TaskSetArchivedResponses]
 
 export type TaskReadConversationArtifactData = {
   body: {
@@ -35155,6 +35353,10 @@ export type TaskReadConversationArtifactErrors = {
     name: "NotFoundError"
   }
   /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -35181,6 +35383,28 @@ export type TaskBindingsData = {
   query?: never
   url: "/task/{taskID}/bindings"
 }
+
+export type TaskBindingsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
+}
+
+export type TaskBindingsError = TaskBindingsErrors[keyof TaskBindingsErrors]
 
 export type TaskBindingsResponses = {
   /**
@@ -35221,6 +35445,10 @@ export type TaskBoardErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskBoardError = TaskBoardErrors[keyof TaskBoardErrors]
@@ -36114,6 +36342,10 @@ export type TaskBriefErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskBriefError = TaskBriefErrors[keyof TaskBriefErrors]
@@ -36879,6 +37111,10 @@ export type TaskUpdateBudgetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskUpdateBudgetError = TaskUpdateBudgetErrors[keyof TaskUpdateBudgetErrors]
@@ -36887,8 +37123,10 @@ export type TaskUpdateBudgetResponses = {
   /**
    * Budget updated
    */
-  200: unknown
+  200: true
 }
+
+export type TaskUpdateBudgetResponse = TaskUpdateBudgetResponses[keyof TaskUpdateBudgetResponses]
 
 export type TaskBuildObservationContentData = {
   body?: never
@@ -36923,6 +37161,10 @@ export type TaskBuildObservationContentErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
   /**
    * The selected side is absent or its Git blob cannot be read
    */
@@ -36986,14 +37228,21 @@ export type TaskCancelErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Task project binding or cancellation conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
 }
 
 export type TaskCancelError = TaskCancelErrors[keyof TaskCancelErrors]
@@ -37146,6 +37395,10 @@ export type TaskConversationData = {
 
 export type TaskConversationErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -37154,6 +37407,10 @@ export type TaskConversationErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskConversationError = TaskConversationErrors[keyof TaskConversationErrors]
@@ -38532,6 +38789,10 @@ export type TaskConversationBoardErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskConversationBoardError = TaskConversationBoardErrors[keyof TaskConversationBoardErrors]
@@ -39420,6 +39681,10 @@ export type TaskConversationEventsData = {
 
 export type TaskConversationEventsErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -39428,6 +39693,10 @@ export type TaskConversationEventsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskConversationEventsError = TaskConversationEventsErrors[keyof TaskConversationEventsErrors]
@@ -39500,6 +39769,10 @@ export type TaskConversationHistoryErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskConversationHistoryError = TaskConversationHistoryErrors[keyof TaskConversationHistoryErrors]
@@ -40005,16 +40278,20 @@ export type TaskConversationSessionData = {
     /**
      * Resume the live transcript after this sequence.
      */
-    after_live_sequence?: string
+    after_live_sequence?: number
     /**
      * The live projection epoch the after_live_sequence cursor belongs to.
      */
-    after_live_epoch?: string
+    after_live_epoch?: number
   }
   url: "/task/{taskID}/conversation/session/{sessionID}"
 }
 
 export type TaskConversationSessionErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -40024,6 +40301,10 @@ export type TaskConversationSessionErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskConversationSessionError = TaskConversationSessionErrors[keyof TaskConversationSessionErrors]
@@ -40314,6 +40595,10 @@ export type TaskDebugTaskRootIngressesErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskDebugTaskRootIngressesError = TaskDebugTaskRootIngressesErrors[keyof TaskDebugTaskRootIngressesErrors]
@@ -40411,18 +40696,40 @@ export type TaskEventsData = {
     /**
      * Resume after this durable task-event sequence.
      */
-    after?: string
+    after?: number
     /**
-     * Resume live projection after this sequence; omit to skip live replay.
+     * Resume live projection after this sequence. Omit to skip live replay.
      */
-    after_live?: string
+    after_live?: number
     /**
      * The live projection epoch the after_live cursor belongs to.
      */
-    after_live_epoch?: string
+    after_live_epoch?: number
   }
   url: "/task/{taskID}/events"
 }
+
+export type TaskEventsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
+}
+
+export type TaskEventsError = TaskEventsErrors[keyof TaskEventsErrors]
 
 export type TaskEventsResponses = {
   /**
@@ -40474,6 +40781,10 @@ export type TaskInteractionsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskInteractionsError = TaskInteractionsErrors[keyof TaskInteractionsErrors]
@@ -40568,9 +40879,15 @@ export type TaskMessageErrors = {
     name: "NotFoundError"
   }
   /**
-   * Request identity, immutable expert-squad profile or attachment conflict
+   * Task project binding, request identity, immutable expert-squad profile or attachment conflict
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -40633,6 +40950,10 @@ export type TaskOperatorModelContextErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskOperatorModelContextError = TaskOperatorModelContextErrors[keyof TaskOperatorModelContextErrors]
@@ -40674,6 +40995,10 @@ export type TaskProgressErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskProgressError = TaskProgressErrors[keyof TaskProgressErrors]
@@ -41095,6 +41420,10 @@ export type TaskProjectArchiveErrors = {
     name: "NotFoundError"
   }
   /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
+  /**
    * Task project is not a Git worktree
    */
   422: {
@@ -41155,6 +41484,10 @@ export type TaskRewindErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskRewindError = TaskRewindErrors[keyof TaskRewindErrors]
@@ -41197,6 +41530,10 @@ export type TaskClearRewindCursorErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskClearRewindCursorError = TaskClearRewindCursorErrors[keyof TaskClearRewindCursorErrors]
@@ -41240,14 +41577,21 @@ export type TaskSessionCancelErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Task project binding or cancellation conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
 }
 
 export type TaskSessionCancelError = TaskSessionCancelErrors[keyof TaskSessionCancelErrors]
@@ -41314,14 +41658,21 @@ export type TaskSessionOperatorSteerErrors = {
     name: "NotFoundError"
   }
   /**
-   * Operator steer request identity conflicts with an accepted occurrence
+   * Task project binding or operator steer request identity conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "OperatorSteerRequestConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OperatorSteerRequestConflictError"
+      }
 }
 
 export type TaskSessionOperatorSteerError = TaskSessionOperatorSteerErrors[keyof TaskSessionOperatorSteerErrors]
@@ -41360,6 +41711,10 @@ export type TaskStatusErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskStatusError = TaskStatusErrors[keyof TaskStatusErrors]
@@ -41549,6 +41904,10 @@ export type TaskUpdateTitleErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskUpdateTitleError = TaskUpdateTitleErrors[keyof TaskUpdateTitleErrors]
@@ -41557,8 +41916,10 @@ export type TaskUpdateTitleResponses = {
   /**
    * Title updated
    */
-  200: unknown
+  200: true
 }
+
+export type TaskUpdateTitleResponse = TaskUpdateTitleResponses[keyof TaskUpdateTitleResponses]
 
 export type TaskTraceData = {
   body?: never
@@ -41584,6 +41945,10 @@ export type TaskTraceErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskTraceError = TaskTraceErrors[keyof TaskTraceErrors]
@@ -41632,6 +41997,10 @@ export type TaskTranscriptErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskTranscriptError = TaskTranscriptErrors[keyof TaskTranscriptErrors]
@@ -41669,6 +42038,10 @@ export type TaskTurnArtifactsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskTurnArtifactsError = TaskTurnArtifactsErrors[keyof TaskTurnArtifactsErrors]
@@ -41711,6 +42084,10 @@ export type TaskTurnArtifactDetailsData = {
 
 export type TaskTurnArtifactDetailsErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -41719,6 +42096,10 @@ export type TaskTurnArtifactDetailsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type TaskTurnArtifactDetailsError = TaskTurnArtifactDetailsErrors[keyof TaskTurnArtifactDetailsErrors]
@@ -41940,11 +42321,20 @@ export type TaskListData = {
      */
     directory?: string
     q?: string
-    status?: string
+    status?: "running" | "inactive"
     limit?: number
   }
   url: "/tasks"
 }
+
+export type TaskListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type TaskListError = TaskListErrors[keyof TaskListErrors]
 
 export type TaskListResponses = {
   /**
@@ -43279,6 +43669,10 @@ export type WorkLedgerSetItemPinnedErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * The historical task has no concrete project binding
+   */
+  409: TaskGlobalProjectBindingError
 }
 
 export type WorkLedgerSetItemPinnedError = WorkLedgerSetItemPinnedErrors[keyof WorkLedgerSetItemPinnedErrors]

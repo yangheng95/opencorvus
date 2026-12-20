@@ -67,7 +67,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
             description: "MCP protocol result",
             content: {
               "application/json": {
-                schema: resolver(z.unknown()),
+                schema: resolver(z.record(z.string(), z.unknown())),
               },
             },
           },

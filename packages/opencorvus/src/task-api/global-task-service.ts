@@ -2,7 +2,7 @@ import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
-import { EngineService } from "./index"
+import { createTask, preflightGlobalTaskCreation } from "./creation"
 import {
   GlobalCreationAcceptedTargetConflictError,
   GlobalCreationAcceptedTargetUnavailableError,
@@ -100,9 +100,9 @@ export namespace GlobalTaskService {
       // directory. If a peer wins during that read-only preflight, reread the
       // immutable allocation and join it instead of consulting current defaults.
       const configSnapshot = await Config.getGlobal()
-      let preflight: Awaited<ReturnType<typeof EngineService.preflightGlobalTaskCreation>>
+      let preflight: Awaited<ReturnType<typeof preflightGlobalTaskCreation>>
       try {
-        preflight = await EngineService.preflightGlobalTaskCreation({
+        preflight = await preflightGlobalTaskCreation({
           raw: input,
           requestID,
           configSnapshot,
@@ -157,7 +157,7 @@ export namespace GlobalTaskService {
         directory: target.directory,
         init: InstanceBootstrap,
         fn: async () => {
-          const replayedTaskID = await EngineService.createTask(input, { actor: "user" }, {
+          const replayedTaskID = await createTask(input, { actor: "user" }, {
             taskConfigSnapshot: allocation.resolution_seed as Config.Info,
             taskResolution: allocation.task_resolution,
           })
@@ -185,7 +185,7 @@ export namespace GlobalTaskService {
       fn: async () => {
         let taskID: string
         try {
-          taskID = await EngineService.createTask(input, { actor: "user" }, {
+          taskID = await createTask(input, { actor: "user" }, {
             taskConfigSnapshot: allocation.resolution_seed as Config.Info,
             taskResolution: allocation.task_resolution,
             acceptanceCommit: (db, acceptedTask) =>

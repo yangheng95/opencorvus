@@ -16,7 +16,6 @@ import {
   firstMissionWakeID,
   getMissionSessionByDirectory,
   listGlobalMissionSessions,
-  missionPendingPrompt,
   missionVisibleExpertSquadIDs,
   missionProductPillar,
   editMissionPendingPrompt,

@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+import { compoundCursor, HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
 import path from "node:path"
 import z from "zod"
 import {
@@ -36,10 +36,10 @@ import { isMailboxChangeEventType } from "@/engine/mailbox"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
-import { errors } from "../error"
+import { errors, TaskProjectConflict } from "../error"
 import { Event as ServerEvent } from "../event"
 import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
-import { isTaskListProjectionEventType, taskListProtocolEvent } from "./orchestrator"
+import { isTaskListProjectionEventType, taskListProtocolEvent } from "@/task-api/list-projection"
 
 const WorkLedgerListQuery = z
   .object({
@@ -50,15 +50,7 @@ const WorkLedgerListQuery = z
     cursorPinned: HttpQueryBoolean.optional(),
     cursorRowKey: z.string().refine(key => key.trim().length > 0, "Expected a work ledger row key").optional(),
   })
-  .refine(
-    (query) =>
-      [query.cursorPinned, query.cursorUpdated, query.cursorRowKey].every((value) => value === undefined) ||
-      [query.cursorPinned, query.cursorUpdated, query.cursorRowKey].every((value) => value !== undefined),
-    {
-      message: "cursorPinned, cursorUpdated, and cursorRowKey must be provided together",
-      path: ["cursorUpdated"],
-    },
-  )
+  .superRefine(compoundCursor("cursorPinned", "cursorUpdated", "cursorRowKey"))
 
 const WorkLedgerPinInput = z.object({ pinned: z.boolean() })
 const WorkLedgerItemPinKind = z.enum(["mission", "task", "chat"])
@@ -288,6 +280,7 @@ export function WorkLedgerRoutes() {
             content: { "application/json": { schema: resolver(WorkLedgerPinResult) } },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ kind: WorkLedgerItemPinKind, itemID: z.string().min(1) })),

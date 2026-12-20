@@ -2341,6 +2341,76 @@
         ],
         "type": "object"
       },
+      "ComputerHealthReport": {
+        "additionalProperties": {},
+        "properties": {
+          "build": {
+            "additionalProperties": {},
+            "properties": {
+              "exe_sha256": {
+                "type": "string"
+              },
+              "git_sha": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version",
+              "git_sha",
+              "exe_sha256"
+            ],
+            "type": "object"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "data": {},
+                "message": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "status",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "driver_version": {
+            "type": "string"
+          },
+          "overall": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "driver_version",
+          "platform",
+          "overall",
+          "build",
+          "checks"
+        ],
+        "type": "object"
+      },
       "Config": {
         "additionalProperties": false,
         "properties": {
@@ -27045,6 +27115,37 @@
         ],
         "type": "object"
       },
+      "TaskGlobalProjectBindingError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "projectID": {
+                "type": "string"
+              },
+              "taskID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "projectID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "TaskGlobalProjectBindingError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "TaskMessageUserInfo": {
         "properties": {
           "agent": {
@@ -31113,13 +31214,78 @@
         ],
         "responses": {
           "200": {
-            "description": "Attachment bytes"
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Verified attachment bytes. Inline, Office and image representations retain their published media type.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Inline or download filename for original bytes",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "enum": [
+                    "nosniff"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "Named downloads require the original attachment, without an image variant"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid filename or named download combined with an image variant"
           },
           "404": {
-            "description": "Not found"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "const": "Not found",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown attachment or variant"
           },
           "500": {
             "content": {
@@ -36575,6 +36741,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Update right sidebar Chat task selection",
@@ -36601,6 +36777,33 @@
             }
           },
           {
+            "description": "Compound cursor updated timestamp (milliseconds since epoch)",
+            "in": "query",
+            "name": "cursorUpdated",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Compound cursor session ID",
+            "in": "query",
+            "name": "cursorSessionID",
+            "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive text search",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "schema": {
@@ -36608,30 +36811,6 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursorUpdated",
-            "schema": {
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursorSessionID",
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search",
-            "schema": {
-              "type": "string"
             }
           }
         ],
@@ -37570,6 +37749,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Update right sidebar Work task selection",
@@ -37596,6 +37785,33 @@
             }
           },
           {
+            "description": "Compound cursor updated timestamp (milliseconds since epoch)",
+            "in": "query",
+            "name": "cursorUpdated",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Compound cursor session ID",
+            "in": "query",
+            "name": "cursorSessionID",
+            "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive text search",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "schema": {
@@ -37603,30 +37819,6 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursorUpdated",
-            "schema": {
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursorSessionID",
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search",
-            "schema": {
-              "type": "string"
             }
           }
         ],
@@ -37856,6 +38048,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerHealthReport"
+                }
+              }
+            },
             "description": "Driver health report"
           },
           "400": {
@@ -40795,7 +40994,7 @@
     },
     "/experimental/tool": {
       "get": {
-        "description": "Get built-in and dynamic registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.",
+        "description": "List available built-in and dynamic registry tool definitions for this project. Active package and MCP tools are projected separately at runtime.",
         "operationId": "tool.list",
         "parameters": [
           {
@@ -40803,22 +41002,6 @@
             "in": "query",
             "name": "directory",
             "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "provider",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "model",
-            "required": true,
             "schema": {
               "type": "string"
             }
@@ -73395,6 +73578,10 @@
             "in": "query",
             "name": "status",
             "schema": {
+              "enum": [
+                "running",
+                "inactive"
+              ],
               "type": "string"
             }
           },
@@ -73426,8 +73613,8 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -73801,6 +73988,16 @@
               }
             },
             "description": "Global task board"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "List tasks across projects",
@@ -74635,6 +74832,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskExpectedPackageDigestConflictError",
                           "type": "string"
                         }
@@ -74809,7 +75026,7 @@
                 }
               }
             },
-            "description": "Global Task package revision conflict"
+            "description": "Global Task project binding or package revision conflict"
           },
           "410": {
             "content": {
@@ -76636,6 +76853,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Delete goal",
@@ -76781,6 +77008,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Update goal title",
@@ -77038,6 +77275,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Reject interaction",
@@ -77241,6 +77488,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Reply to interaction",
@@ -80186,20 +80443,12 @@
         "operationId": "mission.list",
         "parameters": [
           {
-            "description": "Filter sessions by project directory",
-            "in": "query",
-            "name": "directory",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Compound cursor updated timestamp (milliseconds since epoch)",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -80208,7 +80457,7 @@
             "in": "query",
             "name": "cursorSessionID",
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -80228,6 +80477,14 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Filter sessions by project directory",
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -90521,7 +90778,9 @@
             "in": "query",
             "name": "start",
             "schema": {
-              "type": "number"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -90556,6 +90815,16 @@
               }
             },
             "description": "List of sessions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "List sessions",
@@ -90722,20 +90991,12 @@
         "operationId": "session.listGlobal",
         "parameters": [
           {
-            "description": "Filter sessions by project directory",
-            "in": "query",
-            "name": "directory",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Compound cursor updated timestamp (milliseconds since epoch)",
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -90744,7 +91005,7 @@
             "in": "query",
             "name": "cursorSessionID",
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -90764,6 +91025,14 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Filter sessions by project directory",
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -90795,7 +91064,9 @@
             "in": "query",
             "name": "start",
             "schema": {
-              "type": "number"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
@@ -96891,6 +97162,16 @@
             },
             "description": "Session conversation hydrate payload"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -96917,6 +97198,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Hydrate session conversation state",
@@ -96956,7 +97247,8 @@
             "name": "before",
             "schema": {
               "exclusiveMinimum": 0,
-              "type": "number"
+              "maximum": 9007199254740991,
+              "type": "integer"
             }
           },
           {
@@ -100118,6 +100410,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "SessionInboxRequestConflictError",
                           "type": "string"
                         }
@@ -100152,7 +100464,7 @@
                 }
               }
             },
-            "description": "Request ID conflicts with a different inbox payload or Mission session is not currently open"
+            "description": "Inbox request identity, Mission authority or selected task project conflict"
           },
           "503": {
             "content": {
@@ -101119,7 +101431,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
               }
             },
             "description": "MCP protocol result"
@@ -101794,6 +102112,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "MissionSessionAuthorityError",
                           "type": "string"
                         }
@@ -101868,7 +102206,7 @@
                 }
               }
             },
-            "description": "Mission session requires mission.wake, execution is busy, or the message identity conflicts"
+            "description": "Mission authority, execution, message identity or selected task project conflict"
           },
           "503": {
             "content": {
@@ -103321,6 +103659,53 @@
               }
             },
             "description": "Session AgentTrace events"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get session AgentTrace events",
@@ -108407,6 +108792,46 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "DirectoryRequiredError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "InvalidInitGitParameterError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "ExternalChildTaskLineageError",
                           "type": "string"
                         }
@@ -108501,7 +108926,7 @@
                 }
               }
             },
-            "description": "Task creation rejected"
+            "description": "Invalid project directory, init-git parameter or task creation request"
           },
           "404": {
             "content": {
@@ -108535,6 +108960,26 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
                     {
                       "properties": {
                         "data": {
@@ -108659,7 +109104,7 @@
                 }
               }
             },
-            "description": "Task package revision conflict"
+            "description": "Task project binding or package revision conflict"
           },
           "410": {
             "content": {
@@ -108687,6 +109132,33 @@
               }
             },
             "description": "Previously accepted Task target is no longer retained"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
           }
         },
         "summary": "Create task",
@@ -108757,6 +109229,14 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "const": true,
+                  "type": "boolean"
+                }
+              }
+            },
             "description": "Task deleted"
           },
           "400": {
@@ -108800,28 +109280,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "TaskCancellationIncompleteError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Execution cancellation did not complete"
+            "description": "Task project binding or cancellation conflict"
           },
           "500": {
             "content": {
@@ -109414,6 +109918,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task",
@@ -109507,6 +110021,14 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "const": true,
+                  "type": "boolean"
+                }
+              }
+            },
             "description": "Task archive state updated"
           },
           "400": {
@@ -109550,28 +110072,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "TaskCancellationIncompleteError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Execution cancellation did not complete"
+            "description": "Task project binding or cancellation conflict"
           }
         },
         "summary": "Archive or restore task",
@@ -109851,6 +110397,16 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -109936,6 +110492,53 @@
               }
             },
             "description": "Channel bindings for the task"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "List channel bindings for a task",
@@ -113210,6 +113813,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task board",
@@ -113299,6 +113912,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task brief",
@@ -115872,6 +116495,14 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "const": true,
+                  "type": "boolean"
+                }
+              }
+            },
             "description": "Budget updated"
           },
           "400": {
@@ -115910,6 +116541,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Update task budget",
@@ -116043,6 +116684,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           },
           "422": {
             "content": {
@@ -116461,28 +117112,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "TaskCancellationIncompleteError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Execution cancellation did not complete"
+            "description": "Task project binding or cancellation conflict"
           }
         },
         "summary": "Cancel task",
@@ -122001,6 +122676,16 @@
             },
             "description": "Task conversation hydrate payload"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -122027,6 +122712,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Hydrate task conversation state",
@@ -125318,6 +126013,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Refresh the conversation board and recent execution summaries",
@@ -125347,7 +126052,6 @@
             "in": "query",
             "name": "after",
             "schema": {
-              "default": 0,
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
@@ -125376,8 +126080,9 @@
             "in": "query",
             "name": "since",
             "schema": {
-              "exclusiveMinimum": 0,
-              "type": "number"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
@@ -125544,6 +126249,16 @@
             },
             "description": "Task conversation event page"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -125570,6 +126285,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Page task conversation replay events",
@@ -125600,7 +126325,8 @@
             "name": "before",
             "schema": {
               "exclusiveMinimum": 0,
-              "type": "number"
+              "maximum": 9007199254740991,
+              "type": "integer"
             }
           },
           {
@@ -127876,6 +128602,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Page older task conversation transcript",
@@ -127897,7 +128633,8 @@
             "name": "before",
             "schema": {
               "exclusiveMinimum": 0,
-              "type": "number"
+              "maximum": 9007199254740991,
+              "type": "integer"
             }
           },
           {
@@ -127930,7 +128667,9 @@
             "in": "query",
             "name": "after_live_sequence",
             "schema": {
-              "type": "string"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -127938,7 +128677,9 @@
             "in": "query",
             "name": "after_live_epoch",
             "schema": {
-              "type": "string"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -129146,6 +129887,16 @@
             },
             "description": "Task conversation session transcript"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -129172,6 +129923,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get one task conversation session transcript",
@@ -129579,6 +130340,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get Task-root ingress debug projection",
@@ -129608,15 +130379,19 @@
             "in": "query",
             "name": "after",
             "schema": {
-              "type": "string"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
-            "description": "Resume live projection after this sequence; omit to skip live replay.",
+            "description": "Resume live projection after this sequence. Omit to skip live replay.",
             "in": "query",
             "name": "after_live",
             "schema": {
-              "type": "string"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -129624,7 +130399,9 @@
             "in": "query",
             "name": "after_live_epoch",
             "schema": {
-              "type": "string"
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
@@ -129743,6 +130520,53 @@
               }
             },
             "description": "Task event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Subscribe to task events",
@@ -129906,6 +130730,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "List task interactions",
@@ -130161,6 +130995,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskOperatorMessageRequestConflictError",
                           "type": "string"
                         }
@@ -130215,7 +131069,7 @@
                 }
               }
             },
-            "description": "Request identity, immutable expert-squad profile or attachment conflict"
+            "description": "Task project binding, request identity, immutable expert-squad profile or attachment conflict"
           }
         },
         "summary": "Handle task message",
@@ -130323,6 +131177,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task operator model context",
@@ -131637,6 +132501,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task progress",
@@ -131709,6 +132583,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           },
           "422": {
             "content": {
@@ -131903,6 +132787,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Rewind the visible Task conversation timeline",
@@ -131974,6 +132868,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Clear the Task conversation visibility cursor",
@@ -132088,28 +132992,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "TaskCancellationIncompleteError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Execution cancellation did not complete"
+            "description": "Task project binding or cancellation conflict"
           }
         },
         "summary": "Cancel a task agent session",
@@ -132284,28 +133212,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "OperatorSteerRequestConflictError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "OperatorSteerRequestConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Operator steer request identity conflicts with an accepted occurrence"
+            "description": "Task project binding or operator steer request identity conflict"
           }
         },
         "summary": "Steer a task agent session through operator coordination",
@@ -132964,6 +133916,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task status",
@@ -133018,6 +133980,14 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "const": true,
+                  "type": "boolean"
+                }
+              }
+            },
             "description": "Title updated"
           },
           "400": {
@@ -133056,6 +134026,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Update task title",
@@ -133185,6 +134165,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task AgentTrace events (all sessions)",
@@ -133250,6 +134240,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Get task transcript",
@@ -133384,6 +134384,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Project terminal artifacts onto the owning Task turn",
@@ -134497,6 +135507,16 @@
             },
             "description": "Delivery declarations and exact artifact locators"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -134523,6 +135543,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Read verified delivery records by Task turn or as one Mission child catalog",
@@ -134558,6 +135588,10 @@
             "in": "query",
             "name": "status",
             "schema": {
+              "enum": [
+                "running",
+                "inactive"
+              ],
               "type": "string"
             }
           },
@@ -134565,8 +135599,8 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 100,
+              "minimum": 1,
               "type": "integer"
             }
           }
@@ -134951,6 +135985,16 @@
               }
             },
             "description": "Project task board"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "List project tasks",
@@ -136911,8 +137955,8 @@
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -137555,8 +138599,8 @@
             "in": "query",
             "name": "cursorUpdated",
             "schema": {
-              "exclusiveMinimum": 0,
               "maximum": 9007199254740991,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -138619,6 +139663,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                }
+              }
+            },
+            "description": "The historical task has no concrete project binding"
           }
         },
         "summary": "Pin or unpin a Work Ledger item",

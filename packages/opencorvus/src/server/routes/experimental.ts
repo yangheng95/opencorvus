@@ -3,6 +3,8 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { ToolRegistry } from "../../tool/registry"
+import { builtInToolProviderState } from "@/tool/global-tools"
+import { Config } from "@/config/config"
 import { Worktree } from "../../worktree"
 import { Workspace } from "../../workspace/workspace"
 import { MCP } from "../../mcp"
@@ -14,7 +16,6 @@ import { ProjectMemory } from "../../memory/project-memory"
 import { CrossSessionMemoryCoordinator } from "../../memory/cross-session-coordinator"
 import { SessionRolloutMemory } from "../../memory/rollout-summary"
 import { EventService } from "../../scheduler/event-service"
-import { Session } from "../../session"
 import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { errors, namedErrorResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -169,7 +170,7 @@ export const ExperimentalRoutes = lazy(() =>
       describeRoute({
         summary: "List tools",
         description:
-          "Get built-in and dynamic registry tool definitions for a provider and model. Active package and MCP tools are projected separately at runtime.",
+          "List available built-in and dynamic registry tool definitions for this project. Active package and MCP tools are projected separately at runtime.",
         operationId: "tool.list",
         responses: {
           200: {
@@ -195,16 +196,10 @@ export const ExperimentalRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator(
-        "query",
-        z.object({
-          provider: z.string(),
-          model: z.string(),
-        }),
-      ),
       async (c) => {
-        const { provider, model } = c.req.valid("query")
-        const tools = await ToolRegistry.tools({ providerID: provider, modelID: model })
+        const config = await Config.get()
+        const available = (await ToolRegistry.all()).filter((item) => builtInToolProviderState(item.id, config) === "available")
+        const tools = await Promise.all(available.map((item) => ToolRegistry.initialize(item, { config })))
         return c.json(
           tools.map((t) => ({
             id: t.id,

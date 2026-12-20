@@ -1524,6 +1524,7 @@ export namespace Session {
     z.object({
       sessionID: Identifier.schema("session"),
       time: z.number().nullable(),
+      title: z.string().optional(),
     }),
     async (input) => {
       const pauseGoal = input.time !== null
@@ -1532,15 +1533,24 @@ export namespace Session {
       return Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
         pauseGoal?.({ sessionID: input.sessionID })
+        const previous = input.title === undefined ? undefined : db
+          .select({ title: SessionTable.title })
+          .from(SessionTable)
+          .where(eq(SessionTable.id, input.sessionID))
+          .get()
         const row = db
           .update(SessionTable)
-          .set({ time_archived: input.time, time_updated: Date.now() })
+          .set({ title: input.title, time_archived: input.time, time_updated: Date.now() })
           .where(eq(SessionTable.id, input.sessionID))
           .returning()
           .get()
         if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
         const info = fromRow(row)
-        Bus.publishOwnedInTransaction(Event.Updated, { info, archiveUpdated: true })
+        Bus.publishOwnedInTransaction(Event.Updated, {
+          info,
+          archiveUpdated: true,
+          ...(previous && previous.title !== row.title ? { titleChanged: true } : {}),
+        })
         return info
       })
     },

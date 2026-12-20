@@ -16,7 +16,7 @@ import { WorktreeGC } from "../../worktree/gc"
 import { deleteProject, ProjectDeleteResult } from "../../project/delete"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import z from "zod"
-import { BAD_REQUEST_SCHEMA, CancellationIncompleteResponse, errors, namedErrorResponse, OwnedPromptControllersResponse } from "../error"
+import { BAD_REQUEST_SCHEMA, CancellationIncompleteResponse, errors, namedErrorResponse, OwnedPromptControllersResponse, WorktreeNotGitResponse } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
@@ -287,7 +287,7 @@ export const ProjectRoutes = lazy(() =>
             },
           },
           400: namedErrorResponse("Project directory or Git registry read rejected", "DirectoryRequiredError", "WorktreeRemoveFailedError"),
-          412: namedErrorResponse("Worktrees require a Git project", "WorktreeNotGitError"),
+          412: WorktreeNotGitResponse,
           ...errors(404, 500),
         },
       }),

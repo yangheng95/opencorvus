@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { withAttachOptions } from "./attach-options"
+import { TaskActivityStatus } from "@/engine/model"
 
 /**
  * Task lifecycle for hosts that drive a running server over HTTP.
@@ -36,7 +37,7 @@ const TaskListCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("search", { type: "string", describe: "filter Tasks by title or request" })
-      .option("status", { type: "string", describe: "filter by activity status (running or inactive)" })
+      .option("status", { choices: TaskActivityStatus.options, describe: "filter by activity status (running or inactive)" })
       .option("limit", { type: "number", describe: "maximum Tasks to return" }),
   handler: async (args) => {
     const { attach } = await import("./attach")

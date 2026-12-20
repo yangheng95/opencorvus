@@ -1,0 +1,373 @@
+import { Hono } from "hono"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import z from "zod"
+import { EffectiveConfig } from "@/config/effective"
+import { SessionPrompt } from "@/session/prompt"
+import { Plugin } from "@/plugin"
+import { SessionInbox } from "@/session/inbox"
+import { SessionInboxRunner } from "@/session/inbox-runner"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
+import { badRequestBody, errors, ExecutionUnavailableResponse, namedErrorResponse } from "@/server/error"
+import { ProjectMemory } from "@/memory/project-memory"
+import {
+  applyRightSidebarConversationPromptOverlay,
+  isRightSidebarConversationSession,
+  rightSidebarConversationExperience,
+} from "@/chat/session"
+import { resolveSessionMessageIdentity } from "@/session/message-identity"
+import { getActiveProjectSession } from "@/server/active-project-session"
+import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
+import { Identifier } from "@/id/id"
+import { projectedWorkerPublicPromptRejection, validatedRightSidebarConversationTaskID } from "./shared"
+
+export function SessionInboxRoutes() {
+  return new Hono()
+    .get(
+      "/:sessionID/inbox",
+      describeRoute({
+        summary: "Get session inbox queue",
+        description:
+          "Return the durable dual-lane inbox projection (next_turn follow-ups, next_step steers, parked state, and capabilities) for a session.",
+        operationId: "session.inbox.get",
+        responses: {
+          200: {
+            description: "Current session inbox projection",
+            content: { "application/json": { schema: resolver(SessionInbox.View) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        await getActiveProjectSession(sessionID)
+        SessionInbox.recoverDeadOwnerClaim(sessionID)
+        return c.json(SessionInbox.view(sessionID))
+      },
+    )
+    .post(
+      "/:sessionID/inbox",
+      describeRoute({
+        summary: "Enqueue session inbox message",
+        description:
+          "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion.",
+        operationId: "session.inbox.enqueue",
+        responses: {
+          200: {
+            description: "Accepted inbox entry and updated projection",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    accepted: z.literal(true),
+                    item: SessionInbox.Entry,
+                    view: SessionInbox.View,
+                    deduplicated: z.boolean(),
+                    position: z.number().int(),
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors(400, 404),
+          503: ExecutionUnavailableResponse,
+          409: namedErrorResponse(
+            "Inbox request identity, Mission authority or selected task project conflict",
+            "TaskGlobalProjectBindingError",
+            "SessionInboxRequestConflictError",
+            "MissionSessionAuthorityError",
+          ),
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator(
+        "json",
+        z
+          .object({
+            requestID: z.string().trim().min(1).max(200).optional(),
+            lane: SessionInbox.Lane.optional().default("next_turn"),
+            wakeup: z.boolean().optional().default(true),
+            agent: z.string().optional(),
+            model: SessionInbox.ModelSelection.optional(),
+            variant: SessionInbox.EnqueueInput.shape.variant,
+            parts: SessionInbox.EnqueueInput.shape.parts,
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        const body = c.req.valid("json")
+        const session = await getActiveProjectSession(sessionID)
+        if (session.kind !== "assistant" && session.kind !== "mission") {
+          return c.json(badRequestBody(`Session kind ${session.kind} does not accept direct inbox prompts`), 400)
+        }
+        const literalText = SessionInbox.literalText(body.parts)
+        if (session.kind === "mission") {
+          const result = SessionInboxRunner.enqueueAndWake({
+            sessionID,
+            directory: session.directory,
+            admitNew: (db, inbox) => {
+              const closure = currentMissionExecutionClosureInTransaction(db, sessionID)
+              if (closure?.state === "opened") return
+              if (closure?.state === "closed" && closure.source === "mission.abort" &&
+                (inbox.activeClaim || inbox.nextTurn.length || inbox.nextStep.length)) return
+              assertPublicSessionOperationAuthority(session, "session.prompt_async")
+            },
+            requestID: body.requestID,
+            lane: body.lane,
+            wakeup: body.wakeup,
+            sourceKind: "mission",
+            author: "user",
+            agent: "mission",
+            model: body.model,
+            variant: body.variant,
+            parts: body.parts,
+            metadata: {
+              ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
+              surface: "panel",
+            },
+          })
+          return c.json({ accepted: true as const, ...result })
+        }
+        const rejection = projectedWorkerPublicPromptRejection(sessionID)
+        if (rejection) return c.json(badRequestBody(rejection), 400)
+        if (body.agent === "control") {
+          return c.json(badRequestBody("Control Agent messages are accepted only through the typed Control ingress."), 400)
+        }
+        const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)
+        const baseExtra: Record<string, unknown> = {
+          ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
+        }
+        const overlaid = isRightSidebarConversationSession(session)
+          ? applyRightSidebarConversationPromptOverlay(
+              {
+                author: "user",
+                agent: body.agent,
+                model: body.model,
+                parts: body.parts,
+                extra: baseExtra,
+              },
+              {
+                experience: rightSidebarConversationExperience(session)!,
+                taskID: await validatedRightSidebarConversationTaskID(session),
+              },
+            )
+          : { agent: body.agent, extra: baseExtra }
+        const identity = await resolveSessionMessageIdentity({
+          session,
+          requestedAgentID: runtimeContract?.identity.agentID ?? overlaid.agent,
+          config: await EffectiveConfig.effective({ sessionID }),
+        })
+        const port = await Plugin.openHarnessPort(sessionID)
+        const receipt = await port.submit({
+          type: "steer",
+          ...(body.requestID ? { submissionID: body.requestID, requestID: body.requestID } : {}),
+          lane: body.lane,
+          wakeup: body.wakeup,
+          sourceKind: "user",
+          author: "user",
+          agent: identity.agentID,
+          ...(body.variant ? { variant: body.variant } : {}),
+          ...(body.model ? { model: body.model } : {}),
+          parts: body.parts as unknown as Record<string, unknown>[],
+          ...(overlaid.extra ? { metadata: overlaid.extra } : {}),
+        })
+        const detail = receipt.detail as {
+          item: SessionInbox.Entry
+          view: SessionInbox.View
+          deduplicated: boolean
+          position: number
+        }
+        return c.json({
+          accepted: true as const,
+          item: detail.item,
+          view: detail.view,
+          deduplicated: detail.deduplicated,
+          position: detail.position,
+        })
+      },
+    )
+    .post(
+      "/:sessionID/inbox/resume",
+      describeRoute({
+        summary: "Resume parked session inbox",
+        description: "Wake the session driver to resume draining parked inbox items (for example after Stop).",
+        operationId: "session.inbox.resume",
+        responses: {
+          200: {
+            description: "Resume status and updated inbox projection",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    accepted: z.literal(true),
+                    resumed: z.boolean(),
+                    view: SessionInbox.View,
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors(400, 404),
+          503: ExecutionUnavailableResponse,
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        const session = await getActiveProjectSession(sessionID)
+        const result = SessionInboxRunner.resumeParked({ sessionID, directory: session.directory })
+        return c.json({ accepted: true as const, ...result })
+      },
+    )
+    .patch(
+      "/:sessionID/inbox/:itemID",
+      describeRoute({
+        summary: "Update pending session inbox item",
+        description:
+          "Edit using the original expectedText, steer while running, or send first and resume when parked. Move by zero-based toIndex within next_turn while running or the full resume order (next_step then next_turn) when parked. Supply expectedNeighborID for a one-place move across that neighbor.",
+        operationId: "session.inbox.update",
+        responses: {
+          200: {
+            description: "Updated session inbox projection",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    accepted: z.literal(true),
+                    view: SessionInbox.View,
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors(400, 404),
+          503: ExecutionUnavailableResponse,
+          409: namedErrorResponse(
+            "Queued item is no longer pending, its text or position changed, or steering is unavailable",
+            "SessionInboxItemNotPendingError",
+            "SessionInboxEditConflictError",
+            "SessionInboxMoveConflictError",
+            "SessionInboxSteerUnavailableError",
+          ),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Identifier.schema("session"),
+          itemID: Identifier.schema("session_inbox_item"),
+        }),
+      ),
+      validator(
+        "json",
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("edit"), expectedText: z.string(), text: z.string().min(1) }).strict(),
+          z.object({
+            kind: z.literal("move"),
+            toIndex: z.number().int().min(0),
+            expectedNeighborID: Identifier.schema("session_inbox_item").optional(),
+          }).strict(),
+          z.object({ kind: z.literal("steer") }).strict(),
+          z.object({ kind: z.literal("send_now") }).strict(),
+        ]),
+      ),
+      async (c) => {
+        const { sessionID, itemID } = c.req.valid("param")
+        const action = c.req.valid("json")
+        const session = await getActiveProjectSession(sessionID)
+        let view: SessionInbox.View
+        switch (action.kind) {
+          case "edit":
+            view = SessionInbox.edit({ sessionID, itemID, expectedText: action.expectedText, text: action.text }).view
+            break
+          case "move":
+            view = SessionInbox.move({
+              sessionID,
+              itemID,
+              toIndex: action.toIndex,
+              expectedNeighborID: action.expectedNeighborID,
+            }).view
+            break
+          case "steer":
+            view = SessionInbox.move({ sessionID, itemID, kind: "steer" }).view
+            break
+          case "send_now":
+            view = SessionInboxRunner.sendNow({ sessionID, directory: session.directory, itemID }).view
+            break
+        }
+        return c.json({ accepted: true as const, view })
+      },
+    )
+    .delete(
+      "/:sessionID/inbox/:itemID",
+      describeRoute({
+        summary: "Remove pending session inbox item",
+        description: "Cancel and remove a single pending item from the session inbox.",
+        operationId: "session.inbox.remove",
+        responses: {
+          200: {
+            description: "Updated session inbox projection",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    accepted: z.literal(true),
+                    view: SessionInbox.View,
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors(400, 404),
+          409: namedErrorResponse("Queued item is no longer pending", "SessionInboxItemNotPendingError"),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Identifier.schema("session"),
+          itemID: Identifier.schema("session_inbox_item"),
+        }),
+      ),
+      async (c) => {
+        const { sessionID, itemID } = c.req.valid("param")
+        await getActiveProjectSession(sessionID)
+        const { view } = SessionInbox.remove({ sessionID, itemID })
+        return c.json({ accepted: true as const, view })
+      },
+    )
+    .delete(
+      "/:sessionID/inbox",
+      describeRoute({
+        summary: "Clear pending session inbox",
+        description: "Explicitly cancel and remove all pending queued and steering items from the session inbox.",
+        operationId: "session.inbox.clear",
+        responses: {
+          200: {
+            description: "Cleared count and empty session inbox projection",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    accepted: z.literal(true),
+                    removedCount: z.number().int().nonnegative(),
+                    view: SessionInbox.View,
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        await getActiveProjectSession(sessionID)
+        const { removedCount, view } = SessionInbox.clear({ sessionID, reason: "operator_clear" })
+        return c.json({ accepted: true as const, removedCount, view })
+      },
+    )
+}

@@ -33,7 +33,7 @@ test("tool.list projects real Glob inputs and dynamically registered union decla
         },
       })
       try {
-        const response = await ExperimentalRoutes().request("/tool?provider=openai&model=gpt-test")
+        const response = await ExperimentalRoutes().request("/tool")
         expect(response.status).toBe(200)
         const tools = (await response.json()) as { id: string; parameters: unknown }[]
         const schemas = new Map(tools.map((tool) => [tool.id, tool.parameters]))

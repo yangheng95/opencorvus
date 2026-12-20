@@ -1,0 +1,451 @@
+import { Hono } from "hono"
+import { listSideChats } from "@/chat/side-chat"
+import { SideChatSourceError } from "@/chat/side-chat-identity"
+import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import z from "zod"
+import { Session } from "@/session"
+import { Plugin } from "@/plugin"
+import { Todo } from "@/session/todo"
+import { TodoStore } from "@/session/todo-store"
+import { EngineService, SessionDeleteResult } from "@/task-api"
+import {
+  BAD_REQUEST_SCHEMA,
+  badRequestBody,
+  errors,
+  namedErrorResponse,
+  SessionForkConflict,
+  WorktreeNotGitResponse,
+} from "@/server/error"
+import { requestID as resolveRequestID } from "@/server/error-handler"
+import { sessionAbortPeer } from "@/server/native-control-peer"
+import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
+import {
+  assertPublicSessionCreateAuthority,
+  assertPublicSessionOperationAuthority,
+} from "@/mission/public-session-authority"
+import { HttpQueryBoolean } from "@/server/query-schema"
+import { Identifier } from "@/id/id"
+import { log, MissionSessionAuthorityConflict } from "./shared"
+
+const SessionCopyBadRequest = {
+  description: "Invalid copy request or archived/nested side conversation source",
+  content: {
+    "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, SideChatSourceError.Schema])) },
+  },
+}
+
+const AbortBody = z.object({ clearInbox: z.boolean().optional() }).strict()
+
+export function SessionLifecycleRoutes() {
+  return new Hono()
+    .get(
+      "/:sessionID",
+      describeRoute({
+        summary: "Get session",
+        description: "Retrieve detailed information about a specific OpenCorvus session.",
+        tags: ["Session"],
+        operationId: "session.get",
+        responses: {
+          200: {
+            description: "Get session",
+            content: { "application/json": { schema: resolver(Session.Info) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Session.get.schema,
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const session = await getActiveProjectSession(sessionID)
+        log.info("session.get", { sessionID, session })
+        return c.json(session)
+      },
+    )
+    .get(
+      "/:sessionID/children",
+      describeRoute({
+        summary: "Get session children",
+        tags: ["Session"],
+        description: "Retrieve all child execution sessions owned by the specified parent session.",
+        operationId: "session.children",
+        responses: {
+          200: {
+            description: "List of children",
+            content: { "application/json": { schema: resolver(Session.Info.array()) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Session.children.schema,
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        await assertActiveProjectSession(sessionID)
+        return c.json(await Session.children(sessionID))
+      },
+    )
+    .get(
+      "/:sessionID/forks",
+      describeRoute({
+        summary: "List session forks",
+        tags: ["Session"],
+        description:
+          "Retrieve all live standalone sessions directly forked from the specified source session in the current project.",
+        operationId: "session.forks",
+        responses: {
+          200: {
+            description: "List of direct session forks",
+            content: { "application/json": { schema: resolver(Session.Info.array()) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Session.forks.schema,
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        await assertActiveProjectSession(sessionID)
+        return c.json(await Session.forks(sessionID))
+      },
+    )
+    .get(
+      "/:sessionID/todo",
+      describeRoute({
+        summary: "Get session todos",
+        description: "Retrieve the todo list associated with a specific session, showing tasks and action items.",
+        operationId: "session.todo",
+        responses: {
+          200: {
+            description: "Todo list",
+            content: { "application/json": { schema: resolver(Todo.Info.array()) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string().meta({ description: "Session ID" }),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        await assertActiveProjectSession(sessionID)
+        return c.json(await TodoStore.get(sessionID))
+      },
+    )
+    // === mutate: CRUD ===
+    .post(
+      "/",
+      describeRoute({
+        summary: "Create session",
+        description: "Create a new OpenCorvus session for interacting with AI assistants and managing conversations.",
+        operationId: "session.create",
+        responses: {
+          ...errors(400),
+          409: MissionSessionAuthorityConflict,
+          200: {
+            description: "Successfully created session",
+            content: { "application/json": { schema: resolver(Session.Info) } },
+          },
+        },
+      }),
+      validator("json", Session.create.schema),
+      async (c) => {
+        const input = c.req.valid("json")
+        assertPublicSessionCreateAuthority(input.kind)
+        const session = await Session.create(input)
+        return c.json(session)
+      },
+    )
+    .delete(
+      "/:sessionID",
+      describeRoute({
+        summary: "Delete session",
+        description:
+          "Retire a Task-, Mission-, Panel- or Global-Chat-owned session as an immutable audit tombstone. " +
+          "A standalone session without durable domain ownership is physically deleted with its conversation runtime data.",
+        operationId: "session.delete",
+        responses: {
+          200: {
+            description: "Session deletion disposition",
+            content: { "application/json": { schema: resolver(SessionDeleteResult) } },
+          },
+          ...errors(400, 404),
+          409: namedErrorResponse(
+            "Session execution has not settled or still owns a Task",
+            "MissionSessionAuthorityError",
+            "SessionDeletionInProgressError",
+            "TaskCancellationIncompleteError",
+            "TaskBoundSessionDeletionError",
+          ),
+          500: namedErrorResponse(
+            "Session deletion failed or committed with cleanup diagnostics",
+            "TaskArtifactDeletionCommittedError",
+            "UnknownError",
+          ),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Identifier.schema("session"),
+        }),
+      ),
+      validator(
+        "query",
+        z.object({
+          deleteTasks: HttpQueryBoolean.optional(),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const projectID = PersistedProjectContext.currentProject().id
+        const replay = await EngineService.replaySessionDeletion(sessionID, {
+          projectID,
+          authority: { surface: "public_session" },
+        })
+        if (replay) return c.json(replay)
+        const session = await Session.getInProject({ sessionID, projectID })
+        assertPublicSessionOperationAuthority(session, "session.delete")
+        const result = await EngineService.deleteSession(sessionID, {
+          deleteTasks: c.req.valid("query").deleteTasks === true,
+          projectID,
+          cancellationOrigin: {
+            actor: "user",
+            source: "session.delete",
+            surface: "api",
+            requestID: resolveRequestID(c),
+            reason: "Session deletion requested",
+            sessionID,
+          },
+        })
+        return c.json(result)
+      },
+    )
+    .patch(
+      "/:sessionID",
+      describeRoute({
+        summary: "Update session",
+        description: "Update properties of an existing session, such as title or other metadata.",
+        operationId: "session.update",
+        responses: {
+          200: {
+            description: "Successfully updated session",
+            content: { "application/json": { schema: resolver(Session.Info) } },
+          },
+          ...errors(400, 404),
+          409: MissionSessionAuthorityConflict,
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string(),
+        }),
+      ),
+      validator(
+        "json",
+        z.object({
+          title: z.string().optional(),
+          time: z
+            .object({
+              archived: z.number().nullable().optional(),
+            })
+            .optional(),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const updates = c.req.valid("json")
+
+        const session = await getActiveProjectSession(sessionID)
+        if (updates.time?.archived !== undefined) {
+          assertPublicSessionOperationAuthority(session, "session.archive")
+          return c.json(await Session.setArchived({ sessionID, title: updates.title, time: updates.time.archived }))
+        }
+        if (updates.title !== undefined) return c.json(await Session.setTitle({ sessionID, title: updates.title }))
+        return c.json(session)
+      },
+    )
+
+    .post(
+      "/:sessionID/fork",
+      describeRoute({
+        summary: "Fork session",
+        description:
+          "Create an independent root session by branching an existing session (in full, strictly before messageID, or inclusively through throughMessageID), optionally in an isolated Git worktree. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.",
+        operationId: "session.fork",
+        responses: {
+          200: { description: "200", content: { "application/json": { schema: resolver(Session.Info) } } },
+          400: SessionCopyBadRequest,
+          ...errors(404),
+          409: SessionForkConflict,
+          412: WorktreeNotGitResponse,
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Session.fork.schema.shape.sessionID,
+        }),
+      ),
+      validator(
+        "json",
+        z
+          .object({
+            messageID: Session.fork.schema.shape.messageID,
+            throughMessageID: Session.fork.schema.shape.throughMessageID,
+            purpose: z.enum(["fork", "side-chat"]).optional(),
+            isolation: Session.fork.schema.shape.isolation,
+            settledOnly: Session.fork.schema.shape.settledOnly,
+            title: z.string().trim().min(1).max(200).optional(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const body = c.req.valid("json")
+        if (body.messageID && body.throughMessageID) {
+          return c.json(
+            badRequestBody("session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both"),
+            400,
+          )
+        }
+        const session = await assertActiveProjectSession(sessionID)
+        if (body.purpose !== "side-chat") {
+          assertPublicSessionOperationAuthority(session, "session.fork")
+        }
+        const port = await Plugin.openHarnessPort(sessionID)
+        const receipt = await port.submit({
+          type: "fork",
+          submissionID: resolveRequestID(c),
+          ...(body.messageID ? { messageID: body.messageID } : {}),
+          ...(body.throughMessageID ? { throughMessageID: body.throughMessageID } : {}),
+          ...(body.purpose ? { purpose: body.purpose } : {}),
+          ...(body.isolation ? { isolation: body.isolation } : {}),
+          ...(body.settledOnly !== undefined ? { settledOnly: body.settledOnly } : {}),
+          ...(body.title ? { title: body.title } : {}),
+        })
+        return c.json(receipt.detail?.session as Session.Info)
+      },
+    )
+    .post(
+      "/:sessionID/abort",
+      describeRoute({
+        summary: "Abort session",
+        description: "Abort an active session and stop any ongoing AI processing or command execution.",
+        operationId: "session.abort",
+        requestBody: {
+          required: false,
+          content: { "application/json": { schema: z.toJSONSchema(AbortBody, { target: "openapi-3.0" }) as { type: "object" } } },
+        },
+        responses: {
+          200: {
+            description: "Aborted session",
+            content: { "application/json": { schema: resolver(z.boolean()) } },
+          },
+          ...errors(400, 404),
+          409: namedErrorResponse(
+            "Session abort conflicts with Mission or Task lifecycle authority",
+            "MissionSessionAuthorityError",
+            "TaskCancellationIncompleteError",
+          ),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string(),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const rawBody = await c.req.text()
+        let payload: unknown = {}
+        try {
+          if (rawBody.trim()) payload = JSON.parse(rawBody)
+        } catch {
+          return c.json(badRequestBody("Invalid session abort payload"), 400)
+        }
+        const parsedAbortBody = AbortBody.safeParse(payload)
+        if (!parsedAbortBody.success) {
+          return c.json(badRequestBody("Invalid session abort payload"), 400)
+        }
+        const session = await assertActiveProjectSession(sessionID)
+        assertPublicSessionOperationAuthority(session, "session.abort")
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", parsedAbortBody.data.clearInbox)
+        if (peer) return peer
+        const port = await Plugin.openHarnessPort(session.id)
+        await port.submit({
+          type: "interrupt",
+          submissionID: resolveRequestID(c),
+          surface: "session",
+          reason: "session aborted",
+          clearInbox: parsedAbortBody.data.clearInbox === true,
+        })
+        return c.json(true)
+      },
+    )
+
+    .get(
+      "/:sessionID/side-chat",
+      describeRoute({
+        summary: "List side conversations",
+        operationId: "session.sideChats",
+        responses: {
+          200: {
+            description: "Side conversations for this source",
+            content: { "application/json": { schema: resolver(Session.Info.array()) } },
+          },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => c.json(await listSideChats(c.req.valid("param").sessionID)),
+    )
+    .post(
+      "/:sessionID/side-chat",
+      describeRoute({
+        summary: "Open side conversation",
+        operationId: "session.createSideChat",
+        description:
+          "Create an independent assistant Session with completed source history as visible reference context. The source may continue running. Copying retained history does not require an available execution model; sending in the side conversation uses its normal runtime admission.",
+        responses: {
+          200: {
+            description: "Created side conversation",
+            content: { "application/json": { schema: resolver(Session.Info) } },
+          },
+          ...errors(400, 404),
+          400: SessionCopyBadRequest,
+        },
+      }),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        await assertActiveProjectSession(sessionID)
+        const port = await Plugin.openHarnessPort(sessionID)
+        const receipt = await port.submit({
+          type: "fork",
+          submissionID: resolveRequestID(c),
+          purpose: "side-chat",
+        })
+        return c.json(receipt.detail?.session as Session.Info)
+      },
+    )
+}

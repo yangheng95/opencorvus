@@ -2,7 +2,15 @@ import { etag } from "hono/etag"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { HttpCursorTime, HttpQueryLimit } from "../query-schema"
+import {
+  HttpCursorTime,
+  HttpEventCursor,
+  HttpGlobalTaskListQuery,
+  HttpTaskEventQuery,
+  HttpTaskHistoryQuery,
+  HttpTaskListQuery,
+  HttpTaskSessionQuery,
+} from "../query-schema"
 import { createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
@@ -19,9 +27,6 @@ import {
   CONVERSATION_TAIL_MESSAGE_LIMIT,
   CONVERSATION_ACTIVITY_MEMBER_LIMIT,
   ConversationHydrationQuery,
-  ConversationHistoryQuery,
-  ConversationHistoryFields,
-  conversationHistoryCursor,
   compareConversationItems,
   conversationExecutionWindow,
   conversationHistoryState,
@@ -63,9 +68,9 @@ import { ArtifactInlineReadInputSchema } from "@opencorvus-ai/plugin/artifact-ca
 import { artifactCatalogAuthority, artifactContentRange, readTaskArtifactBytes } from "@/artifact-catalog"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
 import { RewindTaskInput, taskRewindCursor } from "@/engine/rewind"
-import { requireTask } from "@/engine/store"
+import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { abortChildExecutionForSession } from "@/engine/execution-abort"
-import { EngineService, PlannerFailureError } from "@/task-api"
+import { EngineService } from "@/task-api"
 import { GlobalTaskService } from "@/task-api/global-task-service"
 import { GlobalTaskCreateInput } from "@/task-api/global-task-request"
 import { ProtocolStore } from "@/protocol/store"
@@ -82,7 +87,10 @@ import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { compileConversationBoard } from "@/workbench/board"
 import { buildTaskProjectArchive, ProjectArchiveUnsupportedProjectError } from "@/engine/task-project-archive"
-import { badRequestOrNamedErrorResponse, CancellationIncompleteResponse, errors, namedErrorResponse, operatorSteerRouteErrors } from "../error"
+import {
+  badRequestOrNamedErrorResponse, errors, namedErrorResponse, operatorSteerRouteErrors,
+  TaskCreationBadRequest, TaskProjectConflict, TaskCancellationConflict, WorktreeNotGitResponse,
+} from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
@@ -118,51 +126,15 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-function requireRouteTaskInCurrentProject(taskID: string) {
-  const task = requireTask(taskID)
-  const current = Instance.current()
-  if (task.project_id !== "global" && (!current || task.project_id === current.project.id)) return task
-  throw new HTTPException(404, { message: `Task not found: ${taskID}` })
-}
-
-const TASK_LIST_PROJECTION_EVENT_TYPES = new Set([
-  "agent.execution.lifecycle",
-  "task.created",
-  "task.updated",
-  "task.started",
-  "task.settled",
-  "task.infrastructure.failed",
-  "task.stop.requested",
-  "task.stop.settled",
-  "task.rewound",
-  "task.deleted",
-  "task.archived",
-])
-const TASK_LIST_PROJECTION_EVENT_PREFIXES = ["goal.", "interaction."] as const
-
-export function isTaskListProjectionEventType(type: string) {
-  const normalized = type.replace(/^engine\./, "")
-  return (
-    TASK_LIST_PROJECTION_EVENT_TYPES.has(normalized) ||
-    TASK_LIST_PROJECTION_EVENT_PREFIXES.some((prefix) => normalized.startsWith(prefix))
-  )
-}
-
-const TaskListQuery = z.object({
-  q: z.string().optional(),
-  status: z.string().optional(),
-  limit: z.coerce.number().int().positive().max(100).optional(),
-})
-
 const ProjectArchiveUnsupportedProjectResponse = z.object({
   message: z.string(),
 })
 
 const ConversationEventPageQuery = z.object({
-  after: z.coerce.number().int().nonnegative().default(0),
-  until: z.coerce.number().int().nonnegative().optional(),
+  after: HttpEventCursor.default(0),
+  until: HttpEventCursor.optional(),
   limit: z.coerce.number().int().min(1).max(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
-  since: z.coerce.number().positive().optional(),
+  since: HttpCursorTime.optional(),
 })
 
 const TaskBindingList = z.array(
@@ -200,17 +172,12 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          400: badRequestOrNamedErrorResponse(
-            "Task creation rejected",
-            "ExternalChildTaskLineageError",
-            "TaskCreatorAuthorityError",
-            "TaskCreatorSessionError",
-            "PromptProfileNotFoundError",
-            "ProviderModelNotFoundError",
-          ),
+          400: TaskCreationBadRequest,
+          412: WorktreeNotGitResponse,
           ...errors(404),
           409: namedErrorResponse(
-            "Task package revision conflict",
+            "Task project binding or package revision conflict",
+            "TaskGlobalProjectBindingError",
             "TaskExpectedPackageDigestConflictError",
             "TaskCreationContractConflictError",
             "TaskCreationIdentityConflictError",
@@ -234,14 +201,7 @@ export const EngineRoutes = lazy(() =>
             requestID: input.requestID ?? requestID,
           },
           { actor: "user" },
-        ).catch((error) => {
-          if (error instanceof PlannerFailureError) {
-            throw new HTTPException(503, {
-              message: error.message,
-            })
-          }
-          throw error
-        })
+        )
         return c.json(
           {
             task_id: taskID,
@@ -266,9 +226,10 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
-      validator("query", TaskListQuery),
+      validator("query", HttpTaskListQuery),
       async (c) => {
         const { q: query, status, limit } = c.req.valid("query")
         return c.json(await EngineService.getProjectBoard({ query, status, limit }))
@@ -301,7 +262,8 @@ export const EngineRoutes = lazy(() =>
           ),
           ...errors(404),
           409: namedErrorResponse(
-            "Global Task package revision conflict",
+            "Global Task project binding or package revision conflict",
+            "TaskGlobalProjectBindingError",
             "TaskExpectedPackageDigestConflictError",
             "TaskCreationContractConflictError",
             "TaskCreationIdentityConflictError",
@@ -345,23 +307,10 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
-      validator(
-        "query",
-        TaskListQuery
-          .extend({
-            taskID: Task.shape.id.optional(),
-            directory: z.string().optional(),
-            limit: HttpQueryLimit.optional(),
-            cursor: HttpCursorTime.optional(),
-            cursorTaskID: Task.shape.id.optional(),
-          })
-          .refine((query) => (query.cursor === undefined) === (query.cursorTaskID === undefined), {
-            message: "cursor and cursorTaskID must be provided together",
-            path: ["cursor"],
-          }),
-      ),
+      validator("query", HttpGlobalTaskListQuery),
       async (c) => {
         const query = c.req.valid("query")
         return c.json(
@@ -392,6 +341,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -417,6 +367,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -450,12 +401,13 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       async (c) => {
         const taskID = c.req.valid("param").taskID
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         try {
           const archive = await buildTaskProjectArchive({
             taskID,
@@ -495,6 +447,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -531,6 +485,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -552,38 +507,22 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
-      validator(
-        "query",
-        z.object({
-          after: z.string().optional().meta({ description: "Resume after this durable task-event sequence." }),
-          after_live: z
-            .string()
-            .optional()
-            .meta({ description: "Resume live projection after this sequence; omit to skip live replay." }),
-          after_live_epoch: z
-            .string()
-            .optional()
-            .meta({ description: "The live projection epoch the after_live cursor belongs to." }),
-        }),
-      ),
+      validator("query", HttpTaskEventQuery),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         // Task record reads are independent of a live Project instance.
-        const task = requireRouteTaskInCurrentProject(taskID)
+        const task = requireTaskInCurrentProject(taskID)
         taskRootDirectory(task)
         const occurrence = Project.occurrence(task.project_id)
         if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
         const cursors = c.req.valid("query")
-        const after = Math.max(0, parseInt(cursors.after ?? "0", 10) || 0)
-        const afterLiveRaw = cursors.after_live
-        const shouldReplayLive = afterLiveRaw !== undefined
-        const afterLive = shouldReplayLive ? Math.max(0, parseInt(afterLiveRaw ?? "0", 10) || 0) : 0
-        const afterLiveEpochRaw = cursors.after_live_epoch
-        const afterLiveEpoch =
-          afterLiveEpochRaw === undefined ? undefined : Math.max(0, parseInt(afterLiveEpochRaw, 10) || 0)
+        const { after = 0, after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
+        const shouldReplayLive = cursors.after_live !== undefined
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")
         return streamGlobalSSE(c, async (stream, bind) => {
@@ -782,6 +721,7 @@ export const EngineRoutes = lazy(() =>
           },
           ...errors(400, 404),
           422: namedErrorResponse("The selected side is absent or its Git blob cannot be read", "UnknownError"),
+          409: TaskProjectConflict,
         },
       }),
       validator(
@@ -802,7 +742,7 @@ export const EngineRoutes = lazy(() =>
       ),
       async (c) => {
         const { taskID, artifactID } = c.req.valid("param")
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         try {
           const content = await readBuildObservationContentRange({
             taskID,
@@ -853,12 +793,13 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       async (c) => {
         const taskID = c.req.valid("param").taskID
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         return c.json(projectTaskTurnArtifacts({ taskID }))
       },
     )
@@ -870,7 +811,8 @@ export const EngineRoutes = lazy(() =>
         responses: {
           200: { description: "Delivery declarations and exact artifact locators",
             content: { "application/json": { schema: resolver(ConversationTurnArtifactDetail.array()) } } },
-          ...errors(404),
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -880,7 +822,7 @@ export const EngineRoutes = lazy(() =>
       })),
       async (c) => {
         const { taskID } = c.req.valid("param")
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         const { scope, message_ids } = c.req.valid("query")
         return c.json(await readTurnArtifactDetails(taskID, scope, message_ids))
       },
@@ -901,13 +843,14 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404, 500),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       validator("json", ArtifactInlineReadInputSchema),
       async (c) => {
         const taskID = c.req.valid("param").taskID
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         const read = await readTaskArtifactBytes({
           authority: artifactCatalogAuthority(taskID),
           read: c.req.valid("json"),
@@ -940,13 +883,14 @@ export const EngineRoutes = lazy(() =>
           200: { description: "Conversation board", content: { "application/json": { schema: resolver(TaskConversationBoard) } } },
           304: { description: "Conversation board is unchanged" },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       etag({ weak: true }),
       async (c) => {
         const { taskID } = c.req.valid("param")
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         const { board } = compileConversationBoard(taskID, listTaskConversationAgentSessions(taskID))
         c.header("ETag", board.snapshotVersion)
         return c.json(board)
@@ -969,7 +913,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -977,10 +922,9 @@ export const EngineRoutes = lazy(() =>
       async (c) => {
         const taskID = c.req.valid("param").taskID
         const query = c.req.valid("query")
-        requireTask(taskID)
+        const { sessionIDs } = await taskSessionIDs(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
-        const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
         const agentSessions = listTaskConversationAgentSessions(taskID)
         const primary = new Set(agentSessions
           .filter(session => session.stage === "root" || session.stage === "orchestrator")
@@ -1071,36 +1015,24 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
-      validator(
-        "query",
-        ConversationHistoryFields.extend({
-          after_live_sequence: z
-            .string()
-            .optional()
-            .meta({ description: "Resume the live transcript after this sequence." }),
-          after_live_epoch: z
-            .string()
-            .optional()
-            .meta({ description: "The live projection epoch the after_live_sequence cursor belongs to." }),
-        }).transform((query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) })),
-      ),
+      validator("query", HttpTaskSessionQuery),
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
       async (c) => {
         const { taskID, sessionID } = c.req.valid("param")
-        const task = requireTask(taskID)
+        const task = requireTaskInCurrentProject(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const cursors = c.req.valid("query")
-        const afterLiveSequence = Math.max(0, Number.parseInt(cursors.after_live_sequence ?? "0", 10) || 0)
-        const afterLiveEpoch = Math.max(0, Number.parseInt(cursors.after_live_epoch ?? "0", 10) || 0)
+        const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
         // Rewinding changes membership without producing live Message events.
         // A historical snapshot has no live cursor to resume after a clear.
         const liveEpoch = rewindCursor == null ? ProtocolStore.currentTaskLiveEpoch() : 0
         const lastLiveSequence = rewindCursor == null ? ProtocolStore.currentTaskLiveSequence(taskID) : 0
-        const replay = !cursors.before && rewindCursor == null && cursors.after_live_sequence !== undefined &&
-          cursors.after_live_epoch !== undefined && afterLiveSequence <= lastLiveSequence
+        const replay = !cursors.before && rewindCursor == null && afterLiveSequence !== undefined &&
+          afterLiveEpoch !== undefined && afterLiveSequence <= lastLiveSequence
           ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })
           : undefined
         const delta = replay && !replay.expired
@@ -1137,7 +1069,7 @@ export const EngineRoutes = lazy(() =>
           for (const message of changed) changedMessageIDs.delete(message.info.id)
           removedMessageIDs = [...changedMessageIDs]
         } else {
-          const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
+          const { sessionIDs } = await taskSessionIDs(taskID)
           if (sessionIDs.includes(sessionID)) {
             const page = await taskTranscriptPage(taskID, [sessionID], cursors, rewindCursor)
             transcript = page.transcript
@@ -1179,14 +1111,15 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
-      validator("query", ConversationHistoryQuery),
+      validator("query", HttpTaskHistoryQuery),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         const query = c.req.valid("query")
-        const { sessionIDs } = await taskSessionIDs(taskID, { scope: "task" })
+        const { sessionIDs } = await taskSessionIDs(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
         const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
@@ -1221,7 +1154,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1256,6 +1190,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1279,6 +1214,7 @@ export const EngineRoutes = lazy(() =>
           },
           304: { description: "Current task board is unchanged; ETag identifies the complete JSON projection" },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1301,6 +1237,7 @@ export const EngineRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(TaskRootIngressDebugProjection) } },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1321,6 +1258,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1346,6 +1284,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1368,6 +1307,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1393,7 +1333,8 @@ export const EngineRoutes = lazy(() =>
           400: badRequestOrNamedErrorResponse("Invalid or empty task message", "TaskEmptyMessageError"),
           ...errors(404),
           409: namedErrorResponse(
-            "Request identity, immutable expert-squad profile or attachment conflict",
+            "Task project binding, request identity, immutable expert-squad profile or attachment conflict",
+            "TaskGlobalProjectBindingError",
             "TaskOperatorMessageRequestConflictError",
             "TaskPackageRevisionBindingError",
             "AttachmentMediaTypeConflictError",
@@ -1456,7 +1397,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
-          409: CancellationIncompleteResponse,
+          409: TaskCancellationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
@@ -1503,7 +1444,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
-          409: CancellationIncompleteResponse,
+          409: TaskCancellationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1547,6 +1488,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1554,7 +1496,7 @@ export const EngineRoutes = lazy(() =>
       async (c) => {
         const { rewindTask } = await import("@/engine/rewind")
         const { taskID } = c.req.valid("param")
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         const body = c.req.valid("json")
         const result = await rewindTask({
           taskID,
@@ -1578,13 +1520,14 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       async (c) => {
         const { clearRewindCursor } = await import("@/engine/rewind")
         const { taskID } = c.req.valid("param")
-        requireRouteTaskInCurrentProject(taskID)
+        requireTaskInCurrentProject(taskID)
         await clearRewindCursor(taskID)
         return c.json(true)
       },
@@ -1603,6 +1546,8 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ sessionID: z.string().min(1) })),
@@ -1625,6 +1570,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: z.string().min(1) })),
@@ -1647,6 +1593,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),
@@ -1684,6 +1631,7 @@ export const EngineRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),
@@ -1713,6 +1661,7 @@ export const EngineRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(GoalMutationResult) } },
           },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ goalID: z.string() })),
@@ -1732,6 +1681,7 @@ export const EngineRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(GoalMutationResult) } },
           },
           ...errors(404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ goalID: z.string() })),
@@ -1749,9 +1699,9 @@ export const EngineRoutes = lazy(() =>
         summary: "Delete task",
         operationId: "task.delete",
         responses: {
-          200: { description: "Task deleted" },
+          200: { description: "Task deleted", content: { "application/json": { schema: resolver(z.literal(true)) } } },
           ...errors(400, 404),
-          409: CancellationIncompleteResponse,
+          409: TaskCancellationConflict,
           500: namedErrorResponse(
             "Task deletion failed or committed with cleanup diagnostics",
             "TaskArtifactDeletionCommittedError",
@@ -1784,9 +1734,9 @@ export const EngineRoutes = lazy(() =>
         description: "Stop and archive a task, or restore an archived task without restarting it.",
         operationId: "task.setArchived",
         responses: {
-          200: { description: "Task archive state updated" },
+          200: { description: "Task archive state updated", content: { "application/json": { schema: resolver(z.literal(true)) } } },
           ...errors(400, 404),
-          409: CancellationIncompleteResponse,
+          409: TaskCancellationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1818,8 +1768,9 @@ export const EngineRoutes = lazy(() =>
         summary: "Update task budget",
         operationId: "task.updateBudget",
         responses: {
-          200: { description: "Budget updated" },
+          200: { description: "Budget updated", content: { "application/json": { schema: resolver(z.literal(true)) } } },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1835,8 +1786,9 @@ export const EngineRoutes = lazy(() =>
         summary: "Update task title",
         operationId: "task.updateTitle",
         responses: {
-          200: { description: "Title updated" },
+          200: { description: "Title updated", content: { "application/json": { schema: resolver(z.literal(true)) } } },
           ...errors(400, 404),
+          409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -1857,7 +1809,7 @@ export const EngineRoutes = lazy(() =>
 )
 
 async function assertDirectAgentSession(taskID: string, sessionID: string) {
-  const task = requireRouteTaskInCurrentProject(taskID)
+  const task = requireTaskInCurrentProject(taskID)
   const owningTask = taskIDForSession(sessionID)
   if (owningTask !== taskID) {
     throw new HTTPException(404, {
@@ -1929,10 +1881,8 @@ function isPersistedMessageTaskEvent(type: string): boolean {
   )
 }
 
-type TaskTranscriptScope = "current-project" | "task"
-
-async function taskSessionIDs(taskID: string, input: { scope?: TaskTranscriptScope } = {}) {
-  const task = input.scope === "task" ? requireTask(taskID) : requireRouteTaskInCurrentProject(taskID)
+async function taskSessionIDs(taskID: string) {
+  const task = requireTaskInCurrentProject(taskID)
   const rootSessionID = task.session_id
   if (!rootSessionID) {
     return {
@@ -1954,7 +1904,7 @@ async function taskSessionIDs(taskID: string, input: { scope?: TaskTranscriptSco
 async function taskTranscriptPage(
   taskID: string,
   sessionIDs: string[],
-  query: z.output<typeof ConversationHistoryQuery>,
+  query: z.output<typeof HttpTaskHistoryQuery>,
   beforeOrAt: number | null,
 ) {
   const { messages, hasMore } = await MessageStore.pageAcrossSessions({
@@ -1968,8 +1918,8 @@ async function taskTranscriptPage(
   return { transcript, hasMore }
 }
 
-async function loadFullTaskTranscript(taskID: string, input: { scope?: TaskTranscriptScope } = {}) {
-  const { sessionIDs } = await taskSessionIDs(taskID, input)
+async function loadFullTaskTranscript(taskID: string) {
+  const { sessionIDs } = await taskSessionIDs(taskID)
   const sessions = await Promise.all(sessionIDs.map(sessionID => Session.messages({ sessionID })))
   return projectPersistedTaskTranscript(sessions.flat().sort(conversationTranscriptMessageOrder), taskID)
 }
@@ -2003,32 +1953,6 @@ function conversationEventPage(
       sinceTimestamp: input.sinceTimestamp ?? null,
     },
   }
-}
-
-export function taskListProtocolEvent(event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) {
-  const notify = BusEvent.resolveNotify(event.type, event.payload ?? {})
-  return {
-    type: event.type.replace("engine.", ""),
-    taskID: event.taskID ?? null,
-    sequence: event.sequence,
-    source: event.source,
-    ...(notify ? { notify } : {}),
-    ...(notify ? { notificationDetails: taskListNotificationDetails(event) } : {}),
-  }
-}
-
-function taskListNotificationDetails(event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]): string {
-  return JSON.stringify(
-    {
-      type: event.type.replace("engine.", ""),
-      taskID: event.taskID ?? null,
-      sequence: event.sequence,
-      summary: event.summary ?? (event.payload as Record<string, unknown> | undefined)?.summary ?? "",
-      payload: event.payload ?? {},
-    },
-    null,
-    2,
-  )
 }
 
 export function protocolTaskEvent(event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) {

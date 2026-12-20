@@ -7,6 +7,24 @@ import { ComputerUseError } from "@/computer-use/protocol"
 import { getComputerUseService } from "@/computer-use/service"
 import { badRequestBody, errors } from "../error"
 
+const ComputerHealthReport = z.looseObject({
+  schema_version: z.string(),
+  driver_version: z.string(),
+  platform: z.string(),
+  overall: z.string(),
+  build: z.looseObject({
+    version: z.string(),
+    git_sha: z.string(),
+    exe_sha256: z.string(),
+  }),
+  checks: z.array(z.looseObject({
+    name: z.string(),
+    status: z.string(),
+    message: z.string(),
+    data: z.unknown().optional(),
+  })),
+}).meta({ ref: "ComputerHealthReport" })
+
 const ComputerOwnershipInput = z
   .object({
     sessionID: z.string().trim().min(1),
@@ -44,14 +62,17 @@ export function ComputerRoutes() {
         summary: "Inspect native Computer Use driver health and OS permissions",
         operationId: "computer.health",
         responses: {
-          200: { description: "Driver health report" },
+          200: {
+            description: "Driver health report",
+            content: { "application/json": { schema: resolver(ComputerHealthReport) } },
+          },
           ...errors(400, 500),
         },
       }),
       async (c) => {
         try {
           const result = await getComputerUseService().session("health-probe", { action: "health" })
-          return c.json(JSON.parse(result.output))
+          return c.json(ComputerHealthReport.parse(JSON.parse(result.output)))
         } catch (error) {
           if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
           throw error
