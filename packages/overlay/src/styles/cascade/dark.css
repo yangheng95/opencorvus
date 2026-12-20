@@ -84,8 +84,6 @@
   --ui-highlight-tone: rgb(255 255 255 / 0);
   --ui-glass-tint: #161619;
   --task-bar-bg: var(--chrome);
-  --task-bar-backdrop-filter: none;
-  --task-bar-border-color: var(--border);
   --menu-panel-bg: #1f1f23;
   --divider-soft: rgb(255 255 255 / 0.06);
 

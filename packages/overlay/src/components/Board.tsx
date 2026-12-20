@@ -5,7 +5,7 @@
 import { createMemo, Match, Show, Switch } from "solid-js"
 import { activeTaskID, boardStore } from "../store/board"
 import { retrySelectedTaskSelection } from "../services/task"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { verdictTone } from "../utils/verdict-tone"
 import { GoalList } from "./GoalGroup"
@@ -166,7 +166,7 @@ export function RequirementsBoardPanel() {
     const rs = scope.requirements() ?? []
     if (rs.length > 0) {
       const passed = rs.filter((r: any) => r.acceptance?.accepted === true).length
-      return `${passed}/${rs.length}`
+      return `${passed.toLocaleString(localeTag())}/${rs.length.toLocaleString(localeTag())}`
     }
     return ""
   })
@@ -196,7 +196,7 @@ export function GoalsBoardPanel() {
   const badgeText = createMemo(() => {
     const goals = scope.goals()
     const passed = goals.filter((goal) => goal.acceptance.accepted).length
-    return goals.length > 0 ? `${passed}/${goals.length}` : ""
+    return goals.length > 0 ? `${passed.toLocaleString(localeTag())}/${goals.length.toLocaleString(localeTag())}` : ""
   })
   const badgeTone = createMemo(() => {
     const goals = scope.goals()

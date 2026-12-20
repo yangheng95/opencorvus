@@ -1583,14 +1583,6 @@
   color: var(--text);
 }
 
-/* Tool output and inline patch blobs share the same scrollable container contract. */
-.msg-tool-output,
-.msg-patch {
-  max-width: 100%;
-  max-height: calc(128px * var(--ui-scale));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
 
 .msg-sources {
   display: flex;
@@ -3314,6 +3306,20 @@ body > canvas.hiddenCanvasElement {
   z-index: 1;
 }
 
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-group,
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-attrib {
+  background: var(--surface);
+  color: var(--text);
+}
+
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-group button:hover {
+  background-color: var(--surface-hover);
+}
+
+[data-theme="dark"] .msg-artifact-map .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+
 .msg-artifact-map .maplibregl-ctrl-group {
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
@@ -3601,14 +3607,6 @@ body > canvas.hiddenCanvasElement {
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
-}
-
-.msg-artifact-dashboard__filters,
-.msg-artifact-network__toolbar,
-.msg-artifact-tree__toolbar,
-.msg-artifact-terminal__meta,
-.msg-artifact-terminal__toolbar,
-.msg-artifact-timeline__toolbar {
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
@@ -4494,6 +4492,9 @@ body > canvas.hiddenCanvasElement {
 }
 
 .msg-patch {
+  max-height: calc(128px * var(--ui-scale));
+  overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
@@ -4539,11 +4540,6 @@ body > canvas.hiddenCanvasElement {
   max-width: 100%;
 }
 
-.msg-patch {
-  max-height: calc(128px * var(--ui-scale));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
 
 .zip-preview__member {
   height: auto;

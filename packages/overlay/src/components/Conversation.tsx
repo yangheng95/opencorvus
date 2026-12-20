@@ -1,3 +1,4 @@
+import { createTargetPulse } from "./ui/target-pulse"
 import { ErrorBoundary, For, Show, createMemo, onMount, onCleanup, createSignal, createEffect, on, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Virtualizer, type CustomContainerComponentProps, type VirtualizerHandle } from "virtua/solid"
@@ -229,6 +230,7 @@ function VirtualizedConversationCards(props: {
   }
   onOpenSubagentConversation: (sessionID: string) => void
 }) {
+  const pulse = createTargetPulse()
   let virtualizer: VirtualizerHandle | undefined
   const [focusedItemID, setFocusedItemID] = createSignal<string | null>(null)
 
@@ -346,8 +348,7 @@ function VirtualizedConversationCards(props: {
   const highlightCard = (cardID: string) => {
     const target = props.container.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardID)}"]`)
     if (!target) return
-    target.classList.add("conversation-agent-target--pulse")
-    window.setTimeout(() => target.classList.remove("conversation-agent-target--pulse"), 1400)
+    pulse(target)
   }
 
   const scrollCardIntoView = async (request: ConversationCardScrollRequest): Promise<boolean> => {
@@ -390,8 +391,7 @@ function VirtualizedConversationCards(props: {
       if (request.highlight) {
         if (request.messageID) {
           const highlighted = element
-          highlighted.classList.add("conversation-agent-target--pulse")
-          window.setTimeout(() => highlighted.classList.remove("conversation-agent-target--pulse"), 1400)
+          pulse(highlighted)
         } else highlightCard(target.cardID)
       }
       return true
@@ -662,10 +662,10 @@ export function Conversation(props: {
     void resumeReading().catch(error => {
       if (!owner || !ownsReader(owner) || owner.pending !== position ||
         (error instanceof DOMException && error.name === "AbortError")) return
-      AppLog.error("conversation", "Main reading position could not be restored", {
+      AppLog.error("conversation", t("stream.position_main"), {
         diagnosticID: `conversation-reading:${owner.key}`,
-        diagnosticTitle: "Reading position could not be restored",
-        diagnosticMessage: "The conversation is available; its saved reading location could not be restored.",
+        diagnosticTitle: t("stream.position"),
+        diagnosticMessage: t("stream.location"),
         diagnosticDetails: renderErrorMessage(error),
         source: owner.source,
       })

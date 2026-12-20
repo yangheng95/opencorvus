@@ -422,7 +422,7 @@ export function OfficePreview(props: {
               {action("nav-back", t(deck() ? "artifact.presentation.previous" : "artifact.file.previous"), () => move(index() - 1), index() === 0)}
               <TextField.Root size="sm" class="office-preview__page-field">
                 <TextField.Input type="text" inputmode="numeric" class="office-preview__page"
-                  aria-label={t("artifact.file.page_number", { total: total() })}
+                  aria-label={t("artifact.file.page_number", { total: total().toLocaleString(localeTag()) })}
                   value={index() + 1} onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
                   onBlur={(e) => { move(Number(e.currentTarget.value) - 1); e.currentTarget.value = String(index() + 1) }} />
@@ -486,7 +486,7 @@ export function OfficePreview(props: {
             />
             <span class="office-preview__find-status" role="status">{findFailed() ? t("artifact.file.find_failed") : !query().trim() ? "" :
               !result() ? t("artifact.file.find_pending") : result()!.total ?
-                t("artifact.file.find_count", result()!) : t("artifact.file.find_empty")}</span>
+                t("artifact.file.find_count", { current: result()!.current.toLocaleString(localeTag()), total: result()!.total.toLocaleString(localeTag()) }) : t("artifact.file.find_empty")}</span>
             <div class="office-preview__group">
               <DocumentMatchButtons disabled={!result()?.total} step={nextMatch} />
               {action("close", t("artifact.file.find_close"), closeSearch)}

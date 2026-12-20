@@ -137,14 +137,6 @@ export interface AppDialogState extends AppDialogOptions {
   submitErrorDetails: string
 }
 
-export interface GoalDialogState {
-  open: boolean
-  goalID: string
-  title: string
-  acceptance: string
-  saving: boolean
-}
-
 export interface ConfigDialogState {
   open: boolean
   search: string
@@ -154,7 +146,6 @@ export interface ConfigDialogState {
 
 export interface DialogState {
   app: AppDialogState
-  goal: GoalDialogState
   config: ConfigDialogState
 }
 
@@ -185,13 +176,6 @@ const DEFAULT_DIALOG_STATE: DialogState = {
     selectLabel: "",
     selectValue: "",
     selectOptions: [],
-  },
-  goal: {
-    open: false,
-    goalID: "",
-    title: "",
-    acceptance: "",
-    saving: false,
   },
   config: {
     open: false,

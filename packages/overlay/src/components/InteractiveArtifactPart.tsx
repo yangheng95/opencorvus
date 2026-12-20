@@ -1,5 +1,6 @@
 import { Match, Show, Switch, createMemo, createResource, lazy } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
+import { captureApiAuthority } from "../services/api-state"
 import { activeProjectDirectory } from "../services/project-directory"
 import { loadSessionInteractiveArtifact, type InteractiveArtifactPayload } from "../services/interactive-artifact"
 import {
@@ -95,18 +96,19 @@ type TerminalPayload = Extract<InteractiveArtifactPayload, { renderer: "terminal
 type Model3dPayload = Extract<InteractiveArtifactPayload, { renderer: "model-3d@1" }>
 type McpAppPayload = Extract<InteractiveArtifactPayload, { renderer: "mcp-app@1" }>
 
-export function InteractiveArtifactPart(props: { part: unknown; inRightDock?: boolean }) {
+export function InteractiveArtifactPart(props: { part: unknown; directory?: string; inRightDock?: boolean }) {
   const reference = createMemo(() => parseConversationInteractiveArtifactMessagePart(props.part))
   const source = createMemo(
     () => {
       const sessionID = String((props.part as { sessionID?: unknown })?.sessionID || "").trim()
-      const directory = activeProjectDirectory().trim()
+      const directory = (props.inRightDock ? props.directory ?? "" : activeProjectDirectory()).trim()
       if (!sessionID || !directory) return undefined
-      return { sessionID, directory, artifactID: reference().artifactID }
+      return { sessionID, directory, authority: captureApiAuthority(), artifactID: reference().artifactID }
     },
     undefined,
     {
       equals: (previous, current) =>
+        previous?.authority.revision === current?.authority.revision &&
         previous?.sessionID === current?.sessionID &&
         previous?.directory === current?.directory &&
         previous?.artifactID === current?.artifactID,
@@ -115,7 +117,7 @@ export function InteractiveArtifactPart(props: { part: unknown; inRightDock?: bo
   const [artifact] = createResource(source, loadSessionInteractiveArtifact)
   const readingStateKey = () => {
     const current = artifact()!
-    return JSON.stringify(["artifact-reader", "interactive", current.sessionID, current.id])
+    return JSON.stringify(["artifact-reader", "interactive", source()?.authority.revision, source()?.directory, current.sessionID, current.id])
   }
   const pinnedTabID = createMemo(() => {
     const current = source()

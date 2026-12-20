@@ -336,10 +336,6 @@ export function savedDirectoryValue(directory: any): string {
   return next
 }
 
-export function settingsDirectory(settings: Partial<OverlaySettings> | null | undefined): string {
-  return typeof settings?.directory === "string" ? settings.directory.trim() : ""
-}
-
 // ── bootstrapOverlaySettings ──
 
 export function bootstrapOverlaySettings(input: Partial<OverlaySettings> = settingsStore): PersistedOverlaySettings {

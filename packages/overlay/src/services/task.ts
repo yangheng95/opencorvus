@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 // ── Task Service ──
 // Responsibilities:
 // - Select a task (stop SSE, clear the board, load board + transcript, start SSE)
@@ -44,7 +45,7 @@ import {
   isWorkspaceSelectionReady,
 } from "./workspace"
 import {
-  cancelConversationReplay,
+  retireConversationSource,
   hydrateTaskConversation,
   resetConversationProjection,
 } from "./conversation"
@@ -188,7 +189,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   // don't trample each other.
   retireChatRequestProjection()
   clearComposerModelProjection()
-  cancelConversationReplay()
+  retireConversationSource()
   if (!options.preserveComposerAttachments) setChatAttachments([])
   stopSSE()
   resetSelectedLiveCursor()
@@ -378,7 +379,7 @@ async function reconcileRemovedTaskAfterCommit(taskID: string, operation: "archi
     removeTaskProjection(taskID)
     if (activeTaskID() === taskID) await selectTask("", { selectionEpoch: beginWorkspaceSelection() })
   } catch (error) {
-    AppLog.error("task", "failed to reconcile task projection after committed mutation", {
+    AppLog.error("task", t("committed.refresh"), {
       taskID,
       operation,
       error: formatErrorDetails(error),

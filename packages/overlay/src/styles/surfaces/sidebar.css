@@ -192,16 +192,6 @@ body .sidebar-header.oc-surface-header {
   white-space: nowrap;
 }
 
-.sidebar-codex-shortcut {
-  grid-column: 3;
-  border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--text-strong) 8%, transparent);
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  line-height: var(--ui-line-height-flat);
-  padding: var(--ui-gap-xs) var(--ui-gap-md);
-}
-
 /* Sidebar body: scrollable region beneath the header that holds the
    task list panel + group clusters. The 8px padding + 6px gap values
    below fold the late overrides at the styles.css tail (canonical was

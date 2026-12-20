@@ -110,6 +110,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   })
   const loading = () => change.loading
   const [opening, setOpening] = createSignal(false)
+  const [chatUnavailable, setChatUnavailable] = createSignal(false)
   const [openFailure, setOpenFailure] = createSignal<{ error: unknown } | null>(null)
   const [patchCopied, setPatchCopied] = createSignal(false)
   let patchCopiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -361,7 +362,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 before: current.before,
                 after: current.after,
               })
-              if (text) sendContextToChat(text)
+              if (text) setChatUnavailable(!sendContextToChat(text))
             }}
           >
             <Icon name="quotation" size="compact" />
@@ -374,6 +375,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
 
   return (
     <Panel class="diff-preview-panel" header={headerContent()}>
+      <Show when={chatUnavailable()}><Feedback tone="error">{t("browser_preview.live.chat_unavailable")}</Feedback></Show>
       <Show when={openFailure()}>
         <Feedback tone="error" details={formatErrorDetails(openFailure()!.error)}>
           {t("diff.open_current_file_failed")}
@@ -455,7 +457,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                             lineText: payload.lineText,
                             comment: payload.comment,
                           })
-                          if (text) sendContextToChat(text)
+                          return !!text && sendContextToChat(text)
                         }}
                       />
                     }

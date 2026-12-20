@@ -14,9 +14,10 @@ import {
   activeSessionID,
   activeBrowserPreviewTaskID,
 } from "../store/board"
-import { pruneCardsAfterCursor } from "../store/card-tree"
+import { batch } from "solid-js"
 import {
   advanceLiveConversationAgentTranscriptSequence,
+  pruneConversationAgentView,
   applyLiveConversationAgentMessageUpdated,
   applyLiveConversationAgentMessageRemoved,
   applyLiveConversationAgentPartDelta,
@@ -31,9 +32,10 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "./api"
 import { markExpertSquadCatalogStale } from "./expert-squad"
 import {
   applyEvent as applyTreeWriterEvent,
+  rewindConversationTree,
   isProjectionPrerequisiteError,
 } from "./tree-writer"
-import { refreshConversationTurnArtifacts } from "./conversation"
+import { cancelConversationReplay, cancelConversationHistoryPage, refreshConversationTurnArtifacts } from "./conversation"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
 import { bumpBrowserPreviewRevision, isBrowserPreviewUpdateEvent, observeBrowserPreviewUpdateEvent } from "./browser-preview"
 import { bumpFileWorkbenchRevision } from "./file-workbench"
@@ -42,15 +44,8 @@ import { applySessionInboxView, isSessionInboxView } from "../store/session-inbo
 import { markSelectedLiveEventConsumed } from "./selected-stream-cursor"
 import type { SelectedTaskRecoveryOptions, SelectedTaskRecoveryScheduler } from "./selected-task-recovery"
 
-// Forward SSE events to the tree-writer. The conversation view reads
-// `cardTreeStore`; message events stay out of the transcript mirror on the
-// visible hot path.
-function writeToTree(event: any): void {
-  applyTreeWriterEvent(event)
-}
-
 function writeSelectedMessageToTree(event: any, sourceEvent: any = event): void {
-  writeToTree(event)
+  applyTreeWriterEvent(event)
   const sourceKey = selectedConversationAgentSourceKey(sourceEvent)
   if (!sourceKey) return
   publishSubagentConversationUpdate({ kind: "live", event })
@@ -232,17 +227,6 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   const epoch = boardStore.selectEpoch
   const owns = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
   const type: string = event.type || ""
-  if (
-    type === "agent.execution.lifecycle" &&
-    event?.properties?.status?.type === "terminal" &&
-    boardStore.selectedSource?.kind === "session" &&
-    boardStore.selectedSource.sessionKind === "mission"
-  ) {
-    void refreshConversationTurnArtifacts().catch((error) => {
-      if (!owns()) return
-      console.error("[sse] Mission turn Artifact refresh failed", error)
-    })
-  }
   if (type === "file.watcher.updated") {
     bumpFileWorkbenchRevision()
   }
@@ -352,7 +336,11 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
   // Project only tree-owned events before router-specific side effects.
   // Board-only control-plane events continue to the Board refresh path without
   // entering the strict message-card writer.
-  if (conversationEventOwner(type) === "tree-writer") writeToTree(event)
+  if (conversationEventOwner(type) === "tree-writer" && applyTreeWriterEvent(event) === false) {
+    advanceHandledSelectedTaskSequence(event)
+    markHandledSelectedLiveEvent(event)
+    return true
+  }
 
   if (type === "todo.updated") {
     const sourceKey = selectedConversationAgentSourceKey(event)
@@ -362,6 +350,17 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
     return true
   }
 
+  if (
+    type === "agent.execution.lifecycle" &&
+    (event?.properties ?? event?.payload)?.status?.type === "terminal" &&
+    boardStore.selectedSource?.kind === "session" &&
+    boardStore.selectedSource.sessionKind === "mission"
+  ) {
+    void refreshConversationTurnArtifacts().catch((error) => {
+      if (!owns()) return
+      console.error("[sse] Mission turn Artifact refresh failed", error)
+    })
+  }
   if (type === "agent.execution.lifecycle") {
     const sourceKey = selectedConversationAgentSourceKey(event)
     if (sourceKey) applyLiveConversationAgentSessionStatus(sourceKey, event)
@@ -381,42 +380,24 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
     return true
   }
 
-  // ── Task rewound → incremental prune of the card tree ──
-  // Backend emitted Event.TaskRewound after a rewindTask call. We prune
-  // the tail of the timeline locally (card-tree store) without a full
-  // refresh — the full-refresh path was the "user message → overlay
-  // 卡顿" symptom, and the server has already filtered its describe
-  // outputs to `time_created <= cursorTime`.
+  const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
   if (type === "task.rewound") {
-    const properties = record(event?.properties) ? event.properties : {}
-    const evtTaskID: string | undefined = typeof properties.taskID === "string" ? properties.taskID : undefined
-    const cursorTime: number | undefined = typeof properties.cursorTime === "number" ? properties.cursorTime : undefined
-    const resetWorktree = properties.resetWorktree === true
-    if (!evtTaskID || cursorTime === undefined) return true
-    // Only prune when the event concerns the currently-selected task —
-    // other tasks' card trees are not loaded in this overlay instance.
-    if (evtTaskID === activeTaskID() && cursorTime > 0) {
-      // Idempotent — duplicate task.rewound events keep the same cursor.
-      void Promise.resolve()
-        .then(() => {
-          if (!owns()) return
-          pruneCardsAfterCursor(cursorTime)
-          if (resetWorktree) scheduleBoard(0)
-        })
-        .catch((error) => {
-          if (!owns()) return
-          console.error("[sse] rewind card pruning failed", error)
-        })
+    const taskID = eventTaskID(event)
+    if (!taskID || taskID !== activeTaskID()) return true
+    const cursor = properties.cursorTime
+    if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error("task.rewound invalid cursorTime")
+    if (eventSequence(event) > 0 && eventSequence(event) <= boardStore.taskSequence) return true
+    batch(() => {
+      cancelConversationReplay()
+      cancelConversationHistoryPage()
+      const removed = rewindConversationTree(cursor)
+      if (cursor) pruneConversationAgentView(cursor, removed)
       advanceHandledSelectedTaskSequence(event)
-    } else if (evtTaskID === activeTaskID() && cursorTime === 0) {
-      scheduleRewindClearRecovery(recovery, "task rewind cleared", evtTaskID)
-    }
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+      markHandledSelectedLiveEvent(event)
+    })
+    if (!cursor) scheduleRewindClearRecovery(recovery, "task rewind cleared", taskID)
     return true
   }
-
-  const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
 
   // Session overlays and project config are separate authorities. A Session
   // config event must re-project the selected root Session; loading /config
@@ -440,9 +421,6 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
     markHandledSelectedLiveEvent(event)
     return true
   }
-
-  // ── Board-invalidating events → forwarded to handleEventStreamEvent
-  if (isBoardInvalidatingEventType(type)) return false
 
   return false
 }
@@ -501,39 +479,7 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
       console.error("[sse] Task turn Artifact refresh failed", error)
     })
   }
-  // tree-writer projection has already happened upstream in
-  // `routeSSEEvent` (unconditional `writeToTree(event)` before its
-  // early returns). This function now only owns the board / task-sequence
-  // refresh path; tree projection is single-sourced through routeSSEEvent.
-  if (type.startsWith("message.")) {
-    if (shouldRecoverForMessageEvent({ ...event, type })) {
-      scheduleSelectedTaskRecovery(recovery, `message writer prerequisites missing: ${type}`)
-      return
-    }
-    return
-  }
-  if (type === "task.replay_expired") {
-    if (activeTaskID()) {
-      scheduleSelectedTaskRecovery(recovery, "task.replay_expired", activeTaskID())
-    }
-    return
-  }
   const taskID = eventTaskID(event)
-  if (isBrowserPreviewUpdateEvent(event)) {
-    let advanced = false
-    if (taskID && taskID === activeBrowserPreviewTaskID()) {
-      advanced = observeBrowserPreviewUpdateEvent({
-        type: event.type,
-        source: event.source,
-        taskID,
-        sequence: eventSequence(event),
-      })
-    }
-    if (advanced && taskID === activeTaskID()) {
-      scheduleBoard(BOARD_EVENT_DEBOUNCE)
-    }
-    return
-  }
   const sequence = eventSequence(event)
   if (taskID && taskID === activeTaskID() && sequence > 0) {
     const current = boardStore.taskSequence

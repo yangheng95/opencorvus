@@ -1,3 +1,5 @@
+import { setLocale } from "../src/utils/i18n"
+await setLocale("en-US")
 import { afterEach, expect, test } from "bun:test"
 import { renewApiAuthority } from "../src/services/api-state"
 import { fetchSessionTrace, fetchTaskTrace, invalidateTraceCache } from "../src/services/trace"

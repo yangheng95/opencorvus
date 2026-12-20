@@ -175,13 +175,8 @@ export interface BrowserPreviewPanelProps {
   scrollElement: () => HTMLElement | null
   taskID: () => string | undefined
   targetRead?: TaskBrowserPreviewRead
-  registerController?: (controller: BrowserPreviewPanelController) => () => void
   onPageTitleChange?: (title: string) => void
   onCurrentUrlChange?: (url: string) => void
-}
-
-export interface BrowserPreviewPanelController {
-  navigate: (url: string) => void
 }
 
 function browserPreviewTabTitle(page: BrowserPreviewNativePage | undefined, url: string): string {
@@ -212,7 +207,11 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const [nativePreviewMounted, setNativePreviewMounted] = createSignal(false)
   const [annotationTarget, setAnnotationTarget] = createSignal<string>()
   const nodeSelectionEnabled = () => annotationTarget() !== undefined
-  const startNodeSelection = () => setAnnotationTarget(documentChatTarget())
+  const startNodeSelection = () => {
+    const target = documentChatTarget()
+    if (target === undefined) return setBrowserMenuError(t("browser_preview.live.chat_unavailable"))
+    setAnnotationTarget(target)
+  }
   // User-driven page-content zoom (browser-style Ctrl +/-). Multiplied by the
   // viewport-fit base zoom to produce the WebView2 ZoomFactor we push to Rust.
   const [zoomFactor, setZoomFactor] = createSignal(1)
@@ -984,29 +983,32 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     lease.activeRequest[owner.kind] === owner.requestID &&
     (owner.kind !== "current-page" || owner.navigationOwner === lease.navigationOwner)
 
+  const [unsent, setUnsent] = createSignal<{ selection: BrowserPreviewNativeSelection; comment: string }>()
   const buildNodeCommentDraft = (selection: BrowserPreviewNativeSelection, comment: string): string => {
     const url = targetUrl() ?? ""
     const details = [
-      `Browser preview comment: ${comment}`,
+      t("browser_preview.comment.heading", { comment }),
       "",
-      `Page: ${selection.pageTitle || currentTarget()?.url || url}`,
+      `${t("browser_preview.comment.page")}: ${selection.pageTitle || currentTarget()?.url || url}`,
       `URL: ${selection.pageUrl || url}`,
-      `Target: ${selection.pageTitle || selection.label} <${selection.tagName || selection.label}>`,
-      `Source: ${selection.sourceHint || selection.domPath || selection.selector || "DOM"}`,
-      `Node: ${selection.label}`,
-      `Region: x=${selection.x}, y=${selection.y}, width=${selection.width}, height=${selection.height}`,
+      `${t("browser_preview.comment.target")}: ${selection.pageTitle || selection.label} <${selection.tagName || selection.label}>`,
+      `${t("browser_preview.comment.source")}: ${selection.sourceHint || selection.domPath || selection.selector || "DOM"}`,
+      `${t("browser_preview.comment.node")}: ${selection.label}`,
+      t("browser_preview.comment.region", { x: selection.x, y: selection.y, width: selection.width, height: selection.height }),
     ]
-    if (selection.textPreview) details.push(`Text: ${selection.textPreview}`)
-    if (selection.computedColor) details.push(`Color: ${selection.computedColor}`)
-    if (selection.computedFont) details.push(`Font: ${selection.computedFont}`)
-    if (selection.jsPath) details.push(`JS path: ${selection.jsPath}`)
+    if (selection.textPreview) details.push(`${t("browser_preview.comment.text")}: ${selection.textPreview}`)
+    if (selection.computedColor) details.push(`${t("browser_preview.comment.color")}: ${selection.computedColor}`)
+    if (selection.computedFont) details.push(`${t("browser_preview.comment.font")}: ${selection.computedFont}`)
+    if (selection.jsPath) details.push(`${t("browser_preview.comment.path")}: ${selection.jsPath}`)
     return details.join("\n")
   }
 
   const applyGuestNodeComment = (selection: BrowserPreviewNativeSelection, comment: string) => {
     const target = annotationTarget()
-    const trimmed = comment.trim()
-    if (target !== undefined && trimmed) sendContextToChat(buildNodeCommentDraft(selection, trimmed), target)
+    if (target === undefined || !comment.trim() || !sendContextToChat(buildNodeCommentDraft(selection, comment), target)) {
+      setUnsent({ selection, comment })
+      return
+    }
     clearNodeSelection()
   }
 
@@ -1229,6 +1231,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 
   const clearNodeSelection = (_reportNativeDisableError = false) => {
     const lease = currentNativeLease()
+    setUnsent(undefined)
     setAnnotationTarget(undefined)
     disableNativeSelection(lease)
   }
@@ -1606,17 +1609,6 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     }
   }
 
-  const controller: BrowserPreviewPanelController = {
-    navigate: (url) => {
-      if (!addressNavigationSupported()) {
-        throw new Error(t("browser_preview.empty.native_unsupported"))
-      }
-      requestAddressNavigation(normalizeBrowserPreviewNativeUrl(url))
-    },
-  }
-  const unregisterController = props.registerController?.(controller)
-  onCleanup(() => unregisterController?.())
-
   createEffect(() => {
     const request = manualNavigationRequest()
     const page = nativeCurrentPage()
@@ -1964,6 +1956,19 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             </code>
           )}
         </Show>
+        <Show when={unsent()}>
+          {(draft) => (
+            <div class="browser-preview-native-cleanup-error">
+              <span role="alert">{t("browser_preview.live.chat_unavailable")}</span>
+              <textarea aria-label={t("browser_preview.comment.label")} value={draft().comment}
+                onInput={event => setUnsent({ ...draft(), comment: event.currentTarget.value })} />
+              <Button type="button" variant="outline" tone="accent" size="sm" onClick={() => applyGuestNodeComment(draft().selection, draft().comment)}>
+                {t("browser_preview.comment.send")}
+              </Button>
+              <Button type="button" variant="ghost" tone="neutral" size="sm" onClick={() => clearNodeSelection()}>{t("common.cancel")}</Button>
+            </div>
+          )}
+        </Show>
         <Show when={browserMenuError()}>
           {(error) => (
             <code
@@ -2030,7 +2035,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                 if (!url) return
                 const title = pageTitle()
                 const formatted = formatBrowserUrlForChat({ url, title })
-                if (formatted) sendContextToChat(formatted)
+                if (formatted && !sendContextToChat(formatted)) setBrowserMenuError(t("browser_preview.live.chat_unavailable"))
               }}
             >
               <Icon name="quotation" size="compact" />

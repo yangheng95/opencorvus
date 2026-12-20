@@ -3,6 +3,10 @@ function hasPrefix(type: string, prefixes: readonly string[]): boolean {
 }
 
 const TREE_WRITER_NOOP_TYPES = new Set([
+  "goal.created",
+  "approval.request",
+  "input.request",
+  "diff.delta",
   // Continuous intent is read through its goal API. The real controller
   // Messages and Tool results already own their ordinary transcript events.
   "continuous_goal.created",
@@ -87,7 +91,6 @@ const TREE_WRITER_PROJECTED_EXACT_TYPES = new Set([
   "task.updated",
   "task.settled",
   "task.stop.settled",
-  "goal.created",
   "interaction.requested",
   "interaction.resolved",
   "question.asked",
@@ -104,12 +107,9 @@ const TREE_WRITER_PROJECTED_EXACT_TYPES = new Set([
   "review.stream.progress",
   "review.stream.chunk",
   "agent.execution.lifecycle",
-  "approval.request",
-  "input.request",
   "permission.asked",
   "permission.replied",
   "permission.terminated",
-  "diff.delta",
 ])
 
 const BOARD_INVALIDATING_EXACT_TYPES = new Set([

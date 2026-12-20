@@ -91,7 +91,7 @@ export function serializeRightDockSnapshot(input: {
         }
       }
     } else if (tab.panel === "browser") {
-      const url = input.browserUrlForTab(tab.id) || tab.initialUrl
+      const url = input.browserUrlForTab(tab.id) ?? tab.initialUrl
       persisted = {
         kind: "browser",
         ...(url ? { url } : {}),

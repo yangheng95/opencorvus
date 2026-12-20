@@ -252,7 +252,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     const sessionID = steerTargetSessionID()
     if (!sessionID) throw new Error(t("card.agent_reply_missing_task"))
     return await onOperatorSteer(sessionID, requestID, message)
-  }, steerTargetSessionID())
+  }, steerTargetSessionID)
   const onAgentSteerToggle = () => {
     const nextOpen = !steerController.open()
     setExpanded(true)

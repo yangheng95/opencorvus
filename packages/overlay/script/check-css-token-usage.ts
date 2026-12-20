@@ -112,7 +112,7 @@ const HOST_RUNTIME_TOKEN_OWNERS = new Map<string, string[]>([
   ["--mcp-app-height", ["src/components/interactive-artifact/McpAppArtifact.tsx"]],
   ["--native-menu-maximum-height", ["src/components/CommandMenuSurface.tsx"]],
   ["--screenshot-browser-columns", ["src/components/ScreenshotBrowserPanel.tsx"]],
-  ["--ui-left-rail-scrollbar-gutter-x", ["src/main.tsx"]],
+  ["--ui-left-rail-scrollbar-gutter-x", ["src/app/layout.ts"]],
   ["--ui-scale", ["src/services/theme.ts", "src/native-menu.tsx"]],
   ["--usage-activity-columns", ["src/components/settings/UsagePanel.tsx"]],
   ["--work-row-child-insertion-index", ["src/components/WorkLedger.tsx"]],

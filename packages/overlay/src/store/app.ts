@@ -26,6 +26,7 @@ export interface SkillInventoryScope {
 }
 
 export interface LogEntry {
+  authority?: import("../services/api-state").ApiAuthority
   /** Original event time, including its offset and precision; empty when the source has no string clock. */
   ts: string
   level: LogLevel

@@ -20,9 +20,8 @@ import { updateConfig } from "../src/services/config"
 import {
   createGlobalConversationSession,
   renameConversationSession,
-  retireConversationSessionProjection,
 } from "../src/services/conversation-session"
-import { conversationSessionStore } from "../src/store/conversation-session"
+import { conversationSessionStore, retireConversationSessionProjection } from "../src/store/conversation-session"
 import {
   setWorkLedgerRuntimeRows,
   workLedgerSessionExecution,
@@ -36,8 +35,8 @@ import {
 } from "../src/services/global-composer-references"
 import { loadExpertSquadCatalog, retireExpertSquadProjection } from "../src/services/expert-squad"
 import { composerReferenceCatalogRequestKey } from "../src/services/expert-squad-scope"
-import { panelMessage, promptSessionMessage, stopChatRequest, retireChatRequestProjection } from "../src/services/chat"
-import { messageStore, setChatRequest } from "../src/store/messages"
+import { panelMessage, promptSessionMessage, stopChatRequest } from "../src/services/chat"
+import { retireChatRequestProjection, messageStore, setChatRequest } from "../src/store/messages"
 import { openMcpAppHostEventStream, retireMcpAppEventStreams } from "../src/services/interactive-artifact"
 import { deleteAllSkills, loadInstalledSkills, loadSkillMountMatrix } from "../src/services/extensions"
 import { missionBoardStore, reloadMissionBoard, retireMissionBoardProjection } from "../src/services/mission-board"

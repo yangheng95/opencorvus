@@ -107,10 +107,10 @@ export function Card(props: { node: CardNode; depth: number }) {
    * only after the backend emits task.rewound, keeping HTTP failure from
    * creating local-only rewind state.
    */
-  const onRewind = async (cursorTime: number, anchorID: string, opts: { resetWorktree: boolean }) => {
+  const onRewind = async (cursorTime: number, anchorID: string) => {
     const taskID = activeTaskID()
     if (!taskID) return
-    await submitTaskRewind({ taskID, cursorTime, anchorID, resetWorktree: opts.resetWorktree })
+    await submitTaskRewind({ taskID, cursorTime, anchorID })
   }
 
   const onOperatorSteer = async (sessionID: string, requestID: string, message: string) => {

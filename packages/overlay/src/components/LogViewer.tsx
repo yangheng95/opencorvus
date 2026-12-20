@@ -235,7 +235,7 @@ export function LogViewer(props: LogViewerProps) {
 
   // Current level-qualified records, independent of the local search query.
   const loadedEntries = createMemo(() =>
-    buildLogEntries(currentServerLog()?.lines ?? [], filteredLogEntries(), appStore.logFilterLevel),
+    buildLogEntries(currentServerLog()?.lines ?? [], filteredLogEntries().filter(entry => entry.authority && isApiAuthorityCurrent(entry.authority)), appStore.logFilterLevel),
   )
 
   const entries = createMemo(() => {

@@ -22,7 +22,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
 
   async function runHistory(action: () => Promise<boolean>) {
     try {
-      await action()
+      if (!(await action())) throw new Error(t("artifact.spreadsheet.history_failed"))
     } catch (error) {
       reportError({
         id: "spreadsheet-history",
@@ -32,6 +32,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     }
   }
 
+  let disposed = false
+  createEffect(() => runtime()?.setLocale(getLocale()))
   onMount(() => {
     if (!host) return
     try {
@@ -43,17 +45,27 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
         appliedColorScheme() === "dark",
         props.payload.editable ? artifactSpreadsheetSnapshot(owner.id, owner.authority) : undefined,
       )
-      if (props.payload.editable) draftOwner = owner
-      setRuntime(mounted)
-      stopHistoryObserver = mounted.observeHistory(setHistory)
-      stopThemeObserver = observeAppliedTheme(() => mounted.setDarkMode(appliedColorScheme() === "dark"))
-      createEffect(() => mounted.setLocale(getLocale()))
+      void mounted
+        .ready()
+        .then(() => {
+          if (disposed) return mounted.dispose()
+          stopHistoryObserver = mounted.observeHistory(setHistory)
+          stopThemeObserver = observeAppliedTheme(() => mounted.setDarkMode(appliedColorScheme() === "dark"))
+          if (props.payload.editable) draftOwner = owner
+          host!.dataset.ready = "true"
+          setRuntime(mounted)
+        })
+        .catch(() => {
+          mounted.dispose()
+          if (!disposed) setError(true)
+        })
     } catch {
       setError(true)
     }
   })
 
   onCleanup(() => {
+    disposed = true
     stopThemeObserver?.()
     stopHistoryObserver?.()
     const mounted = runtime()
@@ -120,6 +132,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
             <p class="msg-artifact-spreadsheet__note">{t("artifact.spreadsheet.local_edits")}</p>
           </Show>
           <div
+            inert={!runtime()}
+            aria-busy={!runtime()}
             class="msg-artifact-spreadsheet"
             role="region"
             aria-label={props.payload.title}

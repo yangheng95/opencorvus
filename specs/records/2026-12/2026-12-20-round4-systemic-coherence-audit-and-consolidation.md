@@ -149,9 +149,9 @@
   - 重生成 SDK 与 API 文档后 `bun run api:routes-check` & `bun run docs:check`（465 ops, 28 groups）：全部通过。
   - 5 组核心测试（`wave16-worktree-capsule-checks` 12/12、`workspace-lifecycle`、`worktree-readiness`、`worktree-merge-safety`、`worktree-gc-non-git`）：**38 pass, 0 fail**（130 断言；Astra 另覆盖去重 87/87 通过；注：Windows 宿主机未执行 5 项需真实 Linux/systemd 容器的集成测试）。
 
-### Wave 21 验收记录（2026-12-20）
+### Wave 21 验收记录（2026-12-20，提交 `0898176d6`）
 
-- **交付范围（`packages/web/**`、`packages/channel-runtime/**`、`packages/inspect-benchmark/**`、`skills/**`、`nix/**`、`flake.nix`、`github/**`、`deploy/racknerd/README.md`、`script/build-landing-dist.ts`、`specs/current/architecture/**`、8 份根目录手册、`.env.example`、`turbo.json`、`biome.json`；删除 4 个确定死文件：`packages/web/src/i18n/locales.ts`、`packages/web/qa/dedupe-lead.cjs`、`packages/web/script/copy-landing-downloads.ts`、`packages/web/src/lib/landing-download.ts` + 本方案）**：
+- **交付范围（101 文件，净删 740 行：`packages/web/**`、`packages/channel-runtime/**`、`packages/inspect-benchmark/**`、`skills/**`、`nix/**`、`flake.nix`、`github/**`、`deploy/racknerd/README.md`、`script/build-landing-dist.ts`、`specs/current/architecture/**`、8 份根目录手册、`.env.example`、`turbo.json`、`biome.json`；删除 4 个确定死文件 + 本方案）**：
   - **独立 Channel Runtime 与 Inspect 契约修复（`R4L-P1-02`～`04`, `R4L-P2-10`, `R4L-P2-12`）**：移除 `packages/channel-runtime` 已退役根级 `permission` 注入，改为当前严格配置（`security_preset`/`permission_mode`/`permission_rules`）与规范工具名，复用 `@opencorvus-ai/util/runtime-directories`，清理无消费者 `SLACK_ALLOWED_USER_IDS` 与 7 处失效环境变量；`packages/inspect-benchmark` 普通 Task 适配器显式校验必填 `prompt_profile` 并对齐全部单测。
   - **官网下载单源、组件修复、12 对双语文档与 Nix/GitHub Action 对齐（`R4L-P1-01`, `R4L-P1-05`～`09`, `R4L-P2-03`～`04`, `R4L-P2-06`～`11`, `R4L-P2-13`）**：删除重复本地产物扫描/复制脚本并收敛单一下载清单契约；`EnterpriseArchitectureExplorer.astro` 由引擎生成全部 46 项 `ENGINE_ARTIFACT_KINDS`、修复 8 处失效路径与中文标题；`OcFooter.astro` 修正“快速开始 / Quickstart”指向 `/start/quickstart/`；重写中英文 `lsp.mdx`、补齐 `promptProfile`、清除已退役 SDK/Task 方法、修正桌面 19 模块与 `tools.mdx`/`cli.mdx`；补齐 `nix/` 根源文件与 Node.js 22 及 `github/action.yml` SDK 构建步骤。
   - **11 篇架构文档、8 份根目录手册与内置技能全面对齐（`R4L-P1-10`～`11`, `R4L-P2-01`～`02`, `R4L-P2-14`～`15`）**：修订全部 7 红 + 3 黄 + `task-control-plane.md` 架构正文（对齐 `site-views@1` 浏览量模型、清理 7 处失效测试路径、修正停止波次/固定身份/渠道进程内运行时），统一 8 份根手册至 Bun `1.4.3`、`RELEASE.md` 修正本地安装器入口、`skills/automationbench-experiment/SKILL.md` 对齐真实执行器。
@@ -161,3 +161,16 @@
   - `packages/inspect-benchmark` `.venv` `pytest`：**104 passed, 0 failed**（跳过 1 项需 Git 写操作测试）。
   - `bun run --cwd packages/web check`（106 文件，0 errors, 0 warnings）、`build` 及 `test/{platform-facts,website-registry}.test.ts`（**15 pass, 0 fail**）。
   - **官网真实页面有头视觉验收**（Node.js Playwright `headless: false`，1440×920@2x，覆盖中英企业级架构工作台 46 项引擎产物类型与中文标题、中英 `lsp` 文档页与页脚“快速开始”链接）：全部经主代理 `read_file` 视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。
+
+### Wave 20 验收记录（2026-12-20）
+
+- **交付范围（`packages/overlay/**`：`main.tsx` 5,140 行→131 行拆分为 15 个 `src/app/*` 模块、`tree-writer.ts` 4,480 行→210 行拆分为 13 个 `src/services/tree/*` 模块，删除死文件 `GoalDialogHost.tsx`、`services/dialog.ts`，新增 `wave20-stream-authority.test.ts` 等 + 本方案）**：
+  - **连接隔离、流式回放、回溯与执行轮次根治（`R4K-P0-01`, `R4K-P1-01`～`06`）**：`utils/log.ts` 日志条目、上传批次、失败重试与查看器全链路绑定连接身份并在连接退休时立即清理；分离回放取消、历史分页取消与会话退休使同任务恢复保留历史分页；`sse.ts` 将 `replayLive: false` 严格限定为过期恢复的首次握手；`events.ts` 统一按 `payload` 解析 `task.rewound`（含清游标）并交由 `tree-writer` 唯一入口原子裁剪索引；`mergeLatestConversationTail()` 同步退休旧分页请求并消费全部回放页；`handleSessionStatus()` 与 `conversation-agents.ts` 在所有共享副作用前完成顺序守卫。
+  - **操作归属、真实反馈与 P2 收敛（`R4K-P1-07`～`12`, `R4K-P2-01`～`13`）**：交付摘要刷新代次防旧覆盖；`OperatorSteerBox` 按连接/项目/任务/会话隔离缓存、拆分草稿/重试/回执并加 `isComposing` 守卫；用带目标与代次的 `composer-stop.ts` 替换全局 `composerStopping`；`WorkspaceSearchPanel` 绑定冻结查询与替换快照；`BrowserPreviewPanel`/`DiffView`/`DiffPreviewPanel` 尊重 `sendContextToChat()` 布尔返回值；连接退休原子清理右侧产物标签与条目；修复吞吐量失效、目录边界、按目标会话操作、Save-All 批次反馈、统一剪贴板、`installSystemThemeListener` 注销、浏览器当前地址匹配、工作树单/批量占用集合、Board 校验后写 ETag、Presentation/Spreadsheet 契约与 RightDock 分屏/分隔条 ARIA。
+  - **双语/无障碍/样式修复与无环拆解**：补齐 16 处产品硬编码文案与本地化数字；修复 `SidebarEvolution` 动态开闭 ARIA 与自进化栏宽度范围；修复 `conversation.css` `prefers-reduced-motion` 覆盖与 MapLibre 深色控件；打破 `chat.ts → workspace.ts → connection-projection.ts → chat.ts` 导入环，全 Overlay 636 文件 / 3,726 条运行时边 **0 循环依赖**；清理 9 个死样式类、5 个死导出与 3 条失入口控制链。
+- **主代理独立复核与验证证据**：
+  - `bun run --cwd packages/overlay check:css-tokens`：通过（14,021 refs、268 无环全局令牌、60 样式表、610 TS/TSX 文件）。
+  - `bun run --cwd packages/overlay check:i18n`：通过（2 语言、5,265 顶层键完全对齐）。
+  - `bun run --cwd packages/overlay typecheck` & `build`（8,064 模块，`check:renderer-surface` 通过）：退出码 0，零诊断。
+  - 8 组聚焦非 UI 单测（含新增 `wave20-stream-authority.test.ts` 14/14）：**81 pass, 0 fail**（251 断言；Astra 另跑全套 39 个非 UI 单测文件共 **313 pass, 0 fail**）。
+  - **真实页面有头视觉验收**（Node.js Playwright `headless: false`，1480×920@2x，隔离服务 `/ui/`，覆盖 `en-US` Light 与 `zh-CN` Dark 首页、Explorer、Search、RSI Evolution Dock 动态 `aria-pressed`/`aria-label` 与 Settings）：8 张截图全部由主代理 `read_file` 人工视觉复核通过，**0 consoleErrors、0 pageErrors、0 badResponses**。

@@ -23,6 +23,7 @@ export interface AgentActivityRecord {
   viewSource?: "hydrate" | "live"
   status: AgentActivityStatus
   orderKey?: string
+  lifecycleOrderKey?: string
   startedAt: number
   lastObservedAt: number
   completedAt?: number

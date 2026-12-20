@@ -1,3 +1,4 @@
+import { localeTag, t } from "../utils/i18n"
 import type { EditorDiagnostic, WorkspaceProblems } from "@opencorvus-ai/sdk"
 import { createTwoFilesPatch } from "diff"
 import { documentName, graphemePrefix, type DocumentSelection } from "../utils/document-selection"
@@ -113,7 +114,7 @@ function chooseFence(content: string): string {
 function truncateText(text: string, maxChars = MAX_SNIPPET_CHARS): { text: string; truncated: boolean } {
   if (text.length <= maxChars) return { text, truncated: false }
   return {
-    text: `${graphemePrefix(text, maxChars)}\n… [truncated]`,
+    text: `${graphemePrefix(text, maxChars)}\n… [${t("quote.truncated")}]`,
     truncated: true,
   }
 }
@@ -232,8 +233,8 @@ export function formatTerminalContextForChat(input: TerminalChatContextInput): s
   const fence = chooseFence(body)
   const metaParts: string[] = []
   if (input.title?.trim()) metaParts.push(input.title.trim())
-  if (input.exitCode !== undefined && input.exitCode !== null) metaParts.push(`exit ${input.exitCode}`)
-  const header = metaParts.length > 0 ? `Terminal (${metaParts.join(" · ")}):` : "Terminal:"
+  if (input.exitCode !== undefined && input.exitCode !== null) metaParts.push(t("quote.exit", { code: input.exitCode }))
+  const header = metaParts.length > 0 ? `${t("quote.terminal")} (${metaParts.join(" · ")}):` : `${t("quote.terminal")}:`
   return `${header}\n${fence}text\n${body}\n${fence}`
 }
 
@@ -287,8 +288,8 @@ export function formatDiffLineCommentForChat(input: DiffLineCommentChatInput): s
   const normalizedPath = input.path.replace(/\\/g, "/").trim()
   const comment = input.comment.trim()
   if (!normalizedPath || !comment) return ""
-  const sideLabel = input.side === "before" ? "before" : "after"
-  const heading = `Review comment on \`${normalizedPath}:L${input.line}\` (${sideLabel}):`
+  const side = t(input.side === "before" ? "quote.before" : "quote.after")
+  const heading = t("quote.review", { path: normalizedPath, line: input.line, side })
   const codeLine = input.lineText.replace(/\r?\n$/, "")
   const lang = extToLang(normalizedPath) || ""
   if (!codeLine.trim()) {
@@ -299,8 +300,8 @@ export function formatDiffLineCommentForChat(input: DiffLineCommentChatInput): s
 }
 
 export function formatWorkspaceSearchResultsForChat(input: WorkspaceSearchSummaryChatInput): string {
-  const query = input.query.trim()
-  if (!query || input.matches.length === 0) return ""
+  const query = input.query
+  if (!query.trim() || input.matches.length === 0) return ""
   const cap = 25
   const shown = input.matches.slice(0, cap)
   const lines = shown.map((item) => {
@@ -310,9 +311,11 @@ export function formatWorkspaceSearchResultsForChat(input: WorkspaceSearchSummar
   })
   const totalMatches = input.matches.reduce((sum, item) => sum + item.matchCount, 0)
   const remaining = input.matches.slice(cap).reduce((sum, item) => sum + item.matchCount, 0)
-  const overflow = remaining > 0 ? `\n… (${remaining} more matches)` : ""
-  const fileLabel = input.fileCount === 1 ? "file" : "files"
-  return `Workspace search for \`${query}\` (${totalMatches} matches across ${input.fileCount} ${fileLabel}):\n${lines.join("\n")}${overflow}`
+  const overflow = remaining > 0 ? `\n… (${t("quote.more", { count: remaining.toLocaleString(localeTag()) })})` : ""
+  const heading = t(input.fileCount === 1 ? "quote.search_single" : "quote.search", {
+    query, matches: totalMatches.toLocaleString(localeTag()), files: input.fileCount.toLocaleString(localeTag()),
+  })
+  return `${heading}\n${lines.join("\n")}${overflow}`
 }
 
 export function formatBrowserUrlForChat(input: BrowserUrlChatInput): string {
@@ -361,25 +364,25 @@ export function formatScreenshotContextForChat(input: ScreenshotChatContextInput
   const title = input.title.trim()
   if (!title) return ""
   const meta = [input.ownerLabel?.trim(), input.sourceLabel?.trim()].filter(Boolean)
-  return meta.length > 0 ? `Screenshot \`${title}\` (${meta.join(" · ")})` : `Screenshot \`${title}\``
+  return meta.length > 0 ? `${t("quote.screenshot")} \`${title}\` (${meta.join(" · ")})` : `${t("quote.screenshot")} \`${title}\``
 }
 
 export function formatRequirementContextForChat(input: RequirementChatContextInput): string {
   const desc = input.description.trim()
   if (!desc) return ""
   const code = `REQ ${String(Math.max(1, input.index)).padStart(2, "0")}`
-  const state = input.accepted ? "accepted" : "pending"
-  return `Requirement [${code}] (${state}): ${desc}`
+  const state = t(input.accepted ? "quote.accepted" : "quote.pending")
+  return `${t("quote.requirement")} [${code}] (${state}): ${desc}`
 }
 
 export function formatGoalContextForChat(input: GoalChatContextInput): string {
   const title = input.title.trim()
   if (!title) return ""
   const prefix = input.label?.trim() ? `[${input.label.trim()}] ` : ""
-  const state = input.accepted ? "accepted" : "pending"
-  const lines = [`Goal ${prefix}${title} (${state})`]
-  if (input.objective?.trim()) lines.push(`Objective: ${input.objective.trim()}`)
-  if (input.acceptanceSummary?.trim()) lines.push(`Acceptance: ${input.acceptanceSummary.trim()}`)
+  const state = t(input.accepted ? "quote.accepted" : "quote.pending")
+  const lines = [`${t("quote.goal")} ${prefix}${title} (${state})`]
+  if (input.objective?.trim()) lines.push(`${t("quote.objective")}: ${input.objective.trim()}`)
+  if (input.acceptanceSummary?.trim()) lines.push(`${t("quote.acceptance")}: ${input.acceptanceSummary.trim()}`)
   return lines.join("\n")
 }
 

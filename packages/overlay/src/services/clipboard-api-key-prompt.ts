@@ -148,8 +148,7 @@ export function installClipboardApiKeyPrompt(): ClipboardApiKeyPromptController 
     !disposed &&
     appStore.connected &&
     !dialogStore.app.open &&
-    !dialogStore.config.open &&
-    !dialogStore.goal.open
+    !dialogStore.config.open
 
   const runCheck = async (): Promise<ClipboardApiKeyPromptCheck> => {
     if (disposed || !canCheck()) return { status: "deferred" }

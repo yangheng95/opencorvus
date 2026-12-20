@@ -1,0 +1,331 @@
+import { REGISTERED_ICONS, LUCIDE_ICON_NAMES, type IconName } from "../components/ui/Icon"
+import { type PaneState, type PaneConfig, PANEL_PANE_CONFIG, renderPaneLayout, bindPaneResize } from "../services/pane"
+import { createSignal } from "solid-js"
+import { createLayoutTokenResolver, currentUIScale, layoutTokenPx } from "../utils/layout-tokens"
+import { rightDockOpen } from "../store/right-dock"
+import { settingsStore, setSettingsStore } from "../store/settings"
+import { createAnimationFrameScheduler } from "../utils/animation-frame"
+import {
+  rsiDockWidth,
+  clampRsiDockWidth,
+  RSI_DOCK_DEFAULT_WIDTH,
+  rsiDockOpen,
+  rsiDockExpanded,
+  RSI_DOCK_MIN_WIDTH,
+  RSI_DOCK_MAX_WIDTH,
+  setRsiDockWidth,
+} from "../store/rsi-dock"
+import { persistMainSettings } from "./diagnostics"
+import { disposers, listenerOpts } from "./lifetime"
+import { applyZoom } from "../services/theme"
+
+const REGISTERED_ICON_NAMES = new Set<string>(REGISTERED_ICONS)
+
+const LUCIDE_ICON_NAME_SET = new Set<string>(LUCIDE_ICON_NAMES)
+
+let pendingPaneLayoutState: PaneState | null = null
+
+export const [panelInlineSize, setPanelInlineSize] = createSignal(0, { equals: false })
+
+export const workspacePaneConfig: PaneConfig = {
+  ...PANEL_PANE_CONFIG,
+  remainingMinWidth: (tokens = createLayoutTokenResolver()) =>
+    tokens.tokenPx("--ui-chat-min-width") +
+    (rightDockOpen() ? tokens.tokenPx("--ui-workbench-panel-min-width") + tokens.tokenPx("--oc-border-width") : 0),
+}
+
+export function measurePanelInlineSize(): void {
+  const width = document.getElementById("panelBody")?.clientWidth
+  if (width && width > 0) setPanelInlineSize(width)
+}
+
+export function sidebarNeedsReadingSpace(): boolean {
+  const width = panelInlineSize()
+  if (!rightDockOpen() || width <= 0) return false
+  const tokens = createLayoutTokenResolver()
+  return (
+    width <
+    tokens.tokenPx("--ui-navigation-width") +
+      tokens.tokenPx("--ui-rail-min-width") +
+      tokens.tokenPx("--ui-resizer-width") +
+      workspacePaneConfig.remainingMinWidth(tokens)
+  )
+}
+
+export function sidebarCollapsedForLayout(): boolean {
+  return settingsStore.sidebarCollapsed || sidebarNeedsReadingSpace()
+}
+
+function flushPaneLayout(): void {
+  const state = pendingPaneLayoutState
+  pendingPaneLayoutState = null
+  if (!state) return
+  renderPaneLayout(state, workspacePaneConfig)
+}
+
+export const renderPaneLayoutOnFrame = createAnimationFrameScheduler(flushPaneLayout)
+
+export function schedulePaneLayout(state: PaneState): void {
+  pendingPaneLayoutState = { ...state }
+  renderPaneLayoutOnFrame.schedule()
+}
+
+export function iconHtmlName(name: string): IconName {
+  if (!REGISTERED_ICON_NAMES.has(name)) throw new Error(`Unknown icon "${name}"`)
+  return name as IconName
+}
+
+export function iconHtmlClassName(name: string, className?: string): string {
+  if (LUCIDE_ICON_NAME_SET.has(name)) return className ?? ""
+  return ["lucide", `lucide-${name}`, className].filter(Boolean).join(" ")
+}
+
+function measureScrollbarGutter(elementIdentifier: string): number {
+  const scroll = document.getElementById(elementIdentifier)
+  if (!scroll) throw new Error(`Scrollbar gutter measurement requires #${elementIdentifier}.`)
+  const gutter = scroll.offsetWidth - scroll.clientWidth
+  if (!Number.isFinite(gutter) || gutter < 0) {
+    throw new Error(`Scrollbar gutter for #${elementIdentifier} resolved to invalid width: ${gutter}`)
+  }
+  return gutter
+}
+
+function syncScrollbarGutters(): void {
+  const rootStyle = document.documentElement.style
+  rootStyle.setProperty("--ui-chat-scrollbar-gutter-x", `${measureScrollbarGutter("chatScroll")}px`)
+  rootStyle.setProperty("--ui-left-rail-scrollbar-gutter-x", `${measureScrollbarGutter("workLedgerProjectsScroll")}px`)
+}
+
+export const syncScrollbarGuttersOnFrame = createAnimationFrameScheduler(syncScrollbarGutters)
+
+export function renderRsiDockWidth(): void {
+  const dock = document.getElementById("rsiDock")
+  if (!dock) return
+  const scale = currentUIScale()
+  const raw = rsiDockWidth()
+  const clamped =
+    Number.isFinite(raw) && raw > 0 ? clampRsiDockWidth(raw, scale) : clampRsiDockWidth(RSI_DOCK_DEFAULT_WIDTH, scale)
+  if (Number.isFinite(raw) && raw > 0) {
+    dock.style.setProperty("--rsi-dock-width", `${clamped}px`)
+  } else {
+    dock.style.removeProperty("--rsi-dock-width")
+  }
+  const offset = rsiDockOpen() && !rsiDockExpanded() ? Math.round(clamped + 16 * scale) : 0
+  document.documentElement.style.setProperty("--rsi-dock-active-offset", `${offset}px`)
+  renderRsiDockHandleSemanticsOnFrame.schedule()
+}
+
+function renderRsiDockHandleSemantics(): void {
+  const dock = document.getElementById("rsiDock")
+  const handle = document.getElementById("rsiDockResizer")
+  if (!dock || !handle) return
+  if (dock.dataset.open !== "true") {
+    handle.removeAttribute("aria-valuemin")
+    handle.removeAttribute("aria-valuemax")
+    handle.removeAttribute("aria-valuenow")
+    return
+  }
+  const scale = currentUIScale()
+  handle.setAttribute("aria-valuemin", String(Math.round(RSI_DOCK_MIN_WIDTH * scale)))
+  handle.setAttribute("aria-valuemax", String(Math.round(RSI_DOCK_MAX_WIDTH * scale)))
+  handle.setAttribute("aria-valuenow", String(Math.round(clampRsiDockWidth(dock.getBoundingClientRect().width, scale))))
+}
+
+export const renderRsiDockHandleSemanticsOnFrame = createAnimationFrameScheduler(renderRsiDockHandleSemantics)
+
+export function renderRightDockWidth(): void {
+  const dock = document.getElementById("rightDock")
+  if (!dock) return
+  const raw = Number(settingsStore.rightDockWidth)
+  if (Number.isFinite(raw) && raw > 0) dock.style.setProperty("--right-dock-width", `${clampRightDockWidth(raw)}px`)
+  else dock.style.removeProperty("--right-dock-width")
+  renderRightDockHandleSemanticsOnFrame.schedule()
+}
+
+function renderRightDockHandleSemantics(): void {
+  const dock = document.getElementById("rightDock")
+  const handle = document.getElementById("rightDockResizer")
+  if (!dock || !handle) return
+  if (dock.dataset.open !== "true") {
+    handle.removeAttribute("aria-valuemin")
+    handle.removeAttribute("aria-valuemax")
+    handle.removeAttribute("aria-valuenow")
+    return
+  }
+  const bounds = rightDockResizeBounds()
+  handle.setAttribute("aria-valuemin", String(Math.round(bounds.min)))
+  handle.setAttribute("aria-valuemax", String(Math.round(bounds.max)))
+  handle.setAttribute("aria-valuenow", String(Math.round(clampRightDockWidth(dock.getBoundingClientRect().width))))
+}
+
+export const renderRightDockHandleSemanticsOnFrame = createAnimationFrameScheduler(renderRightDockHandleSemantics)
+
+export const paneCallbacks = {
+  getState: () => ({
+    sidebarCollapsed: sidebarCollapsedForLayout(),
+    sidebarWidth: settingsStore.sidebarWidth,
+  }),
+  onWidthsChanged: (sidebarWidth: number | null) => {
+    setSettingsStore({
+      ...(sidebarWidth != null ? { sidebarWidth } : {}),
+    })
+    if (sidebarWidth != null) persistMainSettings("settings.persist-pane-width", "sidebarWidth")
+  },
+}
+
+// ── Right dock width resize ──
+// The right dock is resized by dragging `#rightDockResizer`. Width persists to
+// `settingsStore.rightDockWidth` and renders through `renderRightDockWidth`.
+
+function rightDockResizeBounds(): { min: number; max: number } {
+  const workspace = document.getElementById("workspaceMain")
+  const min = layoutTokenPx("--ui-workbench-panel-min-width")
+  const configuredMax = layoutTokenPx("--ui-right-dock-max-width")
+  const conversationMin = layoutTokenPx("--ui-chat-min-width")
+  const resizerWidth = layoutTokenPx("--oc-border-width")
+  const max = workspace
+    ? Math.min(configuredMax, workspace.clientWidth - conversationMin - resizerWidth)
+    : configuredMax
+  return { min, max: Math.max(max, min) }
+}
+
+function clampRightDockWidth(raw: number): number {
+  const { min, max } = rightDockResizeBounds()
+  return Math.max(min, Math.min(max, raw))
+}
+
+function resizeRightDockByKeyboard(event: KeyboardEvent): void {
+  const dock = document.getElementById("rightDock")
+  if (!dock) return
+  const step = 24 * currentUIScale()
+  let width = dock.getBoundingClientRect().width
+  if (event.key === "ArrowLeft") {
+    width += step
+  } else if (event.key === "ArrowRight") {
+    width -= step
+  } else if (event.key === "Home") {
+    width = layoutTokenPx("--ui-right-dock-max-width")
+  } else if (event.key === "End") {
+    width = layoutTokenPx("--ui-workbench-panel-min-width")
+  } else {
+    return
+  }
+  event.preventDefault()
+  setSettingsStore("rightDockWidth", clampRightDockWidth(width))
+  renderRightDockWidth()
+  persistMainSettings("settings.persist-right-dock-keyboard", "rightDockWidth")
+}
+
+export function installDockResize() {
+  {
+    const observer = new ResizeObserver(() => renderRightDockHandleSemanticsOnFrame.schedule())
+    for (const id of ["rightDock", "workspaceMain"]) {
+      const element = document.getElementById(id)
+      if (element) observer.observe(element)
+    }
+    disposers.push(() => observer.disconnect())
+    const resizer = document.getElementById("rightDockResizer")
+    if (resizer) {
+      disposers.push(
+        bindPaneResize(resizer, () => {
+          const dock = document.getElementById("rightDock")
+          if (!dock || dock.dataset.open !== "true") return
+          const startWidth = dock.getBoundingClientRect().width
+          return {
+            move(delta) {
+              setSettingsStore("rightDockWidth", clampRightDockWidth(startWidth - delta))
+              renderRightDockWidth()
+            },
+            finish: () => persistMainSettings("settings.persist-right-dock-resize", "rightDockWidth"),
+          }
+        }),
+      )
+      resizer.addEventListener("keydown", resizeRightDockByKeyboard, listenerOpts)
+      resizer.addEventListener(
+        "dblclick",
+        () => {
+          const dock = document.getElementById("rightDock")
+          const workspace = document.getElementById("workspaceMain")
+          if (!dock || dock.dataset.open !== "true" || !workspace) return
+          const defaultWidth = Math.round(396 * currentUIScale())
+          const halfWidth = Math.round(workspace.clientWidth * 0.5)
+          const currentWidth = Math.round(dock.getBoundingClientRect().width)
+          const targetWidth = Math.abs(currentWidth - defaultWidth) < 28 ? halfWidth : defaultWidth
+          setSettingsStore("rightDockWidth", clampRightDockWidth(targetWidth))
+          renderRightDockWidth()
+          persistMainSettings("settings.persist-right-dock-preset", "rightDockWidth")
+        },
+        listenerOpts,
+      )
+    }
+    const rsiObserver = new ResizeObserver(() => renderRsiDockHandleSemanticsOnFrame.schedule())
+    for (const id of ["rsiDock", "workspaceMain"]) {
+      const element = document.getElementById(id)
+      if (element) rsiObserver.observe(element)
+    }
+    disposers.push(() => rsiObserver.disconnect())
+    const rsiResizer = document.getElementById("rsiDockResizer")
+    if (rsiResizer) {
+      disposers.push(
+        bindPaneResize(rsiResizer, () => {
+          const dock = document.getElementById("rsiDock")
+          if (!dock || dock.dataset.open !== "true") return
+          const startWidth = dock.getBoundingClientRect().width
+          return {
+            move(delta) {
+              setRsiDockWidth(clampRsiDockWidth(startWidth - delta, currentUIScale()))
+              renderRsiDockWidth()
+            },
+            finish() {},
+          }
+        }),
+      )
+      rsiResizer.addEventListener(
+        "keydown",
+        (event: KeyboardEvent) => {
+          const dock = document.getElementById("rsiDock")
+          if (!dock || dock.dataset.open !== "true") return
+          const scale = currentUIScale()
+          const step = 24 * scale
+          let width = dock.getBoundingClientRect().width
+          if (event.key === "ArrowLeft") width += step
+          else if (event.key === "ArrowRight") width -= step
+          else if (event.key === "Home") width = Math.round(RSI_DOCK_MAX_WIDTH * scale)
+          else if (event.key === "End") width = Math.round(RSI_DOCK_MIN_WIDTH * scale)
+          else return
+          event.preventDefault()
+          setRsiDockWidth(clampRsiDockWidth(width, scale))
+          renderRsiDockWidth()
+        },
+        listenerOpts,
+      )
+      rsiResizer.addEventListener(
+        "dblclick",
+        () => {
+          const dock = document.getElementById("rsiDock")
+          const workspace = document.getElementById("workspaceMain")
+          if (!dock || dock.dataset.open !== "true" || !workspace) return
+          const scale = currentUIScale()
+          const defaultWidth = Math.round(RSI_DOCK_DEFAULT_WIDTH * scale)
+          const halfWidth = Math.round(workspace.clientWidth * 0.56)
+          const currentWidth = Math.round(dock.getBoundingClientRect().width)
+          const targetWidth = Math.abs(currentWidth - defaultWidth) < 28 ? halfWidth : defaultWidth
+          setRsiDockWidth(clampRsiDockWidth(targetWidth, scale))
+          renderRsiDockWidth()
+        },
+        listenerOpts,
+      )
+    }
+  }
+  // ── Global event listeners (
+}
+
+function applyWindowResize(): void {
+  applyZoom(settingsStore.zoom)
+  measurePanelInlineSize()
+  syncScrollbarGutters()
+  schedulePaneLayout(paneCallbacks.getState())
+  renderRightDockWidth()
+}
+
+export const applyWindowResizeOnFrame = createAnimationFrameScheduler(applyWindowResize)

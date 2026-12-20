@@ -25,16 +25,6 @@
   flex: 0 0 var(--ui-collapsed-pane-width);
 }
 
-.sections-content {
-  background: var(--chat-canvas);
-}
-
-.sections-title {
-  display: inline-flex;
-  align-items: center;
-  min-height: calc(16px * var(--ui-scale));
-}
-
 .task-scope-activity {
   padding: 0;
   background: var(--chat-canvas);

@@ -693,17 +693,6 @@
   opacity: var(--ui-opacity-full);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .conversation-agent-rail__tick-line {
-    transition-duration: var(--ui-duration-instant);
-  }
-
-  .conversation-agent-rail-tooltip[data-expanded],
-  .conversation-agent-rail-tooltip[data-closed] {
-    animation: none;
-  }
-}
-
 .conversation-agent-rail-tooltip {
   width: min(calc(248px * var(--ui-scale)), calc(var(--ui-overlay-shell-width) - calc(32px * var(--ui-scale))));
   display: grid;
@@ -724,6 +713,17 @@
 
 .conversation-agent-rail-tooltip[data-closed] {
   animation: conversation-agent-rail-tooltip-exit var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-agent-rail__tick-line {
+    transition-duration: var(--ui-duration-instant);
+  }
+
+  .conversation-agent-rail-tooltip[data-expanded],
+  .conversation-agent-rail-tooltip[data-closed] {
+    animation: none;
+  }
 }
 
 @keyframes conversation-agent-rail-tooltip-enter {
@@ -1332,7 +1332,7 @@
   font-size: var(--ui-font-caption);
 }
 
-.conversation-artifact-inspector__toolbar .oc-search-field {
+.conversation-artifact-inspector__toolbar .search-field {
   flex: 1 1 auto;
 }
 
@@ -2527,6 +2527,9 @@
 
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
+  display: block;
+  width: 100%;
+  text-align: left;
 }
 
 .project-worktree-section {
@@ -2784,35 +2787,7 @@
   text-align: right;
 }
 
-/* ── Task Bar (flat strip hosting the active task status and cwd) ──
-   Flat/calm design: bottom-border strip, no shadow, per-theme
-   glassmorphism only in light mode. The gradient-card original was
-   always overridden by the workbench compact pass; this is the
-   single-source flat canonical. */
-.task-bar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-xs);
-  padding: 0 var(--ui-gap-sm);
-  margin: 0;
-  border: none;
-  border-bottom: var(--oc-border-width) solid var(--task-bar-border-color);
-  border-radius: 0;
-  background: var(--task-bar-bg);
-  backdrop-filter: var(--task-bar-backdrop-filter);
-  flex-shrink: 0;
-  box-shadow: none;
-  transition:
-    border-color var(--ui-duration-base),
-    background var(--ui-duration-base);
-}
-
-.task-bar:hover,
-.task-bar:focus-within {
-  border-color: var(--border-hover);
-}
-
-/* ── Task Status chip (inline status pill inside .task-bar) ── */
+/* Task status chip */
 .task-status {
   display: flex;
   align-items: center;
@@ -3056,12 +3031,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto var(--project-runtime-trailing-control-size);
   gap: var(--project-runtime-leading-gap);
-}
-
-.task-progress.project-runtime-goals-category .oc-button.task-progress__heading {
-  display: block;
-  width: 100%;
-  text-align: left;
 }
 
 .project-runtime-goals-category .task-progress__pills {

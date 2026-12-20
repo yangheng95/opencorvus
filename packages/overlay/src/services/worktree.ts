@@ -1,3 +1,4 @@
+import { localeTag, t } from "../utils/i18n"
 import {
   ProjectWorktreeDeleteReceipt,
   ProjectWorktreeList,
@@ -19,9 +20,9 @@ export class ProjectWorktreeBulkDeleteError extends Error {
   readonly failures: ProjectWorktreeDeleteFailure[]
 
   constructor(input: { deleted: number; failures: ProjectWorktreeDeleteFailure[] }) {
-    const failureDetails = input.failures.map((failure) => `${failure.directory}: ${failure.error}`).join("; ")
+    const failureDetails = input.failures.map((failure) => `${failure.directory}: ${failure.error}`).join("\n")
     super(
-      `Failed to delete ${input.failures.length} project worktree(s) after deleting ${input.deleted}. ${failureDetails}`,
+      t("worktree.batch_error", { deleted: input.deleted.toLocaleString(localeTag()), failed: input.failures.length.toLocaleString(localeTag()), details: failureDetails }),
     )
     this.name = "ProjectWorktreeBulkDeleteError"
     this.deleted = input.deleted

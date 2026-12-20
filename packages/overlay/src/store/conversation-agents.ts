@@ -1,7 +1,7 @@
 import { createStore } from "solid-js/store"
 import { batch, createMemo, createRoot } from "solid-js"
 import { cancelConversationDeltas, scheduleConversationDeltas } from "../services/conversation-deltas"
-import type { AgentActivityRecord, AgentActivityStatus } from "../utils/agent-activity"
+import { isAgentActivityTerminalStatus, type AgentActivityRecord, type AgentActivityStatus } from "../utils/agent-activity"
 import { normalizeAgentRole } from "../utils/message"
 import { cancelledTaskExecutionEndedAt, type BoardSource } from "./board"
 import {
@@ -13,6 +13,7 @@ import {
 import {
   compareTimelineOrderKeys,
   requireTimelineOrderKey,
+  timelineOrderKeyTime,
   requireTimelineOrderKeyDomain,
 } from "../utils/timeline-order"
 import { messagePartHasDisplayContent } from "../utils/message-part"
@@ -999,6 +1000,7 @@ function mergeHydratedRecordWithCurrentRecord(
   let merged: AgentActivityRecord = {
     ...hydrated,
     viewSource: current.viewSource,
+    lifecycleOrderKey: current.lifecycleOrderKey,
     parentSessionID: hydrated.parentSessionID || current.parentSessionID,
     memberName: hydrated.memberName || current.memberName,
     memberResponsibility: hydrated.memberResponsibility || current.memberResponsibility,
@@ -1073,6 +1075,29 @@ function mergeHydratedRecordsWithCurrentSource(
     merged.set(currentRecord.id, mergeHydratedRecordWithCurrentRecord(hydratedRecord, currentRecord))
   }
   return merged
+}
+
+export function pruneConversationAgentView(cursor: number, removed: ReadonlySet<string>): void {
+  const source = conversationAgentStore.taskID
+  const retained = conversationAgentStore.records
+    .filter(row => row.startedAt <= cursor && !removed.has(row.inputMessageID ?? row.id))
+    .map(row => {
+      const current = removed.has(row.targetMessageID ?? "") ? clearRecordTarget(row) : clearRecordRenderedProjection(row)
+      const activity = row.activity.filter(part =>
+        !removed.has(part.messageID) && timelineOrderKeyTime(part.orderKey, "rewind activity") <= cursor)
+      const observed = row.lastObservedAt <= cursor ? row.lastObservedAt : row.startedAt
+      return recordWithCurrentProjection({
+        ...current,
+        messageIDs: row.messageIDs?.filter(id => !removed.has(id)),
+        activity,
+        lastObservedAt: activity.reduce((time, part) => Math.max(time, timelineOrderKeyTime(part.orderKey, "rewind activity")), observed),
+        ...(row.completedAt && row.completedAt > cursor
+          ? { status: "unobserved" as const, completedAt: undefined, errorReason: undefined, lifecycleOrderKey: undefined }
+          : {}),
+      })
+    })
+  resetConversationAgentView()
+  setConversationAgentStore({ taskID: source, records: retained })
 }
 
 export function resetConversationAgentView(): void {
@@ -1686,7 +1711,7 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
   const sourceKey = String(sourceKeyInput || "").trim()
   if (!sourceKey) throw new Error("conversation agent live view requires a source key")
   const properties = liveEventProperties(event)
-  const sessionID = String(properties?.sessionID || "")
+  const sessionID = String(properties?.sessionID || event.session_id || "")
   if (!sessionID) throw new Error("conversation agent live view execution lifecycle missing sessionID")
   const inputMessageID = String(properties?.inputMessageID || "")
   if (!inputMessageID) throw new Error("conversation agent live view execution lifecycle missing inputMessageID")
@@ -1696,7 +1721,6 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
   if (!agentID) throw new Error(`conversation agent live session ${sessionID} missing agentID`)
   const stage = normalizeAgentRole(rawStage)
   const status = liveAgentStatusFromSessionStatus(properties?.status)
-  const pendingInputPreview = takePendingInputPreview(sourceKey, inputMessageID)
   const observedAt = liveEventObservedAt(event)
   const orderKey = requireTimelineOrderKeyDomain(
     event?.orderKey,
@@ -1706,6 +1730,21 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
   if (!(observedAt > 0)) {
     throw new Error("conversation agent live view execution lifecycle missing emitted time")
   }
+  // Read the occurrence order before consuming previews, todos or placeholders.
+  const records = conversationAgentStore.taskID === sourceKey ? conversationAgentStore.records : []
+  const occurrences = records.filter(row => row.sessionID === sessionID && row.inputMessageID)
+  const current = occurrences.find(row => row.inputMessageID === inputMessageID)
+  if (current?.lifecycleOrderKey) {
+    const order = compareTimelineOrderKeys(orderKey, current.lifecycleOrderKey)
+    if (order < 0 || (order === 0 && isAgentActivityTerminalStatus(current.status))) return
+  }
+  if (current && observedAt < current.lastObservedAt) return
+  if (occurrences.some(row =>
+    (row.lifecycleOrderKey && compareTimelineOrderKeys(orderKey, row.lifecycleOrderKey) < 0) ||
+    (row !== current && row.orderKey && compareTimelineOrderKeys(orderKey, row.orderKey) < 0) ||
+    (current?.orderKey && row.orderKey && compareTimelineOrderKeys(current.orderKey, row.orderKey) < 0)
+  )) return
+  const pendingInputPreview = takePendingInputPreview(sourceKey, inputMessageID)
   const existingRecords = recordsForExecutionOccurrence(sourceKey, sessionID)
   const index = existingRecords.findIndex((record) => record.id === inputMessageID)
   const terminal = status === "completed" || status === "error" || status === "skipped"
@@ -1722,6 +1761,7 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
       rawStage,
       viewSource: "live",
       status,
+      lifecycleOrderKey: orderKey,
       orderKey,
       startedAt: observedAt,
       lastObservedAt: observedAt,
@@ -1753,6 +1793,7 @@ export function applyLiveConversationAgentSessionStatus(sourceKeyInput: string, 
     rawStage,
     viewSource: "live",
     status,
+    lifecycleOrderKey: orderKey,
     orderKey:
       existing.orderKey && compareTimelineOrderKeys(existing.orderKey, orderKey, "conversation agent live session") <= 0
         ? existing.orderKey

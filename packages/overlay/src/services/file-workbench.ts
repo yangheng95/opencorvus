@@ -280,7 +280,10 @@ export function fileTabDraftText(tabID: string): string | undefined {
   return fileEditorOwners().get(tabID)?.getDraftText?.()
 }
 
-export async function saveAllDirtyFileTabs(): Promise<{ saved: number; failed: number }> {
+export type SaveBatchProgress = { total: number; saved: number; failed: number }
+
+export async function saveAllDirtyFileTabs(progress?: (state: SaveBatchProgress) => void): Promise<{ saved: number; failed: number }> {
+  const authority = captureApiAuthority()
   const owners = fileEditorOwners()
   const dirtyTabs = openFileTabs().filter((tab) => {
     const owner = owners.get(tab.id)
@@ -288,9 +291,15 @@ export async function saveAllDirtyFileTabs(): Promise<{ saved: number; failed: n
   })
   let saved = 0
   let failed = 0
+  const report = () => progress?.({ total: dirtyTabs.length, saved, failed })
+  report()
   for (const tab of dirtyTabs) {
-    const owner = fileEditorOwners().get(tab.id)
-    if (!owner?.save || !owner.isDirty()) continue
+    const owner = owners.get(tab.id)
+    if (!isApiAuthorityCurrent(authority) || fileEditorOwners().get(tab.id) !== owner || !owner?.save || !owner.isDirty()) {
+      failed++
+      report()
+      continue
+    }
     try {
       const ok = await owner.save()
       if (ok) saved += 1
@@ -298,6 +307,7 @@ export async function saveAllDirtyFileTabs(): Promise<{ saved: number; failed: n
     } catch {
       failed += 1
     }
+    report()
   }
   return { saved, failed }
 }

@@ -30,9 +30,9 @@ import {
 import { Panel } from "./ui/Panel"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { createVisibilityInterval } from "../utils/visibility-interval"
-import { writeDebugClipboard } from "../utils/debug-info"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 
 type TracePanelProps =
   | { sessionID: string; taskID?: never; directory: string; onClose?: () => void }
@@ -40,12 +40,9 @@ type TracePanelProps =
 
 function formatTime(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return "—"
-  const d = new Date(ts)
-  const hh = String(d.getHours()).padStart(2, "0")
-  const mm = String(d.getMinutes()).padStart(2, "0")
-  const ss = String(d.getSeconds()).padStart(2, "0")
-  const ms = String(d.getMilliseconds()).padStart(3, "0")
-  return `${hh}:${mm}:${ss}.${ms}`
+  return new Intl.DateTimeFormat(localeTag(), {
+    hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3,
+  }).format(ts)
 }
 
 function payloadJson(event: TraceEvent): string {
@@ -77,14 +74,14 @@ function eventHeadline(event: TraceEvent): string {
       const requestMessageID =
         typeof payload.requestMessageID === "string" ? payload.requestMessageID : t("trace.event.session")
       const toolCount = Array.isArray(payload.tools) ? payload.tools.length : 0
-      return `llm_request · ${agent || "?"} · request_message=${requestMessageID} · tools=${toolCount}`
+      return `llm_request · ${agent || "?"} · ${t("trace.request", { id: requestMessageID, count: toolCount.toLocaleString(localeTag()) })}`
     }
     case "agent_turn": {
       const errs = Array.isArray(payload.streamErrors) ? (payload.streamErrors as unknown[]).length : 0
       const finalMessageID = typeof payload.finalMessageID === "string" ? payload.finalMessageID : ""
       const tail = [
-        finalMessageID ? `final_message=${finalMessageID}` : "",
-        errs ? t("trace.event.stream_errors", { count: errs }) : "",
+        finalMessageID ? t("trace.final", { id: finalMessageID }) : "",
+        errs ? t("trace.event.stream_errors", { count: errs.toLocaleString(localeTag()) }) : "",
       ]
         .filter(Boolean)
         .join(" · ")
@@ -179,9 +176,7 @@ export function TracePanel(props: TracePanelProps) {
   // The full event array (post-fetch, in chronological order) goes onto the
   // clipboard so the operator can paste it into a log viewer / issue / LLM.
   // Includes traceDir + target metadata so the dump is self-describing.
-  const [copyState, setCopyState] = createSignal<"idle" | "ok" | "err">("idle")
-  let copyResetTimer: ReturnType<typeof setTimeout> | undefined
-  const copyTrace = async () => {
+  const traceText = () => {
     const result = data()
     const target =
       "sessionID" in props && props.sessionID
@@ -189,7 +184,7 @@ export function TracePanel(props: TracePanelProps) {
         : "taskID" in props && props.taskID
           ? { kind: "task" as const, id: props.taskID }
           : null
-    if (!target) return
+    if (!target) return ""
     const dump = {
       kind: target.kind,
       id: target.id,
@@ -200,18 +195,10 @@ export function TracePanel(props: TracePanelProps) {
       events: result?.events ?? [],
       copiedAt: Date.now(),
     }
-    try {
-      await writeDebugClipboard(JSON.stringify(dump, null, 2))
-      setCopyState("ok")
-    } catch {
-      setCopyState("err")
-    }
-    if (copyResetTimer) clearTimeout(copyResetTimer)
-    copyResetTimer = setTimeout(() => setCopyState("idle"), 1500)
+    return JSON.stringify(dump, null, 2)
   }
-  onCleanup(() => {
-    if (copyResetTimer) clearTimeout(copyResetTimer)
-  })
+  const traceCopy = createClipboardCopy({ text: traceText, label: () => t("trace.copy_json"), diagnosticID: "trace" })
+  const copyState = () => traceCopy.copied() ? "ok" : traceCopy.failure() ? "err" : "idle"
 
   // Auto-refresh: when a task / session is bound, poll every 4s so the panel
   // picks up new events without the operator having to hit ↻. Cleanup ensures
@@ -261,7 +248,7 @@ export function TracePanel(props: TracePanelProps) {
               size="icon"
               tone="neutral"
               data-ui="trace-copy"
-              onClick={copyTrace}
+              onClick={() => void traceCopy.copy()}
               disabled={!hasTarget() || (events().length === 0 && !data())}
               data-state={copyState()}
               aria-label={

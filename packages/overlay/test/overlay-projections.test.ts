@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { decodeNativeResult } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { appStore, setAppStore } from "../src/store/app"
 import {
@@ -176,7 +177,7 @@ test("a failed desktop update retry publishes a dated failure in the active lang
   const checks = [{ currentVersion: "1.2.3", available: false }, { available: true }]
   __setHostTransportForTest({
     capabilities: { nativeCommands: { "desktopUpdate.check": true } },
-    native: async () => checks.shift(),
+    native: async () => decodeNativeResult("desktopUpdate.check", checks.shift()),
   } as unknown as HostTransport)
   await checkDesktopUpdate()
   expect(desktopUpdateCheck()).toMatchObject({ status: "latest", checkedAt: expect.any(Number) })

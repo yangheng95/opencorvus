@@ -450,11 +450,6 @@ export function cardExpanded(id: string, defaultVal = true): boolean {
   return currentState()?.expandedCards[id] ?? defaultVal
 }
 
-/** Flip the card's operator-owned expanded state. */
-export function toggleCard(id: string, defaultVal = true): void {
-  setCardExpanded(id, !cardExpanded(id, defaultVal))
-}
-
 /** Directly set a card's expanded state (used by bulk operations). */
 export function setCardExpanded(id: string, value: boolean): void {
   const current = currentState()

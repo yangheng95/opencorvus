@@ -436,4 +436,3 @@ export async function panelMessage(
 // ── Re-export store accessors used by consumers ──
 
 export { setChatRequest, abortChatRequest, setChatAttachments }
-export { retireChatRequestProjection } from "../store/messages"

@@ -3,7 +3,7 @@ import {
   artifactReadLocatorKey,
   type ArtifactReadLocator as CanonicalArtifactReadLocator,
 } from "@opencorvus-ai/plugin/artifact-read-locator-key"
-import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "./api-state"
+import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api-state"
 import type { ArtifactReadLocator } from "./conversation-artifact"
 import type { IconName } from "../components/ui/Icon"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -187,12 +187,3 @@ export function removeRightDockArtifactTab(tabID: string): void {
 export function clearRightDockArtifacts(): void {
   setRightDockArtifacts([])
 }
-
-onAuthChange(() => {
-  setRightDockArtifacts((current) =>
-    current.filter((entry) => {
-      const authority = entry.kind === "task-resource" ? entry.scope.authority : entry.authority
-      return isApiAuthorityCurrent(authority)
-    }),
-  )
-})

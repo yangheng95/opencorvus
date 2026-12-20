@@ -2,7 +2,7 @@ import { batch, createSignal } from "solid-js"
 import type { FileEditorTarget } from "../services/file-workbench"
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../services/api-state"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { rightDockArtifactOwnedBy, type RightDockArtifactEntry } from "../services/right-dock-artifact"
+import { clearRightDockArtifacts, rightDockArtifactOwnedBy, type RightDockArtifactEntry } from "../services/right-dock-artifact"
 import { setRsiDockOpenState } from "./rsi-dock"
 
 export type RightDockPanel =
@@ -51,8 +51,8 @@ export interface RightDockClosedTabRecord {
 }
 
 const MAX_CLOSED_TAB_HISTORY = 20
-const MIN_SPLIT_RATIO = 0.25
-const MAX_SPLIT_RATIO = 0.75
+export const MIN_SPLIT_RATIO = 0.25
+export const MAX_SPLIT_RATIO = 0.75
 const DEFAULT_SPLIT_RATIO = 0.5
 
 function clampSplitRatio(ratio: number): number {
@@ -97,12 +97,6 @@ export function rightDockActiveTab(tabs = rightDockTabs()): RightDockTab | null 
   const activeID = rightDockActiveTabID()
   if (!activeID) return null
   return tabs.find((tab) => tab.id === activeID) ?? null
-}
-
-export function rightDockSplitTab(tabs = rightDockTabs()): RightDockTab | null {
-  const splitID = rightDockSplitTabID()
-  if (!splitID || splitID === rightDockActiveTabID()) return null
-  return tabs.find((tab) => tab.id === splitID) ?? null
 }
 
 export function isRightDockTabVisible(tabID: string): boolean {
@@ -315,7 +309,15 @@ export function popClosedRightDockTab(directory: string): RightDockClosedTabReco
   return latest
 }
 
-onAuthChange(clearClosedRightDockHistory)
+export function retireRightDockArtifacts(): void {
+  batch(() => {
+    clearClosedRightDockHistory()
+    removeRightDockTabs(tab => tab.panel === "artifact")
+    clearRightDockArtifacts()
+  })
+}
+
+onAuthChange(retireRightDockArtifacts)
 
 export function clearClosedRightDockHistory(): void {
   setRightDockClosedHistory([])

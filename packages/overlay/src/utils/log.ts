@@ -2,14 +2,16 @@
 // Integrates with store/app.ts appendLog for reactive log display,
 // and flushes entries to the server via services/api.ts.
 
-import { appStore, appendLog, type LogEntry, type LogLevel } from "../store/app"
-import { apiJson } from "../services/api"
+import { untrack } from "solid-js"
+import { appStore, setAppStore, appendLog, type LogEntry, type LogLevel } from "../store/app"
+import { apiJson, captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "../services/api"
 import { formatErrorDetails } from "./error-details"
 import { matchesSearchParts } from "../services/text-search"
 
 // ── Types ──
 
 export interface AppLogEntry {
+  readonly authority: ApiAuthority
   ts: string
   level: LogLevel
   service: string
@@ -32,9 +34,9 @@ const LOG_LEVEL_ORDER: Record<LogLevel, number> = {
 const entries: AppLogEntry[] = []
 const LOG_UPLOAD_BATCH_LIMIT = 50
 let filterLevel: LogLevel = "debug"
-let _flushQueue: AppLogEntry[] = []
+const _flushQueue: AppLogEntry[] = []
 let _flushTimer: ReturnType<typeof setTimeout> | null = null
-let _flushInFlight = 0
+let _flushInFlight: AbortController | null = null
 let _flushFailCount = 0
 let _flushFailureReported = false
 let _flushActivityRevision = 0
@@ -50,15 +52,15 @@ function recordFlushActivity(): void {
 }
 
 function flushPending(): boolean {
-  return _flushTimer !== null || _flushQueue.length > 0 || _flushInFlight > 0
+  return _flushTimer !== null || _flushQueue.length > 0 || _flushInFlight !== null
 }
 
 function flushSnapshot(): string {
-  return `timer=${_flushTimer !== null} queue=${_flushQueue.length} inFlight=${_flushInFlight} failures=${_flushFailCount}`
+  return `timer=${_flushTimer !== null} queue=${_flushQueue.length} inFlight=${Number(!!_flushInFlight)} failures=${_flushFailCount}`
 }
 
 function add(level: LogLevel, service: string, message: string, extra: unknown): AppLogEntry {
-  const entry: AppLogEntry = { ts: now(), level, service, message, extra }
+  const entry: AppLogEntry = { authority: untrack(captureApiAuthority), ts: now(), level, service, message, extra }
   entries.push(entry)
   if (entries.length > MAX_ENTRIES) {
     entries.splice(0, entries.length - MAX_ENTRIES)
@@ -68,13 +70,17 @@ function add(level: LogLevel, service: string, message: string, extra: unknown):
 
 function scheduleFlush(): void {
   if (!_flushTimer) {
-    _flushTimer = setTimeout(flush, 500)
+    const timer = setTimeout(() => {
+      if (_flushTimer === timer) flush()
+    }, 500)
+    _flushTimer = timer
     recordFlushActivity()
   }
 }
 
 function appendStoreEntry(entry: AppLogEntry): void {
   const storeEntry: LogEntry = {
+    authority: entry.authority,
     ts: entry.ts,
     level: entry.level,
     service: entry.service,
@@ -107,8 +113,8 @@ function flush(): void {
     recordFlushActivity()
     return
   }
-  if (_flushInFlight > 0) return
-  const batch = _flushQueue.splice(0, LOG_UPLOAD_BATCH_LIMIT)
+  if (_flushInFlight !== null) return
+  const batch = _flushQueue.splice(0, LOG_UPLOAD_BATCH_LIMIT).filter(entry => isApiAuthorityCurrent(entry.authority))
   if (batch.length === 0) return
   recordFlushActivity()
   const payload = batch.map((entry) => {
@@ -117,33 +123,57 @@ function flush(): void {
     const msg = entry.extra && !extraObj ? `${entry.message} ${entry.extra}` : entry.message
     return { service: `overlay:${entry.service}`, level: entry.level, message: msg, extra: extraObj }
   })
-  _flushInFlight = 1
+  const authority = batch[0]!.authority
+  const controller = new AbortController()
+  _flushInFlight = controller
+  const owns = () => _flushInFlight === controller && isApiAuthorityCurrent(authority)
   recordFlushActivity()
   void apiJson("log", {
+    authority,
+    signal: controller.signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ entries: payload }),
   })
     .then(() => {
+      if (!owns()) return
       _flushFailCount = 0
       recordFlushActivity()
     })
     .catch((error) => {
+      if (!owns()) return
       _flushFailCount++
       if (_flushFailCount <= MAX_FLUSH_FAILURES) _flushQueue.unshift(...batch)
       reportFlushFailure(batch[0]!, error)
       recordFlushActivity()
     })
     .finally(() => {
-      _flushInFlight = 0
+      if (!owns()) return
+      _flushInFlight = null
       if (_flushFailCount === 0 && _flushQueue.length === 0) _flushFailureReported = false
       if (_flushQueue.length > 0) scheduleFlush()
       recordFlushActivity()
     })
 }
 
+export function retireClientLogs(): void {
+  if (_flushTimer !== null) clearTimeout(_flushTimer)
+  _flushTimer = null
+  const controller = _flushInFlight
+  _flushInFlight = null
+  controller?.abort()
+  _flushQueue.length = 0
+  _flushFailCount = 0
+  _flushFailureReported = false
+  entries.length = 0
+  setAppStore("logEntries", [])
+  recordFlushActivity()
+}
+
+onAuthChange(retireClientLogs)
+
 function persist(entry: AppLogEntry): void {
-  if (!appStore.connected) return
+  if (!appStore.connected || !isApiAuthorityCurrent(entry.authority)) return
   _flushQueue.push(entry)
   recordFlushActivity()
   scheduleFlush()

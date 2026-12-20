@@ -345,7 +345,6 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
       }
       if (!res.ok) throw new ApiError(res.status, boardPath, res.body, res.headers, method)
       const etag = res.headers["etag"] || res.headers["ETag"]
-      if (etag) setBoardEtag(etag)
       const data = res.body
       const lastSequence = Number(data?.lastSequence || 0)
       // Monotonic guard: discard stale responses whose sequence is lower
@@ -360,14 +359,7 @@ export async function loadBoard(options: LoadBoardOptions = {}): Promise<void> {
         clearBoardRetry()
         return
       }
-      assertBoardInvariants(data)
-      const snapshotVersion = requireBoardSnapshotVersion(data)
-      let boardChanged = false
-      batch(() => {
-        boardChanged = applyBoardDelta(data)
-        setSnapshotVersion(snapshotVersion)
-      })
-      if (boardChanged) notifyBoardProjection()
+      setBoardData(data, { etag })
       clearBoardRetry()
       // Agent cards are derived reactively from boardStore — no manual rebuild needed.
     } catch (e) {
@@ -579,12 +571,13 @@ export function validateBoardData(data: any): string {
   return requireBoardSnapshotVersion(data)
 }
 
-export function setBoardData(data: any, options: { notifyProjection?: boolean } = {}): void {
+export function setBoardData(data: any, options: { notifyProjection?: boolean; etag?: string } = {}): void {
   const snapshotVersion = validateBoardData(data)
   let boardChanged = false
   batch(() => {
     boardChanged = applyBoardDelta(data)
     setSnapshotVersion(snapshotVersion)
+    setBoardEtag(options.etag ?? "")
   })
   if (boardChanged && options.notifyProjection !== false) notifyBoardProjection()
 }

@@ -1,3 +1,5 @@
+import { activeTaskID, boardStore } from "../store/board"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api-state"
 import { createSignal } from "solid-js"
 
 import type { CardNode } from "../store/card-tree"
@@ -9,7 +11,7 @@ import { copyText } from "../services/clipboard"
 
 export interface UseCardHeadActionsInput {
   node: () => CardNode
-  onRewind?: (cursorTime: number, anchorID: string, opts: { resetWorktree: boolean }) => Promise<void>
+  onRewind?: (cursorTime: number, anchorID: string) => Promise<void>
   onAgentCancel?: (sessionID: string) => Promise<void>
   agentSessionID?: () => string | undefined
 }
@@ -23,7 +25,6 @@ export interface UseCardHeadActionsOutput {
   caps: {
     canCopy: () => boolean
     canRewind: () => boolean
-    rewindDisabled: () => boolean
     canCancel: () => boolean
   }
   onCopy: (e?: Event) => void
@@ -33,8 +34,6 @@ export interface UseCardHeadActionsOutput {
     copy: () => string
     copied: () => string
     rewind: () => string
-    rewindStep: () => string
-    rewindDisabled: () => string
     cancel: () => string
   }
 }
@@ -78,9 +77,8 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
   const canCopy = () => !!collectCardText(input.node())
   const canRewind = () => {
     const node = input.node()
-    return !!input.onRewind && isStageCard(node) && typeof node.time === "number" && node.time > 0
+    return !!activeTaskID() && !!input.onRewind && isStageCard(node) && typeof node.time === "number" && node.time > 0
   }
-  const rewindDisabled = () => canRewind()
   const canCancel = () => input.node().status === "running" && !!input.onAgentCancel && !!input.agentSessionID?.()
 
   const onCopy = (event?: Event) => {
@@ -97,29 +95,23 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
 
   const onRewind = (event?: Event) => {
     event?.stopPropagation()
-    if (rewindDisabled()) return
     if (!input.onRewind || !canRewind() || rewinding()) return
     runCardHeadAction("rewind", input.node().id, async () => {
+      const authority = captureApiAuthority()
+      const epoch = boardStore.selectEpoch
+      const taskID = activeTaskID()
+      const { time, id } = input.node()
       const choice = await showAppDialog({
         title: t("card.rewind_confirm.title"),
         message: t("card.rewind_confirm.message"),
-        select: true,
-        selectValue: "view",
-        selectOptions: [
-          { value: "view", label: t("card.rewind_confirm.audit_only") },
-          { value: "worktree", label: t("card.rewind_confirm.with_worktree") },
-        ],
         okLabel: t("card.rewind_confirm.apply"),
         cancel: true,
         cancelLabel: t("common.cancel"),
       })
-      if (!choice.confirmed || !choice.value) return
+      if (!choice.confirmed || !isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch || taskID !== activeTaskID()) return
       setRewinding(true)
       try {
-        const node = input.node()
-        await input.onRewind!(node.time, node.id, {
-          resetWorktree: choice.value === "worktree",
-        })
+        await input.onRewind!(time, id)
       } catch (error) {
         reportError({
           id: `card-rewind:${input.node().id}`,
@@ -156,7 +148,6 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
     caps: {
       canCopy,
       canRewind,
-      rewindDisabled,
       canCancel,
     },
     onCopy,
@@ -166,8 +157,6 @@ export function useCardHeadActions(input: UseCardHeadActionsInput): UseCardHeadA
       copy: () => t("common.copy"),
       copied: () => t("common.copied"),
       rewind: () => t("card.rewind"),
-      rewindStep: () => t("card.rewind_step"),
-      rewindDisabled: () => t("card.rewind_disabled"),
       cancel: () => t("card.agent_cancel"),
     },
   }

@@ -2673,6 +2673,7 @@ body[data-resizing="true"] .pane-resizer::after {
 }
 
 .right-dock-split-resizer {
+  --right-dock-split-axis: y;
   grid-area: resizer;
   position: relative;
   background: var(--border);
@@ -2804,6 +2805,7 @@ body[data-resizing="true"] .pane-resizer::after {
   }
 
   .right-dock-split-resizer {
+    --right-dock-split-axis: x;
     cursor: col-resize;
   }
 }

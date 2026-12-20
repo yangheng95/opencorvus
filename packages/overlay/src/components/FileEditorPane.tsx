@@ -85,7 +85,6 @@ import {
   formatFileLineReference,
   sendContextToChat,
 } from "../services/right-dock-chat-bridge"
-import { copyText } from "../services/clipboard"
 import {
   activeDocumentSymbolAtLine,
   extractDocumentSymbols,
@@ -1714,11 +1713,6 @@ export function FileEditorPane(props: {
   const [sourceTarget, setSourceTarget] = createSignal<string>()
   const hasSourceSelection = () => !inPreview() && textContent() && (selectionInfo()?.selectedChars ?? 0) > 0
   const hasTextSelection = createMemo(() => !!selection.snapshot() || hasSourceSelection())
-  const [refCopied, setRefCopied] = createSignal(false)
-  let refCopiedTimer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => {
-    if (refCopiedTimer !== undefined) clearTimeout(refCopiedTimer)
-  })
   const currentLineRefBadge = createMemo(() => {
     const info = selectionInfo()
     if (!info) return "L1"
@@ -1736,21 +1730,11 @@ export function FileEditorPane(props: {
       endLine: info && info.selectedChars > 0 ? info.endLine : undefined,
     })
   })
-  async function copyLineReference(): Promise<void> {
-    const refText = currentLineReference()
-    if (!refText) return
-    try {
-      await copyText(refText)
-      setRefCopied(true)
-      if (refCopiedTimer !== undefined) clearTimeout(refCopiedTimer)
-      refCopiedTimer = setTimeout(() => {
-        setRefCopied(false)
-        refCopiedTimer = undefined
-      }, 1800)
-    } catch {
-      /* clipboard rejected */
-    }
-  }
+  const lineCopy = createClipboardCopy({
+    text: currentLineReference,
+    label: () => t("file_editor.copy_ref_hint", { ref: currentLineReference() }),
+    diagnosticID: "file-line-reference",
+  })
   async function revertDraft(opener: HTMLButtonElement): Promise<void> {
     if (!commitCell()) return
     const base = savedBaseline()
@@ -2163,16 +2147,16 @@ export function FileEditorPane(props: {
                     type="button"
                     class="file-editor-copy-ref"
                     data-ui="file-editor-copy-ref"
-                    data-copied={refCopied() ? "true" : undefined}
-                    title={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
+                    data-copied={lineCopy.copied() ? "true" : undefined}
+                    title={t(lineCopy.copied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
                       ref: currentLineReference(),
                     })}
-                    aria-label={t(refCopied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
+                    aria-label={t(lineCopy.copied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
                       ref: currentLineReference(),
                     })}
-                    onClick={() => void copyLineReference()}
+                    onClick={() => void lineCopy.copy()}
                   >
-                    <Icon name={refCopied() ? "check" : "copy"} size="compact" />
+                    <Icon name={lineCopy.copied() ? "check" : "copy"} size="compact" />
                     <span>{currentLineRefBadge()}</span>
                   </button>
                 </Show>
@@ -2190,7 +2174,7 @@ export function FileEditorPane(props: {
             {isBusy() || fileEditorReserved() ? t("file_editor.navigation_busy") : t("file_editor.navigation_ready_retry")}
           </Feedback>
         </Show>
-        <Show when={pathClipboard.failure()}>
+        <Show when={pathClipboard.failure() ?? lineCopy.failure()}>
           {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
         </Show>
         <Show when={textContent() && outlineOpen()}>

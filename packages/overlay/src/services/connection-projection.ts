@@ -7,7 +7,7 @@ import {
   rootTaskSessionID,
 } from "../store/board"
 import { retireMetaProjection } from "./meta"
-import { retireConversationSessionProjection } from "./conversation-session"
+import { retireConversationSessionProjection } from "../store/conversation-session"
 import { retireMissionBoardProjection } from "./mission-board"
 import { retireWorkLedgerProjection } from "./work-ledger"
 import { retireConversationSource } from "./conversation"
@@ -15,7 +15,10 @@ import { retireMcpAppEventStreams } from "./interactive-artifact"
 import { retireSelectedTaskRecovery } from "./selected-task-recovery"
 import { retireEventProjection } from "./events"
 import { stopSSE, stopWorkLedgerSSE, startSSE, startWorkLedgerSSE } from "./sse"
-import { retireChatRequestProjection } from "./chat"
+import { retireChatRequestProjection } from "../store/messages"
+import { retireOperatorSteers } from "../store/operator-steer"
+import { retireRightDockArtifacts } from "../store/right-dock"
+import { retireClientLogs } from "../utils/log"
 import { retireGlobalComposerReferences } from "./global-composer-references"
 import { retireExpertSquadProjection } from "./expert-squad"
 import { captureApiAuthority, isApiAuthorityCurrent } from "./api"
@@ -26,6 +29,9 @@ import { projectComposerModelFromSession, restoreDraftComposerModel } from "./co
 
 /** Retire existing owners before publishing changed transport credentials. */
 export function retireConnectionProjections(clear: boolean): void {
+  retireClientLogs()
+  retireRightDockArtifacts()
+  retireOperatorSteers()
   retireChatRequestProjection()
   retireGlobalComposerReferences()
   retireExpertSquadProjection()
@@ -38,7 +44,7 @@ export function retireConnectionProjections(clear: boolean): void {
   retireMetaProjection(clear)
   retireConversationSessionProjection(clear)
   retireMissionBoardProjection(clear)
-  retireConversationSource(clear)
+  retireConversationSource()
   retireMcpAppEventStreams()
   if (clear) retireWorkLedgerProjection()
 }

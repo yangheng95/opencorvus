@@ -1,3 +1,6 @@
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api-state"
+import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "../store/right-dock"
+import type { SaveBatchProgress } from "../services/file-workbench"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
 import { Icon, type IconName } from "./ui/Icon"
@@ -202,7 +205,7 @@ export interface RightDockProps {
   onSwapSplit?: () => void
   onSplitRatioChange?: (ratio: number) => void
   dirtyFileCount?: Accessor<number>
-  onSaveAllDirty?: () => Promise<void> | void
+  onSaveAllDirty?: typeof import("../services/file-workbench").saveAllDirtyFileTabs
   onSelect: (tabID: string) => void
   onOpen: (panel: RightDockPanel) => void
   onNewBrowserTab: (tabID: string) => void
@@ -274,6 +277,37 @@ export function RightDock(props: RightDockProps): JSX.Element {
     return props.tabs().find((item) => item.id === splitID) ?? null
   })
 
+  const [saving, setSaving] = createSignal(false)
+  const [progress, setProgress] = createSignal<SaveBatchProgress>()
+  createEffect(() => {
+    captureApiAuthority()
+    setProgress(undefined)
+    setSaving(false)
+  })
+  async function saveAll() {
+    if (saving() || !props.onSaveAllDirty) return
+    const authority = captureApiAuthority()
+    const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    setSaving(true)
+    try {
+      await props.onSaveAllDirty(state => {
+        if (owns()) setProgress(state)
+      })
+    } finally {
+      if (owns()) setSaving(false)
+    }
+  }
+
+  // The container query is the single source for the grid and separator axis.
+  const [sideBySide, setSideBySide] = createSignal(false)
+  const observeSeparator = (element: HTMLDivElement) => {
+    const measure = () => setSideBySide(getComputedStyle(element).getPropertyValue("--right-dock-split-axis").trim() === "x")
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    measure()
+    onCleanup(() => observer.disconnect())
+  }
+
   let finishSplitDrag: (() => void) | undefined
   onCleanup(() => finishSplitDrag?.())
 
@@ -287,8 +321,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
     const updateFromPointer = (clientX: number, clientY: number) => {
       const rect = bodyEl.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return
-      const horizontal = rect.width >= 720
-      const raw = horizontal
+      const raw = sideBySide()
         ? (clientX - rect.left) / rect.width
         : (clientY - rect.top) / rect.height
       props.onSplitRatioChange?.(raw)
@@ -1134,19 +1167,19 @@ export function RightDock(props: RightDockProps): JSX.Element {
               ref={moreBtnEl}
               title={
                 hiddenTabs().length > 0
-                  ? t("right_dock.more_count", { count: hiddenTabs().length })
-                  : t("right_dock.tab_switcher.title", { count: props.tabs().length })
+                  ? t("right_dock.more_count", { count: (hiddenTabs().length).toLocaleString(localeTag()) })
+                  : t("right_dock.tab_switcher.title", { count: (props.tabs().length).toLocaleString(localeTag()) })
               }
               aria-label={
                 hiddenTabs().length > 0
-                  ? t("right_dock.more_count", { count: hiddenTabs().length })
-                  : t("right_dock.tab_switcher.title", { count: props.tabs().length })
+                  ? t("right_dock.more_count", { count: (hiddenTabs().length).toLocaleString(localeTag()) })
+                  : t("right_dock.tab_switcher.title", { count: (props.tabs().length).toLocaleString(localeTag()) })
               }
             >
               <Icon name="more-horizontal" size="medium" />
               <Show when={hiddenTabs().length > 0}>
                 <span class="right-dock-more__count" aria-hidden="true">
-                  {hiddenTabs().length}
+                  {hiddenTabs().length.toLocaleString(localeTag())}
                 </span>
               </Show>
             </DropdownMenu.Trigger>
@@ -1194,7 +1227,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                   />
                 </div>
                 <div class="right-dock-menu-heading">
-                  {t("right_dock.tab_switcher.title", { count: filteredSwitcherTabs().length })}
+                  {t("right_dock.tab_switcher.title", { count: (filteredSwitcherTabs().length).toLocaleString(localeTag()) })}
                 </div>
                 <div class="right-dock-overflow-list">
                   <Show
@@ -1274,7 +1307,7 @@ export function RightDock(props: RightDockProps): JSX.Element {
                       >
                         <Icon name="check" size="compact" />
                         <span class="right-dock-overflow-item__label">
-                          {t("right_dock.tab.close_saved_count", { count: props.savedClosableCount?.() ?? 0 })}
+                          {t("right_dock.tab.close_saved_count", { count: (props.savedClosableCount?.() ?? 0).toLocaleString(localeTag()) })}
                         </span>
                       </DropdownMenu.Item>
                     </>
@@ -1395,14 +1428,25 @@ export function RightDock(props: RightDockProps): JSX.Element {
             tone="accent"
             class="right-dock-save-all"
             data-ui="right-dock-save-all"
-            title={t("file_editor.save_all_hint", { count: props.dirtyFileCount?.() ?? 0 })}
-            onClick={() => void props.onSaveAllDirty?.()}
+            title={t("file_editor.save_all_hint", { count: (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag()) })}
+            disabled={saving()}
+            onClick={() => void saveAll()}
           >
             <Icon name="check" size="compact" />
-            <span>{t("file_editor.save_all", { count: props.dirtyFileCount?.() ?? 0 })}</span>
+            <span>{t("file_editor.save_all", { count: (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag()) })}</span>
           </Button>
         </Show>
 
+        <Show when={progress()}>
+          {(value) => <span role="status" class="right-dock-save-all">
+            {t(saving() ? "file_editor.batch_progress" : "file_editor.batch_result", {
+              done: (value().saved + value().failed).toLocaleString(localeTag()),
+              total: value().total.toLocaleString(localeTag()),
+              saved: value().saved.toLocaleString(localeTag()),
+              failed: value().failed.toLocaleString(localeTag()),
+            })}
+          </span>}
+        </Show>
         <Show when={props.onToggleSplit && props.tabs().length > 0}>
           <Button
             type="button"
@@ -1559,7 +1603,12 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 class="right-dock-split-resizer"
                 data-ui="right-dock-split-resizer"
                 data-active={splitDragging() ? "true" : undefined}
+                ref={observeSeparator}
                 role="separator"
+                aria-orientation={sideBySide() ? "vertical" : "horizontal"}
+                aria-valuenow={Math.round((props.splitRatio?.() ?? 0.5) * 100)}
+                aria-valuemin={MIN_SPLIT_RATIO * 100}
+                aria-valuemax={MAX_SPLIT_RATIO * 100}
                 tabIndex={0}
                 title={t("right_dock.split.resizer_hint")}
                 aria-label={t("right_dock.split.resizer_hint")}
@@ -1567,10 +1616,10 @@ export function RightDock(props: RightDockProps): JSX.Element {
                 onDblClick={() => props.onSplitRatioChange?.(0.5)}
                 onKeyDown={(event) => {
                   const current = props.splitRatio?.() ?? 0.5
-                  if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+                  if (event.key === (sideBySide() ? "ArrowLeft" : "ArrowUp")) {
                     event.preventDefault()
                     props.onSplitRatioChange?.(current - 0.05)
-                  } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+                  } else if (event.key === (sideBySide() ? "ArrowRight" : "ArrowDown")) {
                     event.preventDefault()
                     props.onSplitRatioChange?.(current + 0.05)
                   } else if (event.key === "Home" || event.key === "Enter") {

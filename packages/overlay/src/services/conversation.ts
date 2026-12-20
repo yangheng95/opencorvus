@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 import { batch, createSignal } from "solid-js"
 import {
   apiJson,
@@ -85,7 +86,7 @@ const [historyState, setHistoryState] = createSignal<HistoryState>({
   limit: CONVERSATION_HISTORY_PAGE_LIMIT,
 })
 let historyLoading = false
-const sourceDirectoryByKey = new Map<string, string>()
+let sourceDirectory: { key: string; directory: string; authority: ApiAuthority } | undefined
 
 export function selectedConversationHasVisibleItems(): boolean {
   publishedCardTreeVersion()
@@ -104,7 +105,7 @@ function logConversationAsyncError(
     ...extra,
     error: formatErrorDetails(error),
     diagnosticID: `conversation:${context}:${extra.taskID || extra.sessionID || "global"}`,
-    diagnosticTitle: "Conversation update failed",
+    diagnosticTitle: t("stream.update"),
     diagnosticMessage: context,
     diagnosticDetails: formatErrorDetails(error),
   })
@@ -113,15 +114,27 @@ function logConversationAsyncError(
 export function cancelConversationReplay(): void {
   captureMainReadingPosition()
   replayEpoch += 1
-  historyEpoch += 1
   tailMergeEpoch += 1
   replayAbort?.abort(new DOMException("Conversation replay superseded", "AbortError"))
-  historyAbort?.abort(new DOMException("Conversation history superseded", "AbortError"))
   tailMergeAbort?.abort(new DOMException("Conversation tail merge superseded", "AbortError"))
   replayAbort = null
-  historyAbort = null
   tailMergeAbort = null
+}
+
+export function cancelConversationHistoryPage(): void {
+  historyEpoch += 1
+  historyAbort?.abort(new DOMException("Conversation history superseded", "AbortError"))
+  historyAbort = null
   historyLoading = false
+}
+
+let artifactGeneration = 0
+
+export function retireConversationSource(): void {
+  cancelConversationReplay()
+  cancelConversationHistoryPage()
+  artifactGeneration++
+  sourceDirectory = undefined
   historySource = null
   historyAuthority = null
   setHistoryState({
@@ -131,12 +144,6 @@ export function cancelConversationReplay(): void {
     hasMore: false,
     limit: CONVERSATION_HISTORY_PAGE_LIMIT,
   })
-}
-
-/** Retire the existing source-directory cache only on an admitted namespace departure. */
-export function retireConversationSource(clear = true): void {
-  cancelConversationReplay()
-  if (clear) sourceDirectoryByKey.clear()
 }
 
 export function resetConversationProjection(options: { scrollIntent?: "preserve" | "bottom"; cause?: string }): void {
@@ -241,10 +248,12 @@ export async function refreshConversationTurnArtifacts(): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const source = boardStore.selectedSource
-  const directory = String(source?.directory || (boardStore.board as any)?.directory || "").trim()
+  const directory = String(source?.directory || (source && optionalConversationSourceDirectory(source)) || boardStore.board?.task?.directory || "").trim()
   if (!source || !directory) return
   if (source.kind === "session" && source.sessionKind !== "mission") return
+  const generation = ++artifactGeneration
   const summaries = await readConversationTurnArtifacts(source, directory, authority)
+  if (generation !== artifactGeneration) return
   if (!isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch || !activeSourceMatches(source)) return
   batch(() => applyConversationTurnArtifacts(summaries))
 }
@@ -360,12 +369,13 @@ function requireDirectory(directory: string | undefined, label: string): string 
 
 export function registerConversationSourceDirectory(source: BoardSource, directory: string): string {
   const trimmed = requireDirectory(directory, "conversation source")
-  sourceDirectoryByKey.set(sourceKey(source), trimmed)
+  sourceDirectory = { key: sourceKey(source), directory: trimmed, authority: captureApiAuthority() }
   return trimmed
 }
 
 export function optionalConversationSourceDirectory(source: BoardSource): string | undefined {
-  return sourceDirectoryByKey.get(sourceKey(source))
+  return sourceDirectory?.key === sourceKey(source) && isApiAuthorityCurrent(sourceDirectory.authority)
+    ? sourceDirectory.directory : undefined
 }
 
 export function conversationSourceDirectory(source: BoardSource): string {
@@ -403,10 +413,7 @@ export function mergeSessionConnectionSnapshot(
     requireArray(snapshot.pendingPermissions, "session.connected conversationSnapshot.pendingPermissions"),
     conversationSourceDirectory(source),
   )
-  historyEpoch += 1
-  historyAbort?.abort(new DOMException("Session connection snapshot superseded older history", "AbortError"))
-  historyAbort = null
-  historyLoading = false
+  cancelConversationHistoryPage()
   batch(() => {
     const board = boardStore.board
     if (
@@ -425,11 +432,12 @@ export function mergeSessionConnectionSnapshot(
     }
   })
   historySource = source
+  historyAuthority = captureApiAuthority()
   setHistoryState(history)
   publishSubagentConversationUpdate({ kind: "snapshot", transcript, source })
   if (source.sessionKind === "mission") {
     void refreshConversationTurnArtifacts().catch((error) => {
-      logConversationAsyncError("session snapshot turn artifacts refresh failed", error, { sessionID: source.id })
+      logConversationAsyncError(t("stream.artifacts"), error, { sessionID: source.id })
     })
   }
 }
@@ -546,21 +554,22 @@ async function continueConversationReplay(
   taskID: string,
   directory: string,
   initialReplay: EventReplay,
-  epoch: number,
+  assertActive: () => void,
   signal: AbortSignal,
   authority: ApiAuthority,
 ): Promise<EventReplay> {
   let replay = initialReplay
   while (!replay.complete) {
-    assertActiveReplay({ kind: "task", id: taskID }, epoch, signal, authority)
+    assertActive()
     await waitForReplayTurn(signal)
     const sinceQuery =
       replay.sinceTimestamp === null ? "" : `&since=${encodeURIComponent(String(replay.sinceTimestamp))}`
+    assertActive()
     const page = await apiJson(
       `task/${encodeURIComponent(taskID)}/conversation/events?directory=${encodeURIComponent(directory)}&after=${encodeURIComponent(String(replay.cursor))}&until=${encodeURIComponent(String(replay.latestSequence))}&limit=${encodeURIComponent(String(replay.limit))}${sinceQuery}`,
       { signal, authority },
     )
-    assertActiveReplay({ kind: "task", id: taskID }, epoch, signal, authority)
+    assertActive()
     const events = requireArray(page?.events, "events")
     const nextReplay = parseEventReplay(page?.eventReplay)
     if (!nextReplay.complete && nextReplay.cursor <= replay.cursor) {
@@ -570,7 +579,7 @@ async function continueConversationReplay(
       events,
       taskID,
       cause: "conversation-protocol-replay",
-      assertActive: () => assertActiveReplay({ kind: "task", id: taskID }, epoch, signal, authority),
+      assertActive,
     })
     replay = nextReplay
   }
@@ -618,7 +627,7 @@ export async function hydrateConversation(
 ): Promise<number> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  cancelConversationReplay()
+  retireConversationSource()
   const controller = linkedReplayController(options.signal)
   replayAbort = controller
   const epoch = replayEpoch
@@ -666,6 +675,7 @@ export async function hydrateConversation(
     const directory = registerConversationSourceDirectory(source, responseDirectory)
 
     const hydrateCause = options.resetCause ?? "conversation-hydrate"
+    cancelConversationHistoryPage()
     batch(() => {
       try {
         deferConversationTreeProjection(() => {
@@ -693,6 +703,7 @@ export async function hydrateConversation(
             assertActive: () => assertActiveReplay(source, epoch, signal, authority),
           })
         })
+        artifactGeneration++
         applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === replayEpoch)
@@ -715,11 +726,11 @@ export async function hydrateConversation(
 
     if (source.kind === "task" && history.hasMore && !replay.complete) {
       backgroundReplay = true
-      void continueConversationReplay(source.id, directory, replay, epoch, signal, authority)
+      void continueConversationReplay(source.id, directory, replay, () => assertActiveReplay(source, epoch, signal, authority), signal, authority)
         .catch((error) => {
           if (!isApiAuthorityCurrent(authority)) return
           if (error instanceof DOMException && error.name === "AbortError") return
-          logConversationAsyncError("background protocol replay failed", error, {
+          logConversationAsyncError(t("stream.replay"), error, {
             taskID: source.id,
             source: "background-replay",
           })
@@ -731,7 +742,7 @@ export async function hydrateConversation(
     }
     const finalReplay =
       source.kind === "task"
-        ? await continueConversationReplay(source.id, directory, replay, epoch, signal, authority)
+        ? await continueConversationReplay(source.id, directory, replay, () => assertActiveReplay(source, epoch, signal, authority), signal, authority)
         : replay
     return Math.max(lastSequence, finalReplay.latestSequence)
   } finally {
@@ -753,7 +764,8 @@ export async function mergeLatestConversationTail(
   const selectedTaskID = String(taskID || "")
   if (!selectedTaskID) throw new Error("conversation tail merge requires a taskID")
   const directory = options.directory?.trim() || conversationSourceDirectory({ kind: "task", id: selectedTaskID })
-  tailMergeAbort?.abort(new DOMException("Conversation tail merge superseded", "AbortError"))
+  cancelConversationReplay()
+  cancelConversationHistoryPage()
   const controller = linkedReplayController(options.signal)
   tailMergeAbort = controller
   const epoch = ++tailMergeEpoch
@@ -775,8 +787,9 @@ export async function mergeLatestConversationTail(
     const agentView = requireObject(data?.agentView, "agentView") as unknown as ConversationAgentView
     const turnArtifacts = parseConversationTurnArtifacts(data?.turnArtifacts)
     const history = parseHistoryState(data?.history)
+    const replay = parseEventReplay(data?.eventReplay)
     const rewindCursor = parseRewindCursor((board as any).rewindCursor)
-    requireNonnegativeInteger(data?.lastSequence, "lastSequence")
+    const lastSequence = requireNonnegativeInteger(data?.lastSequence, "lastSequence")
     const preparedConversation = prepareConversationView(view, transcript)
     validateConversationBoardInteractions(board)
     validateBoardData(board)
@@ -784,6 +797,7 @@ export async function mergeLatestConversationTail(
       rootSessionID: hydratedConversationRootSessionID({ kind: "task", id: selectedTaskID }, board),
     })
 
+    cancelConversationHistoryPage()
     batch(() => {
       try {
         deferConversationTreeProjection(() => {
@@ -803,6 +817,7 @@ export async function mergeLatestConversationTail(
             assertActive: () => assertActiveTailMerge(selectedTaskID, epoch, signal, authority),
           })
         })
+        artifactGeneration++
         applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === tailMergeEpoch)
@@ -811,6 +826,7 @@ export async function mergeLatestConversationTail(
       }
     })
     historySource = { kind: "task", id: selectedTaskID }
+    registerConversationSourceDirectory(historySource, directory)
     historyAuthority = authority
     setHistoryState(history)
     recordHydratedSelectedTaskActivity({
@@ -820,6 +836,11 @@ export async function mergeLatestConversationTail(
       taskID: selectedTaskID,
     })
     publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID } })
+    const assertActive = () => assertActiveTailMerge(selectedTaskID, epoch, signal, authority)
+    const finalReplay = await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority)
+    assertActive()
+    // Advance the stream only once the entire bounded snapshot has committed.
+    setTaskSequence(Math.max(boardStore.taskSequence, lastSequence, finalReplay.latestSequence))
   } finally {
     if (tailMergeAbort === controller) tailMergeAbort = null
   }
@@ -865,8 +886,9 @@ export async function loadOlderConversationHistory(
   assertApiAuthorityCurrent(authority)
   if (!source) return Promise.resolve(false)
   const ownedSource = { ...source } as BoardSource
-  const scope = `${sourceKey(ownedSource)}:${authority.revision}:${conversationSourceDirectory(ownedSource)}`
-  return historyPageReader.read(scope, () => loadOlderConversationHistoryPage(ownedSource, authority, read))
+  const generation = historyEpoch
+  const scope = `${generation}:${sourceKey(ownedSource)}:${authority.revision}:${conversationSourceDirectory(ownedSource)}`
+  return historyPageReader.read(scope, () => generation !== historyEpoch ? Promise.resolve(false) : loadOlderConversationHistoryPage(ownedSource, authority, read))
 }
 
 async function loadOlderConversationHistoryPage(
@@ -884,7 +906,7 @@ async function loadOlderConversationHistoryPage(
   historyAbort?.abort(new DOMException("Conversation history superseded", "AbortError"))
   const controller = new AbortController()
   historyAbort = controller
-  const epoch = ++historyEpoch
+  const epoch = historyEpoch
   try {
     assertActiveHistory(source, epoch, controller.signal, authority)
     const page = await apiJson(
@@ -929,6 +951,7 @@ async function loadOlderConversationHistoryPage(
         // Reachability is defined by the committed hierarchy. A deferred
         // prepend still exposes the old root order inside the writer.
         mergeConversationAgentHistory(sourceKey(source), page.agentView)
+        artifactGeneration++
         applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === historyEpoch)
@@ -942,7 +965,7 @@ async function loadOlderConversationHistoryPage(
   } catch (error) {
     if (!(error instanceof DOMException && error.name === "AbortError")) {
       if (isApiAuthorityCurrent(authority))
-        logConversationAsyncError("older history load failed", error, {
+        logConversationAsyncError(t("stream.history"), error, {
           ...(source.kind === "task" ? { taskID: source.id } : { sessionID: source.id }),
           source: "older-history",
         })

@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 import { boardStore, activeTaskID, loadBoard } from "../store/board"
 import {
   cancelConversationReplay,
@@ -83,14 +84,14 @@ function isAbortLike(error: unknown): boolean {
 
 function reportRecoveryFailure(input: { channel: string; reason: string; taskID: string; error: unknown }): void {
   const title =
-    input.channel === "rewind-clear" ? "Conversation rewind recovery failed" : "Conversation recovery failed"
+    input.channel === "rewind-clear" ? t("stream.rewind_failure") : t("stream.recovery_failure")
   AppLog.error("conversation", `${input.channel} recovery failed for ${input.taskID}`, {
     taskID: input.taskID,
     reason: input.reason,
     error: formatErrorDetails(input.error),
     diagnosticID: `conversation:${input.channel}-recovery-failed:${input.taskID}`,
     diagnosticTitle: title,
-    diagnosticMessage: `OpenCorvus could not recover the conversation for task ${input.taskID}.`,
+    diagnosticMessage: t("stream.recovery_task", { id: input.taskID }),
     diagnosticDetails: formatErrorDetails(input.error),
   })
 }
@@ -145,13 +146,13 @@ export async function recoverSelectedTaskConversation(
 
   try {
     assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
-    const sequence = resumeSequence()
     if (cannotReplayWithoutFullRefresh(reason)) {
       throw new Error(`Selected task recovery refused full conversation refresh after load: ${reason}`)
     }
     const replayLive = !isLiveReplayExpiredReason(reason)
     const directory = conversationSourceDirectory({ kind: "task", id: taskID })
     if (!replayLive) resetSelectedLiveCursor()
+    // Same-task restarts retain the committed timeline and its page reader.
     if (replayLive) cancelConversationReplay()
     if (options.requireFreshBoard === true) {
       await loadBoard({ requireFresh: true, authority })
@@ -161,6 +162,7 @@ export async function recoverSelectedTaskConversation(
       await mergeLatestConversationTail(taskID, { directory, signal: controller.signal, authority })
       assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
     }
+    const sequence = resumeSequence()
     restartStream({ kind: "task", id: taskID }, sequence, {
       authority,
       replayLive,

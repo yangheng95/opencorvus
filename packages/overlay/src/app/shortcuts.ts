@@ -1,0 +1,160 @@
+import { handleZoomHotkey, toggleDevtools } from "../services/theme"
+import { listenerOpts } from "./lifetime"
+import { sideChatSource } from "./composer-runtime"
+import {
+  requestSideChat,
+  handleToggleRightDockSplit,
+  handleSwapRightDockSplit,
+  reopenLastClosedRightDockTab,
+  openOrFocusTerminalTab,
+  openWorkspaceSearchPanel,
+  openProjectFiles,
+  closeRightDockTab,
+} from "./dock"
+import { activeDirectory } from "../services/workspace"
+import { toggleRsiDock, toggleRsiDockExpanded } from "../services/rsi-dock-control"
+import {
+  toggleRightDockVisible,
+  toggleRightDockExpanded,
+  rightDockSplitTabID,
+  rightDockClosedHistory,
+  rightDockOpen,
+  rightDockActiveTabID,
+  rightDockTabs,
+  selectAdjacentRightDockTab,
+  selectRightDockTabByIndex,
+  rightDockExpanded,
+  setRightDockExpanded,
+} from "../store/right-dock"
+import { rsiDockOpen, rsiDockExpanded } from "../store/rsi-dock"
+import { getHostTransport } from "../services/host-transport-runtime"
+import { runMainAsync } from "./diagnostics"
+
+export function installShortcuts() {
+  window.addEventListener("keydown", handleZoomHotkey, listenerOpts)
+  window.addEventListener(
+    "keydown",
+    (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return
+      const hasModal = Boolean(document.querySelector(".dialog"))
+      const mod = e.ctrlKey || e.metaKey
+      const lowerKey = e.key.toLowerCase()
+
+      if (mod && e.altKey && lowerKey === "s" && sideChatSource()) {
+        e.preventDefault()
+        requestSideChat()
+        return
+      }
+      if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "e") {
+        e.preventDefault()
+        const dir = activeDirectory().trim()
+        void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
+        return
+      }
+      if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "b") {
+        e.preventDefault()
+        toggleRightDockVisible()
+        return
+      }
+      if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "m") {
+        e.preventDefault()
+        if (rsiDockOpen()) toggleRsiDockExpanded()
+        else toggleRightDockExpanded()
+        return
+      }
+      if (!hasModal && mod && e.altKey && !e.shiftKey && (e.code === "Backslash" || e.key === "\\")) {
+        e.preventDefault()
+        handleToggleRightDockSplit()
+        return
+      }
+      if (
+        !hasModal &&
+        mod &&
+        e.altKey &&
+        e.shiftKey &&
+        (e.code === "Backslash" || e.key === "\\" || e.key === "|") &&
+        rightDockSplitTabID()
+      ) {
+        e.preventDefault()
+        handleSwapRightDockSplit()
+        return
+      }
+      if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "t" && rightDockClosedHistory().length > 0) {
+        e.preventDefault()
+        reopenLastClosedRightDockTab()
+        return
+      }
+      if (
+        !hasModal &&
+        e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key === "`" &&
+        activeDirectory().trim()
+      ) {
+        e.preventDefault()
+        openOrFocusTerminalTab()
+        return
+      }
+      if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "f" && activeDirectory().trim()) {
+        e.preventDefault()
+        openWorkspaceSearchPanel()
+        return
+      }
+      if (!hasModal && mod && e.shiftKey && !e.altKey && lowerKey === "e" && activeDirectory().trim()) {
+        e.preventDefault()
+        openProjectFiles()
+        return
+      }
+      if (!hasModal && mod && e.altKey && !e.shiftKey && lowerKey === "w" && rightDockOpen()) {
+        const activeID = rightDockActiveTabID()
+        if (activeID) {
+          e.preventDefault()
+          void closeRightDockTab(activeID)
+          return
+        }
+      }
+      if (!hasModal && e.altKey && !mod && !e.shiftKey && rightDockOpen()) {
+        if ((e.key === "[" || e.key === "]") && rightDockTabs().length > 1) {
+          e.preventDefault()
+          selectAdjacentRightDockTab(e.key === "]" ? 1 : -1)
+          return
+        }
+        if (/^[1-9]$/.test(e.key)) {
+          const idx = Number(e.key) - 1
+          if (idx < rightDockTabs().length) {
+            e.preventDefault()
+            selectRightDockTabByIndex(idx)
+            return
+          }
+        }
+      }
+      if (
+        !hasModal &&
+        e.key === "Escape" &&
+        !mod &&
+        !e.shiftKey &&
+        !e.altKey &&
+        (rightDockExpanded() || rsiDockExpanded())
+      ) {
+        const activeEl = document.activeElement
+        const inSearchOrInput =
+          activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLTextAreaElement ||
+          (activeEl instanceof HTMLElement && activeEl.isContentEditable)
+        if (!inSearchOrInput) {
+          e.preventDefault()
+          if (rsiDockExpanded()) toggleRsiDockExpanded()
+          if (rightDockExpanded()) setRightDockExpanded(false)
+          return
+        }
+      }
+      if (e.key === "F12" && getHostTransport().capabilities.nativeCommands["devtools.toggle"]) {
+        e.preventDefault()
+        runMainAsync("devtools.toggle", () => toggleDevtools())
+      }
+    },
+    listenerOpts,
+  )
+}

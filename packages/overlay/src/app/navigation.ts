@@ -1,0 +1,346 @@
+import {
+  ownsWorkspaceSelection,
+  requestWorkspaceSelection,
+  activeDirectory,
+  openGlobalChatLauncher,
+  applyDirectory,
+} from "../services/workspace"
+import {
+  type ApiAuthority,
+  assertApiAuthorityCurrent,
+  captureApiAuthority,
+  isApiAuthorityCurrent,
+  apiJson,
+} from "../services/api"
+import { closeConfigDialog } from "../services/config-dialog-control"
+import { boardStore, setSelectedSource, clearBoard, setBoardStore, activeTaskID } from "../store/board"
+import {
+  primaryWorkspaceSurface,
+  setPrimaryWorkspaceSurface,
+  setComposerIntent,
+  panelComposerDraftKey,
+  newRequestComposerDraftKey,
+  setPrimaryCenterPanel,
+} from "./composer-runtime"
+import { workLedgerActiveItem } from "../services/work-ledger"
+import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
+import { selectTask } from "../services/task"
+import { productPillarFromConversationExperience, type ComposerIntent } from "@opencorvus-ai/transport-protocol"
+import { bumpWorkspaceEpoch, settingsStore } from "../store/settings"
+import { selectConversationSession } from "../services/conversation-session"
+import { type AutomationRunSession } from "../services/automations"
+import { composerDraftText, setComposerDraft } from "../services/composer-draft"
+import { runMainAsync } from "./diagnostics"
+import { rememberProjectComposerIntent } from "../services/project-composer-preferences"
+import { replaceWorkspaceLocation, type ClientWorkspaceLocation } from "../services/workspace-location"
+import { stopSSE, startSSE } from "../services/sse"
+import { retireChatRequestProjection, setChatAttachments } from "../store/messages"
+import { clearComposerModelProjection, projectComposerModelFromSession } from "../services/composer-model"
+import { retireConversationSource, resetConversationProjection, loadConversation } from "../services/conversation"
+import { batch } from "solid-js"
+import { loadConversationUiStateForSource } from "../store/conversation-ui"
+import { loadMissionStatus } from "../services/mission"
+import { directoryScopedPath } from "../services/task-path"
+
+export function assertUserNavigationCurrent(selectionEpoch: number): void {
+  if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Workspace navigation superseded", "AbortError")
+}
+
+export type WorkspaceSettingsDismissal = (selectionEpoch: number) => Promise<void>
+
+async function revealCurrentConversationFromBoard(
+  authority: ApiAuthority,
+  dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
+): Promise<void> {
+  const selectionEpoch = boardStore.selectEpoch
+  await dismissSettings(selectionEpoch)
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(selectionEpoch)
+  if (primaryWorkspaceSurface() === "mission-board") setPrimaryWorkspaceSurface("conversation")
+}
+
+export async function selectTaskWithUILifecycle(
+  taskID: string,
+  directory: string,
+  dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
+): Promise<void> {
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection({ kind: "task", id: taskID, directory })
+  assertApiAuthorityCurrent(authority)
+  if (admission.kind === "unchanged") {
+    await revealCurrentConversationFromBoard(authority, dismissSettings)
+    return
+  }
+  await dismissSettings(admission.epoch)
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(admission.epoch)
+  const row = workLedgerActiveItem({ taskID, sessionID: undefined })
+  if (row?.kind === "task") {
+    setComposerIntent({ productPillar: row.productPillar, conversationTarget: "mission" })
+  }
+  resetCenterWorkbenchToPrimaryPanel("task", false, directory)
+  await selectTask(taskID, { directory, selectionEpoch: admission.epoch, authority })
+  if (!isApiAuthorityCurrent(authority)) return
+  assertUserNavigationCurrent(admission.epoch)
+}
+
+export async function selectConversationWithUILifecycle(
+  sessionID: string,
+  directory: string,
+  experience: "chat" | "work",
+  dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
+): Promise<void> {
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection({
+    kind: "session",
+    id: sessionID,
+    directory,
+    sessionKind: "conversation",
+    experience,
+  })
+  assertApiAuthorityCurrent(authority)
+  if (admission.kind === "unchanged") {
+    await revealCurrentConversationFromBoard(authority, dismissSettings)
+    return
+  }
+  await dismissSettings(admission.epoch)
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(admission.epoch)
+  setComposerIntent({ productPillar: productPillarFromConversationExperience(experience), conversationTarget: "chat" })
+  bumpWorkspaceEpoch()
+  resetCenterWorkbenchToPrimaryPanel("chat", false, directory)
+  try {
+    await selectConversationSession({ sessionID, directory, experience, selectionEpoch: admission.epoch, authority })
+  } catch (error) {
+    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(admission.epoch)) return
+    throw error
+  }
+  if (!isApiAuthorityCurrent(authority)) return
+  assertUserNavigationCurrent(admission.epoch)
+}
+
+export async function openAutomationSession(session: AutomationRunSession): Promise<void> {
+  if (session.kind === "mission") {
+    if (!session.productPillar) throw new Error("Mission automation session is missing its persisted product pillar")
+    await openMissionWithUILifecycle({ sessionID: session.id, productPillar: session.productPillar }, session.directory)
+    return
+  }
+  await selectConversationWithUILifecycle(session.id, session.directory, session.experience ?? "chat")
+}
+
+export function focusComposerInput(origin: Element | null): void {
+  const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+  queueMicrotask(() => {
+    if (document.activeElement !== origin && document.activeElement !== document.body) return
+    if (
+      target?.isConnected &&
+      !target.disabled &&
+      target.getClientRects().length &&
+      !target.closest('[inert], [hidden], [aria-hidden="true"]')
+    )
+      target.focus({ preventScroll: true })
+  })
+}
+
+async function applyComposerIntent(
+  intent: ComposerIntent,
+  selectionEpoch: number,
+  focusOrigin: Element | null,
+  authority = captureApiAuthority(),
+  retainProjectFiles = false,
+): Promise<void> {
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(selectionEpoch)
+  const currentDraftKey = panelComposerDraftKey()
+  const launcherDraftKey = newRequestComposerDraftKey()
+  const currentDraft = composerDraftText(currentDraftKey)
+  if (currentDraftKey !== launcherDraftKey && currentDraft) setComposerDraft(launcherDraftKey, currentDraft)
+  setComposerIntent(intent)
+  runMainAsync("composer.remember-project-intent", () => rememberProjectComposerIntent(activeDirectory(), intent))
+  resetCenterWorkbenchToPrimaryPanel(intent.conversationTarget === "mission" ? "mission" : "chat", retainProjectFiles)
+  await selectTask("", { preserveComposerAttachments: true, selectionEpoch, authority })
+  if (!isApiAuthorityCurrent(authority)) return
+  assertUserNavigationCurrent(selectionEpoch)
+  focusComposerInput(focusOrigin)
+}
+
+export async function handleComposerIntentChange(intent: ComposerIntent): Promise<void> {
+  const focusOrigin = document.activeElement
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection("project-launch")
+  if (admission.kind === "unchanged") return
+  await closeConfigDialog()
+  assertApiAuthorityCurrent(authority)
+  await applyComposerIntent(intent, admission.epoch, focusOrigin, authority, admission.retainedProjectFiles)
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(admission.epoch)
+  if (!activeDirectory()) replaceWorkspaceLocation({ kind: "launcher", ...intent })
+}
+
+export async function openGlobalComposer(intent: ComposerIntent): Promise<void> {
+  const focusOrigin = document.activeElement
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection()
+  if (admission.kind === "unchanged") return
+  try {
+    await closeConfigDialog()
+    assertApiAuthorityCurrent(authority)
+    await openGlobalChatLauncher(admission.epoch)
+    assertApiAuthorityCurrent(authority)
+    await applyComposerIntent(intent, admission.epoch, focusOrigin, authority)
+    assertApiAuthorityCurrent(authority)
+    assertUserNavigationCurrent(admission.epoch)
+    replaceWorkspaceLocation({ kind: "launcher", ...intent })
+  } catch (error) {
+    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(admission.epoch)) return
+    throw error
+  }
+}
+
+export async function openMissionWithUILifecycle(
+  result: Parameters<typeof openMissionSession>[0],
+  directory: string,
+  dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
+): Promise<void> {
+  const authority = captureApiAuthority()
+  const admission = await requestWorkspaceSelection({
+    kind: "session",
+    id: result.sessionID,
+    directory,
+    sessionKind: "mission",
+  })
+  assertApiAuthorityCurrent(authority)
+  if (admission.kind === "unchanged") {
+    await revealCurrentConversationFromBoard(authority, dismissSettings)
+    return
+  }
+  await dismissSettings(admission.epoch)
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(admission.epoch)
+  resetCenterWorkbenchToPrimaryPanel("mission", false, directory)
+  await openMissionSession(result, directory, admission.epoch, authority)
+  if (!isApiAuthorityCurrent(authority)) return
+  assertUserNavigationCurrent(admission.epoch)
+}
+
+export async function openMissionSession(
+  result: {
+    sessionID: string
+    missionID?: string
+    created?: boolean
+    productPillar: "code" | "work"
+    title?: string
+  },
+  directory: string,
+  selectionEpoch: number,
+  authority = captureApiAuthority(),
+): Promise<boolean> {
+  assertApiAuthorityCurrent(authority)
+  const owns = () => ownsWorkspaceSelection(selectionEpoch) && isApiAuthorityCurrent(authority)
+  const missionDirectory = directory.trim()
+  if (!missionDirectory) throw new Error("openMissionSession: directory is required")
+  if (!owns()) {
+    return false
+  }
+  const source = {
+    kind: "session" as const,
+    id: result.sessionID,
+    directory: missionDirectory,
+    sessionKind: "mission" as const,
+  }
+  stopSSE()
+  retireChatRequestProjection()
+  clearComposerModelProjection()
+  retireConversationSource()
+  setChatAttachments([])
+  batch(() => {
+    loadConversationUiStateForSource(source, authority)
+    resetConversationProjection({ scrollIntent: "bottom", cause: "mission-session-switch" })
+    setSelectedSource(source)
+    clearBoard()
+    setBoardStore("taskSwitching", true)
+  })
+  try {
+    const applied = await applyDirectory(missionDirectory, {
+      save: true,
+      restoreWorkspace: false,
+      preserveSelection: true,
+      selectionEpoch,
+      authority,
+    })
+    if (!applied || !owns()) {
+      return false
+    }
+    setComposerIntent({ productPillar: result.productPillar, conversationTarget: "mission" })
+    await loadConversation(source, {
+      scrollIntent: "bottom",
+      resetCause: "mission-session-hydrate",
+      directory: missionDirectory,
+      authority,
+    })
+    if (!owns()) return false
+    startSSE(source, 0, { directory: missionDirectory, authority })
+    void projectComposerModelFromSession(
+      { sessionID: result.sessionID, directory: missionDirectory, authority },
+      () =>
+        owns() && boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID,
+    )
+    setPrimaryCenterPanel("mission")
+    replaceWorkspaceLocation({ kind: "mission", sessionID: result.sessionID, directory: missionDirectory })
+    return true
+  } catch (error) {
+    if (!owns()) return false
+    if (boardStore.selectedSource?.kind === "session" && boardStore.selectedSource.id === result.sessionID) {
+      batch(() => {
+        resetConversationProjection({ scrollIntent: "bottom", cause: "mission-session-switch-failed" })
+        clearBoard()
+        setPrimaryCenterPanel("mission")
+      })
+    }
+    throw error
+  } finally {
+    if (owns()) setBoardStore("taskSwitching", false)
+  }
+}
+
+export function focusInitialRestoredTaskWorkspace(): void {
+  if (!activeTaskID() || boardStore.selectedSource?.kind !== "task") return
+  setPrimaryCenterPanel("task")
+}
+
+export async function restoreClientLocation(location: ClientWorkspaceLocation, authority: ApiAuthority): Promise<void> {
+  assertApiAuthorityCurrent(authority)
+  if (location.kind === "launcher") {
+    await openGlobalComposer({ productPillar: location.productPillar, conversationTarget: location.conversationTarget })
+    return
+  }
+  if (location.kind === "conversation") {
+    await selectConversationWithUILifecycle(location.sessionID, location.directory, location.experience)
+    return
+  }
+  const selectionEpoch = boardStore.selectEpoch
+  const workspaceEpoch = settingsStore.workspaceEpoch
+  const owns = () =>
+    isApiAuthorityCurrent(authority) &&
+    boardStore.selectEpoch === selectionEpoch &&
+    settingsStore.workspaceEpoch === workspaceEpoch
+  let mission: Awaited<ReturnType<typeof loadMissionStatus>>
+  try {
+    const session = await apiJson<{ kind: string; metadata?: { mission?: { id?: string } } }>(
+      directoryScopedPath(`session/${encodeURIComponent(location.sessionID)}`, location.directory),
+      { authority },
+    )
+    if (!owns()) return
+    const missionID = session.metadata?.mission?.id
+    if (session.kind !== "mission" || !missionID)
+      throw new Error("Mission workspace location requires a persisted Mission session")
+    mission = await loadMissionStatus({ missionID, directory: location.directory, authority })
+    if (!owns()) return
+    if (mission.sessionID !== location.sessionID)
+      throw new Error("Mission workspace location differs from its persisted Mission")
+  } catch (error) {
+    if (!owns()) return
+    throw error
+  }
+  await openMissionWithUILifecycle(mission, mission.directory)
+}

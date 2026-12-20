@@ -1,3 +1,4 @@
+import { localeTag, t } from "../utils/i18n"
 // ── SSE Connection Manager ──
 // Manages the Server-Sent Events connection for real-time task updates.
 // Events are dispatched through routeSSEEvent() first (message/agent/runtime).
@@ -182,10 +183,10 @@ function logMalformedSsePayload(input: {
 }): void {
   const where =
     input.stream === "selected-task"
-      ? `task ${input.taskID || "<unknown>"}`
+      ? t("stream.task", { id: input.taskID || "<unknown>" })
       : input.stream === "work-ledger"
-        ? "work ledger"
-        : "task list"
+        ? t("stream.work")
+        : t("stream.list")
   AppLog.error("sse", `malformed ${input.stream} SSE payload`, {
     stream: input.stream,
     taskID: input.taskID,
@@ -193,8 +194,8 @@ function logMalformedSsePayload(input: {
     error: boundedErrorDetails(input.error),
     payloadSample: ssePayloadSample(input.data),
     diagnosticID: `sse:parse-error:${input.stream}:${input.taskID || input.directory || "global"}`,
-    diagnosticTitle: "Malformed live event",
-    diagnosticMessage: `OpenCorvus received a malformed SSE payload for ${where}.`,
+    diagnosticTitle: t("stream.malformed"),
+    diagnosticMessage: t("stream.bad_data", { where }),
     diagnosticDetails: boundedString(
       `${boundedErrorDetails(input.error)}\n\npayload sample:\n${ssePayloadSample(input.data)}`,
       SSE_DISPATCH_ERROR_DETAIL_LIMIT + 600,
@@ -213,7 +214,8 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
     taskID: deps.taskID,
     source: "sse-reconnect",
   })
-  const nextSequence = Math.max(0, Math.floor(Number(deps.resumeAfter()) || 0))
+  const resumeSequence = () => Math.max(0, Math.floor(Number(deps.resumeAfter()) || 0))
+  let nextSequence = resumeSequence()
   if (deps.isCurrent?.() === false || deps.currentTaskID() !== deps.taskID) {
     recordConversationRecoveryAborted({
       channel: "sse-reconnect",
@@ -233,6 +235,7 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
     if (deps.isCurrent?.() === false || deps.currentTaskID() !== deps.taskID) {
       throw new DOMException("task changed before restart", "AbortError")
     }
+    if (deps.beforeRestart) nextSequence = resumeSequence()
     deps.restart(
       { kind: "task", id: deps.taskID },
       nextSequence,
@@ -259,8 +262,8 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
       retryDelayMs: deps.retryDelayMs,
       error: formatErrorDetails(err),
       diagnosticID: `sse:reconnect-failed:${deps.taskID}`,
-      diagnosticTitle: "Live stream disconnected",
-      diagnosticMessage: `Failed to reopen the SSE stream for task ${deps.taskID}. Retrying in ${Math.round(deps.retryDelayMs / 1000)}s.`,
+      diagnosticTitle: t("stream.disconnected"),
+      diagnosticMessage: t("stream.retry", { id: deps.taskID, seconds: Math.round(deps.retryDelayMs / 1000).toLocaleString(localeTag()) }),
       diagnosticDetails: formatErrorDetails(err),
     })
     if (deps.isCurrent?.() === false || deps.currentTaskID() !== deps.taskID) return
@@ -289,7 +292,7 @@ function observeSseReconnect(owner: string, promise: Promise<void>): void {
     AppLog.error("sse", `unhandled reconnect owner failure: ${owner}`, {
       error: formatErrorDetails(error),
       diagnosticID: `sse:reconnect-owner:${owner}`,
-      diagnosticTitle: "Live stream reconnect failed",
+      diagnosticTitle: t("stream.reconnect"),
       diagnosticMessage: error instanceof Error ? error.message : String(error),
       diagnosticDetails: formatErrorDetails(error),
     })
@@ -426,7 +429,9 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           isCurrent: owns,
           resumeAfter: () => boardStore.taskSequence,
           restart: startSSE,
-          replayLive: liveReplayExpiredClose ? false : replayLive,
+          // Suppression belongs to the expired handshake only. The next open
+          // uses the last event actually consumed on this connection.
+          replayLive: !liveReplayExpiredClose,
           connectionStatus: liveReplayExpiredClose ? "connecting" : failureStatus(),
           beforeRestart: liveReplayExpiredClose
             ? (restartedTaskID) => mergeLatestConversationTail(restartedTaskID, { directory, authority })
@@ -505,8 +510,8 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
             error: errorDetails,
             event: diagnostic,
             diagnosticID: `sse:dispatch-error:${taskID}`,
-            diagnosticTitle: "Conversation event failed to render",
-            diagnosticMessage: `Event type ${event?.type || "<unknown>"} threw while updating the conversation panel.`,
+            diagnosticTitle: t("stream.event"),
+            diagnosticMessage: t("stream.render", { type: event?.type || "<unknown>" }),
             diagnosticDetails: dispatchNotificationDetails(errorDetails, event),
           })
         }
@@ -590,8 +595,8 @@ function reportWorkLedgerDispatchError(error: unknown, event: WorkLedgerStreamEv
     error: errorDetails,
     event: dispatchEventDiagnostic(event),
     diagnosticID: "work-ledger-sse:dispatch-error",
-    diagnosticTitle: "Work Ledger event failed to render",
-    diagnosticMessage: "A Work Ledger change event threw while refreshing the sidebar.",
+    diagnosticTitle: t("stream.ledger"),
+    diagnosticMessage: t("stream.sidebar"),
     diagnosticDetails: dispatchNotificationDetails(errorDetails, event),
   })
 }

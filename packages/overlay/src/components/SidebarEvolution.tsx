@@ -45,7 +45,7 @@ export function SidebarEvolution() {
   })
 
   const description = createMemo(() =>
-    [t("rsi.nav_region_label"), shortStatus(), t("rsi.dock.open_hint")].filter(Boolean).join(" · "),
+    [t("rsi.nav_region_label"), shortStatus(), t(rsiDockOpen() ? "rsi.dock.close" : "rsi.dock.open_hint")].filter(Boolean).join(" · "),
   )
 
   return (

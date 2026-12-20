@@ -60,7 +60,7 @@ import { loadConfigInfo } from "./config-load"
 import { stopSSE } from "./sse"
 import { refreshProjectMemory } from "./project-memory"
 import { activeProjectDirectory, restoreWorkspaceDirectory, setProjectDirectoryContext } from "./project-directory"
-import { cancelConversationReplay, resetConversationProjection } from "./conversation"
+import { retireConversationSource, resetConversationProjection } from "./conversation"
 import { clearBrowserPreviewRevisionCursors } from "./browser-preview"
 import { restoreDraftComposerModel } from "./composer-model"
 import { initializeProjectDirectoryGit } from "./project-git"
@@ -125,7 +125,7 @@ export function workspaceMode(): WorkspaceMode {
 function clearConversationRuntime(cause: string): void {
   retireChatRequestProjection()
   setChatAttachments([])
-  cancelConversationReplay()
+  retireConversationSource()
   clearConversationUiState()
   resetConversationProjection({ scrollIntent: "bottom", cause })
 }

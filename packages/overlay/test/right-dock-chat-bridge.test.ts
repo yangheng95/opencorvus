@@ -1,3 +1,5 @@
+import { setLocale } from "../src/utils/i18n"
+await setLocale("en-US")
 import { describe, expect, test } from "bun:test"
 import {
   appendToDraftText,

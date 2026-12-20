@@ -51,7 +51,6 @@ test("submitTaskRewind sends the task-scoped rewind request through HostTranspor
     taskID: TASK_ID,
     cursorTime: 12345,
     anchorID: "msg_anchor",
-    resetWorktree: false,
   })
 
   expect(captured?.path).toBe(`task/${TASK_ID}/rewind`)
@@ -62,7 +61,6 @@ test("submitTaskRewind sends the task-scoped rewind request through HostTranspor
     kind: "json",
     value: {
       anchor: { kind: "cursorTime", cursorTime: 12345, anchorEventID: "msg_anchor" },
-      resetWorktree: false,
       reason: "user rewind card",
     },
   })
@@ -85,7 +83,6 @@ test("submitTaskRewind rejects failed rewind responses with status, path, and bo
       taskID: TASK_ID,
       cursorTime: 67890,
       anchorID: "msg_failed_anchor",
-      resetWorktree: true,
     })
   } catch (cause) {
     error = cause
@@ -100,7 +97,6 @@ test("submitTaskRewind rejects failed rewind responses with status, path, and bo
     kind: "json",
     value: {
       anchor: { kind: "cursorTime", cursorTime: 67890, anchorEventID: "msg_failed_anchor" },
-      resetWorktree: true,
       reason: "user rewind card",
     },
   })

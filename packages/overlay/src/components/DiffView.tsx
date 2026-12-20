@@ -183,10 +183,11 @@ interface ActiveLineCommentTarget {
 
 function InlineCommentComposer(props: {
   target: ActiveLineCommentTarget
-  onSubmit: (comment: string) => void
+  onSubmit: (comment: string) => boolean
   onCancel: () => void
 }) {
   const [draft, setDraft] = createSignal("")
+  const [unavailable, setUnavailable] = createSignal(false)
   let boxRef: HTMLDivElement | undefined
   let inputRef: HTMLTextAreaElement | undefined
   createEffect(() => {
@@ -198,7 +199,7 @@ function InlineCommentComposer(props: {
   const submit = () => {
     const text = draft().trim()
     if (!text) return
-    props.onSubmit(text)
+    setUnavailable(!props.onSubmit(text))
   }
   return (
     <div
@@ -208,6 +209,7 @@ function InlineCommentComposer(props: {
       class="diff-inline-comment"
       data-ui="diff-inline-comment-box"
     >
+      <Show when={unavailable()}><span role="alert">{t("browser_preview.live.chat_unavailable")}</span></Show>
       <div class="diff-inline-comment__header">
         <span class="diff-inline-comment__label">
           {t("diff.comment_line_label", { line: props.target.line.toLocaleString(localeTag()) })}
@@ -282,7 +284,7 @@ function DiffLineRow(props: {
   canComment?: boolean
   activeCommentKey?: string
   onStartComment?: (target: ActiveLineCommentTarget) => void
-  onSubmitComment?: (comment: string) => void
+  onSubmitComment?: (comment: string) => boolean
   onCancelComment?: () => void
 }) {
   const numericLine = () => {
@@ -370,7 +372,7 @@ function DiffLineRow(props: {
               side: commentSide(),
               lineText: props.line.text,
             }}
-            onSubmit={(comment) => props.onSubmitComment?.(comment)}
+            onSubmit={(comment) => props.onSubmitComment?.(comment) === true}
             onCancel={() => props.onCancelComment?.()}
           />
         )}
@@ -386,7 +388,7 @@ function SplitDiffRowView(props: {
   canComment?: boolean
   activeCommentKey?: string
   onStartComment?: (target: ActiveLineCommentTarget) => void
-  onSubmitComment?: (comment: string) => void
+  onSubmitComment?: (comment: string) => boolean
   onCancelComment?: () => void
 }) {
   const left = () => props.row.left
@@ -513,7 +515,7 @@ function SplitDiffRowView(props: {
         {(target) => (
           <InlineCommentComposer
             target={target()}
-            onSubmit={(comment) => props.onSubmitComment?.(comment)}
+            onSubmit={(comment) => props.onSubmitComment?.(comment) === true}
             onCancel={() => props.onCancelComment?.()}
           />
         )}
@@ -618,7 +620,7 @@ interface DiffViewProps {
   item: FileChange
   editLabel?: string
   onOpenLine?: (line: number, options?: { split?: boolean }) => void
-  onCommentLine?: (payload: DiffLineCommentPayload) => void
+  onCommentLine?: (payload: DiffLineCommentPayload) => boolean
 }
 
 export function DiffView(props: DiffViewProps) {
@@ -818,7 +820,7 @@ export function TextDiffView(props: {
   afterLabel?: string
   showLineHeader?: boolean
   onOpenLine?: (line: number, options?: { split?: boolean }) => void
-  onCommentLine?: (payload: DiffLineCommentPayload) => void
+  onCommentLine?: (payload: DiffLineCommentPayload) => boolean
 }) {
   let diffContainerEl: HTMLElement | undefined
   const [readerOpen, setReaderOpen] = createSignal(false)
@@ -1144,14 +1146,15 @@ export function TextDiffView(props: {
                             }
                             onSubmitComment={(comment) => {
                               const current = activeCommentTarget()
-                              if (!current) return
-                              props.onCommentLine?.({
+                              if (!current) return false
+                              if (!props.onCommentLine?.({
                                 line: current.line,
                                 side: current.side,
                                 lineText: current.lineText,
                                 comment,
-                              })
+                              })) return false
                               setActiveCommentTarget(null)
+                              return true
                             }}
                             onCancelComment={() => setActiveCommentTarget(null)}
                           /></>
@@ -1186,14 +1189,15 @@ export function TextDiffView(props: {
                         }
                         onSubmitComment={(comment) => {
                           const current = activeCommentTarget()
-                          if (!current) return
-                          props.onCommentLine?.({
+                          if (!current) return false
+                          if (!props.onCommentLine?.({
                             line: current.line,
                             side: current.side,
                             lineText: current.lineText,
                             comment,
-                          })
+                          })) return false
                           setActiveCommentTarget(null)
+                          return true
                         }}
                         onCancelComment={() => setActiveCommentTarget(null)}
                       /></>

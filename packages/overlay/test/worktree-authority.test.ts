@@ -1,3 +1,5 @@
+import { setLocale } from "../src/utils/i18n"
+await setLocale("en-US")
 import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"

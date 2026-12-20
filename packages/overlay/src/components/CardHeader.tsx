@@ -35,7 +35,7 @@ export function CardHeader(props: {
   /** Invoked when the user clicks the rewind (↶) button. Receives the
    *  card's `time` (ms — becomes cursorTime on the backend) and id
    *  (anchorEventID for audit). Parent routes it to POST /task/:id/rewind. */
-  onRewind?: (cursorTime: number, anchorID: string, opts: { resetWorktree: boolean }) => Promise<void>
+  onRewind?: (cursorTime: number, anchorID: string) => Promise<void>
   /** Set on cards that map 1:1 to an opencorvus session (kind="agent"
    *  cards whose id follows `<stage>:session:<sid>`). When present the
    *  header renders an inspect button that calls `onTrace` to toggle the

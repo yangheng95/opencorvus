@@ -10,7 +10,8 @@
 // operator steer route must not rewrite failed steer into task-root input or a
 // direct child-session reply.
 
-import { createSignal, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
+import { acquireOperatorSteer } from "../store/operator-steer"
+import { createMemo, createSignal, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
 import { t } from "../utils/i18n"
 import { Icon } from "./ui/Icon"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
@@ -82,150 +83,77 @@ export interface OperatorSteerController {
   submit: (event: SubmitEvent | KeyboardEvent) => Promise<void>
 }
 
-interface OperatorSteerState {
-  open: Accessor<boolean>
-  setOpen: OperatorSteerController["setOpen"]
-  text: Accessor<string>
-  setText: OperatorSteerController["setText"]
-  sending: Accessor<boolean>
-  setSending: (value: boolean) => void
-  error: Accessor<string>
-  setError: OperatorSteerController["setError"]
-  receiptRequestID: Accessor<string>
-  setReceiptRequestID: (value: string) => void
-  pendingRequest?: { requestID: string; message: string }
-  admissionBlocked: boolean
-  consumers: number
-  lastUsed: number
-}
-
-const operatorSteerStateByTarget = new Map<string, OperatorSteerState>()
-const OPERATOR_STEER_STATE_CACHE_LIMIT = 64
-
-function createOperatorSteerState(admissionBlocked = false): OperatorSteerState {
-  const [text, setText] = createSignal("")
-  const [sending, setSending] = createSignal(false)
-  const [error, setError] = createSignal("")
-  const [receiptRequestID, setReceiptRequestID] = createSignal("")
-  const [open, setOpen] = createSignal(false)
-  return {
-    open,
-    setOpen,
-    text,
-    setText,
-    sending,
-    setSending,
-    error: () => admissionBlocked ? t("card.agent_reply_failed") : error(),
-    setError,
-    receiptRequestID,
-    setReceiptRequestID,
-    admissionBlocked,
-    consumers: 0,
-    lastUsed: Date.now(),
-  }
-}
-
-function pruneOperatorSteerStateCache(maximumSize = OPERATOR_STEER_STATE_CACHE_LIMIT): void {
-  if (operatorSteerStateByTarget.size <= maximumSize) return
-  const inactive = [...operatorSteerStateByTarget.entries()]
-    .filter(([, state]) => state.consumers === 0 && !state.sending() && !state.pendingRequest)
-    .sort((left, right) => left[1].lastUsed - right[1].lastUsed)
-  for (const [key] of inactive) {
-    if (operatorSteerStateByTarget.size <= maximumSize) break
-    operatorSteerStateByTarget.delete(key)
-  }
-}
-
-function operatorSteerState(stateKey: string | undefined): OperatorSteerState {
-  const key = stateKey?.trim()
-  if (!key) return createOperatorSteerState()
-  const existing = operatorSteerStateByTarget.get(key)
-  if (existing) {
-    existing.lastUsed = Date.now()
-    return existing
-  }
-  pruneOperatorSteerStateCache(OPERATOR_STEER_STATE_CACHE_LIMIT - 1)
-  if (operatorSteerStateByTarget.size >= OPERATOR_STEER_STATE_CACHE_LIMIT) {
-    return createOperatorSteerState(true)
-  }
-  const created = createOperatorSteerState()
-  operatorSteerStateByTarget.set(key, created)
-  pruneOperatorSteerStateCache()
-  return created
-}
-
 export function createOperatorSteerController(
   onSend: (requestID: string, message: string) => Promise<{ request_id: string }>,
-  stateKey?: string,
+  stateKey?: string | Accessor<string | undefined>,
 ): OperatorSteerController {
-  const state = operatorSteerState(stateKey)
-  state.consumers += 1
-  state.lastUsed = Date.now()
-  onCleanup(() => {
-    state.consumers = Math.max(0, state.consumers - 1)
-    state.lastUsed = Date.now()
-    pruneOperatorSteerStateCache()
+  const stateForTarget = createMemo(() => {
+    const sessionID = (typeof stateKey === "function" ? stateKey() : stateKey)?.trim()
+    const state = acquireOperatorSteer(sessionID ?? "")
+    onCleanup(state.release)
+    return state
   })
-  const { open, setOpen, text, setText, sending, setSending, error, setError, receiptRequestID, setReceiptRequestID } =
-    state
-
-  const canSend = () => !state.admissionBlocked && !sending() && text().trim().length > 0
-
+  const canSend = () => !stateForTarget().sending() && !!stateForTarget().text().trim()
   const submit = async (event: SubmitEvent | KeyboardEvent) => {
     event.preventDefault()
     if (!canSend()) return
-    const message = text().trim()
+    const state = stateForTarget()
+    const retry = state.request()
+    const message = state.text().trim()
     const request =
-      state.pendingRequest?.message === message
-        ? state.pendingRequest
+      retry?.message === message
+        ? retry
         : {
             requestID: `art_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
             message,
           }
-    state.pendingRequest = request
-    state.lastUsed = Date.now()
-    setSending(true)
-    setError("")
-    setReceiptRequestID("")
+    state.begin(request)
     try {
       const receipt = await onSend(request.requestID, message)
       // Only clear the textarea on success — failed sends should keep
       // the operator's text so they don't have to retype after a retry.
-      setText("")
-      state.pendingRequest = undefined
-      setReceiptRequestID(receipt.request_id)
+      state.accept(request, receipt.request_id)
     } catch (e) {
       const info = pickErrorInfo(e)
       const defaultMessage = e instanceof Error ? e.message : String(e)
-      setError(messageForError(info, defaultMessage))
+      state.setError(messageForError(info, defaultMessage))
     } finally {
-      setSending(false)
-      state.lastUsed = Date.now()
-      pruneOperatorSteerStateCache()
+      state.finish()
     }
   }
 
-  return { open, setOpen, text, setText, sending, error, setError, receiptRequestID, canSend, submit }
+  return {
+    open: () => stateForTarget().open(),
+    setOpen: (value) => stateForTarget().setOpen(value),
+    text: () => stateForTarget().text(),
+    setText: (value) => stateForTarget().setText(value),
+    sending: () => stateForTarget().sending(),
+    error: () => stateForTarget().error(),
+    setError: (value) => stateForTarget().setError(value),
+    receiptRequestID: () => stateForTarget().receipt(),
+    canSend,
+    submit,
+  }
 }
 
 export function OperatorSteerTrigger(props: { controller: OperatorSteerController }) {
   return (
     <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        tone="neutral"
-        class="card__agent-reply-disclosure"
-        data-ui="agent-reply-disclosure"
-        aria-expanded={props.controller.open()}
-        aria-label={t("card.agent_reply_toggle")}
-        onClick={(event) => {
-          event.stopPropagation()
-          props.controller.setOpen((value) => !value)
-        }}
-      >
-        <Icon name={props.controller.open() ? "chevron-down" : "message"} />
-        <span class="card__agent-reply-disclosure-label">{t("card.agent_reply_toggle")}</span>
+      type="button"
+      variant="ghost"
+      size="sm"
+      tone="neutral"
+      class="card__agent-reply-disclosure"
+      data-ui="agent-reply-disclosure"
+      aria-expanded={props.controller.open()}
+      aria-label={t("card.agent_reply_toggle")}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.controller.setOpen((value) => !value)
+      }}
+    >
+      <Icon name={props.controller.open() ? "chevron-down" : "message"} />
+      <span class="card__agent-reply-disclosure-label">{t("card.agent_reply_toggle")}</span>
     </Button>
   )
 }
@@ -235,78 +163,80 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
   return (
     <Show when={props.controller.open()}>
       <form
-          class="card__agent-reply"
-          onSubmit={props.controller.submit}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <p id={helpID} class="card__agent-reply-help">{t("card.agent_reply_help")}</p>
-          <div class="card__agent-reply-field">
-            <AutoGrowTextarea
-              class="card__agent-reply-input"
-              value={props.controller.text()}
-              rows={2}
-              maxLines={2}
-              placeholder={t("card.agent_reply_placeholder")}
-              aria-label={t("card.agent_reply_toggle")}
-              aria-describedby={helpID}
-              disabled={props.controller.sending()}
-              onInput={(event) => props.controller.setText(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault()
-                  void props.controller.submit(event)
-                }
-              }}
-            />
+        class="card__agent-reply"
+        onSubmit={props.controller.submit}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <p id={helpID} class="card__agent-reply-help">
+          {t("card.agent_reply_help")}
+        </p>
+        <div class="card__agent-reply-field">
+          <AutoGrowTextarea
+            class="card__agent-reply-input"
+            value={props.controller.text()}
+            rows={2}
+            maxLines={2}
+            placeholder={t("card.agent_reply_placeholder")}
+            aria-label={t("card.agent_reply_toggle")}
+            aria-describedby={helpID}
+            disabled={props.controller.sending()}
+            onInput={(event) => props.controller.setText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
+                event.preventDefault()
+                void props.controller.submit(event)
+              }
+            }}
+          />
+          <Button
+            type="submit"
+            variant="solid"
+            size="sm"
+            tone="accent"
+            data-ui="agent-reply-send"
+            disabled={!props.controller.canSend()}
+            aria-label={props.controller.sending() ? t("card.agent_reply_sending") : t("card.agent_reply_send")}
+          >
+            <Icon name="send" />
+            <span>
+              <Show when={!props.controller.sending()} fallback={t("card.agent_reply_sending")}>
+                {t("card.agent_reply_send")}
+              </Show>
+            </span>
+          </Button>
+        </div>
+        <Show when={props.controller.receiptRequestID()}>
+          {(requestID) => (
+            <div class="card__agent-reply-receipt" role="status">
+              {t("card.agent_reply_accepted", { requestID: requestID() })}
+            </div>
+          )}
+        </Show>
+        <Show when={props.controller.error()}>
+          <div class="card__agent-reply-error" role="alert">
+            <span class="card__agent-reply-error-msg">{props.controller.error()}</span>
             <Button
-              type="submit"
-              variant="solid"
-              size="sm"
-              tone="accent"
-              data-ui="agent-reply-send"
-              disabled={!props.controller.canSend()}
-              aria-label={props.controller.sending() ? t("card.agent_reply_sending") : t("card.agent_reply_send")}
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="danger"
+              data-ui="agent-reply-error-dismiss"
+              data-chrome="icon-action"
+              onClick={() => props.controller.setError("")}
+              aria-label={t("common.clear")}
             >
-              <Icon name="send" />
-              <span>
-                <Show when={!props.controller.sending()} fallback={t("card.agent_reply_sending")}>
-                  {t("card.agent_reply_send")}
-                </Show>
-              </span>
+              <Icon name="close" />
             </Button>
           </div>
-          <Show when={props.controller.receiptRequestID()}>
-            {(requestID) => (
-              <div class="card__agent-reply-receipt" role="status">
-                {t("card.agent_reply_accepted", { requestID: requestID() })}
-              </div>
-            )}
-          </Show>
-          <Show when={props.controller.error()}>
-            <div class="card__agent-reply-error" role="alert">
-              <span class="card__agent-reply-error-msg">{props.controller.error()}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="danger"
-                data-ui="agent-reply-error-dismiss"
-                data-chrome="icon-action"
-                onClick={() => props.controller.setError("")}
-                aria-label={t("common.clear")}
-              >
-                <Icon name="close" />
-              </Button>
-            </div>
-          </Show>
+        </Show>
       </form>
     </Show>
   )
 }
 
 export function OperatorSteerBox(props: OperatorSteerBoxProps) {
-  const controller = createOperatorSteerController(props.onSend, props.stateKey)
+  const controller = createOperatorSteerController(props.onSend, () => props.stateKey)
   return (
     <div class="card__agent-reply-shell" data-open={controller.open() ? "true" : "false"}>
       <OperatorSteerTrigger controller={controller} />

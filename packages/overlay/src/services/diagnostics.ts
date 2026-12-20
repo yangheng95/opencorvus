@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { AppLog } from "../utils/log"
 
@@ -45,7 +46,7 @@ export function runPostCommitUiEffect(input: DiagnosticInput, effect: () => void
   try {
     effect()
   } catch (error) {
-    AppLog.error("ui", "post-commit UI reconciliation failed", {
+    AppLog.error("ui", t("committed.refresh"), {
       diagnosticID: input.id,
       diagnosticTitle: input.title,
       diagnosticMessage: error instanceof Error ? error.message : String(error),

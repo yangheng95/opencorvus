@@ -1,3 +1,4 @@
+import { createTargetPulse } from "./ui/target-pulse"
 import { ConversationPages } from "./ConversationPages"
 import { createRowPages } from "./DeliveryRows"
 import type { ConversationCursor } from "../services/conversation-history-path"
@@ -88,6 +89,7 @@ function SubagentConversationScroll(props: {
   activity: Accessor<AgentActivityRecord | undefined>
   registerNavigation: (navigate: ((request: ConversationCardScrollRequest) => Promise<boolean>) | undefined) => void
 }) {
+  const pulse = createTargetPulse()
   let scrollElement: HTMLDivElement | undefined
   let scrollController: AutoScrollController | undefined
   let restoringPosition = false
@@ -174,8 +176,7 @@ function SubagentConversationScroll(props: {
             if (navigation) {
               const element = messageElement()
               if (restored && element && navigation.request.highlight) {
-                element.classList.add("conversation-agent-target--pulse")
-                window.setTimeout(() => element.classList.remove("conversation-agent-target--pulse"), 1400)
+                pulse(element)
               }
               navigation.resolve(restored && !!element && props.active())
             }

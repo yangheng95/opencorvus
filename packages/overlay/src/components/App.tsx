@@ -12,7 +12,6 @@ import { ChatHeaderRightDockToggle } from "./ChatHeaderRightDockToggle"
 import { ChatHeaderRsiDockToggle } from "./ChatHeaderRsiDockToggle"
 import { RsiRightDock } from "./RsiRightDock"
 import { ConversationAgentRail } from "./ConversationAgentRail"
-import { GoalDialogHost } from "./GoalDialogHost"
 import { Icon } from "./ui/Icon"
 import { ImagePreviewHost } from "./ImagePreview"
 import { AttachmentPreviewHost } from "./AttachmentPreview"
@@ -1161,9 +1160,6 @@ export function App(props: AppProps) {
       </div>
       <div id="interactionDialogHost">
         <InteractionDialogHost deferred={props.sideChatVisible} />
-      </div>
-      <div id="goalDialogHost">
-        <GoalDialogHost />
       </div>
       <div id="imagePreviewHost">
         <ImagePreviewHost />

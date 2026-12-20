@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 // ── AgentTrace fetch client ──
 //
 // Trace reads share an eight-entry cache scoped to the active connection and project.
@@ -52,23 +53,23 @@ function traceFetchError(error: unknown, target: string): TraceFetchResult {
     events: [],
     traceDir: "",
     enabled: true,
-    error: `${target}: ${message || "unknown trace fetch error"}`,
+    error: `${target}: ${message || t("trace.error.unknown")}`,
   }
 }
 
 function normaliseResult(data: unknown): TraceFetchResult {
   if (!data || typeof data !== "object") {
-    return traceFetchError("malformed trace response: expected object", "trace")
+    return traceFetchError(t("trace.error.object"), "trace")
   }
   const obj = data as Record<string, unknown>
   if (!Array.isArray(obj.events)) {
-    return traceFetchError("malformed trace response: events must be an array", "trace")
+    return traceFetchError(t("trace.error.events"), "trace")
   }
   if (typeof obj.traceDir !== "string") {
-    return traceFetchError("malformed trace response: traceDir must be a string", "trace")
+    return traceFetchError(t("trace.error.directory"), "trace")
   }
   if (typeof obj.enabled !== "boolean") {
-    return traceFetchError("malformed trace response: enabled must be a boolean", "trace")
+    return traceFetchError(t("trace.error.enabled"), "trace")
   }
   return { ok: true, events: obj.events as TraceEvent[], traceDir: obj.traceDir, enabled: obj.enabled }
 }

@@ -4,7 +4,6 @@ export interface SubmitTaskRewindInput {
   taskID: string
   cursorTime: number
   anchorID: string
-  resetWorktree: boolean
 }
 
 export class RewindRequestError extends Error {
@@ -28,7 +27,6 @@ export async function submitTaskRewind(input: SubmitTaskRewindInput): Promise<vo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       anchor: { kind: "cursorTime", cursorTime: input.cursorTime, anchorEventID: input.anchorID },
-      resetWorktree: input.resetWorktree,
       reason: "user rewind card",
     }),
     responseKind: "text",

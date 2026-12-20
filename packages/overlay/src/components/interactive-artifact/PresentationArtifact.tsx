@@ -51,6 +51,7 @@ export function PresentationArtifact(props: {
   let contentSync: AnimationFrameScheduler | undefined
   let layoutFrame: number | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
+  const [failed, setFailed] = createSignal(false)
   const [initialized, setInitialized] = createSignal(false)
   const [notesVisible, setNotesVisible] = createSignal(false)
   const resetNotesScroll = () => {
@@ -88,7 +89,10 @@ export function PresentationArtifact(props: {
     }
     const rtl = current.getConfig().rtl
     label(":scope > .controls .navigate-left", t(rtl ? "artifact.presentation.next" : "artifact.presentation.previous"))
-    label(":scope > .controls .navigate-right", t(rtl ? "artifact.presentation.previous" : "artifact.presentation.next"))
+    label(
+      ":scope > .controls .navigate-right",
+      t(rtl ? "artifact.presentation.previous" : "artifact.presentation.next"),
+    )
     label(":scope > .controls .navigate-up", t("artifact.presentation.up"))
     label(":scope > .controls .navigate-down", t("artifact.presentation.down"))
     text(":scope > .pause-overlay .resume-button", t("artifact.presentation.resume"))
@@ -123,10 +127,13 @@ export function PresentationArtifact(props: {
       if (description && action && action.textContent !== description) action.textContent = description
     }
     const number = new Intl.NumberFormat(localeTag())
-    label(":scope > .slide-number a", t("artifact.presentation.position", {
-      current: number.format(current.getSlidePastCount() + 1),
-      total: number.format(current.getTotalSlides()),
-    }))
+    label(
+      ":scope > .slide-number a",
+      t("artifact.presentation.position", {
+        current: number.format(current.getSlidePastCount() + 1),
+        total: number.format(current.getTotalSlides()),
+      }),
+    )
   }
 
   createEffect(() => {
@@ -134,8 +141,8 @@ export function PresentationArtifact(props: {
     localizeDeck()
   })
 
-  onMount(() => {
-    if (!host) return
+  async function initialize() {
+    if (!host) throw new Error(t("artifact.presentation.load_failed"))
     const owner = { id: props.stateKey, authority: captureApiAuthority() }
     const position = artifactPresentationPosition(owner.id, owner.authority)
     let initialNotesScrollTop = position?.notesScrollTop
@@ -169,8 +176,13 @@ export function PresentationArtifact(props: {
         if (!currentDeck.isFocused()) return false
         // Focusable Markdown tables retain the browser's own scrolling keys.
         const target = event.target
-        return !(target instanceof Element && target.closest("table[tabindex]") &&
-          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", " "].includes(event.key))
+        return !(
+          target instanceof Element &&
+          target.closest("table[tabindex]") &&
+          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", " "].includes(
+            event.key,
+          )
+        )
       },
       center: false,
       overview: true,
@@ -193,7 +205,8 @@ export function PresentationArtifact(props: {
     currentDeck.on("overviewhidden", syncSlideInteraction)
     observer = new ResizeObserver(scheduleLayout)
     observer.observe(host)
-    void currentDeck.initialize().then(() => {
+    await currentDeck.initialize()
+    {
       if (deck !== currentDeck || !host) return
       readingOwner = owner
       if (position) currentDeck.slide(position.indices.h, position.indices.v, position.indices.f)
@@ -215,16 +228,28 @@ export function PresentationArtifact(props: {
       const counter = host.querySelector(":scope > .slide-number")
       if (counter) labelObserver.observe(counter, { childList: true })
       scheduleLayout()
+    }
+  }
+
+  onMount(() => {
+    void initialize().catch(() => {
+      if (!host?.isConnected) return
+      setInitialized(false)
+      setFailed(true)
     })
   })
 
   onCleanup(() => {
     if (deck && readingOwner) {
-      setArtifactPresentationPosition(readingOwner.id, {
-        indices: deck.getIndices(),
-        notesVisible: Boolean(deck.getConfig().showNotes),
-        notesScrollTop: host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTop ?? 0,
-      }, readingOwner.authority)
+      setArtifactPresentationPosition(
+        readingOwner.id,
+        {
+          indices: deck.getIndices(),
+          notesVisible: Boolean(deck.getConfig().showNotes),
+          notesScrollTop: host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTop ?? 0,
+        },
+        readingOwner.authority,
+      )
     }
     setInitialized(false)
     contentObserver?.disconnect()
@@ -253,13 +278,26 @@ export function PresentationArtifact(props: {
       downloads={props.downloads}
       headerActions={
         <Show when={props.payload.slides.some((slide) => slide.notes?.trim())}>
-          <Button variant="ghost" size="sm" tone="neutral" disabled={!initialized()} aria-pressed={notesVisible()} onClick={toggleNotes}>
+          <Button
+            variant="ghost"
+            size="sm"
+            tone="neutral"
+            disabled={!initialized()}
+            aria-pressed={notesVisible()}
+            onClick={toggleNotes}
+          >
             {t("artifact.presentation.notes")}
           </Button>
         </Show>
       }
     >
+      <Show when={failed()}>
+        <div role="alert" class="msg-artifact-state msg-tool-error">
+          {t("artifact.presentation.load_failed")}
+        </div>
+      </Show>
       <div
+        hidden={failed()}
         class="reveal msg-artifact-presentation"
         data-aspect-ratio={props.payload.aspectRatio}
         role="region"

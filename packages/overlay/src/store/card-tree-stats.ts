@@ -250,7 +250,7 @@ let topLevelScreenshotItemOwners = new Map<string, Map<string, TopLevelScreensho
 let topLevelScreenshotActiveOwners = new Map<string, TopLevelScreenshotOwnedItem>()
 let topLevelScreenshotHeap: TopLevelScreenshotHeapEntry[] = []
 let topLevelScreenshotHeapIndexes = new Map<string, number>()
-let cardUsageAggregates = new Map<string, UsageAggregate>()
+const cardUsageAggregates = new Map<string, UsageAggregate>()
 let topLevelScreenshotItemsDirty = true
 let usageAggregateDirty = true
 
@@ -428,16 +428,6 @@ function syncTopLevelRootScreenshotItems(cardID: string, items: readonly Screens
   if (!topLevelRootIDs.has(cardID)) return
   removeTopLevelRootScreenshotItems(cardID)
   if (items.length > 0) addTopLevelRootScreenshotItems(cardID, items)
-}
-
-function clearTopLevelScreenshotIndex(): void {
-  topLevelRootIDs = new Set<string>()
-  topLevelRootRank = new Map<string, number>()
-  topLevelScreenshotRootItemKeys = new Map<string, Set<string>>()
-  topLevelScreenshotItemOwners = new Map<string, Map<string, TopLevelScreenshotOwnedItem>>()
-  topLevelScreenshotActiveOwners = new Map<string, TopLevelScreenshotOwnedItem>()
-  topLevelScreenshotHeap = []
-  topLevelScreenshotHeapIndexes = new Map<string, number>()
 }
 
 function uniqueTopLevelOrder(order: readonly string[]): string[] {
@@ -703,16 +693,6 @@ export function flushCardStats(): void {
   }
   flushTopLevelScreenshotItems()
   flushUsageAggregate()
-}
-
-/** Test-only escape hatch: clear queue without flushing. Production code
- *  should never need this — tree-writer always flushes at batch end. */
-export function __resetCardStatsForTests(): void {
-  dirtyCardIDs.clear()
-  clearTopLevelScreenshotIndex()
-  cardUsageAggregates = new Map<string, UsageAggregate>()
-  topLevelScreenshotItemsDirty = true
-  usageAggregateDirty = true
 }
 
 registerCardTreeOrderStatsHandler(applyTopLevelOrderChange)

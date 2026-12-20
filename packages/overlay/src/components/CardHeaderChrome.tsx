@@ -118,7 +118,7 @@ export function CardDurationChip(props: { node: CardNode }) {
 export function CardHeaderChrome(props: {
   node: CardNode
   actionsClass: string
-  onRewind?: (cursorTime: number, anchorID: string, opts: { resetWorktree: boolean }) => Promise<void>
+  onRewind?: (cursorTime: number, anchorID: string) => Promise<void>
   traceSessionID?: string
   traceOpen?: boolean
   onTrace?: () => void

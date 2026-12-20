@@ -273,7 +273,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const lastVcs = createMemo(projectVcsInfo)
   const vcs = createMemo(() => gitReadFailure() ? null : lastVcs())
   const gitMetadataFresh = () => !!vcs() && !boardStore.vcsLoading
-  const canDeleteAll = createMemo(() => gitMetadataFresh() && removableWorktrees().length > 0 && !bulkDeleteBusy())
+  const canDeleteAll = createMemo(() => gitMetadataFresh() && removableWorktrees().length > 0 && !bulkDeleteBusy() && !removableWorktrees().some(item => deletingWorktrees().has(item.directory)))
   const canReadWorktrees = createMemo(() => appStore.connected && !!dir().trim() && lastVcs()?.initialized === true)
   const metadataRefreshLabel = () => t(metadataBusy() ? "common.loading" :
     pathReadFailure() || gitReadFailure() ? "project_runtime.retry_metadata" : "project_runtime.refresh_metadata")
@@ -1177,6 +1177,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     })
     if (!confirmed.confirmed) return
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch) || !gitMetadataFresh()) return
+    if (deletingWorktrees().has(item.directory) || bulkDeleteBusyFor(projectDirectory)) return
     setDeleting([item.directory], true)
     setOperationError("")
     try {
@@ -1218,10 +1219,10 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     event.stopPropagation()
     const targets = removableWorktrees()
     const projectDirectory = worktreeDirectory() || dir().trim()
-    if (!gitMetadataFresh() || !targets.length || !projectDirectory || bulkDeleteBusyFor(projectDirectory)) return
+    if (!gitMetadataFresh() || !targets.length || !projectDirectory || !canDeleteAll()) return
     const confirmed = await showAppDialog({
       title: t("worktree.delete_all"),
-      message: t("worktree.delete_all_confirm", { count: targets.length }),
+      message: t("worktree.delete_all_confirm", { count: targets.length.toLocaleString(localeTag()) }),
       cancel: true,
       okLabel: t("common.delete"),
       okTone: "danger",
@@ -1229,6 +1230,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     if (!confirmed.confirmed) return
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch) || !gitMetadataFresh()) return
     const directories = targets.map((item) => item.directory)
+    if (!canDeleteAll() || directories.some(directory => deletingWorktrees().has(directory))) return
     setBulkDeleteOperationDirectory(projectDirectory)
     setDeleting(directories, true)
     setOperationError("")
@@ -1243,7 +1245,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         } catch (syncErr) {
           if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
           const syncMessage = errorMessage(syncErr)
-          message = `${message}; ${syncMessage}`
+          message = `${message}\n${t("worktree.delete_all_reload_failed", { error: syncMessage })}`
           AppLog.error("ui", "Failed to reload project worktrees after cleanup failure", {
             directories,
             error: syncMessage,

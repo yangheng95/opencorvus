@@ -1,12 +1,14 @@
+import { t } from "../utils/i18n"
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
 import { abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import {
   setConversationStore,
+  beginSessionAction,
   type ConversationExperience,
   type ConversationSessionInfo,
 } from "../store/conversation-session"
-import { cancelConversationReplay, hydrateConversation, resetConversationProjection } from "./conversation"
+import { retireConversationSource, hydrateConversation, resetConversationProjection } from "./conversation"
 import { startSSE, stopSSE } from "./sse"
 import { resetSelectedLiveCursor } from "./selected-stream-cursor"
 import { loadConversationUiStateForSource } from "../store/conversation-ui"
@@ -31,13 +33,6 @@ import { projectDirectoryKey } from "../utils/project-directory"
 
 type ConversationSessionResponse = {
   session: ConversationSessionInfo
-}
-
-let sessionActionOwner: symbol | null = null
-
-export function retireConversationSessionProjection(clear = true): void {
-  sessionActionOwner = null
-  if (clear) setConversationStore("sessions", [])
 }
 
 export type SelectConversationSessionOptions = {
@@ -111,7 +106,7 @@ function reconcileSessionAfterCommit(sessionID: string, operation: "archive" | "
   try {
     run()
   } catch (error) {
-    AppLog.error("conversation-session", "failed to reconcile Chat after committed mutation", {
+    AppLog.error("conversation-session", t("committed.refresh"), {
       sessionID,
       operation,
       error: formatErrorDetails(error),
@@ -303,7 +298,7 @@ export async function selectConversationSession(options: SelectConversationSessi
   }
   retireChatRequestProjection()
   clearComposerModelProjection()
-  cancelConversationReplay()
+  retireConversationSource()
   if (!options.preserveComposerAttachments) setChatAttachments([])
   stopSSE()
   resetSelectedLiveCursor()
@@ -394,14 +389,12 @@ export async function renameConversationSession(
 ): Promise<boolean> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const owner = Symbol("rename")
-  const owns = () => sessionActionOwner === owner && isApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
   const trimmed = title.trim()
   if (!id || !target.directory.trim() || !trimmed || trimmed.length > 200) {
     throw new Error("renameConversationSession: sessionID, directory, and 1-200 character title are required")
   }
-  sessionActionOwner = owner
+  const { owns, finish } = beginSessionAction(target, authority)
   try {
     const response = (await apiJson(conversationSessionPath(target), {
       authority,
@@ -418,17 +411,17 @@ export async function renameConversationSession(
   } catch (error) {
     if (owns()) console.error("[conversation-session] rename failed", { sessionID: id, error })
     throw error
+  } finally {
+    finish()
   }
 }
 
 export async function stopConversationSession(target: ConversationSessionActionTarget): Promise<boolean> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const owner = Symbol("stop")
-  const owns = () => sessionActionOwner === owner && isApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
   if (!id || !target.directory.trim()) throw new Error("stopConversationSession: sessionID and directory are required")
-  sessionActionOwner = owner
+  const { owns, finish } = beginSessionAction(target, authority)
   try {
     if (isConversationSource() && boardStore.selectedSource?.id === id) abortChatRequest()
     await apiJson(conversationSessionPath(target, "/abort"), { method: "POST", authority })
@@ -436,19 +429,19 @@ export async function stopConversationSession(target: ConversationSessionActionT
   } catch (error) {
     if (owns()) console.error("[conversation-session] stop failed", { sessionID: id, error })
     throw error
+  } finally {
+    finish()
   }
 }
 
 export async function deleteConversationSession(target: ConversationSessionActionTarget): Promise<boolean> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const owner = Symbol("delete")
-  const owns = () => sessionActionOwner === owner && isApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
   if (!id || !target.directory.trim()) {
     throw new Error("deleteConversationSession: sessionID and directory are required")
   }
-  sessionActionOwner = owner
+  const { owns, finish } = beginSessionAction(target, authority)
   const selectionEpoch = boardStore.selectEpoch
   const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
   try {
@@ -461,7 +454,7 @@ export async function deleteConversationSession(target: ConversationSessionActio
     reconcileSessionAfterCommit(id, "delete", () => {
       if (wasSelected && selectionEpoch === boardStore.selectEpoch) {
         abortChatRequest()
-        cancelConversationReplay()
+        retireConversationSource()
         stopSSE()
         resetSelectedLiveCursor()
         batch(() => {
@@ -478,6 +471,8 @@ export async function deleteConversationSession(target: ConversationSessionActio
   } catch (error) {
     if (owns()) console.error("[conversation-session] delete failed", { sessionID: id, error })
     throw error
+  } finally {
+    finish()
   }
 }
 
@@ -487,13 +482,11 @@ export async function setConversationSessionArchived(
 ): Promise<void> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const owner = Symbol("archive")
-  const owns = () => sessionActionOwner === owner && isApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
   if (!id || !target.directory.trim()) {
     throw new Error("setConversationSessionArchived: sessionID and directory are required")
   }
-  sessionActionOwner = owner
+  const { owns, finish } = beginSessionAction(target, authority)
   const selectionEpoch = boardStore.selectEpoch
   const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
   try {
@@ -525,7 +518,7 @@ export async function setConversationSessionArchived(
       }
       if (wasSelected && selectionEpoch === boardStore.selectEpoch) {
         abortChatRequest()
-        cancelConversationReplay()
+        retireConversationSource()
         stopSSE()
         resetSelectedLiveCursor()
         batch(() => {
@@ -541,5 +534,7 @@ export async function setConversationSessionArchived(
   } catch (error) {
     if (owns()) console.error("[conversation-session] archive update failed", { sessionID: id, archived, error })
     throw error
+  } finally {
+    finish()
   }
 }

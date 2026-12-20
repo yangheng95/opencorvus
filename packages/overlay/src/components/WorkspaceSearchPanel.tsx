@@ -108,12 +108,17 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const [errorSummary, setErrorSummary] = createSignal("")
   const [errorDetails, setErrorDetails] = createSignal("")
   const [replaceFeedback, setReplaceFeedback] = createSignal<ReplaceSummaryFeedback | null>(null)
-  const [result, setResult] = createSignal<WorkspaceSearchResult>({
-    groups: [],
-    totalMatches: 0,
-    fileCount: 0,
-    truncated: false,
+  const snapshot = () => ({
+    directory: props.directory().trim(), authority: captureApiAuthority(),
+    pattern: query(), caseSensitive: caseSensitive(), wholeWord: wholeWord(), regex: regex(),
+    glob: buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()),
   })
+  const [accepted, setAccepted] = createSignal<{ query: ReturnType<typeof snapshot>; result: WorkspaceSearchResult }>()
+  const current = createMemo(() => {
+    const value = accepted()
+    if (value && JSON.stringify(value.query) === JSON.stringify(snapshot())) return value
+  })
+  const result = () => current()?.result ?? { groups: [], totalMatches: 0, fileCount: 0, truncated: false }
   const [collapsedFiles, setCollapsedFiles] = createSignal<Set<string>>(new Set())
   const [dismissedFiles, setDismissedFiles] = createSignal<Set<string>>(new Set())
   const [dismissedMatchKeys, setDismissedMatchKeys] = createSignal<Set<string>>(new Set())
@@ -190,13 +195,14 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   async function runSearch(immediate = false): Promise<void> {
     cancelPending()
     const generation = ++searchGeneration
-    const directory = currentDirectory()
-    const pattern = query()
+    const request = snapshot()
+    const { directory, pattern, authority } = request
+    setAccepted(undefined)
     if (!directory || !pattern.trim() || regexError()) {
       setLoading(false)
       setErrorSummary("")
       setErrorDetails("")
-      setResult({ groups: [], totalMatches: 0, fileCount: 0, truncated: false })
+      setAccepted(undefined)
       setDismissedFiles(new Set<string>())
       setDismissedMatchKeys(new Set<string>())
       return
@@ -204,7 +210,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
     setLoading(true)
     const execute = async () => {
-      const authority = captureApiAuthority()
+      if (disposed || generation !== searchGeneration || !isApiAuthorityCurrent(authority)) return
       const controller = new AbortController()
       activeController = controller
       setErrorSummary("")
@@ -212,17 +218,14 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       try {
         const next = await searchWorkspaceText(
           {
-            pattern,
-            caseSensitive: caseSensitive(),
-            wholeWord: wholeWord(),
-            regex: regex(),
-            glob: combinedGlob(),
+            pattern, caseSensitive: request.caseSensitive, wholeWord: request.wholeWord,
+            regex: request.regex, glob: request.glob,
             limit: SEARCH_RESULT_LIMIT,
           },
           { directory, authority, signal: controller.signal },
         )
         if (generation !== searchGeneration || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
-        setResult(next)
+        setAccepted({ query: request, result: next })
         setCollapsedFiles(new Set<string>())
         setDismissedFiles(new Set<string>())
         setDismissedMatchKeys(new Set<string>())
@@ -246,7 +249,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         }
         setErrorSummary(t("workspace_search.failed"))
         setErrorDetails(formatErrorDetails(error))
-        setResult({ groups: [], totalMatches: 0, fileCount: 0, truncated: false })
+        setAccepted(undefined)
       } finally {
         if (generation === searchGeneration) {
           setLoading(false)
@@ -334,8 +337,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   }
 
   function openMatch(match: WorkspaceSearchMatch, openInSplit = false) {
-    const directory = currentDirectory()
-    if (!directory) return
+    const directory = current()?.query.directory
+    if (!directory || !visibleGroups().some(group => group.matches.includes(match))) return
     void openFileEditor(
       match.path,
       { directory },
@@ -349,6 +352,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   }
 
   function quoteMatch(match: WorkspaceSearchMatch) {
+    if (!visibleGroups().some(group => group.matches.includes(match))) return
     const formatted = formatFileContextForChat({
       path: match.path,
       startLine: match.lineNumber,
@@ -370,7 +374,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       })),
     )
     const formatted = formatWorkspaceSearchResultsForChat({
-      query: query(),
+      query: current()!.query.pattern,
       fileCount: groups.length,
       matches,
     })
@@ -410,13 +414,14 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   }
 
   async function executeReplaceForPaths(paths: readonly string[]) {
-    const directory = currentDirectory()
-    const pattern = query()
+    const frozen = current()
+    if (!frozen) return
+    const { directory, pattern, authority, caseSensitive, regex, wholeWord, glob } = frozen.query
+    const replacement = replaceText()
     if (!directory || !pattern.trim() || !paths.length || replacing() || loading() || regexError()) return
-    const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const ownsPlan = (scope: { directory: string; selectionEpoch: number }) =>
-      !disposed && scope.directory === currentDirectory() && scope.selectionEpoch === boardStore.selectEpoch
+      !disposed && current() === frozen && isApiAuthorityCurrent(authority) && scope.directory === currentDirectory() && scope.selectionEpoch === boardStore.selectEpoch
     const scope = { directory, selectionEpoch, authority }
     const dismissed = dismissedMatchKeys()
     const num = new Intl.NumberFormat(localeTag())
@@ -426,12 +431,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
       const plan = await prepareWorkspaceReplacePlan({
         ...scope,
         pattern,
-        replacement: replaceText(),
-        caseSensitive: caseSensitive(),
-        regex: regex(),
-        wholeWord: wholeWord(),
+        replacement, caseSensitive, regex, wholeWord, glob,
         preserveCase: preserveCase(),
-        glob: combinedGlob(),
         targets: paths.map((path) => ({ path, excludedLines: excludedLinesForFile(path, dismissed, directory) })),
       }, ownsPlan)
       if (!plan || !ownsPlan(plan) || !isApiAuthorityCurrent(authority)) return
@@ -439,6 +440,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
         const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
         const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
         const message = t("workspace_search.replace_all_confirm", {
+          pattern, replacement,
           matches: num.format(plan.totalReplacements),
           files: num.format(plan.files.length),
         })
@@ -500,13 +502,10 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   })
 
   const previewConfig = createMemo(() =>
-    replaceOpen()
+    replaceOpen() && current()
       ? {
+          ...current()!.query,
           replacement: replaceText(),
-          regex: regex(),
-          pattern: query(),
-          caseSensitive: caseSensitive(),
-          wholeWord: wholeWord(),
           preserveCase: preserveCase(),
         }
       : undefined,

@@ -10,7 +10,7 @@ import { Icon } from "./ui/Icon"
 export interface CardOverflowMenuProps {
   node: CardNode
   class: string
-  onRewind?: (cursorTime: number, anchorID: string, opts: { resetWorktree: boolean }) => Promise<void>
+  onRewind?: (cursorTime: number, anchorID: string) => Promise<void>
   traceSessionID?: string
   traceOpen?: boolean
   onTrace?: () => void
@@ -102,12 +102,11 @@ export function CardOverflowMenu(props: CardOverflowMenuProps) {
                   type="button"
                   class="card-actions-menu__item"
                   data-ui="card-rewind"
-                  data-state="disabled"
-                  disabled
+                  disabled={headActions.state.rewinding()}
                   onSelect={() => headActions.onRewind()}
                 >
                   <Icon name="rewind" />
-                  <span>{headActions.labels.rewindDisabled()}</span>
+                  <span>{headActions.labels.rewind()}</span>
                 </DropdownMenu.Item>
               </Show>
             </DropdownMenu.Content>
