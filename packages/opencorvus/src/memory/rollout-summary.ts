@@ -742,17 +742,14 @@ export namespace SessionRolloutMemory {
     )`
   }
 
-  // Advance the same source clock used for extraction, including when the
-  // newest Message is about to disappear. Deleting the lease also fences a
-  // worker that already read the old content. The FTS delete trigger is atomic.
-  export function invalidateConversation(db: Database.TxOrDb, sessionID: string, removing?: string) {
+  // Advance the session clock and delete any rollout summary/lease so an
+  // in-flight worker cannot commit stale content and the next pass re-extracts.
+  // Never UPDATE message rows in place: causal/ingress messages are immutable.
+  export function invalidateConversation(db: Database.TxOrDb, sessionID: string) {
     Database.requireActiveTransaction("SessionRolloutMemory.invalidateConversation")
     const version = sql`MAX(${Date.now()}, COALESCE(${latestMessageActivity(sessionID)}, 0) + 1)`
-    db.run(sql`UPDATE session SET time_updated = MAX(time_updated + 1, ${version}) WHERE id = ${sessionID}`)
-    db.run(sql`UPDATE message SET time_updated = ${version} WHERE id = (
-      SELECT id FROM message WHERE session_id = ${sessionID}
-        ${removing ? sql`AND id <> ${removing}` : sql``}
-      ORDER BY time_updated DESC, id DESC LIMIT 1)`)
+    db.run(sql`UPDATE session SET time_updated = MAX(time_updated + 1, ${version}) WHERE id = ${sessionID}
+      OR id IN (SELECT parent_id FROM session WHERE id = ${sessionID} AND kind = 'orchestrator')`)
     db.run(sql`DELETE FROM memory_rollout_summary WHERE session_id = ${sessionID}
       OR session_id IN (SELECT parent_id FROM session WHERE id = ${sessionID} AND kind = 'orchestrator')`)
   }

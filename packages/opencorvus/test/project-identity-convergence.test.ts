@@ -17,6 +17,9 @@ import { EngineArtifactTable } from "../src/engine/engine.sql"
 import { ProjectRuntimePaths } from "../src/project/runtime-paths"
 import { insertTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { Identifier } from "../src/id/id"
+import { MemoryRolloutSummaryTable, WelcomeSuggestionCacheTable } from "../src/memory/memory.sql"
+import { SessionRolloutMemory } from "../src/memory/rollout-summary"
+import { RsiAuditLogTable } from "../src/rsi/rsi.sql"
 import { SessionPromptOwnerTable, SessionTable } from "../src/session/session.sql"
 import { currentRuntimeProcessOccurrence } from "../src/runtime/process-occurrence"
 import { WorkspaceLifecycleAdmissionTable } from "../src/workspace/workspace.sql"
@@ -159,6 +162,7 @@ describe("explicit Project identity convergence", () => {
           engine_task: 0,
           memory_chunk: 0,
           memory_file: 0,
+          memory_rollout_summary: 0,
           permission_ledger: 0,
           permission_policy: 0,
           quick_note: 1,
@@ -682,5 +686,113 @@ describe("explicit Project identity convergence", () => {
     expect(ProjectIdentityConvergence.PROJECT_REFERENCE_CONTRACTS.map((contract) => contract.table).sort()).toEqual(
       applicationProjectTables,
     )
+  })
+
+  test("migrates rollout summaries with FTS re-indexing, invalidates duplicate welcome cache, and preserves RSI facts", async () => {
+    await using fixture = await memoryProject("project-identity-convergence-memory-rsi")
+    const canonicalProjectID = `proj_canonical_${crypto.randomUUID()}`
+    const duplicateProjectID = `proj_duplicate_${crypto.randomUUID()}`
+    insertProject({ id: canonicalProjectID, worktree: fixture.path })
+    insertProject({ id: duplicateProjectID, worktree: fixture.path })
+
+    const sessionID = Identifier.ascending("session")
+    const now = Date.now()
+    Database.immediateTransaction((db) => {
+      db.insert(SessionTable)
+        .values({
+          id: sessionID,
+          project_id: duplicateProjectID,
+          slug: "rollout-convergence",
+          directory: fixture.path,
+          title: "Rollout convergence session",
+          version: "0.3.1",
+          kind: "assistant",
+          time_created: now,
+          time_updated: now,
+        })
+        .run()
+      db.insert(MemoryRolloutSummaryTable)
+        .values({
+          session_id: sessionID,
+          project_id: duplicateProjectID,
+          directory: fixture.path,
+          slug: "rollout-convergence",
+          title: "Convergence sentinel",
+          outcome: "completed",
+          handoff_summary: "Migrated rollout handoff",
+          rollout_summary: "Unique token convergencesentinel913",
+          keywords: ["convergencesentinel913"],
+          pointers: [],
+          global_preference_signals: [],
+          extraction_status: "ready",
+          time_created: now,
+          time_updated: now,
+        })
+        .run()
+      SessionRolloutMemory.syncFtsInTransaction(db, {
+        sessionID,
+        projectID: duplicateProjectID,
+        slug: "rollout-convergence",
+        title: "Convergence sentinel",
+        handoffSummary: "Migrated rollout handoff",
+        rolloutSummary: "Unique token convergencesentinel913",
+        keywords: ["convergencesentinel913"],
+        pointers: [],
+        status: "ready",
+      })
+      db.insert(WelcomeSuggestionCacheTable)
+        .values({
+          scope_key: `project:${duplicateProjectID}`,
+          locale: "en-US",
+          project_id: duplicateProjectID,
+          suggestions: [{ label: "Stale welcome item" }],
+          source_digest: "digest-1",
+          time_created: now,
+          time_updated: now,
+        })
+        .run()
+      db.insert(RsiAuditLogTable)
+        .values({
+          id: `audit_${crypto.randomUUID()}`,
+          scope_key: `project:${duplicateProjectID}`,
+          scope: "project",
+          project_id: duplicateProjectID,
+          action: "apply",
+          actor: "user",
+          status: "succeeded",
+          modules: ["prompt"],
+          title: "Test audit entry",
+          summary: "Verify RSI audit preservation",
+          details: {},
+          time_created: now,
+        })
+        .run()
+    })
+
+    // Immutable RSI audit facts block convergence until resolved.
+    await expect(
+      ProjectIdentityConvergence.converge({ worktree: fixture.path, canonicalProjectID }),
+    ).rejects.toMatchObject({
+      name: "ProjectIdentityConvergenceConflictError",
+      data: { message: expect.stringContaining("append-only RSI audit log") },
+    })
+
+    // Once RSI immutable facts are absent, rollout summaries migrate with FTS intact and duplicate welcome cache is invalidated.
+    Database.immediateTransaction((db) => {
+      db.delete(RsiAuditLogTable).where(eq(RsiAuditLogTable.project_id, duplicateProjectID)).run()
+    })
+    const receipt = await ProjectIdentityConvergence.converge({ worktree: fixture.path, canonicalProjectID })
+    expect(receipt.migratedRows.memory_rollout_summary).toBe(1)
+    expect(receipt.migratedRows.session).toBe(1)
+    const search = SessionRolloutMemory.search(canonicalProjectID, { query: "convergencesentinel913" })
+    expect(search.results.map((hit) => hit.sessionID)).toEqual([sessionID])
+    const remainingCache = Database.use((db) =>
+      db
+        .select()
+        .from(WelcomeSuggestionCacheTable)
+        .where(eq(WelcomeSuggestionCacheTable.project_id, duplicateProjectID))
+        .all(),
+    )
+    expect(remainingCache).toEqual([])
   })
 })

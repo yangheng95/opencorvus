@@ -98,6 +98,10 @@ export namespace State {
     if (errors.length > 1) throw new AggregateError(errors, `${errors.length} state entries failed to dispose`)
   }
 
+  export function isDisposing(key: string): boolean {
+    return keyDisposals.has(key)
+  }
+
   function assertAvailable(key: string, init: unknown, entry?: Entry, existingDependency = false) {
     if (keyDisposals.has(key) && !existingDependency) throw new Error(`State key ${key} is being disposed`)
     if (initDisposals.has(init)) throw new Error("State initializer is being reset across all keys")

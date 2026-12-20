@@ -4,7 +4,7 @@ import fs from "node:fs/promises"
 import sharp from "sharp"
 import { Instance } from "@/project/instance"
 import { Identifier } from "@/id/id"
-import { Database, sql } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 import { createEngineGitCheckpointTask, prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { createRecoveredDispatchStageToolFactory } from "@/agent/dispatch-stage-tool-factory"
@@ -19,9 +19,14 @@ import { createDecisionLog } from "@/decision-log"
 import { ensureFrozenScorers } from "@/tool/metric-evaluation-host"
 import { readTaskArtifact, exactEngineArtifactLocator } from "@/artifact-catalog"
 import { recordEngineArtifact } from "@/engine/artifact"
+import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
+import { requireTask } from "@/engine/store"
+import { Session } from "@/session"
+import { SessionTable } from "@/session/session.sql"
 import { executeMetrics, orderMetricSpecsForEvaluation } from "@/metrics/executor"
 import { readSpecsForTask } from "@/metrics/store"
 import { MetricScorerSpecSchema } from "@opencorvus-ai/plugin"
+import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 
 afterEach(resetMemoryDatabase)
 
@@ -156,7 +161,7 @@ test("every declared collector resolves from its occurrence, including frontend 
   await Instance.provide({
     directory: dir.path,
     fn: async () => {
-      const taskID = Identifier.ascending("task")
+      const taskID = await task()
       const bindings = {
         capture_frontend_visual_evidence: createStageToolMaterializerBinding({
           id: "frontend-design.capture-visual-evidence",
@@ -180,14 +185,80 @@ test("every declared collector resolves from its occurrence, including frontend 
         const effectful = Registry.permissionBearingStageToolIDSet(adapter)
         const names = stageOwned.filter((id) => !effectful.has(id))
         if (!names.length) continue
+        const agentID = adapter.replaceAll("_", "-")
+        let dispatchTurn: WorkerTurnDescriptor.Payload["dispatchTurn"]
+        if (adapter === "frontend_research") {
+          const dispatchID = Identifier.ascending("call")
+          const taskRow = requireTask(taskID)
+          Database.immediateTransaction((db) =>
+            db
+              .update(SessionTable)
+              .set({ metadata: { configOverlay: { prompt_profile: { active: "base" } } } })
+              .where(eq(SessionTable.id, taskRow.session_id))
+              .run(),
+          )
+          const orchestratorSession = await Session.create({
+            kind: "orchestrator",
+            parentID: taskRow.session_id,
+            title: "Wave 12 orchestrator",
+          })
+          const childSessionID = Identifier.ascending("session")
+          const origin = createDispatchLineageOrigin({
+            taskID,
+            dispatchID,
+            executionEpoch: 1,
+            orchestratorSessionID: orchestratorSession.id,
+            orchestratorMessageID: Identifier.ascending("message"),
+            toolPartID: Identifier.ascending("part"),
+            toolCallID: dispatchID,
+            targetAgentID: agentID,
+            projectedWorkerIdentity: {
+              agentID,
+              baseRole: "frontend-research",
+              sessionKind: "frontend-research",
+              dispatchAdapterID: adapter,
+              runtimeTemplateABIVersion: 1,
+              dispatchAdapterABIVersion: Registry.get(adapter).abiVersion,
+              projectionHash: "c".repeat(64),
+            },
+            workScope: { kind: "task" },
+            workflowBinding: {
+              kind: "direct",
+              package_revision: {
+                scope: "built_in",
+                project_id: null,
+                namespace: "builtin",
+                id: "base",
+                version: "2026.08.06.1",
+                package_digest: "a".repeat(64),
+              },
+            },
+            workflowNodeID: null,
+            workflowOccurrenceID: null,
+            adapterInput: {
+              goal_ids: [],
+              reason: "Recover frontend research collector with primary source authority",
+              source_urls: ["https://example.com/frontend-source"],
+            },
+          })
+          recordTestDispatchLineage({ origin, childSessionID })
+          dispatchTurn = {
+            current_dispatch_id: dispatchID,
+            workflow_occurrence_id: null,
+            workflow_node_id: null,
+            delivery_slice_revision_ids: [],
+            evidence_locators: [],
+          } as unknown as WorkerTurnDescriptor.Payload["dispatchTurn"]
+        }
         const payload = {
           identity: {
             dispatchAdapterID: adapter,
             dispatchAdapterABIVersion: Registry.get(adapter).abiVersion,
-            agentID: adapter,
+            agentID,
           },
           lifecycle: { taskID },
           messageAuthority: { user_message_id: Identifier.ascending("message") },
+          ...(dispatchTurn ? { dispatchTurn } : {}),
           tools: {
             stageOwned,
             stageMaterializers: Object.fromEntries(Object.entries(bindings).filter(([id]) => effectful.has(id))),

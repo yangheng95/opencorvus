@@ -413,7 +413,15 @@ describe("Harness Round 6: RunScript Bounded/Abort, Edit Rollback, LSP Single-Fl
           time: { created: 3, completed: 4 },
           tokens: { total: 500, input: 500, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
         },
-        parts: [],
+        parts: [
+          {
+            id: "prt_summary_compaction",
+            sessionID: "ses_r6_diag",
+            messageID: "msg_summary",
+            type: "compaction",
+            auto: false,
+          },
+        ],
       },
       {
         info: {

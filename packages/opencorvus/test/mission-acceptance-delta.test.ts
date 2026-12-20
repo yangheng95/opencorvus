@@ -40,6 +40,7 @@ import { EngineService } from "@/task-api"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -669,7 +670,7 @@ describe("Mission acceptance baseline readiness", () => {
           })
           const childSessionID = Identifier.ascending("session")
           recordTestDispatchLineage({ origin, childSessionID })
-          recordDispatchSettlement({
+          const settlement = recordDispatchSettlement({
             taskID,
             dispatchID,
             outcome: {
@@ -679,6 +680,17 @@ describe("Mission acceptance baseline readiness", () => {
             },
             now: now + 1,
           })
+          Database.immediateTransaction((db) =>
+            acceptTaskRootIngressInTransaction(db, {
+              taskID,
+              executionEpoch: 1,
+              source: "engine_artifact",
+              sourceID: settlement.artifactID,
+              semanticTurnLimit: 1,
+              activationLimit: 1,
+              now: now + 1,
+            }),
+          )
         }
         const evidenceArtifactID = recordEngineArtifact({
           taskID,

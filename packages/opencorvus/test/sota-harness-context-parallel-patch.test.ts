@@ -33,6 +33,7 @@ afterEach(async () => {
 function testOpenAIProviderConfig(modelID: string) {
   return {
     model: `openai/${modelID}`,
+    experimental: { memory: { enabled: false } },
     enabled_providers: ["openai"],
     provider: {
       openai: {
@@ -465,9 +466,8 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
           ["call_reveal_work_review", "completed"],
         ])
         expect(revealStepSystems).toHaveLength(2)
-        expect(revealStepSystems[0]).toContain("Deferred authorized tools include")
-        expect(revealStepSystems[0]).toContain("work_artifact_author")
-        expect(revealStepSystems[0]).toContain("schedule")
+        expect(revealStepSystems[0]).toContain("Use capability_search for missing specialists and extensions.")
+        expect(revealStepSystems[0]).toContain("work_artifact_inspect")
         expect(revealStepSystems[1]).toBe(revealStepSystems[0])
         expect(revealedStep2Tools).toEqual(
           expect.arrayContaining([

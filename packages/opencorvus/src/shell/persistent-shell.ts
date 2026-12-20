@@ -140,7 +140,7 @@ function currentScopeKey(directory = ProjectInstanceContext.tryUse()?.directory)
 export type PersistentShellFlavor = "posix" | "powershell" | "unsupported"
 
 export function detectPersistentShellFlavor(shellPath: string): PersistentShellFlavor {
-  const base = path.basename(shellPath).replace(/\.exe$/i, "").toLowerCase()
+  const base = (shellPath.split(/[\\/]/).filter(Boolean).pop() ?? "").replace(/\.exe$/i, "").toLowerCase()
   if (!base || base === "cmd") return "unsupported"
   if (base === "pwsh" || base === "powershell") return "powershell"
   return "posix"

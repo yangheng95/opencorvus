@@ -15,14 +15,18 @@ describe("Package tool filesystem capability", () => {
     const isolatedModules = path.join(root, "runtime", "node_modules", "@opencorvus-ai")
     let buildSpy: ReturnType<typeof spyOn> | undefined
     try {
-      for (const name of ["plugin", "util"]) {
+      for (const [name, sourceRel] of [
+        ["plugin", "packages/plugin"],
+        ["util", "packages/util"],
+        ["sdk", "packages/sdk/js"],
+      ] as const) {
         const target = path.join(isolatedModules, name)
         await nativeFiles.mkdir(target, { recursive: true })
         await nativeFiles.copyFile(
-          path.join(repository, "packages", name, "package.json"),
+          path.join(repository, sourceRel, "package.json"),
           path.join(target, "package.json"),
         )
-        await nativeFiles.cp(path.join(repository, "packages", name, "src"), path.join(target, "src"), {
+        await nativeFiles.cp(path.join(repository, sourceRel, "src"), path.join(target, "src"), {
           recursive: true,
         })
       }
@@ -44,16 +48,19 @@ export default tool({ description: "Read a source-compiled value", args: { value
           ...config,
           entrypoints: [path.join(isolatedModules, "plugin", "src", "tool.ts")],
           plugins: [
-            ...(config.plugins ?? []),
             {
               name: "observe-source-dependency",
               setup(build) {
+                build.onResolve({ filter: /^@opencorvus-ai\/sdk\/project-path$/ }, () => ({
+                  path: path.join(isolatedModules, "sdk", "src", "project-path.ts"),
+                }))
                 build.onLoad({ filter: /entry-basename\.(ts|js)$/ }, (args) => {
                   loadedUtilFiles.push(args.path)
                   return undefined
                 })
               },
             },
+            ...(config.plugins ?? []),
           ],
         })
       })

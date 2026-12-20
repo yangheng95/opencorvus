@@ -101,7 +101,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
         const u2ID = Identifier.ascending("message")
         const a2ID = Identifier.ascending("message")
 
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.User.parse({
             id: u1ID,
             sessionID: session.id,
@@ -121,7 +121,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
             },
           ],
         })
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.Assistant.parse({
             id: a1ID,
             sessionID: session.id,
@@ -149,7 +149,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
             },
           ],
         })
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.User.parse({
             id: u2ID,
             sessionID: session.id,
@@ -169,7 +169,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
             },
           ],
         })
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.Assistant.parse({
             id: a2ID,
             sessionID: session.id,
@@ -651,7 +651,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
         const session = await Session.create({ kind: "assistant", title: "Harness compact convergence" })
         const userID = Identifier.ascending("message")
         const now = Date.now()
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.User.parse({
             id: userID,
             sessionID: session.id,
@@ -693,7 +693,15 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
               finish: "stop",
               time: { created: now + 1, completed: now + 2 },
             }),
-            parts: [],
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: session.id,
+                messageID: summaryID,
+                type: "compaction",
+                auto: false,
+              },
+            ],
           }
         })
         try {

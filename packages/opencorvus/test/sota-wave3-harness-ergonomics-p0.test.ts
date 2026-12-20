@@ -355,11 +355,33 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
         expect(autoConfig.security_preset).toBe("auto")
         expect(autoConfig.permission_mode).toBe("workspace_auto")
 
-        // Switch back to default full_access (default workspace-write sandbox active, no explicit sandbox.mode)
+        // Default full_access without explicit sandbox.mode allows escalated commands immediately.
         await Config.updateProjectPatch({ security_preset: null as any, permission_mode: "full_access" })
         const defaultConfig = await Config.get()
         expect(defaultConfig.permission_mode).toBe("full_access")
-        const session = await Session.create({ kind: "assistant", title: "Wave3 P0-3 default escalation" })
+        const session = await Session.create({ kind: "assistant", title: "Wave3 P0-3 sandbox escalation" })
+        const fullAccessResult = await PermissionAuthority.authorizeAndExecute(
+          {
+            projectID: Instance.project.id,
+            sessionID: session.id,
+            messageID: Identifier.ascending("message"),
+            toolCallID: "call_full_access_escalate",
+            providerKind: "builtin",
+            providerID: "opencorvus.builtin",
+            toolName: "bash",
+            args: {
+              command: "git status",
+              description: "Run escalated git status under full_access",
+              sandbox_permissions: "require_escalated",
+              justification: "Inspect git index",
+            },
+          },
+          async () => ({ output: "full_access ok" }),
+        )
+        expect(fullAccessResult).toEqual({ output: "full_access ok" })
+
+        // Explicit workspace-write sandbox pauses for operator approval even when permission_mode is full_access.
+        await Config.updateProjectPatch({ sandbox: { mode: "workspace-write" } })
         let executed = false
         let pendingRequestID: string | undefined
         const pendingRun = PermissionAuthority.authorizeAndExecute(

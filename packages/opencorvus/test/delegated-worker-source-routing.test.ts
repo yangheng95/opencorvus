@@ -41,9 +41,9 @@ describe("delegated worker source routing", () => {
       ] as never,
     })
 
-    expect(sections[0]).toContain("For an explicit repository path, reveal and use the read Tool on that exact path.")
+    expect(sections[0]).toContain("For an explicit repository path, use the read Tool directly on that exact path.")
     expect(sections[0]).toContain(
-      "For durable Task Artifact evidence, use artifact_search and then read every selected Artifact locator to complete=true.",
+      "For durable Task Artifact evidence, use artifact_search and then use artifact_read on every selected Artifact locator to complete=true.",
     )
     expect(sections[1]).toContain("Read evidence/risk.txt and report the primary risk.")
     expect(sections[2]).toContain("Preserve original exempt cells")

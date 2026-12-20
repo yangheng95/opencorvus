@@ -561,7 +561,11 @@ test("concurrent script reads retain same-name image originals and sources in in
       { index: 0, attachmentIndex: 0, filePath: "east/ticket.png", source: { url: result.attachments![0]!.url } },
       { index: 2, attachmentIndex: 1, filePath: "west/ticket.png", source: { url: result.attachments![1]!.url } },
     ])
-    expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)
+    expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual([
+      paths[0]!,
+      path.join(Instance.directory, "note.txt"),
+      paths[1]!,
+    ])
     const received = await Promise.all(result.attachments!.map(async ({ url, mime }) =>
       (await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url, mime })).bytes,
     ))

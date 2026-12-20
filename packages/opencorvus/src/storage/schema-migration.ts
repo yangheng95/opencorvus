@@ -177,16 +177,17 @@ function saveSnapshotFile(
   fs.mkdirSync(directory, { recursive: true })
   const name = `${path.basename(databasePath)}.${tag}.${Date.now()}.${randomUUID()}.sqlite`
   const destination = path.join(directory, name)
-  const pending = `${destination}.partial`
+  const staging = fs.mkdtempSync(path.join(directory, ".snapshot-"))
+  const pending = path.join(staging, `${name}.partial`)
   let descriptor: number | undefined
   try {
-    descriptor = fs.openSync(pending, "wx", 0o600)
-    fs.closeSync(descriptor)
-    descriptor = undefined
-    // SQLite copies its consistent snapshot directly to the private file,
-    // including committed WAL frames, without a database-sized JS allocation.
+    // SQLite copies its consistent snapshot directly into a fresh path inside
+    // the private staging directory (0o700 on POSIX), including committed WAL
+    // frames, without pre-creating the destination (macOS libsqlite3 rejects
+    // VACUUM INTO on an existing file) and without a database-sized JS allocation.
     // Only the destination is compacted. Source rowids are never rewritten.
     sqlite.run("VACUUM main INTO ?", [pending])
+    if (process.platform !== "win32") fs.chmodSync(pending, 0o600)
     descriptor = fs.openSync(pending, "r+")
     if (fs.writeSync(descriptor, Buffer.from([1, 1]), 0, 2, 18) !== 2) {
       throw new Error("Could not finalize the standalone backup header")
@@ -196,10 +197,9 @@ function saveSnapshotFile(
     descriptor = undefined
     fs.renameSync(pending, destination)
     return destination
-  } catch (cause) {
+  } finally {
     if (descriptor !== undefined) fs.closeSync(descriptor)
-    fs.rmSync(pending, { force: true })
-    throw cause
+    fs.rmSync(staging, { recursive: true, force: true })
   }
 }
 

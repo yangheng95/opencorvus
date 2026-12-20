@@ -632,12 +632,12 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         const globImpl = await GlobTool.init()
         const globPage1 = await globImpl.execute({ pattern: "**/*.ts", limit: 1, offset: 0 }, ctx)
         expect(globPage1.metadata.count).toBe(1)
-        expect(globPage1.metadata.truncated).toBe(true)
+        expect(globPage1.metadata.hasMore).toBe(true)
         expect(globPage1.output).toContain("Pass offset=1 for the next page.")
 
         const globPage2 = await globImpl.execute({ pattern: "**/*.ts", limit: 1, offset: 1 }, ctx)
         expect(globPage2.metadata.count).toBe(1)
-        expect(globPage2.metadata.truncated).toBe(false)
+        expect(globPage2.metadata.hasMore).toBe(false)
       },
     })
   }, 60_000)
@@ -858,10 +858,18 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           role: "assistant",
           author: "compaction",
           summary: true,
+          finish: "stop",
           time: { created: 3000, completed: 3010 },
           agent: "compaction",
         },
         parts: [
+          {
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: summaryID,
+            type: "compaction",
+            auto: true,
+          },
           {
             id: Identifier.ascending("part"),
             sessionID,

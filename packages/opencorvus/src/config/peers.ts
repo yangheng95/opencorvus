@@ -5,6 +5,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { isDeepStrictEqual } from "node:util"
 import { createInstanceState } from "../project/instance-state"
 import { ProjectInstanceContext } from "../project/instance-context"
+import { State } from "../project/state"
 import { GlobalBus, GlobalDisposed } from "@/bus/global"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
@@ -317,8 +318,10 @@ export async function currentProjectState(): Promise<LoadedState> {
     const directory = ProjectInstanceContext.use().directory
     await TestHooks.afterProjectConfigAdmission?.({ directory })
     const loaded = await readCurrentProjectState(directory)
-    observeProject()
-    ensurePeerConvergenceMonitor()
+    if (!State.isDisposing(Filesystem.resolve(directory))) {
+      observeProject()
+      ensurePeerConvergenceMonitor()
+    }
     return loaded
   })
 }

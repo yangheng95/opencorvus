@@ -256,7 +256,10 @@ test("ACP 1.4 routes session configuration, listing, fork and resume in a declar
       { sessionID: forked.sessionId, directory: project.path },
       { throwOnError: true },
     )
-    expect(persisted.data).toMatchObject({ id: forked.sessionId, parentID: created.sessionId })
+    expect(persisted.data).toMatchObject({
+      id: forked.sessionId,
+      metadata: { fork: { sourceSessionID: created.sessionId } },
+    })
   } finally {
     agentInput.close()
     clientInput.close()

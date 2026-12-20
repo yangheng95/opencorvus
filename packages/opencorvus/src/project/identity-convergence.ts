@@ -17,9 +17,21 @@ import {
   EngineTaskWaitRegistrationTable,
 } from "@/engine/engine.sql"
 import { EventJobFireTable, EventJobTable, EventOccurrenceTable } from "@/scheduler/event.sql"
-import { MemoryChunkTable, MemoryFileTable } from "@/memory/memory.sql"
+import {
+  MemoryChunkTable,
+  MemoryFileTable,
+  MemoryRolloutSummaryTable,
+  WelcomeSuggestionCacheTable,
+} from "@/memory/memory.sql"
+import { SessionRolloutMemory } from "@/memory/rollout-summary"
 import { PermissionLedgerTable, PermissionPolicyTable } from "@/permission/permission.sql"
 import { QuickNoteTable } from "@/quicknote/quicknote.sql"
+import {
+  RsiAuditLogTable,
+  RsiFrictionEventTable,
+  RsiGenomeGenerationTable,
+  RsiGenomePointerTable,
+} from "@/rsi/rsi.sql"
 import { SessionPromptOwnerTable, SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { WorkspaceLifecycleAdmissionTable, WorkspaceTable } from "@/workspace/workspace.sql"
@@ -83,11 +95,59 @@ export namespace ProjectIdentityConvergence {
     mutableDomain("engine_task", EngineTaskTable),
     mutableDomain("memory_chunk", MemoryChunkTable),
     mutableDomain("memory_file", MemoryFileTable),
+    {
+      name: "memory_rollout_summary",
+      referencedRows(db, projectIDs) {
+        return db
+          .select({ projectID: MemoryRolloutSummaryTable.project_id })
+          .from(MemoryRolloutSummaryTable)
+          .where(inArray(MemoryRolloutSummaryTable.project_id, projectIDs))
+          .all().length
+      },
+      migrate(db, canonicalProjectID, projectIDs) {
+        const rows = db
+          .select({
+            sessionID: MemoryRolloutSummaryTable.session_id,
+            slug: MemoryRolloutSummaryTable.slug,
+            title: MemoryRolloutSummaryTable.title,
+            handoffSummary: MemoryRolloutSummaryTable.handoff_summary,
+            rolloutSummary: MemoryRolloutSummaryTable.rollout_summary,
+            keywords: MemoryRolloutSummaryTable.keywords,
+            pointers: MemoryRolloutSummaryTable.pointers,
+            status: MemoryRolloutSummaryTable.extraction_status,
+          })
+          .from(MemoryRolloutSummaryTable)
+          .where(inArray(MemoryRolloutSummaryTable.project_id, projectIDs))
+          .all()
+        if (rows.length === 0) return
+        db.update(MemoryRolloutSummaryTable)
+          .set({ project_id: canonicalProjectID })
+          .where(inArray(MemoryRolloutSummaryTable.project_id, projectIDs))
+          .run()
+        for (const row of rows) {
+          SessionRolloutMemory.syncFtsInTransaction(db, {
+            sessionID: row.sessionID,
+            projectID: canonicalProjectID,
+            slug: row.slug,
+            title: row.title,
+            handoffSummary: row.handoffSummary,
+            rolloutSummary: row.rolloutSummary,
+            keywords: Array.isArray(row.keywords) ? row.keywords : [],
+            pointers: Array.isArray(row.pointers) ? row.pointers : [],
+            status: row.status,
+          })
+        }
+      },
+    },
     mutableDomain("permission_policy", PermissionPolicyTable),
     mutableDomain("quick_note", QuickNoteTable),
     mutableDomain("session", SessionTable),
     mutableDomain("workspace", WorkspaceTable),
   ]
+
+  const EPHEMERAL_CACHE_MAPPINGS = [
+    { name: "welcome_suggestion_cache", table: WelcomeSuggestionCacheTable },
+  ] as const satisfies readonly { name: string; table: ProjectReferenceTable }[]
 
   const IMMUTABLE_DOMAIN_MAPPINGS = [
     { name: "bus_publication_outbox", label: "durable publication outbox", table: BusPublicationOutboxTable },
@@ -108,6 +168,10 @@ export namespace ProjectIdentityConvergence {
     { name: "event_job", label: "immutable Event definitions", table: EventJobTable },
     { name: "event_occurrence", label: "immutable Event occurrences", table: EventOccurrenceTable },
     { name: "protocol_event", label: "append-only Protocol events", table: ProtocolEventTable },
+    { name: "rsi_audit_log", label: "append-only RSI audit log", table: RsiAuditLogTable },
+    { name: "rsi_friction_event", label: "immutable RSI friction events", table: RsiFrictionEventTable },
+    { name: "rsi_genome_generation", label: "immutable RSI genome generations", table: RsiGenomeGenerationTable },
+    { name: "rsi_genome_pointer", label: "immutable RSI genome pointers", table: RsiGenomePointerTable },
     { name: "session_prompt_owner", label: "durable Session prompt ownership", table: SessionPromptOwnerTable },
     {
       name: "worker_turn_descriptor",
@@ -118,6 +182,7 @@ export namespace ProjectIdentityConvergence {
 
   export const PROJECT_REFERENCE_CONTRACTS = [
     ...MUTABLE_DOMAIN_MAPPINGS.map((mapping) => ({ table: mapping.name, settlement: "migrate" as const })),
+    ...EPHEMERAL_CACHE_MAPPINGS.map((mapping) => ({ table: mapping.name, settlement: "invalidate" as const })),
     ...IMMUTABLE_DOMAIN_MAPPINGS.map((mapping) => ({ table: mapping.name, settlement: "preserve" as const })),
     { table: "project_maintenance_fence", settlement: "maintenance_fence" as const },
     { table: "workspace_lifecycle_admission", settlement: "block" as const },
@@ -334,6 +399,9 @@ export namespace ProjectIdentityConvergence {
         for (const mapping of MUTABLE_DOMAIN_MAPPINGS) {
           migratedRows[mapping.name] = mapping.referencedRows(db, duplicateProjectIDs)
           mapping.migrate(db, canonicalProjectID, duplicateProjectIDs)
+        }
+        for (const mapping of EPHEMERAL_CACHE_MAPPINGS) {
+          db.delete(mapping.table).where(inArray(mapping.table.project_id, duplicateProjectIDs)).run()
         }
         db.update(ProjectTable)
           .set({

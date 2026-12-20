@@ -173,21 +173,38 @@ test("large event lists and revision histories report their exact collection cou
       })
     }
     const tool = await ScheduleTool.init()
-    for (const [args, collection, count] of [
-      [{ action: "list_event" }, "jobs", 1],
-      [{ action: "history", automationId: current.id }, "fires", 161],
-    ] as const) {
-      const { output, metadata } = await tool.execute(args, {
+    const runTool = async (args: Parameters<typeof tool.execute>[0]) =>
+      tool.execute(args, {
         sessionID, messageID: Identifier.ascending("message"), callID: args.action, agent: "work", messages: [],
         abort: new AbortController().signal, metadata() {}, executionAuthority: await conversationAuthority(sessionID),
         executionSurface: Tool.executionSurface(["schedule", "read"], []), extra: { toolPartID: Identifier.ascending("part") },
       })
-      const file = "outputPath" in metadata ? metadata.outputPath : undefined
-      if (typeof file !== "string") throw new Error(`Expected a recoverable ${collection} list`)
-      expect(JSON.parse(output)).toMatchObject({ collection, count, truncated: true, full_output_path: file })
-      expect(conversationToolIdentity("schedule", args, metadata, output)).toMatchObject({ action: args.action, count })
-      expect(JSON.parse(await readFile(file, "utf8"))[collection]).toHaveLength(count)
-    }
+    const eventsArgs = { action: "list_event" } as const
+    const eventsResult = await runTool(eventsArgs)
+    const eventsFile = "outputPath" in eventsResult.metadata ? eventsResult.metadata.outputPath : undefined
+    if (typeof eventsFile !== "string") throw new Error("Expected a recoverable jobs list")
+    expect(JSON.parse(eventsResult.output)).toMatchObject({ collection: "jobs", count: 1, truncated: true, full_output_path: eventsFile })
+    expect(conversationToolIdentity("schedule", eventsArgs, eventsResult.metadata, eventsResult.output)).toMatchObject({ action: "list_event", count: 1 })
+    expect(JSON.parse(await readFile(eventsFile, "utf8")).jobs).toHaveLength(1)
+
+    const seenFireIDs = new Set<string>()
+    let cursor: string | undefined
+    const pageSizes: number[] = []
+    do {
+      const historyArgs = { action: "history", automationId: current.id, ...(cursor ? { cursor } : {}) } as const
+      const { output, metadata } = await runTool(historyArgs)
+      const parsed = JSON.parse(output) as { fires?: Array<{ fireId: string }>; nextCursor?: string }
+      const rows = parsed.fires ?? []
+      pageSizes.push(rows.length)
+      expect(conversationToolIdentity("schedule", historyArgs, metadata, output)).toMatchObject({
+        action: "history",
+        count: rows.length,
+      })
+      for (const row of rows) seenFireIDs.add(row.fireId)
+      cursor = parsed.nextCursor
+    } while (cursor)
+    expect(pageSizes).toEqual([50, 50, 50, 11])
+    expect(seenFireIDs.size).toBe(161)
   } })
 }, 90_000)
 

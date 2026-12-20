@@ -22,14 +22,15 @@ async function retireMemoryInstances() {
   // Publication retries must run after both admission owners have been released.
   let resume: (() => Promise<void>) | undefined
   await using recovery = defer(async () => { await resume?.() })
+  const kinds = ["session_wake_loop", "protocol_publication"] as const
   using execution = RuntimeExecutionSettlement.acquireSettlementGate()
-  execution.closeAdmission(["protocol_publication"])
+  execution.closeAdmission(kinds)
   using publications = Bus.acquireProcessSettlementGate()
   try {
-    execution.requestCancellation(["protocol_publication"], new Error("Memory fixture runtime is being retired"))
-    await execution.waitForIdle(["protocol_publication"], 60_000)
+    execution.requestCancellation(kinds, new Error("Memory fixture runtime is being retired"))
+    await execution.waitForIdle(kinds, 60_000)
     await Instance.disposeAll()
-    await execution.waitForIdle(["protocol_publication"], 60_000)
+    await execution.waitForIdle(kinds, 60_000)
   } catch (error) {
     resume = publications.rollback()
     throw error

@@ -125,10 +125,22 @@ test.each(["create", "copy", "move"] as const)(
     for (const target of ["../parent-result.md", "missing/../result.md"]) {
       await fs.writeFile(path.join(directory, "note.md"), bytes)
       const source = "./note.md"
+      const moveIdentity =
+        action === "move"
+          ? (() => {
+              return http.list("").then((listing) => {
+                const entry = listing.body.find((candidate: { name: string }) => candidate.name === "note.md")
+                if (!entry) throw new Error("Expected note.md in scoped listing")
+                return { expectedEntryKind: entry.entryKind, expectedEntryIdentity: entry.entryIdentity }
+              })
+            })()
+          : undefined
       const result = await http.request(
         action === "move" ? "PATCH" : "POST",
         action === "copy" ? "/file/item/copy" : "/file/item",
-        action === "create" ? { path: target, type: "file", content: bytes } : { path: source, newPath: target },
+        action === "create"
+          ? { path: target, type: "file", content: bytes }
+          : { path: source, newPath: target, ...(await moveIdentity) },
       )
       const actual = await fs.readFile(path.join(directory, target), "utf8")
       console.log("[ignore receipt published bytes]", JSON.stringify({ action, target, actual }))

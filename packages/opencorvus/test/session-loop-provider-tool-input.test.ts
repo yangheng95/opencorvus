@@ -472,7 +472,9 @@ describe("SessionLoop provider Tool execution input", () => {
     }) as unknown as { inputSchema: unknown }
     const provider = asSchema(prepared.inputSchema as never).jsonSchema as Record<string, any>
     const variants = provider.properties.operation.anyOf as Array<Record<string, any>>
-    const history = variants.find((variant) => variant.properties.action.enum?.includes("history"))
+    const history = variants.find(
+      (variant) => variant.properties.action.const === "history" || variant.properties.action.enum?.includes("history"),
+    )
 
     expect(Object.keys(provider.properties)).toEqual(["operation"])
     expect(history.required).toContain("automationId")

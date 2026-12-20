@@ -442,11 +442,35 @@ if [[ "$no_modify_path" != "true" ]]; then
     done
 
     # Keep the directory literal when the user's shell reads its startup file.
-    quoted_dir="${INSTALL_DIR//\'/\'\\\'\'}"
+    # Avoid ${var//\'/...} because macOS Bash 3.2 and Bash 5.2 handle escapes differently.
+    quote_posix_single() {
+        local rest="$1" out="" prefix=""
+        while [[ $rest == *"'"* ]]; do
+            prefix=${rest%%\'*}
+            out="${out}${prefix}'\\''"
+            rest=${rest#*\'}
+        done
+        printf '%s' "${out}${rest}"
+    }
+    quote_fish_single() {
+        local rest="$1" out="" prefix="" escaped=""
+        while [[ $rest == *\\* ]]; do
+            prefix=${rest%%\\*}
+            escaped="${escaped}${prefix}\\\\"
+            rest=${rest#*\\}
+        done
+        rest="${escaped}${rest}"
+        while [[ $rest == *"'"* ]]; do
+            prefix=${rest%%\'*}
+            out="${out}${prefix}\\'"
+            rest=${rest#*\'}
+        done
+        printf '%s' "${out}${rest}"
+    }
+    quoted_dir=$(quote_posix_single "$INSTALL_DIR")
     path_command="export PATH='$quoted_dir':\"\$PATH\""
     if [[ $current_shell == fish ]]; then
-        quoted_dir="${INSTALL_DIR//\\/\\\\}"
-        quoted_dir="${quoted_dir//\'/\\\'}"
+        quoted_dir=$(quote_fish_single "$INSTALL_DIR")
         path_command="fish_add_path '$quoted_dir'"
     fi
     if [[ -z $config_file ]]; then

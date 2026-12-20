@@ -155,6 +155,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
   test("Pillar 2A & 2B: PersistentShellRegistry supports native PowerShell/POSIX state across turns and unifies with ProcessTool list/stop", async () => {
     expect(detectPersistentShellFlavor("pwsh.exe")).toBe("powershell")
     expect(detectPersistentShellFlavor("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")).toBe("powershell")
+    expect(detectPersistentShellFlavor("C:\\Windows\\System32\\cmd.exe")).toBe("unsupported")
     expect(detectPersistentShellFlavor("/bin/bash")).toBe("posix")
     expect(detectPersistentShellFlavor("cmd.exe")).toBe("unsupported")
     expect(isPersistentShellSupported("pwsh")).toBe(true)

@@ -825,3 +825,52 @@ test("two independent writer processes upgrade a versioned database once and pre
     { rowid: 29, id: "concurrent", body: "retained", priority: 3 },
   ])
 }, 60_000)
+
+test("migration backup stages VACUUM INTO at an uncreated file inside a private staging directory", () => {
+  using value = fixture(first, 1)
+  value.sqlite.exec("INSERT INTO note(rowid,id,body) VALUES(7,'backup-contract','preserved')")
+  const observedVacuum: Array<{ existedBeforeRun: boolean; parentDirName: string }> = []
+  const originalRun = value.sqlite.run.bind(value.sqlite)
+  value.sqlite.run = ((sql: string, ...args: any[]) => {
+    if (sql === "VACUUM main INTO ?" && Array.isArray(args[0]) && typeof args[0][0] === "string") {
+      const targetPath = args[0][0]
+      observedVacuum.push({
+        existedBeforeRun: fs.existsSync(targetPath),
+        parentDirName: path.basename(path.dirname(targetPath)),
+      })
+    }
+    return originalRun(sql, ...args)
+  }) as typeof value.sqlite.run
+
+  const result = migrateSchema({
+    ...value,
+    currentDDL: second,
+    migrations: [
+      { version: 1, name: "baseline", ddl: first },
+      {
+        version: 2,
+        name: "add-priority",
+        sql: 'ALTER TABLE "note" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 3; CREATE INDEX "note_body" ON "note"("body");',
+      },
+    ],
+    validate() {},
+  })
+
+  const backupPath = result.backupPath!
+  expect(result).toMatchObject({ action: "migrated", from: 1, to: 2, backupPath: expect.any(String) })
+  expect(observedVacuum).toEqual([
+    { existedBeforeRun: false, parentDirName: expect.stringMatching(/^\.snapshot-/) },
+  ])
+  expect(fs.readdirSync(path.dirname(backupPath))).toEqual([path.basename(backupPath)])
+  const header = fs.readFileSync(backupPath).subarray(18, 20)
+  expect([...header]).toEqual([1, 1])
+  const backup = new SQLite(backupPath, { readonly: true })
+  try {
+    expect({ version: schemaVersion(backup), rows: read(backup, "SELECT rowid,id,body FROM note") }).toEqual({
+      version: 1,
+      rows: [{ rowid: 7, id: "backup-contract", body: "preserved" }],
+    })
+  } finally {
+    backup.close(true)
+  }
+})

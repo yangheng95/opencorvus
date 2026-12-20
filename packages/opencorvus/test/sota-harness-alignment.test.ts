@@ -386,8 +386,8 @@ describe("SOTA Harness Alignment Contracts", () => {
         expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", time: { completed: expect.any(Number) } })
         expect(streamCount).toBe(2)
 
-        // Exact event log when predictive compaction_request is scheduled transitions directly from the 4th `user_input`
-        // to `session_control` (zero phantom `assistant_turn` admitted before compaction!).
+        // Exact event log when predictive compaction_request is scheduled transitions from the 4th `user_input`
+        // through `active_prefix` and `compaction_request` `session_control` entries (zero phantom `assistant_turn` admitted before compaction!).
         expect(observedEventsAtCompactionRequest).toEqual([
           "user_input",
           "assistant_turn",
@@ -399,6 +399,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           "assistant_turn",
           "assistant_turn",
           "user_input",
+          "session_control",
           "session_control",
         ])
 
@@ -470,7 +471,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           const promptText =
             (promptInput.parts.find((part) => part.type === "text") as { text: string } | undefined)?.text ?? ""
           const inMsg = await Session.updateMessage({
-            id: Identifier.ascending("message"),
+            id: promptInput.messageID ?? Identifier.ascending("message"),
             sessionID: promptInput.sessionID,
             role: "user",
             author: promptInput.author ?? "coding",

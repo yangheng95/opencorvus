@@ -61,8 +61,12 @@ async function api(directory: string) {
   return {
     scope,
     async mutate(action: Action, source: string, target = "root-result") {
-      const node = await Instance.provide({ directory, fn: () => File.stat(source || ".") })
-      const selected = { path: source, expectedEntryIdentity: node.entryIdentity, expectedEntryKind: node.entryKind }
+      const node = await Instance.provide({ directory, fn: () => File.stat(source || ".") }).catch(() => undefined)
+      const selected = {
+        path: source,
+        expectedEntryIdentity: node?.entryIdentity ?? "missing-entry-identity",
+        expectedEntryKind: node?.entryKind ?? "file",
+      }
       const route =
         action === "delete"
           ? `/file/item?${new URLSearchParams(selected)}`

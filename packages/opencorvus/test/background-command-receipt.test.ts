@@ -423,7 +423,11 @@ test.each([false, true])("a slow startup preserves the live background lease (tt
   await using project = await memoryDirectory()
   await writeRunning(project.path)
   await Instance.provide({ directory: project.path, fn: async () => {
-    await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+    await Config.updateProjectPatch({
+      permission_mode: "full_access",
+      snapshot: false,
+      ...(tty ? { sandbox: { mode: "full-access" } } : {}),
+    })
     const ctx = await context()
     try {
       const result = await (await BashTool.init()).execute({
@@ -449,7 +453,10 @@ test.each([false, true])("background readiness outlasts the tool idle window and
   await withProcessProvider(project.path, async (provider, calls) => {
     await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({
-        permission_mode: "full_access", snapshot: false, assistant: { activity: { session_tool_idle_ms: 1_000 } },
+        permission_mode: "full_access",
+        snapshot: false,
+        ...(tty ? { sandbox: { mode: "full-access" } } : {}),
+        assistant: { activity: { session_tool_idle_ms: 1_000 } },
       })
       const ctx = await context()
       const { sessionID } = ctx
@@ -755,6 +762,7 @@ test("a background exit resumes the originating model variant on the wire", asyn
 test.each([false, true])("the process inbox receives the actual background handoff across the readiness boundary (tty=%s)", async tty => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {
+    if (tty) await Config.updateProjectPatch({ sandbox: { mode: "full-access" } })
     const bash = await BashTool.init()
     const immediate = await bash.execute({
       command: "echo InlineReport", description: "Immediate report", background: true, tty,
@@ -815,6 +823,7 @@ test.each([false, true])("the process inbox receives the actual background hando
 test.each(["pipe", "tty", "persistent"])("an expired %s lease wakes the owner until its terminal page is delivered", async mode => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {
+    if (mode === "tty") await Config.updateProjectPatch({ sandbox: { mode: "full-access" } })
     const proc = await ProcessTool.init()
     const launch = await (await BashTool.init()).execute({
       command: waitForReleaseCommand(Shell.preferred()), description: "Collect a timed report",
@@ -1023,7 +1032,11 @@ test.each([false, true])("a large output window keeps absolute progress across h
   ].join("\n"))
   await withProcessProvider(project.path, async (_provider, calls) => {
     await Instance.provide({ directory: project.path, fn: async () => {
-      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      await Config.updateProjectPatch({
+        permission_mode: "full_access",
+        snapshot: false,
+        ...(tty ? { sandbox: { mode: "full-access" } } : {}),
+      })
       const ctx = await context()
       const chunks: string[] = []
       const started = await (await BashTool.init()).execute({
@@ -1808,6 +1821,7 @@ test.each([
   await using project = await memoryProject()
   await writeRunning(project.path)
   await Instance.provide({ directory: project.path, fn: async () => {
+    if (tty) await Config.updateProjectPatch({ sandbox: { mode: "full-access" } })
     const controller = new AbortController()
     const ctx = await context()
     try {

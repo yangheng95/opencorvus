@@ -340,12 +340,12 @@ test("Task prompt renders the five earliest active waits after a stop and follow
       )
       await Bun.sleep(Math.max(0, ordered[0]!.dueAt - Date.now() + 1))
       const current = ordered.map<TaskWaitProjection>((row, index) => ({ ...row, status: index < 2 ? "due" : "scheduled" }))
-      Database.use((db) => {
+      Database.transaction((db) => {
         using reads = spyOn(db, "select")
         expect(listCurrentTaskWaits({ taskID: task.taskID, limit: 1 })).toEqual(current.slice(0, 1))
         expect(reads.mock.calls.length).toBe(4)
       })
-      const history = Database.use(db => {
+      const history = Database.transaction((db) => {
         using reads = spyOn(db, "select")
         const result = listTaskWaits(task.taskID)
         expect(reads.mock.calls.length).toBe(3)

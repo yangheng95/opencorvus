@@ -806,7 +806,7 @@ function runInstanceStateInitializer<S>(
   init: () => S,
 ): S {
   leaseAuthority(callerLease, options).assertActive()
-  const stateLease = createLease(callerLease.key, callerLease.entry, false)
+  const stateLease = createLease(callerLease.key, callerLease.entry, callerLease.serving)
   let asyncSettling = false
   try {
     const initialized = lifecycleContext.without(() =>

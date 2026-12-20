@@ -7,6 +7,12 @@ import { INTERACTIVE_VERIFICATION, VERIFICATION_DISCIPLINE } from "../src/prompt
 import { LLM } from "../src/session/llm"
 import SYSTEM from "../src/session/prompt/system.txt"
 
+const testModel = {
+  id: "test-model",
+  providerID: "openai",
+  api: { id: "test-model", url: "https://example.invalid/v1", npm: "@ai-sdk/openai" },
+} as never
+
 describe("shared execution verification contract", () => {
   test.each(PrimaryAssistantRegistry.ids)(
     "projects the shared policy after %s custom instructions",
@@ -14,7 +20,7 @@ describe("shared execution verification contract", () => {
       const result = await LLM.composeSystem({
         agentID,
         agent: { options: {}, prompt: "Configured execution instructions", promptAppend: "Project additions" },
-        model: {} as never,
+        model: testModel,
         system: ["Current task evidence"],
       })
       const role = "Configured execution instructions\nProject additions"
@@ -33,7 +39,7 @@ describe("shared execution verification contract", () => {
         LLM.composeSystem({
           agentID,
           agent: { options: {}, prompt: "Native default" },
-          model: {} as never,
+          model: testModel,
           system: [core, context],
           runtimeSystemMode: "complete",
         })
@@ -50,7 +56,7 @@ describe("shared execution verification contract", () => {
       await LLM.composeSystem({
         agentID,
         agent: { options: {}, prompt: "Tool-free helper instructions" },
-        model: {} as never,
+        model: testModel,
         system: ["Helper input"],
       }),
     ).toEqual(["Tool-free helper instructions\nHelper input"])

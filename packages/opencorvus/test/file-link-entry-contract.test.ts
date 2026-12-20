@@ -124,8 +124,14 @@ async function api(directory: string) {
       if (action === "copy") return request("POST", "/file/item/copy", { path: source, newPath: target })
       const parent = path.dirname(source)
       const listing = await request("GET", `/file?${new URLSearchParams({ path: parent })}`)
-      const node = listing.body.find((entry: File.Node) => entry.name === path.basename(source))
-      const selected = { path: source, expectedEntryKind: node.entryKind, expectedEntryIdentity: node.entryIdentity }
+      const node = Array.isArray(listing.body)
+        ? listing.body.find((entry: File.Node) => entry.name === path.basename(source))
+        : undefined
+      const selected = {
+        path: source,
+        expectedEntryKind: node?.entryKind ?? "file",
+        expectedEntryIdentity: node?.entryIdentity ?? "missing-entry-identity",
+      }
       if (action === "delete") return request("DELETE", `/file/item?${new URLSearchParams(selected)}`)
       return request("PATCH", "/file/item", { ...selected, newPath: target })
     },

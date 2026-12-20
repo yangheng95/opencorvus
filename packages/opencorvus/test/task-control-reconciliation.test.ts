@@ -114,6 +114,7 @@ async function createExpiredDecisionGapFixture(input: {
   semanticTurnLimit: number
   activationLimit?: number
   predecessorID?: string
+  active?: boolean
   label: string
 }) {
   const taskID = Identifier.ascending("task")
@@ -225,13 +226,15 @@ async function createExpiredDecisionGapFixture(input: {
     ts: startedAt + 6,
     outcome: "done",
   })
-  Database.use((db) =>
-    db
-      .update(EngineControlActivationLeaseTable)
-      .set({ expires_at: startedAt + 1_000 })
-      .where(eq(EngineControlActivationLeaseTable.id, lease.activationID))
-      .run(),
-  )
+  if (!input.active) {
+    Database.use((db) =>
+      db
+        .update(EngineControlActivationLeaseTable)
+        .set({ expires_at: startedAt + 1_000 })
+        .where(eq(EngineControlActivationLeaseTable.id, lease.activationID))
+        .run(),
+    )
+  }
   return { taskID, orchestrator, ingress, lease, assistantID, providerRequestID, decisionGapStepID }
 }
 
@@ -242,7 +245,7 @@ describe("Task-control reconciliation", () => {
       directory: project.path,
       fn: async () => {
         const { taskID, ingress, assistantID, lease } = await createExpiredDecisionGapFixture({
-          projectPath: project.path, semanticTurnLimit: 2, label: "concurrent-reply",
+          projectPath: project.path, semanticTurnLimit: 2, active: true, label: "concurrent-reply",
         })
         // Inspect the fixture inside its first lease, after the provider receipt.
         const now = ingress.time_accepted + 10
@@ -552,15 +555,9 @@ describe("Task-control reconciliation", () => {
         const fixture = await createExpiredDecisionGapFixture({
           projectPath: project.path,
           semanticTurnLimit: 2,
+          active: true,
           label: "invalid-ingress-disposition",
         })
-        Database.use((db) =>
-          db
-            .update(EngineControlActivationLeaseTable)
-            .set({ expires_at: Date.now() + 60_000 })
-            .where(eq(EngineControlActivationLeaseTable.id, fixture.lease.activationID))
-            .run(),
-        )
         const ordinary = await completeTool(fixture, "read_task_message", {})
         const question = await completeTool(fixture, "question", { questions: [{ question: "Continue?" }] })
         const mutation = await completeTool(fixture, "manage_task", { action: "add_goal", goal: { title: "More" } })
@@ -883,15 +880,9 @@ describe("Task-control reconciliation", () => {
         const fixture = await createExpiredDecisionGapFixture({
           projectPath: project.path,
           semanticTurnLimit: 2,
+          active: true,
           label: "malformed-decision-sibling",
         })
-        Database.use((db) =>
-          db
-            .update(EngineControlActivationLeaseTable)
-            .set({ expires_at: Date.now() + 60_000 })
-            .where(eq(EngineControlActivationLeaseTable.id, fixture.lease.activationID))
-            .run(),
-        )
         const valid = await completeTool(fixture, "dispatch_agent", { agent: "base-researcher" })
         await completeTool(fixture, "respond_agent_coordination", { decision: "not-a-decision" })
         const assistant = (await Session.messages({ sessionID: fixture.orchestrator.id })).find(

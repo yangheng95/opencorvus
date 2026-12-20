@@ -82,6 +82,7 @@ async function withProvider(
       fn: async () => {
         await Config.updateGlobalPatch({
           model: `${target.providerID}/${target.modelID}`,
+          experimental: { memory: { enabled: false } },
           compaction: { max_context_tokens: options.budget, threshold: options.threshold },
           provider: {
             [target.providerID]: {
