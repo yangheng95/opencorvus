@@ -490,7 +490,7 @@ describe.serial("Provider cache identity", () => {
     const modelID = "local-error-body"
     const providerID = "alibaba-coding-plan-cn"
     const server = Bun.serve({
-      hostname: "127.0.0.1", port: 0,
+      idleTimeout: 90, hostname: "127.0.0.1", port: 0,
       async fetch(request) {
         const body = await request.json() as { model: string; stream: boolean }
         requests.push({ model: body.model, stream: body.stream })
@@ -501,7 +501,7 @@ describe.serial("Provider cache identity", () => {
         return new Response(new ReadableStream<Uint8Array>({
           start(controller) {
             controller.enqueue(new TextEncoder().encode('{"error":{"message":"waiting' + " ".repeat(16_384)))
-            timer = setTimeout(() => controller.close(), 2_500)
+            timer = setTimeout(() => controller.close(), 75_000)
           },
           cancel() { clearTimeout(timer) },
         }), { status: 503, headers: { "content-type": "application/json" } })
@@ -516,7 +516,7 @@ describe.serial("Provider cache identity", () => {
           provider: { [providerID]: {
             ...definition,
             options: {
-              ...definition.options, timeout: 500,
+              ...definition.options, timeout: Config.MIN_PROVIDER_TIMEOUT_MS,
               fetch: async (_url: string, init: RequestInit) => {
                 const response = await fetch(server.url, init)
                 if (response.status === 503 && mode === "owner") setTimeout(() => owner.abort(reason), 25)
@@ -533,7 +533,7 @@ describe.serial("Provider cache identity", () => {
         }).catch((error: unknown) => error)
         const interrupted = await send(owner.signal)
         if (mode === "owner") expect(interrupted).toBe(reason)
-        else expect(interrupted).toMatchObject({ name: "AbortError", message: `stream idle > 500ms (provider:${providerID})` })
+        else expect(interrupted).toMatchObject({ name: "AbortError", message: `stream idle > 60000ms (provider:${providerID})` })
         const rejected = await send()
         expect(rejected).toMatchObject({
           name: "AI_APICallError", statusCode: 429, responseHeaders: { "retry-after": "3" },
@@ -544,7 +544,7 @@ describe.serial("Provider cache identity", () => {
     } finally {
       await server.stop(true)
     }
-  }, 60_000)
+  }, 100_000)
 
   test("shares the final Provider stream capacity lease across two backend processes", async () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT

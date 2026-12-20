@@ -4,7 +4,6 @@ import {
   writeExpertSquadPackage,
 } from "@opencorvus-ai/sdk/expert-squad-authoring"
 import { rm } from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
 import { Global } from "../global"
 import { ExpertSquadPackageManager } from "./manager"

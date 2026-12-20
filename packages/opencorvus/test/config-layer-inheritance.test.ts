@@ -702,6 +702,7 @@ describe.serial("declared configuration layers and effective defaults", () => {
           scope: "project",
           status: "committed",
           config: "committed",
+          removedReferences: [["agent", "chat", "model"]],
           credential: "absent",
           residue: [],
         })

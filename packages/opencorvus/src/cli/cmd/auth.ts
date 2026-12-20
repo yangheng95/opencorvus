@@ -680,6 +680,7 @@ export const AuthScanCommand = cmd({
         if (chosen.action.kind === "activate") {
           const result = await ProviderDiscovery.activate({
             targetID: chosen.action.targetID,
+            expectedFingerprint: chosen.fingerprint,
             scope: "project",
           })
           if (result.connected) {

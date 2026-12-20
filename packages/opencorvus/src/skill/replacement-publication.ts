@@ -15,6 +15,13 @@ const SUBJECT = "catalog"
 
 export const SkillCatalogConfigurationEffect = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
+  z.strictObject({
+    kind: z.literal("git_install"),
+    target: z.string().min(1),
+    source: z.string().min(1),
+    names: z.array(z.string().min(1)).min(1),
+    policy: z.enum(["allow", "deny"]).optional(),
+  }),
   z
     .object({
       kind: z.literal("market_install"),

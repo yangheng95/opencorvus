@@ -39,7 +39,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/composer-expert-squads` | Search global Composer expert squads Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `global.composerExpertSquads` |
 | GET | `/global/composer-references` | List global Composer references Errors: `UnknownError`. | `global.composerReferences` |
 | GET | `/global/config` | Get global configuration Errors: `NonCanonicalConfigFileError`. | `global.config.get` |
-| PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`. | `global.config.update` |
+| PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`. | `global.config.update` |
 | POST | `/global/dispose` | Dispose instance Errors: `OwnedPromptControllersError`. | `global.dispose` |
 | GET | `/global/event` | Get global events | `global.event` |
 | GET | `/global/health` | Get health | `global.health` |
@@ -53,7 +53,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/providers/auth` | Get global Provider auth methods | `global.providers.auth` |
 | POST | `/global/providers/discover-models` | Discover global Provider models Body: `api`, `apiKey`, `npm`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | Scan global Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `global.providers.discovery.scan` |
-| POST | `/global/providers/discovery/activate` | Activate a discovered local Provider credential or runtime globally Body: `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
+| POST | `/global/providers/discovery/activate` | Activate a discovered local Provider credential or runtime globally Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `global.providers.discovery.activate` |
 | POST | `/global/providers/discovery/dismiss` | Dismiss global discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `global.providers.discovery.dismiss` |
 | POST | `/global/providers/models/refresh` | Refresh global configured provider model lists Errors: `AuthReadError`. | `global.providers.models.refresh` |
 | POST | `/global/providers/refresh` | Refresh the global provider registry | `global.providers.refresh` |
@@ -238,7 +238,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/task/{taskID}/status` | Get task status Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
 | PATCH | `/task/{taskID}/title` | Update task title Body: `title`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
 | GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
-| GET | `/task/{taskID}/transcript` | Get task transcript Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |
+| GET | `/task/{taskID}/transcript` | Page task transcript, newest messages first by page Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |
 | GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifacts` |
 | GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifactDetails` |
 | GET | `/tasks` | List project tasks Errors: `BadRequestError`. | `task.list` |
@@ -543,7 +543,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/provider/auth` | Get provider auth methods | `provider.auth` |
 | POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | Scan local Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `provider.discovery.scan` |
-| POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
+| POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
 | POST | `/provider/discovery/dismiss` | Dismiss discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `provider.discovery.dismiss` |
 | POST | `/provider/models/refresh` | Refresh configured provider model lists Errors: `AuthReadError`. | `provider.models.refresh` |
 | POST | `/provider/refresh` | Refresh the provider registry | `provider.refresh` |

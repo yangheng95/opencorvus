@@ -88,6 +88,7 @@ import {
   TaskPromptProfileImmutableError,
   requireTaskPackageRevisionBinding,
   requireTaskResolvedPackageRevision,
+  taskRootOwnsPackageRevisionBinding,
 } from "@/engine/task-package-revision-binding"
 import { ProjectMemory } from "@/memory/project-memory"
 import { ConversationHistory } from "@/memory/conversation-history"
@@ -1515,6 +1516,28 @@ export namespace Session {
     })
   }
 
+  /** Repair an unfrozen root under the same session owner used by overlay edits. */
+  export async function replaceRootPromptProfile(sessionID: string, from: string, to: string) {
+    const identity = { sessionID, projectID: Instance.project.id }
+    return withKeyedLock(configOverlayLocks, `${identity.projectID}:${sessionID}`, async () => {
+      if (taskRootOwnsPackageRevisionBinding(identity)) return false
+      let selected = false
+      const prepared = await prepareConfigOverlayMergeInProject({
+        ...identity,
+        patch: (current) => {
+          selected = current.prompt_profile?.active === from
+          return selected ? { prompt_profile: { active: to } } : {}
+        },
+      })
+      if (!selected) return false
+      return Database.immediateTransaction((db) => {
+        if (taskRootOwnsPackageRevisionBinding(identity)) return false
+        prepared.commitInTransaction(db)
+        return true
+      })
+    })
+  }
+
   export const mergeConfigOverlay = fn(MergeConfigOverlayInput, async (input) => {
     const { session } = await mergeConfigOverlayInProject({ ...input, projectID: Instance.project.id })
     return session
@@ -1709,6 +1732,34 @@ export namespace Session {
         .all(),
     )
     return Object.fromEntries(sessions.map((session) => [session.id, statuses[session.id]!]))
+  }
+
+  /** Stable keyset walk. Updating an overlay changes time_updated but never the session ID. */
+  export function* rootSessionsByID() {
+    const projectID = Instance.project.id
+    let after: string | undefined
+    const pageSize = 256
+    for (;;) {
+      const rows = Database.transaction((db) =>
+        db
+          .select()
+          .from(SessionTable)
+          .where(
+            and(
+              eq(SessionTable.project_id, projectID),
+              isNull(SessionTable.parent_id),
+              sessionNotDeletedSql(SessionTable.id),
+              after === undefined ? undefined : sql`${SessionTable.id} > ${after}`,
+            ),
+          )
+          .orderBy(asc(SessionTable.id))
+          .limit(pageSize)
+          .all(),
+      )
+      for (const row of rows) yield fromRow(row)
+      if (rows.length < pageSize) return
+      after = rows.at(-1)!.id
+    }
   }
 
   export function* list(input?: {
@@ -2704,9 +2755,18 @@ export namespace Session {
   }
 
   function assertPromptIdle(db: Database.TxOrDb, sessionID: string) {
-    if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.currentInTransaction(db, sessionID)) {
-      throw new BusyError(sessionID)
+    const local = SessionPromptState.localPromptOccupancy(sessionID)
+    if (local.status === "busy") throw new BusyError(sessionID)
+    const owner = SessionPromptOwner.currentInTransaction(db, sessionID)
+    if (!owner) return
+    if (
+      local.status === "idle_standby" &&
+      owner.generation === local.generation &&
+      owner.active_input_message_id === null
+    ) {
+      return
     }
+    throw new BusyError(sessionID)
   }
 
   function assertMutationOwner(db: Database.TxOrDb, sessionID: string, external = false) {

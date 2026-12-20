@@ -3,7 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Config } from "../../config/config"
-import { Auth } from "../../auth"
+import { publicProviderCatalog } from "../provider-catalog"
 import { Provider } from "../../provider/provider"
 import { ProviderDiscovery } from "../../provider/discovery"
 import { discoverProviderModels, ProviderConnectionTestResult, testProviderConnection } from "../../provider/operations"
@@ -50,45 +50,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        const configIssues: Provider.LoadIssue[] = []
-        let configAvailable = true
-        const config = await Config.get().catch((error) => {
-          configAvailable = false
-          const authError = Auth.findReadError(error)
-          configIssues.push({
-            phase: authError ? "auth.read" : "config.read",
-            message: authError?.message ?? (error instanceof Error ? error.message : String(error)),
-          })
-          return {} as Config.Info
-        })
-        const disabled = new Set(config.disabled_providers ?? [])
-        const enabled = config.enabled_providers ? new Set(config.enabled_providers) : undefined
-
-        // Source the complete provider database so locally registered
-        // providers remain visible before credentials are configured.
-        const loaded = await Provider.catalog({ config, configAvailable })
-        const allProviders = loaded.database
-        const filteredProviders: Record<string, (typeof allProviders)[string]> = {}
-        for (const [key, value] of Object.entries(allProviders)) {
-          if ((enabled ? enabled.has(key) : true) && !disabled.has(key)) {
-            filteredProviders[key] = value
-          }
-        }
-
-        const connected = loaded.providers
-        const providers = Object.assign(filteredProviders, connected)
-        return c.json({
-          all: Object.values(providers),
-          default: Object.fromEntries(
-            Object.entries(providers).flatMap(([k, item]) => {
-              const first = Provider.sort(Object.values(item.models))[0]
-              return first ? [[k, first.id]] : []
-            }),
-          ),
-          connected: Object.keys(connected),
-          accountUsage: ProviderAccountUsage.capabilities(),
-          issues: Provider.dedupeLoadIssues([...configIssues, ...loaded.issues]),
-        })
+        return c.json(await publicProviderCatalog("project"))
       },
     )
     .get(
@@ -135,7 +97,7 @@ export const ProviderRoutes = lazy(() =>
       validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
       async (c) => {
         const { refresh } = c.req.valid("query")
-        return c.json(await ProviderDiscovery.scan({ scope: "project", refresh: refresh === "true" }))
+        return c.json(await ProviderDiscovery.scanForConfirmation({ scope: "project", refresh: refresh === "true" }))
       },
     )
     .post(
@@ -158,20 +120,21 @@ export const ProviderRoutes = lazy(() =>
             "Invalid discovery activation request or unavailable target",
             "ProviderDiscoveryTargetNotFoundError",
           ),
+          409: { description: "Inspected provider candidate changed", content: { "application/json": {schema: resolver(ProviderDiscovery.StaleSelectionError.Schema)} } },
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("json", z.object({ targetID: z.string().trim().min(1) }).strict()),
+      validator("json", ProviderDiscovery.ActivationInput),
       async (c) => {
         try {
-          const { targetID } = c.req.valid("json")
           const result = await ProviderDiscovery.activate({
-            targetID,
+            ...c.req.valid("json"),
             scope: "project",
             invalidate: settleCanonicalProviderCatalogInvalidation,
           })
           return c.json(result)
         } catch (error) {
+          if (ProviderDiscovery.StaleSelectionError.isInstance(error)) return c.json(error.toObject(), 409)
           if (ProviderDiscovery.TargetNotFoundError.isInstance(error)) {
             return c.json(error.toObject(), 400)
           }

@@ -114,9 +114,9 @@ test("CLI OAuth opens and consumes the canonical durable flow before reporting l
     },
   })
   expect(events).toEqual([
-    "info:Go to: https://auth.example.test/cli",
+    "info:Open https://auth.example.test/cli",
     "info:Authorize the CLI",
-    "spinner-start:Waiting for authorization...",
+    "spinner-start:Waiting for authorization…",
     "spinner-stop:Login successful",
     "outro:Done",
   ])

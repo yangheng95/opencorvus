@@ -1,0 +1,252 @@
+import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
+import path from "path"
+import os from "os"
+import { Global } from "../global"
+import { ConfigCandidateValidationError } from "./candidate-error"
+import { Filesystem } from "@/util/filesystem"
+import { Info, type Source } from "./schema"
+import { resolveGlobalCandidate, readOnlyProjectSnapshot } from "./read"
+import { log, TestHooks, GlobalConfigCommittedReconcileError, type ProjectMergePatch } from "./core"
+import { stateSource, resetAllProjectStates } from "./project"
+import { legacyBuiltinKinds, conversationAgents } from "./plugins"
+import { global, assertGlobalConfigFile } from "./global"
+import {
+  refreshGlobalObservation,
+  settleProjectRuntimeTransition,
+  currentProjectState,
+  runtimeConfigsEqual,
+  getGlobal,
+} from "./peers"
+import { withConfigMutationAuthority } from "./project-write"
+import { writeConfigFile } from "./file"
+import { parseEffectiveConfig } from "./parse"
+
+type GlobalProjectTransition = {
+  directory: string
+  before: Info
+  after: Info
+  rewarm: boolean
+}
+
+async function globalProjectDirectories(): Promise<string[]> {
+  const [{ Instance }, { Project }] = await Promise.all([import("@/project/instance"), import("@/project/project")])
+  const directories = [...Project.registeredDirectories()]
+  await Instance.forEachActive({
+    fn() {
+      if (!Project.isReplay(Instance.project.id)) directories.push(Instance.directory)
+    },
+  })
+  return [...new Set(directories.map((directory) => Filesystem.resolve(directory)))]
+}
+
+async function commitGlobalCandidate(merged: Source, persist: () => Promise<void>) {
+  const effectiveGlobal = await resolveGlobalCandidate(merged)
+  const { SkillManager } = await import("@/skill/manager")
+  const managedSkillRoot = SkillManager.managedRoot()
+  for (const configuredPath of effectiveGlobal.skills?.paths ?? []) {
+    const expanded = Filesystem.expandHomePrefix(configuredPath, Global.Path.home)
+    const resolved = path.isAbsolute(expanded) ? expanded : path.resolve(Global.Path.config, expanded)
+    if (Filesystem.contains(managedSkillRoot, resolved) && !(await Filesystem.isDir(resolved))) {
+      throw new ConfigCandidateValidationError({
+        message: `Managed Skill path does not exist: ${resolved}`,
+      })
+    }
+  }
+  const directories = await SkillReadDiagnostics.phase("config.global.projects", globalProjectDirectories)
+  log.debug("global mutation project inventory", {
+    projects: directories.length,
+    loaded: stateSource.inspectAll().length,
+  })
+  const { Instance } = await import("@/project/instance")
+  await Instance.withRetainedProjectIdentities({
+    directories,
+    fn: async () => {
+      const transitions = await commitGlobalProjectCandidates(effectiveGlobal, merged, persist, directories)
+      await SkillReadDiagnostics.phase("config.global.reconcile", () => reconcileGlobalProjectTransitions(transitions))
+    },
+  })
+}
+
+function assertProjectMcpOwnership(directory: string, before: Source, after: Source) {
+  for (const name of legacyBuiltinKinds) {
+    const assigned = (source: Source, agent: (typeof conversationAgents)[number]) => {
+      const refs = source.primary_assistant_capabilities?.[agent]?.mcp_servers
+      return refs?.enabled?.includes(name) || refs?.disabled?.includes(name) || false
+    }
+    if (
+      Boolean(before.mcp?.[name]) !== Boolean(after.mcp?.[name]) ||
+      conversationAgents.some((agent) => assigned(before, agent) !== assigned(after, agent))
+    ) {
+      throw new ConfigCandidateValidationError({
+        message: `Global MCP change would reassign ${name} in ${directory}. Resolve its project settings first.`,
+      })
+    }
+  }
+}
+
+async function commitGlobalProjectCandidates(
+  effectiveGlobal: Info,
+  merged: Source,
+  persist: () => Promise<void>,
+  directories: readonly string[],
+) {
+  const { validateConfigCandidate } = await import("@/config/candidate-validation")
+  const { Instance } = await import("@/project/instance")
+  const loadedDirectories = new Set(stateSource.inspectAll().map((entry) => Filesystem.resolve(entry.key)))
+  const { ProjectDirectoryAdmission } = await import("@/project/directory-admission")
+  const outcomes = await ProjectDirectoryAdmission.registrationBatch({
+    concurrency: os.availableParallelism(),
+    items: directories,
+    run: async (directory) =>
+      await Instance.provideProjectIdentity({
+        directory,
+        fn: async (): Promise<GlobalProjectTransition> => {
+          const worktree = Instance.worktree
+          const previous = await SkillReadDiagnostics.phase("config.global.before", () =>
+            readOnlyProjectSnapshot(directory, worktree),
+          )
+          const candidate = await SkillReadDiagnostics.phase("config.global.after", () =>
+            readOnlyProjectSnapshot(directory, worktree, merged),
+          )
+          const before = previous.config
+          const after = candidate.config
+          assertProjectMcpOwnership(directory, previous.projectSource, candidate.projectSource)
+          await validateConfigCandidate({
+            config: after,
+            root: "global config",
+            projectDirectory: directory,
+            projectOwnedCapabilities: true,
+          })
+          return {
+            directory,
+            before,
+            after,
+            rewarm: loadedDirectories.has(Filesystem.resolve(directory)),
+          }
+        },
+      }),
+  })
+  const transitions: GlobalProjectTransition[] = []
+  for (const outcome of outcomes) {
+    if (outcome.status === "rejected") throw outcome.reason
+    transitions.push(outcome.value)
+  }
+  await validateConfigCandidate({
+    config: effectiveGlobal,
+    root: "global config",
+    providerScope: "global",
+  })
+  await TestHooks.beforeGlobalPersist?.()
+  await SkillReadDiagnostics.phase("config.global.persist", persist)
+  global.reset()
+  await refreshGlobalObservation()
+  await SkillReadDiagnostics.phase("config.global.reset", resetAllProjectStates)
+  return transitions
+}
+
+async function reconcileGlobalProjectTransitions(transitions: readonly GlobalProjectTransition[]) {
+  const [{ Instance }, { Provider }, { NativeAgentRegistryLifecycle }] = await Promise.all([
+    import("@/project/instance"),
+    import("@/provider/provider"),
+    import("@/agent/native-agent-registry-lifecycle"),
+  ])
+  const cacheSettlements = await Promise.allSettled([Provider.resetAll(), NativeAgentRegistryLifecycle.resetAll()])
+  await TestHooks.beforeGlobalRuntimeSettlement?.({
+    transitions: transitions.map((transition) => ({
+      directory: transition.directory,
+      before: transition.before,
+      after: transition.after,
+    })),
+  })
+  const settled = await Promise.allSettled(
+    transitions.map((transition) =>
+      (async () => {
+        await Instance.provideProjectIdentity({
+          directory: transition.directory,
+          fn: async () => {
+            await settleProjectRuntimeTransition(
+              {
+                directory: transition.directory,
+                before: transition.before,
+                after: transition.after,
+              },
+              { resetDerivedCaches: false },
+            )
+          },
+        })
+        if (transition.rewarm) {
+          await Instance.tryProvideActive({
+            directory: transition.directory,
+            fn: async () => {
+              const current = await currentProjectState()
+              if (runtimeConfigsEqual(current.config, transition.after)) return
+              await settleProjectRuntimeTransition({
+                directory: transition.directory,
+                before: transition.after,
+                after: current.config,
+              })
+            },
+          })
+        }
+      })(),
+    ),
+  )
+  const failures = [...cacheSettlements, ...settled].filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  )
+  if (failures.length > 0) {
+    throw new GlobalConfigCommittedReconcileError(
+      failures.map((failure) => failure.reason),
+      await getGlobal(),
+    )
+  }
+}
+
+export async function writeGlobalMutation(
+  patch: unknown | ((existing: Source) => unknown | Promise<unknown>),
+  literalField?: "mcp",
+) {
+  const target = await assertGlobalConfigFile()
+  return SkillReadDiagnostics.phase("config.global.write", () =>
+    withConfigMutationAuthority(async () => {
+      const written = await writeConfigFile(target, patch, {
+        literalField,
+        resolve: resolveGlobalCandidate,
+        async commit(merged, persist) {
+          await commitGlobalCandidate(merged, persist)
+          return merged
+        },
+      })
+      return parseEffectiveConfig(written, target)
+    }),
+  )
+}
+
+export function assertNoProjectOwnedConfig(input: Record<string, unknown>) {
+  for (const key of ["skill_mounts", "primary_assistant_capabilities", "local_environment"] as const) {
+    if (Object.hasOwn(input, key)) {
+      throw new Error(`${key} is project-owned and cannot be written to global configuration.`)
+    }
+  }
+}
+
+export async function writeGlobal(config: Info) {
+  assertNoProjectOwnedConfig(config)
+  return writeGlobalMutation(config)
+}
+
+export async function updateGlobalPatch(patch: ProjectMergePatch) {
+  assertNoProjectOwnedConfig(patch)
+  return updateGlobalPatchAtomic(() => patch)
+}
+
+export async function updateGlobalPatchAtomic(
+  resolve: (currentGlobal: Info, currentWritable: Source) => ProjectMergePatch | Promise<ProjectMergePatch>,
+) {
+  return writeGlobalMutation(async (currentWritable) => {
+    const effective = await resolveGlobalCandidate(currentWritable)
+    const patch = await resolve(effective, structuredClone(currentWritable))
+    assertNoProjectOwnedConfig(patch)
+    return patch
+  })
+}

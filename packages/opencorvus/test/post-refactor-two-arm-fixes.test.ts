@@ -465,7 +465,12 @@ describe("post-refactor two-arm stability fixes", () => {
                 slug: "gpt-6.2-sol",
                 display_name: "GPT-6.2-Sol",
                 visibility: "list",
+                release_date: "2026-10-01",
                 context_window: 500000,
+                max_output_tokens: 16000,
+                tool_call: true,
+                temperature: false,
+                output_modalities: ["text"],
                 input_modalities: ["text", "image"],
                 supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }],
               },
@@ -520,7 +525,7 @@ describe("post-refactor two-arm stability fixes", () => {
         expect(updatedCatalog.openai?.models["gpt-6.2-sol"]).toMatchObject({
           id: "gpt-6.2-sol",
           name: "GPT-6.2-Sol",
-          limit: { context: 628000, input: 500000, output: 128000 },
+          limit: { context: 500000, output: 16000 },
         })
 
         // Case B: CODEX_HOME has auth.json only (no models_cache.json, 0 compatible catalog models).

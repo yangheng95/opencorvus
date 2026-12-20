@@ -932,10 +932,6 @@ export namespace Skill {
     })
   }
 
-  export async function dirs() {
-    return withCatalogState((x) => x.dirs)
-  }
-
   export async function warnings() {
     return withCatalogState((x) => x.warnings)
   }

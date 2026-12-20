@@ -1,3 +1,4 @@
+import { mapBounded } from "@/util/queue"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -40,7 +41,7 @@ import {
 import { assertActiveProjectSession } from "../active-project-session"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
 import { Project } from "@/project/project"
-import { updateGlobalConfigPatch } from "@/config/update-global"
+import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { PackageUpdateClient } from "@/package-update/client"
 import {
@@ -50,7 +51,6 @@ import {
 } from "@/expert-squad/configuration"
 import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "@/expert-squad/id"
 import { NotFoundError } from "@/storage/db"
-import { taskRootOwnsPackageRevisionBinding } from "@/engine/task-package-revision-binding"
 import { taskPackageRevisionForSession } from "@/engine/task-package-projection"
 
 export const ExpertSquadPackageError = NamedError.create(
@@ -380,8 +380,11 @@ async function replacePackageReferences(input: {
   } else {
     const global = await Config.getGlobal()
     if (PromptProfileConfigSchema.parse(global.prompt_profile).active === input.id) {
-      await updateGlobalConfigPatch({ prompt_profile: { active: input.replacementID } })
-      replaced.global++
+      await updateGlobalConfigPatchAtomic((current) => {
+        if (current.prompt_profile.active !== input.id) return {}
+        replaced.global++
+        return { prompt_profile: { active: input.replacementID } }
+      })
     }
   }
   const registeredProjects = [...Project.list()]
@@ -391,14 +394,12 @@ async function replacePackageReferences(input: {
   const projectTargets =
     input.installationScope === "project"
       ? [{ directory: input.projectDirectory, localOverride: false }]
-      : await Promise.all(
-          registeredProjects.map(async (project) => {
-            const localOverride = (await ExpertSquadRegistry.discoverInstalledPackageIdentities(project.worktree)).some(
-              (identity) => identity.id === input.id && identity.location === "project",
-            )
-            return { directory: project.worktree, localOverride }
-          }),
-        )
+      : await mapBounded(registeredProjects, 8, async (project) => {
+          const localOverride = (await ExpertSquadRegistry.discoverInstalledPackageIdentities(project.worktree)).some(
+            (identity) => identity.id === input.id && identity.location === "project",
+          )
+          return { directory: project.worktree, localOverride }
+        })
   for (const target of projectTargets) {
     if (target.localOverride) continue
     await Instance.provide({
@@ -406,18 +407,15 @@ async function replacePackageReferences(input: {
       fn: async () => {
         const projectConfig = await Config.getProject()
         if (PromptProfileConfigSchema.parse(projectConfig.prompt_profile).active === input.id) {
-          await Config.updateProjectPatch({ prompt_profile: { active: input.replacementID } })
-          replaced.projects++
+          await Config.updateProjectPatchAtomic((current) => {
+            if (current.prompt_profile?.active !== input.id) return {}
+            replaced.projects++
+            return { prompt_profile: { active: input.replacementID } }
+          })
         }
-        for (const session of Session.list({ roots: true, limit: 10_000 })) {
+        for (const session of Session.rootSessionsByID()) {
           if (Config.parseStoredOverlay(session.metadata?.configOverlay).prompt_profile?.active === input.id) {
-            if (taskRootOwnsPackageRevisionBinding({ projectID: Instance.project.id, sessionID: session.id })) continue
-            await Session.mergeConfigOverlayInProject({
-              sessionID: session.id,
-              projectID: Instance.project.id,
-              patch: { prompt_profile: { active: input.replacementID } },
-            })
-            replaced.sessions++
+            if (await Session.replaceRootPromptProfile(session.id, input.id, input.replacementID)) replaced.sessions++
           }
         }
       },

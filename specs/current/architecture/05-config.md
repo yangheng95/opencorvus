@@ -41,7 +41,7 @@ inline 和 managed 的覆盖语义保持。
 
 每次加载统一读取项目发现开关 `OPENCORVUS_DISABLE_PROJECT_CONFIG` 和显式目录
 `OPENCORVUS_CONFIG_DIR`。运行配置、技能扫描目录和插件依赖使用同一项目代次。
-首次发布及后续复用都核对这两项来源选择。禁用项目发现后，显式目录与管理读取仍按各自归属生效。
+首次发布及后续复用都核对这两项来源选择，以及凭据文件身份和各服务商的凭据代次。另一后端更改组织凭据后，下一次读取会重新解析远端组织配置。禁用项目发现后，显式目录与管理读取仍按各自归属生效。
 技能扫描从同一次配置读取取得路径、地址及目录选择，按工作树边界查找当时存在的资源目录。
 扫描期间切换显式目录时，下一次读取整体切换。即使配置加载后才创建
 `.opencorvus/skill`，首次扫描也能发现原件。目录投影读取沿用配置自身的来源复核，
@@ -60,7 +60,7 @@ inline 和 managed 的覆盖语义保持。
 **字段分组**（来源：`src/config/config.ts` 的 ConfigSchema）：
 
 ```
-顶层：      $schema · logLevel · server · share · autoupdate · snapshot · watcher
+顶层：      $schema · logLevel · server · share · snapshot · watcher
            disabled_providers · enabled_providers · permission_mode
            provider · model · small_model · default_agent · agent · mcp ·
            browser · computer · formatter · auto_format_on_write · compaction · lsp · terminal
@@ -76,9 +76,11 @@ experimental: auto_question · disable_paste_summary
              memory{} · mcp_timeout · primary_tools · openTelemetry
 ```
 
-> 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `autoupdate` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `lsp` / `terminal` —— 全部以 `config.ts` 现状为准。
+> 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `lsp` / `terminal` —— 全部以 `config/schema.ts` 现状为准。
 
-历史配置中的 `small_model` 字段保留原值。模型选择和保存时的模型目录校验只使用活跃的模型引用。
+`skills` 和 `watcher` 拒绝未声明的键。服务商请求的空闲超时选项 `provider.*.options.timeout` 以毫秒计，默认值和最小正整数值均为 300000。服务商专用上限仍然生效，`false` 会禁用空闲超时。全局用户记忆预算为 100 至 4000 个估算词元，默认 1500。
+
+历史配置中的 `small_model` 字段保留原值。模型选择、保存时的目录校验和移除服务商时的依赖报告共用 `config/model-references.ts` 的活跃引用清单，覆盖顶层模型、智能体、运行时模板、专家团成员运行时和命令。显式允许列表删至空时保留 `enabled_providers: []`。
 >
 > **Locale contract**：顶级 `locale: "en-US" | "zh-CN"` 是 operator-selected system language，用于 assistant replies 和 Prompt 语言策略。**这是行为类设置**（影响 LLM 回复语言 + SDK 透传），属 Layer 1，**不**属 Overlay UI 偏好的 `locale`（后者由当前 host 的 Overlay Settings 文档持久化，仅控制前端 UI 文案）。
 >

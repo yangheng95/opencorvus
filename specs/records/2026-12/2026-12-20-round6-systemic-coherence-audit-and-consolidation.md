@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **基线提交**：`ad9057185`（前五轮 Wave 1–27 共 29 个治理提交已全部通过完整 pre-push 门禁并合入 `origin/main`；审计期间远端另有并发文档/自进化提交推进至 `9c3533fd9`）
-- **状态**：实施中（Wave 28–33 逐波次实施、独立复核验收与精准提交推送）
+- **状态**：已完成（Wave 28–33 全部 6 个波次已完成实施、主代理独立验收并合入 `main`）
 
 ---
 
@@ -144,7 +144,7 @@
   - 类型检查：`opencorvus`（全部 Wave 30 文件 0 诊断）、`sdk/js`、`overlay` 全部通过。
   - 沙箱外全量回归套件：**113+ 通过、0 失败**——`wave30-tools-worktree-scheduler-browser-cua` **20/20**（66 断言）、`scheduler-automation-remediation` **17/17**、`search-code-bounded-execution` **51/51**、`harness-round10` **14/14**、`sota-harness-unified-shell-ptc-escalation` **6/6**、`worktree-readiness` 与 `browser-use/attached-context` 全绿。
 
-### Wave 33 验收记录（2026-12-20）
+### Wave 33 验收记录（2026-12-20，提交 `bf0402e04`）
 
 - **交付范围（98 文件：修改 77 个含后端 `file/index.ts`/`routes/file.ts`/`routes/right-sidebar-conversation.ts`/`work-ledger/projection.ts`、重生成 `packages/sdk/**` 与双语 `api.mdx`、Overlay 4 大核心组件/服务/样式/双语与测试 + 本方案；新增 20 个含 `FileExplorerPanel.*` 5 模块、`FileEditorPane.*` 4 模块、`BrowserPreviewPanel.*` 4 模块、`ChatComposer.*` 4 模块、`markdown-render.contract.ts` 与前后端 Wave 33 非 UI 契约单测）**：
   - **P0 文件删除/移动物理实体身份守卫（`R6T-P0-01`）**：服务端下发实体身份与物理类型（`file`/`directory`/`symlink`），`file.delete`/`file.move`（含重命名）于编辑准入后与破坏性后端边界双端重验，遇文件被替换为目录时返回 `409 FileEntryChangedError` 杜绝递归误删（同时确保符号链接移除不破坏目标目录）。
@@ -154,3 +154,14 @@
   - 静态、契约与构建全通：`api:routes-check`（50 文件、14 流）、`docs:check`（468 ops、28 groups）、`check:sdk-imports`、`check:module-topology`（**1,532 模块、8,733 运行时边、0 环、11 clean imports**）、`check:css-tokens`（14,035 引用、268 无环 token、60 样式表、663 TS/TSX 文件）、`check:i18n`（2 语言、5,298 键对称）、`vite build`、`check:renderer-surface`、三包 `typecheck`（`opencorvus`、`sdk/js`、`overlay` 全部 0 诊断）。
   - 非 UI 契约单测：后端 `wave33-file-entry-identity-and-abort` **4/4**（35 断言），Overlay 4 套件（`wave33-overlay-authority-and-transport`、`secure-context`、`subagent-presentation`、`history-composer-isolation`）**18/18**（58 断言）。
   - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x）双语实页视觉复核**：逐张经 `read_file` 审阅 `en-US` 浅色与 `zh-CN` 深色共 **13 张高清实页截图**（`ChatComposer`、`FileExplorerPanel`、`FileEditorPane` 打开 `README.md`、`BrowserPreviewPanel`、`ProvidersPanel`、`ScheduledAutomationsPanel`），排版清晰、双语对称、全流程 **0 console errors、0 page errors、0 HTTP ≥ 400 响应**。
+
+### Wave 31 验收记录（2026-12-20）
+
+- **交付范围（99 文件：修改 45 个含 `provider/`、`config/`、`expert-squad/`、`skill/`、`task-artifact/`、`artifact-catalog/`、`memory/global-user-memory.ts`、`protocol/store.ts`、`session/index.ts`、`routes/{expert-squad,global,orchestrator,provider}.ts`、重生成 `packages/sdk/**` 与双语 `api.mdx`、`specs/current/architecture/05-config.md` 与 6 份回归测试 + 本方案；新增 52 个含 `config/` 16 模块、`expert-squad/prompt-profile-resolver/` 13 模块、`expert-squad/registry/` 9 模块、`provider/discovery/` 10 模块、`expert-squad/package-mcp.ts`、`server/provider-catalog.ts`、`test/fixture/conversation-artifact.ts` 与 `test/wave31-provider-config-squad-skill-artifact.test.ts`；删除死文件 `packages/opencorvus/src/config/parse-env-json.ts`）**：
+  - **服务商策略、激活持久化与发现边界根治（`R6S-P1-01`～`07`, `R6S-P2-01`～`06`）**：`provider/removal.ts` 删除最后一个允许服务商时保留 `enabled_providers: []` 而非置 `null` 放宽策略；抽取 `config/model-references.ts` 单一活跃模型引用遍历供校验、依赖查询与删除共用；为发现激活建立持久操作身份（`ProviderDiscoveryActivationReceipt`）与可恢复部分提交回执，按候选项 `fingerprint` 绑定确认并拒绝过期选择；消除 Codex 缓存模型伪造 `release_date`/上下文上下限/费用/工具能力；将 Auth 凭据代次纳入 `Config.get()` 热缓存新鲜度；`Provider.getLanguage()` 与 `getSDK()` 复用同一次解析代次；补齐发现文件探针超时上限、认证方法失败诊断、拒绝列表防读错覆写、目录键与内嵌模型标识一致校验、修订守卫目录刷新与统一 300,000 ms 空闲超时下限契约。
+  - **配置、专家团、技能、路由与有界产物读取（`R6S-P1-08`～`11`, `R6S-P2-07`～`13` + 4 处重复权威与全量死代码清理）**：收紧 `skills`/`watcher` 严格对象校验并清理 `05-config.md` 过期 `autoupdate`；移除 `prompt-profile-resolver/prompt.ts` 调度提示词中自相矛盾的表述；以持久化安装修订驱动跨进程专家团目录新鲜度；将专家团卸载引用修复升级为稳定键集分页 + 可恢复卸载意向；为 Git Skill 引入规范仓库标识、来源校验、暂存验证与原子替换发布；统一包 MCP 声明（`expert-squad/package-mcp.ts`）、服务商目录路由投影（`server/provider-catalog.ts`）与归档路径归一化；补全 `routes/global.ts` 已提交冲突 409 声明与自动化更新 400 校验契约、统一全局用户记忆 100–4,000 词元预算、为 `routes/orchestrator.ts` 与 `task-artifact`/`artifact-catalog` 建立有界并发与真字节窗口读取；删除 `config/parse-env-json.ts` 及全部死导出与未使用局部绑定；重生成 SDK 与双语 API 文档。
+  - **四大后端巨石 0 环拆解**：无环拆解 `config/config.ts`（→ 16 模块）、`expert-squad/prompt-profile-resolver.ts`（→ 13 模块）、`expert-squad/registry.ts`（→ 9 模块）与 `provider/discovery.ts`（→ 10 模块）。
+- **主代理独立复核与验证证据**：
+  - 全部 7 项仓库契约与拓扑门禁通过：`api:routes-check`（50 文件、14 流）、`docs:check`（468 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`（20 所有者、23 获取点）、`check:architecture-index`（21 篇文档全部活链）、`check:package-topology`（10 包）、`check:module-topology`（**1,581 模块、9,009 运行时边、0 环、11 clean imports 全通**）。
+  - 三包 `typecheck`（`opencorvus`、`sdk/js`、`overlay`）：全部 0 诊断。
+  - 隔离进程正向与回归测试（`--isolate`）：**8 套件 105 pass、0 fail、528 expect() 断言**——`wave31-provider-config-squad-skill-artifact`（16/16）、`auth-config-read-authority`（7/7）、`post-refactor-two-arm-fixes`（7/7）、`server/conversation-artifact-read`（13/13）、`config-layer-inheritance`（36/36）、`provider-activity-fact-storage`（3/3）、`provider-cache-identity`（11/11）、`provider-cli-auth-occurrence`（12/12）。

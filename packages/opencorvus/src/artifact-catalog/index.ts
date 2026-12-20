@@ -1507,19 +1507,24 @@ export function utf8Chunk(input: { bytes: Uint8Array; offset: number; maxBytes: 
 function textReadResult(input: {
   locator: ArtifactReadInput["locator"]
   bytes: Uint8Array
+  totalBytes?: number
   sha256: string
   mediaType: string
   byteOffset: number
   maxBytes: number
   context: string
 }): ArtifactReadResult {
-  const page = utf8Chunk({
+  const totalBytes = input.totalBytes ?? input.bytes.byteLength
+  if (input.totalBytes !== undefined && input.bytes.length && (input.bytes[0]! & 0xc0) === 0x80) {
+    throw new Error(`${input.context}: byte_offset ${input.byteOffset} is not a UTF-8 boundary`)
+  }
+  const page = (input.totalBytes === undefined ? utf8Chunk : decodeUTF8Window)({
     bytes: input.bytes,
     offset: input.byteOffset,
     maxBytes: input.maxBytes,
     context: input.context,
   })
-  const complete = page.byteEnd === input.bytes.byteLength
+  const complete = page.byteEnd === totalBytes
   return {
     chunk: {
       locator: input.locator,
@@ -1527,7 +1532,7 @@ function textReadResult(input: {
       byte_start: input.byteOffset,
       byte_end: page.byteEnd,
       next_offset: complete ? null : page.byteEnd,
-      total_bytes: input.bytes.byteLength,
+      total_bytes: totalBytes,
       complete,
       sha256: input.sha256,
       text: page.text,
@@ -1961,23 +1966,25 @@ export async function readTaskArtifactBytes(input: {
   const read = ArtifactInlineReadInputSchema.parse(input.read)
   if (read.locator.source === "task_artifact_resource") {
     const ref = read.locator.ref
-    const { bytes, sha256: digest } = await readTaskArtifactContent({ ...input.authority, ref })
     const text = isDecodableText(ref.media_type, ref.path)
-    if (read.byte_offset > bytes.byteLength) {
-      throw new Error(`artifact_read resource ${ref.tree}/${ref.path}: byte_offset ${read.byte_offset} exceeds ${bytes.byteLength}`)
+    if (read.byte_offset > ref.bytes) {
+      throw new Error(
+        `artifact_read resource ${ref.tree}/${ref.path}: byte_offset ${read.byte_offset} exceeds ${ref.bytes}`,
+      )
     }
-    if (!text && read.byte_offset !== 0 && read.byte_offset !== bytes.byteLength) {
-      throw new Error("artifact_read binary resource: byte_offset must be 0 for the attachment or its length for an empty terminal read")
-    }
-    const byteEnd = text ? Math.min(bytes.byteLength, read.byte_offset + read.max_bytes) : bytes.byteLength
+    const { bytes, sha256: digest } = await readTaskArtifactContent({
+      ...input.authority,
+      ref,
+      window: { offset: read.byte_offset, maxBytes: read.max_bytes },
+    })
     return {
-      bytes: bytes.subarray(read.byte_offset, byteEnd),
+      bytes,
       byteStart: read.byte_offset,
-      byteEnd,
-      totalBytes: bytes.byteLength,
+      byteEnd: read.byte_offset + bytes.byteLength,
+      totalBytes: ref.bytes,
       mediaType: ref.media_type,
       sha256: digest,
-      filename: text || read.byte_offset > 0 ? undefined : (ref.path.split("/").at(-1) ?? "artifact"),
+      filename: text || read.byte_offset === ref.bytes ? undefined : (ref.path.split("/").at(-1) ?? "artifact"),
     }
   }
   const result = await readTaskArtifact({ authority: input.authority, read })
@@ -2086,16 +2093,26 @@ export async function readTaskArtifact(input: {
   if (read.locator.ref.snapshot.task_id !== input.authority.taskID) {
     throw new Error(`artifact_read: Task Artifact resource belongs to another Task`)
   }
-  const { bytes, sha256: digest } = await readTaskArtifactContent({ ...input.authority, ref: read.locator.ref })
-  if (isDecodableText(read.locator.ref.media_type, read.locator.ref.path)) {
+  const ref = read.locator.ref
+  if (isDecodableText(ref.media_type, ref.path)) {
+    const context = `artifact_read resource ${ref.tree}/${ref.path}`
+    if (read.byte_offset > ref.bytes)
+      throw new Error(`${context}: byte_offset ${read.byte_offset} exceeds ${ref.bytes}`)
+    // One lookahead byte distinguishes a split code point from an invalid EOF.
+    const { bytes } = await readTaskArtifactContent({
+      ...input.authority,
+      ref,
+      window: { offset: read.byte_offset, maxBytes: read.max_bytes + 1 },
+    })
     return textReadResult({
       locator: read.locator,
       bytes,
-      sha256: digest,
-      mediaType: read.locator.ref.media_type,
+      totalBytes: ref.bytes,
+      sha256: ref.sha256,
+      mediaType: ref.media_type,
       byteOffset: read.byte_offset,
       maxBytes: read.max_bytes,
-      context: `artifact_read resource ${read.locator.ref.tree}/${read.locator.ref.path}`,
+      context,
     })
   }
   if (read.byte_offset !== 0) {
@@ -2103,6 +2120,7 @@ export async function readTaskArtifact(input: {
       "artifact_read binary resource: byte_offset must be 0 because binary media is returned as one complete attachment",
     )
   }
+  const { bytes, sha256: digest } = await readTaskArtifactContent({ ...input.authority, ref })
   return {
     chunk: {
       locator: read.locator,

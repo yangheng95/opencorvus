@@ -101,6 +101,17 @@ export namespace ModelsDev {
     .strict()
   export type LiveModelInfo = z.infer<typeof LiveModelInfo>
 
+  const ModelMap = z.record(z.string(), Model).superRefine((models, ctx) => {
+    for (const [key, model] of Object.entries(models)) {
+      if (key !== model.id)
+        ctx.addIssue({
+          code: "custom",
+          path: [key, "id"],
+          message: "Model id must match its catalog key",
+        })
+    }
+  })
+
   export const Provider = z
     .object({
       api: z.string().optional(),
@@ -108,7 +119,7 @@ export namespace ModelsDev {
       env: z.array(z.string()),
       id: z.string(),
       npm: z.string().optional(),
-      models: z.record(z.string(), Model),
+      models: ModelMap,
     })
     .passthrough()
 
@@ -248,6 +259,7 @@ export namespace ModelsDev {
 
   async function writeCatalogTransaction(
     update: (current: Record<string, Provider>) => Record<string, Provider>,
+    expectedRevision?: string,
   ): Promise<Record<string, Provider>> {
     const source = catalogPath()
     await provisionDefaultCatalog(source)
@@ -256,6 +268,8 @@ export namespace ModelsDev {
     return withKeyedLock(catalogWriterLocks, source, async () => {
       return withProcessLock(source, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, async () => {
         const current = parseCatalog(await Filesystem.readJson<unknown>(source), source)
+        if (expectedRevision !== undefined && revisionFor(source) !== expectedRevision)
+          throw new Error("Model catalog revision changed before publication")
         const updated = update(current)
         if (updated === current) return current
         const next = parseCatalog(updated, source)
@@ -337,11 +351,22 @@ export namespace ModelsDev {
     return Data()
   }
 
+  /** Provisioning can change the file during the first read. Associate a
+   * refresh only with the stable declaration used to derive its new models. */
+  export async function versionedCatalog() {
+    for (;;) {
+      const before = revision()
+      const catalog = await get()
+      if (before === revision()) return { catalog, revision: before }
+    }
+  }
+
   export async function replaceProviderModels(
     providerID: string,
     models: Readonly<Record<string, ModelSnapshot>>,
+    expectedRevision?: string,
   ): Promise<Provider> {
-    const parsedModels = z.record(z.string(), Model).parse(models)
+    const parsedModels = ModelMap.parse(models)
     const next = await writeCatalogTransaction((current) => {
       const provider = current[providerID]
       if (!provider) throw new Error(`Model catalog is missing provider ${providerID}`)
@@ -352,7 +377,7 @@ export namespace ModelsDev {
           models: parsedModels,
         },
       }
-    })
+    }, expectedRevision)
     return next[providerID]!
   }
 
@@ -363,9 +388,10 @@ export namespace ModelsDev {
   export async function mergeMissingProviderModels(
     providerID: string,
     models: Readonly<Record<string, ModelSnapshot>>,
+    expectedRevision?: string,
   ): Promise<Provider | undefined> {
     if (Object.keys(models).length === 0) return undefined
-    const parsedModels = z.record(z.string(), Model).parse(models)
+    const parsedModels = ModelMap.parse(models)
     const next = await writeCatalogTransaction((current) => {
       const provider = current[providerID]
       if (!provider) return current
@@ -384,7 +410,7 @@ export namespace ModelsDev {
           models: merged,
         },
       }
-    })
+    }, expectedRevision)
     return next[providerID]
   }
 

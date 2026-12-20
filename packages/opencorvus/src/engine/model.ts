@@ -1192,6 +1192,8 @@ export const TaskConversationEventPage = z.object({
 })
 
 export const TaskConversationHistoryPage = z.object({
+  nextEventSequence: z.number().int().nonnegative().nullable().optional()
+    .describe("Repeat the same history query with after_event_sequence until null."),
   turnArtifacts: ConversationTurnArtifactSummary.array(),
   agentView: TaskConversationAgentView,
   transcript: MessageVisibleWithPartsArray,

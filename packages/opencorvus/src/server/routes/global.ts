@@ -16,8 +16,8 @@ import { Log } from "../../util/log"
 import { Filesystem } from "../../util/filesystem"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Config } from "../../config/config"
-import { Auth } from "../../auth"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
+import { publicProviderCatalog } from "../provider-catalog"
 import { Provider } from "../../provider/provider"
 import { ProviderAuth } from "../../provider/auth"
 import { ProviderDiscovery } from "../../provider/discovery"
@@ -194,13 +194,14 @@ const AutomationDefinitionInput = z
   })
   .strict()
 
-const validAutomationMode = (input: { target?: { scope: string }; executionMode?: string }) =>
-  AutomationService.validExecutionMode({ scope: input.target?.scope, executionMode: input.executionMode })
-const modeIssue = { message: AutomationService.globalModeError, path: ["executionMode"] }
+function validateAutomationMode(input: { target?: { scope: string }; executionMode?: string }, ctx: z.RefinementCtx) {
+  const issue = AutomationService.executionModeIssue({scope:input.target?.scope, executionMode:input.executionMode})
+  if (issue) ctx.addIssue(issue)
+}
 
 const CreateAutomationBody = AutomationDefinitionInput.extend({
   requestID: z.string().trim().min(1).max(200).optional(),
-}).strict().refine(validAutomationMode, modeIssue)
+}).strict().superRefine(validateAutomationMode)
 
 const UpdateAutomationBody = AutomationDefinitionInput.partial()
   .extend({
@@ -213,7 +214,7 @@ const UpdateAutomationBody = AutomationDefinitionInput.partial()
     reasoningEffort: z.string().min(1).nullable().optional(),
     status: z.enum(["active", "paused"]).optional(),
   })
-  .strict().refine(validAutomationMode, modeIssue)
+  .strict().superRefine(validateAutomationMode)
 
 const RunAutomationBody = z.object({ requestID: z.string().trim().min(1).max(200).optional() }).strict().optional()
 
@@ -410,7 +411,7 @@ export const GlobalRoutes = lazy(() =>
           return c.json(await AutomationService.update({ ...input, id: c.req.param("id") }, requestID))
         } catch (error) {
           // A partial update can inherit one half of an invalid mode/target pair.
-          if (error instanceof z.ZodError) return c.json({ success: false, error }, 400)
+          if (error instanceof z.ZodError) return c.json(badRequestBody(error.issues.map(issue => issue.message).join("; "), error.issues), 400)
           throw error
         }
       },
@@ -455,7 +456,7 @@ export const GlobalRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      (c) => c.json(AutomationService.listFireHistory(c.req.param("id"))),
+      (c) => c.json(AutomationService.completeHistory(c.req.param("id"), AutomationService.listFireHistory, fire => fire.fireId)),
     )
     .get(
       "/automations/:id/runs",
@@ -470,7 +471,7 @@ export const GlobalRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      (c) => c.json(AutomationService.listRuns(c.req.param("id"))),
+      (c) => c.json(AutomationService.completeHistory(c.req.param("id"), AutomationService.listRuns, run => run.id)),
     )
     .delete(
       "/automations/:id",
@@ -744,41 +745,7 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        const configIssues: Provider.LoadIssue[] = []
-        let configAvailable = true
-        const config = await Config.getGlobal().catch((error) => {
-          configAvailable = false
-          const authError = Auth.findReadError(error)
-          configIssues.push({
-            phase: authError ? "auth.read" : "config.read",
-            message: authError?.message ?? (error instanceof Error ? error.message : String(error)),
-          })
-          return {} as Config.Info
-        })
-        const disabled = new Set(config.disabled_providers ?? [])
-        const enabled = config.enabled_providers ? new Set(config.enabled_providers) : undefined
-        const loaded = await Provider.catalogGlobal(config, configAvailable)
-        const database = loaded.database
-        const connected = loaded.providers
-        const providers = Object.fromEntries(
-          Object.entries({ ...database, ...connected }).filter(([id]) =>
-            enabled ? enabled.has(id) && !disabled.has(id) : !disabled.has(id),
-          ),
-        )
-        return c.json({
-          catalog: {
-            all: Object.values(providers),
-            default: Object.fromEntries(
-              Object.entries(providers).flatMap(([id, provider]) => {
-                const first = Provider.sort(Object.values(provider.models))[0]
-                return first ? [[id, first.id]] : []
-              }),
-            ),
-            connected: Object.keys(connected).filter((id) => id in providers),
-            accountUsage: ProviderAccountUsage.capabilities(),
-            issues: Provider.dedupeLoadIssues([...configIssues, ...loaded.issues]),
-          },
-        })
+        return c.json({ catalog: await publicProviderCatalog("global") })
       },
     )
     .get(
@@ -839,7 +806,7 @@ export const GlobalRoutes = lazy(() =>
       validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
       async (c) => {
         const { refresh } = c.req.valid("query")
-        return c.json(await ProviderDiscovery.scan({ scope: "global", refresh: refresh === "true" }))
+        return c.json(await ProviderDiscovery.scanForConfirmation({ scope: "global", refresh: refresh === "true" }))
       },
     )
     .post(
@@ -862,20 +829,21 @@ export const GlobalRoutes = lazy(() =>
             "Invalid discovery activation request or unavailable target",
             "ProviderDiscoveryTargetNotFoundError",
           ),
+          409: { description: "Inspected provider candidate changed", content: { "application/json": {schema: resolver(ProviderDiscovery.StaleSelectionError.Schema)} } },
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("json", z.object({ targetID: z.string().trim().min(1) }).strict()),
+      validator("json", ProviderDiscovery.ActivationInput),
       async (c) => {
         try {
-          const { targetID } = c.req.valid("json")
           const result = await ProviderDiscovery.activate({
-            targetID,
+            ...c.req.valid("json"),
             scope: "global",
             invalidate: settleCanonicalProviderCatalogInvalidation,
           })
           return c.json(result)
         } catch (error) {
+          if (ProviderDiscovery.StaleSelectionError.isInstance(error)) return c.json(error.toObject(), 409)
           if (ProviderDiscovery.TargetNotFoundError.isInstance(error)) {
             return c.json(error.toObject(), 400)
           }
@@ -1636,7 +1604,7 @@ export const GlobalRoutes = lazy(() =>
             },
           },
           ...errors(400),
-          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
+          409: namedErrorResponse("Non-canonical configuration file or committed configuration with pending reconciliation", "NonCanonicalConfigFileError", "GlobalConfigCommittedReconcileError"),
           503: AuthReadUnavailableResponse,
         },
       }),
@@ -1685,8 +1653,8 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        const cfg = await Config.getGlobal().catch(() => undefined)
-        return c.json(GlobalUserMemory.read({ tokenLimit: cfg?.experimental?.memory?.global_token_limit }))
+        const cfg = await Config.getGlobal()
+        return c.json(GlobalUserMemory.read({ tokenLimit: cfg.experimental?.memory?.global_token_limit }))
       },
     )
     .put(
@@ -1727,8 +1695,8 @@ export const GlobalRoutes = lazy(() =>
       ),
       async (c) => {
         const { content, expectedRevision } = c.req.valid("json")
-        const cfg = await Config.getGlobal().catch(() => undefined)
-        const tokenLimit = cfg?.experimental?.memory?.global_token_limit
+        const cfg = await Config.getGlobal()
+        const tokenLimit = cfg.experimental?.memory?.global_token_limit
         try {
           const document = GlobalUserMemory.updateContent({
             content,
@@ -1798,7 +1766,7 @@ export const GlobalRoutes = lazy(() =>
         return c.json({
           note,
           organize,
-          document: GlobalUserMemory.read(),
+          document: GlobalUserMemory.read({ tokenLimit: (await Config.getGlobal()).experimental?.memory?.global_token_limit }),
         })
       },
     )
@@ -1839,7 +1807,7 @@ export const GlobalRoutes = lazy(() =>
         return c.json({
           deleted,
           organize,
-          document: GlobalUserMemory.read(),
+          document: GlobalUserMemory.read({ tokenLimit: (await Config.getGlobal()).experimental?.memory?.global_token_limit }),
         })
       },
     )
@@ -1868,10 +1836,10 @@ export const GlobalRoutes = lazy(() =>
       }),
       async (c) => {
         const result = await GlobalUserMemory.organize()
-        const cfg = await Config.getGlobal().catch(() => undefined)
+        const cfg = await Config.getGlobal()
         return c.json({
           result,
-          document: GlobalUserMemory.read({ tokenLimit: cfg?.experimental?.memory?.global_token_limit }),
+          document: GlobalUserMemory.read({ tokenLimit: cfg.experimental?.memory?.global_token_limit }),
         })
       },
     )

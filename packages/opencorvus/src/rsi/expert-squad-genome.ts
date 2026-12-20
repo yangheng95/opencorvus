@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto"
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
 import { transform as transformTypeScript } from "sucrase"
-import z from "zod"
 import { DynamicAgentIDSchema } from "@/agent/dynamic-agent-id"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "@/agent/runtime-template-id"
 import {
@@ -12,7 +11,7 @@ import {
   packageProjectableDefaultHostToolIDsForRuntimeTemplate,
   projectableRuntimeTemplateBuiltInToolIDs,
 } from "@/agent/tool-pool-data"
-import { McpConfigSchema } from "@/config/mcp-schema"
+import { McpDefinition as PackageMcpDefinitionSchema, RefSegment as RefSegmentSchema, packageMcpServerRefFromTypedRef, packageMcpRefsExpandedByServers } from "@/expert-squad/package-mcp"
 import { EMBEDDED_EXPERT_SQUAD_IDS } from "@/expert-squad/builtin/ids"
 import {
   materializeExpertSquadCapabilities,
@@ -39,45 +38,6 @@ const RUNTIME_INTERNAL_ENTRIES = new Set([".opencorvus", ".r", "runtime", "workt
 const BUILTIN_ID_SET = new Set<string>(EMBEDDED_EXPERT_SQUAD_IDS)
 const PACKAGE_TREE_DIGEST_ABI = "opencorvus.expert-squad.package-tree.v1"
 const MAX_SQUAD_FILE_BYTES = 256 * 1024
-
-const RefSegmentSchema = z
-  .string()
-  .min(1)
-  .regex(/^[^/\\]+$/, "canonical ref segments cannot contain / or \\")
-
-function uniqueRefList(field: string) {
-  return z.array(z.string().min(1)).superRefine((refs, context) => {
-    const seen = new Set<string>()
-    for (const [index, ref] of refs.entries()) {
-      if (seen.has(ref)) {
-        context.addIssue({ code: "custom", path: [index], message: `${field} repeats ${ref}` })
-      }
-      seen.add(ref)
-    }
-  })
-}
-
-const PackageMcpCapabilitiesSchema = z
-  .object({
-    tools: uniqueRefList("capabilities.tools").pipe(z.array(RefSegmentSchema)).optional().default([]),
-    prompts: uniqueRefList("capabilities.prompts").pipe(z.array(RefSegmentSchema)).optional().default([]),
-    resources: uniqueRefList("capabilities.resources").pipe(z.array(RefSegmentSchema)).optional().default([]),
-  })
-  .strict()
-  .optional()
-  .default({ tools: [], prompts: [], resources: [] })
-
-const PackageMcpHttpUrlSchema = z
-  .string()
-  .url()
-  .refine(
-    (value) => URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol),
-    "Package MCP URL must use HTTP or HTTPS",
-  )
-
-const PackageMcpDefinitionSchema = McpConfigSchema.McpRemote.omit({ enabled: true })
-  .extend({ url: PackageMcpHttpUrlSchema, capabilities: PackageMcpCapabilitiesSchema })
-  .strict()
 
 export interface ResolvedGenomeExpertSquad {
   readonly id: string
@@ -356,24 +316,6 @@ function assertDefaultRef(ref: string, kind: string, context: string) {
   if (!pattern.test(ref)) {
     throw new Error(`${context}: default ${kind} ref "${ref}" must match default/${kind}/<name>`)
   }
-}
-
-function packageMcpServerRefFromTypedRef(ref: string, kind: "tool" | "prompt" | "resource", context: string) {
-  const marker = `/${kind}/`
-  const index = ref.lastIndexOf(marker)
-  if (index < 0) throw new Error(`${context}: invalid package MCP ${kind} ref "${ref}"`)
-  return ref.slice(0, index)
-}
-
-function packageMcpRefsExpandedByServers(serverRefs: readonly string[], available: ReadonlySet<string>, kind: string) {
-  const result = new Set<string>()
-  for (const serverRef of serverRefs) {
-    const prefix = `${serverRef}/${kind}/`
-    for (const ref of available) {
-      if (ref.startsWith(prefix)) result.add(ref)
-    }
-  }
-  return result
 }
 
 function validateProjection(input: {

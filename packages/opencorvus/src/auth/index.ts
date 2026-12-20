@@ -232,16 +232,27 @@ export namespace Auth {
   }
 
   /** Cache identity for projections across all providers, including removed credentials. */
-  export async function generations() {
-    const entries = await readEntries()
+  function generationFor(entries: Record<string, Entry>) {
     return {
       file: authFilePath(),
       generations: Object.fromEntries(Object.entries(entries).map(([id, entry]) => [id, entry.generation])),
     }
   }
 
-  export async function all(): Promise<Record<string, Info>> {
+  export async function generations() {
+    return generationFor(await readEntries())
+  }
+
+  export async function snapshot() {
     const entries = await readEntries()
+    return { generation: generationFor(entries), credentials: credentialsFor(entries) }
+  }
+
+  export async function all(): Promise<Record<string, Info>> {
+    return credentialsFor(await readEntries())
+  }
+
+  function credentialsFor(entries: Record<string, Entry>): Record<string, Info> {
     return Object.fromEntries(
       Object.entries(entries).flatMap(([key, entry]) => (entry.info ? [[key, entry.info] as const] : [])),
     )
@@ -300,7 +311,7 @@ export namespace Auth {
   /** Commit only while the exact observed credential generation is current. */
   export async function setIfGeneration(
     key: string,
-    expectedGeneration: string,
+    expectedGeneration: string | undefined,
     info: Info,
     generation: string,
   ): Promise<boolean> {

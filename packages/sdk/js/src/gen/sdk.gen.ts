@@ -8762,11 +8762,22 @@ export class Discovery2 extends HeyApiClient {
    */
   public activate<ThrowOnError extends boolean = false>(
     parameters: {
+      expectedFingerprint?: string
       targetID: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "targetID" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "expectedFingerprint" },
+            { in: "body", key: "targetID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).post<
       GlobalProvidersDiscoveryActivateResponses,
       GlobalProvidersDiscoveryActivateErrors,
@@ -11025,6 +11036,7 @@ export class Conversation extends HeyApiClient {
       before_order_key?: string
       before_id?: string
       limit?: number
+      after_event_sequence?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11038,6 +11050,7 @@ export class Conversation extends HeyApiClient {
             { in: "query", key: "before_order_key" },
             { in: "query", key: "before_id" },
             { in: "query", key: "limit" },
+            { in: "query", key: "after_event_sequence" },
           ],
         },
       ],
@@ -11066,6 +11079,7 @@ export class Conversation extends HeyApiClient {
       before_order_key?: string
       before_id?: string
       limit?: number
+      after_event_sequence?: number
       after_live_sequence?: number
       after_live_epoch?: number
     },
@@ -11082,6 +11096,7 @@ export class Conversation extends HeyApiClient {
             { in: "query", key: "before_order_key" },
             { in: "query", key: "before_id" },
             { in: "query", key: "limit" },
+            { in: "query", key: "after_event_sequence" },
             { in: "query", key: "after_live_sequence" },
             { in: "query", key: "after_live_epoch" },
           ],
@@ -12235,15 +12250,32 @@ export class Task extends HeyApiClient {
   }
 
   /**
-   * Get task transcript
+   * Page task transcript, newest messages first by page
    */
   public transcript<ThrowOnError extends boolean = false>(
     parameters: {
       taskID: string
+      before?: number
+      before_order_key?: string
+      before_id?: string
+      limit?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "taskID" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "taskID" },
+            { in: "query", key: "before" },
+            { in: "query", key: "before_order_key" },
+            { in: "query", key: "before_id" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<TaskTranscriptResponses, TaskTranscriptErrors, ThrowOnError>({
       url: "/task/{taskID}/transcript",
       ...options,
@@ -14952,6 +14984,7 @@ export class Discovery4 extends HeyApiClient {
   public activate<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
+      expectedFingerprint?: string
       targetID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -14962,6 +14995,7 @@ export class Discovery4 extends HeyApiClient {
         {
           args: [
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedFingerprint" },
             { in: "body", key: "targetID" },
           ],
         },

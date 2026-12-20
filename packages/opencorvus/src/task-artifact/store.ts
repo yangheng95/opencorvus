@@ -1,3 +1,4 @@
+import { mapBounded } from "@/util/queue"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Database, eq, and, sql } from "@/storage/db"
 import { EngineArtifactTable, EngineArtifactVersionTable, EngineTaskTable } from "@/engine/engine.sql"
@@ -697,7 +698,67 @@ function sameFileIdentity(
   return left.dev === right.dev && left.ino === right.ino
 }
 
-async function readRegularFile(file: string, context: string): Promise<Uint8Array> {
+type ResourceWindow = { offset: number; maxBytes: number }
+type VerifiedWindow = ResourceWindow & { size: number; digest: string }
+const RESOURCE_BLOCK_BYTES = 64 * 1024
+// The manifest authenticates the whole resource. Only derive block hashes
+// from those exact bytes. A cold reader streams once and retains no payload.
+const verifiedBlocks = new Map<string, string[]>()
+
+function rememberBlocks(digest: string, blocks: string[]) {
+  verifiedBlocks.set(digest, blocks)
+  if (verifiedBlocks.size > 64) verifiedBlocks.delete(verifiedBlocks.keys().next().value!)
+}
+
+function indexResource(bytes: Uint8Array) {
+  const digest = sha256(bytes)
+  const hashes: string[] = []
+  for (let start = 0; start < bytes.byteLength; start += RESOURCE_BLOCK_BYTES) {
+    hashes.push(sha256(bytes.subarray(start, start + RESOURCE_BLOCK_BYTES)))
+  }
+  rememberBlocks(digest, hashes)
+  return digest
+}
+
+async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow) {
+  const { offset, maxBytes, size, digest } = window
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > size || !Number.isSafeInteger(maxBytes) || maxBytes < 0)
+    throw new RangeError("Invalid artifact byte window")
+  const end = Math.min(offset + maxBytes, size)
+  const result = Buffer.alloc(end - offset)
+  const expected = verifiedBlocks.get(digest)
+  const hashes: string[] = []
+  const full = expected ? undefined : createHash("sha256")
+  const block = Buffer.allocUnsafe(RESOURCE_BLOCK_BYTES)
+  const first = expected ? Math.floor(offset / block.length) * block.length : 0
+  for (let pos = first; pos < (expected ? end : size); pos += block.length) {
+    const length = Math.min(block.length, size - pos)
+    let filled = 0
+    while (filled < length) {
+      const { bytesRead } = await handle.read(block, filled, length - filled, pos + filled)
+      if (!bytesRead) throw new Error("TaskArtifactStore: resource truncated during read")
+      filled += bytesRead
+    }
+    const bytes = block.subarray(0, length)
+    const hash = sha256(bytes)
+    if (expected && expected[pos / block.length] !== hash)
+      throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+    if (full) {
+      full.update(bytes)
+      hashes.push(hash)
+    }
+    const from = Math.max(pos, offset)
+    const until = Math.min(pos + length, end)
+    if (from < until) bytes.copy(result, from - offset, from - pos, until - pos)
+  }
+  if (full) {
+    if (full.digest("hex") !== digest) throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+    rememberBlocks(digest, hashes)
+  }
+  return result
+}
+
+async function readRegularFile(file: string, context: string, window?: VerifiedWindow): Promise<Uint8Array> {
   const lexical = await fs.lstat(file, { bigint: true })
   if (!lexical.isFile() || lexical.isSymbolicLink()) throw new Error(`${context}: only regular files are allowed`)
   if (lexical.nlink !== 1n) throw new Error(`${context}: hard links are not allowed`)
@@ -709,7 +770,9 @@ async function readRegularFile(file: string, context: string): Promise<Uint8Arra
     if (!before.isFile() || before.nlink !== 1n || !sameFileIdentity(lexical, before)) {
       throw new Error(`${context}: opened file identity does not match its path`)
     }
-    bytes = await handle.readFile()
+    if (window && before.size !== BigInt(window.size))
+      throw new Error("TaskArtifactStore: artifact bytes do not match ref")
+    bytes = window ? await readVerifiedWindow(handle, window) : await handle.readFile()
     const [after, lexicalAfter] = await Promise.all([handle.stat({ bigint: true }), fs.lstat(file, { bigint: true })])
     if (
       !after.isFile() ||
@@ -720,7 +783,9 @@ async function readRegularFile(file: string, context: string): Promise<Uint8Arra
       !sameFileIdentity(before, after) ||
       !sameFileIdentity(after, lexicalAfter) ||
       before.size !== after.size ||
-      BigInt(bytes.byteLength) !== after.size
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs ||
+      BigInt(window?.size ?? bytes.byteLength) !== after.size
     ) {
       throw new Error(`${context}: file changed while it was read`)
     }
@@ -995,7 +1060,7 @@ async function inventoryTree(root: string, context: string): Promise<readonly Sn
       }
       if (!info.isFile()) throw new Error(`${context}: special files are not allowed at ${relative}`)
       const bytes = await readRegularFile(absolute, `${context}/${relative}`)
-      files.push(Object.freeze({ path: relative, bytes: bytes.byteLength, sha256: sha256(bytes) }))
+      files.push(Object.freeze({ path: relative, bytes: bytes.byteLength, sha256: indexResource(bytes) }))
       descendantFiles += 1
     }
     const after = await fs.lstat(directory, { bigint: true })
@@ -1255,58 +1320,56 @@ async function listCommittedSnapshotRecordsUnlocked(
       throw new Error(`TaskArtifactStore: committed snapshot root contains invalid entry ${entry.name}`)
     }
   }
-  const loaded = await Promise.all(
-    sortedEntries.map(async (entry) => {
-      const root = path.join(snapshotsRoot, entry.name)
-      const rootInfo = await fs.lstat(root)
-      if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
-        throw new Error(`TaskArtifactStore snapshot: managed ancestor must be a real directory: ${root}`)
-      }
-      const realRoot = await fs.realpath(root)
-      if (!Filesystem.contains(realProject, realRoot)) {
-        throw new Error("TaskArtifactStore snapshot: managed path resolves outside the Task project")
-      }
-      const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest").catch(
-        (cause) => {
-          // A crash or an active producer may leave prepared bytes. Only the
-          // atomically published manifest establishes a committed snapshot.
-          if (missing(cause)) return undefined
-          throw cause
-        },
-      )
-      if (!manifestBytes) return undefined
-      let decoded: unknown
-      try {
-        decoded = JSON.parse(Buffer.from(manifestBytes).toString("utf8"))
-      } catch (cause) {
-        throw new Error(`TaskArtifactStore: snapshot ${entry.name} manifest JSON is invalid`, { cause })
-      }
-      const manifest = TaskArtifactSnapshotManifestSchema.parse(decoded)
-      if (manifest.snapshot_id !== entry.name) {
-        throw new Error(`TaskArtifactStore: snapshot directory ${entry.name} does not match manifest identity`)
-      }
-      const identity = TaskArtifactSnapshotIdentitySchema.parse({
-        schema_version: 2,
-        project_id: manifest.project_id,
-        task_id: manifest.task_id,
-        snapshot_id: manifest.snapshot_id,
-        manifest_sha256: sha256(manifestBytes),
-      })
-      if (identity.project_id !== scope.projectID || identity.task_id !== scope.taskID) {
-        throw new Error("TaskArtifactStore: snapshot identity is outside the current Task")
-      }
-      const canonicalManifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
-      if (!Buffer.from(manifestBytes).equals(canonicalManifestBytes)) {
-        throw new Error("TaskArtifactStore: manifest bytes are not canonical")
-      }
-      await assertSnapshotRootEntries(root, Object.keys(manifest.trees))
-      return Object.freeze({
-        identity: deepFreeze(identity) as TaskArtifactSnapshotIdentity,
-        manifest: deepFreeze(manifest) as TaskArtifactSnapshotManifest,
-        manifestBytes,
-      })
-    }),
-  )
+  const loaded = await mapBounded(sortedEntries, BATCH_VERIFY_CONCURRENCY, async (entry) => {
+    const root = path.join(snapshotsRoot, entry.name)
+    const rootInfo = await fs.lstat(root)
+    if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
+      throw new Error(`TaskArtifactStore snapshot: managed ancestor must be a real directory: ${root}`)
+    }
+    const realRoot = await fs.realpath(root)
+    if (!Filesystem.contains(realProject, realRoot)) {
+      throw new Error("TaskArtifactStore snapshot: managed path resolves outside the Task project")
+    }
+    const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest").catch(
+      (cause) => {
+        // A crash or an active producer may leave prepared bytes. Only the
+        // atomically published manifest establishes a committed snapshot.
+        if (missing(cause)) return undefined
+        throw cause
+      },
+    )
+    if (!manifestBytes) return undefined
+    let decoded: unknown
+    try {
+      decoded = JSON.parse(Buffer.from(manifestBytes).toString("utf8"))
+    } catch (cause) {
+      throw new Error(`TaskArtifactStore: snapshot ${entry.name} manifest JSON is invalid`, { cause })
+    }
+    const manifest = TaskArtifactSnapshotManifestSchema.parse(decoded)
+    if (manifest.snapshot_id !== entry.name) {
+      throw new Error(`TaskArtifactStore: snapshot directory ${entry.name} does not match manifest identity`)
+    }
+    const identity = TaskArtifactSnapshotIdentitySchema.parse({
+      schema_version: 2,
+      project_id: manifest.project_id,
+      task_id: manifest.task_id,
+      snapshot_id: manifest.snapshot_id,
+      manifest_sha256: sha256(manifestBytes),
+    })
+    if (identity.project_id !== scope.projectID || identity.task_id !== scope.taskID) {
+      throw new Error("TaskArtifactStore: snapshot identity is outside the current Task")
+    }
+    const canonicalManifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
+    if (!Buffer.from(manifestBytes).equals(canonicalManifestBytes)) {
+      throw new Error("TaskArtifactStore: manifest bytes are not canonical")
+    }
+    await assertSnapshotRootEntries(root, Object.keys(manifest.trees))
+    return Object.freeze({
+      identity: deepFreeze(identity) as TaskArtifactSnapshotIdentity,
+      manifest: deepFreeze(manifest) as TaskArtifactSnapshotManifest,
+      manifestBytes,
+    })
+  })
   validateScope()
   const records = loaded.filter((record): record is TaskArtifactSnapshotRecord => record !== undefined)
   records.sort(
@@ -1412,6 +1475,7 @@ async function readVerifiedTaskArtifactRef(
   scope: TaskArtifactReadAuthority,
   refInput: TaskArtifactRef,
   validateScope: () => void,
+  window?: ResourceWindow,
 ) {
   const ref = TaskArtifactRefSchema.parse(refInput)
   const before = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
@@ -1420,9 +1484,10 @@ async function readVerifiedTaskArtifactRef(
   const bytes = await readRegularFile(
     path.join(before.root, ref.tree, ...ref.path.split("/")),
     "TaskArtifactStore artifact",
+    window && { ...window, size: ref.bytes, digest: ref.sha256 },
   )
   await revalidateArtifactParentDirectories(parentDirectories)
-  if (bytes.byteLength !== ref.bytes || sha256(bytes) !== ref.sha256) {
+  if (!window && (bytes.byteLength !== ref.bytes || sha256(bytes) !== ref.sha256)) {
     throw new Error("TaskArtifactStore: artifact bytes do not match ref")
   }
   const after = await verifyCommittedSnapshotManifest(scope, ref.snapshot, validateScope)
@@ -1434,11 +1499,18 @@ export async function readTaskArtifactRef(input: TaskArtifactReadAuthority & { r
   return (await readTaskArtifactContent(input)).bytes
 }
 
-/** The digest belongs to these verified in-memory bytes, never to a subsequent file read. */
-export async function readTaskArtifactContent(input: TaskArtifactReadAuthority & { ref: TaskArtifactRef }) {
+/** The digest always identifies the complete immutable resource, even for a verified window. */
+export async function readTaskArtifactContent(
+  input: TaskArtifactReadAuthority & { ref: TaskArtifactRef; window?: ResourceWindow },
+) {
   const lock = await Lock.read(catalogLockKey(input))
   try {
-    return await readVerifiedTaskArtifactRef(input, input.ref, () => assertTaskArtifactReadAuthority(input))
+    return await readVerifiedTaskArtifactRef(
+      input,
+      input.ref,
+      () => assertTaskArtifactReadAuthority(input),
+      input.window,
+    )
   } finally {
     lock[Symbol.dispose]()
   }

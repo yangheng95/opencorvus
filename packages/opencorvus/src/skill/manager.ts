@@ -1,4 +1,4 @@
-import { archiveBudget } from "@/util/bounded-zip"
+import { archiveBudget, normalizeArchiveEntry, validateArchiveInventory } from "@/util/bounded-zip"
 import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import { lstat, mkdir, readFile, rename, rm, stat } from "fs/promises"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -25,7 +25,6 @@ import { which } from "@/util/which"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { PackageUpdateClient } from "@/package-update/client"
 import { withSkillCatalogMutation, withSkillSourceMutation, withSkillSourceMutations } from "./reference-lock"
-import { Log } from "@/util/log"
 import { createInstanceState } from "@/project/instance-state"
 import { Context } from "@/util/context"
 import { SkillMarket } from "./market"
@@ -34,7 +33,6 @@ import { SkillReadDiagnostics } from "./read-diagnostics"
 import type { DurablePublicationSubjectOwner } from "@opencorvus-ai/util/durable-publication"
 
 const MANIFEST = ".opencorvus-skill-source.json"
-const log = Log.create({ service: "skill-manager" })
 const replacementContext = Context.create<DurablePublicationSubjectOwner>("skill-catalog-replacement")
 
 async function withCatalogCallback<T>(run: (reentrant: boolean) => Promise<T>): Promise<T> {
@@ -452,10 +450,15 @@ export namespace SkillManager {
 
   export async function install(raw: z.input<typeof InstallInput>) {
     const { kind, value, policy } = InstallInput.parse(raw)
-    const source = kind === "git" ? normalizeGit(value) : kind === "url" ? Discovery.normalizeSource(value) : resolveSource(value)
-    const target = kind === "git" ? managedGitTarget(source) : source
+    const repository = kind === "git" ? managedGitRepository(value) : undefined
+    const source = repository?.source ?? (kind === "url" ? Discovery.normalizeSource(value) : resolveSource(value))
+    const target = repository?.target ?? source
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(target, async () => {
+        if (kind === "git") {
+          await replaceSkillDirectories([{ targetDir: target, repository: source, policy }])
+          return { source, path: target, kind }
+        }
         const definitions = await installDefinitions(kind, source, target)
         await patchGlobal((next) => {
           const skills = (next.skills ??= {})
@@ -465,25 +468,24 @@ export namespace SkillManager {
           } else {
             skills.paths = dedupe([...(skills.paths ?? []), target])
           }
-          if (policy) applyPolicyToConfig(next, definitions.map((definition) => definition.name), policy)
+          if (policy)
+            applyPolicyToConfig(
+              next,
+              definitions.map((definition) => definition.name),
+              policy,
+            )
         })
         await resetInstalledDiscoveryState()
-        return kind === "git" ? { source, path: target, kind } : { source, kind }
+        return { source, kind }
       }),
     )
   }
 
-  async function installDefinitions(kind: z.output<typeof InstallInput>["kind"], source: string, target: string) {
+  async function installDefinitions(kind: "url" | "path", source: string, target: string) {
     if (kind === "url") {
       const pulled = await Discovery.pull(source)
       if (pulled.length === 0) throw new Error(`No skills discovered from ${source}`)
       return (await Promise.all(pulled.map(validateSkillDirectory))).flat()
-    }
-    if (kind === "git") {
-      await ensureManagedRepo(source, target)
-      const definitions = await validateSkillDirectory(target)
-      await Filesystem.writeJson(path.join(target, MANIFEST), { kind, source, installed_at: Date.now() })
-      return definitions
     }
     return validateSkillDirectory(target).catch((error) => {
       if (error instanceof SkillDirectoryError) {
@@ -575,6 +577,7 @@ export namespace SkillManager {
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(source, async () => {
         if (marketID) await assertMarketTargetOwnership(source, marketID)
+        if (input.kind === "git" && await Filesystem.isDir(source)) await verifyGitRemote(source, normalizeGit(input.source))
         const resolvePath = input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath : resolveSource
         const matchesPath = (value: string) => !remote && resolvePath(value) === source
         const matchesUrl = (value: string) =>
@@ -706,12 +709,26 @@ function configuredUrl(value: string) {
 
 function normalizeGit(value: string) {
   const trimmed = value.trim()
-  if (/^[a-z]+:\/\//i.test(trimmed) || trimmed.startsWith("git@")) return trimmed
-  if (/^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?$/.test(trimmed)) {
-    const parts = trimmed.split("/")
-    return `https://github.com/${parts[0]}/${parts[1]}.git`
+  const scp = /^git@([^:/]+):(.+)$/.exec(trimmed)
+  const source = scp
+    ? "ssh://git@" + scp[1] + "/" + scp[2]
+    : /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?$/.test(trimmed)
+      ? "https://github.com/" + trimmed
+      : trimmed
+  if (path.isAbsolute(source)) return path.resolve(source)
+  const url = new URL(source)
+  if (
+    !["https:", "http:", "ssh:", "git:", "file:"].includes(url.protocol) ||
+    url.password ||
+    (url.username && url.protocol !== "ssh:") ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("Invalid Git skill repository URL")
   }
-  return trimmed
+  url.pathname = url.pathname.replace(/\/+$/, "")
+  if (url.hostname === "github.com") url.pathname = url.pathname.replace(/\.git$/i, "").toLowerCase() + ".git"
+  return url.href
 }
 
 async function inspectMarketBundle(rawID: string) {
@@ -788,7 +805,8 @@ function slug(value: string) {
 
 function managedGitTarget(source: string) {
   const root = SkillManager.managedRoot()
-  const name = slug(source)
+  const digest = createHash("sha256").update(source).digest("hex")
+  const name = slug(source).slice(0, 60) + "-" + digest
   if (
     !name ||
     name === "." ||
@@ -837,22 +855,33 @@ async function assertMarketTargetOwnership(target: string, expectedID: string) {
   }
 }
 
-async function ensureManagedRepo(source: string, dest: string) {
+export function managedGitRepository(value: string) {
+  const source = normalizeGit(value)
+  return { source, target: managedGitTarget(source) }
+}
+
+async function verifyGitRemote(directory: string, source: string) {
   const git = which("git")
   if (!git) throw new Error("git is required to install skills from repositories")
-  await Filesystem.write(path.join(dest, ".keep"), "")
-  await rm(path.join(dest, ".keep"), { force: true })
+  const metadata = await lstat(path.join(directory, ".git"))
+  if (!metadata.isDirectory() || metadata.isSymbolicLink())
+    throw new Error("Managed Skill checkout metadata is invalid")
+  const result = await Process.runHost(
+    gitProcessArgs(["-C", directory, "config", "--local", "--get-all", "remote.origin.url"], git),
+  )
+  const remote = result.stdout.toString().trim()
+  if (remote.includes("\n") || normalizeGit(remote) !== source)
+    throw new Error("Managed Skill repository origin differs from the requested repository")
+}
 
-  if (await Filesystem.isDir(path.join(dest, ".git"))) {
-    await Process.runHost(gitProcessArgs(["-C", dest, "pull", "--ff-only"], git))
-    return
-  }
-
-  if (await Filesystem.isDir(dest)) {
-    await rm(dest, { recursive: true, force: true })
-  }
-
-  await Process.runHost(gitProcessArgs(["clone", "--depth", "1", source, dest], git))
+async function stageGitRepository(source: string, staging: string) {
+  const git = which("git")
+  if (!git) throw new Error("git is required to install skills from repositories")
+  await Process.runHost(gitProcessArgs(["clone", "--no-local", "--depth", "1", "--", source, staging], git))
+  await verifyGitRemote(staging, source)
+  const definitions = await validateSkillDirectory(staging)
+  await Filesystem.writeJson(path.join(staging, MANIFEST), { kind: "git", source, installed_at: Date.now() })
+  return definitions.map((definition) => definition.name)
 }
 
 async function validateSkillDirectory(dir: string): Promise<Skill.Definition[]> {
@@ -1108,10 +1137,6 @@ async function replaceSkillDirectory(targetDir: string, root: ParsedSkillRoot) {
   await replaceSkillDirectories([{ targetDir, root }], true)
 }
 
-type SkillDirectoryReplacement = {
-  root: ParsedSkillRoot
-} & SkillReplacementPublication.Target
-
 type SkillTreeState = { kind: "absent" } | { kind: "directory"; digest: string }
 
 async function skillTreeState(target: string): Promise<SkillTreeState> {
@@ -1183,20 +1208,22 @@ async function globalConfigRevision() {
 
 function configurationEffectSatisfied(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
   if (effect.kind === "none") return true
-  if (effect.kind === "market_install") {
+  if (effect.kind === "market_install" || effect.kind === "git_install") {
     const configured = (config.skills?.paths ?? []).some(
       (candidate) => resolveGlobalConfiguredPath(candidate) === path.normalize(effect.target),
     )
     if (!configured) return false
   }
-  return effect.names.every((name) => config.skill_policy?.[name] === effect.policy)
+  return effect.policy === undefined || effect.names.every((name) => config.skill_policy?.[name] === effect.policy)
 }
 
 function configurationEffectScope(effect: SkillCatalogConfigurationEffect, config: z.infer<typeof Config.Info>) {
   if (effect.kind === "none") return null
   return {
-    policies: Object.fromEntries(effect.names.map((name) => [name, config.skill_policy?.[name] ?? null])),
-    ...(effect.kind === "market_install"
+    policies: effect.policy
+      ? Object.fromEntries(effect.names.map((name) => [name, config.skill_policy?.[name] ?? null]))
+      : {},
+    ...(effect.kind === "market_install" || effect.kind === "git_install"
       ? {
           targetConfigured: (config.skills?.paths ?? []).some(
             (candidate) => resolveGlobalConfiguredPath(candidate) === path.normalize(effect.target),
@@ -1221,10 +1248,10 @@ async function applyConfigurationEffect(effect: SkillCatalogConfigurationEffect)
   if (effect.kind === "none") return
   await patchGlobal((next) => {
     next.skills = next.skills || {}
-    if (effect.kind === "market_install") {
+    if (effect.kind === "market_install" || effect.kind === "git_install") {
       next.skills.paths = dedupe([...(next.skills.paths ?? []), effect.target])
     }
-    applyPolicyToConfig(next, effect.names, effect.policy)
+    if (effect.policy) applyPolicyToConfig(next, effect.names, effect.policy)
   })
   await SkillManager.refreshDiscoveryState()
 }
@@ -1232,6 +1259,21 @@ async function applyConfigurationEffect(effect: SkillCatalogConfigurationEffect)
 async function validatePublishedReplacement(entry: SkillReplacementPublication.Entry) {
   for (const target of entry.targets) {
     const definitions = await validateSkillDirectory(target.target)
+    if (entry.configuration.kind === "git_install") {
+      const { source, names } = entry.configuration
+      if (
+        managedGitTarget(source) !== target.target ||
+        entry.configuration.target !== target.target ||
+        !isDeepStrictEqual(
+          definitions.map((definition) => definition.name),
+          names,
+        )
+      ) {
+        throw new Error("Published Git Skill identities differ from the prepared repository")
+      }
+      await verifyGitRemote(target.target, source)
+      continue
+    }
     if (definitions.length !== 1 || definitions[0]!.name !== target.name) {
       throw new Error(`Skill replacement target identity changed: ${target.name}`)
     }
@@ -1343,18 +1385,21 @@ async function recoverOpenSkillReplacement() {
 }
 
 async function replaceSkillDirectories(
-  entries: readonly { targetDir: string; root: ParsedSkillRoot }[],
+  entries: readonly (
+    | { targetDir: string; root: ParsedSkillRoot }
+    | { targetDir: string; repository: string; policy?: z.infer<typeof SkillManager.Policy> }
+  )[],
   requireExisting = false,
   configuration: SkillCatalogConfigurationEffect = { kind: "none" },
 ) {
   return withCatalogCallback(async () => {
     await recoverOpenSkillReplacement()
     const operationID = randomUUID()
-    const replacements: SkillDirectoryReplacement[] = []
+    const replacements: SkillReplacementPublication.Target[] = []
     const preparedScratch: string[] = []
     try {
-      for (const [index, { targetDir, root }] of entries.entries()) {
-        const target = path.resolve(targetDir)
+      for (const [index, entry] of entries.entries()) {
+        const target = path.resolve(entry.targetDir)
         const parent = path.dirname(target)
         await mkdir(parent, { recursive: true })
         const staging = replacementStaging(target, operationID, index)
@@ -1363,31 +1408,47 @@ async function replaceSkillDirectories(
         if (requireExisting && before.kind === "absent") {
           throw new Error(`Skill update target is not a regular directory: ${target}`)
         }
-        if (before.kind === "directory") {
-          const definitions = await validateSkillDirectory(target)
-          if (definitions.length !== 1 || definitions[0]!.name !== root.info.name) {
-            throw new Error(`Skill import target identity differs from ${JSON.stringify(root.info.name)}`)
-          }
-        }
         await mkdir(staging, { recursive: false })
         preparedScratch.push(staging)
-        for (const file of root.files) {
-          const destination = path.join(staging, ...file.relativePath.split("/"))
-          if (!Filesystem.contains(staging, destination)) {
-            throw new Error(`Skill update file escapes staging directory: ${file.relativePath}`)
+        let name: string
+        if ("repository" in entry) {
+          const source = entry.repository
+          if (before.kind === "directory") await verifyGitRemote(target, source)
+          const names = await stageGitRepository(source, staging)
+          configuration = {
+            kind: "git_install",
+            source,
+            target,
+            names,
+            ...(entry.policy ? { policy: entry.policy } : {}),
           }
-          await Filesystem.write(destination, file.bytes)
-        }
-        const definitions = await validateSkillDirectory(staging)
-        if (definitions.length !== 1 || definitions[0]!.name !== root.info.name) {
-          throw new Error(`Skill update staging identity changed: ${root.info.name}`)
+          name = source
+        } else {
+          const { root } = entry
+          name = root.info.name
+          if (before.kind === "directory") {
+            const definitions = await validateSkillDirectory(target)
+            if (definitions.length !== 1 || definitions[0]!.name !== root.info.name) {
+              throw new Error(`Skill import target identity differs from ${JSON.stringify(root.info.name)}`)
+            }
+          }
+          for (const file of root.files) {
+            const destination = path.join(staging, ...file.relativePath.split("/"))
+            if (!Filesystem.contains(staging, destination)) {
+              throw new Error(`Skill update file escapes staging directory: ${file.relativePath}`)
+            }
+            await Filesystem.write(destination, file.bytes)
+          }
+          const definitions = await validateSkillDirectory(staging)
+          if (definitions.length !== 1 || definitions[0]!.name !== root.info.name) {
+            throw new Error(`Skill update staging identity changed: ${root.info.name}`)
+          }
         }
         replacements.push({
           target,
-          root,
           staging,
           backup,
-          name: root.info.name,
+          name,
           beforeDigest: before.kind === "directory" ? before.digest : null,
           afterDigest: await SkillReplacementPublication.digest(staging),
         })
@@ -1395,7 +1456,7 @@ async function replaceSkillDirectories(
       await SkillReplacementPublication.record({
         operationID,
         timeCreated: Date.now(),
-        targets: replacements.map(({ root: _root, ...replacement }) => replacement),
+        targets: replacements,
         requireExisting,
         configuration: SkillCatalogConfigurationEffect.parse(configuration),
         globalConfigBeforeRevision: await globalConfigRevision(),
@@ -1409,6 +1470,9 @@ async function replaceSkillDirectories(
 
     try {
       for (const [index, replacement] of replacements.entries()) {
+        if (!stateHasDigest(await skillTreeState(replacement.target), replacement.beforeDigest)) {
+          throw new Error("Skill target changed while preparing its replacement")
+        }
         if (replacement.beforeDigest !== null) {
           await rename(replacement.target, replacement.backup)
           await replacementCut("target-backed-up", index)
@@ -1475,29 +1539,19 @@ async function readZipSkillFiles(filename: string, archiveBase64: string): Promi
 }
 
 function normalizeBundleFiles(files: SkillImportFileInput[]): NormalizedSkillFile[] {
-  return files.map((file) => {
-    const relativePath = normalizeImportPath(file.path)
-    return {
-      path: relativePath,
-      bytes:
-        file.contentBase64 !== undefined
-          ? Uint8Array.from(Buffer.from(file.contentBase64, "base64"))
-          : new TextEncoder().encode(file.content ?? ""),
-    }
-  })
-}
-
-function normalizeImportPath(value: string) {
-  const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "")
-  const segments = normalized.split("/").filter(Boolean)
-  if (segments.length === 0) throw new Error(`Invalid empty skill import path: ${value}`)
-  if (segments.some((segment) => segment === "." || segment === "..")) {
-    throw new Error(`Refusing unsafe skill import path: ${value}`)
-  }
-  if (/^[a-zA-Z]:/.test(segments[0]!)) {
-    throw new Error(`Refusing absolute skill import path: ${value}`)
-  }
-  return segments.join("/")
+  return validateArchiveInventory(
+    files.map((file) => {
+      const relativePath = normalizeArchiveEntry(file.path, "skill import")
+      return {
+        path: relativePath,
+        bytes:
+          file.contentBase64 !== undefined
+            ? Uint8Array.from(Buffer.from(file.contentBase64, "base64"))
+            : new TextEncoder().encode(file.content ?? ""),
+      }
+    }),
+    "skill import",
+  )
 }
 
 function parseSkillRoots(files: NormalizedSkillFile[]): ParsedSkillRoot[] {

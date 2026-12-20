@@ -1,3 +1,4 @@
+import { GlobalMemoryTokenLimit } from "@/config/schema"
 import { randomUUID } from "node:crypto"
 import z from "zod"
 import type { ModelMessage } from "ai"
@@ -26,7 +27,7 @@ import { sanitizeMemoryText } from "./sanitize-text"
 const log = Log.create({ service: "memory.global-user" })
 
 const GLOBAL_ROW_ID = "global" as const
-const DEFAULT_GLOBAL_TOKEN_LIMIT = 1_500
+const DEFAULT_GLOBAL_TOKEN_LIMIT = GlobalMemoryTokenLimit.parse(undefined)
 const GLOBAL_LEASE_TTL_MS = 10 * 60_000
 const globalOrganizerLocks = new Map<string, Promise<unknown>>()
 
@@ -312,7 +313,7 @@ export namespace GlobalUserMemory {
   }
 
   export function read(options?: { tokenLimit?: number }) {
-    const limit = Math.max(200, Math.min(4_000, Math.trunc(options?.tokenLimit ?? DEFAULT_GLOBAL_TOKEN_LIMIT)))
+    const limit = GlobalMemoryTokenLimit.parse(options?.tokenLimit)
     return Database.transaction((db) => {
       const envelope = readStoredEnvelope(db) ?? initialGlobalEnvelope(0)
       const active = collectActiveGlobalSources(db)
@@ -349,7 +350,7 @@ export namespace GlobalUserMemory {
     expectedRevision: number
     tokenLimit?: number
   }) {
-    const limit = Math.max(200, Math.min(4_000, Math.trunc(input.tokenLimit ?? DEFAULT_GLOBAL_TOKEN_LIMIT)))
+    const limit = GlobalMemoryTokenLimit.parse(input.tokenLimit)
     const cleaned = sanitizeMemoryText(input.content).replace(/\r\n/g, "\n").trim()
     const nextMarkdown = cleaned ? `${cleaned}\n` : ""
     const nextTokens = nextMarkdown ? Token.estimate(nextMarkdown) : 0

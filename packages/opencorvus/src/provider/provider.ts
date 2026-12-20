@@ -8,7 +8,6 @@ import { ModelsDev } from "./models"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Auth } from "../auth"
 import { Env } from "../env"
-import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { Flag } from "../flag/flag"
 import { iife } from "@/util/iife"
@@ -48,7 +47,6 @@ export namespace Provider {
     languageModel(modelId: string): LanguageModel
   }
 
-  const DEFAULT_INACTIVITY_TIMEOUT_MS = 300_000
   const PROVIDER_INACTIVITY_TIMEOUT_MS: Record<string, number> = {
     "alibaba-coding-plan-cn": 60_000,
   }
@@ -58,11 +56,11 @@ export namespace Provider {
     const selectedTimeout =
       configuredTimeout !== undefined && configuredTimeout !== null
         ? configuredTimeout
-        : (providerTimeout ?? DEFAULT_INACTIVITY_TIMEOUT_MS)
+        : (providerTimeout ?? Config.MIN_PROVIDER_TIMEOUT_MS)
 
     if (selectedTimeout === false || typeof selectedTimeout !== "number" || selectedTimeout <= 0) return 0
-    if (providerTimeout !== undefined) return Math.min(selectedTimeout, providerTimeout)
-    return Math.max(selectedTimeout, DEFAULT_INACTIVITY_TIMEOUT_MS)
+    const timeout = Math.max(selectedTimeout, Config.MIN_PROVIDER_TIMEOUT_MS)
+    return providerTimeout === undefined ? timeout : Math.min(timeout, providerTimeout)
   }
 
   export function resolveFetchProxy(config: Config.Info): string | undefined {
@@ -871,7 +869,7 @@ export namespace Provider {
   /** Refresh configured live model identities without refreshing the provider registry declaration. */
   export async function refreshModels(config?: Config.Info): Promise<RefreshModelsResult> {
     try {
-      const catalog = await ModelsDev.get()
+      const { catalog, revision } = await ModelsDev.versionedCatalog()
       const declaration = catalog.opencorvus
       if (!declaration) throw new Error("Model catalog is missing provider opencorvus")
       await Auth.all()
@@ -918,7 +916,7 @@ export namespace Provider {
           return [id, { ...model, id }]
         }),
       )
-      await ModelsDev.replaceProviderModels("opencorvus", models)
+      await ModelsDev.replaceProviderModels("opencorvus", models, revision)
       return {
         ok: true,
         fetchedAt: Date.now(),
@@ -1306,7 +1304,8 @@ export namespace Provider {
           ...(opts.requestContext.activity ? { activity: Object.freeze({ ...opts.requestContext.activity }) } : {}),
         })
       : undefined
-    const s = await (opts?.state ?? stateFor(opts?.config))
+    const state = opts?.state ?? stateFor(opts?.config)
+    const s = await state
     const provider = runnableProvider(s, model.providerID)
     const canonical = provider?.models[model.id]
     if (!provider || !canonical) {
@@ -1322,7 +1321,7 @@ export namespace Provider {
     const key = `${canonical.providerID}/${canonical.id}`
     if (!requestContext && s.models.has(key)) return s.models.get(key)!
 
-    const sdk = await getSDK(canonical, { ...opts, requestContext })
+    const sdk = await getSDK(canonical, { ...opts, state, requestContext })
 
     try {
       const language = s.modelLoaders[canonical.providerID]

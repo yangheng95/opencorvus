@@ -47,3 +47,37 @@ export function archiveBudget(label: string, limits: { fileBytes: number; totalU
     })
   }
 }
+
+export function normalizeArchiveEntry(value: string, source: string) {
+  const slashNormalized = value.replace(/\\/g, "/")
+  if (slashNormalized.startsWith("/") || /^[a-zA-Z]:/.test(slashNormalized)) {
+    throw new Error(`Refusing absolute ${source} path: ${value}`)
+  }
+  if (slashNormalized.includes(":")) throw new Error(`Refusing unsafe ${source} path: ${value}`)
+  const normalized = slashNormalized.replace(/^\.\//, "")
+  const segments = normalized.split("/").filter(Boolean)
+  if (segments.length === 0) throw new Error(`Invalid empty ${source} path: ${value}`)
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error(`Refusing unsafe ${source} path: ${value}`)
+  }
+  return segments.join("/")
+}
+
+export function validateArchiveInventory<T extends { path: string }>(files: T[], source: string) {
+  const fileKeys = new Set<string>()
+  const dirKeys = new Set<string>()
+  for (const file of files) {
+    if (!file.path) throw new Error(`${source} wrapper contains a file at the package root name`)
+    const segments = file.path.split("/")
+    const fileKey = file.path.toLowerCase()
+    if (fileKeys.has(fileKey)) throw new Error(`Duplicate ${source} path after normalization: ${file.path}`)
+    if (dirKeys.has(fileKey)) throw new Error(`${source} file/directory collision: ${file.path}`)
+    for (let index = 1; index < segments.length; index++) {
+      const dirKey = segments.slice(0, index).join("/").toLowerCase()
+      if (fileKeys.has(dirKey)) throw new Error(`${source} file/directory collision: ${file.path}`)
+      dirKeys.add(dirKey)
+    }
+    fileKeys.add(fileKey)
+  }
+  return files
+}

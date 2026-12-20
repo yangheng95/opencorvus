@@ -1,0 +1,264 @@
+import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
+import path from "path"
+import os from "os"
+import { mergeDeep, unique } from "remeda"
+import { Global } from "../global"
+import { Flag } from "../flag/flag"
+import { Auth } from "../auth"
+import { isDeepStrictEqual } from "node:util"
+import { createInstanceState } from "../project/instance-state"
+import { ProjectInstanceContext } from "../project/instance-context"
+import { Env } from "@/env"
+import { fetchWellKnownManifest } from "@/auth/wellknown"
+import { ConfigPaths } from "./paths"
+import { Filesystem } from "@/util/filesystem"
+import { Lock } from "@/util/lock"
+import { type LoadStateOptions, TestHooks, mergeConfigConcatArrays, log, managedSecurity } from "./core"
+import { type ConfigLoadOptions, Info, type Source, managedDir } from "./schema"
+import { type SourceRevision, readSourceSnapshot, loadSourceSnapshot, sourceRevisionsAreCurrent } from "./generation"
+import { parseSourceLayer, load, parseEffectiveConfig } from "./parse"
+import { loadPackagedPlugins, loadPlugin, installDependencies, loadCommand, deduplicatePlugins } from "./plugins"
+import { assertGlobalConfigFile } from "./global"
+
+export type LoadedState = Awaited<ReturnType<typeof loadStateOnce>>
+
+async function loadStateOnce(options: LoadStateOptions = {}) {
+  const loadOptions: ConfigLoadOptions = {
+    persistMigrations: options.readOnly !== true,
+    projectOwnedSource: "non-project",
+  }
+  const directory = options.directory ?? ProjectInstanceContext.use().directory
+  const worktree = options.worktree ?? ProjectInstanceContext.use().worktree
+  const discovery = ConfigPaths.discovery()
+  const canonicalProjectFile = discovery.project
+    ? await ConfigPaths.assertCanonicalProject(directory, worktree)
+    : undefined
+  const { generation: authGeneration, credentials: auth } = await Auth.snapshot()
+  const sourceRevisions = new Map<string, SourceRevision>()
+  const loadStateFile = async (filepath: string, fileOptions?: ConfigLoadOptions) => {
+    if (
+      options.globalFileOverride &&
+      Filesystem.resolve(filepath) === Filesystem.resolve(options.globalFileOverride.filepath)
+    ) {
+      return parseSourceLayer(options.globalFileOverride.config, filepath, fileOptions?.base)
+    }
+    if (
+      options.projectFileOverride &&
+      Filesystem.resolve(filepath) === Filesystem.resolve(options.projectFileOverride.filepath)
+    ) {
+      return parseSourceLayer(options.projectFileOverride.config, filepath, fileOptions?.base)
+    }
+    const snapshot = await readSourceSnapshot(filepath)
+    const path = ConfigPaths.source(snapshot.revision.origin)
+    await TestHooks.afterSourceSnapshotRead?.({ path })
+    const { config, revision } = await loadSourceSnapshot(snapshot, fileOptions)
+    sourceRevisions.set(path, revision)
+    await TestHooks.afterSourceSnapshotParsed?.({ path })
+    return config
+  }
+
+  if (canonicalProjectFile) {
+    const { revision } = await readSourceSnapshot(canonicalProjectFile)
+    sourceRevisions.set(ConfigPaths.source(revision.origin), revision)
+  }
+
+  // Config loading order (low -> high precedence): https://opencorvus.ai/docs/config#precedence-order
+  // 1) Remote .well-known/opencorvus (org defaults)
+  // 2) Global config (<runtime-root>/config/opencorvus.jsonc)
+  // 3) Custom config (OPENCORVUS_CONFIG)
+  // 4) Project config (.opencorvus/opencorvus.jsonc)
+  // 5) Other local config directory resources (.opencorvus/*)
+  // 6) Inline config (OPENCORVUS_CONFIG_CONTENT)
+  // Managed config directory is enterprise-only and always overrides everything above.
+  let result: Info = Info.parse({})
+  let projectSource: Source = {}
+  for (const [key, value] of Object.entries(auth)) {
+    if (value.type === "wellknown") {
+      const { manifest, url } = await fetchWellKnownManifest(key, AbortSignal.timeout(10_000))
+      const remoteConfig = manifest.config ?? {}
+      result = mergeConfigConcatArrays(
+        result,
+        await load(
+          JSON.stringify(remoteConfig),
+          {
+            dir: path.dirname(url),
+            source: url,
+            bindings: Env.configurationBinding(value.key, value.token),
+          },
+          { ...loadOptions, base: result },
+        ),
+      )
+      log.debug("loaded remote config from well-known", { url: key })
+    }
+  }
+
+  for (const plugin of await loadPackagedPlugins()) {
+    result.plugin = [...(result.plugin ?? []), plugin]
+  }
+
+  // Global user config overrides remote config.
+  const globalFile = await assertGlobalConfigFile()
+  result = mergeConfigConcatArrays(result, await loadStateFile(globalFile, { ...loadOptions, base: result }))
+
+  // Custom config path overrides global config.
+  if (Flag.OPENCORVUS_CONFIG) {
+    result = mergeConfigConcatArrays(
+      result,
+      await loadStateFile(Flag.OPENCORVUS_CONFIG, { ...loadOptions, base: result }),
+    )
+    log.debug("loaded custom config", { path: Flag.OPENCORVUS_CONFIG })
+  }
+
+  result.agent = result.agent || {}
+  result.plugin = result.plugin || []
+  result.experimental = {
+    auto_question: true,
+    ...(result.experimental ?? {}),
+  }
+
+  const directories = await ConfigPaths.directories(directory, worktree, discovery)
+
+  // .opencorvus directory config overrides (project and global) config sources.
+  if (discovery.extra) {
+    log.debug("loading config from OPENCORVUS_CONFIG_DIR", { path: discovery.extra })
+  }
+
+  type DependencyOutcome = { ok: true } | { ok: false; error: unknown }
+  const deps: Promise<DependencyOutcome>[] = []
+
+  for (const dir of unique(directories)) {
+    const isProjectResourceDir = dir.endsWith(".opencorvus")
+    const isExactProjectConfigDir =
+      canonicalProjectFile !== undefined &&
+      Filesystem.resolve(dir) === Filesystem.resolve(path.dirname(canonicalProjectFile))
+    const isNonProjectConfigDir = dir === discovery.extra || dir === Global.Path.config
+    // The global file was already merged before the custom-file layer.
+    // Keep its directory for resources without promoting its values again.
+    const isGlobalConfigDir =
+      Filesystem.normalizeForCompare(Filesystem.resolve(dir)) ===
+      Filesystem.normalizeForCompare(Filesystem.resolve(Global.Path.config))
+    const loadsConfig = isExactProjectConfigDir || (isNonProjectConfigDir && !isGlobalConfigDir)
+    if (loadsConfig) {
+      const filepath = await ConfigPaths.assertCanonicalDirectory(dir)
+      const projectOwnedSource = isExactProjectConfigDir ? "project" : "non-project"
+      log.debug(`loading config from ${filepath}`)
+      const layer = await loadStateFile(filepath, { ...loadOptions, projectOwnedSource, base: result })
+      if (isExactProjectConfigDir) projectSource = layer
+      result = mergeConfigConcatArrays(result, layer)
+      // to satisfy the type checker
+      result.agent ??= {}
+      result.plugin ??= []
+    }
+
+    // The plugin manifest install (`@opencorvus-ai/plugin` written as
+    // `package.json` + node_modules) MUST stay inside opencorvus-owned
+    // directories: the global config root, the project's `.opencorvus/`,
+    // or an explicit `OPENCORVUS_CONFIG_DIR`. Writing it into a directory
+    // walked-to from the active project directory (e.g. the project root itself,
+    // when a `.opencorvus/` sibling sits one level up) would drop an
+    // untracked `package.json` into the user's primary worktree — which
+    // then collides with build-agent commits at `git merge --ff-only`
+    // time. Those collisions were the root cause of the 2026-04-29
+    // gemini-task scaffold merge failure.
+    const localPlugins = await loadPlugin(dir)
+    if (!options.readOnly && (isProjectResourceDir || isNonProjectConfigDir) && localPlugins.length > 0) {
+      // Readiness is meaningful only while holding the directory generation
+      // owner. Always join it; the owned reader decides whether this caller
+      // installs or observes the generation another backend just published.
+      const operation = installDependencies(dir)
+      deps.push(
+        operation.then<DependencyOutcome, DependencyOutcome>(
+          () => ({ ok: true }),
+          (error) => ({ ok: false, error }),
+        ),
+      )
+    }
+
+    result.command = mergeDeep(result.command ?? {}, await loadCommand(dir))
+    result.plugin.push(...localPlugins)
+  }
+
+  // Track absence too, so a running host can add or remove the inline layer.
+  const inline = await readSourceSnapshot({ source: "OPENCORVUS_CONFIG_CONTENT", dir: directory })
+  const layer = await loadSourceSnapshot(inline, { ...loadOptions, base: result })
+  sourceRevisions.set(ConfigPaths.source(layer.revision.origin), layer.revision)
+  if (inline.text) result = mergeConfigConcatArrays(result, layer.config)
+
+  // Load managed config files last (highest priority) - enterprise admin-controlled
+  // Kept separate from directories array to avoid write operations when installing plugins
+  // which would fail on system directories requiring elevated permissions
+  // This way it only loads config file and not skills/plugins/commands
+  const managedLoadOptions = { ...loadOptions, persistMigrations: false, base: result }
+  const managedFile = await ConfigPaths.assertCanonicalDirectory(managedDir)
+  const managed = await loadStateFile(managedFile, managedLoadOptions)
+  result = mergeConfigConcatArrays(result, managed)
+
+  if (!result.username) result.username = os.userInfo().username
+  // Apply flag overrides for compaction settings
+  if (Flag.OPENCORVUS_DISABLE_AUTOCOMPACT) {
+    result.compaction = { ...result.compaction, auto: false }
+  }
+
+  result.plugin = deduplicatePlugins(result.plugin ?? [])
+  result = parseEffectiveConfig(result, managedFile)
+  managedSecurity.set(result, {
+    security_preset: managed.security_preset,
+    permission_mode: managed.permission_mode,
+    sandbox: managed.sandbox,
+  })
+
+  // Credential settlement needs the file's definitions even when this runtime ignores the project layer.
+  if (options.inspectProjectSource && !canonicalProjectFile) {
+    const filepath = await ConfigPaths.assertCanonicalProject(directory, worktree)
+    projectSource = await loadStateFile(filepath, { ...loadOptions, projectOwnedSource: "project", base: result })
+  }
+
+  // NOTE: first-load auto-write of resolved config to the project directory
+  // was removed (spec §6-2, rule 7/8). It wrote `result.model ??= DEFAULT_MODEL`
+  // AND a frozen copy of the global-merged config into the project file, so
+  // the project file permanently shadowed global config — the root cause of
+  // "model 反复覆盖". Config now resolves in-memory only; a project config
+  // file exists ONLY when explicitly created. With no model configured
+  // anywhere, resolveAgentModel throws MissingModelConfigError (strict,
+  // explicit — no DEFAULT_MODEL fallback).
+
+  return {
+    config: result,
+    projectSource,
+    discovery,
+    deps,
+    authGeneration,
+    sourceRevisions: [...sourceRevisions.values()],
+  }
+}
+
+export async function projectSourcesAreCurrent(state: LoadedState): Promise<boolean> {
+  return (
+    isDeepStrictEqual(state.authGeneration, await Auth.generations()) &&
+    isDeepStrictEqual(state.discovery, ConfigPaths.discovery()) &&
+    sourceRevisionsAreCurrent(state.sourceRevisions)
+  )
+}
+
+export async function loadState(options: LoadStateOptions = {}): Promise<LoadedState> {
+  while (true) {
+    const loaded = await SkillReadDiagnostics.phase("config.load", () => loadStateOnce(options))
+    if (await SkillReadDiagnostics.phase("config.verify", () => projectSourcesAreCurrent(loaded))) return loaded
+  }
+}
+
+export const stateSource = createInstanceState(
+  () => SkillReadDiagnostics.initialize("config", () => loadState()),
+  undefined,
+  "config",
+)
+
+export async function resetProjectState(): Promise<void> {
+  await using _owner = await Lock.write("config-peer-state-lifecycle")
+  await stateSource.reset()
+}
+
+export async function resetAllProjectStates(): Promise<void> {
+  await using _owner = await Lock.write("config-peer-state-lifecycle")
+  await stateSource.resetAll()
+}

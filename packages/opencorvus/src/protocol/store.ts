@@ -522,34 +522,61 @@ export namespace ProtocolStore {
     return event
   }
 
-  function taskEventsWhere(taskID: string, conditions: (SQL | undefined)[], limit?: number) {
+  export const TASK_EVENT_PAGE_LIMIT = 500
+  const MAX_TASK_EVENT_PAGE = 2000
+
+  function taskEventsWhere(taskID: string, conditions: (SQL | undefined)[], limit = TASK_EVENT_PAGE_LIMIT) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TASK_EVENT_PAGE)
+      throw new RangeError("Invalid task event page size")
     const events = ProtocolEventTable
-    return readEventWindow(db => {
-      const query = db.select().from(events)
+    return readEventWindow((db) => {
+      const query = db
+        .select()
+        .from(events)
         .where(and(eq(events.aggregate_type, "task"), eq(events.aggregate_id, taskID), ...conditions))
         .orderBy(asc(events.seq), asc(events.id))
-      return limit === undefined ? query.all() : query.limit(limit).all()
+      return query.limit(limit).all()
     })
   }
 
-  export function listTaskEventsAfter(taskID: string, sequence: number, opts?: {
-    until?: number; limit?: number; emittedFrom?: number | null; emittedThrough?: number | null
-  }) {
-    return taskEventsWhere(taskID, [
-      gt(ProtocolEventTable.seq, sequence),
-      opts?.emittedFrom == null ? undefined : sql`${ProtocolEventTable.emitted_at} >= ${opts.emittedFrom}`,
-      opts?.emittedThrough == null ? undefined : lte(ProtocolEventTable.emitted_at, opts.emittedThrough),
-      opts?.until === undefined ? undefined : lte(ProtocolEventTable.seq, opts.until),
-    ], opts?.limit)
+  export function listTaskEventsAfter(
+    taskID: string,
+    sequence: number,
+    opts?: {
+      until?: number
+      limit?: number
+      emittedFrom?: number | null
+      emittedThrough?: number | null
+    },
+  ) {
+    return taskEventsWhere(
+      taskID,
+      [
+        gt(ProtocolEventTable.seq, sequence),
+        opts?.emittedFrom == null ? undefined : sql`${ProtocolEventTable.emitted_at} >= ${opts.emittedFrom}`,
+        opts?.emittedThrough == null ? undefined : lte(ProtocolEventTable.emitted_at, opts.emittedThrough),
+        opts?.until === undefined ? undefined : lte(ProtocolEventTable.seq, opts.until),
+      ],
+      opts?.limit,
+    )
+  }
+
+  export function* iterateTaskEvents(taskID: string, after: number, until = latestTaskSequence(taskID)) {
+    while (after < until) {
+      const page = listTaskEventsAfter(taskID, after, { until })
+      yield* page
+      if (page.length < TASK_EVENT_PAGE_LIMIT) return
+      after = page.at(-1)!.sequence
+    }
   }
 
   export function listTaskEvents(taskID: string) {
-    return listTaskEventsAfter(taskID, 0)
+    return [...iterateTaskEvents(taskID, 0)]
   }
 
   export function taskExecutionEvents(
     taskID: string,
-    scope: { sessionID?: string; from: number; before: number },
+    scope: { sessionID?: string; from: number; before: number; after?: number },
     rewindCursor: number | null,
   ) {
     const events = ProtocolEventTable
@@ -565,12 +592,22 @@ export namespace ProtocolStore {
         (select ${SessionTable.time_created} from ${SessionTable} where ${SessionTable.id} = ${events.session_id})
       end between ${scope.from} and ${scope.before - 1}
     ) is not false`
-    return taskEventsWhere(taskID, [
-      inArray(events.type, [...sessionExecutionEventTypes]),
-      scope.sessionID ? eq(events.session_id, scope.sessionID) : undefined,
-      rewindCursor == null ? undefined : lte(events.emitted_at, rewindCursor),
-      selected,
-    ])
+    const rows = taskEventsWhere(
+      taskID,
+      [
+        gt(events.seq, scope.after ?? 0),
+        inArray(events.type, [...sessionExecutionEventTypes]),
+        scope.sessionID ? eq(events.session_id, scope.sessionID) : undefined,
+        rewindCursor == null ? undefined : lte(events.emitted_at, rewindCursor),
+        selected,
+      ],
+      TASK_EVENT_PAGE_LIMIT + 1,
+    )
+    const eventsPage = rows.slice(0, TASK_EVENT_PAGE_LIMIT)
+    return {
+      events: eventsPage,
+      nextEventSequence: rows.length > TASK_EVENT_PAGE_LIMIT ? eventsPage.at(-1)!.sequence : null,
+    }
   }
 
   /** A connection can span aggregates with independent sequence spaces.

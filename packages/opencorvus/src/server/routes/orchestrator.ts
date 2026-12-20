@@ -8,6 +8,7 @@ import {
   HttpGlobalTaskListQuery,
   HttpTaskEventQuery,
   HttpTaskHistoryQuery,
+  HttpTaskTranscriptQuery,
   HttpTaskListQuery,
   HttpTaskSessionQuery,
 } from "../query-schema"
@@ -24,6 +25,7 @@ import {
 } from "@/conversation/view"
 import { projectTaskTurnArtifacts, readTurnArtifactDetails } from "@/conversation/turn-artifacts"
 import {
+  CONVERSATION_HISTORY_PAGE_LIMIT,
   CONVERSATION_TAIL_MESSAGE_LIMIT,
   CONVERSATION_ACTIVITY_MEMBER_LIMIT,
   ConversationHydrationQuery,
@@ -120,7 +122,7 @@ import {
   projectConversationTransportTranscript,
 } from "@/conversation/transport"
 const log = Log.create({ service: "server.routes.orchestrator" })
-const CONVERSATION_EVENT_PAGE_LIMIT = 500
+const CONVERSATION_EVENT_PAGE_LIMIT = ProtocolStore.TASK_EVENT_PAGE_LIMIT
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   return String(error)
@@ -411,7 +413,7 @@ export const EngineRoutes = lazy(() =>
         try {
           const archive = await buildTaskProjectArchive({
             taskID,
-            transcript: (await loadFullTaskTranscript(taskID)).filter(conversationMessageHasDisplay),
+            transcript: await archiveTranscript(taskID),
           })
           return new Response(archive.bytes, {
             status: 200,
@@ -593,7 +595,7 @@ export const EngineRoutes = lazy(() =>
           }
           const catchUp = (until?: number) => {
             if (!ready || closed || peerChanged) return
-            for (const event of ProtocolStore.listTaskEventsAfter(taskID, cursor, { until })) forwardEvent(event)
+            for (const event of ProtocolStore.iterateTaskEvents(taskID, cursor, until)) forwardEvent(event)
           }
           const enqueueProtocolEvent = bind((event: Parameters<typeof forwardEvent>[0]) => {
             // A local notification can overtake an external commit signal.
@@ -622,7 +624,7 @@ export const EngineRoutes = lazy(() =>
             })
             if (closed) stopPeer()
             stream.onAbort(() => cleanup())
-          const replayed = ProtocolStore.listTaskEventsAfter(taskID, after)
+          const replayed = ProtocolStore.iterateTaskEvents(taskID, after)
           for (const event of replayed) {
             if (closed) return
             const data = JSON.stringify(protocolTaskEvent(event))
@@ -1077,16 +1079,18 @@ export const EngineRoutes = lazy(() =>
           }
         }
         const history = conversationHistoryBoundary(delta ? null : transcript[0], hasMore, cursors.limit)
-        const events = history.oldestTimestamp == null ? [] : ProtocolStore.taskExecutionEvents(taskID, {
-          sessionID,
+        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(taskID, {
+          sessionID, after:cursors.after_event_sequence,
           from: hasMore ? history.oldestTimestamp : 0,
           before: cursors.before?.timeCreated ?? Number.MAX_SAFE_INTEGER,
-        }, rewindCursor).map(protocolTaskEvent)
+        }, rewindCursor)
+        const events = eventPage.events.map(protocolTaskEvent)
         return c.json({
           transcript: projectConversationTransportTranscript(transcript),
           removedMessageIDs,
           lastLiveSequence,
           liveEpoch,
+          nextEventSequence: eventPage.nextEventSequence,
           transcriptMode: delta ? "delta" : "snapshot",
           events,
           view: projectConversationView({ transcript, ledgerSessions: listTaskConversationAgentSessions(taskID) }),
@@ -1123,15 +1127,17 @@ export const EngineRoutes = lazy(() =>
         const rewindCursor = taskRewindCursor(taskID)
         const { transcript, hasMore } = await taskTranscriptPage(taskID, sessionIDs, query, rewindCursor)
         const history = conversationHistoryBoundary(transcript[0], hasMore, query.limit)
-        const events = history.oldestTimestamp == null ? [] : ProtocolStore.taskExecutionEvents(
-          taskID, { from: history.oldestTimestamp, before: query.before?.timeCreated ?? Number.MAX_SAFE_INTEGER }, rewindCursor,
-        ).map(protocolTaskEvent)
+        const eventPage = history.oldestTimestamp == null ? {events:[],nextEventSequence:null} : ProtocolStore.taskExecutionEvents(
+          taskID, { after:query.after_event_sequence, from: history.oldestTimestamp, before: query.before?.timeCreated ?? Number.MAX_SAFE_INTEGER }, rewindCursor,
+        )
+        const events = eventPage.events.map(protocolTaskEvent)
         const agentSessions = listTaskConversationAgentSessions(taskID)
         const view = projectConversationView({ transcript, ledgerSessions: agentSessions })
         return c.json({
           turnArtifacts: projectTaskTurnArtifacts({ taskID, view }),
           transcript: projectConversationTransportTranscript(transcript),
           events,
+          nextEventSequence: eventPage.nextEventSequence,
           agentView: projectHistoryAgentView(transcript, events, agentSessions),
           view,
           history,
@@ -1246,7 +1252,7 @@ export const EngineRoutes = lazy(() =>
     .get(
       "/task/:taskID/transcript",
       describeRoute({
-        summary: "Get task transcript",
+        summary: "Page task transcript, newest messages first by page",
         operationId: "task.transcript",
         responses: {
           200: {
@@ -1257,13 +1263,17 @@ export const EngineRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpTaskTranscriptQuery),
       async (c) => {
-        return c.json(await loadFullTaskTranscript(c.req.valid("param").taskID))
+        const taskID = c.req.valid("param").taskID
+        const {sessionIDs} = await taskSessionIDs(taskID)
+        const page = await taskTranscriptPage(taskID, sessionIDs, c.req.valid("query"), taskRewindCursor(taskID))
+        return c.json(page.transcript)
       },
     )
     .get(
@@ -1904,7 +1914,7 @@ async function taskSessionIDs(taskID: string) {
 async function taskTranscriptPage(
   taskID: string,
   sessionIDs: string[],
-  query: z.output<typeof HttpTaskHistoryQuery>,
+  query: z.output<typeof HttpTaskTranscriptQuery>,
   beforeOrAt: number | null,
 ) {
   const { messages, hasMore } = await MessageStore.pageAcrossSessions({
@@ -1918,10 +1928,25 @@ async function taskTranscriptPage(
   return { transcript, hasMore }
 }
 
-async function loadFullTaskTranscript(taskID: string) {
+// An archive still includes every displayed message. Read pages sequentially
+// and discard non-display messages before retaining the archive projection.
+async function archiveTranscript(taskID: string) {
   const { sessionIDs } = await taskSessionIDs(taskID)
-  const sessions = await Promise.all(sessionIDs.map(sessionID => Session.messages({ sessionID })))
-  return projectPersistedTaskTranscript(sessions.flat().sort(conversationTranscriptMessageOrder), taskID)
+  const pages: ReturnType<typeof projectPersistedTaskTranscript>[] = []
+  let before: { id: string; timeCreated: number } | undefined
+  const beforeOrAt = taskRewindCursor(taskID)
+  for (;;) {
+    const page = await MessageStore.pageAcrossSessions({
+      sessionIDs,
+      before,
+      beforeOrAt,
+      limit: CONVERSATION_HISTORY_PAGE_LIMIT,
+    })
+    pages.push(projectPersistedTaskTranscript(page.messages, taskID).filter(conversationMessageHasDisplay))
+    if (!page.hasMore) return pages.reverse().flat()
+    const first = page.messages[0]!.info
+    before = { id: first.id, timeCreated: first.time.created }
+  }
 }
 
 function conversationEventPage(

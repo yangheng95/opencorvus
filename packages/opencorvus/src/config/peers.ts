@@ -1,0 +1,419 @@
+import { prepareMcpReconciliation } from "./mcp-reconciliation"
+import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
+import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
+import { CapabilityRules } from "@/capability/rules"
+import { isDeepStrictEqual } from "node:util"
+import { createInstanceState } from "../project/instance-state"
+import { ProjectInstanceContext } from "../project/instance-context"
+import { GlobalBus, GlobalDisposed } from "@/bus/global"
+import { Filesystem } from "@/util/filesystem"
+import { Lock } from "@/util/lock"
+import {
+  resetProjectState,
+  resetAllProjectStates,
+  stateSource,
+  type LoadedState,
+  projectSourcesAreCurrent,
+} from "./project"
+import { type SourceRevision, withConfigGenerationRead, configGenerationOwner } from "./generation"
+import { Info } from "./schema"
+import { type RuntimeTransition, ProjectConfigCommittedReconcileError, TestHooks, log } from "./core"
+import { currentGlobalState } from "./global"
+import { Event } from "./parse"
+import { configFileOwner } from "./file"
+
+export const state = Object.assign(currentProjectState, {
+  reset: resetProjectState,
+  resetAll: resetAllProjectStates,
+  inspectAll: stateSource.inspectAll,
+})
+
+export async function waitForDependencies() {
+  const deps = await state().then((x) => x.deps)
+  const outcomes = await SkillReadDiagnostics.phase("config.dependencies", () => Promise.all(deps))
+  const errors = outcomes.flatMap((outcome) => (outcome.ok ? [] : [outcome.error]))
+  if (errors.length === 1) throw errors[0]
+  if (errors.length > 1) throw new AggregateError(errors, "Multiple config dependency installations failed")
+}
+
+// A foreground read can refresh the cache while the preceding event is still being delivered.
+let globalObservedRevision: SourceRevision | undefined
+
+let pendingGlobalSettlementEvent = false
+
+/** Permission and pattern order affect behavior even when ordinary object keys are canonicalized. */
+export function runtimeIdentity(config: Info) {
+  if (!config.agent) return config
+  const agent = Object.fromEntries(
+    Object.entries(config.agent).map(([id, item]) => [
+      id,
+      item?.permission === undefined ? item : { ...item, permission: CapabilityRules.fromConfig(item.permission) },
+    ]),
+  )
+  return { ...config, agent }
+}
+
+export function runtimeConfigsEqual(left: Info, right: Info): boolean {
+  return isDeepStrictEqual(
+    JSON.parse(JSON.stringify(runtimeIdentity(left))),
+    JSON.parse(JSON.stringify(runtimeIdentity(right))),
+  )
+}
+
+const pendingPeerTransitions = new Map<string, RuntimeTransition>()
+
+const queuedPeerTargets = new Map<string, Info>()
+
+const pendingPeerSettlements = new Map<string, Promise<void | { error: unknown }>>()
+
+const writerRetryDirectories = new Set<string>()
+
+// Observation survives config resets and ends with the Project instance.
+const observeProject = createInstanceState(() => true, undefined, "config-peer-reader")
+
+let peerConvergenceMonitor: ReturnType<typeof setInterval> | undefined
+
+let peerConvergenceRunning = false
+
+export async function publishGlobalConfigSettlement(): Promise<void> {
+  await GlobalBus.emit("event", {
+    directory: "global",
+    payload: {
+      type: GlobalDisposed.type,
+      properties: {},
+    },
+  })
+}
+
+async function observeGlobalPeerState(): Promise<void> {
+  await withConfigGenerationRead(async () => {
+    if (!globalObservedRevision) return
+    const current = await currentGlobalState()
+    if (isDeepStrictEqual(current.revision, globalObservedRevision)) return
+    globalObservedRevision = current.revision
+    pendingGlobalSettlementEvent = true
+  })
+}
+
+function projectRuntimeSettlementKey(directory: string): string {
+  return `config-runtime-settlement:${Filesystem.normalizePath(directory)}`
+}
+
+async function prepareProjectRuntimeTransition(
+  transition: RuntimeTransition,
+  options: { resetDerivedCaches?: boolean; ownsTransition?: () => boolean } = {},
+): Promise<() => Promise<void>> {
+  const [{ Provider }, { NativeAgentRegistryLifecycle }, { ChannelSupervisor }] = await Promise.all([
+    import("@/provider/provider"),
+    import("@/agent/native-agent-registry-lifecycle"),
+    import("@/channel/supervisor"),
+  ])
+  const reconcileMcp = await prepareMcpReconciliation({
+    before: transition.before,
+    after: transition.after,
+    ownsTransition: options.ownsTransition,
+  })
+  return async () => {
+    const resetDerivedCaches = options.resetDerivedCaches !== false
+    const settled = await Promise.allSettled([
+      reconcileMcp(),
+      ...(resetDerivedCaches ? [Provider.reset(), NativeAgentRegistryLifecycle.reset()] : []),
+      ChannelSupervisor.sync(transition.after),
+    ])
+    const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+    if (failures.length > 0) throw new ProjectConfigCommittedReconcileError(failures, transition.after)
+    const { CapabilityCatalogCache } = await import("@/capability/catalog")
+    await CapabilityCatalogCache.invalidate([
+      "project-config",
+      "mcp-config",
+      "skill-manager",
+      "mission-skill-registry",
+      "expert-squad-registry",
+      "tool-registry",
+    ])
+    try {
+      await GlobalBus.emitAndWait("event", {
+        directory: transition.directory,
+        payload: {
+          type: Event.ProjectChanged.type,
+          properties: transition.after,
+        },
+      })
+    } catch (error) {
+      throw new ProjectConfigCommittedReconcileError([error], transition.after)
+    }
+  }
+}
+
+function advancePendingPeerTransition(directory: string, pending: RuntimeTransition): boolean {
+  if (pendingPeerTransitions.get(directory) !== pending) return false
+  const target = queuedPeerTargets.get(directory)
+  queuedPeerTargets.delete(directory)
+  if (!target || runtimeConfigsEqual(target, pending.after)) {
+    pendingPeerTransitions.delete(directory)
+    writerRetryDirectories.delete(directory)
+    return false
+  }
+  pendingPeerTransitions.set(directory, {
+    directory,
+    before: pending.after,
+    after: target,
+  })
+  return true
+}
+
+function queueCurrentConfigAfterPending(directory: string, config: Info): void {
+  const pending = pendingPeerTransitions.get(directory)
+  if (!pending || runtimeConfigsEqual(pending.after, config)) return
+  queuedPeerTargets.set(directory, structuredClone(config) as Info)
+}
+
+export async function settleProjectRuntimeTransition(
+  transition: RuntimeTransition,
+  options: { resetDerivedCaches?: boolean } = {},
+): Promise<void> {
+  await using _owner = await Lock.write(projectRuntimeSettlementKey(transition.directory))
+  let settled: Info | undefined
+  while (true) {
+    const pending = pendingPeerTransitions.get(transition.directory)
+    if (!pending) break
+    try {
+      const apply = await prepareProjectRuntimeTransition(pending)
+      await apply()
+      settled = pending.after
+    } catch (error) {
+      queuedPeerTargets.set(transition.directory, transition.after)
+      writerRetryDirectories.add(transition.directory)
+      ensurePeerConvergenceMonitor()
+      schedulePendingPeerTransition(transition.directory)
+      throw new ProjectConfigCommittedReconcileError([error], transition.after)
+    }
+    advancePendingPeerTransition(transition.directory, pending)
+  }
+  // Canonical reads while preparing a pending transition may have queued
+  // this writer's target. Join its successful settlement in this same turn.
+  if (settled && runtimeConfigsEqual(settled, transition.after)) return
+  pendingPeerTransitions.set(transition.directory, transition)
+  try {
+    const apply = await prepareProjectRuntimeTransition(transition, options)
+    await apply()
+  } catch (error) {
+    writerRetryDirectories.add(transition.directory)
+    ensurePeerConvergenceMonitor()
+    schedulePendingPeerTransition(transition.directory)
+    throw error
+  }
+  advancePendingPeerTransition(transition.directory, transition)
+}
+
+async function runOutsideConfigOwners<T>(run: () => Promise<T>): Promise<T> {
+  // A peer is an independent actor. Borrowing a live writer's owners would
+  // let it settle that writer's credential stage before canonical commit.
+  const [{ runOutsideSkillCatalogReferences }, { runOutsideConversationCapabilityReferences }] = await Promise.all([
+    import("@/skill/reference-lock"),
+    import("@/conversation/capability-transaction"),
+  ])
+  return configGenerationOwner.run(undefined, () =>
+    configFileOwner.run(undefined, () =>
+      DurablePublicationStore.runOutsideSubjectOwners(() =>
+        runOutsideSkillCatalogReferences(() => runOutsideConversationCapabilityReferences(run)),
+      ),
+    ),
+  )
+}
+
+function schedulePendingPeerTransition(directory: string): void {
+  const pending = pendingPeerTransitions.get(directory)
+  if (!pending) return
+  if (pendingPeerSettlements.has(directory)) return
+  let reschedulePending = false
+  const settlement = Promise.all([import("@/project/instance"), import("@/storage/db")])
+    .then(([{ Instance, runOutsideInstanceContext }, { Database }]) => {
+      const settle = async () => {
+        if (pendingPeerTransitions.get(directory) !== pending) return false
+        // State admission may wait behind a Config writer's catalog owner.
+        // Complete it before claiming the runtime turn that writer must join.
+        await TestHooks.beforePeerRuntimePreparation?.({ directory, config: pending.after })
+        const apply = await prepareProjectRuntimeTransition(pending, {
+          ownsTransition: () => pendingPeerTransitions.get(directory) === pending,
+        })
+        await using _owner = await Lock.write(projectRuntimeSettlementKey(directory))
+        if (pendingPeerTransitions.get(directory) !== pending) return false
+        await TestHooks.beforePeerRuntimeSettlement?.({ directory, config: pending.after })
+        await apply()
+        reschedulePending = advancePendingPeerTransition(directory, pending)
+        return true
+      }
+      return runOutsideConfigOwners(() =>
+        Database.runOutsideContext(() =>
+          runOutsideInstanceContext(async () =>
+            writerRetryDirectories.has(directory)
+              ? await Instance.provideProjectIdentity({ directory, fn: settle })
+              : await Instance.tryProvideActive({ directory, fn: settle }),
+          ),
+        ),
+      )
+    })
+    .then(async (settled) => {
+      if (pendingPeerTransitions.get(directory) !== pending) return
+      if (!settled) {
+        // An identity-only writer can still be applying this transition.
+        // Recheck under its runtime turn before retiring inactive peer work.
+        await using _owner = await Lock.write(projectRuntimeSettlementKey(directory))
+        if (pendingPeerTransitions.get(directory) !== pending) return
+        if (writerRetryDirectories.has(directory)) {
+          reschedulePending = true
+          return
+        }
+        pendingPeerTransitions.delete(directory)
+        queuedPeerTargets.delete(directory)
+        writerRetryDirectories.delete(directory)
+      }
+    })
+    .catch((error) => {
+      log.warn("peer configuration runtime projection failed", {
+        directory,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return { error }
+    })
+    .finally(() => {
+      if (pendingPeerSettlements.get(directory) === settlement) pendingPeerSettlements.delete(directory)
+      if (reschedulePending) schedulePendingPeerTransition(directory)
+    })
+  pendingPeerSettlements.set(directory, settlement)
+}
+
+async function readCurrentProjectState(directory: string): Promise<LoadedState> {
+  function reuse(loaded: LoadedState) {
+    queueCurrentConfigAfterPending(directory, loaded.config)
+    schedulePendingPeerTransition(directory)
+    return loaded
+  }
+  const cached = await SkillReadDiagnostics.readState("config", stateSource)
+  if (await projectSourcesAreCurrent(cached)) return reuse(cached)
+  await using _owner = await Lock.write(`config-source-cache:${Filesystem.normalizePath(directory)}`)
+  const owned = await SkillReadDiagnostics.readState("config", stateSource)
+  if (await projectSourcesAreCurrent(owned)) return reuse(owned)
+  const before = structuredClone(owned.config) as Info
+  await stateSource.reset()
+  const next = await SkillReadDiagnostics.readState("config", stateSource)
+  const transition: RuntimeTransition = {
+    directory,
+    before,
+    after: structuredClone(next.config) as Info,
+  }
+  if (!runtimeConfigsEqual(transition.before, transition.after)) {
+    if (pendingPeerTransitions.has(directory)) queueCurrentConfigAfterPending(directory, transition.after)
+    else pendingPeerTransitions.set(directory, transition)
+    schedulePendingPeerTransition(directory)
+  }
+  return next
+}
+
+export async function currentProjectState(): Promise<LoadedState> {
+  return withConfigGenerationRead(async () => {
+    await using _lifecycleOwner = await Lock.read("config-peer-state-lifecycle")
+    const directory = ProjectInstanceContext.use().directory
+    await TestHooks.afterProjectConfigAdmission?.({ directory })
+    const loaded = await readCurrentProjectState(directory)
+    observeProject()
+    ensurePeerConvergenceMonitor()
+    return loaded
+  })
+}
+
+/** Join the current Project's runtime transition outside configuration and catalog owners. */
+export async function getForProjectRuntime(): Promise<Info> {
+  const directory = ProjectInstanceContext.use().directory
+  while (true) {
+    const { config } = await currentProjectState()
+    const pending = pendingPeerTransitions.get(directory)
+    if (!pending) return config
+    schedulePendingPeerTransition(directory)
+    const result = await pendingPeerSettlements.get(directory)
+    if (result && pendingPeerTransitions.get(directory) === pending) throw result.error
+  }
+}
+
+async function convergeLoadedPeerStates(): Promise<void> {
+  if (peerConvergenceRunning) return
+  peerConvergenceRunning = true
+  try {
+    await observeGlobalPeerState()
+    const { Instance } = await import("@/project/instance")
+    const scan = await Instance.forEachActive({
+      ifProcessClosing: "decline",
+      fn: async () => {
+        const directory = Filesystem.resolve(ProjectInstanceContext.use().directory)
+        if (!observeProject.peek(directory)) return
+        try {
+          await currentProjectState()
+        } catch (error) {
+          log.warn("peer configuration convergence failed", {
+            directory,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      },
+    })
+    // A partial scan cannot publish convergence.
+    if (scan === "declined") return
+    for (const directory of writerRetryDirectories) schedulePendingPeerTransition(directory)
+    await Promise.all([...pendingPeerSettlements.values()])
+    if (
+      pendingGlobalSettlementEvent &&
+      pendingPeerTransitions.size === 0 &&
+      queuedPeerTargets.size === 0 &&
+      pendingPeerSettlements.size === 0
+    ) {
+      await publishGlobalConfigSettlement()
+      pendingGlobalSettlementEvent = false
+    }
+  } finally {
+    peerConvergenceRunning = false
+  }
+}
+
+function ensurePeerConvergenceMonitor(): void {
+  if (peerConvergenceMonitor) return
+  peerConvergenceMonitor = setInterval(() => {
+    if (
+      !globalObservedRevision &&
+      observeProject.inspectAll().length === 0 &&
+      !pendingGlobalSettlementEvent &&
+      pendingPeerTransitions.size === 0 &&
+      queuedPeerTargets.size === 0 &&
+      pendingPeerSettlements.size === 0
+    ) {
+      clearInterval(peerConvergenceMonitor)
+      peerConvergenceMonitor = undefined
+      return
+    }
+    void Promise.all([import("@/project/instance"), import("@/storage/db")])
+      .then(([{ runOutsideInstanceContext }, { Database }]) =>
+        runOutsideConfigOwners(() =>
+          Database.runOutsideContext(() => runOutsideInstanceContext(() => convergeLoadedPeerStates())),
+        ),
+      )
+      .catch((error) => {
+        log.warn("peer configuration monitor failed", {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      })
+  }, 250)
+  peerConvergenceMonitor.unref()
+}
+
+export async function getGlobal() {
+  return withConfigGenerationRead(async () => {
+    const current = await currentGlobalState()
+    globalObservedRevision ??= current.revision
+    ensurePeerConvergenceMonitor()
+    return current.config
+  })
+}
+
+export async function refreshGlobalObservation() {
+  if (globalObservedRevision) globalObservedRevision = (await currentGlobalState()).revision
+}

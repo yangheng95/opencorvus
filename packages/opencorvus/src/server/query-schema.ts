@@ -1,7 +1,11 @@
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { TaskActivityStatus } from "@/engine/model"
-import { ConversationHistoryFields, ConversationHistoryQuery, conversationHistoryCursor } from "@/conversation/history-window"
+import {
+  ConversationHistoryFields,
+  ConversationHistoryQuery,
+  conversationHistoryCursor,
+} from "@/conversation/history-window"
 
 export const HttpQueryBoolean = z
   .enum(["true", "false"])
@@ -13,7 +17,7 @@ export const HttpQueryLimit = z.coerce.number().int().min(1).max(200)
 // Sequences and timestamps use decimal integers. Empty values, prefixes and
 // numeric suffixes must not silently move a client's replay position.
 export function decimalCursor(schema: z.ZodNumber) {
-  return z.preprocess((value) => typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value, schema)
+  return z.preprocess((value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value), schema)
 }
 
 export const HttpEventCursor = decimalCursor(z.number().int().nonnegative())
@@ -23,7 +27,8 @@ export function compoundCursor(...keys: string[]) {
   return (value: Record<string, unknown>, ctx: z.RefinementCtx) => {
     if (keys.every((key) => value[key] === undefined)) return
     const missing = keys.find((key) => value[key] === undefined)
-    if (missing) ctx.addIssue({ code: "custom", path: [missing], message: `${keys.join(", ")} must be supplied together` })
+    if (missing)
+      ctx.addIssue({ code: "custom", path: [missing], message: `${keys.join(", ")} must be supplied together` })
   }
 }
 
@@ -41,18 +46,26 @@ export const HttpGlobalTaskListQuery = HttpTaskListQuery.extend({
   cursorTaskID: Identifier.schema("task").optional(),
 }).superRefine(compoundCursor("cursor", "cursorTaskID"))
 
-export const HttpTaskEventQuery = z.object({
-  after: HttpEventCursor.optional().meta({ description: "Resume after this durable task-event sequence." }),
-  after_live: HttpEventCursor.optional().meta({ description: "Resume live projection after this sequence. Omit to skip live replay." }),
-  after_live_epoch: HttpEventCursor.optional().meta({ description: "The live projection epoch the after_live cursor belongs to." }),
-}).refine((value) => value.after_live_epoch === undefined || value.after_live !== undefined, {
-  path: ["after_live"],
-  message: "after_live_epoch requires after_live",
-})
+export const HttpTaskEventQuery = z
+  .object({
+    after: HttpEventCursor.optional().meta({ description: "Resume after this durable task-event sequence." }),
+    after_live: HttpEventCursor.optional().meta({
+      description: "Resume live projection after this sequence. Omit to skip live replay.",
+    }),
+    after_live_epoch: HttpEventCursor.optional().meta({
+      description: "The live projection epoch the after_live cursor belongs to.",
+    }),
+  })
+  .refine((value) => value.after_live_epoch === undefined || value.after_live !== undefined, {
+    path: ["after_live"],
+    message: "after_live_epoch requires after_live",
+  })
 
 export const HttpSessionPageQuery = z
   .object({
-    cursorUpdated: HttpCursorTime.optional().meta({ description: "Compound cursor updated timestamp (milliseconds since epoch)" }),
+    cursorUpdated: HttpCursorTime.optional().meta({
+      description: "Compound cursor updated timestamp (milliseconds since epoch)",
+    }),
     cursorSessionID: Identifier.schema("session").optional().meta({ description: "Compound cursor session ID" }),
     search: z.string().optional().meta({ description: "Case-insensitive text search" }),
     limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
@@ -66,16 +79,29 @@ export const HttpSessionListQuery = HttpSessionPageQuery.safeExtend({
 
 // Replace the timestamp field at the HTTP boundary, then reuse the domain
 // transform that binds the message identity and timestamp to the order key.
-const HttpHistoryFields = ConversationHistoryFields.extend({ before: decimalCursor(z.number().int().positive()).optional() })
-export const HttpTaskHistoryQuery = HttpHistoryFields.pipe(ConversationHistoryQuery.out)
+const HttpHistoryFields = ConversationHistoryFields.extend({
+  before: decimalCursor(z.number().int().positive()).optional(),
+})
+export const HttpTaskTranscriptQuery = HttpHistoryFields.pipe(ConversationHistoryQuery.out)
+const eventCursor = HttpEventCursor.optional().meta({
+  description: "Continue execution events for this message page after this sequence.",
+})
+export const HttpTaskHistoryQuery = HttpHistoryFields.extend({ after_event_sequence: eventCursor }).transform(
+  (query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) }),
+)
 
 export const HttpSessionHistoryQuery = HttpHistoryFields.extend({
   scope: z.enum(["session", "tree"]).default("tree"),
 }).transform((query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) }))
 
 export const HttpTaskSessionQuery = HttpHistoryFields.extend({
-  after_live_sequence: HttpEventCursor.optional().meta({ description: "Resume the live transcript after this sequence." }),
-  after_live_epoch: HttpEventCursor.optional().meta({ description: "The live projection epoch the after_live_sequence cursor belongs to." }),
+  after_event_sequence: eventCursor,
+  after_live_sequence: HttpEventCursor.optional().meta({
+    description: "Resume the live transcript after this sequence.",
+  }),
+  after_live_epoch: HttpEventCursor.optional().meta({
+    description: "The live projection epoch the after_live_sequence cursor belongs to.",
+  }),
 })
   .superRefine(compoundCursor("after_live_sequence", "after_live_epoch"))
   .transform((query, ctx) => ({ ...query, before: conversationHistoryCursor(query, ctx) }))

@@ -1,9 +1,8 @@
-import { archiveBudget } from "@/util/bounded-zip"
+import { archiveBudget, normalizeArchiveEntry, validateArchiveInventory } from "@/util/bounded-zip"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { createHash, randomUUID } from "node:crypto"
 import { cp, lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from "fs/promises"
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
-import os from "node:os"
 import path from "path"
 import { Global } from "@/global"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -58,25 +57,11 @@ export namespace ExpertSquadPackageManager {
     }
   }
   let evolutionMutationInterruptForTest: (() => Promise<void>) | undefined
-  let evolutionReceiptReadForTest: (() => void) | undefined
   let packageMutationAfterTargetMoveInterruptForTest: (() => Promise<void>) | undefined
   let packageMutationAfterTargetInstallInterruptForTest: (() => Promise<void>) | undefined
   let packageMutationAfterBackupRemovalFailureForTest: (() => Promise<void>) | undefined
 
   export namespace TestHooks {
-    export function afterTargetInstallBeforeReceiptOnce(callback: () => Promise<void>) {
-      const previous = evolutionMutationInterruptForTest
-      let pending = true
-      evolutionMutationInterruptForTest = async () => {
-        if (!pending) return
-        pending = false
-        await callback()
-      }
-      return () => {
-        evolutionMutationInterruptForTest = previous
-      }
-    }
-
     export function interruptAfterTargetInstallBeforeReceiptOnce() {
       const previous = evolutionMutationInterruptForTest
       let pending = true
@@ -90,24 +75,6 @@ export namespace ExpertSquadPackageManager {
       }
     }
 
-    export function failFirstReceiptReadAfterCommit() {
-      const previous = evolutionReceiptReadForTest
-      let pending = true
-      let triggered = false
-      evolutionReceiptReadForTest = () => {
-        if (!pending) return
-        pending = false
-        triggered = true
-        throw new Error("Injected committed evolution receipt read failure")
-      }
-      return {
-        wasTriggered: () => triggered,
-        restore: () => {
-          evolutionReceiptReadForTest = previous
-        },
-      }
-    }
-
     export function interruptAfterTargetMoveBeforeInstallOnce() {
       const previous = packageMutationAfterTargetMoveInterruptForTest
       let pending = true
@@ -115,19 +82,6 @@ export namespace ExpertSquadPackageManager {
         if (!pending) return
         pending = false
         throw new PackageMutationAbruptTerminationForTest()
-      }
-      return () => {
-        packageMutationAfterTargetMoveInterruptForTest = previous
-      }
-    }
-
-    export function afterTargetMoveBeforeInstallOnce(callback: () => Promise<void>) {
-      const previous = packageMutationAfterTargetMoveInterruptForTest
-      let pending = true
-      packageMutationAfterTargetMoveInterruptForTest = async () => {
-        if (!pending) return
-        pending = false
-        await callback()
       }
       return () => {
         packageMutationAfterTargetMoveInterruptForTest = previous
@@ -594,7 +548,6 @@ export namespace ExpertSquadPackageManager {
   }
 
   function committedEvolutionReceipt(journal: EvolutionMutationJournal) {
-    evolutionReceiptReadForTest?.()
     if (journal.databaseAuthority !== undefined && journal.databaseAuthority !== Database.Identity()) return undefined
     const identity = journal.identity
     const row = Database.use((db) => readExpertSquadMutationReceipt(db, identity.artifactID))
@@ -874,26 +827,11 @@ export namespace ExpertSquadPackageManager {
   }
 
   function normalizeArchivePath(value: string) {
-    return normalizePackageRelativePath(value, "archive")
+    return normalizeArchiveEntry(value, "expert squad archive")
   }
 
   function normalizePayloadPath(value: string) {
-    return normalizePackageRelativePath(value, "payload")
-  }
-
-  function normalizePackageRelativePath(value: string, source: "archive" | "payload") {
-    const slashNormalized = value.replace(/\\/g, "/")
-    if (slashNormalized.startsWith("/") || /^[a-zA-Z]:/.test(slashNormalized)) {
-      throw new Error(`Refusing absolute expert squad ${source} path: ${value}`)
-    }
-    if (slashNormalized.includes(":")) throw new Error(`Refusing unsafe expert squad ${source} path: ${value}`)
-    const normalized = slashNormalized.replace(/^\.\//, "")
-    const segments = normalized.split("/").filter(Boolean)
-    if (segments.length === 0) throw new Error(`Invalid empty expert squad ${source} path: ${value}`)
-    if (segments.some((segment) => segment === "." || segment === "..")) {
-      throw new Error(`Refusing unsafe expert squad ${source} path: ${value}`)
-    }
-    return segments.join("/")
+    return normalizeArchiveEntry(value, "expert squad payload")
   }
 
   function stripSingleRoot(files: NormalizedArchiveFile[]): NormalizedArchiveFile[] {
@@ -975,15 +913,10 @@ export namespace ExpertSquadPackageManager {
         )
       }
       const files: NormalizedArchiveFile[] = []
-      const seen = new Set<string>()
       const readEntry = archiveBudget("Expert squad archive", archiveImportLimits)
       for (const entry of entries) {
         if (entry.directory) continue
         const relativePath = normalizeArchivePath(entry.filename)
-        const collisionKey = relativePath.toLowerCase()
-        if (seen.has(collisionKey))
-          throw new Error(`Duplicate expert squad archive path after normalization: ${relativePath}`)
-        seen.add(collisionKey)
         const data = await readEntry(entry, relativePath)
         files.push({
           path: relativePath,
@@ -991,31 +924,13 @@ export namespace ExpertSquadPackageManager {
         })
       }
       if (files.length === 0) throw new Error(`No files found in ${input.filename ?? "expert squad archive"}`)
-      return validateArchiveFiles(stripSingleRoot(files))
+      return validateArchiveInventory(stripSingleRoot(files), "expert squad archive")
     } finally {
       await reader.close()
     }
   }
 
-  function validateArchiveFiles(files: NormalizedArchiveFile[]) {
-    const fileKeys = new Set<string>()
-    const dirKeys = new Set<string>()
-    for (const file of files) {
-      if (!file.path) throw new Error("Expert squad archive wrapper contains a file at the package root name")
-      const segments = file.path.split("/")
-      const fileKey = file.path.toLowerCase()
-      if (fileKeys.has(fileKey))
-        throw new Error(`Duplicate expert squad archive path after normalization: ${file.path}`)
-      if (dirKeys.has(fileKey)) throw new Error(`Expert squad archive file/directory collision: ${file.path}`)
-      for (let index = 1; index < segments.length; index++) {
-        const dirKey = segments.slice(0, index).join("/").toLowerCase()
-        if (fileKeys.has(dirKey)) throw new Error(`Expert squad archive file/directory collision: ${file.path}`)
-        dirKeys.add(dirKey)
-      }
-      fileKeys.add(fileKey)
-    }
-    return files
-  }
+
 
   async function writeArchiveFiles(sourceRoot: string, files: NormalizedArchiveFile[]) {
     for (const file of files) {
@@ -1082,6 +997,7 @@ export namespace ExpertSquadPackageManager {
     const targetLocation = input.targetLocation
     const target = targetRootForLocation(targetLocation, loaded.namespace, loaded.id)
     return ExpertSquadInstallLock.run(loaded.id, async (lease) => {
+      if (await pendingUninstall(targetLocation, loaded.id)) throw new Error("Resume the pending expert squad uninstall before replacing this package")
       await reconcilePackageReplacementJournal({
         location: targetLocation,
         id: loaded.id,
@@ -1655,7 +1571,7 @@ export namespace ExpertSquadPackageManager {
   const payloadMarketSnapshotCache = new Map<
     string,
     {
-      generation: number
+      generation: string
       snapshot: Promise<{
         revision: string
         installations: Map<string, MarketInstallation>
@@ -1666,32 +1582,33 @@ export namespace ExpertSquadPackageManager {
 
   async function payloadMarketSnapshot(projectDirectory: string) {
     const key = path.resolve(projectDirectory)
-    const generation = ExpertSquadRegistry.catalogInventoryGeneration()
-    const active = payloadMarketSnapshotCache.get(key)
-    if (active?.generation === generation) return active.snapshot
-    const snapshot = (async () => {
-      const installations = await marketInstallations(projectDirectory)
-      const revision = createHash("sha256")
-        .update(
-          JSON.stringify({
-            declarations: payloadMarketDeclarations.map(({ manifest: _manifest, ...entry }) => entry),
-            installations: [...installations.entries()].sort(([left], [right]) => left.localeCompare(right)),
-          }),
-        )
-        .digest("hex")
-      return { revision, installations, ranked: new Map<string, typeof payloadMarketDeclarations>() }
-    })()
-    payloadMarketSnapshotCache.delete(key)
-    payloadMarketSnapshotCache.set(key, { generation, snapshot })
-    if (payloadMarketSnapshotCache.size > 64) {
-      payloadMarketSnapshotCache.delete(payloadMarketSnapshotCache.keys().next().value!)
-    }
-    try {
-      return await snapshot
-    } catch (error) {
-      if (payloadMarketSnapshotCache.get(key)?.snapshot === snapshot) payloadMarketSnapshotCache.delete(key)
-      throw error
-    }
+    return ExpertSquadRegistry.stableInventory(async (generation) => {
+      const active = payloadMarketSnapshotCache.get(key)
+      if (active?.generation === generation) return active.snapshot
+      const snapshot = (async () => {
+        const installations = await marketInstallations(projectDirectory)
+        const revision = createHash("sha256")
+          .update(
+            JSON.stringify({
+              declarations: payloadMarketDeclarations.map(({ manifest: _manifest, ...entry }) => entry),
+              installations: [...installations.entries()].sort(([left], [right]) => left.localeCompare(right)),
+            }),
+          )
+          .digest("hex")
+        return { revision, installations, ranked: new Map<string, typeof payloadMarketDeclarations>() }
+      })()
+      payloadMarketSnapshotCache.delete(key)
+      payloadMarketSnapshotCache.set(key, { generation, snapshot })
+      if (payloadMarketSnapshotCache.size > 64) {
+        payloadMarketSnapshotCache.delete(payloadMarketSnapshotCache.keys().next().value!)
+      }
+      try {
+        return await snapshot
+      } catch (error) {
+        if (payloadMarketSnapshotCache.get(key)?.snapshot === snapshot) payloadMarketSnapshotCache.delete(key)
+        throw error
+      }
+    })
   }
 
   export async function payloadMarketPage(input: {
@@ -2083,6 +2000,77 @@ export namespace ExpertSquadPackageManager {
     }
   }
 
+  const UninstallIntent = z.strictObject({
+    version: z.literal(1),
+    operationID: z.string().uuid(),
+    databaseAuthority: z.string().uuid(),
+    installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
+    id: ExpertSquadIDSchema,
+    namespace: ExpertSquadNamespaceSchema,
+    packageDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    phase: z.enum(["references", "deletion"]),
+  })
+
+  function uninstallFile(location: ExpertSquadPackageLocations.Location, id: string) {
+    return path.join(scratchBaseForLocation(location), `.uninstall-${id}.json`)
+  }
+
+  async function pendingUninstall(location: ExpertSquadPackageLocations.Location, id: string) {
+    try {
+      const intent = UninstallIntent.parse(await Filesystem.readJson(uninstallFile(location, id)))
+      if (
+        intent.id !== id ||
+        intent.installationScope !== location.kind ||
+        intent.databaseAuthority !== Database.Identity()
+      ) {
+        throw new Error("Expert squad uninstall intent does not match this installation authority")
+      }
+      return intent
+    } catch (error) {
+      if (!Filesystem.isEnoent(error)) throw error
+      return undefined
+    }
+  }
+
+  // Only an explicit retry re-enters reference migration. Catalog reads must
+  // never initiate configuration writes while a configuration owner is held.
+  async function resumeUninstall<T>(
+    location: ExpertSquadPackageLocations.Location,
+    intent: z.infer<typeof UninstallIntent>,
+    migrate: () => Promise<T>,
+  ) {
+    const { namespace, id, packageDigest, operationID } = intent
+    const targetRoot = targetRootForLocation(location, namespace, id)
+    const discard = discardRootForLocation(location, id, operationID)
+    const file = uninstallFile(location, id)
+    const current = await packageStateAt(targetRoot)
+    if (current.kind !== "absent" || intent.phase === "references") {
+      if (!packageStateHasDigest(current, packageDigest)) throw new Error("Expert squad uninstall revision changed")
+    }
+    // Recheck the remaining references on retry. Already migrated references
+    // and roots with frozen task bindings are skipped by the migration.
+    const beforeRemove = await migrate()
+    if (intent.phase === "references") {
+      intent.phase = "deletion"
+      await Filesystem.writeAtomic(file, JSON.stringify(intent), 0o600)
+    }
+    if (current.kind !== "absent") {
+      if (
+        !packageStateHasDigest(await packageStateAt(targetRoot), packageDigest) ||
+        (await packageStateAt(discard)).kind !== "absent"
+      )
+        throw new Error("Expert squad uninstall ownership changed")
+      await rename(targetRoot, discard)
+    }
+    await ExpertSquadRegistry.invalidateAvailable()
+    if (!packageStateIsDisposable(await packageStateAt(discard), packageDigest)) {
+      throw new Error("Expert squad uninstall scratch does not belong to this operation")
+    }
+    await rm(discard, { recursive: true, force: true })
+    await rm(file)
+    return { namespace, id, targetRoot, installationScope: location.kind, beforeRemove }
+  }
+
   export async function uninstallPackage<T>(input: {
     projectDirectory: string
     id: string
@@ -2096,6 +2084,9 @@ export namespace ExpertSquadPackageManager {
         id,
         lease,
       })
+      const location = ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory)
+      const pending = await pendingUninstall(location, id)
+      if (pending) return resumeUninstall(location, pending, input.beforeRemove)
       const identities = await ExpertSquadRegistry.discoverInstalledPackageIdentities(input.projectDirectory, {
         reconcileEvolutionMutations: false,
       })
@@ -2120,17 +2111,20 @@ export namespace ExpertSquadPackageManager {
       if (state.isSymbolicLink() || !state.isDirectory()) {
         throw new Error(`Expert squad uninstall target is not a canonical directory: ${identity.root}`)
       }
-      await ExpertSquadRegistry.loadPackage(identity.root)
-      const beforeRemove = await input.beforeRemove()
-      await rm(identity.root, { recursive: true })
-      await ExpertSquadRegistry.invalidateAvailable()
-      return {
+      const loaded = await ExpertSquadRegistry.loadPackage(identity.root)
+      const intent = UninstallIntent.parse({
+        version: 1,
+        operationID: randomUUID(),
+        databaseAuthority: Database.Identity(),
+        id,
         namespace: identity.namespace,
-        id: identity.id,
-        targetRoot: identity.root,
-        installationScope: input.installationScope,
-        beforeRemove,
-      }
+        installationScope: location.kind,
+        packageDigest: loaded.packageDigest,
+        phase: "references",
+      })
+      await mkdir(scratchBaseForLocation(location), { recursive: true })
+      await Filesystem.writeAtomic(uninstallFile(location, id), JSON.stringify(intent), 0o600)
+      return resumeUninstall(location, intent, input.beforeRemove)
     })
   }
 

@@ -69,11 +69,7 @@ import {
 } from "./ids"
 
 export {
-  ADVANCED_EXPERT_SQUAD_ID,
   BASE_EXPERT_SQUAD_ID,
-  DYNAMIC_EXPERT_SQUAD_ID,
-  RESEARCH_STUDIO_EXPERT_SQUAD_ID,
-  SQUAD_SDK_EXPERT_SQUAD_ID,
 } from "./ids"
 
 function exactTextImport(content: unknown, source: string): string {

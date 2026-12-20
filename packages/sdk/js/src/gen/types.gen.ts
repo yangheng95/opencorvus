@@ -5707,7 +5707,7 @@ export type ProviderConfig = {
      */
     setCacheKey?: boolean
     /**
-     * Timeout in milliseconds for requests to this provider. Default is 300000 (5 minutes). Set to false to disable timeout.
+     * Provider inactivity timeout in milliseconds. Minimum and default 300000 (5 minutes), subject to provider-specific ceilings. Set false to disable.
      */
     timeout?: number | false
     [key: string]: unknown
@@ -5762,6 +5762,15 @@ export type ProviderDiscoveryAction =
       kind: "none"
     }
 
+export type ProviderDiscoveryActivationReceipt = {
+  attempting?: "config" | "catalog" | "credential" | "projection"
+  committed: Array<"config" | "catalog" | "credential" | "projection">
+  fingerprint: string
+  operationID: string
+  providerID: string
+  status: "pending" | "partial" | "completed"
+}
+
 export type ProviderDiscoveryActivationResult = {
   connected: boolean
   defaultModelID?: string
@@ -5776,6 +5785,7 @@ export type ProviderDiscoveryActivationResult = {
   ok: boolean
   providerID: string
   providerName: string
+  receipt: ProviderDiscoveryActivationReceipt
   sampleModels: Array<string>
 }
 
@@ -5799,6 +5809,7 @@ export type ProviderDiscoveryItem = {
 }
 
 export type ProviderDiscoveryReport = {
+  interruptedActivations: Array<ProviderDiscoveryActivationReceipt>
   issues: Array<{
     message: string
     modelID?: string
@@ -5822,6 +5833,14 @@ export type ProviderDiscoverySourceKind =
   | "windows_registry_env"
   | "external_cli"
   | "local_runtime"
+
+export type ProviderDiscoveryStaleSelectionError = {
+  data: {
+    message: string
+    targetID: string
+  }
+  name: "ProviderDiscoveryStaleSelectionError"
+}
 
 export type ProviderDiscoveryStatus = "ready" | "activatable" | "auth_required" | "installed_inactive"
 
@@ -5866,6 +5885,7 @@ export type ProviderRemovalReceipt = {
   config: "committed"
   credential: "removed" | "absent" | "residue"
   providerID: string
+  removedReferences: Array<Array<string>>
   residue?: Array<{
     message: string
     owner: "credential"
@@ -20397,14 +20417,21 @@ export type GlobalConfigUpdateErrors = {
    */
   400: BadRequestError
   /**
-   * Non-canonical configuration file
+   * Non-canonical configuration file or committed configuration with pending reconciliation
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NonCanonicalConfigFileError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GlobalConfigCommittedReconcileError"
+      }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -20804,6 +20831,7 @@ export type GlobalProvidersDiscoveryScanResponse =
 
 export type GlobalProvidersDiscoveryActivateData = {
   body: {
+    expectedFingerprint?: string
     targetID: string
   }
   path?: never
@@ -20823,6 +20851,10 @@ export type GlobalProvidersDiscoveryActivateErrors = {
         }
         name: "ProviderDiscoveryTargetNotFoundError"
       }
+  /**
+   * Inspected provider candidate changed
+   */
+  409: ProviderDiscoveryStaleSelectionError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -28528,6 +28560,7 @@ export type ProviderDiscoveryScanResponse = ProviderDiscoveryScanResponses[keyof
 
 export type ProviderDiscoveryActivateData = {
   body: {
+    expectedFingerprint?: string
     targetID: string
   }
   path?: never
@@ -28552,6 +28585,10 @@ export type ProviderDiscoveryActivateErrors = {
         }
         name: "ProviderDiscoveryTargetNotFoundError"
       }
+  /**
+   * Inspected provider candidate changed
+   */
+  409: ProviderDiscoveryStaleSelectionError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -40022,6 +40059,10 @@ export type TaskConversationHistoryData = {
     before_order_key?: string
     before_id?: string
     limit?: number
+    /**
+     * Continue execution events for this message page after this sequence.
+     */
+    after_event_sequence?: number
   }
   url: "/task/{taskID}/conversation/history"
 }
@@ -40300,6 +40341,10 @@ export type TaskConversationHistoryResponses = {
       oldestOrderKey: string | null
       oldestTimestamp: number | null
     }
+    /**
+     * Repeat the same history query with after_event_sequence until null.
+     */
+    nextEventSequence?: number | null
     transcript: Array<VisibleMessageWithParts>
     turnArtifacts: Array<{
       messageID: string
@@ -40547,6 +40592,10 @@ export type TaskConversationSessionData = {
     before_id?: string
     limit?: number
     /**
+     * Continue execution events for this message page after this sequence.
+     */
+    after_event_sequence?: number
+    /**
      * Resume the live transcript after this sequence.
      */
     after_live_sequence?: number
@@ -40617,6 +40666,10 @@ export type TaskConversationSessionResponses = {
     }
     lastLiveSequence: number
     liveEpoch: number
+    /**
+     * Repeat the same history query with after_event_sequence until null.
+     */
+    nextEventSequence?: number | null
     removedMessageIDs: Array<string>
     transcript: Array<VisibleMessageWithParts>
     transcriptMode: "snapshot" | "delta"
@@ -42254,11 +42307,20 @@ export type TaskTranscriptData = {
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    before?: number
+    before_order_key?: string
+    before_id?: string
+    limit?: number
+  }
   url: "/task/{taskID}/transcript"
 }
 
 export type TaskTranscriptErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */

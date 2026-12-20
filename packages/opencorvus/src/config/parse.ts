@@ -1,0 +1,277 @@
+import z from "zod"
+import { mergeDeep } from "remeda"
+import {
+  type ParseError as JsoncParseError,
+  applyEdits,
+  createScanner,
+  findNodeAtLocation,
+  modify,
+  parseTree,
+  parse as parseJsonc,
+} from "jsonc-parser"
+import { BusEvent } from "@/bus/bus-event"
+import { readHookEntries } from "@/hooks/matcher"
+import { ConfigPaths } from "./paths"
+import { BROWSER_USE_TOOL_IDS } from "@/browser-use/protocol"
+import { COMPUTER_USE_TOOL_IDS } from "@/computer-use/protocol"
+import {
+  Info,
+  isRecord,
+  InvalidError,
+  type Source,
+  PermissionRule,
+  type ConfigLoadOptions,
+  assertProjectOwnedConfigSource,
+  JsonError,
+  ConversationMcpRef,
+} from "./schema"
+import { applySecurityPresetOverlay, log } from "./core"
+import { conversationAgents, legacyBuiltinKinds, migrateLegacyBuiltinMcp } from "./plugins"
+
+export const Event = {
+  ProjectChanged: BusEvent.define("project.config.changed", Info),
+}
+
+export function parseEffectiveConfig(value: unknown, source: string): Info {
+  const expanded = isRecord(value) ? applySecurityPresetOverlay(value, value) : value
+  const parsed = Info.safeParse(expanded)
+  if (parsed.success) return parsed.data
+  throw new InvalidError({ path: source, issues: parsed.error.issues })
+}
+
+function declaredValues(source: unknown, effective: unknown): unknown {
+  if (!isRecord(source) || !isRecord(effective)) return structuredClone(effective)
+  return Object.fromEntries(
+    Object.keys(source)
+      .filter((key) => Object.hasOwn(effective, key))
+      .map((key) => [key, declaredValues(source[key], effective[key])]),
+  )
+}
+
+// The old runtime registered both servers by default, even without a project entry.
+function migrateBuiltinAssignments(source: Source, base?: Info) {
+  for (const agent of conversationAgents) {
+    const domain = source.primary_assistant_capabilities?.[agent]?.mcp_servers
+    if (!domain) continue
+    for (const kind of legacyBuiltinKinds) {
+      if (source.mcp?.[kind] || base?.mcp?.[kind]) continue
+      if (domain.enabled?.includes(kind)) domain.enabled = domain.enabled.filter((name) => name !== kind)
+      if (!domain.disabled?.includes(kind)) continue
+      domain.disabled = domain.disabled.filter((name) => name !== kind)
+      source.agent ??= {}
+      const settings = (source.agent[agent] ??= {})
+      if (settings.permission === "deny") continue
+      const rules: Record<string, PermissionRule> =
+        settings.permission === "allow" ? { "*": "allow" } : (settings.permission ?? {})
+      const tools = kind === "browser" ? BROWSER_USE_TOOL_IDS : COMPUTER_USE_TOOL_IDS
+      for (const tool of tools) rules[tool] ??= "deny"
+      settings.permission = rules
+    }
+  }
+}
+
+export function parseSourceLayer(value: unknown, source: string, base: Info = Info.parse({})): Source {
+  // Normalize each declared array as its own value. Extension-list accumulation
+  // belongs to the actual layer merge, not the source's writable projection.
+  const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value, base) : value
+  const effective = parseEffectiveConfig(
+    isRecord(migratedValue) ? mergeDeep(base, migratedValue) : migratedValue,
+    source,
+  )
+  return declaredValues(migratedValue, effective) as Source
+}
+
+// A candidate must validate its own references. Only existing documents can refer to retired defaults.
+export function parseStoredLayer(value: unknown, source: string, base?: Info) {
+  if (isRecord(value) && isRecord(value.hooks)) {
+    const hooks = readHookEntries(value.hooks, (event, index) =>
+      log.warn("invalid declarative hook entry", { source, event, index }),
+    )
+    value = { ...value, hooks }
+  }
+  const declared = parseSourceLayer(value, source, base)
+  migrateBuiltinAssignments(declared, base)
+  return declared
+}
+
+export async function load(text: string, options: ConfigPaths.ParseSource, loadOptions?: ConfigLoadOptions) {
+  const { source } = await migrateCanonicalConfigText(text, options)
+  return loadParsed(source, options, loadOptions)
+}
+
+export function loadParsed(data: unknown, origin: ConfigPaths.ParseSource, loadOptions?: ConfigLoadOptions) {
+  const source = ConfigPaths.source(origin)
+
+  assertProjectOwnedConfigSource(data, source, loadOptions)
+  return parseStoredLayer(data, source, loadOptions?.base)
+}
+
+export function patchJsonc(input: string, patch: unknown, path: string[] = [], literalField?: "mcp"): string {
+  if (!isRecord(patch) || (path.length === 2 && path[0] === literalField)) {
+    // RFC 7396: a null value in the patch signals deletion of that key.
+    // jsonc-parser's modify() removes the key when the value is undefined.
+    if (patch === null) {
+      let current: unknown = parseJsonc(input)
+      for (const segment of path) {
+        if (!isRecord(current) || !Object.hasOwn(current, segment)) return input
+        current = current[segment]
+      }
+    }
+    const valueToWrite = patch === null ? undefined : patch
+    const edits = modify(input, path, valueToWrite, {
+      formattingOptions: {
+        insertSpaces: true,
+        tabSize: 2,
+      },
+    })
+    return applyEdits(input, edits)
+  }
+
+  let current: unknown = parseJsonc(input)
+  for (const segment of path) {
+    current = isRecord(current) && Object.hasOwn(current, segment) ? current[segment] : undefined
+  }
+  if (!isRecord(current)) {
+    input = applyEdits(input, modify(input, path, {}, { formattingOptions: { insertSpaces: true, tabSize: 2 } }))
+  }
+
+  return Object.entries(patch).reduce((result, [key, value]) => {
+    if (value === undefined) return result
+    return patchJsonc(result, value, [...path, key], literalField)
+  }, input)
+}
+
+export function parseConfigData(text: string, filepath: string): unknown {
+  const errors: JsoncParseError[] = []
+  const data = parseJsonc(text, errors, { allowTrailingComma: true })
+  if (errors.length) {
+    throw new JsonError({
+      path: filepath,
+      message: ConfigPaths.jsonErrorMessage(text, errors),
+    })
+  }
+
+  return data
+}
+
+// Apply only the moves made by the layer projection, preserving unrelated authored text.
+export function canonicalBuiltinText(text: string, source: Source, projected: Source): string {
+  for (const kind of legacyBuiltinKinds) {
+    if (!source.mcp?.[kind] || projected.mcp?.[kind]) continue
+    text = patchJsonc(text, null, ["mcp", kind])
+    if (source[kind]?.enabled === undefined) text = patchJsonc(text, projected[kind]?.enabled, [kind, "enabled"])
+  }
+  for (const agent of conversationAgents) {
+    const original = source.primary_assistant_capabilities?.[agent]?.mcp_servers
+    const current = projected.primary_assistant_capabilities?.[agent]?.mcp_servers
+    if (!original || !current) continue
+    for (const key of ["enabled", "disabled"] as const) {
+      if (original[key]?.length === current[key]?.length) continue
+      text = patchJsonc(text, current[key], ["primary_assistant_capabilities", agent, "mcp_servers", key])
+      if (key === "disabled") {
+        const previous = source.agent?.[agent]?.permission
+        const rules = projected.agent?.[agent]?.permission
+        if (!isRecord(rules)) continue
+        const additions = Object.entries(rules).filter(
+          ([tool]) => !isRecord(previous) || !Object.hasOwn(previous, tool),
+        )
+        text = patchJsonc(text, Object.fromEntries(additions), ["agent", agent, "permission"])
+      }
+    }
+  }
+  return text
+}
+
+const legacyFields = [
+  { path: ["autoupdate"], schema: z.union([z.boolean(), z.literal("notify")]) },
+  { path: ["experimental", "disable_paste_summary"], schema: z.boolean() },
+  { path: ["experimental", "primary_tools"], schema: z.array(z.string()) },
+  ...conversationAgents.flatMap((agent) => [
+    {
+      path: ["primary_assistant_capabilities", agent, "skill_refs"],
+      target: "skills",
+      schema: z.array(z.string().trim().min(1)),
+    },
+    {
+      path: ["primary_assistant_capabilities", agent, "mcp_server_refs"],
+      target: "mcp_servers",
+      schema: z.array(ConversationMcpRef),
+    },
+  ]),
+]
+
+export async function migrateCanonicalConfigText(original: string, origin: ConfigPaths.ParseSource) {
+  const filepath = ConfigPaths.source(origin)
+  let text = original
+  // A reference can itself stand for an unquoted JSON value. Preserve every
+  // UTF-16 offset so edits below always copy the exact authored tokens.
+  const treeSource = () => text.replace(/\{(?:env|file):[^}]+\}/g, (token) => "1".repeat(token.length))
+  let literal = treeSource()
+  const syntaxErrors: JsoncParseError[] = []
+  let tree = parseTree(literal, syntaxErrors, { allowTrailingComma: true })
+  // Malformed sources retain the canonical reader's expanded diagnostic coordinates.
+  for (const field of syntaxErrors.length ? [] : legacyFields) {
+    const node = tree && findNodeAtLocation(tree, field.path)
+    const property = node?.parent
+    const key = property?.children?.[0]
+    if (!node || !property || !key) continue
+    const raw = text.slice(node.offset, node.offset + node.length)
+    const checked = field.schema.safeParse(await ConfigPaths.parseText(raw, origin))
+    if (!checked.success) {
+      throw new InvalidError({
+        path: filepath,
+        message: `Invalid historical setting at ${field.path.join(".")}`,
+        issues: checked.error.issues.map((issue) => ({ ...issue, path: [...field.path, ...issue.path] })),
+      })
+    }
+    if ("target" in field && tree && !findNodeAtLocation(tree, [...field.path.slice(0, -1), field.target])) {
+      const replacement =
+        node.type === "array" && !node.children?.length
+          ? '{ "policy": "explicit" }'
+          : `{ "policy": "explicit", "enabled": ${raw} }`
+      text = applyEdits(text, [
+        { offset: key.offset, length: key.length, content: JSON.stringify(field.target) },
+        { offset: node.offset, length: node.length, content: replacement },
+      ])
+    } else {
+      // Remove only this property and its separator. Comments belonging to
+      // neighboring settings must survive, including between two properties.
+      const scanner = createScanner(literal, true)
+      const edits = [{ offset: property.offset, length: property.length, content: "" }]
+      const removeSeparatorAfter = (item: { offset: number; length: number }) => {
+        scanner.setPosition(item.offset + item.length)
+        scanner.scan()
+        const offset = scanner.getTokenOffset()
+        if (literal[offset] !== ",") return false
+        edits.push({ offset, length: 1, content: "" })
+        return true
+      }
+      const siblings = property.parent?.children ?? []
+      const previous = siblings[siblings.indexOf(property) - 1]
+      if (!removeSeparatorAfter(property) && previous) removeSeparatorAfter(previous)
+      text = applyEdits(text, edits)
+    }
+    literal = treeSource()
+    tree = parseTree(literal, [], { allowTrailingComma: true })
+  }
+  const expanded = await ConfigPaths.substitute(text, origin)
+  const source = ConfigPaths.parseExpanded(expanded.text, filepath)
+  return { text, source, expanded, changed: text !== original }
+}
+
+// RFC 7396-compatible deep merge: null values in the source delete the
+// corresponding key from the target, matching patchJsonc's behavior.
+export function mergeWithNullDelete(target: any, source: any): any {
+  if (!isRecord(source)) return source
+  const result: Record<string, unknown> = isRecord(target) ? { ...target } : {}
+  for (const [k, v] of Object.entries(source)) {
+    if (v === null) {
+      delete result[k]
+    } else if (isRecord(v)) {
+      result[k] = mergeWithNullDelete(result[k], v)
+    } else {
+      result[k] = v
+    }
+  }
+  return result
+}

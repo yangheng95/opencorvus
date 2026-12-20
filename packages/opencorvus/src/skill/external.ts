@@ -14,9 +14,6 @@ import {
   dshHome,
   ecosystemForDirectoryName,
   expandHomePath,
-  inferExternalEcosystemFromPath,
-  isExternalSkillLocation,
-  resolveExternalEnvHome,
 } from "@/util/external-homes"
 import { Filesystem } from "@/util/filesystem"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
@@ -35,10 +32,6 @@ export {
   dshAgentsHome,
   dshHome,
   ecosystemForDirectoryName,
-  expandHomePath,
-  inferExternalEcosystemFromPath,
-  isExternalSkillLocation,
-  resolveExternalEnvHome,
 }
 
 export const MAX_EXTERNAL_SKILL_FILE_BYTES = 256 * 1024

@@ -1,6 +1,5 @@
 import { jsonSchema, type Schema } from "ai"
 import type { JSONSchema7 } from "@ai-sdk/provider"
-import z from "zod"
 import type { Provider } from "./provider"
 import { ProviderTransform } from "./transform"
 import { requiresOpenAIStrictToolSchema } from "./strict-tool-schema"
@@ -55,16 +54,6 @@ export namespace ProviderSchema {
       throw new Error("provider schema materialization requires a synchronous JSON Schema")
     }
     return strict ? materializeToolExecutionInput(canonical, value) : value
-  }
-
-  export function output<T extends z.ZodType>(model: Provider.Model, schema: T): Schema<z.infer<T>> {
-    const rawJsonSchema = z.toJSONSchema(schema) as JSONSchema7
-    return jsonSchema<z.infer<T>>(normalize(model, rawJsonSchema), {
-      validate(value) {
-        const parsed = schema.safeParse(value)
-        return parsed.success ? { success: true, value: parsed.data } : { success: false, error: parsed.error }
-      },
-    })
   }
 
   export function normalize(model: Provider.Model, rawJsonSchema: JSONSchema7 | PromiseLike<JSONSchema7>): JSONSchema7 {

@@ -4222,6 +4222,7 @@
             "type": "object"
           },
           "skills": {
+            "additionalProperties": false,
             "description": "Additional skill folder paths",
             "properties": {
               "paths": {
@@ -4265,6 +4266,7 @@
             "type": "string"
           },
           "watcher": {
+            "additionalProperties": false,
             "properties": {
               "ignore": {
                 "items": {
@@ -20591,9 +20593,8 @@
               "timeout": {
                 "anyOf": [
                   {
-                    "description": "Timeout in milliseconds for requests to this provider. Default is 300000 (5 minutes). Set to false to disable timeout.",
-                    "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
+                    "minimum": 300000,
                     "type": "integer"
                   },
                   {
@@ -20602,7 +20603,7 @@
                     "type": "boolean"
                   }
                 ],
-                "description": "Timeout in milliseconds for requests to this provider. Default is 300000 (5 minutes). Set to false to disable timeout."
+                "description": "Provider inactivity timeout in milliseconds. Minimum and default 300000 (5 minutes), subject to provider-specific ceilings. Set false to disable."
               }
             },
             "type": "object"
@@ -20789,6 +20790,59 @@
           }
         ]
       },
+      "ProviderDiscoveryActivationReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "attempting": {
+            "enum": [
+              "config",
+              "catalog",
+              "credential",
+              "projection"
+            ],
+            "type": "string"
+          },
+          "committed": {
+            "items": {
+              "enum": [
+                "config",
+                "catalog",
+                "credential",
+                "projection"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "operationID": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "providerID": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "partial",
+              "completed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationID",
+          "providerID",
+          "fingerprint",
+          "status",
+          "committed"
+        ],
+        "type": "object"
+      },
       "ProviderDiscoveryActivationResult": {
         "additionalProperties": false,
         "properties": {
@@ -20840,6 +20894,9 @@
           "providerName": {
             "type": "string"
           },
+          "receipt": {
+            "$ref": "#/components/schemas/ProviderDiscoveryActivationReceipt"
+          },
           "sampleModels": {
             "items": {
               "type": "string"
@@ -20849,6 +20906,7 @@
         },
         "required": [
           "ok",
+          "receipt",
           "providerID",
           "providerName",
           "connected",
@@ -20930,6 +20988,12 @@
       "ProviderDiscoveryReport": {
         "additionalProperties": false,
         "properties": {
+          "interruptedActivations": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderDiscoveryActivationReceipt"
+            },
+            "type": "array"
+          },
           "issues": {
             "items": {
               "additionalProperties": false,
@@ -20972,6 +21036,7 @@
           "scannedAt",
           "scope",
           "items",
+          "interruptedActivations",
           "issues"
         ],
         "type": "object"
@@ -20996,6 +21061,35 @@
           "local_runtime"
         ],
         "type": "string"
+      },
+      "ProviderDiscoveryStaleSelectionError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "targetID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "targetID",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProviderDiscoveryStaleSelectionError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
       },
       "ProviderDiscoveryStatus": {
         "enum": [
@@ -21161,6 +21255,15 @@
           "providerID": {
             "type": "string"
           },
+          "removedReferences": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
           "residue": {
             "default": [],
             "items": {
@@ -21201,6 +21304,7 @@
           "scope",
           "status",
           "config",
+          "removedReferences",
           "credential"
         ],
         "type": "object"
@@ -65875,28 +65979,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "NonCanonicalConfigFileError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "GlobalConfigCommittedReconcileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Non-canonical configuration file"
+            "description": "Non-canonical configuration file or committed configuration with pending reconciliation"
           },
           "503": {
             "content": {
@@ -66709,6 +66837,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedFingerprint": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
                   "targetID": {
                     "minLength": 1,
                     "type": "string"
@@ -66767,6 +66899,16 @@
               }
             },
             "description": "Invalid discovery activation request or unavailable target"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderDiscoveryStaleSelectionError"
+                }
+              }
+            },
+            "description": "Inspected provider candidate changed"
           },
           "503": {
             "content": {
@@ -89477,6 +89619,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedFingerprint": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
                   "targetID": {
                     "minLength": 1,
                     "type": "string"
@@ -89535,6 +89681,16 @@
               }
             },
             "description": "Invalid discovery activation request or unavailable target"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderDiscoveryStaleSelectionError"
+                }
+              }
+            },
+            "description": "Inspected provider candidate changed"
           },
           "503": {
             "content": {
@@ -127462,6 +127618,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Continue execution events for this message page after this sequence.",
+            "in": "query",
+            "name": "after_event_sequence",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -128603,6 +128769,19 @@
                         "limit"
                       ],
                       "type": "object"
+                    },
+                    "nextEventSequence": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Repeat the same history query with after_event_sequence until null."
                     },
                     "transcript": {
                       "items": {
@@ -129772,6 +129951,16 @@
             }
           },
           {
+            "description": "Continue execution events for this message page after this sequence.",
+            "in": "query",
+            "name": "after_event_sequence",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
             "description": "Resume the live transcript after this sequence.",
             "in": "query",
             "name": "after_live_sequence",
@@ -129973,6 +130162,19 @@
                       "maximum": 9007199254740991,
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "nextEventSequence": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Repeat the same history query with after_event_sequence until null."
                     },
                     "removedMessageIDs": {
                       "items": {
@@ -135307,6 +135509,40 @@
               "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_order_key",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 160,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -135322,6 +135558,16 @@
               }
             },
             "description": "Task session messages including tool calls"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -135361,7 +135607,7 @@
             "description": "The historical task has no concrete project binding"
           }
         },
-        "summary": "Get task transcript",
+        "summary": "Page task transcript, newest messages first by page",
         "x-codeSamples": [
           {
             "lang": "js",

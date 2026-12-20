@@ -285,6 +285,7 @@ describe("Provider activity fact storage", () => {
           })
           if (id !== abandoned) recordProviderActivityEvent(assistant.id, { type: "terminal", id, ts: ts + 1, outcome: "done" })
         }
+        await Database.awaitEffectIdle(60_000)
         Database.close()
         const recoveredAt = now + 3 + completed.length * 2
         const recovery = Database.immediateTransaction(db => {
