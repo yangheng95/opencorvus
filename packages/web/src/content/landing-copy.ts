@@ -37,7 +37,6 @@ export type LandingCopy = {
       readonly playAriaLabel: string
       readonly iframeTitle: string
       readonly watchOnYoutube: string
-      readonly localeNote?: string
       readonly chaptersAriaLabel: string
       readonly chapters: readonly LandingVideoChapter[]
     }
@@ -107,9 +106,12 @@ export type LandingCopy = {
 }
 
 const GITHUB = "https://github.com/yangheng95/opencorvus"
-const YOUTUBE_ID = "O0Al8Qz6kKs"
-const YOUTUBE_URL = `https://youtu.be/${YOUTUBE_ID}`
-const VIDEO_POSTER = "/media/showcase/home-rsi-video-poster.png"
+const YOUTUBE_ID_ZH = "O0Al8Qz6kKs"
+const YOUTUBE_URL_ZH = `https://youtu.be/${YOUTUBE_ID_ZH}`
+const VIDEO_POSTER_ZH = "/media/showcase/home-rsi-video-poster.png"
+const YOUTUBE_ID_EN = "i-rB-R5MM2w"
+const YOUTUBE_URL_EN = `https://youtu.be/${YOUTUBE_ID_EN}`
+const VIDEO_POSTER_EN = "/media/showcase/home-rsi-video-poster-en.png"
 
 export const landingCopy: Record<PublicLocale, LandingCopy> = {
   "zh-cn": {
@@ -136,9 +138,9 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         releaseNote: "从 GitHub Release 下载",
       },
       video: {
-        youtubeId: YOUTUBE_ID,
-        youtubeUrl: YOUTUBE_URL,
-        poster: VIDEO_POSTER,
+        youtubeId: YOUTUBE_ID_ZH,
+        youtubeUrl: YOUTUBE_URL_ZH,
+        poster: VIDEO_POSTER_ZH,
         posterAlt:
           "OpenCorvus 自进化产品宣传片封面：展示专属发布专家团并行调度三位专家并在右侧成员会话查看独立报告的真实界面",
         duration: "1:28",
@@ -251,23 +253,22 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         releaseNote: "Served from the GitHub Release",
       },
       video: {
-        youtubeId: YOUTUBE_ID,
-        youtubeUrl: YOUTUBE_URL,
-        poster: VIDEO_POSTER,
+        youtubeId: YOUTUBE_ID_EN,
+        youtubeUrl: YOUTUBE_URL_EN,
+        poster: VIDEO_POSTER_EN,
         posterAlt:
-          "OpenCorvus self-evolution product film cover showing three parallel specialist agents running live alongside an individual specialist report drawer",
-        duration: "1:28",
+          "OpenCorvus self-evolution product film cover showing the Board Packet Squad running three Office specialists in parallel alongside the deck-designer report drawer",
+        duration: "1:32",
         playLabel: "Watch the film",
-        playAriaLabel: "Play the OpenCorvus self-evolution product film (1 minute 28 seconds)",
-        iframeTitle: "OpenCorvus Self-Evolution Product Film",
+        playAriaLabel: "Play the OpenCorvus self-evolution product film (1 minute 32 seconds)",
+        iframeTitle: "OpenCorvus Self-Evolution: The Friday Board Pack | From 1-Click Office Skill to Expert Squad",
         watchOnYoutube: "Watch on YouTube",
-        localeNote: "Chinese edition · English video coming soon",
         chaptersAriaLabel: "Jump to video chapters",
         chapters: [
-          { time: "0:00", seconds: 0, label: "Why you keep repeating" },
-          { time: "0:18", seconds: 18, label: "4 evolution pillars" },
-          { time: "0:30", seconds: 30, label: "1-click skill learning" },
-          { time: "0:57", seconds: 57, label: "Expert squad live run" },
+          { time: "0:00", seconds: 0, label: "The Friday Board Pack" },
+          { time: "0:20", seconds: 20, label: "4 evolution pillars" },
+          { time: "0:30", seconds: 30, label: "1-click Office skill" },
+          { time: "1:05", seconds: 65, label: "3 specialists live" },
         ],
       },
     },
