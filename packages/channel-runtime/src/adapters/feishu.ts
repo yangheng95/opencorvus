@@ -1,6 +1,8 @@
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, createSingleFlightTokenCache, isRecord, path, type Serve, type Server } from "./http"
+import { createSingleFlightTokenCache, isRecord, path, type Serve } from "./http"
 
 type Payload = {
   msg_type: "text" | "image"
@@ -67,8 +69,8 @@ export class FeishuAdapter implements ChannelAdapter {
   private port: number
   private path: string
   private verificationToken?: string
-  private serve: Serve
-  private server?: Server
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
   private readonly tenant: () => Promise<string>
 
   constructor(opts: {
@@ -82,11 +84,11 @@ export class FeishuAdapter implements ChannelAdapter {
   }) {
     this.appId = opts.appId
     this.appSecret = opts.appSecret
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16666
-    this.path = path(opts.path, "/feishu")
+    this.host = opts.host ?? webhookDefaults.feishu.host
+    this.port = opts.port ?? webhookDefaults.feishu.port
+    this.path = path(opts.path, webhookDefaults.feishu.path)
     this.verificationToken = opts.verificationToken
-    this.serve = adapt(opts.serve)
+    this.listener = new ListenerOwner(opts.serve)
     this.tenant = createSingleFlightTokenCache(() => this.fetchTenantToken(), 7200)
   }
 
@@ -94,20 +96,20 @@ export class FeishuAdapter implements ChannelAdapter {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[Feishu] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.path}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[Feishu] Webhook listening at http://${server.hostname}:${server.port}${this.path}`)
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
   }
 
   async sendMessage(_channel: string, thread: string, text: string): Promise<void> {
@@ -137,7 +139,7 @@ export class FeishuAdapter implements ChannelAdapter {
         Authorization: `Bearer ${token}`,
       },
       body: form,
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!imageRes.ok) {
       throw new Error(`Feishu upload image failed: ${imageRes.status} ${await imageRes.text()}`)
@@ -206,21 +208,19 @@ export class FeishuAdapter implements ChannelAdapter {
 
     const text = clean(parse(msg.content ?? ""))
     if (!text) return Response.json({ ok: true })
-    if (!this.handler) return Response.json({ ok: true })
 
     const user = body.event?.sender?.sender_id?.open_id ?? body.event?.sender?.sender_id?.user_id ?? "unknown"
     const thread = msg.root_id ?? msg.parent_id ?? msg.message_id
 
-    await this.handler({
+    const failure = await this.listener.admit(this.handler, {
       id: msg.message_id,
       platform: this.platform,
       channel: msg.chat_id,
       thread,
       user,
       text,
-    }).catch((err) => {
-      console.error("[Feishu] handler error:", err)
     })
+    if (failure) return failure
 
     return Response.json({ ok: true })
   }
@@ -233,7 +233,7 @@ export class FeishuAdapter implements ChannelAdapter {
         app_id: this.appId,
         app_secret: this.appSecret,
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`Feishu tenant token failed: ${res.status} ${await res.text()}`)
 
@@ -257,7 +257,7 @@ export class FeishuAdapter implements ChannelAdapter {
         "Content-Type": "application/json; charset=utf-8",
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) {
       throw new Error(`Feishu reply failed: ${res.status} ${await res.text()}`)
@@ -284,7 +284,7 @@ export class FeishuAdapter implements ChannelAdapter {
         receive_id: channel,
         ...payload,
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`Feishu create message failed: ${res.status} ${await res.text()}`)
 

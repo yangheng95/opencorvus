@@ -1,3 +1,4 @@
+import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Identifier } from "@/id/id"
 import { Global } from "@/global"
 import { Config } from "@/config/config"
@@ -91,15 +92,18 @@ export namespace ChannelAttachment {
       throw new Error("No public URL configured. Set OPENCORVUS_PUBLIC_URL or config.server.publicUrl.")
     }
     const now = Date.now()
-    await sweepExpired(now)
+    await reconcile(now)
     const id = Identifier.ascending("attachment")
     const ext = suffix(input.filename, input.mime)
     const file = `${id}${ext}`
     const expires = now + lifetime
     const target = attachmentDirectory(id)
-    const staging = path.join(dir, `.${id}.staging-${randomUUID()}`)
+    const owner = currentRuntimeProcessOccurrence()
+    const identity = Buffer.from(owner.processInstanceID).toString("base64url")
+    // Identity is part of the atomic mkdir, including crashes before the first write.
+    const staging = path.join(dir, "." + id + ".staging-" + randomUUID() + "." + owner.pid + "." + identity)
+    await fs.mkdir(staging, { recursive: false })
     try {
-      await fs.mkdir(staging, { recursive: false })
       await fs.writeFile(path.join(staging, file), bytes)
       await fs.writeFile(
         path.join(staging, "metadata.json"),
@@ -169,20 +173,65 @@ export namespace ChannelAttachment {
     return true
   }
 
-  async function sweepExpired(now: number) {
+  // Advance one directory page per wave of concurrent publishers. A shared
+  // cursor avoids repeatedly inspecting the first live entries in a large store.
+  const pageSize = 16
+  let cursor: Awaited<ReturnType<typeof fs.opendir>> | undefined
+  let sweep: Promise<number> | undefined
+
+  function reconcile(now: number) {
+    return (sweep ??= reconcilePage(now).finally(() => {
+      sweep = undefined
+    }))
+  }
+
+  async function reconcilePage(now: number) {
     await fs.mkdir(dir, { recursive: true })
-    const failures: unknown[] = []
-    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !entry.name.startsWith("att_")) continue
-      try {
-        await removeExpired(entry.name, now)
-      } catch (error) {
-        failures.push(error)
+    cursor ??= await fs.opendir(dir, { bufferSize: pageSize })
+    const entries: string[] = []
+    try {
+      for (let i = 0; i < pageSize; i++) {
+        const item = await cursor.read()
+        if (!item) {
+          const completed = cursor
+          cursor = undefined
+          await completed.close()
+          break
+        }
+        if (item.isDirectory()) entries.push(item.name)
       }
+    } catch (error) {
+      await cursor?.close().catch(() => {})
+      cursor = undefined
+      throw error
     }
-    if (failures.length > 0) {
-      throw new AggregateError(failures, "Channel attachment expired-entry sweep failed")
-    }
+    const results = await Promise.allSettled(
+      entries.map(async (name) => {
+        if (name.startsWith("att_") && AttachmentID.safeParse(name).success) return removeExpired(name, now)
+        const match = /^\.(att_[\w-]+)\.staging-([a-f0-9-]{36})(?:\.(\d+)\.([\w-]+))?$/.exec(name)
+        if (!match || !AttachmentID.safeParse(match[1]).success) return false
+        const target = path.join(dir, name)
+        if (match[3] && match[4]) {
+          const state = observeRuntimeProcessOccurrence({
+            pid: Number(match[3]),
+            occurrenceID: match[2]!,
+            processInstanceID: Buffer.from(match[4], "base64url").toString(),
+          })
+          if (state !== "dead_or_reused") return false
+        } else {
+          // Pre-ownership staging is abandoned only beyond the full publication lifetime.
+          const stat = await fs.lstat(target).catch((error) => {
+            if (!isEnoent(error)) throw error
+          })
+          if (!stat?.isDirectory() || stat.mtimeMs + lifetime > now) return false
+        }
+        await removeCommitted(target)
+        return true
+      }),
+    )
+    const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+    if (failures.length) throw new AggregateError(failures, "Channel attachment reconciliation failed")
+    return entries.length
   }
 
   async function removeExpired(id: string, now: number) {

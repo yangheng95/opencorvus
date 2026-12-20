@@ -39,7 +39,7 @@ export class LocalCLIProvider implements STTProvider {
     }
   }
 
-  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string }): Promise<STTResult> {
+  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<STTResult> {
     if (!this.command?.trim()) throw new Error("local CLI command is empty")
     const start = performance.now()
 
@@ -79,7 +79,7 @@ export class LocalCLIProvider implements STTProvider {
             .replaceAll("{{Language}}", language ?? ""),
         )
       }
-      const result = await runCommand(parts, outputDir, this.timeoutMs).catch((error) => {
+      const result = await runCommand(parts, outputDir, this.timeoutMs, options?.signal).catch((error) => {
         if (error instanceof ProcessDeadlineExceededError) {
           throw new Error(`CLI timed out after ${this.timeoutMs}ms without completing`, { cause: error })
         }
@@ -175,13 +175,14 @@ export function parseCommandTemplate(commandLine: string): string[] {
   return argv
 }
 
-async function runCommand(command: string[], cwd: string, timeoutMs: number): Promise<CommandResult> {
+async function runCommand(command: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<CommandResult> {
   if (command.length === 0) throw new Error("local CLI command is empty")
   const result = await NodeProcess.run({
     command: { executable: command[0]!, args: command.slice(1) },
     cwd,
     ownership: "owned_tree",
     timeoutMs,
+    signal,
     nothrow: true,
   })
   return {

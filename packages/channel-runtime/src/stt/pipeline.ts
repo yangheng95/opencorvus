@@ -38,7 +38,7 @@ export class STTPipeline {
   }
 
   /** Transcribe audio with the configured provider. */
-  async transcribe(audio: AudioSource): Promise<STTResult> {
+  async transcribe(audio: AudioSource, signal?: AbortSignal): Promise<STTResult> {
     if (!this.provider) {
       throw new Error("[STT] Pipeline is not initialized.")
     }
@@ -46,7 +46,8 @@ export class STTPipeline {
     if (audio.size !== undefined) {
       assertSTTAudioSize(audio.size, maxSize)
     }
-    const data = await audio.read(maxSize)
+    signal?.throwIfAborted()
+    const data = await audio.read(maxSize, signal)
     const audioBuffer: AudioBuffer = {
       data,
       mime: audio.mime,
@@ -56,7 +57,8 @@ export class STTPipeline {
     }
     assertSTTAudioSize(audioBuffer.size, maxSize)
 
-    const result = await this.provider.transcribe(audioBuffer, { language: this.config.language })
+    signal?.throwIfAborted()
+    const result = await this.provider.transcribe(audioBuffer, { language: this.config.language, signal })
     console.log(`[STT] "${this.provider.name}" transcribed in ${result.durationMs}ms: "${result.text.slice(0, 80)}"`)
     return result
   }

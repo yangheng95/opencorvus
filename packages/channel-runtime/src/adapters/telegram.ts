@@ -41,7 +41,13 @@ export class TelegramAdapter implements ChannelAdapter {
   private bot: Bot
   private token: string
   private handler?: MessageHandler
+  private polling?: Promise<void>
   private handlersRegistered = false
+  private failure?: (error: unknown) => void
+  onFailure(handler: (error: unknown) => void) {
+    this.failure = handler
+  }
+
   private startPromise?: Promise<void>
 
   constructor(opts: { token: string }) {
@@ -49,7 +55,7 @@ export class TelegramAdapter implements ChannelAdapter {
     this.bot = new Bot(opts.token)
   }
 
-  async start(): Promise<void> {
+  async start(signal?: AbortSignal): Promise<void> {
     if (this.bot.isRunning()) return
     if (this.startPromise) return this.startPromise
 
@@ -120,23 +126,35 @@ export class TelegramAdapter implements ChannelAdapter {
     }
 
     let startup!: Promise<void>
-    startup = new Promise<void>((resolve, reject) => {
+    const readiness = Promise.withResolvers<void>()
+    const abort = () => readiness.reject(signal?.reason)
+    signal?.throwIfAborted()
+    signal?.addEventListener("abort", abort, { once: true })
+    try {
       let ready = false
       const polling = this.bot.start({
         onStart: () => {
           ready = true
-          resolve()
+          readiness.resolve()
         },
       })
-      polling.catch((error) => {
-        if (!ready) reject(error)
-        else console.error("[Telegram] Long polling stopped:", error)
-      })
-    })
+      const failed = (error: unknown) => {
+        if (!ready) readiness.reject(error)
+        else if (this.polling === owned) this.failure?.(error)
+      }
+      const owned = polling.then(() => {
+        if (!this.bot.isRunning()) failed(new Error("Telegram polling ended"))
+      }, failed)
+      this.polling = owned
+    } catch (error) {
+      readiness.reject(error)
+    }
+    startup = readiness.promise
       .then(() => {
         console.log(`[Telegram] Bot started (long polling)`)
       })
       .finally(() => {
+        signal?.removeEventListener("abort", abort)
         if (this.startPromise === startup) this.startPromise = undefined
       })
     this.startPromise = startup
@@ -164,11 +182,13 @@ export class TelegramAdapter implements ChannelAdapter {
       filename,
       size: metadataSize,
       duration,
-      read: async (maxFileSizeBytes) => {
+      read: async (maxFileSizeBytes, signal) => {
         if (metadataSize !== undefined) {
           assertSTTAudioSize(metadataSize, maxFileSizeBytes)
         }
+        signal?.throwIfAborted()
         const file = await this.bot.api.getFile(fileId)
+        signal?.throwIfAborted()
         const rawPath = file.file_path
         if (!rawPath) {
           throw new Error("[Telegram] getFile returned no file_path")
@@ -182,13 +202,16 @@ export class TelegramAdapter implements ChannelAdapter {
           filename,
           size: file.file_size ?? metadataSize,
           duration,
-        }).read(maxFileSizeBytes)
+        }).read(maxFileSizeBytes, signal)
       },
     }
   }
 
   async stop(): Promise<void> {
+    const polling = this.polling
     if (this.bot.isRunning()) await this.bot.stop()
+    await polling
+    if (this.polling === polling) this.polling = undefined
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {

@@ -1,4 +1,4 @@
-import { base, isRecord } from "../../adapters/http"
+import { base, deadline, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class OpenAICompatibleSTTProvider implements STTProvider {
@@ -20,7 +20,7 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
     return !!this.apiKey && !!this.model && !!this.baseURL
   }
 
-  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string }): Promise<STTResult> {
+  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<STTResult> {
     const start = performance.now()
 
     const form = new FormData()
@@ -33,7 +33,7 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
       method: "POST",
       headers: { Authorization: `Bearer ${this.apiKey}` },
       body: form,
-      signal: AbortSignal.timeout(30_000),
+      signal: deadline(30_000, options?.signal),
     })
 
     if (!res.ok) {

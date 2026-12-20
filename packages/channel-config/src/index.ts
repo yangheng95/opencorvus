@@ -33,6 +33,19 @@ export const ChannelId = z.enum([
 export const ChannelSurface = z.enum(["panel", "gateway", ...ChannelId.options])
 
 export type ChannelName = z.infer<typeof ChannelId>
+
+const webhookHost = "0.0.0.0"
+export const webhookDefaults = {
+  feishu: { host: webhookHost, port: 16666, path: "/feishu" },
+  whatsapp: { host: webhookHost, port: 16667, path: "/whatsapp" },
+  googlechat: { host: webhookHost, port: 16668, path: "/googlechat" },
+  msteams: { host: webhookHost, port: 16669, path: "/msteams" },
+  line: { host: webhookHost, port: 16670, path: "/line" },
+  mattermost: { host: webhookHost, port: 16671, path: "/mattermost" },
+  wecom: { host: webhookHost, port: 16672, path: "/wecom" },
+  dingtalk: { host: webhookHost, port: 16673, path: "/dingtalk" },
+} as const satisfies Partial<Record<ChannelName, { host: string; port: number; path: string }>>
+
 export const ChannelFieldPlaceholder = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("example"), value: z.string() }),
   z.object({ kind: z.literal("hint"), key: z.string() }),
@@ -196,7 +209,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.feishu.webhookHost",
         type: "text",
         description: "Optional Feishu or Lark webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.feishu.host },
         env: "FEISHU_WEBHOOK_HOST",
       },
       {
@@ -204,7 +217,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.feishu.webhookPort",
         type: "text",
         description: "Optional Feishu or Lark webhook port",
-        placeholder: { kind: "example", value: "16666" },
+        placeholder: { kind: "example", value: String(webhookDefaults.feishu.port) },
         env: "FEISHU_WEBHOOK_PORT",
       },
       {
@@ -212,7 +225,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.feishu.webhookPath",
         type: "text",
         description: "Optional Feishu or Lark webhook path",
-        placeholder: { kind: "example", value: "/feishu" },
+        placeholder: { kind: "example", value: webhookDefaults.feishu.path },
         env: "FEISHU_WEBHOOK_PATH",
       },
     ],
@@ -269,7 +282,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.whatsapp.webhookHost",
         type: "text",
         description: "Optional WhatsApp webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.whatsapp.host },
         env: "WHATSAPP_WEBHOOK_HOST",
       },
       {
@@ -277,7 +290,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.whatsapp.webhookPort",
         type: "text",
         description: "Optional WhatsApp webhook port",
-        placeholder: { kind: "example", value: "16667" },
+        placeholder: { kind: "example", value: String(webhookDefaults.whatsapp.port) },
         env: "WHATSAPP_WEBHOOK_PORT",
       },
       {
@@ -285,7 +298,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.whatsapp.webhookPath",
         type: "text",
         description: "Optional WhatsApp webhook path",
-        placeholder: { kind: "example", value: "/whatsapp" },
+        placeholder: { kind: "example", value: webhookDefaults.whatsapp.path },
         env: "WHATSAPP_WEBHOOK_PATH",
       },
     ],
@@ -323,7 +336,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.googlechat.webhookHost",
         type: "text",
         description: "Optional Google Chat webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.googlechat.host },
         env: "GOOGLECHAT_WEBHOOK_HOST",
       },
       {
@@ -331,7 +344,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.googlechat.webhookPort",
         type: "text",
         description: "Optional Google Chat webhook port",
-        placeholder: { kind: "example", value: "16668" },
+        placeholder: { kind: "example", value: String(webhookDefaults.googlechat.port) },
         env: "GOOGLECHAT_WEBHOOK_PORT",
       },
       {
@@ -339,7 +352,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.googlechat.webhookPath",
         type: "text",
         description: "Optional Google Chat webhook path",
-        placeholder: { kind: "example", value: "/googlechat" },
+        placeholder: { kind: "example", value: webhookDefaults.googlechat.path },
         env: "GOOGLECHAT_WEBHOOK_PATH",
       },
     ],
@@ -378,7 +391,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.msteams.webhookHost",
         type: "text",
         description: "Optional Microsoft Teams webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.msteams.host },
         env: "MSTEAMS_WEBHOOK_HOST",
       },
       {
@@ -386,7 +399,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.msteams.webhookPort",
         type: "text",
         description: "Optional Microsoft Teams webhook port",
-        placeholder: { kind: "example", value: "16669" },
+        placeholder: { kind: "example", value: String(webhookDefaults.msteams.port) },
         env: "MSTEAMS_WEBHOOK_PORT",
       },
       {
@@ -394,7 +407,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.msteams.webhookPath",
         type: "text",
         description: "Optional Microsoft Teams webhook path",
-        placeholder: { kind: "example", value: "/msteams" },
+        placeholder: { kind: "example", value: webhookDefaults.msteams.path },
         env: "MSTEAMS_WEBHOOK_PATH",
       },
     ],
@@ -433,7 +446,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.line.webhookHost",
         type: "text",
         description: "Optional LINE webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.line.host },
         env: "LINE_WEBHOOK_HOST",
       },
       {
@@ -441,7 +454,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.line.webhookPort",
         type: "text",
         description: "Optional LINE webhook port",
-        placeholder: { kind: "example", value: "16670" },
+        placeholder: { kind: "example", value: String(webhookDefaults.line.port) },
         env: "LINE_WEBHOOK_PORT",
       },
       {
@@ -449,7 +462,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.line.webhookPath",
         type: "text",
         description: "Optional LINE webhook path",
-        placeholder: { kind: "example", value: "/line" },
+        placeholder: { kind: "example", value: webhookDefaults.line.path },
         env: "LINE_WEBHOOK_PATH",
       },
     ],
@@ -534,7 +547,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.mattermost.webhookHost",
         type: "text",
         description: "Optional Mattermost webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.mattermost.host },
         env: "MATTERMOST_WEBHOOK_HOST",
       },
       {
@@ -542,7 +555,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.mattermost.webhookPort",
         type: "text",
         description: "Optional Mattermost webhook port",
-        placeholder: { kind: "example", value: "16671" },
+        placeholder: { kind: "example", value: String(webhookDefaults.mattermost.port) },
         env: "MATTERMOST_WEBHOOK_PORT",
       },
       {
@@ -550,7 +563,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.mattermost.webhookPath",
         type: "text",
         description: "Optional Mattermost webhook path",
-        placeholder: { kind: "example", value: "/mattermost" },
+        placeholder: { kind: "example", value: webhookDefaults.mattermost.path },
         env: "MATTERMOST_WEBHOOK_PATH",
       },
     ],
@@ -646,7 +659,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.wecom.webhookHost",
         type: "text",
         description: "Optional WeCom webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.wecom.host },
         env: "WECOM_WEBHOOK_HOST",
       },
       {
@@ -654,7 +667,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.wecom.webhookPort",
         type: "text",
         description: "Optional WeCom webhook port",
-        placeholder: { kind: "example", value: "16672" },
+        placeholder: { kind: "example", value: String(webhookDefaults.wecom.port) },
         env: "WECOM_WEBHOOK_PORT",
       },
       {
@@ -662,7 +675,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.wecom.webhookPath",
         type: "text",
         description: "Optional WeCom webhook path",
-        placeholder: { kind: "example", value: "/wecom" },
+        placeholder: { kind: "example", value: webhookDefaults.wecom.path },
         env: "WECOM_WEBHOOK_PATH",
       },
     ],
@@ -727,7 +740,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.dingtalk.webhookHost",
         type: "text",
         description: "Optional DingTalk webhook host",
-        placeholder: { kind: "example", value: "0.0.0.0" },
+        placeholder: { kind: "example", value: webhookDefaults.dingtalk.host },
         env: "DINGTALK_WEBHOOK_HOST",
       },
       {
@@ -735,7 +748,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.dingtalk.webhookPort",
         type: "text",
         description: "Optional DingTalk webhook port",
-        placeholder: { kind: "example", value: "16673" },
+        placeholder: { kind: "example", value: String(webhookDefaults.dingtalk.port) },
         env: "DINGTALK_WEBHOOK_PORT",
       },
       {
@@ -743,7 +756,7 @@ export const ChannelCatalog = [
         labelKey: "channel.field.dingtalk.webhookPath",
         type: "text",
         description: "Optional DingTalk webhook path",
-        placeholder: { kind: "example", value: "/dingtalk" },
+        placeholder: { kind: "example", value: webhookDefaults.dingtalk.path },
         env: "DINGTALK_WEBHOOK_PATH",
       },
     ],

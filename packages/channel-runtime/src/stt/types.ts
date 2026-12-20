@@ -3,7 +3,7 @@ export interface AudioSource {
   filename?: string
   size?: number
   duration?: number // seconds, filled when platform provides it
-  read(maxFileSizeBytes: number): Promise<Buffer>
+  read(maxFileSizeBytes: number, signal?: AbortSignal): Promise<Buffer>
 }
 
 export interface AudioBuffer {
@@ -24,7 +24,7 @@ export interface STTResult {
 export interface STTProvider {
   readonly name: string
   isAvailable(): Promise<boolean>
-  transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string }): Promise<STTResult>
+  transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<STTResult>
 }
 
 export interface STTConfig {

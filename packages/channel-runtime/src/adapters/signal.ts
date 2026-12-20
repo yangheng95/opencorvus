@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { abortableSleep, base } from "./http"
+import { abortableSleep, base, deadline, isRecord } from "./http"
 
 type Envelope = {
   envelope?: {
@@ -39,6 +39,12 @@ export class SignalAdapter implements ChannelAdapter {
   private account: string
   private running = false
   private abortController?: AbortController
+  private lifetime?: AbortSignal
+  private failure?: (error: unknown) => void
+  onFailure(handler: (error: unknown) => void) {
+    this.failure = handler
+  }
+
   private startPromise?: Promise<void>
   private loop?: Promise<void>
 
@@ -51,20 +57,27 @@ export class SignalAdapter implements ChannelAdapter {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
+  async start(parent?: AbortSignal): Promise<void> {
     if (this.running) return
     if (this.startPromise) return this.startPromise
     const controller = new AbortController()
     this.abortController = controller
+    const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
+    this.lifetime = signal
     let startup!: Promise<void>
     startup = (async () => {
       try {
-        const initial = await this.receive(controller.signal)
-        if (controller.signal.aborted || this.abortController !== controller) return
+        const initial = await this.receive(signal)
+        if (signal.aborted || this.abortController !== controller) return
         this.running = true
-        await this.dispatch(initial, controller.signal)
-        if (!this.running || controller.signal.aborted || this.abortController !== controller) return
-        this.loop = this.pull(controller.signal)
+        await this.dispatch(initial, signal)
+        if (!this.running || signal.aborted || this.abortController !== controller) return
+        this.loop = this.pull(signal).catch((error) => {
+          if (!signal.aborted) {
+            this.running = false
+            this.failure?.(error)
+          }
+        })
         console.log("[Signal] Receive loop started")
       } catch (err) {
         if (this.abortController === controller) this.abortController = undefined
@@ -102,7 +115,9 @@ export class SignalAdapter implements ChannelAdapter {
       recipients: [channel],
       message: text,
     })
-    return String(data.timestamp ?? Date.now())
+    const id = data.timestamp
+    if (!id) throw new Error("signal missing thread identity")
+    return String(id)
   }
 
   async uploadImage(
@@ -130,7 +145,7 @@ export class SignalAdapter implements ChannelAdapter {
         number: this.account,
         ...payload,
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: deadline(30_000, this.lifetime),
     })
     if (!res.ok) throw new Error(`Signal send failed: ${res.status} ${await res.text()}`)
     return (await res.json().catch(() => ({}))) as SendResponse
@@ -155,12 +170,23 @@ export class SignalAdapter implements ChannelAdapter {
       signal,
     })
     if (!res.ok) throw new Error(`Signal receive failed: ${res.status} ${await res.text()}`)
-    const parsed: unknown = await res.json().catch(() => [])
-    return Array.isArray(parsed) ? (parsed as Envelope[]) : []
+    const parsed: unknown = await res.json()
+    if (
+      !Array.isArray(parsed) ||
+      parsed.some((item) => {
+        if (!isRecord(item)) return true
+        const envelope = "envelope" in item ? item.envelope : item
+        return !isRecord(envelope) || !Object.keys(envelope).length
+      })
+    ) {
+      throw new Error("Signal receive failed: expected an array of envelopes")
+    }
+    return parsed
   }
 
   private async dispatch(data: Envelope[], stopSignal?: AbortSignal) {
     if (!this.handler || data.length === 0) return
+    const deliveries: Promise<void>[] = []
     for (const item of data) {
       if (!this.running || stopSignal?.aborted) break
       if (!item || typeof item !== "object") continue
@@ -171,18 +197,19 @@ export class SignalAdapter implements ChannelAdapter {
       const occurrence = envelope.dataMessage?.timestamp ?? envelope.timestamp
       if (occurrence === undefined || occurrence === null) continue
       const thread = String(envelope.dataMessage?.quote?.id ?? occurrence)
-      try {
-        await this.handler({
+      deliveries.push(
+        this.handler({
           id: `${source}:${occurrence}`,
           platform: this.platform,
           channel: source,
           thread,
           user: source,
           text,
-        })
-      } catch (err) {
-        console.error("[Signal] handler error:", err)
-      }
+        }),
+      )
+    }
+    for (const result of await Promise.allSettled(deliveries)) {
+      if (result.status === "rejected" && !stopSignal?.aborted) console.error("[Signal] handler error:", result.reason)
     }
   }
 }

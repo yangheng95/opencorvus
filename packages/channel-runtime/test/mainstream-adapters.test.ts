@@ -28,7 +28,7 @@ type ServeOpts = {
 type Server = {
   hostname: string
   port: number
-  stop: (force?: boolean) => void
+  stop(force?: boolean): Promise<void>
 }
 
 function stub() {
@@ -39,7 +39,7 @@ function stub() {
       return {
         hostname: "127.0.0.1",
         port: 19999,
-        stop() {},
+        async stop() {},
       } as Server
     },
     route() {
@@ -759,7 +759,7 @@ describe("mainstream adapters", () => {
     expect(wrongChannel.status).toBe(401)
     expect(seen).toHaveLength(0)
     await expect(adapter.sendMessage("conv-1", "m-1", "done")).rejects.toThrow(
-      "MS Teams channel not initialized: conv-1",
+      "msteams conv-1 reply pending serviceUrl missing",
     )
 
     const unendorsed = msTeamsAuthFixture("bot-app")
@@ -1360,7 +1360,7 @@ describe("mainstream adapters", () => {
         signature: "bad",
       }),
     )
-    await expect(adapter.sendMessage("cid_1", "", "done")).rejects.toThrow("DingTalk conversation not initialized")
+    await expect(adapter.sendMessage("cid_1", "", "done")).rejects.toThrow("dingtalk cid_1 reply pending sessionWebhook missing")
     const wrongReceiveId = await s.route()(
       encryptedCallbackJson("http://127.0.0.1:19999/dingtalk", body, {
         receiveId: "other-app",

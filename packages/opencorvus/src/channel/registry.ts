@@ -4,7 +4,7 @@ import { ChannelSupervisor } from "./supervisor"
 import { ChannelCatalog, ChannelFieldPlaceholder, ChannelFieldType, channelState } from "./catalog"
 
 export namespace ChannelRegistry {
-  export const Field = z.object({
+  const Field = z.object({
     key: z.string(),
     labelKey: z.string(),
     type: ChannelFieldType,

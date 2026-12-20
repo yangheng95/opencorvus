@@ -10,7 +10,7 @@ type ServeOpts = {
 type Server = {
   hostname: string
   port: number
-  stop: (force?: boolean) => void
+  stop(force?: boolean): Promise<void>
 }
 
 let oldFetch: typeof globalThis.fetch
@@ -53,7 +53,7 @@ describe("feishu adapter", () => {
       return {
         hostname: "127.0.0.1",
         port: 16666,
-        stop() {},
+        async stop() {},
       } as Server
     }
 
@@ -99,7 +99,7 @@ describe("feishu adapter", () => {
       return {
         hostname: "127.0.0.1",
         port: 16666,
-        stop() {},
+        async stop() {},
       } as Server
     }
 
@@ -168,7 +168,7 @@ describe("feishu adapter", () => {
     const adapter = new FeishuAdapter({
       appId: "cli_a",
       appSecret: "sec_a",
-      serve: () => ({ hostname: "127.0.0.1", port: 16666, stop() {} }) as Server,
+      serve: () => ({ hostname: "127.0.0.1", port: 16666, async stop() {} }) as Server,
     })
 
     await expect(adapter.sendMessage("oc_9", "om_root", "done")).rejects.toThrow("Feishu reply failed: 404 not found")

@@ -1,5 +1,5 @@
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { abortableSleep, base } from "./http"
+import { abortableSleep, base, deadline } from "./http"
 
 type SyncResponse = {
   next_batch?: string
@@ -30,6 +30,7 @@ type UploadResponse = {
 
 export class MatrixAdapter implements ChannelAdapter {
   readonly platform = "matrix"
+  readonly durableIngress = true
   private handler?: MessageHandler
   private homeserver: string
   private token: string
@@ -37,6 +38,12 @@ export class MatrixAdapter implements ChannelAdapter {
   private userId?: string
   private running = false
   private abortController?: AbortController
+  private lifetime?: AbortSignal
+  private failure?: (error: unknown) => void
+  onFailure(handler: (error: unknown) => void) {
+    this.failure = handler
+  }
+
   private startPromise?: Promise<void>
   private loop?: Promise<void>
 
@@ -50,19 +57,26 @@ export class MatrixAdapter implements ChannelAdapter {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
+  async start(parent?: AbortSignal): Promise<void> {
     if (this.running) return
     if (this.startPromise) return this.startPromise
     const controller = new AbortController()
     this.abortController = controller
+    const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
+    this.lifetime = signal
     let startup!: Promise<void>
     startup = (async () => {
       try {
-        const userId = await this.whoami(controller.signal)
-        if (controller.signal.aborted || this.abortController !== controller) return
+        const userId = await this.whoami(signal)
+        if (signal.aborted || this.abortController !== controller) return
         this.userId = userId
         this.running = true
-        this.loop = this.syncLoop(controller.signal)
+        this.loop = this.syncLoop(signal).catch((error) => {
+          if (!signal.aborted) {
+            this.running = false
+            this.failure?.(error)
+          }
+        })
         console.log("[Matrix] Sync loop started")
       } catch (err) {
         if (this.abortController === controller) this.abortController = undefined
@@ -106,7 +120,9 @@ export class MatrixAdapter implements ChannelAdapter {
       msgtype: "m.text",
       body: text,
     })
-    return data.event_id ?? `${Date.now()}`
+    const id = data.event_id
+    if (!id) throw new Error("matrix missing thread identity")
+    return String(id)
   }
 
   async uploadImage(
@@ -125,7 +141,7 @@ export class MatrixAdapter implements ChannelAdapter {
           "Content-Type": "application/octet-stream",
         },
         body: Uint8Array.from(imageBuffer),
-        signal: AbortSignal.timeout(30_000),
+        signal: deadline(30_000, this.lifetime),
       },
     )
     if (!uploaded.ok) throw new Error(`Matrix upload failed: ${uploaded.status} ${await uploaded.text()}`)
@@ -160,7 +176,7 @@ export class MatrixAdapter implements ChannelAdapter {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(30_000),
+        signal: deadline(30_000, this.lifetime),
       },
     )
     if (!res.ok) throw new Error(`Matrix send failed: ${res.status} ${await res.text()}`)
@@ -195,8 +211,11 @@ export class MatrixAdapter implements ChannelAdapter {
         await abortableSleep(1000, stopSignal)
         continue
       }
-      this.since = data.next_batch ?? this.since
-      if (!this.handler) continue
+      if (!this.handler) {
+        await abortableSleep(1000, stopSignal)
+        continue
+      }
+      const admissions: Promise<void>[] = []
 
       for (const [channel, room] of Object.entries(data.rooms?.join ?? {})) {
         if (!this.running || stopSignal.aborted) break
@@ -217,20 +236,25 @@ export class MatrixAdapter implements ChannelAdapter {
               }
             | undefined
           const thread = relates?.["m.in_reply_to"]?.event_id ?? event.event_id
-          try {
-            await this.handler({
+          admissions.push(
+            this.handler({
               id: event.event_id,
               platform: this.platform,
               channel,
               thread,
               user: event.sender,
               text,
-            })
-          } catch (err) {
-            console.error("[Matrix] handler error:", err)
-          }
+            }),
+          )
         }
       }
+      const results = await Promise.allSettled(admissions)
+      if (!this.running || stopSignal.aborted) break
+      if (results.some((item) => item.status === "rejected")) {
+        await abortableSleep(1000, stopSignal)
+        continue
+      }
+      this.since = data.next_batch ?? this.since
     }
   }
 

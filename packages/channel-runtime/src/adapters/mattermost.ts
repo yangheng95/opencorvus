@@ -1,6 +1,8 @@
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, base, isRecord, path, type Serve, type Server } from "./http"
+import { base, isRecord, path, type Serve } from "./http"
 
 type HookBody = {
   token?: string
@@ -30,8 +32,8 @@ export class MattermostAdapter implements ChannelAdapter {
   private host: string
   private port: number
   private hook: string
-  private serve: Serve
-  private server?: Server
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
 
   constructor(opts: {
     url: string
@@ -46,30 +48,30 @@ export class MattermostAdapter implements ChannelAdapter {
     this.token = opts.token
     this.webhookToken = opts.webhookToken
     if (!this.webhookToken.trim()) throw new Error("Mattermost webhook token is required")
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16671
-    this.hook = path(opts.path, "/mattermost")
-    this.serve = adapt(opts.serve)
+    this.host = opts.host ?? webhookDefaults.mattermost.host
+    this.port = opts.port ?? webhookDefaults.mattermost.port
+    this.hook = path(opts.path, webhookDefaults.mattermost.path)
+    this.listener = new ListenerOwner(opts.serve)
   }
 
   onMessage(handler: MessageHandler): void {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[Mattermost] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.hook}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[Mattermost] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -85,7 +87,9 @@ export class MattermostAdapter implements ChannelAdapter {
       channel_id: channel,
       message: text,
     })
-    return data.id ?? `${Date.now()}`
+    const id = data.id
+    if (!id) throw new Error("mattermost missing thread identity")
+    return String(id)
   }
 
   async uploadImage(
@@ -104,7 +108,7 @@ export class MattermostAdapter implements ChannelAdapter {
         Authorization: `Bearer ${this.token}`,
       },
       body: form,
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!uploaded.ok) throw new Error(`Mattermost upload failed: ${uploaded.status} ${await uploaded.text()}`)
 
@@ -128,7 +132,7 @@ export class MattermostAdapter implements ChannelAdapter {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`Mattermost send failed: ${res.status} ${await res.text()}`)
     return (await res.json()) as PostResponse
@@ -147,7 +151,6 @@ export class MattermostAdapter implements ChannelAdapter {
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const body = parsed as HookBody
     if (!this.valid(body.token)) return Response.json({ error: "invalid token" }, { status: 401 })
-    if (!this.handler) return Response.json({ ok: true })
 
     const channel = body.channel_id
     const user = body.user_id
@@ -155,16 +158,15 @@ export class MattermostAdapter implements ChannelAdapter {
     const text = (body.text ?? "").trim()
     if (!channel || !user || !body.post_id || !thread || !text) return Response.json({ ok: true })
 
-    await this.handler({
+    const failure = await this.listener.admit(this.handler, {
       id: body.post_id,
       platform: this.platform,
       channel,
       thread,
       user,
       text,
-    }).catch((err) => {
-      console.error("[Mattermost] handler error:", err)
     })
+    if (failure) return failure
 
     return Response.json({ ok: true })
   }

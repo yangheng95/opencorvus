@@ -358,7 +358,7 @@ describe("round 23 channel-runtime hardening", () => {
           onMessage: () => {},
         }
 
-        const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+        const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
           adapters: ChannelAdapter[]
           client: {
             session: {

@@ -32,7 +32,7 @@ const profiles = {
   passthrough: {},
 } satisfies Record<string, Pick<Config, "security_preset" | "permission_mode" | "permission_rules">>
 
-export type PermissionProfile = keyof typeof profiles
+type PermissionProfile = keyof typeof profiles
 
 export function pickPermissionProfile(input: string | undefined): PermissionProfile {
   const raw = input?.trim().toLowerCase()

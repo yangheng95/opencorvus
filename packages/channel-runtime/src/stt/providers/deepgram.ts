@@ -1,4 +1,4 @@
-import { base, isRecord } from "../../adapters/http"
+import { base, deadline, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class DeepgramProvider implements STTProvider {
@@ -17,7 +17,7 @@ export class DeepgramProvider implements STTProvider {
     return !!this.apiKey && !!this.model && !!this.baseURL
   }
 
-  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string }): Promise<STTResult> {
+  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<STTResult> {
     const start = performance.now()
 
     const params = new URLSearchParams({ model: this.model })
@@ -30,7 +30,7 @@ export class DeepgramProvider implements STTProvider {
         "Content-Type": audio.mime,
       },
       body: new Uint8Array(audio.data),
-      signal: AbortSignal.timeout(30_000),
+      signal: deadline(30_000, options?.signal),
     })
 
     if (!res.ok) {

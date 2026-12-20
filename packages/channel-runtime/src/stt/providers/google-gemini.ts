@@ -1,4 +1,5 @@
-import { base, isRecord } from "../../adapters/http"
+import { modelStream } from "../../model-stream"
+import { base, deadline, isRecord } from "../../adapters/http"
 import type { AudioBuffer, STTProvider, STTResult } from "../types"
 
 export class GoogleGeminiProvider implements STTProvider {
@@ -17,13 +18,17 @@ export class GoogleGeminiProvider implements STTProvider {
     return !!this.apiKey && !!this.model && !!this.baseURL
   }
 
-  async transcribe(audio: AudioBuffer, options?: { language?: string; prompt?: string }): Promise<STTResult> {
+  async transcribe(
+    audio: AudioBuffer,
+    options?: { language?: string; prompt?: string; signal?: AbortSignal },
+  ): Promise<STTResult> {
     const start = performance.now()
 
     const base64Data = audio.data.toString("base64")
     const langHint = options?.language ? ` The audio is in ${options.language}.` : ""
 
-    const res = await fetch(`${this.baseURL}/models/${this.model}:generateContent`, {
+    const signal = deadline(30_000, options?.signal)
+    const res = await fetch(`${this.baseURL}/models/${this.model}:streamGenerateContent?alt=sse`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -46,7 +51,7 @@ export class GoogleGeminiProvider implements STTProvider {
           },
         ],
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal,
     })
 
     if (!res.ok) {
@@ -54,15 +59,24 @@ export class GoogleGeminiProvider implements STTProvider {
       throw new Error(`Gemini API ${res.status}: ${body.slice(0, 200)}`)
     }
 
-    const parsed: unknown = await res.json()
-    const candidates = isRecord(parsed) && Array.isArray(parsed.candidates) ? parsed.candidates : []
-    const first = isRecord(candidates[0]) ? candidates[0] : undefined
-    const content = isRecord(first?.content) ? first.content : undefined
-    const parts = Array.isArray(content?.parts) ? content.parts : []
-    const firstPart = isRecord(parts[0]) ? parts[0] : undefined
-    const text = typeof firstPart?.text === "string" ? firstPart.text.trim() : ""
+    let text = ""
+    for await (const chunk of modelStream(res, signal, "Gemini API")) {
+      const candidate = Array.isArray(chunk.candidates) ? chunk.candidates[0] : undefined
+      if (!candidate && isRecord(chunk.usageMetadata) && !chunk.promptFeedback) continue
+      if (!isRecord(candidate)) throw new Error("Gemini API missing candidate")
+      if (candidate.finishReason && candidate.finishReason !== "STOP")
+        throw new Error("Gemini API incomplete transcription")
+      if (!candidate.content && candidate.finishReason === "STOP") continue
+      if (!isRecord(candidate.content) || !Array.isArray(candidate.content.parts))
+        throw new Error("Gemini API invalid parts")
+      for (const part of candidate.content.parts) {
+        if (!isRecord(part) || typeof part.text !== "string") throw new Error("Gemini API invalid text part")
+        if (!part.thought) text += part.text
+      }
+    }
+    if (!text.trim()) throw new Error("Gemini API empty stream")
     return {
-      text,
+      text: text.trim(),
       provider: this.name,
       durationMs: Math.round(performance.now() - start),
     }

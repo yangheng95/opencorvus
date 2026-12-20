@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 // indirection (`createOpencode = (...a) => _impl(...a)`) and the
 // test swaps `_impl` to the desired behaviour.
 let createCount = 0
+let spawnGate: { entered: () => void; release: Promise<void> } | undefined
 let throwOnNext = false
 let spawnedClient: ReturnType<typeof stubClient>
 let clientInputs: unknown[] = []
@@ -17,7 +18,10 @@ let serverCloseCount = 0
 const recordingMock = {
   createOpencode: async () => {
     createCount++
-    await new Promise((r) => setTimeout(r, 5))
+    if (spawnGate) {
+      spawnGate.entered()
+      await spawnGate.release
+    } else await new Promise((r) => setTimeout(r, 5))
     if (throwOnNext) {
       throwOnNext = false
       throw new Error("port collision simulation")
@@ -95,6 +99,28 @@ describe("ChannelRuntime.start idempotency (audit W2-V14)", () => {
     channelInputs = []
     observeChannelInput = undefined
     serverCloseCount = 0
+  })
+
+  test("stop joins a delayed local server spawn and closes exactly that generation", async () => {
+    const runtime = new ChannelRuntime({ directory: "D:/repo/runtime" })
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    spawnGate = { entered: entered.resolve, release: release.promise }
+    try {
+      const starting = runtime.start().catch(error => error)
+      await entered.promise
+      const stopped = Promise.all([runtime.stop(), runtime.stop()])
+      release.resolve()
+      expect(await starting).toMatchObject({message:"Channel runtime stopped"})
+      await stopped
+      expect({ createCount, serverCloseCount }).toEqual({ createCount: 1, serverCloseCount: 1 })
+    } finally {
+      release.resolve()
+      spawnGate = undefined
+    }
+    await runtime.start()
+    await runtime.stop()
+    expect({ createCount, serverCloseCount }).toEqual({ createCount: 2, serverCloseCount: 2 })
   })
 
   test("two concurrent start() calls share one OpenCorvus spawn", async () => {
@@ -442,7 +468,7 @@ describe("ChannelRuntime.stop resource ownership", () => {
       server?: { close(): void }
       stop(): Promise<void>
     }
-    runtime.adapters = [failedAdapter, releasedAdapter]
+    runtime.adapters.push(failedAdapter, releasedAdapter)
     runtime.server = {
       close() {
         serverCloseAttempts += 1

@@ -1,12 +1,13 @@
-import { base, isRecord } from "./adapters/http"
+import { modelStream } from "./model-stream"
+import { base, deadline, isRecord } from "./adapters/http"
 
-export interface VisionAnalysis {
+interface VisionAnalysis {
   description: string
   model: string
   tokens: { prompt: number; completion: number }
 }
 
-export interface VisionPipelineOptions {
+interface VisionPipelineOptions {
   apiKey: string
   baseURL?: string
   model?: string
@@ -23,7 +24,7 @@ export class VisionPipeline {
     this.model = (opts.model ?? "").trim()
   }
 
-  async analyze(imageBase64: string, prompt?: string): Promise<VisionAnalysis> {
+  async analyze(imageBase64: string, prompt?: string, abort?: AbortSignal): Promise<VisionAnalysis> {
     if (!this.baseURL) throw new Error("Vision API baseURL is required")
     if (!this.model) throw new Error("Vision model is required")
     // Guard: skip if base64 payload is too large for the vision API
@@ -52,11 +53,14 @@ export class VisionPipeline {
           ],
         },
       ],
+      stream: true,
+      stream_options: { include_usage: true },
       max_tokens: 512,
     }
 
     try {
       const url = `${this.baseURL}/chat/completions`
+      const signal = deadline(60_000, abort)
       const fetchOpts: RequestInit = {
         method: "POST",
         headers: {
@@ -64,7 +68,7 @@ export class VisionPipeline {
           Authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
+        signal,
       }
 
       const res = await fetch(url, fetchOpts)
@@ -77,21 +81,22 @@ export class VisionPipeline {
         throw new Error(`Vision API ${res.status}: ${text.slice(0, 200)}`)
       }
 
-      const parsed: unknown = await res.json()
-      if (!isRecord(parsed)) throw new Error("Vision API returned non-object JSON response")
-      const choices = Array.isArray(parsed.choices) ? parsed.choices : []
-      const firstChoice = isRecord(choices[0]) ? choices[0] : undefined
-      const message = isRecord(firstChoice?.message) ? firstChoice.message : undefined
-      const usage = isRecord(parsed.usage) ? parsed.usage : undefined
-
-      return {
-        description: typeof message?.content === "string" ? message.content : "(no description)",
-        model: typeof parsed.model === "string" && parsed.model ? parsed.model : this.model,
-        tokens: {
-          prompt: typeof usage?.prompt_tokens === "number" ? usage.prompt_tokens : 0,
-          completion: typeof usage?.completion_tokens === "number" ? usage.completion_tokens : 0,
-        },
+      const result: VisionAnalysis = { description: "", model: this.model, tokens: { prompt: 0, completion: 0 } }
+      for await (const chunk of modelStream(res, signal, "Vision API", true)) {
+        if (typeof chunk.model === "string" && chunk.model) result.model = chunk.model
+        if (isRecord(chunk.usage)) {
+          if (typeof chunk.usage.prompt_tokens === "number") result.tokens.prompt = chunk.usage.prompt_tokens
+          if (typeof chunk.usage.completion_tokens === "number")
+            result.tokens.completion = chunk.usage.completion_tokens
+        }
+        const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined
+        if (!choice && isRecord(chunk.usage)) continue
+        if (!isRecord(choice) || !isRecord(choice.delta)) throw new Error("Vision API invalid stream delta")
+        if (choice.finish_reason === "error") throw new Error("Vision API stream error")
+        if (typeof choice.delta.content === "string") result.description += choice.delta.content
       }
+      if (!result.description.trim()) throw new Error("Vision API empty stream")
+      return result
     } catch (err) {
       // Re-throw with more context for diagnosis
       if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {

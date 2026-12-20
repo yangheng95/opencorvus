@@ -113,9 +113,9 @@ describe("channel runtime channel protocol", () => {
         request_id: "telegram-event-send gui", source: "telegram", allow_create: true,
       })
       expect(sent).toEqual(["chat-1:101:Capture ready", "spaces/AAA:spaces/AAA/threads/t-1:Capture ready"])
-      expect(uploaded).toEqual([{ channel: "chat-1", thread: "101", buffer: png, filename: item.filename, title: "Capture ready" }])
+      expect(uploaded).toEqual([{ channel: "chat-1", thread: "101", buffer: png, filename: item.filename, title: undefined }])
       expect(urls).toEqual([{
-        channel: "spaces/AAA", thread: "spaces/AAA/threads/t-1", url: signed, filename: item.filename, title: "Capture ready",
+        channel: "spaces/AAA", thread: "spaces/AAA/threads/t-1", url: signed, filename: item.filename, title: undefined,
       }])
       expect(publications).toEqual([{ mime: item.mime, filename: item.filename, data: png.toString("base64") }])
       const reads = ["POST /channel/message", "GET /session/ses_control/message/msg_control_final", "GET " + item.url]

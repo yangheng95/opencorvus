@@ -1,3 +1,4 @@
+import { SharedSession } from "../src/shared-session"
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
@@ -102,7 +103,7 @@ describe("channel runtime session isolation", () => {
       const promptCalls: Array<{ sessionID: string; text: string }> = []
       const a = adapter(sent)
 
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+      const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
         adapters: ChannelAdapter[]
         client: {
           session: {
@@ -159,7 +160,7 @@ describe("channel runtime session isolation", () => {
       const promptCalls: Array<{ sessionID: string; text: string }> = []
       const a = adapter(sent)
 
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+      const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
         adapters: ChannelAdapter[]
         client: {
           session: {
@@ -213,7 +214,7 @@ describe("channel runtime session isolation", () => {
       const promptCalls: Array<{ sessionID: string; text: string }> = []
       const a = adapter(sent)
 
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+      const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
         adapters: ChannelAdapter[]
         client: {
           session: {
@@ -264,7 +265,7 @@ describe("channel runtime session isolation", () => {
       const promptCalls: Array<{ sessionID: string; text: string }> = []
       const a = adapter()
 
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+      const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
         adapters: ChannelAdapter[]
         client: {
           session: {
@@ -300,7 +301,7 @@ describe("channel runtime session isolation", () => {
       await core.handleMessage(incoming("T1", "first shared"))
       expect(JSON.parse(await readFile(sharedFile, "utf8")).session_id).toBe("shared_persisted")
 
-      const secondCore = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+      const secondCore = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
         adapters: ChannelAdapter[]
         client: {
           session: {
@@ -333,7 +334,7 @@ describe("channel runtime session isolation", () => {
       const createCalls: string[] = []
       const promptCalls: string[] = []
       const makeCore = () => {
-        const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+        const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
           adapters: ChannelAdapter[]
           client: {
             session: {
@@ -383,9 +384,7 @@ describe("channel runtime session isolation", () => {
     try {
       const sharedFile = path.join(dir, "shared-session.json")
       await writeFile(sharedFile, '{"session_id":"seed","updated_at":0}\n')
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
-        writeSharedSessionFile(file: string, sessionId: string): Promise<void>
-      }
+      const core = new SharedSession({directory: dir, sharedFile}, new AbortController().signal)
       let writing = true
       let invalidReads = 0
       let reads = 0
@@ -403,7 +402,7 @@ describe("channel runtime session isolation", () => {
       })()
 
       await Promise.all(
-        Array.from({ length: 100 }, (_, index) => core.writeSharedSessionFile(sharedFile, `shared_atomic_${index}`)),
+        Array.from({ length: 100 }, (_, index) => core.publish(`shared_atomic_${index}`)),
       )
       writing = false
       await reader
@@ -422,11 +421,9 @@ describe("channel runtime session isolation", () => {
       const sharedFile = path.join(dir, "shared-session.json")
       await mkdir(sharedFile)
       await writeFile(path.join(sharedFile, "owner"), "canonical")
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
-        writeSharedSessionFile(file: string, sessionId: string): Promise<void>
-      }
+      const core = new SharedSession({directory: dir, sharedFile}, new AbortController().signal)
 
-      await expect(core.writeSharedSessionFile(sharedFile, "unpublished")).rejects.toThrow()
+      await expect(core.publish("unpublished")).rejects.toThrow()
 
       expect(await readFile(path.join(sharedFile, "owner"), "utf8")).toBe("canonical")
       expect((await readdir(dir)).filter((name) => name.endsWith(".tmp"))).toEqual([])
@@ -444,10 +441,9 @@ describe("channel runtime session isolation", () => {
       const promptCalls: Array<{ sessionID: string; text: string }> = []
       const a = adapter(sent)
 
-      const core = new ChannelRuntime({ sharedMode: true, sharedFile }) as unknown as {
+      const core = new ChannelRuntime({ directory: dir, sharedMode: true, sharedFile }) as unknown as {
         adapters: ChannelAdapter[]
-        sharedSessionId?: string
-        writeSharedSessionFile(file: string, sessionId: string): Promise<void>
+        sharedSession(): SharedSession
         client: {
           session: {
             create(input: { title: string }): Promise<{ error?: unknown; data: { id: string } }>
@@ -462,7 +458,7 @@ describe("channel runtime session isolation", () => {
       }
 
       core.adapters = [a]
-      core.writeSharedSessionFile = async () => {
+      core.sharedSession().publish = async () => {
         throw new Error("write denied")
       }
       core.client = {
@@ -485,7 +481,6 @@ describe("channel runtime session isolation", () => {
 
       expect(createCalls).toHaveLength(1)
       expect(promptCalls).toEqual([])
-      expect(core.sharedSessionId).toBeUndefined()
       expect(sent).toEqual(["Failed to initialize shared session."])
       await expect(Bun.file(sharedFile).exists()).resolves.toBe(false)
     } finally {

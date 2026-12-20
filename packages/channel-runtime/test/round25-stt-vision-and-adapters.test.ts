@@ -244,12 +244,12 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
       const seenUrls: string[] = []
       let replyBody: unknown = {
         model: "vision-1",
-        choices: [{ message: { content: "desktop ok" } }],
+        choices: [{ delta: { content: "desktop ok" } }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },
       }
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         seenUrls.push(String(input))
-        return Response.json(replyBody)
+        return new Response("data: " + JSON.stringify(replyBody) + "\n\ndata: [DONE]\n\n")
       }) as unknown as typeof fetch
 
       const pipeline = new VisionPipeline({ apiKey: "k", baseURL: "https://vision.example.test///", model: "vision-1" })
@@ -289,7 +289,7 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
       let payload: unknown = {}
       globalThis.fetch = (async (input: RequestInfo | URL) => {
         seenUrls.push(String(input))
-        return Response.json(payload)
+        return String(input).includes(":streamGenerateContent") ? new Response("data: " + JSON.stringify(payload) + "\n\ndata: [DONE]\n\n") : Response.json(payload)
       }) as unknown as typeof fetch
 
       const sample = { data: Buffer.from("pcm"), mime: "audio/ogg", size: 3 }
@@ -308,7 +308,7 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
       payload = { candidates: [{ content: { parts: [{ text: "  spoken text  " }] } }] }
       const gmResult = await gemini.transcribe(sample)
       expect(seenUrls[1]).toBe(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
       )
       expect(gmResult.text).toBe("spoken text")
 

@@ -13,9 +13,7 @@ const log = Log.create({ service: "channel.supervisor" })
 
 type RuntimeStatus = "disabled" | "unavailable" | "starting" | "running" | "stopped" | "error"
 
-type InProcessRuntime = Awaited<ReturnType<ChannelRuntime["start"]>> & {
-  stop(): Promise<void>
-}
+type InProcessRuntime = Pick<ChannelRuntime, "health" | "stop">
 type RuntimePlan = ReturnType<typeof desired>
 
 type State = {
@@ -25,7 +23,6 @@ type State = {
   status: RuntimeStatus
   detail: string
   plan?: RuntimePlan
-  channels: string[]
   logs: string[]
 }
 
@@ -45,7 +42,6 @@ export namespace ChannelSupervisor {
       lifecycleTail: Promise.resolve(),
       status: "disabled",
       detail: "No managed channel runtime active.",
-      channels: [],
       logs: [],
     }),
     async (current) => {
@@ -58,7 +54,12 @@ export namespace ChannelSupervisor {
     const current = await state()
     return withLifecycleOwner(current, async () => {
       const next = desired(config)
-      if (current.plan?.signature === next.signature && current.runtime && current.status === "running") {
+      if (
+        current.plan?.signature === next.signature &&
+        current.runtime &&
+        current.status === "running" &&
+        !current.runtime.health.terminal
+      ) {
         return snapshot(current)
       }
       await syncRuntime(current, next)
@@ -101,23 +102,17 @@ export namespace ChannelSupervisor {
 
   export async function channelStatus(id: string) {
     const current = await state()
-    const failure = current.runtime?.failedChannels.find((item) => item.channel === id)
+    const view = snapshot(current)
+    const failure = current.runtime?.health.failedChannels.find((item) => item.channel === id)
     if (failure) return { runtime_status: "error", runtime_detail: failureDetail(failure.detail, current.plan?.env) }
-    const pending = (current.status === "error" || current.status === "starting") && current.plan?.channels.includes(id)
-    if (!current.channels.includes(id) && !pending) {
-      return {
-        runtime_status: current.status === "unavailable" ? "unavailable" : "disabled",
-        runtime_detail: current.detail,
-      }
+    if (view.channels.includes(id) || current.plan?.channels.includes(id)) {
+      return { runtime_status: view.status, runtime_detail: view.detail }
     }
-    return {
-      runtime_status: current.status,
-      runtime_detail: current.detail,
-    }
+    return { runtime_status: view.status === "unavailable" ? "unavailable" : "disabled", runtime_detail: view.detail }
   }
 
   export async function handles(id: string) {
-    return (await state()).channels.includes(id)
+    return snapshot(await state()).channels.includes(id)
   }
 }
 
@@ -166,7 +161,6 @@ function desired(config?: Record<string, unknown>) {
       status: "unavailable" as const,
       detail: "Managed channel runtime is only available in local development installs.",
       env: undefined,
-      channelProtocol: false,
       signature: "",
       channels: [] as string[],
     }
@@ -188,7 +182,6 @@ function desired(config?: Record<string, unknown>) {
       status: "disabled" as const,
       detail: "No managed channel runtime configured.",
       env: undefined,
-      channelProtocol: false,
       signature: "",
       channels,
     }
@@ -198,14 +191,13 @@ function desired(config?: Record<string, unknown>) {
   if (Flag.OPENCORVUS_SERVER_USERNAME) env.OPENCORVUS_SERVER_USERNAME = Flag.OPENCORVUS_SERVER_USERNAME
   if (Flag.OPENCORVUS_SERVER_PASSWORD) env.OPENCORVUS_SERVER_PASSWORD = Flag.OPENCORVUS_SERVER_PASSWORD
   env.OPENCORVUS_PROJECT_DIR = Instance.directory
-  env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify(config ?? {})
+  env.OPENCORVUS_CHANNEL_PROTOCOL = "1"
 
   return {
     status: "starting" as const,
     detail: `Launching managed runtime for ${channels.join(", ")}.`,
     env,
-    channelProtocol: true,
-    signature: JSON.stringify({ env, channels, channelProtocol: true }),
+    signature: JSON.stringify(env),
     channels,
   }
 }
@@ -216,18 +208,15 @@ async function syncRuntime(current: State, next: RuntimePlan, force = false) {
   if (!next.env) {
     current.status = next.status
     current.detail = next.detail
-    current.channels = []
     return
   }
   current.status = "starting"
   current.detail = force ? `Restarting managed runtime for ${next.channels.join(", ")}.` : next.detail
-  current.channels = []
 
   try {
-    current.runtime = await startInProcess(next.env, current, next.channelProtocol)
-    current.channels = [...current.runtime.channels]
+    current.runtime = await startInProcess(next.env, current)
     current.status = "running"
-    current.detail = `Managed runtime active for ${current.channels.join(", ")}.`
+    current.detail = "Managed channel runtime active."
   } catch (error) {
     const causes = error instanceof AggregateError ? error.errors.map(String).join("; ") : String(error)
     const detail = "Channel runtime failed: " + failureDetail(causes, next.env)
@@ -248,15 +237,20 @@ async function syncRuntime(current: State, next: RuntimePlan, force = false) {
 async function stop(current: State) {
   const runtime = current.runtime
   if (!runtime) return
-  await runtime.stop()
-  if (current.runtime === runtime) current.runtime = undefined
+  current.status = "stopped"
+  current.detail = "Stopping channel runtime."
+  try {
+    await runtime.stop()
+    current.runtime = undefined
+    current.detail = "Channel runtime stopped."
+  } catch (error) {
+    current.status = "error"
+    current.detail = "Channel runtime cleanup failed. Pending retry."
+    throw error
+  }
 }
 
-async function startInProcess(
-  env: Record<string, string>,
-  current: State,
-  channelProtocol: boolean,
-): Promise<InProcessRuntime> {
+async function startInProcess(env: Record<string, string>, current: State): Promise<InProcessRuntime> {
   // The Channel runtime's own composition root, consumed through the declared
   // package boundary. OpenCorvus used to reach across the workspace into this
   // package's private `src` with relative imports and assemble providers,
@@ -265,8 +259,11 @@ async function startInProcess(
   const { bootstrapChannelRuntime, ADAPTER_HINT } = await import("@opencorvus-ai/channel-runtime")
 
   const { runtime, adapterNames } = await bootstrapChannelRuntime({
-    env: { ...env, OPENCORVUS_CHANNEL_PROTOCOL: channelProtocol ? "1" : env.OPENCORVUS_CHANNEL_PROTOCOL },
-    onDiagnostic: (message) => log.info("channel runtime", { message }),
+    env,
+    onDiagnostic: (message) => {
+      if (current.runtime) appendLog(current, failureDetail(message, env))
+      log.info("channel runtime", { message })
+    },
   })
 
   if (adapterNames.length === 0) {
@@ -277,7 +274,6 @@ async function startInProcess(
     appendLog(current, `Registered: ${name}`)
   }
 
-  const owner = { stop: () => runtime.stop() }
   let receipt: Awaited<ReturnType<typeof runtime.start>>
   try {
     receipt = await runtime.start()
@@ -285,7 +281,7 @@ async function startInProcess(
     try {
       await runtime.stop()
     } catch (cleanupError) {
-      current.cleanupPending.add(owner)
+      current.cleanupPending.add(runtime)
       throw new AggregateError(
         [startupError, cleanupError],
         `Channel runtime startup and rollback failed for ${adapterNames.join(", ")}`,
@@ -299,7 +295,7 @@ async function startInProcess(
   })
   appendLog(current, `Channel runtime active: ${receipt.channels.join(", ")}`)
 
-  return { ...receipt, ...owner }
+  return runtime
 }
 
 function appendLog(current: State, text: string) {
@@ -308,11 +304,17 @@ function appendLog(current: State, text: string) {
 }
 
 function snapshot(current: State) {
-  return {
-    status: current.status,
-    detail: current.detail,
-    channels: [...current.channels],
-    logs: [...current.logs],
-    running: !!current.runtime && current.status === "running",
-  }
+  const health = current.runtime?.health
+  const channels = current.status === "running" ? [...(health?.channels ?? [])] : []
+  const running = channels.length > 0
+  const pending = current.cleanupPending.size > 0 || health?.cleanupPending
+  const status: RuntimeStatus = current.status === "running" && !running ? "error" : current.status
+  const detail = running
+    ? "Managed runtime active for " + channels.join(", ") + "."
+    : pending
+      ? "Channel runtime cleanup pending. " + current.detail
+      : health?.terminal
+        ? "Channel polling terminated. Reconciliation required."
+        : current.detail
+  return { status, detail, channels, logs: [...current.logs], running }
 }

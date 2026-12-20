@@ -51,9 +51,21 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
   },
   "channel/ingress.ts": {
     targets: ["effect"],
-    sites: 3,
+    sites: 1,
     release:
-      "Initial accepted admission, fact-proven recovery, and unchanged-original-owner settlement after expiry acquire the same effect namespace. settleOutcome writes the immutable outcome and releases its current exact lease in one transaction. endOriginalLeaseOnError releases only the same original lease ID and owner; if that unchanged lease has expired it obtains and immediately releases a current lease in that transaction. A superseded writer cannot release the successor, and recovery observes actual physical death or a recorded release rather than treating natural expiry as death.",
+      "Initial accepted admission acquires the effect namespace and transfers settlement to channel/ingress/settlement.ts (settleOutcome / endOriginalLeaseOnError), releasing the exact lease ID and owner in the outcome transaction.",
+  },
+  "channel/ingress/effect-recovery.ts": {
+    targets: ["effect"],
+    sites: 1,
+    release:
+      "Fact-proven recovery acquires the same effect namespace after observing actual physical death or recorded release and transfers settlement to channel/ingress/settlement.ts.",
+  },
+  "channel/ingress/settlement.ts": {
+    targets: ["effect"],
+    sites: 1,
+    release:
+      "settleOutcome writes the immutable outcome and releases its current exact lease in one transaction; endOriginalLeaseOnError releases only the unchanged original lease ID and owner (acquiring and immediately releasing a current lease in that transaction if expired).",
   },
   "engine/build-observation-cleanup.ts": {
     targets: ["build_cleanup"],

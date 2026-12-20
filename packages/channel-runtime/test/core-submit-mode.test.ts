@@ -1,3 +1,4 @@
+import { conversationKey } from "../src/contracts"
 import { describe, expect, mock, test } from "bun:test"
 import type { ChannelAdapter, IncomingMessage } from "../src/adapter"
 import { SessionCoordinator } from "../src/session-coordinator"
@@ -21,7 +22,7 @@ type RuntimeCore = {
       prompt(input: PromptCall, options?: { signal?: AbortSignal }): Promise<{ error?: unknown; data?: unknown }>
     }
   }
-  pending: Map<string, { executionId: string; sessionID: string; messageID: string }>
+  generation: { operations: Set<Promise<unknown>> }
   stop(): Promise<void>
   handleMessage(msg: IncomingMessage): Promise<void>
 }
@@ -59,7 +60,7 @@ function incoming(text: string, thread = "T1", id = `event-${text}`): IncomingMe
 }
 
 function bind(core: RuntimeCore, owner: ChannelAdapter, sessionID: string, thread: string) {
-  core.session.bind(`slack:C1:${thread}`, {
+  core.session.bind(conversationKey("slack", "C1", thread), {
     sessionId: sessionID,
     adapter: owner,
     channel: "C1",
@@ -89,7 +90,7 @@ describe("channel runtime direct Session prompt", () => {
     expect(calls[0]?.sessionID).toBe("session_1")
     expect(calls[0]?.messageID).toMatch(/^msg_h[0-9a-f]{19}$/)
     expect(calls[0]?.parts).toEqual([{ type: "text", text: "ship it" }])
-    expect(core.pending.size).toBe(0)
+    expect(core.generation.operations.size).toBe(0)
   })
 
   test("submits overlapping events for one Session with exact independent message identities", async () => {
@@ -115,7 +116,7 @@ describe("channel runtime direct Session prompt", () => {
     expect({
       sessionIDs: calls.map((call) => call.sessionID),
       messageIDs: calls.map((call) => call.messageID),
-      pending: core.pending.size,
+      pending: core.generation.operations.size,
     }).toEqual({
       sessionIDs: ["session_1", "session_1"],
       messageIDs: [expect.stringMatching(/^msg_h[0-9a-f]{19}$/), expect.stringMatching(/^msg_h[0-9a-f]{19}$/)],
@@ -124,39 +125,44 @@ describe("channel runtime direct Session prompt", () => {
 
     firstGate.resolve({ data: { info: { id: "assistant_1" }, parts: [] } })
     await first
-    expect(core.pending.size).toBe(1)
+    expect(core.generation.operations.size).toBe(1)
     secondGate.resolve({ data: { info: { id: "assistant_2" }, parts: [] } })
     await second
-    expect(core.pending.size).toBe(0)
+    expect(core.generation.operations.size).toBe(0)
   })
 
-  test("starts independent Sessions without shared Host admission", async () => {
+  test("the registered adapter dispatches independent conversations and sequences each one", async () => {
+    let receive!: (msg: IncomingMessage) => Promise<void>
     const owner = adapter()
+    owner.onMessage = (handler) => {
+      receive = handler
+    }
     const gates = new Map<string, ReturnType<typeof deferred<{ data: unknown }>>>()
     const calls: string[] = []
-    const core = new ChannelRuntime() as unknown as RuntimeCore
-    core.adapters = [owner]
+    const runtime = new ChannelRuntime({ directory: process.cwd() }).register(owner)
+    await runtime.start()
+    const core = runtime as unknown as RuntimeCore
     bind(core, owner, "session_1", "T1")
     bind(core, owner, "session_2", "T2")
-    core.client = {
-      session: {
-        prompt: async (input) => {
-          calls.push(input.sessionID)
-          const gate = deferred<{ data: unknown }>()
-          gates.set(input.sessionID, gate)
-          return gate.promise
-        },
-      },
+    core.client.session.prompt = async (input) => {
+      calls.push(input.sessionID)
+      if (calls.length > 2) return { data: {} }
+      const gate = deferred<{ data: unknown }>()
+      gates.set(input.sessionID, gate)
+      return gate.promise
     }
 
-    const first = core.handleMessage(incoming("one", "T1"))
-    const second = core.handleMessage(incoming("two", "T2"))
-    while (calls.length < 2) await Promise.resolve()
-
-    expect(calls.sort()).toEqual(["session_1", "session_2"])
-    gates.get("session_1")!.resolve({ data: {} })
+    const first = receive(incoming("one", "T1"))
+    const next = receive(incoming("next", "T1"))
+    const second = receive(incoming("two", "T2"))
+    while (calls.length < 2) await Bun.sleep(1)
+    expect(calls).toEqual(["session_1", "session_2"])
     gates.get("session_2")!.resolve({ data: {} })
-    await Promise.all([first, second])
+    await second
+    gates.get("session_1")!.resolve({ data: {} })
+    await Promise.all([first, next])
+    expect(calls).toEqual(["session_1", "session_2", "session_1"])
+    await runtime.stop()
   })
 
   test("aborts and joins the exact direct prompt before Channel runtime stop settles", async () => {
@@ -186,7 +192,7 @@ describe("channel runtime direct Session prompt", () => {
 
     gate.resolve({ data: { info: { id: "assistant_after_abort" }, parts: [] } })
     await Promise.all([prompt, stop])
-    expect({ stopSettled, pending: core.pending.size }).toEqual({
+    expect({ stopSettled, pending: core.generation.operations.size }).toEqual({
       stopSettled: true,
       pending: 0,
     })
@@ -214,10 +220,10 @@ describe("channel runtime direct Session prompt", () => {
 
     const incomingOperation = core.handleMessage(incoming("arrived before stop", "T-new", "event-before-stop"))
     while (!createStarted) await Promise.resolve()
-    await core.stop()
+    const stopping = core.stop()
     createGate.resolve({ data: { id: "session_after_stop" } })
-    await incomingOperation
-    expect({ promptCalls, activePromptOwners: core.pending.size }).toEqual({
+    await Promise.all([incomingOperation, stopping])
+    expect({ promptCalls, activePromptOwners: core.generation.operations.size }).toEqual({
       promptCalls: 0,
       activePromptOwners: 0,
     })

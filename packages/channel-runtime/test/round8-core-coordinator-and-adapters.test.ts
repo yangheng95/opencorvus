@@ -32,7 +32,7 @@ describe("Round 8 SessionCoordinator reverse-index contract", () => {
 })
 
 describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () => {
-  test("recovers per-adapter delivery queue after a failing message so subsequent messages complete", async () => {
+  test("recovers conversation delivery queue after a failing message so subsequent messages complete", async () => {
     const server = Bun.serve({
       port: 0,
       fetch() {
@@ -98,7 +98,7 @@ describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () 
   })
 
   test("stop() aborts active global event stream and reconnect backoff promptly", async () => {
-    const runtime = new ChannelRuntime({ channelProtocol: false, sharedMode: false })
+    const runtime = new ChannelRuntime({ directory: process.cwd(), channelProtocol: false, sharedMode: false })
     const internal = runtime as unknown as {
       running: boolean
       client: {
@@ -125,7 +125,7 @@ describe("Round 8 ChannelRuntime delivery queue and event-stream lifecycle", () 
           if (options?.signal) observedSignals.push(options.signal)
           const stream = (async function* () {
             try {
-              yield { payload: { type: "server.connected", properties: {} } }
+              yield { directory: process.cwd(), payload: { type: "server.connected", properties: {} } }
               streamOpen.resolve()
               await new Promise<void>((resolve) => {
                 options?.signal?.addEventListener("abort", () => resolve(), { once: true })

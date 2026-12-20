@@ -24,7 +24,7 @@ function stubServe() {
   let route: ((req: Request) => Response | Promise<Response>) | undefined
   const serve: Serve = (opts) => {
     route = opts.fetch
-    return { hostname: "127.0.0.1", port: 19998, stop() {} } as Server
+    return { hostname: "127.0.0.1", port: 19998, async stop() {} } as Server
   }
   return {
     serve,
@@ -70,6 +70,7 @@ describe("round 24 channel-runtime adapter resilience", () => {
 
   describe("MatrixAdapter resilience", () => {
     test("continues syncLoop across handler failures in the same batch and subsequent sync polls", async () => {
+      const cursors: Array<string | null> = []
       let syncCount = 0
       let resolveSecondPollDelivered!: () => void
       const secondPollDelivered = new Promise<void>((resolve) => {
@@ -81,6 +82,7 @@ describe("round 24 channel-runtime adapter resilience", () => {
         if (url.includes("/account/whoami")) {
           return Response.json({ user_id: "@bot:example.org" })
         }
+        cursors.push(new URL(url).searchParams.get("since"))
         syncCount += 1
         if (syncCount === 1) {
           return Response.json({
@@ -150,6 +152,7 @@ describe("round 24 channel-runtime adapter resilience", () => {
       await adapter.stop()
 
       expect(delivered).toEqual(["same-batch-ok", "next-poll-ok"])
+      expect(cursors.slice(0,2)).toEqual([null,null])
     })
 
     test("stop() during in-flight whoami aborts startup cleanly and allows a subsequent start() to sync", async () => {
@@ -231,7 +234,7 @@ describe("round 24 channel-runtime adapter resilience", () => {
   })
 
   describe("SignalAdapter resilience", () => {
-    test("continues polling after handler failures and tolerates non-array JSON responses", async () => {
+    test("rejects a malformed initial response and dispatches after a clean retry", async () => {
       let pollCount = 0
       let resolveThirdDelivered!: () => void
       const thirdDelivered = new Promise<void>((resolve) => {
@@ -269,6 +272,7 @@ describe("round 24 channel-runtime adapter resilience", () => {
         if (msg.text === "recovered-next-poll") resolveThirdDelivered()
       })
 
+      await expect(adapter.start()).rejects.toThrow("expected an array of envelopes")
       await adapter.start()
       await thirdDelivered
       await adapter.stop()
@@ -513,7 +517,7 @@ line two]]></Content>
           }),
         ),
       )
-      expect(waBatchRes.status).toBe(200)
+      expect(waBatchRes.status).toBe(503)
       expect(waDelivered).toEqual(["ok-2"])
 
       const lineStub = stubServe()
@@ -547,7 +551,7 @@ line two]]></Content>
           }),
         ),
       )
-      expect(lineBatchRes.status).toBe(200)
+      expect(lineBatchRes.status).toBe(503)
       expect(lineDelivered).toEqual(["ok-2"])
     })
 

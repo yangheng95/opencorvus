@@ -25,9 +25,9 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       seenUrl = String(input)
       seenHeaders = new Headers(init?.headers)
-      return Response.json({
+      return new Response("data: " + JSON.stringify({
         candidates: [{ content: { parts: [{ text: "hello world" }] } }],
-      })
+      }) + "\n\ndata: [DONE]\n\n")
     }) as unknown as typeof fetch
 
     const provider = new GoogleGeminiProvider({
@@ -37,7 +37,7 @@ describe("Round 7 channel-runtime hardening contracts", () => {
     })
     const result = await provider.transcribe({ data: Buffer.from("pcm"), mime: "audio/ogg", size: 3 })
     expect(result.text).toBe("hello world")
-    expect(seenUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+    expect(seenUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
     expect(seenHeaders?.get("x-goog-api-key")).toBe("secret-gemini-key")
   })
 
@@ -187,7 +187,7 @@ describe("Round 7 channel-runtime hardening contracts", () => {
       verifyToken: "verify_secret_123",
       serve(opts) {
         route = opts.fetch
-        return { hostname: "127.0.0.1", port: 16667, stop() {} }
+        return { hostname: "127.0.0.1", port: 16667, async stop() {} }
       },
     })
     await adapter.start()
@@ -232,7 +232,7 @@ describe("Round 7 channel-runtime hardening contracts", () => {
       webhookToken: "mm_hook",
       serve(opts) {
         route = opts.fetch
-        return { hostname: "127.0.0.1", port: 16671, stop() {} }
+        return { hostname: "127.0.0.1", port: 16671, async stop() {} }
       },
     })
     await adapter.start()

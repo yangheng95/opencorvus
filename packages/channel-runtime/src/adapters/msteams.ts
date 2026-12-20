@@ -1,5 +1,7 @@
-import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, base, createSingleFlightTokenCache, isRecord, path, setBoundedMapEntry, type Serve, type Server } from "./http"
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
+import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
+import { base, createSingleFlightTokenCache, isRecord, path, setBoundedMapEntry, type Serve } from "./http"
 import { MSTeamsActivityAuth } from "./msteams-auth"
 
 type Activity = {
@@ -34,8 +36,8 @@ export class MSTeamsAdapter implements ChannelAdapter {
   private host: string
   private port: number
   private hook: string
-  private serve: Serve
-  private server?: Server
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
   private session = new Map<string, Session>()
   private activityAuth: MSTeamsActivityAuth
   private readonly auth: () => Promise<string>
@@ -43,10 +45,10 @@ export class MSTeamsAdapter implements ChannelAdapter {
   constructor(opts: { appId: string; appSecret: string; host?: string; port?: number; path?: string; serve?: Serve }) {
     this.appId = opts.appId
     this.appSecret = opts.appSecret
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16669
-    this.hook = path(opts.path, "/msteams")
-    this.serve = adapt(opts.serve)
+    this.host = opts.host ?? webhookDefaults.msteams.host
+    this.port = opts.port ?? webhookDefaults.msteams.port
+    this.hook = path(opts.path, webhookDefaults.msteams.path)
+    this.listener = new ListenerOwner(opts.serve)
     this.activityAuth = new MSTeamsActivityAuth({ appId: this.appId })
     this.auth = createSingleFlightTokenCache(() => this.fetchToken(), 3600)
   }
@@ -55,20 +57,21 @@ export class MSTeamsAdapter implements ChannelAdapter {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[MSTeams] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.hook}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[MSTeams] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
+    this.session.clear()
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -76,7 +79,9 @@ export class MSTeamsAdapter implements ChannelAdapter {
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    return this.send(channel, text)
+    const id = await this.send(channel, text)
+    if (!id) throw new Error("msteams missing thread identity")
+    return id
   }
 
   async uploadImage(
@@ -122,9 +127,19 @@ export class MSTeamsAdapter implements ChannelAdapter {
     })
   }
 
+  replyDestination(channel: string): ReplyDestination {
+    if (!this.session.has(channel)) return { status: "pending", reason: "missing", context: "serviceUrl" }
+    return { status: "ready" }
+  }
+
   private async post(channel: string, payload: Record<string, unknown>) {
     const session = this.session.get(channel)
-    if (!session) throw new Error(`MS Teams channel not initialized: ${channel}`)
+    if (!session)
+      throw new ReplyPendingError(this.platform, channel, {
+        status: "pending",
+        reason: "missing",
+        context: "serviceUrl",
+      })
     const token = await this.auth()
     const res = await fetch(
       `${base(session.serviceUrl)}/v3/conversations/${encodeURIComponent(session.conversationId)}/activities`,
@@ -135,12 +150,21 @@ export class MSTeamsAdapter implements ChannelAdapter {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(30_000),
+        signal: this.listener.requestSignal(),
       },
     )
+    if ([404, 410].includes(res.status)) {
+      await res.body?.cancel()
+      if (this.session.get(channel) === session) this.session.delete(channel)
+      throw new ReplyPendingError(this.platform, channel, {
+        status: "pending",
+        reason: "expired",
+        context: "serviceUrl",
+      })
+    }
     if (!res.ok) throw new Error(`MS Teams send failed: ${res.status} ${await res.text()}`)
     const data = (await res.json()) as { id?: string }
-    return data.id ?? `${Date.now()}`
+    return data.id
   }
 
   private async route(req: Request) {
@@ -157,7 +181,6 @@ export class MSTeamsAdapter implements ChannelAdapter {
       return Response.json({ error: "invalid auth" }, { status: 401 })
     }
     if (body.type !== "message") return Response.json({ ok: true })
-    if (!this.handler) return Response.json({ ok: true })
 
     const channel = body.conversation?.id
     const serviceUrl = body.serviceUrl
@@ -169,16 +192,15 @@ export class MSTeamsAdapter implements ChannelAdapter {
 
     setBoundedMapEntry(this.session, channel, { serviceUrl, conversationId: channel }, MSTeamsAdapter.MAX_SESSIONS)
 
-    await this.handler({
+    const failure = await this.listener.admit(this.handler, {
       id: body.id,
       platform: this.platform,
       channel,
       thread,
       user,
       text,
-    }).catch((err) => {
-      console.error("[MSTeams] handler error:", err)
     })
+    if (failure) return failure
 
     return Response.json({ ok: true })
   }
@@ -195,7 +217,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: body.toString(),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`MS Teams token failed: ${res.status} ${await res.text()}`)
     const data = (await res.json()) as {

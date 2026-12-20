@@ -1,20 +1,20 @@
-export type ServeOpts = {
+type ServeOpts = {
   hostname?: string
   port?: number
   fetch: (req: Request) => Response | Promise<Response>
 }
 
 export type Server = {
-  hostname: string
-  port: number
-  stop: (force?: boolean) => void
+  hostname: string | undefined
+  port: number | undefined
+  stop(force?: boolean): Promise<void>
 }
 
 export type Serve = (opts: ServeOpts) => Server
 
-export function adapt(serve?: Serve) {
+export function adapt(serve?: Serve): Serve {
   if (serve) return serve
-  return (opts: ServeOpts) => Bun.serve(opts) as unknown as Server
+  return (opts: ServeOpts) => Bun.serve(opts)
 }
 
 export function path(raw: string | undefined, defaultPath: string) {
@@ -100,4 +100,9 @@ export function createSingleFlightTokenCache(
     pending = request
     return request
   }
+}
+
+export function deadline(ms: number, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(ms)
+  return signal ? AbortSignal.any([timeout, signal]) : timeout
 }

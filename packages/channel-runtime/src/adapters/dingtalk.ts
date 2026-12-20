@@ -1,6 +1,8 @@
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
 import { randomBytes } from "node:crypto"
-import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, isRecord, path, setBoundedMapEntry, type Serve, type Server } from "./http"
+import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
+import { isRecord, path, setBoundedMapEntry, type Serve } from "./http"
 import {
   callbackSignature,
   decryptCallbackEnvelope,
@@ -18,6 +20,7 @@ type Body = {
   conversationId?: string
   msgId?: string
   sessionWebhook?: string
+  sessionWebhookExpiredTime?: number
 }
 
 export class DingTalkAdapter implements ChannelAdapter {
@@ -31,9 +34,9 @@ export class DingTalkAdapter implements ChannelAdapter {
   private port: number
   private hook: string
   private defaultWebhook?: string
-  private serve: Serve
-  private server?: Server
-  private webhooks = new Map<string, string>()
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
+  private webhooks = new Map<string, { url: string; expiresAt?: number }>()
 
   constructor(opts: {
     appKey: string
@@ -51,34 +54,35 @@ export class DingTalkAdapter implements ChannelAdapter {
     this.encodingAesKey = opts.encodingAesKey
     if (!this.callbackToken.trim()) throw new Error("DingTalk callback token is required")
     if (!this.encodingAesKey.trim()) throw new Error("DingTalk EncodingAESKey is required")
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16673
-    this.hook = path(opts.path, "/dingtalk")
+    this.host = opts.host ?? webhookDefaults.dingtalk.host
+    this.port = opts.port ?? webhookDefaults.dingtalk.port
+    this.hook = path(opts.path, webhookDefaults.dingtalk.path)
     this.defaultWebhook = opts.defaultWebhook
-    this.serve = adapt(opts.serve)
+    this.listener = new ListenerOwner(opts.serve)
   }
 
   onMessage(handler: MessageHandler): void {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[DingTalk] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.hook}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[DingTalk] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
     if (!this.defaultWebhook) {
       console.log("[DingTalk] defaultWebhook not set, replies depend on inbound sessionWebhook")
     }
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
+    this.webhooks.clear()
   }
 
   async sendMessage(channel: string, _thread: string, text: string): Promise<void> {
@@ -86,11 +90,6 @@ export class DingTalkAdapter implements ChannelAdapter {
       msgtype: "text",
       text: { content: text },
     })
-  }
-
-  async startThread(channel: string, text: string): Promise<string> {
-    await this.sendMessage(channel, "", text)
-    return `${Date.now()}`
   }
 
   async uploadImage(
@@ -118,17 +117,42 @@ export class DingTalkAdapter implements ChannelAdapter {
     })
   }
 
+  replyDestination(channel: string): ReplyDestination {
+    const entry = this.webhooks.get(channel)
+    if (!entry && !this.defaultWebhook) return { status: "pending", reason: "missing", context: "sessionWebhook" }
+    if (entry?.expiresAt !== undefined && entry.expiresAt <= Date.now())
+      return { status: "pending", reason: "expired", context: "sessionWebhook" }
+    return { status: "ready" }
+  }
+
   private async post(channel: string, payload: Record<string, unknown>) {
-    const webhook = this.webhooks.get(channel) ?? this.defaultWebhook
-    if (!webhook) throw new Error(`DingTalk conversation not initialized: ${channel}`)
+    const destination = this.replyDestination(channel)
+    if (destination.status === "pending") throw new ReplyPendingError(this.platform, channel, destination)
+    const entry = this.webhooks.get(channel)
+    const webhook = entry?.url ?? this.defaultWebhook
+    if (!webhook)
+      throw new ReplyPendingError(this.platform, channel, {
+        status: "pending",
+        reason: "missing",
+        context: "sessionWebhook",
+      })
     const res = await fetch(webhook, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
+    if ([404, 410].includes(res.status)) {
+      await res.body?.cancel()
+      if (this.webhooks.get(channel) === entry) this.webhooks.delete(channel)
+      throw new ReplyPendingError(this.platform, channel, {
+        status: "pending",
+        reason: "expired",
+        context: "sessionWebhook",
+      })
+    }
     if (!res.ok) throw new Error(`DingTalk send failed: ${res.status} ${await res.text()}`)
     await res.body?.cancel?.().catch(() => undefined)
   }
@@ -166,7 +190,6 @@ export class DingTalkAdapter implements ChannelAdapter {
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const body = parsed as Body
     if (body.challenge) return this.encryptedResponse(body.challenge, url)
-    if (!this.handler) return this.encryptedResponse("success", url)
 
     const channel = body.conversationId
     const user = body.senderStaffId
@@ -174,19 +197,23 @@ export class DingTalkAdapter implements ChannelAdapter {
     const text = (body.text?.content ?? "").trim()
     if (!channel || !user || !thread || !text) return this.encryptedResponse("success", url)
     if (body.sessionWebhook) {
-      setBoundedMapEntry(this.webhooks, channel, body.sessionWebhook, DingTalkAdapter.MAX_WEBHOOKS)
+      setBoundedMapEntry(
+        this.webhooks,
+        channel,
+        { url: body.sessionWebhook, expiresAt: body.sessionWebhookExpiredTime },
+        DingTalkAdapter.MAX_WEBHOOKS,
+      )
     }
 
-    await this.handler({
+    const failure = await this.listener.admit(this.handler, {
       id: thread,
       platform: this.platform,
       channel,
       thread,
       user,
       text,
-    }).catch((err) => {
-      console.error("[DingTalk] handler error:", err)
     })
+    if (failure) return failure
 
     return this.encryptedResponse("success", url)
   }

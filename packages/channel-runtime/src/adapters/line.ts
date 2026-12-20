@@ -1,7 +1,10 @@
+import { splitText } from "../message-formatter"
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, isRecord, path, type Serve, type Server } from "./http"
+import { isRecord, path, type Serve } from "./http"
 
 type Body = {
   events?: Array<{
@@ -23,51 +26,47 @@ type Body = {
 
 export class LineAdapter implements ChannelAdapter {
   readonly platform = "line"
+  readonly textLimit = 5000
   private handler?: MessageHandler
   private token: string
   private host: string
   private port: number
   private hook: string
   private secret?: string
-  private serve: Serve
-  private server?: Server
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
 
   constructor(opts: { token: string; host?: string; port?: number; path?: string; secret?: string; serve?: Serve }) {
     this.token = opts.token
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16670
-    this.hook = path(opts.path, "/line")
+    this.host = opts.host ?? webhookDefaults.line.host
+    this.port = opts.port ?? webhookDefaults.line.port
+    this.hook = path(opts.path, webhookDefaults.line.path)
     this.secret = opts.secret
-    this.serve = adapt(opts.serve)
+    this.listener = new ListenerOwner(opts.serve)
   }
 
   onMessage(handler: MessageHandler): void {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[LINE] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.hook}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[LINE] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
   }
 
   async sendMessage(channel: string, _thread: string, text: string): Promise<void> {
-    await this.push(channel, [{ type: "text", text: text.slice(0, 5000) }])
-  }
-
-  async startThread(channel: string, text: string): Promise<string> {
-    await this.sendMessage(channel, "", text)
-    return `${Date.now()}`
+    for (const part of splitText(text, this.textLimit)) await this.push(channel, [{ type: "text", text: part }])
   }
 
   async uploadImage(
@@ -85,8 +84,11 @@ export class LineAdapter implements ChannelAdapter {
   }
 
   async uploadImageUrl(channel: string, _thread: string, url: string, filename: string, title?: string): Promise<void> {
+    const parts = title && title !== filename ? splitText(title, this.textLimit) : []
+    const caption = parts.pop()
+    for (const part of parts) await this.sendMessage(channel, _thread, part)
     await this.push(channel, [
-      ...(title ? [{ type: "text", text: title.slice(0, 5000) }] : []),
+      ...(caption ? [{ type: "text", text: caption }] : []),
       {
         type: "image",
         originalContentUrl: url,
@@ -106,7 +108,7 @@ export class LineAdapter implements ChannelAdapter {
         to: channel,
         messages,
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`LINE send failed: ${res.status} ${await res.text()}`)
     await res.body?.cancel?.().catch(() => undefined)
@@ -133,30 +135,28 @@ export class LineAdapter implements ChannelAdapter {
     }
     if (!isRecord(parsed)) return Response.json({ error: "malformed JSON" }, { status: 400 })
     const body = parsed as Body
-    if (!this.handler) return Response.json({ ok: true })
+    const admissions: Promise<Response | undefined>[] = []
     for (const event of Array.isArray(body.events) ? body.events : []) {
       if (!isRecord(event)) continue
       if (event.type !== "message") continue
       if (event.message?.type !== "text") continue
-      const channel = event.source?.userId ?? event.source?.groupId ?? event.source?.roomId
-      const user = event.source?.userId ?? event.source?.groupId ?? event.source?.roomId
+      const channel = event.source?.groupId ?? event.source?.roomId ?? event.source?.userId
+      const user = event.source?.userId ?? "unknown"
       const thread = event.message?.id
       const text = (event.message?.text ?? "").trim()
       if (!channel || !user || !thread || !text) continue
-      try {
-        await this.handler({
+      admissions.push(
+        this.listener.admit(this.handler, {
           id: thread,
           platform: this.platform,
           channel,
           thread,
           user,
           text,
-        })
-      } catch (err) {
-        console.error("[LINE] handler error:", err)
-      }
+        }),
+      )
     }
 
-    return Response.json({ ok: true })
+    return (await Promise.all(admissions)).find(Boolean) ?? Response.json({ ok: true })
   }
 }

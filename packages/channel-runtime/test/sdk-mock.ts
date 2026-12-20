@@ -14,6 +14,7 @@ function createNoopClient() {
         error: undefined,
       }),
     },
+    global: { event: async () => ({stream:emptyStream()}) },
     event: {
       subscribe: async () => ({
         stream: emptyStream(),

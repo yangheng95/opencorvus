@@ -1,61 +1,42 @@
-import { describe, expect, mock, test } from "bun:test"
-import { sdkMock } from "./sdk-mock"
+import { expect, test } from "bun:test"
+import { ChannelRuntime } from "../src/core"
+import type { SessionCoordinator } from "../src/session-coordinator"
+import type { SessionEntry } from "../src/contracts"
 
-mock.module("@opencorvus-ai/sdk", () => sdkMock)
-
-const { ChannelRuntime } = await import("../src/core")
-
-describe("channel runtime message state", () => {
-  test("cleans per-message caches after completed assistant reply", async () => {
-    const core = new ChannelRuntime() as unknown as {
-      userMessageIds: Set<string>
-      pendingPartTexts: Map<string, string>
-      textBuffers: Map<string, string>
-      handleEvent(event: unknown): Promise<void>
-      sharedMode(): boolean
-    }
-
-    core.userMessageIds = new Set<string>()
-    core.pendingPartTexts = new Map<string, string>([["message_1", "hello"]])
-    core.textBuffers = new Map<string, string>([["message_1", "hello"]])
-    core.sharedMode = () => false
-
-    await core.handleEvent({
-      type: "message.updated",
-      properties: {
-        info: {
-          id: "message_2",
-          sessionID: "session_1",
-          role: "assistant",
-          parentID: "message_1",
-          agent: "opencorvus",
-          modelID: "test-model",
-          providerID: "test-provider",
-          mode: "chat",
-          path: {
-            cwd: "/tmp",
-            root: "/tmp",
-          },
-          cost: 0,
-          tokens: {
-            input: 0,
-            output: 0,
-            reasoning: 0,
-            cache: {
-              read: 0,
-              write: 0,
-            },
-          },
-          time: {
-            created: Date.now(),
-            completed: Date.now(),
-          },
-        },
+test("completion flushes the latest revision of each text part in part ID order", async () => {
+  const core = new ChannelRuntime() as unknown as {
+    session: SessionCoordinator<SessionEntry>
+    handleEvent(event: unknown): Promise<void>
+  }
+  const sent: string[] = []
+  core.session.bind("key", {
+    sessionId: "s",
+    channel: "c",
+    thread: "t",
+    adapter: {
+      platform: "slack",
+      async start() {},
+      async stop() {},
+      onMessage() {},
+      async uploadImage() {},
+      async sendMessage(_channel, _thread, text) {
+        sent.push(text)
       },
-    })
-
-    expect(core.userMessageIds.has("message_1")).toBe(false)
-    expect(core.pendingPartTexts.has("message_1")).toBe(false)
-    expect(core.textBuffers.has("message_1")).toBe(false)
+    },
   })
+  for (const [id, text] of [
+    ["p2", "world"],
+    ["p1", "preliminary"],
+    ["p1", "hello"],
+  ]) {
+    await core.handleEvent({
+      type: "message.part.updated",
+      properties: { part: { id, type: "text", sessionID: "s", messageID: "m", text } },
+    })
+  }
+  await core.handleEvent({
+    type: "message.updated",
+    properties: { info: { id: "m", sessionID: "s", role: "assistant", time: { completed: 1 } } },
+  })
+  expect(sent).toEqual(["hello\nworld"])
 })

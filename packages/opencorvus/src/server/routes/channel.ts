@@ -6,6 +6,7 @@ import {
   ChannelIngress,
   ChannelIngressInput,
   ChannelIngressResult,
+  ChannelIngressConflict,
   ChannelIngressInspection,
   ChannelIngressInspectionQuery,
 } from "@/channel/ingress"
@@ -160,6 +161,10 @@ export const ChannelRoutes = lazy(() =>
                 schema: resolver(ChannelIngressResult),
               },
             },
+          },
+          409: {
+            description: "The original outcome is unknown, still processing, or belongs to a conflicting project occurrence.",
+            content: { "application/json": { schema: resolver(ChannelIngressConflict) } },
           },
           ...errors(400),
         },

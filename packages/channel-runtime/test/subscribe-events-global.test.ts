@@ -19,6 +19,7 @@ async function* eventStream() {
   yield { directory: runtimeDirectory, payload: { type: "server.connected", properties: {} } }
   if (!permissionMode) return
   await emitReady.promise
+  yield { directory: join(runtimeDirectory!, "unrelated"), payload: { type: "permission.asked", properties: current } }
   yield { directory: runtimeDirectory, payload: { type: "permission.asked", properties: { ...current, id: "per_settled", summary: "Old scope" } } }
   yield { directory: runtimeDirectory, payload: { type: "permission.asked", properties: { ...current, summary: "Earlier display observation" } } }
 }
@@ -74,8 +75,8 @@ describe("Channel runtime canonical pending projection", () => {
       expect(messages).toEqual([{ channel: "public-channel", thread: "public-thread",
         text: "Permission requested: write — Canonical public scope. Waiting for operator reply." }])
       expect(permissionReads).toEqual([
-        { input: { directory: runtimeDirectory }, options: { throwOnError: true } },
-        { input: { directory: runtimeDirectory }, options: { throwOnError: true } },
+        { input: { directory: runtimeDirectory }, options: { throwOnError: true, signal: expect.any(AbortSignal) } },
+        { input: { directory: runtimeDirectory }, options: { throwOnError: true, signal: expect.any(AbortSignal) } },
       ])
     } finally { if (timer) clearTimeout(timer); emitReady.resolve(); await runtime.stop() }
   }, 10000)

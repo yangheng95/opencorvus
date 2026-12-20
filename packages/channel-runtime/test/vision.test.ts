@@ -29,11 +29,15 @@ describe("vision pipeline", () => {
     const calls: Array<RequestInit | undefined> = []
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       calls.push(init)
-      return Response.json({
-        model: "vision-model",
-        choices: [{ message: { content: "screen" } }],
-        usage: { prompt_tokens: 3, completion_tokens: 4 },
-      })
+      return new Response(
+        "data: " +
+          JSON.stringify({
+            model: "vision-model",
+            choices: [{ delta: { content: "screen" } }],
+            usage: { prompt_tokens: 3, completion_tokens: 4 },
+          }) +
+          "\n\ndata: [DONE]\n\n",
+      )
     }) as typeof globalThis.fetch
 
     const pipeline = new VisionPipeline({
@@ -43,7 +47,11 @@ describe("vision pipeline", () => {
     })
 
     try {
-      await pipeline.analyze("aW1hZ2U=")
+      expect(await pipeline.analyze("aW1hZ2U=")).toEqual({
+        description: "screen",
+        model: "vision-model",
+        tokens: { prompt: 3, completion: 4 },
+      })
     } finally {
       if (platformDescriptor) Object.defineProperty(process, "platform", platformDescriptor)
     }

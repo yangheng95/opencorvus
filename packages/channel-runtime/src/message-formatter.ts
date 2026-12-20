@@ -53,62 +53,19 @@ export function polishText(text: string): string {
 }
 
 export function splitText(text: string, limit = BOT_MESSAGE_LIMIT): string[] {
-  if (text.length <= limit) return [text]
-
-  const out: string[] = []
-  const blocks = text.split(/\n{2,}/)
-  let chunk = ""
-
-  for (const block of blocks) {
-    const joined = chunk ? `${chunk}\n\n${block}` : block
-    if (joined.length <= limit) {
-      chunk = joined
-      continue
-    }
-
-    if (chunk) {
-      out.push(chunk)
-      chunk = ""
-    }
-
-    if (block.length <= limit) {
-      chunk = block
-      continue
-    }
-
-    for (const line of block.split("\n")) {
-      const next = chunk ? `${chunk}\n${line}` : line
-      if (next.length <= limit) {
-        chunk = next
-        continue
-      }
-
-      if (chunk) {
-        out.push(chunk)
-        chunk = ""
-      }
-
-      if (line.length <= limit) {
-        chunk = line
-        continue
-      }
-
-      let index = 0
-      while (index < line.length) {
-        const part = line.slice(index, index + limit)
-        if (part.length === limit) {
-          out.push(part)
-          index += limit
-          continue
-        }
-        chunk = part
-        index = line.length
-      }
-    }
+  if (!Number.isSafeInteger(limit) || limit < 2) throw new RangeError("Invalid channel text limit")
+  const parts: string[] = []
+  let offset = 0
+  while (offset + limit < text.length) {
+    const end = offset + limit
+    const newline = text.lastIndexOf("\n", end - 1)
+    let cut = newline >= offset ? newline + 1 : end
+    if (/[\uD800-\uDBFF]/.test(text[cut - 1]!)) cut--
+    parts.push(text.slice(offset, cut))
+    offset = cut
   }
-
-  if (chunk) out.push(chunk)
-  return out
+  parts.push(text.slice(offset))
+  return parts
 }
 
 /** Format a brief status message for important tool completions */

@@ -8,6 +8,7 @@ class FakeTelegramBot {
   handlers = new Map<string, (ctx: any) => Promise<void> | void>()
   botInfo = { id: 99 }
   running = false
+  polling = Promise.withResolvers<void>()
   getFileCalls = 0
   api = {
     getFile: async (_fileId: string) => {
@@ -30,6 +31,7 @@ class FakeTelegramBot {
     if (startFailure) throw startFailure
     this.running = true
     await options?.onStart?.(this.botInfo)
+    return this.polling.promise
   }
 
   isRunning() {
@@ -38,6 +40,7 @@ class FakeTelegramBot {
 
   async stop() {
     this.running = false
+    this.polling.resolve()
   }
 
   async emit(name: string, ctx: any) {
@@ -113,4 +116,14 @@ describe("telegram adapter audio source", () => {
     expect(lastBot?.getFileCalls).toBe(0)
     expect(fetchCalls.count).toBe(0)
   })
+})
+
+test("Telegram reports a terminal polling rejection after readiness", async () => {
+  const adapter = new TelegramAdapter({ token: "local" })
+  const failed = Promise.withResolvers<unknown>()
+  adapter.onFailure(failed.resolve)
+  await adapter.start()
+  lastBot!.polling.reject(new Error("polling disconnected"))
+  expect(await failed.promise).toMatchObject({ message: "polling disconnected" })
+  await adapter.stop()
 })

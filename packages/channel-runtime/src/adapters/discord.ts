@@ -29,6 +29,7 @@ function allow(msg: Message): msg is Message<true> {
 
 export class DiscordAdapter implements ChannelAdapter {
   readonly platform = "discord"
+  readonly textLimit = 2000
   private client: Client
   private token: string
   private handler?: MessageHandler

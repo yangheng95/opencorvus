@@ -1,7 +1,9 @@
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
-import { adapt, isRecord, path, type Serve, type Server } from "./http"
+import { isRecord, path, type Serve } from "./http"
 
 type Body = {
   entry?: Array<{
@@ -34,6 +36,7 @@ type SendResult = {
 
 export class WhatsappAdapter implements ChannelAdapter {
   readonly platform = "whatsapp"
+  readonly textLimit = 4096
   private handler?: MessageHandler
   private token: string
   private numberId: string
@@ -43,8 +46,8 @@ export class WhatsappAdapter implements ChannelAdapter {
   private hook: string
   private verifyToken: string
   private api: string
-  private serve: Serve
-  private server?: Server
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
 
   constructor(opts: {
     token: string
@@ -63,31 +66,31 @@ export class WhatsappAdapter implements ChannelAdapter {
     this.verifyToken = opts.verifyToken
     if (!this.appSecret.trim()) throw new Error("WhatsApp app secret is required")
     if (!this.verifyToken.trim()) throw new Error("WhatsApp verify token is required")
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16667
-    this.hook = path(opts.path, "/whatsapp")
+    this.host = opts.host ?? webhookDefaults.whatsapp.host
+    this.port = opts.port ?? webhookDefaults.whatsapp.port
+    this.hook = path(opts.path, webhookDefaults.whatsapp.path)
     this.api = `https://graph.facebook.com/${opts.graphVersion ?? "v21.0"}`
-    this.serve = adapt(opts.serve)
+    this.listener = new ListenerOwner(opts.serve)
   }
 
   onMessage(handler: MessageHandler): void {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[WhatsApp] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.hook}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[WhatsApp] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -95,7 +98,9 @@ export class WhatsappAdapter implements ChannelAdapter {
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    return this.send(channel, text)
+    const id = await this.send(channel, text)
+    if (!id) throw new Error("whatsapp missing thread identity")
+    return id
   }
 
   async uploadImage(
@@ -115,7 +120,7 @@ export class WhatsappAdapter implements ChannelAdapter {
         Authorization: `Bearer ${this.token}`,
       },
       body: form,
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!uploaded.ok) throw new Error(`WhatsApp upload image failed: ${uploaded.status} ${await uploaded.text()}`)
 
@@ -138,7 +143,7 @@ export class WhatsappAdapter implements ChannelAdapter {
           caption: title ?? filename,
         },
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`WhatsApp send image failed: ${res.status} ${await res.text()}`)
     await res.body?.cancel?.().catch(() => undefined)
@@ -162,11 +167,11 @@ export class WhatsappAdapter implements ChannelAdapter {
           preview_url: false,
         },
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`WhatsApp send message failed: ${res.status} ${await res.text()}`)
     const data = (await res.json()) as SendResult
-    return data.messages?.[0]?.id ?? `${Date.now()}`
+    return data.messages?.[0]?.id
   }
 
   private async route(req: Request) {
@@ -186,7 +191,6 @@ export class WhatsappAdapter implements ChannelAdapter {
     }
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const body = parsed as Body
-    if (!this.handler) return Response.json({ ok: true })
 
     const list =
       body.entry
@@ -194,26 +198,25 @@ export class WhatsappAdapter implements ChannelAdapter {
         .flatMap((change) => change.value?.messages ?? [])
         .filter((msg): msg is NonNullable<typeof msg> => Boolean(msg)) ?? []
 
+    const admissions: Promise<Response | undefined>[] = []
     for (const item of list) {
       if (!item.id || !item.from) continue
       if (item.type !== "text") continue
       const text = item.text?.body?.trim() ?? ""
       if (!text) continue
-      try {
-        await this.handler({
+      admissions.push(
+        this.listener.admit(this.handler, {
           id: item.id,
           platform: this.platform,
           channel: item.from,
           thread: item.context?.id ?? item.id,
           user: item.from,
           text,
-        })
-      } catch (err) {
-        console.error("[WhatsApp] handler error:", err)
-      }
+        }),
+      )
     }
 
-    return Response.json({ ok: true })
+    return (await Promise.all(admissions)).find(Boolean) ?? Response.json({ ok: true })
   }
 
   private challenge(url: URL) {

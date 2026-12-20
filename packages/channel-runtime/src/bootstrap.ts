@@ -58,6 +58,7 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
 
   const runtime = new ChannelRuntime({
     baseUrl: serverUrl,
+    onDiagnostic: input.onDiagnostic,
     username: env.OPENCORVUS_SERVER_USERNAME,
     password: env.OPENCORVUS_SERVER_PASSWORD,
     directory: env.OPENCORVUS_PROJECT_DIR?.trim(),

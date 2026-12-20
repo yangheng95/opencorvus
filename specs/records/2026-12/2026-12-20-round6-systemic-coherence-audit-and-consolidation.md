@@ -109,7 +109,7 @@
   - 非 UI 契约单测（`architecture-explorer`、`landing-downloads`、`document-language`）：**8 pass, 0 fail**（280 断言；Astra 另验证全套 10/10 通过及双语 `reference/sdk.mdx` 全部 18 个 TypeScript 代码块内存编译 **0 diagnostics**）。
   - **Node.js Playwright 有头可见 Chromium（`headless: false`，1480×920@2x）双语实页视觉核查**：逐张经 `read_file` 人工审阅 8 张高清截图（EN 首页/演示/指标隐私/架构浏览器、ZH 演示/指标隐私/QQ Bot 文档、EN SDK 文档），确认 `{squads}` 清零（`enHasRawSquadsToken: false`, `zhHasRawSquadsToken: false`）、预录演示与隐私说明准确、0 `pageErrors`。
 
-### Wave 28 验收记录（2026-12-20）
+### Wave 28 验收记录（2026-12-20，提交 `fa52a2949`）
 
 - **交付范围（76 文件：新增 34 个含 `native/process-supervisor/src/windows/` 15 模块、`shell/process-supervisor/` 14 模块、`util/windows-supervisor-build.ts`、`packages/util/src/posix-process-tree.ts` 与 3 个 Wave 28 正向测试；修改 41 个含 `main.rs`、`process-supervisor.ts`、`src-tauri` 15 文件、`packages/overlay` 桌面宿主服务、`packages/transport-protocol`、`packages/util`、`script/check/module-topology.ts`；修改本方案）**：
   - **Windows 原生监督器协议与恢复（`R6Q-P1-01`～`04`, `R6Q-P2-07`～`08`）**：未发布暂存目录+原子发布消除并发恢复误隔离活重启；新增 `target_created_before_ready` 关联结算变体与 `packages/util/src/windows-supervisor-receipts.ts` 统一消费器；detached 目标 pre-ready 临时原生 Job 所有权；分离目标真实退出码与监督器故障（真实退出码 125 完整保留）；透传 `deadlineAt` 至原生 readiness 并返回关联清理回执。
@@ -121,3 +121,14 @@
   - 四包 `typecheck`（`util`、`transport-protocol`、`opencorvus`、`overlay`）：全部 0 诊断；`check:package-topology`（10 包全通）；`check:module-topology`（**1,466 模块、8,271 运行时边、0 环、11 clean imports 全通**）。
   - 沙箱外 TS 回归套件：`transport-protocol` **99/99**（1,356 断言）、`util` `wave28-windows-receipts` **4/4**、`opencorvus` `wave28-process-supervisor-and-receipts` **5/5** + 既有 `process-supervisor-control-plane` & `publication` **18/18**、`overlay` 桌面宿主 4 套件 **22/22**（86 断言）。
   - **诚实说明**：本地为 Windows 宿主环境（WSL 访问受限），Unix 进程树回收逻辑经由共享控制层单测验证，真实 Linux 进程树运行验证留待 Linux CI 环境。
+
+### Wave 29 验收记录（2026-12-20）
+
+- **交付范围（80 文件：修改 56 个源码/配置/测试文件 + `script/check/control-lease-owners.ts` + 本方案；新增 21 个含 `channel-runtime/src/{adapter-lifecycle,contracts,delivery,event-consumer,event-subscription,inbound,model-stream,prompt-operations,shared-session,task-bindings}.ts`、`adapters/listener-owner.ts`、`channel/ingress/{bindings,effect-execution,effect-recovery,effect-selection,inspection,schema,settlement}.ts` 与 3 个新测试套件；删除 `channel-runtime/src/format.ts`。注：5 份生成文件 `openapi.json`/`sdk.gen.ts`/`types.gen.ts`/`api.mdx` 因并行任务正修改未提交的 `routes/app.ts` `/vcs/review`，本提交按工作区安全红线暂不混入，将于后续波次统一随干净基线重生成合入）**：
+  - **生命周期与 8 个 Webhook 适配器物理关闭（`R6Q-P1-09`, `R6Q-P1-10`, `R6Q-P2-09`, `R6Q-P2-10`）**：为每次 `ChannelRuntime` 启动赋予代次、取消控制器与受管操作集合，`stop()` 完整等待并收敛启动、协议请求、事件流与适配器释放；修正 `adapters/http.ts` `stop(): Promise<void>` 并引入共享 `adapters/listener-owner.ts` 覆盖全部 8 个 Webhook 适配器（失败保留所有者供重试）；按实时存活适配器投影健康度并收窄计划签名至真实生效输入。
+  - **入站零丢消息、按会话并发与路由一致性（`R6Q-P1-11`, `R6Q-P1-12`, `R6Q-P2-11`～`13`）**：8 个 Webhook 返回 200 及 Matrix 推进 `since` 前完成持久受理校验（失败返回 503 触发提供方按原事件重试）；改为有界按会话串行（单适配器上限 1,000、单会话 64）恢复跨会话独立并发；共享会话升级为带规范项目/服务身份校验的 v2 格式并支持 v1 原位迁移；按有序 `partID` 聚合多段文本并消除附件标题重复；将附件过期清理改为有界批次并回收崩溃残留 `.staging-*`。
+  - **流式模型合规与跨边界对齐（Slice Q §4 & §5）**：将 `vision.ts` 与 `stt/providers/google-gemini.ts` 迁移至流式 SSE 解码（`model-stream.ts`，彻底消除非流式模型调用）；移除 `channel/ingress.ts` 忽略字段 `allow_session_mutation`/`bind` 并在 `routes/channel.ts` 声明全部 4 个 409 冲突错误；补齐事件目录过滤、可重启回复目标、LINE 群组/发送者分离、Slack 镜像显式匹配、单一 `message-formatter.ts` 分段（删除重复 `format.ts`）、单一 SSE 重连所有者与 `webhookDefaults` 单源默认值；删除 7 处后端死导出并无环拆解 `core.ts` 与 `channel/ingress.ts`（同步更新 `control-lease-owners.ts` 拆分为 1+1+1 获取点）。
+- **主代理独立复核与验证证据**：
+  - 全部仓库契约与拓扑门禁通过：`api:routes-check`（50 文件、14 流）、`docs:check`（467 ops、28 groups）、`check:sdk-imports`、`check:control-lease-owners`（20 所有者、23 获取点全声明）、`check:package-topology`（10 包）、`check:module-topology`（**1,467 模块、8,277 运行时边、0 环、11 clean imports 全通**；通道运行时 51 模块 0 环、后端通道 13 模块 0 环）。
+  - 类型检查：`channel-config`、`channel-runtime`、`sdk/js`、`overlay` 全部 0 诊断；`opencorvus` 全部 Wave 29 文件 0 诊断（仅 2 处并行 CLI M4-4 在途编辑诊断与本波无关）。
+  - 聚焦测试：`packages/channel-config` **9/9**（35 断言）、`packages/channel-runtime`（`--isolate`）**204/204**（657 断言，含流式 Vision/Gemini SSE、Webhook 物理关闭与重试、并发会话、v1→v2 迁移）、`packages/opencorvus` 通道 3 套件（`wave29-channel-lifecycle-and-ingress`、`channel-ingress-recovery`、`channel-supervisor-start-receipt`）**23/23**（107 断言）。

@@ -4,7 +4,7 @@ import type { ChannelAdapter } from "./adapter"
 type Env = Record<string, string | undefined>
 type Values = Record<string, string | undefined>
 
-export type AdapterFactory = Partial<Record<ChannelName, (options: any, id: ChannelName) => ChannelAdapter>>
+type AdapterFactory = Partial<Record<ChannelName, (options: any, id: ChannelName) => ChannelAdapter>>
 
 const nativeOptions: Partial<Record<ChannelName, (values: Values, port?: number) => unknown>> = {
   slack: (values) => ({

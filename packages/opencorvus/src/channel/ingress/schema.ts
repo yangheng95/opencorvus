@@ -1,0 +1,122 @@
+import { ControlMessageResult } from "@/control/message-schema"
+import { ChannelId } from "../catalog"
+import { isModelReference } from "@/provider/model-ref"
+import { ChannelIngressAcceptedTable } from "../channel.sql"
+import z from "zod"
+
+export type Accepted = typeof ChannelIngressAcceptedTable.$inferSelect
+export const CHANNEL_CAUSATION_SOURCE = "channel.ingress"
+export const MessageAttachmentInput = z.object({
+  filename: z.string().trim().min(1),
+  mime: z.string().trim().min(1),
+  url: z.string().optional(),
+  data: z.string().optional(),
+})
+
+export const ChannelIngressInput = z
+  .object({
+    platform: ChannelId,
+    channel: z.string().min(1),
+    thread: z.string().min(1),
+    text: z.string(),
+    task_id: z.string().optional(),
+    user_id: z.string().optional(),
+    request_id: z.string().min(1),
+    source: z.string().optional(),
+    model: z
+      .string()
+      .refine(isModelReference, {
+        message: 'Model must be in the format "provider/model".',
+      })
+      .optional(),
+    allow_create: z.boolean().default(true),
+    attachments: MessageAttachmentInput.array().default([]),
+  })
+  .strict()
+
+export const ChannelDirectResult = z
+  .object({
+    kind: z.enum(["panel_response", "interaction"]),
+    message: z.string(),
+    task_id: z.string().optional(),
+    interaction_id: z.string().optional(),
+    attachments: z.never().optional(),
+  })
+  .strict()
+
+export const ChannelIngressResult = z.union([ControlMessageResult, ChannelDirectResult])
+
+export const ChannelIngressInspectionQuery = z.object({
+  projectID: z.string().min(1).optional(),
+  field: z.enum(["input", "effect", "outcome"]).default("input"),
+  byteOffset: z.coerce.number().int().min(0).default(0),
+  afterSource: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(32).default(16),
+})
+
+export const ChannelIngressInspection = z.object({
+  acceptedID: z.string(),
+  requestID: z.string(),
+  platform: z.string(),
+  projectID: z.string(),
+  projectGeneration: z.string().nullable(),
+  currentProjectGeneration: z.string().nullable(),
+  owner: z.enum(["current", "retired", "unknown"]),
+  effect: z.enum(["control", "interaction"]).nullable(),
+  acceptedAt: z.number(),
+  outcomeRecorded: z.boolean(),
+  body: z.object({
+    field: ChannelIngressInspectionQuery.shape.field,
+    encoding: z.literal("base64"),
+    byteOffset: z.number(),
+    totalBytes: z.number(),
+    data: z.string(),
+    nextByteOffset: z.number().nullable(),
+  }),
+  sourceOccurrences: z.array(z.object({ occurrenceID: z.string(), type: z.string() })),
+  nextSource: z.string().nullable(),
+  lease: z
+    .object({
+      id: z.string(),
+      target: z.string(),
+      target_id: z.string(),
+      owner_occurrence_id: z.string(),
+      time_activated: z.number(),
+      expires_at: z.number(),
+    })
+    .nullable(),
+})
+
+const diagnostic = { message: z.string(), diagnostic: ChannelIngressInspection }
+export const ChannelIngressConflict = z
+  .discriminatedUnion("name", [
+    z.object({
+      name: z.literal("ChannelIngressOutcomeUnknownError"),
+      data: z.object({
+        code: z.literal("CHANNEL_INGRESS_OUTCOME_UNKNOWN"),
+        message: z.string(),
+        requestID: z.string(),
+        diagnostic: ChannelIngressInspection.optional(),
+      }),
+    }),
+    z.object({
+      name: z.literal("ChannelIngressProcessingError"),
+      data: z.object({ code: z.literal("CHANNEL_INGRESS_PROCESSING"), ...diagnostic }),
+    }),
+    z.object({
+      name: z.literal("ChannelIngressOwnerConflictError"),
+      data: z.object({ code: z.literal("CHANNEL_INGRESS_OWNER_CONFLICT"), ...diagnostic }),
+    }),
+    z.object({
+      name: z.literal("ChannelIngressProjectContextConflictError"),
+      data: z.object({
+        code: z.literal("CHANNEL_INGRESS_PROJECT_CONTEXT_CONFLICT"),
+        message: z.string(),
+        requestID: z.string(),
+        projectID: z.string(),
+        contextGeneration: z.string(),
+        currentGeneration: z.string().nullable(),
+      }),
+    }),
+  ])
+  .meta({ ref: "ChannelIngressConflict" })

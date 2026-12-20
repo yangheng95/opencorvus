@@ -1,8 +1,10 @@
+import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner } from "./listener-owner"
 import { createSign } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
-import { adapt, createSingleFlightTokenCache, isRecord, path, type Serve, type Server } from "./http"
+import { createSingleFlightTokenCache, isRecord, path, type Serve } from "./http"
 
 const GOOGLE_CHAT_SENDER = "chat@system.gserviceaccount.com"
 const GOOGLE_OIDC_KEYS = new URL("https://www.googleapis.com/oauth2/v3/certs")
@@ -44,8 +46,8 @@ export class GoogleChatAdapter implements ChannelAdapter {
   private host: string
   private port: number
   private hook: string
-  private serve: Serve
-  private server?: Server
+  readonly durableIngress = true
+  private readonly listener: ListenerOwner
   private cached?: Account
   private readonly auth: () => Promise<string>
   private keys = createRemoteJWKSet(GOOGLE_OIDC_KEYS)
@@ -61,10 +63,10 @@ export class GoogleChatAdapter implements ChannelAdapter {
     this.raw = opts.serviceAccount
     this.authAudience = opts.authAudience
     if (!this.authAudience.trim()) throw new Error("Google Chat auth audience is required")
-    this.host = opts.host ?? "0.0.0.0"
-    this.port = opts.port ?? 16668
-    this.hook = path(opts.path, "/googlechat")
-    this.serve = adapt(opts.serve)
+    this.host = opts.host ?? webhookDefaults.googlechat.host
+    this.port = opts.port ?? webhookDefaults.googlechat.port
+    this.hook = path(opts.path, webhookDefaults.googlechat.path)
+    this.listener = new ListenerOwner(opts.serve)
     this.auth = createSingleFlightTokenCache(() => this.fetchToken(), 3600)
   }
 
@@ -72,20 +74,20 @@ export class GoogleChatAdapter implements ChannelAdapter {
     this.handler = handler
   }
 
-  async start(): Promise<void> {
-    if (this.server) return
-    this.server = this.serve({
-      hostname: this.host,
-      port: this.port,
-      fetch: (req) => this.route(req),
-    })
-    console.log(`[GoogleChat] Webhook listening at http://${this.server.hostname}:${this.server.port}${this.hook}`)
+  async start(signal?: AbortSignal): Promise<void> {
+    const server = this.listener.start(
+      {
+        hostname: this.host,
+        port: this.port,
+        fetch: (req) => this.route(req),
+      },
+      signal,
+    )
+    console.log(`[GoogleChat] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
 
   async stop(): Promise<void> {
-    if (!this.server) return
-    this.server.stop(true)
-    this.server = undefined
+    await this.listener.stop()
   }
 
   async sendMessage(channel: string, thread: string, text: string): Promise<void> {
@@ -94,7 +96,9 @@ export class GoogleChatAdapter implements ChannelAdapter {
 
   async startThread(channel: string, text: string): Promise<string> {
     const data = await this.send(channel, { text })
-    return data.thread?.name ?? data.name ?? `${Date.now()}`
+    const id = data.thread?.name
+    if (!id) throw new Error("googlechat missing thread identity")
+    return String(id)
   }
 
   async uploadImage(
@@ -150,7 +154,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`Google Chat send failed: ${res.status} ${await res.text()}`)
     return (await res.json()) as {
@@ -174,7 +178,6 @@ export class GoogleChatAdapter implements ChannelAdapter {
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const body = parsed as Body
     if (body.type !== "MESSAGE") return Response.json({ ok: true })
-    if (!this.handler) return Response.json({ ok: true })
 
     const channel = body.space?.name
     const message = body.message?.name
@@ -183,22 +186,24 @@ export class GoogleChatAdapter implements ChannelAdapter {
     const text = (body.message?.argumentText ?? body.message?.text ?? "").trim()
     if (!channel || !message || !thread || !user || !text) return Response.json({ ok: true })
 
-    await this.handler({
+    const failure = await this.listener.admit(this.handler, {
       id: message,
       platform: this.platform,
       channel,
       thread,
       user,
       text,
-    }).catch((err) => {
-      console.error("[GoogleChat] handler error:", err)
     })
+    if (failure) return failure
 
     return Response.json({ ok: true })
   }
 
   private async valid(req: Request) {
-    const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim()
+    const token = req.headers
+      .get("authorization")
+      ?.match(/^Bearer\s+(.+)$/i)?.[1]
+      ?.trim()
     if (!token) return false
     try {
       const verified = await jwtVerify(token, this.keys, {
@@ -245,7 +250,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
-      signal: AbortSignal.timeout(30_000),
+      signal: this.listener.requestSignal(),
     })
     if (!res.ok) throw new Error(`Google Chat token failed: ${res.status} ${await res.text()}`)
 

@@ -6,6 +6,7 @@ type AudioDownloadOptions = {
   headers?: HeadersInit
   metadataSize?: number
   maxFileSizeBytes?: number
+  signal?: AbortSignal
   timeoutMs?: number
 }
 
@@ -22,12 +23,13 @@ export function createHttpAudioSource(options: HttpAudioSourceOptions): AudioSou
     filename: options.filename,
     size: options.size,
     duration: options.duration,
-    read: (maxFileSizeBytes) =>
+    read: (maxFileSizeBytes, signal) =>
       downloadAudioBuffer({
         url: options.url,
         headers: options.headers,
         metadataSize: options.size,
         maxFileSizeBytes,
+        signal,
         timeoutMs: options.timeoutMs,
       }),
   }
@@ -39,9 +41,10 @@ export async function downloadAudioBuffer(options: AudioDownloadOptions): Promis
     assertSTTAudioSize(options.metadataSize, maxFileSizeBytes)
   }
 
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 30_000)
   const response = await fetch(options.url, {
     headers: options.headers,
-    signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+    signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
   })
   if (!response.ok) {
     await response.body?.cancel?.().catch(() => undefined)
