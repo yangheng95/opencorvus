@@ -42,6 +42,42 @@ export namespace Global {
     return runtimeRootContext.provide(root, fn)
   }
 
+  const initializing = new Map<string, Promise<void>>()
+
+  /** Capture the bound root before the first asynchronous operation. */
+  export function bootstrap(): Promise<void> {
+    const paths = runtimePaths()
+    const pending = initializing.get(paths.root)
+    if (pending) return pending
+    const started = initialize(paths).finally(() => initializing.delete(paths.root))
+    initializing.set(paths.root, started)
+    return started
+  }
+
+  async function initialize(paths: ReturnType<typeof runtimePaths>) {
+    await initializeOpenCorvusRuntimeDirectories(paths)
+
+    const CACHE_VERSION = "21"
+
+    const version = await Filesystem.readText(path.join(paths.cache, "version")).catch(() => "0")
+
+    if (version !== CACHE_VERSION) {
+      const contents = await fs.readdir(paths.cache).catch((err) => {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [] as string[]
+        throw err
+      })
+      await Promise.all(
+        contents.map((item) =>
+          fs.rm(path.join(paths.cache, item), {
+            recursive: true,
+            force: true,
+          }),
+        ),
+      )
+      await Filesystem.write(path.join(paths.cache, "version"), CACHE_VERSION)
+    }
+  }
+
   export async function createTemporaryDirectory(prefix: string) {
     return createManagedTemporaryDirectory(Path.temporary, prefix)
   }
@@ -84,26 +120,4 @@ export namespace Global {
       return runtimePaths().overlayWebview
     },
   }
-}
-
-await initializeOpenCorvusRuntimeDirectories(runtimePaths())
-
-const CACHE_VERSION = "21"
-
-const version = await Filesystem.readText(path.join(Global.Path.cache, "version")).catch(() => "0")
-
-if (version !== CACHE_VERSION) {
-  const contents = await fs.readdir(Global.Path.cache).catch((err) => {
-    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [] as string[]
-    throw err
-  })
-  await Promise.all(
-    contents.map((item) =>
-      fs.rm(path.join(Global.Path.cache, item), {
-        recursive: true,
-        force: true,
-      }),
-    ),
-  )
-  await Filesystem.write(path.join(Global.Path.cache, "version"), CACHE_VERSION)
 }

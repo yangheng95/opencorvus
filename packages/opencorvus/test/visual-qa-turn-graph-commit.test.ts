@@ -7,8 +7,8 @@ import { findArtifact, requireTask } from "@/engine/store"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
-import { createEngineGitCheckpointTask } from "./fixture/engine-git"
-import { memoryProject } from "./fixture/memory"
+import { createEngineGitCheckpointTask, prepareDirectoryTaskBinding } from "./fixture/engine-git"
+import { memoryDirectory } from "./fixture/memory"
 
 test("visual QA commits parallel check and dependent coverage as one turn-local graph", async () => {
   const output = createVisualQaOutputTools()
@@ -57,11 +57,11 @@ test("visual QA commits parallel check and dependent coverage as one turn-local 
 })
 
 test("review judgment identity follows the exact completed turn when a child Session is reused", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Review scope" })
+      const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Review scope" }, prepareDirectoryTaskBinding)
       const child = await Session.create({ kind: "visual-qa", parentID: requireTask(taskID).session_id!, title: "Review" })
       const sessionID = child.id
       const agent = "reviewer"
@@ -117,7 +117,7 @@ test("review judgment identity follows the exact completed turn when a child Ses
       const payload = (artifactID: string) => findArtifact({ taskID, artifactID })?.payload
       await expect(persistVisualReview({ ...open.input, review: next.input.review }))
         .rejects.toThrow(`No matching completed update_visual_qa_judgment in the Turn of ${open.input.finalMessageID}`)
-      const foreign = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Separate task" })
+      const foreign = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Separate task" }, prepareDirectoryTaskBinding)
       await expect(persistVisualReview({ ...initial.input, taskID: foreign }))
         .rejects.toThrow(`Producer session ${sessionID} does not belong to Task ${foreign}`)
       expect(payload(initial.artifactID)).toMatchObject({

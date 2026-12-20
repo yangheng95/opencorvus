@@ -6,7 +6,7 @@ import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
-import { memoryProject } from "../fixture/memory"
+import { memoryDirectory } from "../fixture/memory"
 
 const packageRoot = path.resolve(import.meta.dir, "../../../..", "expert-squads", "builtin", "frontend-replica")
 const acceptanceSkillRef = "frontend-replica/shared/acceptance"
@@ -44,7 +44,7 @@ describe("Frontend Replica acceptance package", () => {
   })
 
   test("projects the same acceptance contract to the scheduler and every replica worker", { timeout: 30_000 }, async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,

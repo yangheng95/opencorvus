@@ -5,7 +5,7 @@ import {
   createOfficeCliRunner,
   OFFICECLI_INACTIVITY_TIMEOUT_MS,
   type OfficeCliRunner,
-} from "../../src/work-artifact/presentation"
+} from "../../src/work-artifact/office-runtime-base"
 
 export function observedNativeOfficeCli(executable: string): OfficeCliRunner {
   const runOfficeCli = createOfficeCliRunner(async () => executable)

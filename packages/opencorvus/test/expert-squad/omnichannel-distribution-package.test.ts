@@ -4,8 +4,7 @@ import { writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../../src/config/config"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
-import { ensureGitProjectMetadata } from "../../src/engine/git"
-import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import {
   EngineArtifactEnvelopeSchema,
   TaskArtifactResourceSetLocatorSchema,
@@ -20,7 +19,7 @@ import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Session } from "../../src/session"
 import { withTaskScopedPluginToolHost } from "../../src/tool/plugin-tool-host"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import {
   OMNICHANNEL_SCHEMA_VERSION,
   OMNICHANNEL_WORKFLOW_ID,
@@ -203,7 +202,7 @@ describe("Omnichannel Distribution Expert Squad package", () => {
   })
 
   test("projects the package and publishes a typed producer-to-consumer chain", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
@@ -236,11 +235,10 @@ describe("Omnichannel Distribution Expert Squad package", () => {
           expect(worker.packageTools.map((tool) => tool.ref)).toEqual([publisherRef])
         }
 
-        await ensureGitProjectMetadata()
         const session = Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: "Omnichannel typed chain" })
         const taskID = Identifier.ascending("task")
         const started = Date.now()
-        const binding = await prepareTaskProcessBinding({
+        const binding = await prepareDirectoryTaskBinding({
           mode: "native",
           taskID,
           projectID: Instance.project.id,
@@ -341,7 +339,7 @@ describe("Omnichannel Distribution Expert Squad package", () => {
                   resource_set: resourceSet,
                   predecessor_artifact_locators: sources,
                 },
-                { host, metadata: () => {} } as never,
+                { host, agent: producer, metadata: () => {} } as never,
               ),
             ) as { locator: EngineArtifactLocator; artifact_sha256: string }
           }

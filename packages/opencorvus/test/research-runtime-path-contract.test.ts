@@ -100,7 +100,7 @@ test("the section limit rejects append 81 and allows revision of the last regist
   expect(kit.snapshotDraft().draft.bundle?.full_markdown_sections).toHaveLength(80)
   kit.getCollector().bundle.full_markdown_sections.push({ title: "81", evidence_ids: [], points: ["Replayed"] })
   expect(kit.snapshotDraft()).toMatchObject({ ok: false, error: expect.stringContaining("80 sections") })
-  expect(await kit.run("inspect_research_result_status")).toContain("validation_error: full_markdown_sections exceeds 80")
+  expect(JSON.parse(await kit.run("inspect_research_result_status")).issues[0].message).toContain("full_markdown_sections exceeds 80")
 })
 
 test("status and publication share the rendered bundle limits and recover after revision", async () => {
@@ -116,13 +116,13 @@ test("status and publication share the rendered bundle limits and recover after 
     await kit.run("update_research_bundle_section", { title, points: Array(80).fill("x".repeat(1200)) })
   }
   const status = await kit.run("inspect_research_result_status")
-  expect(status).toContain("RESEARCH_RESULT_STATUS: incomplete")
+  expect(JSON.parse(status).status).toBe("incomplete")
   const snapshot = kit.snapshotDraft()
   if (snapshot.ok) throw new Error("Expected a revision request")
   expect(snapshot.error).toContain("200000 characters")
-  expect(status).toContain(snapshot.error!)
+  expect(JSON.parse(status).issues[0]).toMatchObject({ path: ["full_markdown"], message: expect.stringContaining("200000 characters") })
   await kit.run("update_research_bundle_section", { title: "C", points: ["Revised"] })
-  expect(await kit.run("inspect_research_result_status")).toContain("RESEARCH_RESULT_STATUS: complete_snapshot")
+  expect(JSON.parse(await kit.run("inspect_research_result_status"))).toMatchObject({ status: "complete_snapshot", missing_fields: [], issues: [] })
   const revised = kit.snapshotDraft()
   if (!revised.ok) throw new Error(revised.error)
   expect(revised.bundle.full_markdown).toContain("## C\n\n- Revised")

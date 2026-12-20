@@ -5,6 +5,7 @@ import {
   TaskArtifactResourceSetLocatorSchema,
   inspectEngineArtifactEnvelope,
   readExactArtifactsSettled,
+  assertArtifactProducer,
   selectExactArtifactSources,
   tool,
 } from "@opencorvus-ai/plugin"
@@ -64,6 +65,7 @@ export default tool({
   },
   async execute(args, context) {
     const artifactType = args.artifact.artifact_type
+    assertArtifactProducer(artifactType, producerByType[artifactType], context.agent)
     const payload = parseViralContentArtifact(artifactType, args.artifact.payload)
     const expected = expectedSources[artifactType]
     if (args.predecessor_artifact_locators.length !== expected.length) {

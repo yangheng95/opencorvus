@@ -474,19 +474,3 @@ function loggedResult(result: z.infer<typeof ControlMessageResult>) {
     ...(result.attachments ? { attachments: result.attachments } : {}),
   }
 }
-
-export async function controlFinalMessageText(
-  result: Pick<z.infer<typeof ControlMessageResult>, "control_session_id" | "message_id">,
-): Promise<string> {
-  const message = await MessageStore.get({
-    sessionID: result.control_session_id,
-    messageID: result.message_id,
-  })
-  if (message.info.role !== "assistant") {
-    throw new Error(`Control final message ${result.message_id} is not an assistant message`)
-  }
-  return message.parts
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
-    .join("\n")
-    .trim()
-}

@@ -11,7 +11,7 @@ import { joinAll } from "@/util/queue"
 import {
   encodeVisualDiff,
   withVisualComparison,
-  type VisualComparison,
+  evaluateTrueSizeRegionVisual,
   isEvaluationReportPassing,
   WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD,
 } from "@/browser-preview/visual/evaluate"
@@ -171,18 +171,6 @@ export type BrowserPreviewRegionComparisonResult = z.infer<typeof BrowserPreview
 
 const TRUE_SIZE_COMPARISON_ARTIFACT_NOTE =
   "True-size comparison: source and local implementation crops are stitched from their real screenshot dimensions without runner-side resizing; exact crop size matching is required, and crop size mismatch is evaluated as a parity failure."
-
-type TrueSizeRegionVisualReport = {
-  overallScore: number
-  ssimScore: number
-  pixelDiffPercent: number
-  dimensionsMatch: boolean
-  mismatchedPixels: number
-  totalPixels: number
-  diffImage?: DecodedPNG
-  sourceSize: BrowserPreviewImageSizeValue
-  implementationSize: BrowserPreviewImageSizeValue
-}
 
 type RegionContentMetrics = {
   content_pixel_ratio: number
@@ -528,44 +516,6 @@ function measureRegionContent(image: DecodedPNG): RegionContentMetrics {
   return {
     content_pixel_ratio: stats.contentPixelRatio,
     unique_color_count: stats.colors.length,
-  }
-}
-
-async function evaluateTrueSizeRegionVisual(input: {
-  sourceCrop: DecodedPNG
-  implementationCrop: DecodedPNG
-  compare: VisualComparison
-}): Promise<TrueSizeRegionVisualReport> {
-  const sourceSize = { width: input.sourceCrop.width, height: input.sourceCrop.height }
-  const implementationSize = { width: input.implementationCrop.width, height: input.implementationCrop.height }
-  if (sourceSize.width === implementationSize.width && sourceSize.height === implementationSize.height) {
-    const report = await input.compare({
-      originalImage: input.sourceCrop,
-      renderedImage: input.implementationCrop,
-    })
-    return {
-      overallScore: report.overallScore,
-      ssimScore: report.ssimScore,
-      pixelDiffPercent: report.pixelDiffPercent,
-      dimensionsMatch: report.dimensionsMatch,
-      mismatchedPixels: report.mismatchedPixels,
-      totalPixels: report.totalPixels,
-      diffImage: report.diffImage,
-      sourceSize,
-      implementationSize,
-    }
-  }
-  const totalPixels =
-    Math.max(sourceSize.width, implementationSize.width) * Math.max(sourceSize.height, implementationSize.height)
-  return {
-    overallScore: 0,
-    ssimScore: 0,
-    pixelDiffPercent: 100,
-    dimensionsMatch: false,
-    mismatchedPixels: totalPixels,
-    totalPixels,
-    sourceSize,
-    implementationSize,
   }
 }
 

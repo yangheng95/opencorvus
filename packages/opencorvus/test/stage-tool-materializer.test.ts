@@ -30,7 +30,7 @@ function binding(toolValue: object) {
 
 describe("effectful private stage Tool materializers", () => {
   test("Visual QA parity context has one descriptor, initial Tool and recovered Tool binding", async () => {
-    const input = { taskID: "task-parity", projectRoot: "D:/fixture/parity", referenceParityRequired: true, requiredReferenceRegions: ["desktop::header"] }
+    const input = { taskID: "task-parity", projectRoot: "D:/fixture/parity", referenceParityRequired: true, requiredReferenceRegions: ['["desktop","default","header"]'] }
     const descriptor = createStageToolMaterializerBinding({ id: "visual-qa.problem-dom-region", input })
     const original = createVisualQaOutputTools(input).materializeExact("register_visual_qa_problem_dom_region")!
     expect(binding(original)).toEqual(descriptor)

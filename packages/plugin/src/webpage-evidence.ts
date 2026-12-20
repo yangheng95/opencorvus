@@ -155,3 +155,27 @@ export type CompiledWebpageNamespace = z.infer<typeof CompiledWebpageNamespaceSc
 export type CompiledWebpageNode = z.infer<typeof CompiledWebpageNodeSchema>
 export type CompiledWebpageStructure = z.infer<typeof CompiledWebpageStructureSchema>
 export type CompiledWebpageAssetGraph = z.infer<typeof CompiledWebpageAssetGraphSchema>
+
+/** Logical pixels supported by extraction, static capture and replica generation. */
+export const WebpageCaptureViewport = z.strictObject({
+  width: z.number().int().min(240).max(10_000),
+  height: z.number().int().min(180).max(10_000),
+})
+
+export const WEBPAGE_SOURCE_ONLY_TAGS = ["head", "meta", "link", "style", "script", "title", "noscript", "template"] as const
+
+/** Accessibility exclusion never establishes visual invisibility. */
+export function webpageRenderFacts(node: Pick<CompiledWebpageNode, "tag" | "attrs" | "layout">) {
+  const attrs = node.attrs ?? []
+  const sourceOnly = WEBPAGE_SOURCE_ONLY_TAGS.some(tag => tag === node.tag?.toLowerCase()) ||
+    attrs.some(attr => attr.classTokens?.includes("sf-hidden") || (attr.name === "class" && attr.value?.split(/\s+/).includes("sf-hidden")))
+  const styles = node.layout?.styles
+  const visuallyHidden = attrs.some(attr => attr.name === "hidden" || attr.name === "data-oc-visually-hidden") ||
+    styles?.display === "none" || styles?.visibility === "hidden" || styles?.visibility === "collapse" || styles?.opacity === "0"
+  const accessibilityHidden = attrs.some(attr => attr.name === "aria-hidden" && attr.value?.toLowerCase() === "true")
+  return { sourceOnly, visuallyHidden, accessibilityHidden, render: !sourceOnly && !visuallyHidden }
+}
+
+export function requireRenderableCapture(present: boolean): void {
+  if (!present) throw new Error("empty_webpage_capture: body has no renderable children")
+}

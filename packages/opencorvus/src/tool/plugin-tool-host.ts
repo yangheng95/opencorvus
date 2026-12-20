@@ -13,7 +13,6 @@ import {
 import { publishExpertArtifact, readTaskArtifact, searchTaskArtifacts } from "@/artifact-catalog"
 import {
   completeArtifactReadsBeforePublication,
-  selectedArtifactLocatorsBeforePublication,
 } from "@/agent/artifact-read-facts"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { createTaskArtifactStoreExecution } from "@/task-artifact/store"
@@ -315,20 +314,6 @@ export async function withTaskScopedPluginToolHost<T>(
       artifactReadLocatorKey(left).localeCompare(artifactReadLocatorKey(right)),
     )
   }
-  const selectedArtifactLocators = (): ArtifactReadLocator[] => {
-    const locators = new Map<string, ArtifactReadLocator>()
-    for (const locator of selectedArtifactLocatorsBeforePublication({
-      sessionID: scope.sessionID,
-      assistantMessageID: scope.messageID,
-      toolPartID: scope.toolPartID,
-    })) {
-      locators.set(artifactReadLocatorKey(locator), locator)
-    }
-    for (const [key, locator] of invocationSelectedLocators) locators.set(key, locator)
-    return [...locators.values()].sort((left, right) =>
-      artifactReadLocatorKey(left).localeCompare(artifactReadLocatorKey(right)),
-    )
-  }
   const host = Object.freeze({
     kind: "task" as const,
     managedRuntimeDirectory: scope.taskRuntimeDirectory,
@@ -343,7 +328,8 @@ export async function withTaskScopedPluginToolHost<T>(
           // The sources are what this invocation selected. The Host already
           // holds that set, so the package declares sources by selecting them
           // rather than by restating them here.
-          const selected = selectedArtifactLocators()
+          const selected = [...invocationSelectedLocators.values()]
+          invocationSelectedLocators.clear()
           return publishExpertArtifact({
             scope,
             artifact: { ...input, source_artifact_locators: selected, idempotent: true },

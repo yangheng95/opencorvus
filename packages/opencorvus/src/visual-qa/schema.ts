@@ -85,7 +85,7 @@ export const VisualQaCheckItemSchema = z
     question: z.string().min(1).describe("Concrete visual/product question that was checked."),
     region: z.string().min(1).describe("Visible region, route, component family, or interaction surface checked."),
     reference_region_key: VisualQaReferenceRegionKeySchema.optional().describe(
-      "Required reference parity key in region_id@viewport_id form when this check covers one bound reference region.",
+      "Required reference parity key in JSON [viewport_id, state_id, region_id] form when this check covers one bound reference region.",
     ),
     status: VisualQaCheckItemStatusSchema,
     expected: z.string().min(1).describe("Expected visual or functional condition from task/source evidence."),

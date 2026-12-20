@@ -63,6 +63,25 @@ const PASSED_EVIDENCE_REQUIREMENTS = {
   "layout-geometry": { artifacts: [], cropIntent: false },
 } as const satisfies Record<string, { artifacts: readonly string[]; cropIntent: boolean }>
 
+/** Image aliases can identify the same capture. Distinct comparison inputs,
+ * outputs and the manifest must each identify their own resource. */
+export function resolvePreviewResourceRoles<T>(roles: Record<string, number>, resources: readonly T[]) {
+  const exclusiveRoles = new Set(["manifest", "source_crop", "implementation_crop", "side_by_side", "diff", "source_artifact"])
+  const byIndex = new Map<number, string>()
+  const entries = Object.entries(roles).map(([role, index]) => {
+    if (!Number.isInteger(index) || index < 0 || index >= resources.length)
+      throw new Error(`resource role ${role} references missing envelope resource ${index}`)
+    const prior = byIndex.get(index)
+    if (prior && (exclusiveRoles.has(prior) || exclusiveRoles.has(role)))
+      throw new Error(`preview_resource_role_conflict: ${prior} and ${role} share resource ${index}`)
+    byIndex.set(index, role)
+    return [role, resources[index]!] as const
+  })
+  if (!Object.hasOwn(roles, "manifest")) throw new Error("transport envelope is missing manifest resource role")
+  if (byIndex.size !== resources.length) throw new Error("transport envelope contains an unregistered resource")
+  return Object.fromEntries(entries)
+}
+
 const BrowserPreviewReferenceComparisonCapture = z
   .object({
     operation: z.literal("reference-comparison"),
@@ -629,6 +648,11 @@ function parseBrowserPreviewEvidenceRow(row: EngineArtifactRow): ParsedBrowserPr
     })
   }
   const payload = parsed.data
+  const producer = envelope.data.producer
+  if (producer.owner_kind !== "core" || producer.component_id !== "browser-preview" ||
+      producer.operation_id !== payload.operation_kind) {
+    throw browserPreviewEvidenceCorruption(input, { reason: "producer differs from the Browser Preview operation" })
+  }
   const operationCapture = StoredBrowserPreviewOperationEvidence.safeParse({
     operation_kind: payload.operation_kind,
     status: payload.status,
@@ -646,28 +670,11 @@ function parseBrowserPreviewEvidenceRow(row: EngineArtifactRow): ParsedBrowserPr
       reason: "passed reference-comparison missing crop_intent",
     })
   }
-  const roleEntries = Object.entries(payload.resource_roles)
-  const referencedIndexes = new Set<number>()
-  const resourceRefs: Record<string, TaskArtifactRef> = {}
-  for (const [role, index] of roleEntries) {
-    const resource = envelope.data.resources[index]
-    if (!resource) {
-      throw browserPreviewEvidenceCorruption(input, {
-        reason: `resource role ${role} references missing envelope resource ${index}`,
-      })
-    }
-    referencedIndexes.add(index)
-    resourceRefs[role] = resource
-  }
-  if (referencedIndexes.size !== envelope.data.resources.length) {
-    throw browserPreviewEvidenceCorruption(input, {
-      reason: "transport envelope contains an unregistered resource",
-    })
-  }
-  if (!resourceRefs.manifest) {
-    throw browserPreviewEvidenceCorruption(input, {
-      reason: "transport envelope is missing manifest resource role",
-    })
+  let resourceRefs: Record<string, TaskArtifactRef>
+  try {
+    resourceRefs = resolvePreviewResourceRoles(payload.resource_roles, envelope.data.resources)
+  } catch (cause) {
+    throw browserPreviewEvidenceCorruption(input, { reason: cause instanceof Error ? cause.message : String(cause) })
   }
   return {
     envelope: envelope.data,
@@ -928,6 +935,8 @@ async function prepareBrowserPreviewEvidence(
   for (const [role, artifactPath] of Object.entries(artifactPaths ?? {}).sort(([left], [right]) =>
     left.localeCompare(right),
   )) {
+    if (role === "manifest" || role === "source_artifact" || role.startsWith("capture_aux_"))
+      throw new Error(`preview_resource_role_conflict: reserved role ${role}`)
     rolePaths.set(role, artifactPath)
   }
   const capturePaths = collectRuntimePathRefs(operationCapture.capture).map((artifactPath) =>
@@ -937,7 +946,11 @@ async function prepareBrowserPreviewEvidence(
     operationCapture.operation_kind === "preview-capture" && operationCapture.capture.captured
       ? toBrowserPreviewRuntimeRelativePath(projectRoot, input.taskID, operationCapture.capture.path)
       : undefined
-  if (previewCapturePath) rolePaths.set("capture", previewCapturePath)
+  if (previewCapturePath) {
+    if (rolePaths.has("capture") && rolePaths.get("capture") !== previewCapturePath)
+      throw new Error("preview_resource_role_conflict: capture path differs from recorded capture")
+    rolePaths.set("capture", previewCapturePath)
+  }
   let auxiliaryIndex = 0
   for (const capturePath of capturePaths) {
     if ([...rolePaths.values()].includes(capturePath)) continue
@@ -950,6 +963,10 @@ async function prepareBrowserPreviewEvidence(
     pathIndex.set(artifactPath, uniquePaths.length)
     uniquePaths.push(artifactPath)
   }
+  const resourceRoles: Record<string, number> = Object.fromEntries(
+    [...rolePaths].map(([role, artifactPath]) => [role, pathIndex.get(artifactPath)!]),
+  )
+  resolvePreviewResourceRoles(resourceRoles, uniquePaths)
   const producer = {
     owner_kind: "core" as const,
     component_id: "browser-preview",
@@ -967,9 +984,6 @@ async function prepareBrowserPreviewEvidence(
     })),
   })
   const resources = [...resourceSnapshot.artifacts]
-  const resourceRoles = Object.fromEntries(
-    [...rolePaths].map(([role, artifactPath]) => [role, pathIndex.get(artifactPath)!]),
-  )
   const sourceArtifact = comparisonSourceArtifact(operationKind, operationCapture.capture)
   if (sourceArtifact) {
     const existingIndex = resources.findIndex((resource) => sameTaskArtifactRef(resource, sourceArtifact))

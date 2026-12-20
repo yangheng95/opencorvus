@@ -41,7 +41,7 @@ describe("Frontend visual sidecar contract", () => {
     const result = await capture.execute?.({
       kind: "reference_comparison", id: "alias", rendered_entrypoint: "visual-html-skeleton/index.html",
       screenshot_artifact: "visual-html-skeleton/desktop.png", source_reference_artifact: "visual-html-skeleton/desktop.png",
-      diff_artifact: "", viewport: { width: 1440, height: 900, label: "desktop" }, location_hash: "",
+      viewport: { width: 1440, height: 900, label: "desktop" }, location_hash: "",
       capture_mode: "viewport",
     }, { toolCallId: "alias", messages: [] } as any)
     expect(result).toBe("Error: screenshot_artifact must have a distinct path from the declared source_reference_artifact.")

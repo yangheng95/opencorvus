@@ -59,10 +59,8 @@ export const BrowserPreviewRegionBinding = z
   .strict()
 export type BrowserPreviewRegionBinding = z.infer<typeof BrowserPreviewRegionBinding>
 
-export function browserPreviewRegionIdentityKey(input: {
-  viewport_id: z.infer<typeof BrowserPreviewViewportID>
-  state_id: string
-  region_id: string
-}): string {
+export const BrowserPreviewRegionIdentity = z.tuple([BrowserPreviewViewportID, z.string().min(1), z.string().min(1)])
+
+export function browserPreviewRegionIdentityKey(input: Pick<BrowserPreviewRegionBinding, "viewport_id" | "state_id" | "region_id">): string {
   return JSON.stringify([input.viewport_id, input.state_id, input.region_id])
 }

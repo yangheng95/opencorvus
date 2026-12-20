@@ -1,6 +1,7 @@
 import { z } from "zod"
 
-import { BrowserPreviewCropIntent } from "@/browser-preview/region-schema"
+import { BrowserPreviewViewportID } from "@/browser-preview/viewport"
+import { BrowserPreviewCropIntent, browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema"
 
 export const VisualRegionBoxSchema = z
   .object({
@@ -22,7 +23,8 @@ export const VisualRegionBindingInputRegionSchema = z
       .positive()
       .describe("1-based top-to-bottom component order chosen by Frontend Design from the coordinate atlas."),
     source_bbox: VisualRegionBoxSchema,
-    viewport: z.string().min(1),
+    viewport: BrowserPreviewViewportID,
+    state_id: z.string().min(1).default("default"),
     region_scope: z.string().min(1),
     crop_intent: BrowserPreviewCropIntent,
     target_route: z.string().min(1),
@@ -35,7 +37,9 @@ const VisualRegionBindingManifestRegionSchema = VisualRegionBindingInputRegionSc
   reference_region_key: z.string().min(1),
   source_reference_artifact: z.string().min(1),
   source_crop_filename: z.string().min(1),
-}).strict()
+}).strict().refine(region => region.reference_region_key === browserPreviewRegionIdentityKey({
+  viewport_id: region.viewport, state_id: region.state_id, region_id: region.region_id,
+}), "reference_region_key must match the bound viewport, state and region")
 
 export const VisualRegionBindingManifestSchema = z
   .object({

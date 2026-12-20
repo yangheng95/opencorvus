@@ -1,3 +1,4 @@
+import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
 import { BrowserRuntime } from "@/browser/runtime"
 import { runExplicitBrowserNodeSidecar, type BrowserNodeSidecarAuthority } from "@/browser/runtime/node-executor"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
@@ -12,6 +13,7 @@ import type { officeChartValueLabels } from "./office-chart"
 // This is a product document renderer. It does not connect to a user browser,
 // navigate a website, or run the application's UI acceptance probes.
 const renderScript = String.raw`
+${BROWSER_FAILURE_PRELUDE}
 const { chromium } = require(process.argv[3]);
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -24,14 +26,15 @@ completed('modules-loaded');
 (async () => {
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: input.executablePath, headless: true,
-      args: input.launchArgs, timeout: input.timeoutMs,
-      handleSIGHUP: false, handleSIGINT: false, handleSIGTERM: false });
+    browser = await chromium.launch(input.launchOptions);
     completed('browser-launched');
     const context = await browser.newContext({ viewport: { width: 1600, height: 1200 },
       acceptDownloads: false, serviceWorkers: 'block' });
     await context.route('**/*', route => route.abort('blockedbyclient'));
     const page = await context.newPage();
+    // Network requests are intentionally blocked for offline Office documents.
+    const failures = [];
+    page.on('pageerror', error => failures.push(browserFailure('pageerror', '') + ' ' + error.message));
     completed('page-created');
     page.setDefaultTimeout(input.timeoutMs);
     const html = await fs.readFile(input.htmlPath, 'utf8');
@@ -370,6 +373,7 @@ completed('modules-loaded');
       if (!box || box.width < 1 || box.height < 1 || box.width > maxRenderWidth || box.height > maxRenderHeight)
         throw new Error('Office render dimensions exceed profile limits for unit ' + (i + 1));
       const name = 'office-unit-' + (i + 1) + '.png';
+      if (failures.length) throw new Error(failures.join('\n'));
       const bytes = await unit.screenshot({ type:'png', animations:'disabled', timeout:input.timeoutMs });
       outputBytes += bytes.length;
       if (outputBytes > input.maxBytes) throw new Error('Office render output exceeds profile limits');
@@ -464,8 +468,7 @@ export async function renderOfficeHtml(
       pagerVersion: pagerPath ? pagedPackage.version : undefined,
       executionAuthority: undefined,
       abort: undefined,
-      executablePath,
-      launchArgs: BrowserRuntime.defaultLaunchArgs(),
+      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: input.timeoutMs }),
     },
     signal,
     inactivityTimeoutMs: Math.min(input.timeoutMs, 45_000),

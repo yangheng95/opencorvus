@@ -1,3 +1,5 @@
+import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
+
 /**
  * Shared Node Playwright sidecar prelude used by Browser Preview evidence
  * capture, region comparison, and scroll-slice comparison scripts.
@@ -7,18 +9,7 @@
  * the three sidecar entrypoints.
  */
 export const BROWSER_PREVIEW_SIDECAR_PRELUDE = String.raw`
-function isBrowserImplicitAssetRequest(rawUrl) {
-  try {
-    return new URL(rawUrl).pathname === "/favicon.ico";
-  } catch {
-    return false;
-  }
-}
-
-function isResourceLoadConsoleError(text) {
-  return String(text || "").trimStart().startsWith("Failed to load resource:");
-}
-
+${BROWSER_FAILURE_PRELUDE}
 function browserActivityLabel(event, payload) {
   if (payload && typeof payload.url === "function") return event + " " + payload.url();
   if (payload && typeof payload.message === "function") return event + " " + payload.message();
@@ -47,7 +38,7 @@ async function withBrowserInactivity(page, label, inactivityTimeoutMs, action, o
   const inactive = new Promise((_, reject) => {
     rejectInactive = reject;
   });
-  const browserFailure = failOnBrowserFailure
+  const failurePromise = failOnBrowserFailure
     ? new Promise((_, reject) => {
         rejectFailure = reject;
       })
@@ -78,8 +69,7 @@ async function withBrowserInactivity(page, label, inactivityTimeoutMs, action, o
   on("response", (payload) => {
     const status = typeof payload.status === "function" ? payload.status() : 0;
     const url = typeof payload.url === "function" ? payload.url() : "";
-    if (status >= 400 && status < 600) {
-      if (isBrowserImplicitAssetRequest(url)) return;
+    if (browserFailure("response", url, status)) {
       if (failOnBrowserFailure) {
         fail(browserActivityLabel("response", payload) + " HTTP " + status);
         return;
@@ -90,14 +80,14 @@ async function withBrowserInactivity(page, label, inactivityTimeoutMs, action, o
   if (failOnBrowserFailure) {
     on("requestfailed", (payload) => {
       const url = typeof payload.url === "function" ? payload.url() : "";
-      if (isBrowserImplicitAssetRequest(url)) return;
+      if (!browserFailure("requestfailed", url)) return;
       fail(browserActivityLabel("requestfailed", payload));
     });
     on("pageerror", (payload) => fail(browserActivityLabel("pageerror", payload)));
   }
   reset("start");
   try {
-    return await Promise.race(browserFailure ? [action(), inactive, browserFailure] : [action(), inactive]);
+    return await Promise.race(failurePromise ? [action(), inactive, failurePromise] : [action(), inactive]);
   } finally {
     settled = true;
     clearTimer();

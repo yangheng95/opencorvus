@@ -957,12 +957,12 @@ async function captureViewport(browser, input, viewport) {
     page.on("response", (res) => {
       totalResponses += 1;
       const status = res.status();
-      if (status >= 400 && status < 600 && !isBrowserImplicitAssetRequest(res.url())) {
+      if (browserFailure("response", res.url(), status)) {
         failedRequests.push({ url: res.url(), status, reason: res.statusText() || "HTTP " + status });
       }
     });
     page.on("requestfailed", (req) => {
-      if (isBrowserImplicitAssetRequest(req.url())) return;
+      if (!browserFailure("requestfailed", req.url())) return;
       failedRequests.push({ url: req.url(), status: 0, reason: req.failure()?.errorText || "request failed" });
     });
     const consoleErrors = [];
@@ -1117,12 +1117,12 @@ function createRouteDiagnosticsRecorder(page) {
   let pageErrors = [];
   page.on("response", (res) => {
     const status = res.status();
-    if (status >= 400 && status < 600 && !isBrowserImplicitAssetRequest(res.url())) {
+    if (browserFailure("response", res.url(), status)) {
       failedRequests.push({ url: res.url(), status, reason: res.statusText() || "HTTP " + status });
     }
   });
   page.on("requestfailed", (req) => {
-    if (isBrowserImplicitAssetRequest(req.url())) return;
+    if (!browserFailure("requestfailed", req.url())) return;
     failedRequests.push({ url: req.url(), status: 0, reason: req.failure()?.errorText || "request failed" });
   });
   page.on("console", (msg) => {

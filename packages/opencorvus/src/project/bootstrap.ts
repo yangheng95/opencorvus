@@ -1,3 +1,4 @@
+import { Global } from "../global"
 import { Plugin } from "../plugin"
 import { Instance } from "./instance"
 import { Log } from "@/util/log"
@@ -43,6 +44,7 @@ export async function initializeProjectCleanupControl(): Promise<void> {
 }
 
 export const InstanceBootstrap = markConversationCapabilityTransactionalInit(async function InstanceBootstrap() {
+  await Global.bootstrap()
   const profile = resolveRuntimeProfile()
   const { Bus } = await import("../bus")
   Bus.configureDelivery({ ...profile.features, taskControlPlane: false, memoryOrganizer: false })

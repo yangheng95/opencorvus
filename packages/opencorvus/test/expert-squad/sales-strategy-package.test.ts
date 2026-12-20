@@ -8,19 +8,18 @@ import {
   type EngineArtifactLocator,
 } from "@opencorvus-ai/plugin"
 import { Config } from "../../src/config/config"
-import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
-import { ensureGitProjectMetadata } from "../../src/engine/git"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Session } from "../../src/session"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
 import { withTaskScopedPluginToolHost } from "../../src/tool/plugin-tool-host"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import {
   SalesStrategyArtifactSchemas,
   type SalesStrategyArtifactType,
@@ -155,7 +154,7 @@ describe("Sales Strategy expert squad package", () => {
   })
 
   test("projects the exact workflow, Skills, and typed publisher through the active package", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
@@ -191,7 +190,7 @@ describe("Sales Strategy expert squad package", () => {
   }, 30_000)
 
   test("publishes and consumes exact typed predecessor evidence in a real memory Task", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -199,7 +198,6 @@ describe("Sales Strategy expert squad package", () => {
         const session = Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: "Sales Strategy typed Artifact chain" })
         const taskID = Identifier.ascending("task")
         const started = Date.now()
-        await ensureGitProjectMetadata()
         persistTask({
           taskID,
           rootSession: session,
@@ -219,7 +217,7 @@ describe("Sales Strategy expert squad package", () => {
             version: loaded.manifest.version,
             packageDigest: loaded.packageDigest,
           },
-          executionCapsuleBinding: await prepareTaskProcessBinding({
+          executionCapsuleBinding: await prepareDirectoryTaskBinding({
             mode: "native",
             taskID,
             projectID: Instance.project.id,
@@ -306,7 +304,7 @@ describe("Sales Strategy expert squad package", () => {
                 resource_set: null,
                 predecessor_artifact_locators: [],
               },
-              { host } as never,
+              { host, agent: scope.owner.agentID } as never,
             ),
           ) as { locator: EngineArtifactLocator }
           ;(scope.owner as { agentID: string }).agentID = "sales-customer-researcher"
@@ -320,7 +318,7 @@ describe("Sales Strategy expert squad package", () => {
                 resource_set: null,
                 predecessor_artifact_locators: [charterReceipt.locator],
               },
-              { host } as never,
+              { host, agent: scope.owner.agentID } as never,
             ),
           ) as { locator: EngineArtifactLocator; artifact_sha256: string }
           const dossierRead = await host.engineArtifacts.read({
@@ -356,7 +354,7 @@ describe("Sales Strategy expert squad package", () => {
                   resource_set: resourceSet,
                   predecessor_artifact_locators: sources,
                 },
-                { host } as never,
+                { host, agent: scope.owner.agentID } as never,
               ),
             ) as { locator: EngineArtifactLocator; artifact_sha256: string }
           }

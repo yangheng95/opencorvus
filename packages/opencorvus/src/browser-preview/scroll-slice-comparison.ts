@@ -340,9 +340,7 @@ async function captureImplementationSlice(input: {
       screenshotPath: input.screenshotPath,
       viewport: input.viewport,
       scrollY: input.scrollY,
-      executablePath,
-      launchArgs: BrowserRuntime.defaultLaunchArgs(),
-      launchTimeoutMs,
+      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: launchTimeoutMs }),
     },
     inactivityTimeoutMs: launchTimeoutMs + SCROLL_SLICE_CAPTURE_EXTRA_TIMEOUT_MS,
     label: "Browser preview scroll-slice comparison runner",
@@ -508,13 +506,13 @@ function installBrowserFailureTracker(page, label) {
   on("response", (payload) => {
     const status = typeof payload.status === "function" ? payload.status() : 0;
     const url = typeof payload.url === "function" ? payload.url() : "";
-    if (status >= 400 && status < 600 && !isBrowserImplicitAssetRequest(url)) {
+    if (browserFailure("response", url, status)) {
       record(browserActivityLabel("response", payload) + " HTTP " + status);
     }
   });
   on("requestfailed", (payload) => {
     const url = typeof payload.url === "function" ? payload.url() : "";
-    if (isBrowserImplicitAssetRequest(url)) return;
+    if (!browserFailure("requestfailed", url)) return;
     record(browserActivityLabel("requestfailed", payload));
   });
   on("pageerror", (payload) => record(browserActivityLabel("pageerror", payload)));
@@ -532,11 +530,7 @@ function installBrowserFailureTracker(page, label) {
   let browser;
   try {
     await fs.mkdir(input.outDir, { recursive: true });
-    browser = await chromium.launch({
-      executablePath: input.executablePath,
-      args: input.launchArgs,
-      timeout: input.launchTimeoutMs,
-    });
+    browser = await chromium.launch(input.launchOptions);
     const page = await browser.newPage({
       viewport: { width: input.viewport.width, height: input.viewport.height },
       deviceScaleFactor: 1,

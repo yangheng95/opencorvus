@@ -24,7 +24,7 @@ import { acquirePinnedRuntimeDownload } from "../../script/build-runtime-binarie
 import { assertNativeArchiveClosure, assertNativeArchiveEntry } from "../../../../script/package-native-binary"
 import { Process } from "../../src/util/process"
 import { requireWorkArtifactValidationAuthority } from "../../src/work-artifact/validation-authority"
-import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { createWorkArtifactTools } from "../../src/tool/work-artifact"
 import { Tool } from "../../src/tool/tool"
 import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "../../src/prompt/fragments/interactive-artifact-guidance"
@@ -577,7 +577,7 @@ test("pinned runtime download bounds a chunked body before buffering the overrun
 })
 
 test("canonical attachment reads reject same-size digest tampering before Work Artifact parsing", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -602,7 +602,7 @@ test("canonical attachment reads reject same-size digest tampering before Work A
 })
 
 test("canonical attachment reads reject metadata-sized over-limit input before allocating its body", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {

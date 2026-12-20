@@ -195,11 +195,12 @@ function writeLifecycle(
 
 /** The permission receipt can survive a restart before the Tool outcome write.
  * Project only protocol fields, never Session titles, notices or attachments. */
-function completedAppResult(value: unknown, output: string) {
-  if (value && typeof value === "object" && "content" in value && Array.isArray(value.content)) {
-    return McpAppResultFields.parse(value)
+export function completedAppLifecycle(input: Record<string, unknown>, value: unknown): z.input<typeof McpAppToolLifecycle> {
+  const receipt = McpAppResultFields.safeParse(value)
+  if (!receipt.success) {
+    return { status: "error", input, message: "MCP_APP_RESULT_UNAVAILABLE: original protocol result unavailable" }
   }
-  return { content: [{ type: "text", text: output }] }
+  return { status: "completed", input, result: receipt.data }
 }
 
 /** The caller has already checked the immutable Message and Tool request owners.
@@ -260,11 +261,7 @@ export function settleMcpAppsInTransaction(
         ? (state.input as Record<string, unknown>)
         : originalInput
     if (state?.status === "completed") {
-      writeLifecycle(db, current, {
-        status: "completed",
-        input,
-        result: completedAppResult("result" in settlement ? settlement.result : undefined, state.output),
-      })
+      writeLifecycle(db, current, completedAppLifecycle(input, "result" in settlement ? settlement.result : undefined))
     } else if (state?.status === "error") {
       const message = boundedMcpAppMessage(state.failure.message)
       const cancelled = state.failure.name === "AbortError" || state.failure.name === "ExecutionCancellationError"

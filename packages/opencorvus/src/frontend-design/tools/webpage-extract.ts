@@ -1,3 +1,4 @@
+import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
 /**
  * `webpage_extract` tool — wraps the webpage extraction runtime.
  *
@@ -42,16 +43,10 @@ Returns a compact summary (title, viewport, element count, artifact paths). \`ex
 Use this only when URL evidence is missing for the current task. Do not rerun it once \`reference.png\` and \`extracted-page.json\` exist. Requires network access to the target URL.`,
   parameters: z.object({
     url: z.string().describe("The webpage to extract. Must start with http:// or https://."),
-    viewport_width: z
-      .number()
-      .int()
-      .positive()
+    viewport_width: WebpageCaptureViewport.shape.width
       .describe(`Viewport width in logical pixels. Default ${DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT.width}.`)
       .optional(),
-    viewport_height: z
-      .number()
-      .int()
-      .positive()
+    viewport_height: WebpageCaptureViewport.shape.height
       .describe(`Viewport height in logical pixels. Default ${DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT.height}.`)
       .optional(),
     scope_selector: z.string().describe("CSS selector scoping the extraction (default: <body>).").optional(),

@@ -9,13 +9,13 @@ import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { Database, sql } from "../../src/storage/db"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
 describe("Browser Preview target persistence", () => {
   test("atomically updates one Task and canonical URL identity", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -56,7 +56,7 @@ describe("Browser Preview target persistence", () => {
   })
 
   test("rolls back the exact target mutation when canonical task.updated publication is rejected", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

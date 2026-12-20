@@ -1,3 +1,4 @@
+import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -375,6 +376,7 @@ async function materializeSourceContextTree(input: {
 
   const manifestPath = path.join(input.outputDir, "web-clone-source-manifest.json")
   const referenceEvidence = await readPngEvidence(path.join(input.outputDir, "reference.png"))
+  if (!referenceEvidence.valid) throw new Error(`Invalid copied reference.png: ${referenceEvidence.error}`)
   const captureViewport = await readCaptureViewport(input.webpageEvidenceDir)
   const manifestEntries = await buildSourceManifestEntries(input.outputDir, input.webpageEvidenceDir, written)
   await fs.writeFile(
@@ -389,15 +391,13 @@ async function materializeSourceContextTree(input: {
           webpageEvidenceDir: input.webpageEvidenceRef,
           requiredWebpageEvidenceArtifacts: WEB_CLONE_REQUIRED_WEBPAGE_EVIDENCE_ARTIFACTS,
           captureViewport,
-          reference: referenceEvidence.valid
-            ? {
-                path: "reference.png",
-                sha256: referenceEvidence.sha256,
-                width: referenceEvidence.width,
-                height: referenceEvidence.height,
-                bytes: referenceEvidence.bytes,
-              }
-            : undefined,
+          reference: {
+            path: "reference.png",
+            sha256: referenceEvidence.sha256,
+            width: referenceEvidence.width,
+            height: referenceEvidence.height,
+            bytes: referenceEvidence.bytes,
+          },
         },
         files: manifestEntries,
         entrypoints: [
@@ -851,16 +851,9 @@ async function readJson(filePath: string): Promise<unknown> {
   return JSON.parse(await fs.readFile(filePath, "utf8"))
 }
 
-async function readCaptureViewport(webpageEvidenceDir: string): Promise<{ width: number; height: number } | undefined> {
+async function readCaptureViewport(webpageEvidenceDir: string) {
   const extractedPage = asRecord(await readJson(path.join(webpageEvidenceDir, "extracted-page.json")))
-  const viewport = asRecord(extractedPage.viewport)
-  const width = readPositiveInteger(viewport.width)
-  const height = readPositiveInteger(viewport.height)
-  return width && height ? { width, height } : undefined
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
+  return WebpageCaptureViewport.parse(extractedPage.viewport)
 }
 
 async function exists(filePath: string): Promise<boolean> {

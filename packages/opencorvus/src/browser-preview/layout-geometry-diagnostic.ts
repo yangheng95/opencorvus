@@ -630,9 +630,7 @@ async function captureBrowserPreviewLayoutGeometryWithSidecar(
     payload: {
       url: target.url,
       route: input.route,
-      executablePath,
-      launchArgs: BrowserRuntime.defaultLaunchArgs(),
-      launchTimeoutMs,
+      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs: launchTimeoutMs }),
       navigationTimeoutMs,
       settleMs: RUNTIME_CAPTURE_DEFAULTS.settle_ms,
       samples: [primarySample, ...additionalSamples],
@@ -958,12 +956,7 @@ async function captureSample(browser, payload, sample) {
   let browser;
   try {
     const payload = decodePayload();
-    browser = await chromium.launch({
-      executablePath: payload.executablePath,
-      headless: true,
-      args: payload.launchArgs,
-      timeout: payload.launchTimeoutMs,
-    });
+    browser = await chromium.launch(payload.launchOptions);
     const samples = [];
     for (const sample of payload.samples) {
       samples.push(await captureSample(browser, payload, sample));

@@ -16,7 +16,9 @@ for await (const chunk of process.stdin) {
 }
 try {
   process.stdout.write(
-    `${JSON.stringify({ ok: true, value: await inspectOfficePackageUnsafe(Buffer.concat(chunks, bytes), format) })}\n`,
+    `${JSON.stringify({ ok: true, value: await inspectOfficePackageUnsafe(
+      Buffer.concat(chunks, bytes), format, process.env.OPENCORVUS_INTERNAL_WORK_ARTIFACT_NUMBERS === "1",
+    ) })}\n`,
   )
 } catch (error) {
   process.stdout.write(

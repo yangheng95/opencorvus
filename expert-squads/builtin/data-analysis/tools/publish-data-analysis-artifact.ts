@@ -4,6 +4,7 @@
 import {
   inspectEngineArtifactEnvelope,
   readExactArtifactsSettled,
+  assertArtifactProducer,
   selectExactArtifactSources,
   tool,
 } from "@opencorvus-ai/plugin"
@@ -44,6 +45,7 @@ export default tool({
   async execute(input, context) {
     const args = input.artifact
     const artifactType = args.artifact_type
+    assertArtifactProducer(artifactType, producerByType[artifactType], context.agent)
     const payload = parseDataAnalysisArtifact(artifactType, args.payload)
     const expected = expectedSources[artifactType]
     if (args.predecessor_artifact_locators.length !== expected.length) {

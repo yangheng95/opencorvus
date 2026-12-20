@@ -6,6 +6,7 @@
  */
 
 import z from "zod"
+import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
 
 // ─── ExtractedStyles — pruned CSS computed-styles bag ────────────────────
 
@@ -116,10 +117,7 @@ const ExtractedElementSchema: z.ZodType<ExtractedElement> = z.lazy(() =>
 
 // ─── Top-level ExtractedPage ─────────────────────────────────────────────
 
-const ExtractedPageViewportSchema = z.object({
-  width: z.number(),
-  height: z.number(),
-})
+const ExtractedPageViewportSchema = WebpageCaptureViewport
 
 const ExtractedPageTokensSchema = z.object({
   colors: z.record(z.string(), z.string()),

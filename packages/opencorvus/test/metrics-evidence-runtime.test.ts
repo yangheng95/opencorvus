@@ -10,7 +10,7 @@ import { Database, eq, sql } from "../src/storage/db"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { EngineMetricResultTable, EngineMetricSpecTable } from "../src/metrics/metrics.sql"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
-import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { createTaskArtifactStoreExecution } from "../src/task-artifact/store"
 import { ProjectRuntimePaths } from "../src/project/runtime-paths"
 import type { TaskToolExecutionScope } from "../src/tool/task-tool-execution-scope"
@@ -35,12 +35,11 @@ import {
   parseMetricJudgeFinalScore,
   type MetricJudgeRuntimeDependencies,
 } from "../src/tool/metric-judge-runner"
-import { VISUAL_FEEDBACK_VERIFICATION_ARTIFACT_LABEL } from "../src/acceptance/visual-feedback-verification"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 import { streamingModelMetadata, streamingTextModel } from "./fixture/streaming-language"
 import { streamText } from "../src/llm/api"
 
-let project: Awaited<ReturnType<typeof memoryProject>> | undefined
+let project: Awaited<ReturnType<typeof memoryDirectory>> | undefined
 
 afterAll(async () => {
   if (project) await project[Symbol.asyncDispose]()
@@ -335,7 +334,7 @@ describe("Metric scorer exact evidence runtime", () => {
   })
 
   test("publishes measured and unavailable attempts with inactivity and complete selected evidence", async () => {
-    project ??= await memoryProject()
+    project ??= await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -366,7 +365,7 @@ describe("Metric scorer exact evidence runtime", () => {
           metadata: {},
           projectID: Instance.project.id,
           packageRevision: metricPackageRevision,
-          executionCapsuleBinding: await prepareTaskProcessBinding({
+          executionCapsuleBinding: await prepareDirectoryTaskBinding({
             mode: "native",
             taskID,
             projectID: Instance.project.id,
@@ -681,26 +680,15 @@ describe("Metric scorer exact evidence runtime", () => {
             .run(),
         )
 
-        const dummyVisualReviewID = recordEngineArtifact({
-          taskID,
-          kind: "expert_output",
-          label: "dummy-visual-review-target",
-          payload: { seed: true },
-        })
-        const dummyVisualReviewLocator = exactEngineArtifactLocator({ taskID, artifactID: dummyVisualReviewID })
         const verificationPayload = {
-          id: "verification-metric-runtime",
-          taskID,
-          visualQaSessionID: session.id,
-          finalMessageID: "missing-final-message",
-          visualReviewLocator: dummyVisualReviewLocator,
-          projectRoot: project.path,
-          status: "failed" as const,
-          summary: "Contract-shaped failed verification",
-          requiredReferenceRegions: [],
-          referenceComparisonEvidence: [],
-          productionBlockerIDs: [],
-          contractIssues: ["expected contract issue"],
+          session_id: session.id,
+          final_message_id: "missing-final-message",
+          goal_ids: [],
+          evidence_artifact_locators: [],
+          observed_artifact_locators: [],
+          source_artifact_locators: [],
+          review: { accepted: false, summary: "Missing evidence" },
+          completeness_findings: ["expected contract issue"],
         }
         const wrongIdentityID = recordEngineArtifact({
           taskID,
@@ -711,8 +699,8 @@ describe("Metric scorer exact evidence runtime", () => {
         const wrongIdentityLocator = exactEngineArtifactLocator({ taskID, artifactID: wrongIdentityID })
         const verificationArtifactID = recordEngineArtifact({
           taskID,
-          kind: "visual_feedback_verification",
-          label: VISUAL_FEEDBACK_VERIFICATION_ARTIFACT_LABEL,
+          kind: "visual_review",
+          label: "accepted-false",
           payload: verificationPayload,
         })
         const verificationLocator = exactEngineArtifactLocator({ taskID, artifactID: verificationArtifactID })
@@ -732,7 +720,7 @@ describe("Metric scorer exact evidence runtime", () => {
             task_id: taskID,
             iteration: 0,
             selected_evidence_locators: [sourceLocator],
-            visual_feedback_verification_artifact_locators: [verificationLocator],
+            visual_review_artifact_locators: [verificationLocator],
           },
           {
             subject: runtimeSubject,
@@ -858,7 +846,7 @@ describe("Metric scorer exact evidence runtime", () => {
             task_id: taskID,
             iteration: 1,
             selected_evidence_locators: [sourceLocator],
-            visual_feedback_verification_artifact_locators: [wrongIdentityLocator],
+            visual_review_artifact_locators: [wrongIdentityLocator],
           },
           {
             subject: runtimeSubject,
@@ -889,7 +877,7 @@ describe("Metric scorer exact evidence runtime", () => {
             task_id: taskID,
             iteration: 2,
             selected_evidence_locators: [corruptSourceLocator],
-            visual_feedback_verification_artifact_locators: [verificationLocator],
+            visual_review_artifact_locators: [verificationLocator],
           },
           {
             subject: runtimeSubject,
@@ -929,7 +917,7 @@ describe("Metric scorer exact evidence runtime", () => {
   }, 120_000)
 
   test("runs shell scorers only inside the measured subject workspace", async () => {
-    project ??= await memoryProject()
+    project ??= await memoryDirectory()
     const projectPath = project.path
     await Instance.provide({
       directory: projectPath,
@@ -961,7 +949,7 @@ describe("Metric scorer exact evidence runtime", () => {
           metadata: {},
           projectID: Instance.project.id,
           packageRevision,
-          executionCapsuleBinding: await prepareTaskProcessBinding({
+          executionCapsuleBinding: await prepareDirectoryTaskBinding({
             mode: "native",
             taskID,
             projectID: Instance.project.id,

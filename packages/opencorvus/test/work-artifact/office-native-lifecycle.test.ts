@@ -27,7 +27,7 @@ import {
   parseWorkArtifactRuntimeLock,
   WORK_ARTIFACT_RUNTIME_LOCK_PACKAGE_PATH,
 } from "../../src/work-artifact/runtime/runtime-lock"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { WorkArtifactProfileRegistry } from "../../src/work-artifact/profile-registry"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { withPackageQualificationWorkspace } from "../../../../script/package-build-environment"
@@ -67,7 +67,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
         },
         runOfficeCli: observedNativeOfficeCli(executable),
       }
-      await using project = await memoryProject()
+      await using project = await memoryDirectory()
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -499,22 +499,22 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             })
             const amountCells = (
               data as {
-                sheets: Array<{ cells: Array<{ address: string; value: string; type: string; numberFormat: string }> }>
+                sheets: Array<{ cells: Array<{ address: string; value: string; numericValue?: number; type: string; numberFormat: string }> }>
               }
             ).sheets[3]!.cells
             expect(amountCells.filter((cell) => cell.address.startsWith("C"))).toEqual([
               { address: "C1", value: "金额", type: "String", numberFormat: "General" },
-              { address: "C2", value: "15.2", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
-              { address: "C3", value: "-6", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
-              { address: "C4", value: "0", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
-              { address: "C5", value: "2.1", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C2", value: "15.2", numericValue: 15.2, type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C3", value: "-6", numericValue: -6, type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C4", value: "0", numericValue: 0, type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+              { address: "C5", value: "2.1", numericValue: 2.1, type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
             ])
             expect(amountCells.filter((cell) => ["A2", "D2", "D5", "E2", "E3"].includes(cell.address))).toEqual([
               { address: "A2", value: "001", type: "String", numberFormat: "General" },
-              { address: "D2", value: "3", type: "Number", numberFormat: "0" },
+              { address: "D2", value: "3", numericValue: 3, type: "Number", numberFormat: "0" },
               { address: "E2", value: "=1+1", type: "String", numberFormat: "General" },
               { address: "E3", value: "TRUE", type: "Boolean", numberFormat: "General" },
-              { address: "D5", value: "0", type: "Number", numberFormat: "0" },
+              { address: "D5", value: "0", numericValue: 0, type: "Number", numberFormat: "0" },
             ])
             expect(sheets[4]!.rows.find((row) => row.row === 8)?.cells).toEqual({
               B8: "17.65",

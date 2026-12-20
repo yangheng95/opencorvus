@@ -5,7 +5,7 @@ import { prepareWorkArtifactRuntime } from "../../script/prepare-work-artifact-r
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { defaultOfficeRuntimeDependencies } from "../../src/work-artifact/office-runtime-base"
 import {
   currentWorkArtifactRuntimeTarget,
@@ -37,7 +37,7 @@ test("source Office tools execute the prepared, manifest-verified pinned runtime
   const runtime = officeCliRuntime(lock)
   const identity = await defaultOfficeRuntimeDependencies.runtimeIdentity()
   expect({ id: identity.id, version: identity.version }).toEqual({ id: "officecli", version: runtime.version })
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const session = await Session.create({ kind: "assistant", title: "Source Office runtime smoke" })
     const executionAuthority = await resolveSessionExecutionAuthority({

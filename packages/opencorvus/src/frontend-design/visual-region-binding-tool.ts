@@ -11,7 +11,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { buildMultimodalToolResult } from "@/tool/multimodal-result"
-import { normalizeVisualQaReferenceRegionKey } from "@/visual-qa/reference-region-key"
+import { browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema"
 import {
   VisualRegionBindingInputRegionSchema,
   VisualRegionBindingManifestSchema,
@@ -393,9 +393,9 @@ export async function materializeVisualRegionBindingPackage(
   const cropArtifacts: Array<{ region: MaterializedVisualRegionBinding; cropPath: string }> = []
   for (const [index, region] of input.regions.entries()) {
     assertBoxInsideImage(region.source_bbox, sourceMeta.width, sourceMeta.height, region.region_id)
-    const bindingKey = `${safePathSegment(region.viewport)}::${safePathSegment(region.region_id)}`
+    const bindingKey = browserPreviewRegionIdentityKey({ viewport_id: region.viewport, state_id: region.state_id, region_id: region.region_id })
     if (bindingKeys.has(bindingKey)) {
-      throw new Error(`Duplicate VisualRegionBinding region for viewport and region_id: ${bindingKey}`)
+      throw new Error(`Duplicate VisualRegionBinding for viewport, state and region: ${bindingKey}`)
     }
     bindingKeys.add(bindingKey)
     const cropFileName = cropFileNameFor(index, region, { width: sourceMeta.width, height: sourceMeta.height })
@@ -414,7 +414,7 @@ export async function materializeVisualRegionBindingPackage(
     )
     const materialized = {
       ...region,
-      reference_region_key: visualRegionReferenceKey(region),
+      reference_region_key: bindingKey,
       source_crop_filename: cropFileName,
       source_reference_artifact: publicPath(cropPath, runtime.projectRoot),
     }
@@ -544,13 +544,6 @@ function cropFileNameFor(
       `src${sourceDimensions.width}x${sourceDimensions.height}`,
       `x${box.x}-y${box.y}-w${box.width}-h${box.height}`,
     ].join("__") + ".png"
-  )
-}
-
-function visualRegionReferenceKey(region: z.infer<typeof VisualRegionBindingInputRegionSchema>): string {
-  return normalizeVisualQaReferenceRegionKey(
-    `${region.region_id}@${region.viewport}`,
-    `VisualRegionBinding region ${region.region_id}`,
   )
 }
 

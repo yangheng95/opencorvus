@@ -114,7 +114,6 @@ async function persistScreenshot(input: unknown, signal: AbortSignal, title: unk
   const raw = WorkerScreenshot.parse(input)
   const bytes = Buffer.from(raw.dataBase64, "base64")
   const dimensions = parsePngDimensions(bytes)
-  if (!dimensions) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Invalid browser screenshot PNG.")
   const ref = await AttachmentStore.write(Instance.project.id, bytes, raw.mimeType, { generatedStem: "browser" }, signal)
   return BrowserScreenshotMaterialized.parse({
     attachmentUrl: ref.url,

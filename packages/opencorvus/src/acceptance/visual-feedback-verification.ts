@@ -1,44 +1,10 @@
 import z from "zod"
-import { createHash } from "node:crypto"
-import { EngineArtifactLocatorSchema, type EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
+import { artifactReadLocatorKey } from "@opencorvus-ai/plugin/artifact-read-locator-key"
+import { browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema"
+import { BrowserPreviewViewportID } from "@/browser-preview/viewport"
+import type { EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import type { PersistedBrowserPreviewEvidence } from "@/browser-preview/persist"
-import { VisualReviewArtifactPayloadSchema, type VisualReviewArtifact } from "@/visual-qa/persist"
-import { VISUAL_FEEDBACK_VERIFICATION_SCORER_NAME } from "./prebuilt-scorer"
-
-export const VISUAL_FEEDBACK_VERIFICATION_ARTIFACT_LABEL = VISUAL_FEEDBACK_VERIFICATION_SCORER_NAME
-
-const VisualFeedbackVerificationSchema = z
-  .object({
-    id: z.string().min(1),
-    taskID: z.string().min(1),
-    visualQaSessionID: z.string().min(1),
-    finalMessageID: z.string().min(1),
-    visualReviewLocator: EngineArtifactLocatorSchema,
-    judgmentToolMessageID: z.string().min(1).optional(),
-    judgmentToolPartID: z.string().min(1).optional(),
-    judgmentToolCallID: z.string().min(1).optional(),
-    previewTargetID: z.string().min(1).optional(),
-    projectRoot: z.string().min(1),
-    status: z.enum(["passed", "failed"]),
-    summary: z.string().min(1),
-    requiredReferenceRegions: z.array(z.string().min(1)),
-    referenceComparisonEvidence: z.array(
-      z
-        .object({
-          evidenceLocator: EngineArtifactLocatorSchema,
-          sourceSHA256: z.string().regex(/^[a-f0-9]{64}$/),
-          implementationSHA256: z.string().regex(/^[a-f0-9]{64}$/),
-        })
-        .strict(),
-    ),
-    productionBlockerIDs: z.array(z.string().min(1)),
-    contractIssues: z.array(z.string().min(1)),
-  })
-  .strict()
-
-export const VisualFeedbackVerificationListSchema = z.array(VisualFeedbackVerificationSchema)
-
-export type VisualFeedbackVerification = z.infer<typeof VisualFeedbackVerificationSchema>
+import type { VisualReviewArtifact } from "@/visual-qa/persist"
 
 const ReferenceComparisonContentMetricsSchema = z
   .object({
@@ -53,7 +19,8 @@ const ReferenceComparisonCaptureSchema = z
     region: z
       .object({
         region_id: z.string().min(1),
-        viewport_id: z.string().min(1),
+        viewport_id: BrowserPreviewViewportID,
+        state_id: z.string().min(1),
         crop_intent: z.string().min(1).optional(),
         source_bbox: z
           .object({
@@ -96,32 +63,6 @@ const ReferenceComparisonCaptureSchema = z
   })
   .passthrough()
 
-export function summarizeVisualFeedbackVerification(verification: VisualFeedbackVerification): string {
-  return [
-    `visual_feedback_verification=${verification.id}`,
-    `task=${verification.taskID}`,
-    `visual_qa_session=${verification.visualQaSessionID}`,
-    `final_message=${verification.finalMessageID}`,
-    `visual_review_locator=${JSON.stringify(verification.visualReviewLocator)}`,
-    `judgment_tool_message=${verification.judgmentToolMessageID ?? "(not recorded)"}`,
-    `judgment_tool_part=${verification.judgmentToolPartID ?? "(not recorded)"}`,
-    `judgment_tool_call=${verification.judgmentToolCallID ?? "(not recorded)"}`,
-    `preview_target=${verification.previewTargetID ?? "(none)"}`,
-    `status=${verification.status}`,
-    `reference_regions=${verification.requiredReferenceRegions.join(", ") || "(none)"}`,
-    `reference_comparison_evidence=${verification.referenceComparisonEvidence.map((item) => JSON.stringify(item.evidenceLocator)).join(", ") || "(none)"}`,
-    `production_blockers=${verification.productionBlockerIDs.join(", ") || "(none)"}`,
-    `summary=${verification.summary}`,
-  ].join(" | ")
-}
-
-/**
- * Everything this verdict reads. The judgment names what it needs and the
- * caller supplies it, so the rule set can be exercised against fabricated
- * evidence instead of a live Session, Engine Artifact table, and evidence
- * directory. Reversing this — reading the three stores from inside the
- * judgment — is what made the rules untestable in isolation.
- */
 export type VisualFeedbackVerificationArtifactRow = {
   id: string
   kind: string
@@ -179,7 +120,8 @@ export type VisualFeedbackVerificationIssue = {
 }
 
 export async function validateVisualFeedbackVerification<Row extends VisualFeedbackVerificationArtifactRow>(input: {
-  verification: VisualFeedbackVerification
+  artifact: VisualReviewArtifact
+  projectRoot: string
   expectedTaskID: string
   reader: VisualFeedbackVerificationEvidenceReader<Row>
 }): Promise<{ passing: boolean; issues: VisualFeedbackVerificationIssue[]; summaries: string[] }> {
@@ -187,137 +129,71 @@ export async function validateVisualFeedbackVerification<Row extends VisualFeedb
   const issues: VisualFeedbackVerificationIssue[] = []
   const note = (code: VisualFeedbackVerificationIssueCode, detail: string) => issues.push({ code, detail })
   const summaries: string[] = []
-  const verification = input.verification
-  if (verification.taskID !== input.expectedTaskID) {
-    note("identity_mismatch", `verification ${verification.id} belongs to task ${verification.taskID}, not ${input.expectedTaskID}`)
-  }
-  for (const detail of verification.contractIssues) note("contract_failed", detail)
-  let visualReviewArtifact: VisualReviewArtifact | undefined
-  try {
-    const row = reader.engineArtifactByLocator({
-      taskID: input.expectedTaskID,
-      locator: verification.visualReviewLocator,
-    })
-    if (row.kind !== "visual_review") {
-      note("identity_mismatch", 
-        `verification ${verification.id} visualReviewLocator resolves to kind ${row.kind}, expected visual_review`,
-      )
-    } else {
-      const payload = VisualReviewArtifactPayloadSchema.safeParse(row.payload)
-      if (!payload.success) {
-        note("evidence_unreadable", 
-          `verification ${verification.id} visual review artifact ${row.id} has an invalid payload: ${z.prettifyError(payload.error)}`,
-        )
-      } else {
-        visualReviewArtifact = {
-          id: row.id,
-          taskID: row.task_id,
-          payload: payload.data,
-          timeCreated: row.time_created,
-        }
-      }
-    }
-  } catch (error) {
-    note("evidence_unreadable", 
-      `verification ${verification.id} visualReviewLocator is invalid: ${error instanceof Error ? error.message : String(error)}`,
+  const { artifact } = input
+  const { review, session_id, final_message_id, judgment_tool } = artifact.payload
+  const parity = review.reference_parity
+  summaries.push(
+    `visual_review=${artifact.id} session=${session_id} final_message=${final_message_id} accepted=${review.accepted} ${review.summary ?? ""}`,
+  )
+  if (artifact.taskID !== input.expectedTaskID) note("identity_mismatch", "Visual review belongs to another Task")
+  if (review.accepted !== true) note("verdict_failed", "Visual review was not accepted")
+  for (const detail of artifact.payload.completeness_findings) note("contract_failed", detail)
+  if (review.production_blockers.length || parity.blocker_ids.length || parity.missing_regions.length)
+    note("verdict_failed", "Visual review records unresolved production blockers or regions")
+  const messages = await reader.sessionMessages(session_id)
+  if (!messages.some((message) => message.info.id === final_message_id)) {
+    note(
+      "evidence_missing",
+      `verification ${artifact.id} final message ${final_message_id} was not found in Visual QA Session ${session_id}`,
     )
   }
-  if (visualReviewArtifact) {
-    if (visualReviewArtifact.payload.session_id !== verification.visualQaSessionID) {
-      note("identity_mismatch", 
-        `verification ${verification.id} Visual QA Session ${verification.visualQaSessionID} does not match visual review artifact ${visualReviewArtifact.id}`,
-      )
-    }
-    if (visualReviewArtifact.payload.final_message_id !== verification.finalMessageID) {
-      note("identity_mismatch", 
-        `verification ${verification.id} final message ${verification.finalMessageID} does not match visual review artifact ${visualReviewArtifact.id}`,
-      )
-    }
-    if (visualReviewArtifact.payload.review.accepted !== true) {
-      note("verdict_failed", `verification ${verification.id} visual review artifact ${visualReviewArtifact.id} is not accepted`)
-    }
-    if (visualReviewArtifact.payload.completeness_findings.length > 0) {
-      note("verdict_failed", 
-        `verification ${verification.id} visual review artifact ${visualReviewArtifact.id} has completeness findings: ${visualReviewArtifact.payload.completeness_findings.join("; ")}`,
-      )
-    }
-  }
-  const messages = await reader.sessionMessages(verification.visualQaSessionID)
-  if (!messages.some((message) => message.info.id === verification.finalMessageID)) {
-    note("evidence_missing", 
-      `verification ${verification.id} final message ${verification.finalMessageID} was not found in Visual QA Session ${verification.visualQaSessionID}`,
-    )
-  }
-  if (!verification.judgmentToolMessageID || !verification.judgmentToolPartID || !verification.judgmentToolCallID) {
-    note("evidence_missing", `verification ${verification.id} requires exact judgment tool message/part/call identity`)
+  if (!judgment_tool) {
+    note("evidence_missing", "Visual review requires a completed judgment tool call")
   } else {
-    const judgmentMessage = messages.find((message) => message.info.id === verification.judgmentToolMessageID)
-    const judgmentPart = judgmentMessage?.parts.find((part) => part.id === verification.judgmentToolPartID)
+    const message = messages.find((message) => message.info.id === judgment_tool.message_id)
+    const part = message?.parts.find((part) => part.id === judgment_tool.part_id)
     if (
-      !judgmentPart ||
-      judgmentPart.type !== "tool" ||
-      judgmentPart.tool !== "update_visual_qa_judgment" ||
-      judgmentPart.callID !== verification.judgmentToolCallID ||
-      judgmentPart.state?.status !== "completed"
+      part?.type !== "tool" ||
+      part.tool !== "update_visual_qa_judgment" ||
+      part.callID !== judgment_tool.call_id ||
+      part.state?.status !== "completed"
     ) {
-      note("identity_mismatch", 
-        `verification ${verification.id} judgment tool identity does not resolve to a completed update_visual_qa_judgment call in Visual QA Session ${verification.visualQaSessionID}`,
-      )
+      note("identity_mismatch", "Recorded judgment call does not resolve to a completed Visual QA judgment")
     } else {
-      const judgmentToolInput = judgmentPart.state?.input
-      const judgmentInput =
-        judgmentToolInput && typeof judgmentToolInput === "object" && !Array.isArray(judgmentToolInput)
-          ? (judgmentToolInput as Record<string, unknown>)
-          : undefined
-      if (visualReviewArtifact && judgmentInput?.accepted !== visualReviewArtifact.payload.review.accepted) {
-        note("verdict_failed", 
-          `verification ${verification.id} judgment tool accepted input does not match visual review artifact ${visualReviewArtifact.id}`,
-        )
-      }
-      const recordedJudgment = visualReviewArtifact?.payload.judgment_tool
-      if (
-        !recordedJudgment ||
-        recordedJudgment.message_id !== verification.judgmentToolMessageID ||
-        recordedJudgment.part_id !== verification.judgmentToolPartID ||
-        recordedJudgment.call_id !== verification.judgmentToolCallID
-      ) {
-        note("identity_mismatch", 
-          `verification ${verification.id} judgment tool identity does not match visual review artifact ${visualReviewArtifact?.id ?? "(missing)"}`,
-        )
-      }
+      const judgment = z.object({ accepted: z.boolean(), summary: z.string() }).safeParse(part.state.input)
+      if (!judgment.success || judgment.data.accepted !== review.accepted || judgment.data.summary !== review.summary)
+        note("identity_mismatch", "Judgment input differs from the persisted Visual QA review")
     }
   }
-  if (verification.productionBlockerIDs.length > 0) {
-    note("verdict_failed", 
-      `verification ${verification.id} has production blockers: ${verification.productionBlockerIDs.join(", ")}`,
-    )
+  const references = parity.reference_comparison_evidence_refs
+  if (parity.required && (!references.length || !parity.required_regions.length))
+    note("evidence_missing", "Required reference comparison evidence or regions are missing")
+  const previews = new Map<string, { locator: EngineArtifactLocator; type: string }>()
+  for (const item of review.evidence) {
+    if (!["reference_comparison", "screenshot", "visual_diff"].includes(item.type)) continue
+    if (item.ref.source !== "engine_artifact") note("identity_mismatch", `Invalid ${item.type} preview locator`)
+    else previews.set(artifactReadLocatorKey(item.ref), { locator: item.ref, type: item.type })
   }
-  if (verification.referenceComparisonEvidence.length === 0) {
-    note("evidence_missing", `verification ${verification.id} has no referenceComparisonEvidence`)
-  }
-  if (verification.status === "passed" && verification.requiredReferenceRegions.length === 0) {
-    note("evidence_missing", `verification ${verification.id} has no requiredReferenceRegions`)
-  }
-  if (verification.status === "passed" && !verification.previewTargetID) {
-    note("evidence_missing", `verification ${verification.id} has no previewTargetID`)
-  }
-
+  for (const locator of references)
+    previews.set(artifactReadLocatorKey(locator), { locator, type: "reference_comparison" })
+  if (!previews.size) note("evidence_missing", "Visual review has no Browser Preview evidence")
+  let target: string | undefined
   const coveredRegions = new Set<string>()
-  for (const binding of verification.referenceComparisonEvidence) {
-    const ref = `browser_preview_evidence:${JSON.stringify(binding.evidenceLocator)}`
+  for (const { locator, type } of previews.values()) {
+    const ref = `browser_preview_evidence:${JSON.stringify(locator)}`
     let evidence: PersistedBrowserPreviewEvidence | undefined
     let evidenceBytes: ReadonlyMap<string, Buffer> | undefined
     try {
       const row = reader.engineArtifactByLocator({
         taskID: input.expectedTaskID,
-        locator: binding.evidenceLocator,
+        locator,
       })
       if (row.kind !== "browser_preview_evidence") {
         note("identity_mismatch", `${ref}: resolved kind ${row.kind}, expected browser_preview_evidence`)
         continue
       }
       const loaded = await reader.browserPreviewEvidence({
-        projectRoot: verification.projectRoot,
+        projectRoot: input.projectRoot,
         row,
       })
       evidence = loaded.evidence
@@ -331,46 +207,37 @@ export async function validateVisualFeedbackVerification<Row extends VisualFeedb
       continue
     }
     summaries.push(`${ref}: ${evidence.operationKind} status=${evidence.status} ${evidence.summary}`)
-    if (verification.previewTargetID && evidence.targetID !== verification.previewTargetID) {
-      note("identity_mismatch", `${ref}: targetID=${evidence.targetID}, expected ${verification.previewTargetID}`)
-    }
-    if (evidence.operationKind !== "reference-comparison") {
-      note("identity_mismatch", `${ref}: operationKind=${evidence.operationKind}, expected reference-comparison`)
+    target ??= evidence.targetID
+    if (target !== evidence.targetID) note("identity_mismatch", `${ref}: inconsistent preview target`)
+    if (evidence.status !== "passed") note("verdict_failed", `${ref}: status=${evidence.status}`)
+    if (type === "screenshot") {
+      if (evidence.operationKind !== "preview-capture" || !evidenceBytes.has("capture"))
+        note("identity_mismatch", `${ref}: expected preview capture`)
       continue
     }
-    if (evidence.status !== "passed") {
-      note("verdict_failed", `${ref}: status=${evidence.status}, expected passed`)
+    if (type === "visual_diff" && evidence.operationKind === "scroll-slice-comparison") continue
+    if (evidence.operationKind !== "reference-comparison") {
+      note("identity_mismatch", `${ref}: expected reference-comparison`)
+      continue
     }
-    const [sourceBytes, implementationBytes] = await Promise.all([
-      Promise.resolve(evidenceBytes?.get("source_crop")),
-      Promise.resolve(evidenceBytes?.get("implementation_crop")),
-    ])
-    if (!sourceBytes || !implementationBytes) {
-      note("evidence_missing", `${ref}: source or implementation capture bytes are missing`)
-    } else {
-      const sourceSHA256 = createHash("sha256").update(sourceBytes).digest("hex")
-      const implementationSHA256 = createHash("sha256").update(implementationBytes).digest("hex")
-      if (sourceSHA256 !== binding.sourceSHA256) {
-        note("evidence_unreadable", `${ref}: source capture digest changed`)
-      }
-      if (implementationSHA256 !== binding.implementationSHA256) {
-        note("evidence_unreadable", `${ref}: implementation capture digest changed`)
-      }
+    for (const role of ["source_crop", "implementation_crop", "side_by_side"]) {
+      if (!evidenceBytes.has(role)) note("evidence_missing", `${ref}: missing ${role}`)
     }
     const capture = validateReferenceComparisonCapture(evidence, ref)
     issues.push(...capture.issues)
-    if (capture.regionKey) coveredRegions.add(capture.regionKey)
+    if (
+      capture.regionKey &&
+      references.some((item) => artifactReadLocatorKey(item) === artifactReadLocatorKey(locator))
+    )
+      coveredRegions.add(capture.regionKey)
   }
 
-  for (const requiredRegion of verification.requiredReferenceRegions) {
+  for (const requiredRegion of parity.required_regions) {
     if (!coveredRegions.has(requiredRegion)) {
       note("verdict_failed", `required reference region lacks passed reference-comparison evidence: ${requiredRegion}`)
     }
   }
 
-  if (verification.status === "failed" && issues.length === 0) {
-    note("verdict_failed", `verification ${verification.id} recorded a failed evidence-contract outcome`)
-  }
   return { passing: issues.length === 0, issues, summaries }
 }
 
@@ -392,7 +259,13 @@ function validateReferenceComparisonCapture(
     }
   }
   const region = parsed.data.region
-  const regionKey = `${region.region_id}@${region.viewport_id}`
+  const regionKey = browserPreviewRegionIdentityKey(region)
+  if (
+    region.region_id !== evidence.regionID ||
+    region.state_id !== evidence.stateID ||
+    region.viewport_id !== evidence.viewportID
+  )
+    note("identity_mismatch", `${ref}: comparison capture region differs from the evidence envelope`)
   if (!region.source_bbox) note("evidence_missing", `${ref}: missing source_bbox`)
   if (!region.source_image_size) note("evidence_missing", `${ref}: missing source_image_size`)
   if (!region.coverage?.implementation_matches_source_size) {

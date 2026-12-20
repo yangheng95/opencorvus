@@ -662,11 +662,10 @@ async function captureViewportScreenshot(
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
   const actual = parsePngDimensions(buffer)
-  const fallback = tab.page.viewportSize?.() ?? tab.viewport
   return {
     dataBase64: buffer.toString("base64"),
-    width: actual?.width ?? fallback?.width ?? 0,
-    height: actual?.height ?? fallback?.height ?? 0,
+    width: actual.width,
+    height: actual.height,
     mimeType: "image/png",
     url: String(tab.page.url?.() ?? "about:blank"),
   }

@@ -225,61 +225,30 @@ function validateDraftForSubmit(draft: ResearchDraft): string | undefined {
   return undefined
 }
 
-function researchMissingActions(
-  collector: ResearchCollector,
-  options: { expectedWebpageSourceUrl?: string },
-  hasWebpage: boolean,
-): string[] {
-  const actions: string[] = []
-  if (!collector.scope)
-    actions.push(
-      "update_research_scope({ user_goal, deliverable_type, audience, explicit_non_goals, assumed_non_goals })",
-    )
-  if (!collector.summary) actions.push("update_research_summary({ summary })")
-  if (collector.bundle.full_markdown_sections.length === 0) {
-    actions.push("update_research_bundle_section({ title, evidence_ids, points })")
+function researchMissingFields(collector: ResearchCollector, webpage: boolean): string[] {
+  const missing: string[] = []
+  for (const field of ["scope", "summary"] as const) if (!collector[field]) missing.push(field)
+  for (const field of ["full_markdown_sections", "evidence_notes", "citation_map"] as const)
+    if (!collector.bundle[field].length) missing.push(`bundle.${field}`)
+  if (webpage) {
+    if (!collector.webpage_contract_source) missing.push("webpage_contract_source")
+    for (const field of ["webpage_functional_surfaces", "webpage_visual_layout", "webpage_style_requirements",
+      "webpage_data_content_inventory", "webpage_fidelity_acceptance"] as const)
+      if (!collector[field].length) missing.push(field)
   }
-  if (collector.bundle.evidence_notes.length === 0) {
-    actions.push("update_research_evidence_note({ evidence_id, observations, artifact_refs })")
-  }
-  if (collector.bundle.citation_map.length === 0) {
-    actions.push("update_research_citation({ claim_id, evidence_ids, pointer, usage })")
-  }
-  if ((hasWebpage || options.expectedWebpageSourceUrl) && !collector.webpage_contract_source) {
-    actions.push(
-      `update_webpage_contract_source({ source_url: ${JSON.stringify(options.expectedWebpageSourceUrl) ?? "HTTP(S) URL"}, reference_image_evidence_ids })`,
-    )
-  }
-  if (hasWebpage || options.expectedWebpageSourceUrl) {
-    if (collector.webpage_functional_surfaces.length === 0) {
-      actions.push(
-        "update_webpage_functional_surface({ id, title, user_visible_behavior, component_kind_hypothesis, required_interactions, evidence_ids })",
-      )
-    }
-    if (collector.webpage_visual_layout.length === 0) {
-      actions.push(
-        "update_webpage_visual_layout({ id, viewport, region, layout_contract, spacing_and_alignment, evidence_ids })",
-      )
-    }
-    if (collector.webpage_style_requirements.length === 0) {
-      actions.push("update_webpage_style_requirement({ id, token_or_selector, requirement, evidence_ids })")
-    }
-    if (collector.webpage_data_content_inventory.length === 0) {
-      actions.push("update_webpage_data_inventory({ id, surface, content_contract, evidence_ids })")
-    }
-    if (collector.webpage_fidelity_acceptance.length === 0) {
-      actions.push("update_webpage_fidelity_acceptance({ id, target, criterion, evidence_ids })")
-    }
-  }
-  return actions
+  return missing
 }
 
 function researchSnapshot(collector: ResearchCollector, options: { expectedWebpageSourceUrl?: string }) {
   const partial = assemblePartialDraft(collector)
-  const missing = researchMissingActions(collector, options, Boolean(partial.webpage_contract))
-  const incomplete = (error?: string) => ({ ok: false as const, missing, error, draft: partial })
+  const missing = researchMissingFields(collector, Boolean(partial.webpage_contract || options.expectedWebpageSourceUrl))
+  const incomplete = (error?: string, issues: readonly z.core.$ZodIssue[] = []) => ({
+    ok: false as const, missing, error, draft: partial,
+    issues: issues.length ? issues.map(({ code, path, message }) => ({ code, path, message }))
+      : error ? [{ code: "incomplete", path: [], message: error }] : [],
+  })
   if (collector.bundle.full_markdown_sections.length > RESEARCH_BUNDLE_LIMITS.sections) {
-    return incomplete(`full_markdown_sections exceeds ${RESEARCH_BUNDLE_LIMITS.sections} sections. Consolidate existing sections.`)
+    return incomplete(`full_markdown_sections exceeds ${RESEARCH_BUNDLE_LIMITS.sections} sections.`)
   }
   const rendered = {
     full_markdown: renderResearchBundleMarkdown(collector.bundle),
@@ -289,12 +258,12 @@ function researchSnapshot(collector: ResearchCollector, options: { expectedWebpa
   const bundle = ResearchBundleSchema.safeParse(rendered)
   if (!bundle.success) {
     const issue = bundle.error.issues.find(item => item.code !== "too_small")
-    if (issue) return incomplete(`${issue.path.join(".")}: ${issue.message}`)
-    return incomplete()
+    if (issue) return incomplete(`${issue.path.join(".")}: ${issue.message}`, bundle.error.issues)
+    return incomplete(undefined, bundle.error.issues)
   }
   if (missing.length) return incomplete()
   const parsed = ResearchBriefDraftSchema.safeParse(partial)
-  if (!parsed.success) return incomplete(parsed.error.message)
+  if (!parsed.success) return incomplete(parsed.error.message, parsed.error.issues)
   const error = validateDraftForSubmit(parsed.data)
   if (error) return incomplete(error)
   return { ok: true as const, draft: parsed.data, bundle: bundle.data }
@@ -305,15 +274,13 @@ function researchResultStatus(
   options: { expectedWebpageSourceUrl?: string } = {},
 ): string {
   const snapshot = researchSnapshot(collector, options)
-  const lines = [
-    `RESEARCH_RESULT_STATUS: ${snapshot.ok ? "complete_snapshot" : "incomplete"}`,
-    `registered: evidence=${collector.evidence_index.length}, facts=${collector.facts.length}, inferences=${collector.inferences.length}, problems=${collector.problem_statements.length}, needs=${collector.user_needs.length}, constraints=${collector.constraints.length}, outline=${collector.document_outline.length}, bundle_sections=${collector.bundle.full_markdown_sections.length}, evidence_notes=${collector.bundle.evidence_notes.length}, citations=${collector.bundle.citation_map.length}, webpage_functional_surfaces=${collector.webpage_functional_surfaces.length}, webpage_visual_layout=${collector.webpage_visual_layout.length}, webpage_style_requirements=${collector.webpage_style_requirements.length}, webpage_data_inventory=${collector.webpage_data_content_inventory.length}, webpage_fidelity_acceptance=${collector.webpage_fidelity_acceptance.length}`,
-  ]
-  if (!snapshot.ok) {
-    if (snapshot.error) lines.push(`validation_error: ${snapshot.error}`)
-    if (snapshot.missing.length) lines.push("next_required_update_calls:", markdownList(snapshot.missing))
-  } else lines.push("next: finish with a visible summary; the Host will persist this fact snapshot")
-  return lines.join("\n")
+  return JSON.stringify({
+    status: snapshot.ok ? "complete_snapshot" : "incomplete",
+    missing_fields: snapshot.ok ? [] : snapshot.missing,
+    issues: snapshot.ok ? [] : snapshot.issues,
+    source_url: options.expectedWebpageSourceUrl,
+    evidence_count: collector.evidence_index.length,
+  })
 }
 
 function upsertByID<T extends { id: string }>(items: T[], item: T): "registered" | "overwritten" {

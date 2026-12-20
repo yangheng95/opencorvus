@@ -56,7 +56,7 @@ const StoredFrontendDesignArtifactSchema = z
   ])
   .superRefine(validateProvenance)
 
-const FrontendDesignArtifactSchema = z
+export const FrontendDesignArtifactSchema = z
   .discriminatedUnion("status", [PartialArtifactSchema, CompleteArtifactSchema])
   .superRefine(validateProvenance)
 

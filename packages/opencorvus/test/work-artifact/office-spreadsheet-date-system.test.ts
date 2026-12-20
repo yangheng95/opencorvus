@@ -5,7 +5,7 @@ import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { authorOfficeArtifact, inspectOfficeArtifact, validateOfficeArtifact } from "../../src/work-artifact/office-document"
 import { defaultOfficeRuntimeDependencies, WorkArtifactRuntimeError } from "../../src/work-artifact/office-runtime-base"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { prepareWorkArtifactRuntime } from "../../script/prepare-work-artifact-runtime"
 import { prepareNativeOfficeBrowser } from "../fixture/office-native-browser"
 import { observedNativeOfficeCli } from "../fixture/office-native-process"
@@ -30,7 +30,7 @@ async function authority() {
 }
 
 test("native 1904 inspection preserves the workbook epoch, numeric dates and literal source cells", async () => {
-  await using project = await memoryProject("office-date-source")
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     // A genuine two-sheet XLSX with workbookPr.date1904=1, generated with
     // openpyxl 3.1.5 and independently read back before native qualification.
@@ -71,10 +71,10 @@ test("native 1904 inspection preserves the workbook epoch, numeric dates and lit
     expect(data.sheets[0]!.cells).toEqual(expect.arrayContaining([
       { address: "A2", value: "000123", type: "InlineString", numberFormat: "General" },
       { address: "A4", value: "=A1+1", type: "InlineString", numberFormat: "General" },
-      { address: "B2", value: "44895", type: "Number", numberFormat: "yyyy-mm-dd" },
-      { address: "B7", value: "44898", type: "Number", numberFormat: "yyyy-mm-dd" },
-      { address: "E3", value: "-9.5", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
-      { address: "E4", value: "0", type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+      { address: "B2", value: "44895", numericValue: 44895, type: "Number", numberFormat: "yyyy-mm-dd" },
+      { address: "B7", value: "44898", numericValue: 44898, type: "Number", numberFormat: "yyyy-mm-dd" },
+      { address: "E3", value: "-9.5", numericValue: -9.5, type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
+      { address: "E4", value: "0", numericValue: 0, type: "Number", numberFormat: "0.00;[Red]-0.00;0.00" },
     ]))
     const failure = await validateOfficeArtifact(operation).catch(error => error)
     expect(failure).toBeInstanceOf(WorkArtifactRuntimeError)
@@ -86,7 +86,7 @@ test("native 1904 inspection preserves the workbook epoch, numeric dates and lit
 }, 120_000)
 
 test("new native reports expose the default 1900 system and validate every worksheet", async () => {
-  await using project = await memoryProject("office-date-report")
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const operation = {
       executionAuthority: await authority(),
@@ -96,8 +96,13 @@ test("new native reports expose the default 1900 system and validate every works
     }
     const authored = await authorOfficeArtifact({ ...operation, raw: {
       profile: "office.spreadsheet@1", filename: "date-report.xlsx", locale: "zh-CN",
-      sheets: [{ name: "明细", columns: ["编号", "公历日期", "金额"], rows: [
-        ["000123", "2026-12-01", 129.5], ["=A1+1", "2026-12-02", 0], ["000089", "2026-12-03", null],
+      sheets: [{ name: "明细", columns: ["编号", "公历日期", "金额", "占比", "日期序号", "数值"],
+        column_widths: [14, 18, 16, 14, 18, 16],
+        column_number_formats: [null, null, "$#,##0.00", "0.00%", "yyyy-mm-dd", "0.00"],
+        rows: [
+        ["000123", "2026-12-01", 129.5, 0.15238, 44895, 123.453],
+        ["=A1+1", "2026-12-02", 0, 0, 44896, 0],
+        ["000089", "2026-12-03", null, null, null, null],
       ] }],
     } })
     const input = { ...operation, raw: { profile: "office.spreadsheet@1", source_url: authored.reference.url } }
@@ -107,6 +112,10 @@ test("new native reports expose the default 1900 system and validate every works
     expect(data.sheets[0]!.cells).toEqual(expect.arrayContaining([
       { address: "A3", value: "=A1+1", type: "String", numberFormat: "General" },
       { address: "B2", value: "2026-12-01", type: "String", numberFormat: "General" },
+      expect.objectContaining({ address: "C2", numericValue: 129.5, numberFormat: "$#,##0.00" }),
+      expect.objectContaining({ address: "D2", numericValue: 0.15238, numberFormat: "0.00%" }),
+      expect.objectContaining({ address: "E2", numericValue: 44895, numberFormat: "yyyy-mm-dd" }),
+      expect.objectContaining({ address: "F2", numericValue: 123.453, numberFormat: "0.00" }),
     ]))
     const validated = await validateOfficeArtifact(input)
     expect(validated.renders.map(render => render.page)).toEqual([1])

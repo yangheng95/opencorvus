@@ -1,15 +1,23 @@
-export function parseVisualQaReferenceRegionKey(key: string): { regionID: string; viewportID: string } | { issue: string } {
-  const [regionID, viewportID, extra] = key.split("@")
-  if (extra !== undefined || !regionID?.trim() || !viewportID?.trim()) {
-    return {
-      issue: `reference region "${key}" must use the exact format region_id@viewport_id, for example region_header@desktop.`,
-    }
+import type { BrowserPreviewViewportID } from "@/browser-preview/viewport"
+import { BrowserPreviewRegionIdentity, browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema"
+
+export function parseVisualQaReferenceRegionKey(
+  key: string,
+): { viewportID: BrowserPreviewViewportID; stateID: string; regionID: string } | { issue: string } {
+  try {
+    const [viewportID, stateID, regionID] = BrowserPreviewRegionIdentity.parse(JSON.parse(key))
+    return { viewportID, stateID, regionID }
+  } catch {
+    return { issue: `reference region ${key} must be a JSON tuple [viewport_id, state_id, region_id]` }
   }
-  return { regionID: regionID.trim(), viewportID: viewportID.trim() }
 }
 
 export function normalizeVisualQaReferenceRegionKey(key: string, context: string): string {
   const parsed = parseVisualQaReferenceRegionKey(key)
   if ("issue" in parsed) throw new Error(`${context}: ${parsed.issue}`)
-  return `${parsed.regionID}@${parsed.viewportID}`
+  return browserPreviewRegionIdentityKey({
+    viewport_id: parsed.viewportID,
+    state_id: parsed.stateID,
+    region_id: parsed.regionID,
+  })
 }

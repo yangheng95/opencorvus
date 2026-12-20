@@ -9,20 +9,19 @@ import {
   type ArtifactReadLocator,
 } from "@opencorvus-ai/plugin"
 import { Config } from "../../src/config/config"
-import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { executePackageToolInCapsule, introspectPackageToolInCapsule } from "../../src/expert-squad/package-tool-capsule"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
-import { ensureGitProjectMetadata } from "../../src/engine/git"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Session } from "../../src/session"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
 import { withTaskScopedPluginToolHost } from "../../src/tool/plugin-tool-host"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import {
   DataAnalysisArtifactSchemas,
   type DataAnalysisArtifactType,
@@ -159,7 +158,7 @@ describe("Data Analysis expert squad package", () => {
   })
 
   test("projects the exact workflow, Skills, and typed publisher through the active package", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const source = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
     const installed = await ExpertSquadPackageManager.installPayloadPackage({
       projectDirectory: project.path,
@@ -198,7 +197,7 @@ describe("Data Analysis expert squad package", () => {
   }, 120_000)
 
   test("publishes the single artifact input through native workers and exact typed predecessors in a real Task", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -208,7 +207,6 @@ describe("Data Analysis expert squad package", () => {
         const session = Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: "Data Analysis typed Artifact chain" })
         const taskID = Identifier.ascending("task")
         const started = Date.now()
-        await ensureGitProjectMetadata()
         persistTask({
           taskID,
           rootSession: session,
@@ -228,7 +226,7 @@ describe("Data Analysis expert squad package", () => {
             version: loaded.manifest.version,
             packageDigest: loaded.packageDigest,
           },
-          executionCapsuleBinding: await prepareTaskProcessBinding({
+          executionCapsuleBinding: await prepareDirectoryTaskBinding({
             mode: "native",
             taskID,
             projectID: Instance.project.id,
@@ -343,7 +341,7 @@ describe("Data Analysis expert squad package", () => {
                 resources: [], source_artifact_locators: [],
               } })).rejects.toMatchObject({ code: "PACKAGE_TYPED_PUBLISHER_REQUIRED", expectedPublisher: publisherRef, actualPublisher: null })
               await expect(publishDataAnalysisArtifact.execute({ artifact: { artifact_type: artifactType, payload: samples[artifactType],
-                resource_set: null, predecessor_artifact_locators: [] } as never }, { host } as never)).rejects.toThrow("requires 6 exact typed predecessor Artifact locator(s)")
+                resource_set: null, predecessor_artifact_locators: [] } as never }, { host, agent: producer } as never)).rejects.toThrow("requires 6 exact typed predecessor Artifact locator(s)")
               const note = await publishExpertArtifact({ scope: { ...scope, packageToolRef: null }, artifact: {
                 artifact_type: "data-analysis/operator-note", schema_version: 1, label: "Generic note", payload: { status: "observed" }, resources: [], source_artifact_locators: [],
               } })

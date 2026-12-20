@@ -1,3 +1,4 @@
+import { parseVisualQaReferenceRegionKey } from "@/visual-qa/reference-region-key"
 import { z } from "zod"
 
 const SourceCoverageActionSchema = z.enum(["reuse", "modify", "preserve", "replace"])
@@ -20,23 +21,14 @@ const RegionBoxSchema = z
   })
   .strict()
 
-const ReferenceRegionKeySchema = z
-  .string()
-  .min(1)
-  .refine(
-    (value) => {
-      const [regionID, viewportID, extra] = value.split("@")
-      return extra === undefined && Boolean(regionID?.trim()) && Boolean(viewportID?.trim())
-    },
-    {
-      message: "reference region key must use region_id@viewport_id format",
-    },
-  )
+const ReferenceRegionKeySchema = z.string().refine(key => !("issue" in parseVisualQaReferenceRegionKey(key)), {
+  message: "reference region key must encode [viewport_id, state_id, region_id]",
+})
 
 const ReferenceRegionBindingSchema = z
   .object({
     reference_region_key: ReferenceRegionKeySchema.describe(
-      "Stable region_id@viewport_id key from the Frontend Design VisualRegionBinding manifest",
+      "Stable JSON [viewport_id, state_id, region_id] key from the Frontend Design VisualRegionBinding manifest",
     ),
     source_reference_artifact: z
       .string()

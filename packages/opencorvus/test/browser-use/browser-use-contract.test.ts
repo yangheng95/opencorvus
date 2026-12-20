@@ -1,3 +1,4 @@
+import { PNG } from "pngjs"
 import { computeAccessibilityDiff } from "../../src/util/accessibility-diff"
 import { describe, expect, test } from "bun:test"
 import {
@@ -224,15 +225,8 @@ describe("Next-Gen Native Browser Use contract", () => {
   })
 
   test("screenshot persistence reports actual PNG pixel dimensions from the captured bytes", async () => {
-    const pngHeader = Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-      0x00, 0x00, 0x00, 0x0d,
-      0x49, 0x48, 0x44, 0x52,
-      0x00, 0x00, 0x05, 0xa0, // width = 1440
-      0x00, 0x00, 0x03, 0x84, // height = 900
-      0x08, 0x06, 0x00, 0x00, 0x00,
-    ])
-    expect(parsePngDimensions(pngHeader)).toEqual({ width: 1440, height: 900 })
+    const pngBytes = PNG.sync.write(new PNG({ width: 1440, height: 900, fill: true }))
+    expect(parsePngDimensions(pngBytes)).toEqual({ width: 1440, height: 900 })
 
     await using tmp = await tmpdir()
     await Instance.provide({
@@ -251,7 +245,7 @@ describe("Next-Gen Native Browser Use contract", () => {
               text: "Loaded",
               truncated: false,
               screenshot: {
-                dataBase64: pngHeader.toString("base64"),
+                dataBase64: pngBytes.toString("base64"),
                 width: 1280,
                 height: 800,
                 mimeType: "image/png",

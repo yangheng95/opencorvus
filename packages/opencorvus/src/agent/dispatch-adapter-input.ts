@@ -1,3 +1,4 @@
+import { EngineArtifactLocatorSchema } from "@opencorvus-ai/plugin/artifact-catalog"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { z } from "zod"
 import { DesignResourceIntentSchema } from "@/protocol/design-resource-intent"
@@ -170,6 +171,9 @@ const DeepResearchInputSchema = z
 
 const VisualQaInputSchema = z
   .object({
+    reference_artifact_locator: EngineArtifactLocatorSchema.optional().describe(
+      "Exact frontend_design or architect_contract_graph artifact defining reference parity for the selected subjects.",
+    ),
     reason: z
       .string()
       .min(1)

@@ -15,14 +15,14 @@ import {
   WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS,
   WORK_ARTIFACT_SKILL_REQUIRED_TOOL_IDS,
 } from "../../src/work-artifact/profile-registry"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
 test.each(["parent", "review"] as const)(
   "%s Work loads the shared artifact Skill and security reference",
   async (role) => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -113,7 +113,7 @@ test.each(["parent", "review"] as const)(
 )
 
 test("an explicitly requested Work artifact Skill reports its missing inspection prerequisite", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {

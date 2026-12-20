@@ -1,3 +1,4 @@
+import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
 /**
  * Frontend Design Agent schema and output types.
  *
@@ -68,19 +69,33 @@ export const RenderedSkeletonPreviewArtifactSchema = z
     message: "screenshot_artifact must name a PNG, JPEG, or WebP file under visual-html-skeleton",
   })
 
-export const VisualValidationDiffArtifactSchema = z
-  .string()
-  .refine((value) => value === "" || isVisualHtmlSkeletonArtifact(value), {
-    message: "diff_artifact must point to a task-scoped visual-html-skeleton artifact",
-  })
-  .refine((value) => value === "" || (!isTemporaryCaptureArtifact(value) && !isLocalPreviewUrl(value)), {
-    message:
-      "diff_artifact must point to a task-scoped visual-html-skeleton artifact, not temporary or localhost preview output",
-  })
-  .refine((value) => value === "" || isRasterScreenshotArtifact(value) || /\.json$/i.test(value), {
-    message: "diff_artifact must name a raster image or JSON comparison file",
-  })
-  .default("")
+const EvidenceViewport = WebpageCaptureViewport.extend({ label: z.string().min(1).default("desktop") })
+
+export const VisualValidationDiffArtifactSchema = z.string().refine(
+  value => isVisualHtmlSkeletonArtifact(value) && !isTemporaryCaptureArtifact(value) &&
+    !isLocalPreviewUrl(value) && value.endsWith(".comparison.json"),
+  "diff_artifact must name the generated visual-html-skeleton comparison manifest",
+)
+
+const ComparedImage = z.strictObject({
+  path: z.string().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  crop: z.strictObject({ x: z.literal(0), y: z.literal(0), width: z.number().int().positive(), height: z.number().int().positive() }),
+})
+
+export const FrontendComparisonManifest = z.strictObject({
+  operation: z.literal("reference-comparison"),
+  viewport: EvidenceViewport,
+  source: ComparedImage,
+  rendered: ComparedImage,
+  comparison: z.strictObject({
+    dimensionsMatch: z.boolean(),
+    mismatchedPixels: z.number().int().nonnegative(),
+    totalPixels: z.number().int().positive(),
+    pixelDiffPercent: z.number().finite(),
+    ssimScore: z.number().finite(),
+  }),
+})
 
 const VisualSpecCategory = z.enum([
   "color",
@@ -307,7 +322,7 @@ export const AntiSlopReviewItemSchema = z
   })
   .strict()
 
-const ImplementationPhase = z.enum([
+export const ImplementationPhase = z.enum([
   "evidence_lock",
   "implementation_scaffold",
   "data_component_transcription",
@@ -356,10 +371,7 @@ const VisualValidationEvidenceBaseSchema = z
     renderer: z
       .enum(["task_scoped_backend_browser", "node_playwright_static_file", "preview_target_browser"])
       .describe("Renderer/provenance used to produce screenshot_artifact from rendered_entrypoint."),
-    viewport: z
-      .string()
-      .min(1)
-      .describe("Viewport/device state used for rendering, including explicit dimensions such as desktop-1440x900."),
+    viewport: EvidenceViewport,
     location_hash: z
       .string()
       .refine((value) => value === "" || (value.startsWith("#") && !/[\r\n]/.test(value)), {
@@ -410,8 +422,9 @@ const ReferenceVisualValidationEvidenceSchema = VisualValidationEvidenceBaseSche
     .string()
     .regex(/^[a-f0-9]{64}$/i, "source_reference_sha256 must be a 64 character hex digest")
     .describe("SHA-256 of the declared source reference artifact."),
+  diff_sha256: z.string().regex(/^[0-9a-f]{64}$/),
   diff_artifact: VisualValidationDiffArtifactSchema.describe(
-    "Optional task-scoped visual diff or comparison manifest produced from the rendered and declared reference artifacts.",
+    "Task-scoped comparison manifest produced from the rendered and declared reference artifacts.",
   ),
 }).strict()
 
@@ -672,13 +685,7 @@ const FrontendVisualEvidenceCaptureBaseSchema = z
     id: z.string().min(1),
     rendered_entrypoint: z.string().min(1),
     screenshot_artifact: RenderedSkeletonPreviewArtifactSchema,
-    viewport: z
-      .object({
-        width: z.number().int().positive().max(10_000),
-        height: z.number().int().positive().max(10_000),
-        label: z.string().min(1).default("desktop"),
-      })
-      .strict(),
+    viewport: EvidenceViewport,
     location_hash: VisualValidationEvidenceBaseSchema.shape.location_hash,
     capture_mode: VisualValidationEvidenceBaseSchema.shape.capture_mode,
   })
@@ -691,7 +698,6 @@ export const FrontendRenderReviewCaptureToolInputSchema = FrontendVisualEvidence
 export const FrontendReferenceComparisonCaptureToolInputSchema = FrontendVisualEvidenceCaptureBaseSchema.extend({
   kind: z.literal("reference_comparison"),
   source_reference_artifact: SourceReferenceStringSchema,
-  diff_artifact: VisualValidationDiffArtifactSchema,
 }).strict()
 
 export const FrontendVisualEvidenceCaptureToolInputSchema = z.discriminatedUnion("kind", [

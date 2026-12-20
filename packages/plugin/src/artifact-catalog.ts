@@ -1031,7 +1031,7 @@ export type EngineArtifactPublishRequest = z.input<typeof EngineArtifactPublishI
  *
  * Sources are not among these fields. A package declares one by calling
  * `engineArtifacts.select`, which is the same act the Host's own publisher
- * requires, and the Host stamps the selected set onto the publication. Asking
+ * requires, and the Host consumes that invocation’s selected set once per publication. Asking
  * a package to restate them made a Tool argument out of a fact the Host had
  * already derived — and a package that exposed that argument to its model
  * asked the model to hand-build locator objects, which is the shape that
@@ -1418,6 +1418,14 @@ export function inspectEngineArtifactEnvelope(
   }
   if (diagnostics.length > 0) throw new ArtifactInspectionError(diagnostics)
   return envelope
+}
+
+export function assertArtifactProducer(artifactType: string, expected: string, agent: string): void {
+  if (agent !== expected) {
+    throw Object.assign(new Error(`${artifactType} must be published by ${expected}`), {
+      code: "artifact_producer_mismatch", artifactType, expected, actual: agent,
+    })
+  }
 }
 
 /**

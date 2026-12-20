@@ -1,3 +1,7 @@
+import type { EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
+import { requireEngineArtifactByLocator } from "@/engine/engine-artifact-version-facts"
+import { ArchitectContractGraphArtifactPayloadSchema } from "@/engine/architect-contract-graph-artifact"
+import { FrontendDesignArtifactSchema } from "@/frontend-design/artifact"
 import { DispatchOutcome, type DispatchOutcome as DispatchOutcomeResult } from "@/agent/dispatch-outcome"
 import type { TaskRow } from "@/engine/store"
 import { Instance } from "@/project/instance"
@@ -16,6 +20,28 @@ type VisualQaStageDependencies = {
   parentSessionID: string
 }
 
+export function visualQaReferenceRequirements(taskID: string, locator: EngineArtifactLocator, goalIDs: readonly string[]) {
+  const row = requireEngineArtifactByLocator({ taskID, locator })
+  if (row.kind === "frontend_design") {
+    const artifact = FrontendDesignArtifactSchema.parse(row.payload)
+    if (artifact.status !== "complete") throw new Error("Visual QA requires a complete selected frontend design")
+    const bindings = artifact.design.visual_region_bindings
+    return {
+      referenceParityRequired: artifact.mode === "reference_parity",
+      requiredReferenceRegions: [...new Set(bindings.flatMap(binding => binding.regions.map(region => region.reference_region_key)))],
+    }
+  }
+  if (row.kind === "architect_contract_graph") {
+    const { fidelity } = ArchitectContractGraphArtifactPayloadSchema.parse(row.payload)
+    const coverage = fidelity.referenceCoverage.filter(row => !goalIDs.length || row.goal_ids.some(goal => goalIDs.includes(goal)))
+    return {
+      referenceParityRequired: coverage.length > 0,
+      requiredReferenceRegions: [...new Set(coverage.flatMap(row => row.reference_regions.map(region => region.reference_region_key)))],
+    }
+  }
+  throw new Error(`Invalid Visual QA reference artifact kind: ${row.kind}`)
+}
+
 export function createVisualQaStageDispatcher(dependencies: VisualQaStageDependencies) {
   return async function dispatchVisualQaStage(dispatch: {
     task: TaskRow
@@ -23,6 +49,7 @@ export function createVisualQaStageDispatcher(dependencies: VisualQaStageDepende
     focus?: string
     appUrl?: string
     previewCommand?: string
+    referenceArtifactLocator?: EngineArtifactLocator
     agentID: string
     packageRevision: PromptProfileResolver.ResolvedPackageRevision
     workScope: import("@/agent/projected-agent-work-scope").ProjectedAgentWorkScope
@@ -50,6 +77,7 @@ export function createVisualQaStageDispatcher(dependencies: VisualQaStageDepende
       ].join("\n"),
     ]
     const visualQaDispatchContext = normalizeVisualQaDispatchContext({
+      ...(dispatch.referenceArtifactLocator && visualQaReferenceRequirements(dependencies.taskID, dispatch.referenceArtifactLocator, selectedGoalIDs)),
       appUrl: dispatch.appUrl,
       previewCommand: dispatch.previewCommand,
     })

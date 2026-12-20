@@ -7,15 +7,14 @@ import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
-import { ensureGitProjectMetadata } from "../../src/engine/git"
-import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Session } from "../../src/session"
 import { withTaskScopedPluginToolHost } from "../../src/tool/plugin-tool-host"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import {
   CommercialLegalArtifactSchemas,
   parseCommercialLegalArtifact,
@@ -203,8 +202,7 @@ const values: Record<CommercialLegalArtifactType, unknown> = {
 }
 
 async function taskProcessBinding(taskID: string, packageDigest: string, timeCreated: number) {
-  await ensureGitProjectMetadata()
-  return prepareTaskProcessBinding({
+  return prepareDirectoryTaskBinding({
     mode: "native",
     taskID,
     projectID: Instance.project.id,
@@ -247,7 +245,7 @@ describe("Commercial Legal Expert Squad", () => {
       ),
     ).toEqual(dependencies)
 
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
@@ -304,7 +302,7 @@ describe("Commercial Legal Expert Squad", () => {
   })
 
   test("publishes and consumes an exact typed predecessor in a real Task Host with same-millisecond Parts", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -426,7 +424,7 @@ describe("Commercial Legal Expert Squad", () => {
                 resource_set: null,
                 predecessor_artifact_locators: [],
               },
-              { host, metadata() {} } as never,
+              { host, agent: "commercial-legal-matter-planner", metadata() {} } as never,
             ),
           ) as { locator: EngineArtifactLocator }
           charterLocator = receipt.locator
@@ -440,7 +438,7 @@ describe("Commercial Legal Expert Squad", () => {
                 resource_set: null,
                 predecessor_artifact_locators: [charterLocator],
               },
-              { host, metadata() {} } as never,
+              { host, agent: "commercial-legal-authority-researcher", metadata() {} } as never,
             ),
           ) as { locator: EngineArtifactLocator }
           const exact = await readExactArtifact(host.engineArtifacts, receipt.locator)

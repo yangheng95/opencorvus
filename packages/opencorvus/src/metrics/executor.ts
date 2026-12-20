@@ -1,3 +1,5 @@
+import { VisualReviewArtifactPayloadSchema } from "@/visual-qa/persist"
+import { artifactCatalogAuthority } from "@/artifact-catalog"
 import { createHash } from "node:crypto"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -23,11 +25,8 @@ import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-bind
 import { Log } from "@/util/log"
 import {
   type VisualFeedbackVerificationIssue,
-  summarizeVisualFeedbackVerification,
   validateVisualFeedbackVerification,
   type VisualFeedbackVerificationEvidenceReader,
-  VISUAL_FEEDBACK_VERIFICATION_ARTIFACT_LABEL,
-  VisualFeedbackVerificationListSchema,
 } from "@/acceptance/visual-feedback-verification"
 import { requireEngineArtifactByLocator } from "@/engine/engine-artifact-version-facts"
 import { readBrowserPreviewEvidenceByRow } from "@/browser-preview/persist"
@@ -72,7 +71,7 @@ export interface ExecuteMetricsInput {
   iteration: number
   delivery_slice_revision_id?: string | null
   selected_evidence_locators: ArtifactReadLocator[]
-  visual_feedback_verification_artifact_locators?: Array<Extract<ArtifactReadLocator, { source: "engine_artifact" }>>
+  visual_review_artifact_locators?: Array<Extract<ArtifactReadLocator, { source: "engine_artifact" }>>
 }
 
 export interface ExecuteMetricsOutcome {
@@ -588,46 +587,32 @@ async function runJudge(
 async function runPrebuilt(spec: MetricSpec, input: ExecuteMetricsInput): Promise<EvaluationAttempt> {
   const config = PrebuiltMetricEvaluatorConfigSchema.safeParse(spec.evaluator_config)
   if (!config.success) return unavailableAttempt("configuration_invalid", z.prettifyError(config.error), {})
-  const locators = input.visual_feedback_verification_artifact_locators
+  const locators = input.visual_review_artifact_locators
   if (!locators?.length) {
-    return unavailableAttempt("input_unavailable", "Visual feedback verification Artifact locator is required", {
+    return unavailableAttempt("input_unavailable", "Visual review Artifact locator is required", {
       scorer_revision: config.data.scorer_revision,
-    })
-  }
-  const artifacts = locators.map((locator) => requireEngineArtifactByLocator({ taskID: input.task_id, locator }))
-  const identityMismatch = artifacts.find(
-    (artifact) =>
-      artifact.kind !== "visual_feedback_verification" ||
-      artifact.label !== VISUAL_FEEDBACK_VERIFICATION_ARTIFACT_LABEL,
-  )
-  if (identityMismatch) {
-    return unavailableAttempt(
-      "input_unavailable",
-      `Visual feedback verification Artifact ${identityMismatch.id} has identity ${identityMismatch.kind}/${identityMismatch.label}`,
-      {
-        scorer_revision: config.data.scorer_revision,
-        locators,
-      },
-    )
-  }
-  const payloads = artifacts.map((artifact) => artifact.payload)
-  const parsed = VisualFeedbackVerificationListSchema.safeParse(payloads)
-  if (!parsed.success || parsed.data.length === 0) {
-    return unavailableAttempt("input_unavailable", "Visual feedback verification evidence is invalid", {
-      scorer_revision: config.data.scorer_revision,
-      locators,
     })
   }
   const issues: VisualFeedbackVerificationIssue[] = []
   const summaries: string[] = []
-  for (const verification of parsed.data) {
-    summaries.push(summarizeVisualFeedbackVerification(verification))
-    const validation = await validateVisualFeedbackVerification({
-      verification,
-      expectedTaskID: input.task_id,
-      reader: visualFeedbackVerificationEvidenceReader,
-    })
-    if (!validation.passing) issues.push(...validation.issues)
+  const projectRoot = artifactCatalogAuthority(input.task_id).projectDirectory
+  for (const locator of locators) {
+    try {
+      const row = requireEngineArtifactByLocator({ taskID: input.task_id, locator })
+      if (row.kind !== "visual_review") return unavailableAttempt("input_unavailable",
+        `Expected visual_review, received ${row.kind}`, { scorer_revision: config.data.scorer_revision, locators, issue_codes: ["identity_mismatch"] })
+      const validation = await validateVisualFeedbackVerification({
+        artifact: { id: row.id, taskID: row.task_id, payload: VisualReviewArtifactPayloadSchema.parse(row.payload), timeCreated: row.time_created },
+        expectedTaskID: input.task_id,
+        projectRoot,
+        reader: visualFeedbackVerificationEvidenceReader,
+      })
+      summaries.push(...validation.summaries)
+      issues.push(...validation.issues)
+    } catch (cause) {
+      return unavailableAttempt("input_unavailable", cause instanceof Error ? cause.message : String(cause),
+        { scorer_revision: config.data.scorer_revision, locators, issue_codes: ["evidence_unreadable"] })
+    }
   }
   // The metric stays 0/1 — changing what scores what is a separate decision —
   // but the evidence now carries which gate family rejected, so a reader can

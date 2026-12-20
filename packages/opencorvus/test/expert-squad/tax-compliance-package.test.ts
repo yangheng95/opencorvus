@@ -3,9 +3,8 @@ import { afterAll, describe, expect, test } from "bun:test"
 import path from "node:path"
 import { EngineArtifactEnvelopeSchema, readExactArtifact, type EngineArtifactLocator } from "@opencorvus-ai/plugin"
 import { Config } from "../../src/config/config"
-import { ensureGitProjectMetadata } from "../../src/engine/git"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
-import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
+import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
@@ -15,7 +14,7 @@ import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Session } from "../../src/session"
 import { withTaskScopedPluginToolHost } from "../../src/tool/plugin-tool-host"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import {
   TaxComplianceArtifactSchemas,
   parseTaxComplianceArtifact,
@@ -236,8 +235,7 @@ const values: Record<TaxComplianceArtifactType, unknown> = {
 }
 
 async function taskProcessBinding(taskID: string, packageDigest: string, timeCreated: number) {
-  await ensureGitProjectMetadata()
-  return prepareTaskProcessBinding({
+  return prepareDirectoryTaskBinding({
     mode: "native",
     taskID,
     projectID: Instance.project.id,
@@ -280,7 +278,7 @@ describe("Tax Compliance Expert Squad", () => {
       ),
     ).toEqual(dependencies)
 
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
@@ -337,7 +335,7 @@ describe("Tax Compliance Expert Squad", () => {
   })
 
   test("publishes and consumes an exact typed predecessor in a real Task tool Host", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -458,7 +456,7 @@ describe("Tax Compliance Expert Squad", () => {
                 resource_set: null,
                 predecessor_artifact_locators: [],
               },
-              { host, metadata() {} } as never,
+              { host, agent: "tax-compliance-engagement-planner", metadata() {} } as never,
             ),
           ) as { locator: EngineArtifactLocator }
           charterLocator = receipt.locator
@@ -472,7 +470,7 @@ describe("Tax Compliance Expert Squad", () => {
                 resource_set: null,
                 predecessor_artifact_locators: [charterLocator],
               },
-              { host, metadata() {} } as never,
+              { host, agent: "tax-compliance-authority-researcher", metadata() {} } as never,
             ),
           ) as { locator: EngineArtifactLocator }
           const exact = await readExactArtifact(host.engineArtifacts, receipt.locator)

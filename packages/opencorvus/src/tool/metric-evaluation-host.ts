@@ -187,7 +187,7 @@ export function createMetricEvaluationHost(
           iteration: input.iteration,
           delivery_slice_revision_id: input.delivery_slice_revision_id,
           selected_evidence_locators: input.selected_evidence_locators,
-          visual_feedback_verification_artifact_locators: input.visual_feedback_verification_artifact_locators,
+          visual_review_artifact_locators: input.visual_review_artifact_locators,
         },
         {
           subject,

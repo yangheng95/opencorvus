@@ -8,7 +8,7 @@ import {
   ArtifactConsumptionProvenanceSchema,
   ArtifactReadLocatorSchema,
 } from "@opencorvus-ai/plugin/artifact-catalog"
-import { artifactCatalogAuthority, readTaskArtifact } from "@/artifact-catalog"
+import { artifactCatalogAuthority, verifyArtifactLocator } from "@/artifact-catalog"
 import { assertCurrentDeliverySliceRevisionIDs, requireTask } from "@/engine/store"
 import { Identifier } from "@/id/id"
 
@@ -54,7 +54,7 @@ export async function persistVisualReview(input: {
     artifactProvenanceForAgentTurnInTransaction(db, sessionID, finalMessageID),
   )
   for (const locator of sourceArtifactLocators) {
-    await readTaskArtifact({ authority, read: { locator, byte_offset: 0, max_bytes: 1 } })
+    await verifyArtifactLocator({ authority, locator })
   }
   return Database.immediateTransaction(db => {
     assertTaskAssistantProducerMessage({

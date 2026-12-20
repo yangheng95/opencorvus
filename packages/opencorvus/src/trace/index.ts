@@ -21,8 +21,9 @@
  * Event shape:
  *   { ts, kind, domain, sessionID?, parentSessionID?, taskID?, agentName, payload }
  *
- *   kind="llm_request" — captured at `LLM.stream` entry (the single chokepoint
- *     in session/llm.ts). The payload carries only the durable request-message
+ *   kind="llm_request" — covers Session requests entering `LLM.stream`. Metric judges
+ *     stream directly through the shared provider API and contribute usage there,
+ *     outside this Session trace. The payload carries only the durable request-message
  *     reference and physical provider/tool configuration. Prompt projection
  *     remains ephemeral and can be reconstructed from durable message facts.
  *
@@ -460,7 +461,7 @@ export namespace AgentTrace {
     fs.writeFileSync(indexPath, JSON.stringify({ sessionID, taskID }) + "\n", "utf8")
   }
 
-  /** Capture the LLM request at `LLM.stream` entry. */
+  /** Capture a Session LLM request at `LLM.stream` entry. */
   export function recordLLMRequest(input: {
     sessionID: string
     parentSessionID?: string

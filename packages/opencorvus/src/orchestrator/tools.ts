@@ -1229,7 +1229,7 @@ export function createExactOrchestratorTool(input: {
         "It does NOT acquire new source evidence and is NOT the final acceptance authority. " +
         "The active expert-squad scheduler decides when to invoke this adapter and which projected consumers use its evidence.",
       inputSchema: VisualQaInputSchema,
-      execute: async ({ reason, focus, app_url, preview_command, goal_ids }: z.infer<typeof VisualQaInputSchema>, executionInput) => {
+      execute: async ({ reason, focus, app_url, preview_command, reference_artifact_locator, goal_ids }: z.infer<typeof VisualQaInputSchema>, executionInput) => {
         const execution = requireDispatchAdapterExecutionContext(executionInput)
         const task = requireTask(taskID)
         const dispatch = await dispatchVisualQaStage({
@@ -1238,6 +1238,7 @@ export function createExactOrchestratorTool(input: {
           focus,
           appUrl: app_url,
           previewCommand: preview_command,
+          referenceArtifactLocator: reference_artifact_locator,
           ...stageDispatchBinding(execution),
           goalIDs: goal_ids,
         })

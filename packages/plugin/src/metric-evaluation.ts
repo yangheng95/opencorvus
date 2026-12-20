@@ -229,7 +229,7 @@ export const MetricEvaluationRequestSchema = z
      */
     subject: TaskArtifactRefSchema,
     selected_evidence_locators: ArtifactReadLocatorListSchema,
-    visual_feedback_verification_artifact_locators: z.array(EngineArtifactLocatorSchema),
+    visual_review_artifact_locators: z.array(EngineArtifactLocatorSchema),
   })
   .strict()
   .superRefine((value, context) => {

@@ -612,39 +612,112 @@ const OfficePackageInspection = z.object({
   unitCount: z.number(),
   entryCount: z.number(),
   uncompressedBytes: z.number(),
+  worksheetNumbers: z.array(z.object({
+    name: z.string(),
+    values: z.record(z.string(), z.number().finite()),
+  })).optional(),
   storedFunctionCounts: z.record(z.string(), z.number().int().positive()).optional(),
 })
 type OfficePackageInspection = z.infer<typeof OfficePackageInspection>
 
-/** Count physical worksheet formula calls in the already bounded package reader. */
-function collectWorksheetFunctions(text: string, counts: Map<string, number>) {
+/** The worksheet part name is a relationship target, not a sheet ordinal.
+ * Resolve it from the exact same bounded package as the cell values. */
+function workbookNumberIndex() {
+  const sheets = new Map<string, string>()
+  const targets = new Map<string, string>()
+  const parts = new Map<string, Record<string, number>>()
+  return {
+    recordPart(name: string, values: Record<string, number>) {
+      parts.set(name, values)
+    },
+    readRelationships(text: string) {
+      const xml = xmlParser(true, { xmlns: true, position: false })
+      xml.onopentag = tag => {
+        if (!("uri" in tag) || tag.local !== "Relationship") return
+        const { Type, Id, Target } = tag.attributes
+        if (!Type?.value.endsWith("/worksheet")) return
+        if (!Id || !Target || targets.has(Id.value)) throw new Error("Invalid worksheet relationship")
+        const target = path.posix.resolve("/xl", Target.value).slice(1)
+        if (!worksheetPart.test(target)) throw new Error("Invalid worksheet part path")
+        targets.set(Id.value, target)
+      }
+      xml.write(text).close()
+    },
+    readWorkbook(text: string) {
+      const xml = xmlParser(true, { xmlns: true, position: false })
+      xml.onopentag = tag => {
+        if (!("uri" in tag) || tag.local !== "sheet") return
+        const name = tag.attributes.name?.value
+        const id = Object.values(tag.attributes).find(attr => attr.local === "id" && attr.uri.endsWith("/relationships"))?.value
+        if (!id || !name || sheets.has(name)) throw new Error("Invalid workbook sheet identity")
+        sheets.set(name, id)
+      }
+      xml.write(text).close()
+    },
+    resolve() {
+      return [...sheets].map(([name, id]) => {
+        const target = targets.get(id)
+        const values = target && parts.get(target)
+        if (!values) throw new Error(`Missing physical worksheet for ${name}`)
+        return { name, values }
+      })
+    },
+  }
+}
+
+/** The stored numeric literal is the worksheet cell's v element. Display
+ * text can be rounded, including percentage text reported by OfficeCLI. */
+function collectWorksheetFacts(text: string, counts: Map<string, number>, includeNumbers: boolean) {
   const xml = xmlParser(true, { xmlns: true, position: false })
   const path: string[] = []
+  const numbers: Record<string, number> = Object.create(null)
   let formula: string | undefined
+  let address: string | undefined
+  let literal: string | undefined
   xml.onopentag = (tag) => {
     const spreadsheet =
       "uri" in tag &&
       (tag.uri === "http://schemas.openxmlformats.org/spreadsheetml/2006/main" ||
         tag.uri === "http://purl.oclc.org/ooxml/spreadsheetml/main")
     path.push(spreadsheet ? tag.local : "")
-    if (path.length === 5 && path.join("/") === "worksheet/sheetData/row/c/f") formula = ""
+    if (includeNumbers && spreadsheet && path.length === 4 && path.join("/") === "worksheet/sheetData/row/c") {
+      const type = tag.attributes.t?.value
+      address = type === undefined || type === "n" ? tag.attributes.r?.value : undefined
+    }
+    if (path.length === 5 && path.join("/") === "worksheet/sheetData/row/c/f") {
+      formula = ""
+      address = undefined
+    }
+    if (address && path.length === 5 && path[4] === "v") literal = ""
   }
   xml.ontext = xml.oncdata = (value) => {
     if (formula !== undefined) formula += value
+    if (literal !== undefined) literal += value
   }
   xml.onclosetag = () => {
     if (formula !== undefined && path.length === 5) {
       countStoredExcelFunctions(formula, counts)
       formula = undefined
     }
+    if (path.length === 4) {
+      if (address && literal?.trim()) {
+        const value = Number(literal)
+        if (!Number.isFinite(value) || Object.hasOwn(numbers, address)) throw new Error(`Invalid worksheet number at ${address}`)
+        numbers[address] = value
+      }
+      address = undefined
+      literal = undefined
+    }
     path.pop()
   }
   xml.write(text).close()
+  return numbers
 }
 
 export async function inspectOfficePackageUnsafe(
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
+  includeNumbers = false,
 ): Promise<OfficePackageInspection> {
   if (bytes.byteLength > OFFICE_PROFILE_LIMITS.inputBytes)
     throw new Error(`Office package exceeds ${OFFICE_PROFILE_LIMITS.inputBytes} bytes`)
@@ -656,6 +729,7 @@ export async function inspectOfficePackageUnsafe(
     }
     const names = new Set<string>()
     const normalizedNames = new Set<string>()
+    const numbers = format === "xlsx" && includeNumbers ? workbookNumberIndex() : undefined
     const storedFunctions = format === "xlsx" ? new Map<string, number>() : undefined
     let uncompressedBytes = 0
     for (const entry of entries) {
@@ -725,7 +799,12 @@ export async function inspectOfficePackageUnsafe(
         ) {
           throw new Error(`Office package declares unsupported executable, macro, OLE, or ActiveX content: ${name}`)
         }
-        if (storedFunctions && worksheetPart.test(name)) collectWorksheetFunctions(text, storedFunctions)
+        if (name === "xl/workbook.xml") numbers?.readWorkbook(text)
+        if (name === "xl/_rels/workbook.xml.rels") numbers?.readRelationships(text)
+        if (storedFunctions && worksheetPart.test(name)) {
+          const values = collectWorksheetFacts(text, storedFunctions, Boolean(numbers))
+          numbers?.recordPart(name, values)
+        }
       }
       if (/^(?:ppt\/|word\/)?media\//.test(name)) {
         await assertSafeImageBytes(data, `Office package media part ${name}`)
@@ -754,6 +833,7 @@ export async function inspectOfficePackageUnsafe(
       unitCount,
       entryCount: entries.length,
       uncompressedBytes,
+      ...(numbers && { worksheetNumbers: numbers.resolve() }),
       ...(storedFunctions ? { storedFunctionCounts: Object.fromEntries(storedFunctions) } : {}),
     }
   } finally {
@@ -764,7 +844,7 @@ export async function inspectOfficePackageUnsafe(
 export async function inspectOfficePackage(
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  options: { abort?: AbortSignal; timeoutMs?: number } = {},
+  options: { abort?: AbortSignal; timeoutMs?: number; includeNumbers?: boolean } = {},
 ): Promise<OfficePackageInspection> {
   const timeoutMs = Math.min(
     options.timeoutMs ?? OFFICE_PROFILE_LIMITS.parserWallClockMs,
@@ -776,9 +856,13 @@ export async function inspectOfficePackage(
     : [process.execPath, fileURLToPath(new URL("./presentation-inspector-process.ts", import.meta.url))]
   const result = await Process.runHost(command, {
     abort: options.abort,
-    env: { OPENCORVUS_INTERNAL_WORK_ARTIFACT_INSPECTOR: "1", OPENCORVUS_INTERNAL_WORK_ARTIFACT_FORMAT: format },
+    env: {
+      OPENCORVUS_INTERNAL_WORK_ARTIFACT_INSPECTOR: "1",
+      OPENCORVUS_INTERNAL_WORK_ARTIFACT_FORMAT: format,
+      OPENCORVUS_INTERNAL_WORK_ARTIFACT_NUMBERS: options.includeNumbers ? "1" : "0",
+    },
     timeoutMs,
-    maxOutputBytes: 1024 * 1024,
+    maxOutputBytes: options.includeNumbers ? OFFICE_PROFILE_LIMITS.outputBytes : 1024 * 1024,
     input: (async function* () {
       yield bytes
     })(),

@@ -65,7 +65,7 @@ export interface VisualQaCollector extends FactCheckCollector {
   }
 }
 
-function emptyCollector(): VisualQaCollector {
+function emptyCollector(context: VisualQaOutputToolContext): VisualQaCollector {
   return {
     check_items: [],
     coverage: [],
@@ -75,8 +75,8 @@ function emptyCollector(): VisualQaCollector {
     problem_dom_regions: [],
     evidence: [],
     reference_parity: {
-      required: false,
-      required_regions: [],
+      required: context.referenceParityRequired === true,
+      required_regions: [...(context.requiredReferenceRegions ?? [])],
       reference_comparison_evidence_refs: [],
       missing_regions: [],
       blocker_ids: [],
@@ -508,7 +508,7 @@ async function summarizeVisualReviewFeedback(
       )
     }
     if (report.accepted && rawReferenceComparisonRefs.length > 0) {
-      const validEvidence: Array<{ regionID?: string; viewportID: string }> = []
+      const validEvidence: Array<{ regionID?: string; stateID?: string; viewportID: string }> = []
       for (const locator of rawReferenceComparisonRefs) {
         try {
           const evidence = await assertVisualQaEvidence({
@@ -537,11 +537,11 @@ async function summarizeVisualReviewFeedback(
           continue
         }
         const matched = validEvidence.some(
-          (evidence) => evidence.regionID === parsed.regionID && evidence.viewportID === parsed.viewportID,
+          (evidence) => evidence.regionID === parsed.regionID && evidence.viewportID === parsed.viewportID && evidence.stateID === parsed.stateID,
         )
         if (!matched) {
           blockers.push(
-            `recorded review lacks readable passed reference-comparison evidence for ${parsed.regionID}@${parsed.viewportID}.`,
+            `recorded review lacks readable passed reference-comparison evidence for ${key}.`,
           )
         }
       }
@@ -653,7 +653,7 @@ export function createVisualQaOutputTools(
   context: VisualQaOutputToolContext = {},
   onMaterialize?: (toolID: string) => void,
 ) {
-  const collector = emptyCollector()
+  const collector = emptyCollector(context)
   const toolFactories = {
     register_visual_qa_check_item: () => tool({
       description:
